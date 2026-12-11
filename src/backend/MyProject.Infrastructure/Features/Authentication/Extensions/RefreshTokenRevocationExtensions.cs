@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -26,7 +28,7 @@ internal static class RefreshTokenRevocationExtensions
     private const int MaxBulkPasses = 5;
 
     /// <summary>
-    /// Maximum number of security stamp update attempts before the rotation is reported as failed.
+    /// Maximum number of security stamp save attempts before the rotation is reported as failed.
     /// </summary>
     private const int MaxStampAttempts = 3;
 
@@ -38,27 +40,33 @@ internal static class RefreshTokenRevocationExtensions
         /// (invalidating all access tokens) and evicts the cached stamp.
         /// <para>
         /// Fails safe: the stamp rotation runs in a <c>finally</c> block, after detaching any pending refresh token
-        /// edit so it cannot poison Identity's save on the shared context. Nothing here observes a cancellation
-        /// token: a client disconnect must not abort logout, password change, or theft revocation.
+        /// edit so it cannot poison the stamp save on the shared context, and the cache eviction runs even if the
+        /// rotation fails. Nothing here observes a cancellation token, and <see cref="UserManager{TUser}"/> is
+        /// deliberately not used (the web host's <c>AspNetUserManager</c> cancels on <c>RequestAborted</c>), so a
+        /// client disconnect cannot abort logout, password change, or theft revocation.
         /// </para>
         /// </summary>
         /// <param name="userId">The user whose sessions should be revoked.</param>
-        /// <param name="userManager">Identity user manager used to rotate the security stamp.</param>
         /// <param name="hybridCache">Cache holding the security stamp used by JWT validation.</param>
         /// <param name="logger">Logger for fallback and failure paths.</param>
-        /// <param name="knownUser">The user entity if the caller already loaded it; fetched otherwise.</param>
         /// <exception cref="InvalidOperationException">The security stamp could not be rotated.</exception>
-        public async Task RevokeUserSessionsAsync(Guid userId, UserManager<ApplicationUser> userManager,
-            HybridCache hybridCache, ILogger logger, ApplicationUser? knownUser = null)
+        public async Task RevokeUserSessionsAsync(Guid userId, HybridCache hybridCache, ILogger logger)
         {
             try
             {
                 await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
             }
+            catch (Exception ex)
+            {
+                // Log before the finally: if the stamp rotation throws too, its exception replaces this one.
+                logger.LogError(ex, "Refresh token invalidation failed for user {UserId} during session revocation",
+                    userId);
+                throw;
+            }
             finally
             {
                 dbContext.DetachPendingRefreshTokenEdits();
-                await dbContext.RotateSecurityStampAsync(userId, userManager, hybridCache, logger, knownUser);
+                await dbContext.RotateSecurityStampAsync(userId, hybridCache, logger);
             }
         }
 
@@ -199,55 +207,89 @@ internal static class RefreshTokenRevocationExtensions
         }
 
         /// <summary>
-        /// Rotates the user's security stamp and evicts the cached stamp, retrying on Identity failures such as
-        /// <c>ConcurrencyFailure</c> with a freshly loaded user. Does nothing if the user no longer exists
-        /// (their tokens are cascade-deleted and stamp validation fails closed for a missing user).
+        /// Rotates the user's security stamp directly through the shared context, mirroring Identity's
+        /// <c>UserManager.UpdateSecurityStampAsync</c> for this field: a new random stamp (Base32 of 20 random bytes,
+        /// the same format as Identity's <c>NewSecurityStamp</c>) plus a new <c>ConcurrencyStamp</c>. JWT validation
+        /// only compares SHA-256 hashes of the stamp, so any fresh value invalidates every issued access token.
+        /// Retries on <see cref="DbUpdateConcurrencyException"/> with the reloaded user. The cached stamp is evicted in
+        /// a <c>finally</c> block, even if rotation fails. Does nothing if the user no longer exists (their tokens are
+        /// cascade-deleted and stamp validation fails closed for a missing user).
         /// </summary>
         /// <exception cref="InvalidOperationException">The stamp could not be rotated after all attempts.</exception>
-        private async Task RotateSecurityStampAsync(Guid userId, UserManager<ApplicationUser> userManager,
-            HybridCache hybridCache, ILogger logger, ApplicationUser? knownUser)
+        private async Task RotateSecurityStampAsync(Guid userId, HybridCache hybridCache, ILogger logger)
         {
-            var user = knownUser ?? await userManager.FindByIdAsync(userId.ToString());
-
-            for (var attempt = 1; attempt <= MaxStampAttempts && user is not null; attempt++)
+            try
             {
-                var result = await userManager.UpdateSecurityStampAsync(user);
-                if (result.Succeeded)
+                // FindAsync returns the tracked instance when the caller already loaded the user on this context.
+                var user = await dbContext.Users.FindAsync([userId], CancellationToken.None);
+
+                for (var attempt = 1; attempt <= MaxStampAttempts; attempt++)
                 {
-                    await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
-                    return;
+                    if (user is null)
+                    {
+                        return;
+                    }
+
+                    user.SecurityStamp = NewSecurityStamp();
+                    user.ConcurrencyStamp = Guid.NewGuid().ToString();
+
+                    try
+                    {
+                        await dbContext.SaveChangesAsync(CancellationToken.None);
+                        return;
+                    }
+                    catch (DbUpdateConcurrencyException ex)
+                    {
+                        foreach (var entry in ex.Entries)
+                        {
+                            await entry.ReloadAsync(CancellationToken.None);
+                        }
+
+                        var userEntry = dbContext.Entry(user);
+                        if (userEntry.State == EntityState.Modified)
+                        {
+                            await userEntry.ReloadAsync(CancellationToken.None);
+                        }
+
+                        user = userEntry.State == EntityState.Detached ? null : user;
+                    }
                 }
 
-                if (attempt < MaxStampAttempts)
-                {
-                    user = await dbContext.ReloadUserAsync(user, userId, userManager);
-                }
+                logger.LogError("Security stamp rotation failed for user {UserId} during session revocation", userId);
+                throw new InvalidOperationException("Security stamp rotation failed during session revocation.");
             }
-
-            if (user is null)
+            finally
             {
-                return;
+                await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
             }
-
-            logger.LogError("Security stamp rotation failed for user {UserId} during session revocation", userId);
-            throw new InvalidOperationException("Security stamp rotation failed during session revocation.");
         }
+    }
 
-        /// <summary>
-        /// Returns a fresh copy of the user: reloads the tracked entity (a plain re-fetch would return the same stale
-        /// tracked instance) or fetches it again when it is not tracked by this context.
-        /// </summary>
-        private async Task<ApplicationUser?> ReloadUserAsync(ApplicationUser user, Guid userId,
-            UserManager<ApplicationUser> userManager)
+    /// <summary>
+    /// Generates a new security stamp in the same format as ASP.NET Core Identity: 20 cryptographically random
+    /// bytes encoded as RFC 4648 Base32 (uppercase, no padding; 32 characters).
+    /// </summary>
+    private static string NewSecurityStamp()
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bytes = RandomNumberGenerator.GetBytes(20);
+        var result = new StringBuilder(32);
+
+        for (var offset = 0; offset < bytes.Length; offset += 5)
         {
-            var entry = dbContext.Entry(user);
-            if (entry.State == EntityState.Detached)
+            // 5 bytes = 40 bits = 8 Base32 characters; 20 bytes divide evenly, so no padding is needed.
+            ulong chunk = 0;
+            for (var i = 0; i < 5; i++)
             {
-                return await userManager.FindByIdAsync(userId.ToString());
+                chunk = (chunk << 8) | bytes[offset + i];
             }
 
-            await entry.ReloadAsync(CancellationToken.None);
-            return entry.State == EntityState.Detached ? null : user;
+            for (var shift = 35; shift >= 0; shift -= 5)
+            {
+                result.Append(alphabet[(int)((chunk >> shift) & 0x1F)]);
+            }
         }
+
+        return result.ToString();
     }
 }

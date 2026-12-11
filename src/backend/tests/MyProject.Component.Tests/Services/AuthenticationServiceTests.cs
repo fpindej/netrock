@@ -77,7 +77,7 @@ public class AuthenticationServiceTests : IDisposable
         _auditService = Substitute.For<IAuditService>();
 
         _tokenSessionService = new TokenSessionService(
-            _tokenProvider, _timeProvider, _cookieService, _userManager, _hybridCache,
+            _tokenProvider, _timeProvider, _cookieService, _hybridCache,
             authOptions, _dbContext, Substitute.For<ILogger<TokenSessionService>>());
 
         _sut = new AuthenticationService(
@@ -759,6 +759,7 @@ public class AuthenticationServiceTests : IDisposable
     {
         var userId = Guid.NewGuid();
         var user = CreateTestUser(userId, "reused@test.com");
+        user.SecurityStamp = "original-stamp";
 
         _dbContext.Users.Add(user);
         _dbContext.RefreshTokens.Add(new RefreshToken
@@ -773,11 +774,10 @@ public class AuthenticationServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        _userManager.FindByIdAsync(userId.ToString()).Returns(user);
-
         await _sut.RefreshTokenAsync("reused-token");
 
-        await _userManager.Received(1).UpdateSecurityStampAsync(user);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == userId);
+        Assert.NotEqual("original-stamp", stored.SecurityStamp);
         await _hybridCache.Received(1).RemoveAsync(
             CacheKeys.SecurityStamp(userId), Arg.Any<CancellationToken>());
     }
@@ -845,6 +845,8 @@ public class AuthenticationServiceTests : IDisposable
     {
         var userId = Guid.NewGuid();
         var user = CreateTestUser(userId);
+        user.SecurityStamp = "original-stamp";
+        _dbContext.Users.Add(user);
         _userContext.UserId.Returns(userId);
         _userManager.FindByIdAsync(userId.ToString()).Returns(user);
         _userManager.CheckPasswordAsync(user, "current").Returns(true);
@@ -868,7 +870,8 @@ public class AuthenticationServiceTests : IDisposable
 
         var token = Assert.Single(_dbContext.RefreshTokens);
         Assert.True(token.IsInvalidated);
-        await _userManager.Received(1).UpdateSecurityStampAsync(user);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == userId);
+        Assert.NotEqual("original-stamp", stored.SecurityStamp);
     }
 
     [Fact]
@@ -973,12 +976,15 @@ public class AuthenticationServiceTests : IDisposable
     {
         var userId = Guid.NewGuid();
         var user = CreateTestUser(userId);
+        user.SecurityStamp = "original-stamp";
+        _dbContext.Users.Add(user);
+        await _dbContext.SaveChangesAsync();
         _userContext.UserId.Returns(userId);
-        _userManager.FindByIdAsync(userId.ToString()).Returns(user);
 
         await _sut.Logout();
 
-        await _userManager.Received(1).UpdateSecurityStampAsync(user);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == userId);
+        Assert.NotEqual("original-stamp", stored.SecurityStamp);
         await _hybridCache.Received(1).RemoveAsync(
             CacheKeys.SecurityStamp(userId), Arg.Any<CancellationToken>());
     }

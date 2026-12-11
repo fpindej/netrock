@@ -294,9 +294,10 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.PasswordPolicyViolation);
         }
 
-        await tokenSessionService.RevokeUserTokensAsync(userId.Value);
-
+        // Audit first (LogAsync never throws); the revocation that follows is not cancellable.
         await auditService.LogAsync(AuditActions.PasswordChange, userId: userId.Value, ct: cancellationToken);
+
+        await tokenSessionService.RevokeUserTokensAsync(userId.Value);
 
         return Result.Success();
     }
@@ -358,12 +359,14 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.PasswordPolicyViolation);
         }
 
+        // The password is already reset: nothing between here and the revocation may observe client cancellation,
+        // or a disconnect could leave refresh tokens alive after a reset. Audit first (LogAsync never throws).
         emailToken.IsUsed = true;
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        await tokenSessionService.RevokeUserTokensAsync(user.Id);
+        await dbContext.SaveChangesAsync(CancellationToken.None);
 
         await auditService.LogAsync(AuditActions.PasswordReset, userId: user.Id, ct: cancellationToken);
+
+        await tokenSessionService.RevokeUserTokensAsync(user.Id);
 
         return Result.Success();
     }

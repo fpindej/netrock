@@ -296,13 +296,20 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.LockFailed);
         }
 
-        await RevokeUserSessionsAsync(user, userId);
-        await InvalidateUserCacheAsync(userId);
+        // Audit first (LogAsync never throws), then revoke; the user cache is evicted even if revocation throws.
+        await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
+            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
         logger.LogWarning("User '{UserId}' has been locked out by admin '{CallerUserId}'",
             userId, callerUserId);
 
-        await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
+        try
+        {
+            await RevokeUserSessionsAsync(userId);
+        }
+        finally
+        {
+            await InvalidateUserCacheAsync(userId);
+        }
 
         return Result.Success();
     }
@@ -592,19 +599,33 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.DisableTwoFactorFailed);
         }
 
-        await userManager.ResetAuthenticatorKeyAsync(user);
-        await RevokeUserSessionsAsync(user, userId);
-        await InvalidateUserCacheAsync(userId);
-        logger.LogWarning("Two-factor authentication disabled for user '{UserId}' by admin '{CallerUserId}'",
-            userId, callerUserId);
-
         var metadata = reason is not null
             ? JsonSerializer.Serialize(new { reason })
             : null;
 
+        // Audit first (LogAsync never throws). 2FA is already disabled at this point, so sessions are revoked and
+        // the user cache evicted even if the authenticator reset (UserManager, cancellable) or revocation throws.
         await auditService.LogAsync(AuditActions.AdminDisableTwoFactor, userId: callerUserId,
             targetEntityType: "User", targetEntityId: userId,
             metadata: metadata, ct: cancellationToken);
+        logger.LogWarning("Two-factor authentication disabled for user '{UserId}' by admin '{CallerUserId}'",
+            userId, callerUserId);
+
+        try
+        {
+            await userManager.ResetAuthenticatorKeyAsync(user);
+        }
+        finally
+        {
+            try
+            {
+                await RevokeUserSessionsAsync(userId);
+            }
+            finally
+            {
+                await InvalidateUserCacheAsync(userId);
+            }
+        }
 
         var email = user.Email ?? user.UserName ?? string.Empty;
         var model = new AdminDisableTwoFactorModel(user.UserName ?? email, reason);
@@ -825,8 +846,8 @@ internal class AdminService(
     /// forcing re-authentication on all devices. Deliberately not cancellable: the shared revocation always
     /// rotates the stamp (with retries), even if token invalidation throws or the client disconnects.
     /// </summary>
-    private Task RevokeUserSessionsAsync(ApplicationUser user, Guid userId)
-        => dbContext.RevokeUserSessionsAsync(userId, userManager, hybridCache, logger, user);
+    private Task RevokeUserSessionsAsync(Guid userId)
+        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, logger);
 
     private async Task<IList<string>> GetUserRolesAsync(Guid userId)
     {

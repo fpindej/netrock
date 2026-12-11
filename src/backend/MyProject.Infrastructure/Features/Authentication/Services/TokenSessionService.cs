@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
@@ -78,7 +77,6 @@ internal class TokenSessionService(
     ITokenProvider tokenProvider,
     TimeProvider timeProvider,
     ICookieService cookieService,
-    UserManager<ApplicationUser> userManager,
     HybridCache hybridCache,
     IOptions<AuthenticationOptions> authenticationOptions,
     MyProjectDbContext dbContext,
@@ -251,7 +249,7 @@ internal class TokenSessionService(
     /// the security stamp is always rotated (with retries), even if refresh token invalidation throws.
     /// </remarks>
     public Task RevokeUserTokensAsync(Guid userId)
-        => dbContext.RevokeUserSessionsAsync(userId, userManager, hybridCache, logger);
+        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, logger);
 
     /// <inheritdoc />
     public void SetAuthCookies(string accessToken, string refreshToken, bool persistent,
@@ -384,7 +382,21 @@ internal class TokenSessionService(
     private async Task<Result<AuthenticationOutput>> RevokeForReuseAsync(RefreshToken storedToken, bool useCookies)
     {
         // The revocation invalidates this token along with every other token of the user. Not cancellable.
-        await RevokeUserTokensAsync(storedToken.UserId);
+        try
+        {
+            await RevokeUserTokensAsync(storedToken.UserId);
+        }
+        catch
+        {
+            // Never leave a replayed token's cookies in place, even if the revocation itself failed.
+            if (useCookies)
+            {
+                DeleteAuthCookies();
+            }
+
+            throw;
+        }
+
         return Fail(ErrorMessages.Auth.TokenReused, useCookies);
     }
 

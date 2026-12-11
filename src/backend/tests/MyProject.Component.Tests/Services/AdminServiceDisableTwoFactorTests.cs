@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Caching.Hybrid;
+using MyProject.Application.Caching.Constants;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
@@ -191,12 +193,17 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
     {
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
+        target.SecurityStamp = "original-stamp";
+        _dbContext.Users.Add(target);
+        await _dbContext.SaveChangesAsync();
         _userManager.SetTwoFactorEnabledAsync(target, false).Returns(IdentityResult.Success);
         _userManager.ResetAuthenticatorKeyAsync(target).Returns(IdentityResult.Success);
 
         await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
 
-        await _userManager.Received(1).UpdateSecurityStampAsync(target);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId);
+        Assert.NotEqual("original-stamp", stored.SecurityStamp);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>());
     }
 
     [Fact]
