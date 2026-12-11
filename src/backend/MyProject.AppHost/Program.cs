@@ -7,8 +7,8 @@ var apiPort = int.TryParse(builder.Configuration["Ports:Api"], out var ap) ? ap 
 // stack lives in one predictable range - no collisions between projects.
 var pgAdminPort = frontendPort + 3;
 var postgresPort = frontendPort + 4;
-var minioPort = frontendPort + 5;
-var minioConsolePort = frontendPort + 6;
+var storagePort = frontendPort + 5;
+var storageConsolePort = frontendPort + 6;
 var mailpitSmtpPort = frontendPort + 7;
 var mailpitHttpPort = frontendPort + 8;
 
@@ -35,10 +35,17 @@ if (builder.ExecutionContext.IsRunMode)
 
 var db = postgres.AddDatabase("Database");
 
-var storage = builder.AddMinioContainer("storage", rootUser: storageUser, rootPassword: storagePassword)
-    .WithEndpoint("http", e => e.Port = minioPort)
-    .WithEndpoint("console", e => e.Port = minioConsolePort)
-    .WithDataVolume("{INIT_PROJECT_SLUG}-storage-data");
+// RustFS (S3-compatible). The API creates the bucket itself on the first S3 health
+// check (/health, /health/ready) or the first upload, whichever comes first, so no
+// AddBucket here. The volume name differs from the old MinIO one on purpose: RustFS
+// runs as UID 10001 and may fail on a MinIO volume, blocking the stack via WaitFor.
+var storage = builder.AddRustFs("storage",
+        accessKey: storageUser,
+        secretKey: storagePassword,
+        port: storagePort,
+        consolePort: storageConsolePort)
+    .WithImageTag("1.0.7")
+    .WithDataVolume("{INIT_PROJECT_SLUG}-rustfs-data");
 
 // ── API ─────────────────────────────────────────────────────────────────────
 // Migrations and seeding are handled by the API on startup (development only).
@@ -54,9 +61,9 @@ var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.
     .WaitFor(db)
     .WaitFor(storage)
     .WithEnvironment("Authentication__Jwt__Key", jwtSecret)
-    .WithEnvironment("FileStorage__Endpoint", storage.GetEndpoint("http"))
-    .WithEnvironment("FileStorage__AccessKey", storage.Resource.RootUser)
-    .WithEnvironment("FileStorage__SecretKey", storage.Resource.PasswordParameter)
+    .WithEnvironment("FileStorage__Endpoint", storage.Resource.PrimaryEndpoint)
+    .WithEnvironment("FileStorage__AccessKey", storage.Resource.AccessKey)
+    .WithEnvironment("FileStorage__SecretKey", storage.Resource.SecretKey)
     .WithEnvironment("FileStorage__BucketName", "{INIT_PROJECT_SLUG}-files")
     .WithEnvironment("FileStorage__UseSSL", "false");
 

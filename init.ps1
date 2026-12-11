@@ -415,7 +415,7 @@ function ConvertTo-JsonStringContent {
 function ConvertTo-KebabCase {
     param([string]$Text)
     # ToLowerInvariant, not ToLower: under a tr-TR culture "I" lowercases to a dotless
-    # "i", which is not valid in Docker volume or MinIO bucket names.
+    # "i", which is not valid in Docker volume or S3 bucket names.
     ($Text -creplace '([a-z])([A-Z])', '$1-$2').ToLowerInvariant()
 }
 
@@ -1207,7 +1207,7 @@ else {
     Write-Host "  dotnet run --project src/backend/$NewName.AppHost"
     Write-Host ""
     Write-Host "  The Aspire Dashboard URL appears in the console." -ForegroundColor DarkGray
-    Write-Host "  All service URLs (API, pgAdmin, MinIO) are visible in the Dashboard." -ForegroundColor DarkGray
+    Write-Host "  All service URLs (API, pgAdmin, RustFS) are visible in the Dashboard." -ForegroundColor DarkGray
     Write-Host ""
     Write-Host "  Completed in ${elapsed}s" -ForegroundColor DarkGray
     Write-Host ""

@@ -5,7 +5,7 @@ NETrock - .NET 10 API (Clean Architecture) + SvelteKit frontend (Svelte 5), full
 **The backend API is the core of the project.** It is a public-facing API designed to serve any client - multiple frontends, mobile apps, other backends, third-party integrations. The SvelteKit frontend is a fully functional reference client, not a throwaway. Treat every API change as if unknown consumers depend on it.
 
 ```
-Frontend (SvelteKit :5173) → /api/* proxy → Backend API (.NET :8080) → PostgreSQL / MinIO
+Frontend (SvelteKit :5173) → /api/* proxy → Backend API (.NET :8080) → PostgreSQL / S3 storage (RustFS locally)
 Backend layers: WebApi → Application ← Infrastructure → Domain + Shared
 ```
 

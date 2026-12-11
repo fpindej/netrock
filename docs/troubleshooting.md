@@ -118,8 +118,8 @@ Unblock-File .\init.ps1
 | +2 | API |
 | +3 | pgAdmin |
 | +4 | PostgreSQL |
-| +5 | MinIO |
-| +6 | MinIO Console |
+| +5 | RustFS (S3 API) |
+| +6 | RustFS Console |
 | +7 | MailPit SMTP |
 | +8 | MailPit HTTP |
 
@@ -148,7 +148,7 @@ This restores tools declared in `.config/dotnet-tools.json`, including `dotnet-e
 
 ### Docker is not running
 
-**Cause:** Aspire uses Docker to run infrastructure containers (PostgreSQL, MinIO). Docker Desktop must be running.
+**Cause:** Aspire uses Docker to run infrastructure containers (PostgreSQL, RustFS). Docker Desktop must be running.
 
 **Fix:**
 
@@ -197,11 +197,21 @@ dotnet run --project src/backend/MyProject.AppHost
 
 **Fix:** The `appsettings.Development.json` has standalone defaults (localhost:5432) for running without Aspire. When running under Aspire, these are overridden automatically. If you see connection issues, check that the `db` resource in `MyProject.AppHost/Program.cs` is healthy and that no conflicting `ConnectionStrings__Database` environment variable is set in your shell.
 
-### MinIO bucket not created
+### Old MinIO storage volume left behind after upgrading
 
-**Cause:** The storage service didn't initialize properly, or the bucket name doesn't match configuration.
+**Cause:** Older versions of this template ran MinIO for local file storage and kept its data in the `<project-slug>-storage-data` volume. RustFS uses a separate `<project-slug>-rustfs-data` volume, so the old one is no longer used (its files, such as avatars, are not migrated).
 
-**Fix:** Access the MinIO Console from the Aspire Dashboard - look for the `storage` resource and click its endpoint link.
+**Fix:** Remove the unused volume to free disk space:
+
+```bash
+docker volume rm <project-slug>-storage-data
+```
+
+### Storage bucket not created
+
+**Cause:** The API creates the bucket itself the first time it touches storage: on the first S3 health check (`/health` or `/health/ready`) or the first upload (`S3FileStorageService`), whichever comes first. Until then it does not exist. If it is still missing after that, the storage service didn't initialize properly or the bucket name doesn't match configuration.
+
+**Fix:** Check the `api` resource logs in the Aspire Dashboard for file storage errors, then open the RustFS Console from the Dashboard - look for the `storage` resource and click its `console` endpoint link (log in with the `storage-user` / `storage-password` AppHost parameters).
 
 ---
 
@@ -465,7 +475,7 @@ Use the Superuser for full access. Create additional users with lower roles to t
 
 ### How do I reset everything?
 
-Stop the Aspire AppHost (Ctrl+C) - all containers stop and system resources are freed. Data persists in named Docker volumes (PostgreSQL and MinIO). To wipe everything and start fresh, remove the volumes:
+Stop the Aspire AppHost (Ctrl+C) - all containers stop and system resources are freed. Data persists in named Docker volumes (PostgreSQL and RustFS). To wipe everything and start fresh, remove the volumes:
 
 ```bash
 docker volume ls | grep <project-slug>

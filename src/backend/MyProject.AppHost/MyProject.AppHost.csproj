@@ -14,7 +14,7 @@
         <PackageReference Include="Aspire.Hosting.PostgreSQL" />
         <PackageReference Include="Aspire.Hosting.JavaScript" />
         <PackageReference Include="CommunityToolkit.Aspire.Hosting.MailPit" />
-        <PackageReference Include="CommunityToolkit.Aspire.Hosting.Minio" />
+        <PackageReference Include="CommunityToolkit.Aspire.Hosting.RustFs" />
     </ItemGroup>
 
 </Project>

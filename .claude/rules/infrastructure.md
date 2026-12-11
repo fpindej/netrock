@@ -11,7 +11,7 @@ Extends CLAUDE.md with Aspire, NuGet, and Docker patterns.
 
 ## Aspire (Local Dev)
 - Run: `dotnet run --project src/backend/MyProject.AppHost`
-- Launches PostgreSQL, MinIO, MailPit, API, and Frontend
+- Launches PostgreSQL, RustFS, MailPit, API, and Frontend
 - Logging: Serilog bridges to OTEL via `writeToProviders: true` - do NOT add `Serilog.Sinks.OpenTelemetry` (causes duplicate logs)
 
 ## NuGet

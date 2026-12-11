@@ -25,7 +25,7 @@
 | **Admin Panel API** | User CRUD with search/pagination, custom role management with permission editor, role assignment with hierarchy enforcement, background job management, OAuth provider configuration, 2FA management |
 | **Background Jobs** | Hangfire with PostgreSQL persistence - recurring jobs via `IRecurringJobDefinition`, fire-and-forget, admin dashboard with trigger/pause/resume/restore, persistent pause state |
 | **Email** | MailKit SMTP with configurable enable/disable toggle, Fluid (Liquid) template engine with shared HTML base layout. Resilient delivery: when job scheduling is enabled, sends are queued as Hangfire jobs with automatic retries and exponential backoff (5 attempts, 30s to 1h), failed sends stay in Hangfire storage (visible in the development dashboard) for manual retry. Templates for verification, password reset, admin-initiated reset, invitation, and 2FA disable notification. MailPit integration for local email testing via Aspire |
-| **File Storage** | S3-compatible blob storage via `IFileStorageService` - MinIO locally, any S3 provider in production (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2). Avatar upload with SkiaSharp image processing (resize to 512x512, WebP compression) |
+| **File Storage** | S3-compatible blob storage via `IFileStorageService` - RustFS locally, any S3 provider in production (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2). Avatar upload with SkiaSharp image processing (resize to 512x512, WebP compression) |
 | **PII Compliance** | `users.view_pii` permission gates personal data visibility. Emails masked to `j***@g***.com`, phone numbers to `***`. Self-view exemption. No PII in logs, URLs, or error responses |
 | **Health Checks** | `/health` (all), `/health/ready` (DB + S3), `/health/live` (liveness) - Docker healthcheck integration |
 | **Search** | User lookup with search and pagination, PostgreSQL trigram similarity function pre-registered for custom use |
@@ -58,7 +58,7 @@
 
 | Feature | Implementation |
 |---|---|
-| **Aspire Local Dev** | One `dotnet run` for the full stack - API, frontend (hot-reload), PostgreSQL, MinIO (S3 storage), MailPit (email testing), OpenTelemetry Dashboard with traces, logs, and metrics |
+| **Aspire Local Dev** | One `dotnet run` for the full stack - API, frontend (hot-reload), PostgreSQL, RustFS (S3 storage), MailPit (email testing), OpenTelemetry Dashboard with traces, logs, and metrics |
 | **Production Docker** | Multi-stage Dockerfiles for API (.NET) and frontend (Node), dev config stripping, non-root users, health probe binary. Deploy to any platform - Docker Compose, Coolify, Railway, Kubernetes |
 | **Init Script** | Interactive project bootstrapping - renames solution, configures ports, creates migration, launches Aspire. Works on macOS, Linux, and Windows |
 | **CI Pipeline** | GitHub Actions with smart path filtering - backend-only PRs skip frontend checks and vice versa. Coverage reports with ReportGenerator |

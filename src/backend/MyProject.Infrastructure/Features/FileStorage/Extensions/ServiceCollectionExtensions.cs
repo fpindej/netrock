@@ -1,3 +1,4 @@
+using Amazon.Runtime;
 using Amazon.S3;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,11 +35,16 @@ public static class ServiceCollectionExtensions
 
             services.AddSingleton<IAmazonS3>(_ =>
             {
+                // Flexible checksums only when an operation requires them. The SDK v4
+                // default (WHEN_SUPPORTED) sends aws-chunked trailing checksums that
+                // several S3-compatible providers handle poorly or not at all.
                 var config = new AmazonS3Config
                 {
                     ServiceURL = options.Endpoint,
                     ForcePathStyle = true,
-                    UseHttp = !options.UseSSL
+                    UseHttp = !options.UseSSL,
+                    RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
+                    ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED
                 };
 
                 if (!string.IsNullOrEmpty(options.Region))

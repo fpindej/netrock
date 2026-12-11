@@ -19,8 +19,8 @@ public class FileStorageOptionsValidationTests
         var options = new FileStorageOptions
         {
             Endpoint = "http://storage:9000",
-            AccessKey = "minioadmin",
-            SecretKey = "minioadmin",
+            AccessKey = "test-key",
+            SecretKey = "test-key",
             BucketName = "test-files"
         };
 
@@ -35,8 +35,8 @@ public class FileStorageOptionsValidationTests
         var options = new FileStorageOptions
         {
             Endpoint = "",
-            AccessKey = "minioadmin",
-            SecretKey = "minioadmin",
+            AccessKey = "test-key",
+            SecretKey = "test-key",
             BucketName = "test-files"
         };
 
@@ -52,7 +52,7 @@ public class FileStorageOptionsValidationTests
         {
             Endpoint = "http://storage:9000",
             AccessKey = "",
-            SecretKey = "minioadmin",
+            SecretKey = "test-key",
             BucketName = "test-files"
         };
 
@@ -67,7 +67,7 @@ public class FileStorageOptionsValidationTests
         var options = new FileStorageOptions
         {
             Endpoint = "http://storage:9000",
-            AccessKey = "minioadmin",
+            AccessKey = "test-key",
             SecretKey = "",
             BucketName = "test-files"
         };
@@ -83,8 +83,8 @@ public class FileStorageOptionsValidationTests
         var options = new FileStorageOptions
         {
             Endpoint = "http://storage:9000",
-            AccessKey = "minioadmin",
-            SecretKey = "minioadmin",
+            AccessKey = "test-key",
+            SecretKey = "test-key",
             BucketName = ""
         };
 
@@ -99,8 +99,8 @@ public class FileStorageOptionsValidationTests
         var options = new FileStorageOptions
         {
             Endpoint = "http://storage:9000",
-            AccessKey = "minioadmin",
-            SecretKey = "minioadmin",
+            AccessKey = "test-key",
+            SecretKey = "test-key",
             BucketName = "test-files",
             Region = null
         };

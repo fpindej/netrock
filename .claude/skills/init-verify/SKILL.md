@@ -19,7 +19,7 @@ When polishing UI in the template, run `/polish-ui` step 5 (browser verification
    - `git reset --hard "$PRE_INIT_SHA"` (the project hook blocks a bare `git reset --hard` - always pass the explicit target).
    - Delete untracked init artifacts: verify `git ls-files --others --exclude-standard` lists ONLY instantiation files, then remove them (the project hook blocks `git clean` - use the list + `rm`).
    - Delete gitignored leftovers too: the instantiation's `bin`/`obj` output is invisible to the untracked listing. Remove the renamed project trees wholesale (`rm -rf src/backend/<Name>.* src/backend/tests/<Name>.*`), then `find src/backend -type d -empty -delete`.
-   - Remove the Docker containers/volumes created since the snapshot (Aspire volumes are named `<name>-db-data`, `<name>-storage-data`).
+   - Remove the Docker containers/volumes created since the snapshot (Aspire volumes are named `<name>-db-data`, `<name>-rustfs-data`).
 8. **Apply findings pre-init**: fixes discovered during verification go into the template files (normal delegation rules), then commit. Repeat the loop if the fix needs visual confirmation.
 
 ## Evidence
