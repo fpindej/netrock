@@ -392,6 +392,7 @@ Files are split per feature: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audi
 1. Check the refresh token cookie - it may have expired or been invalidated by reuse detection
 2. For non-GET requests failing with 401, the user may need to retry the action manually after re-authentication
 3. Check the API logs for refresh token reuse detection warnings - this indicates a potential security event
+4. Concurrent refreshes of the same token (several tabs, or SSR and the browser refreshing at once) are absorbed by the reuse grace period (`Authentication:Jwt:RefreshToken:ReuseGracePeriod`, default 30 seconds). If users are logged out on every device after opening several tabs, check that it has not been set to `0`
 
 ### Permission changes not taking effect
 

@@ -1,9 +1,12 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Features.Audit;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Audit.Services;
+using MyProject.Infrastructure.Features.Jobs.Models;
 using MyProject.Infrastructure.Persistence;
 
 namespace MyProject.Component.Tests.Services;
@@ -84,6 +87,74 @@ public class AuditServiceTests : IDisposable
             _sut.LogAsync(AuditActions.LoginSuccess, userId: Guid.NewGuid()));
 
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task LogAsync_SaveFails_DetachesEventSoLaterSavesOnSharedContextSucceed()
+    {
+        // The interceptor rejects any save that still carries an added audit event, so the follow-up save
+        // (standing in for session revocation on the shared scoped context) only succeeds if it was detached.
+        var options = new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .AddInterceptors(new RejectAuditInsertInterceptor())
+            .Options;
+        await using var sharedContext = new MyProjectDbContext(options);
+        var sut = new AuditService(sharedContext, _timeProvider, _logger);
+
+        var exception = await Record.ExceptionAsync(() =>
+            sut.LogAsync(AuditActions.PasswordChange, userId: Guid.NewGuid()));
+
+        Assert.Null(exception);
+        Assert.Empty(sharedContext.ChangeTracker.Entries<AuditEvent>());
+
+        sharedContext.PausedJobs.Add(new PausedJob
+        {
+            Id = Guid.NewGuid(),
+            JobId = "follow-up",
+            OriginalCron = "* * * * *",
+            PausedAt = FixedUtcNow
+        });
+        await sharedContext.SaveChangesAsync();
+
+        Assert.Single(sharedContext.PausedJobs);
+        Assert.Empty(sharedContext.AuditEvents);
+    }
+
+    [Fact]
+    public async Task LogAsync_SaveCancelled_KeepsEventAddedSoLaterSavePersistsIt()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var exception = await Record.ExceptionAsync(() =>
+            _sut.LogAsync(AuditActions.PasswordChange, userId: Guid.NewGuid(), ct: cts.Token));
+
+        Assert.Null(exception);
+        var entry = Assert.Single(_dbContext.ChangeTracker.Entries<AuditEvent>());
+        Assert.Equal(EntityState.Added, entry.State);
+
+        // Stands in for the non-cancellable session revocation save on the shared scoped context.
+        await _dbContext.SaveChangesAsync(CancellationToken.None);
+
+        var stored = Assert.Single(_dbContext.AuditEvents.AsNoTracking());
+        Assert.Equal(AuditActions.PasswordChange, stored.Action);
+    }
+
+    /// <summary>
+    /// Fails every save that contains an added <see cref="AuditEvent"/>, simulating a persistent audit insert failure.
+    /// </summary>
+    private sealed class RejectAuditInsertInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var hasAddedAudit = eventData.Context is { } context
+                && context.ChangeTracker.Entries<AuditEvent>().Any(e => e.State == EntityState.Added);
+
+            return hasAddedAudit
+                ? throw new InvalidOperationException("simulated audit insert failure")
+                : ValueTask.FromResult(result);
+        }
     }
 
     #endregion

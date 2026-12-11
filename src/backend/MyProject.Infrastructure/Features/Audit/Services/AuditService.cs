@@ -10,7 +10,8 @@ namespace MyProject.Infrastructure.Features.Audit.Services;
 
 /// <summary>
 /// Append-only audit log service. <see cref="LogAsync"/> never throws to prevent
-/// audit instrumentation from breaking the main operation.
+/// audit instrumentation from breaking the main operation. An event whose save is cancelled by the caller stays
+/// tracked so a later save on the shared scoped context persists it; an event whose save fails is detached.
 /// </summary>
 internal class AuditService(
     MyProjectDbContext dbContext,
@@ -26,9 +27,11 @@ internal class AuditService(
         string? metadata = null,
         CancellationToken ct = default)
     {
+        AuditEvent? auditEvent = null;
+
         try
         {
-            var auditEvent = new AuditEvent
+            auditEvent = new AuditEvent
             {
                 Id = Guid.NewGuid(),
                 UserId = userId,
@@ -42,9 +45,40 @@ internal class AuditService(
             dbContext.AuditEvents.Add(auditEvent);
             await dbContext.SaveChangesAsync(ct);
         }
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
+        {
+            // The caller cancelled (for example a client disconnect), the insert itself did not fail. Keep the event
+            // Added so a later non-cancellable save on the shared context (session revocation) still persists it.
+            logger.LogWarning(ex, "Audit event '{Action}' for user '{UserId}' was cancelled and left pending",
+                action, userId);
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to log audit event '{Action}' for user '{UserId}'", action, userId);
+            DetachUnsaved(auditEvent);
+        }
+    }
+
+    /// <summary>
+    /// Detaches an audit event whose save failed. The DbContext is scoped and shared with the calling operation, so
+    /// leaving the entity <see cref="EntityState.Added"/> would make every later save in the request (for example
+    /// session revocation after a password change) retry the failing insert and fail too. Not used for caller
+    /// cancellation, where the event stays Added so a later non-cancellable save can complete it. Never throws.
+    /// </summary>
+    private void DetachUnsaved(AuditEvent? auditEvent)
+    {
+        if (auditEvent is null)
+        {
+            return;
+        }
+
+        try
+        {
+            dbContext.Entry(auditEvent).State = EntityState.Detached;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to detach unsaved audit event '{AuditEventId}'", auditEvent.Id);
         }
     }
 

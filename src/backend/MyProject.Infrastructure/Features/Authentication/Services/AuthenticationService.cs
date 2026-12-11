@@ -252,7 +252,7 @@ internal class AuthenticationService(
         if (userId.HasValue)
         {
             await auditService.LogAsync(AuditActions.Logout, userId: userId.Value, ct: cancellationToken);
-            await tokenSessionService.RevokeUserTokensAsync(userId.Value, cancellationToken);
+            await tokenSessionService.RevokeUserTokensAsync(userId.Value);
         }
     }
 
@@ -294,9 +294,10 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.PasswordPolicyViolation);
         }
 
-        await tokenSessionService.RevokeUserTokensAsync(userId.Value, cancellationToken);
-
+        // Audit first (LogAsync never throws); the revocation that follows is not cancellable.
         await auditService.LogAsync(AuditActions.PasswordChange, userId: userId.Value, ct: cancellationToken);
+
+        await tokenSessionService.RevokeUserTokensAsync(userId.Value);
 
         return Result.Success();
     }
@@ -358,12 +359,26 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.PasswordPolicyViolation);
         }
 
-        emailToken.IsUsed = true;
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        await tokenSessionService.RevokeUserTokensAsync(user.Id, cancellationToken);
-
+        // The password is already reset: nothing between here and the revocation may observe client cancellation,
+        // or a disconnect could leave refresh tokens alive after a reset. Audit first (LogAsync never throws), then
+        // consume the email token; sessions are revoked even if that save throws.
         await auditService.LogAsync(AuditActions.PasswordReset, userId: user.Id, ct: cancellationToken);
+
+        try
+        {
+            emailToken.IsUsed = true;
+            await dbContext.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Log before the finally: if the revocation throws too, its exception replaces this one.
+            logger.LogError(ex, "Failed to mark password reset token as used for user '{UserId}'", user.Id);
+            throw;
+        }
+        finally
+        {
+            await tokenSessionService.RevokeUserTokensAsync(user.Id);
+        }
 
         return Result.Success();
     }

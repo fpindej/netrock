@@ -14,6 +14,7 @@ using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
@@ -295,13 +296,20 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.LockFailed);
         }
 
-        await RevokeUserSessionsAsync(user, userId, cancellationToken);
-        await InvalidateUserCacheAsync(userId);
+        // Audit first (LogAsync never throws), then revoke; the user cache is evicted even if revocation throws.
+        await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
+            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
         logger.LogWarning("User '{UserId}' has been locked out by admin '{CallerUserId}'",
             userId, callerUserId);
 
-        await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
+        try
+        {
+            await RevokeUserSessionsAsync(userId);
+        }
+        finally
+        {
+            await InvalidateUserCacheAsync(userId);
+        }
 
         return Result.Success();
     }
@@ -591,19 +599,39 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.DisableTwoFactorFailed);
         }
 
-        await userManager.ResetAuthenticatorKeyAsync(user);
-        await RevokeUserSessionsAsync(user, userId, cancellationToken);
-        await InvalidateUserCacheAsync(userId);
-        logger.LogWarning("Two-factor authentication disabled for user '{UserId}' by admin '{CallerUserId}'",
-            userId, callerUserId);
-
         var metadata = reason is not null
             ? JsonSerializer.Serialize(new { reason })
             : null;
 
+        // Audit first (LogAsync never throws). 2FA is already disabled at this point, so sessions are revoked and
+        // the user cache evicted even if the authenticator reset (UserManager, cancellable) or revocation throws.
         await auditService.LogAsync(AuditActions.AdminDisableTwoFactor, userId: callerUserId,
             targetEntityType: "User", targetEntityId: userId,
             metadata: metadata, ct: cancellationToken);
+        logger.LogWarning("Two-factor authentication disabled for user '{UserId}' by admin '{CallerUserId}'",
+            userId, callerUserId);
+
+        try
+        {
+            await userManager.ResetAuthenticatorKeyAsync(user);
+        }
+        catch (Exception ex)
+        {
+            // Log before the finally: if the revocation throws too, its exception replaces this one.
+            logger.LogError(ex, "Authenticator reset failed for user '{UserId}' during admin 2FA disable", userId);
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await RevokeUserSessionsAsync(userId);
+            }
+            finally
+            {
+                await InvalidateUserCacheAsync(userId);
+            }
+        }
 
         var email = user.Email ?? user.UserName ?? string.Empty;
         var model = new AdminDisableTwoFactorModel(user.UserName ?? email, reason);
@@ -821,28 +849,11 @@ internal class AdminService(
 
     /// <summary>
     /// Revokes all active refresh tokens for a user and rotates their security stamp,
-    /// forcing re-authentication on all devices.
+    /// forcing re-authentication on all devices. Deliberately not cancellable: the shared revocation always
+    /// rotates the stamp (with retries), even if token invalidation throws or the client disconnects.
     /// </summary>
-    private async Task RevokeUserSessionsAsync(ApplicationUser user, Guid userId,
-        CancellationToken cancellationToken)
-    {
-        var tokens = await dbContext.RefreshTokens
-            .Where(rt => rt.UserId == userId && !rt.IsInvalidated)
-            .ToListAsync(cancellationToken);
-
-        foreach (var token in tokens)
-        {
-            token.IsInvalidated = true;
-        }
-
-        if (tokens.Count > 0)
-        {
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
-
-        await userManager.UpdateSecurityStampAsync(user);
-        await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), cancellationToken);
-    }
+    private Task RevokeUserSessionsAsync(Guid userId)
+        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, logger);
 
     private async Task<IList<string>> GetUserRolesAsync(Guid userId)
     {
