@@ -10,6 +10,24 @@ updates:
       prefix: "chore"
     labels:
       - backend
+    # Framework-aligned packages ship a new major with each .NET release and
+    # target that release's TFM. Move them with the TargetFramework upgrade
+    # (Directory.Build.props), not one by one.
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Bcl.Cryptography"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.Security.Cryptography.Pkcs"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet-ef"
+        update-types: ["version-update:semver-major"]
     groups:
       # Listed first: a dependency joins the first group it matches, and Aspire
       # packages (and the toolkit integrations) must move in lockstep.
