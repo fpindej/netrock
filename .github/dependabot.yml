@@ -22,8 +22,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.Bcl.Cryptography"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "System.Security.Cryptography.Pkcs"
-        update-types: ["version-update:semver-major"]
       - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
         update-types: ["version-update:semver-major"]
       - dependency-name: "dotnet-ef"
