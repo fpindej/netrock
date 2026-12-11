@@ -4,6 +4,7 @@ using Hangfire.States;
 using Hangfire.Storage;
 using Microsoft.Extensions.Logging;
 using MyProject.Application.Features.Email;
+using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Email.Jobs;
 using MyProject.Infrastructure.Features.Email.Services;
 
@@ -12,11 +13,12 @@ namespace MyProject.Component.Tests.Services;
 public class BackgroundEmailServiceTests
 {
     private readonly IBackgroundJobClient _backgroundJobClient = Substitute.For<IBackgroundJobClient>();
+    private readonly CapturingLogger<BackgroundEmailService> _logger = new();
     private readonly BackgroundEmailService _sut;
 
     public BackgroundEmailServiceTests()
     {
-        _sut = new BackgroundEmailService(_backgroundJobClient, Substitute.For<ILogger<BackgroundEmailService>>());
+        _sut = new BackgroundEmailService(_backgroundJobClient, _logger);
     }
 
     private static EmailMessage CreateMessage() =>
@@ -73,5 +75,21 @@ public class BackgroundEmailServiceTests
         Assert.Equal(typeof(EmailDeliveryJob), deserialized.Type);
         Assert.Equal(message, Assert.IsType<EmailMessage>(deserialized.Args[0]));
         Assert.Equal(CancellationToken.None, deserialized.Args[1]);
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_LogsJobIdAndSubjectButNeverRecipient()
+    {
+        _backgroundJobClient.Create(Arg.Any<Job>(), Arg.Any<IState>()).Returns("job-42");
+        var message = CreateMessage();
+
+        await _sut.SendEmailAsync(message, CancellationToken.None);
+
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Information, entry.Level);
+        Assert.Contains("job-42", entry.Message);
+        Assert.Contains(message.Subject, entry.Message);
+        Assert.DoesNotContain(message.To, entry.Message);
+        Assert.DoesNotContain(entry.Values, v => v.Value?.ToString()?.Contains(message.To) == true);
     }
 }
