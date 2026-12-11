@@ -45,10 +45,10 @@ Two layers: `lib/api/` (auth-agnostic client factory) and `lib/auth/` (all auth 
 | `createApiClient(fetch?, baseUrl?, middleware?)` | `$lib/api` | Creates typed openapi-fetch client. Server load functions pass `fetch` + `url.origin`. |
 | `browserClient` | `$lib/api` | Singleton for client-side code. Created bare - auth wired at runtime. |
 | `initBrowserAuth(middleware)` | `$lib/api` | Registers auth middleware on `browserClient` exactly once (idempotent guard). |
-| `createAuthMiddleware(fetch, baseUrl, onAuthFailure?)` | `$lib/auth` | 401 -> deduplicated refresh -> retry idempotent methods only. |
+| `createAuthMiddleware(fetch, baseUrl, onAuthFailure?)` | `$lib/auth` | Challenge 401 -> deduplicated refresh -> replay the request once (all methods). |
 | `getUser(fetch, origin)` | `$lib/auth` | Returns `GetUserResult` - distinguishes "not authenticated" from "backend unavailable". |
 
-**Auth middleware flow**: 401 -> deduplicated refresh -> retry GET/HEAD/OPTIONS only. Non-idempotent methods return 401 to caller (prevents double-submission).
+**Auth middleware flow**: 401 with code `auth_not_authenticated` (or any body-less 401 on `HEAD`) -> deduplicated refresh -> replay once from a pristine clone captured in `onRequest` (all methods - the challenge fires before the endpoint runs, so nothing was executed). Business 401s (wrong password, 2FA code, etc.) are never refreshed or replayed. Never retry with the already-sent `Request`: SvelteKit's server `fetch` mutates it with the stale `cookie` header.
 
 ### Type Generation
 

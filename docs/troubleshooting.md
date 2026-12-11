@@ -382,15 +382,16 @@ Files are split per feature: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audi
 
 **Cause:** The frontend auth middleware intercepts 401 responses and attempts a single token refresh (`POST /api/auth/refresh`). Key behaviors:
 
+- Only the authentication challenge triggers a refresh - a 401 whose ProblemDetails `code` is `auth_not_authenticated` (or any 401 on a `HEAD` request, which cannot carry a body). Business 401s such as wrong password or wrong 2FA code pass through untouched
 - Concurrent 401s share a single refresh attempt (deduplicated)
-- After a successful refresh, only **idempotent** requests (`GET`, `HEAD`, `OPTIONS`) are automatically retried
-- Non-idempotent requests (`POST`, `PUT`, `PATCH`, `DELETE`) that receive a 401 are **not retried** - the 401 propagates to the caller
+- After a successful refresh, the original request is replayed **once** for every method (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, ...). This is safe because the challenge 401 is returned before the endpoint runs. If the replay also returns 401, that 401 propagates to the caller
+- The replay is built from a pristine copy of the request taken before it was sent, so bodies (including multipart uploads) are preserved and, during SSR, SvelteKit attaches the refreshed cookies instead of the stale ones
 - If the refresh itself fails, the user is redirected to `/login`
 
 **Fix:** If you're seeing unexpected login redirects:
 
 1. Check the refresh token cookie - it may have expired or been invalidated by reuse detection
-2. For non-GET requests failing with 401, the user may need to retry the action manually after re-authentication
+2. If a request still fails with 401 right after a successful refresh, check that the backend challenge still emits the `auth_not_authenticated` code - the middleware only refreshes on that code
 3. Check the API logs for refresh token reuse detection warnings - this indicates a potential security event
 4. Concurrent refreshes of the same token (several tabs, or SSR and the browser refreshing at once) are absorbed by the reuse grace period (`Authentication:Jwt:RefreshToken:ReuseGracePeriod`, default 30 seconds). If users are logged out on every device after opening several tabs, check that it has not been set to `0`
 
