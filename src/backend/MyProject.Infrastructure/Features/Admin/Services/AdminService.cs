@@ -615,6 +615,12 @@ internal class AdminService(
         {
             await userManager.ResetAuthenticatorKeyAsync(user);
         }
+        catch (Exception ex)
+        {
+            // Log before the finally: if the revocation throws too, its exception replaces this one.
+            logger.LogError(ex, "Authenticator reset failed for user '{UserId}' during admin 2FA disable", userId);
+            throw;
+        }
         finally
         {
             try

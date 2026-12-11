@@ -26,9 +26,11 @@ internal class AuditService(
         string? metadata = null,
         CancellationToken ct = default)
     {
+        AuditEvent? auditEvent = null;
+
         try
         {
-            var auditEvent = new AuditEvent
+            auditEvent = new AuditEvent
             {
                 Id = Guid.NewGuid(),
                 UserId = userId,
@@ -45,6 +47,29 @@ internal class AuditService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to log audit event '{Action}' for user '{UserId}'", action, userId);
+            DetachUnsaved(auditEvent);
+        }
+    }
+
+    /// <summary>
+    /// Detaches an audit event whose save failed. The DbContext is scoped and shared with the calling operation, so
+    /// leaving the entity <see cref="EntityState.Added"/> would make every later save in the request (for example
+    /// session revocation after a password change) retry the failing insert and fail too. Never throws.
+    /// </summary>
+    private void DetachUnsaved(AuditEvent? auditEvent)
+    {
+        if (auditEvent is null)
+        {
+            return;
+        }
+
+        try
+        {
+            dbContext.Entry(auditEvent).State = EntityState.Detached;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to detach unsaved audit event '{AuditEventId}'", auditEvent.Id);
         }
     }
 
