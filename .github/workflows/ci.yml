@@ -51,25 +51,29 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      # Aspire CLI bundle (dashboard, DCP) that the AppHost build provisions on first use.
-      # No restore-keys: a bundle from another Aspire version must never be reused.
-      - uses: actions/cache@v6
-        with:
-          path: ~/.aspire
-          key: aspire-${{ runner.os }}-${{ hashFiles('src/backend/Directory.Packages.props') }}
-
-      # Explicit step so a slow or failed download surfaces here instead of as ASPIRE009
-      # (120s cap) mid-build. The version is read from Aspire.Hosting.AppHost, which
-      # DnxPinned pairs the CLI with.
-      - name: Provision Aspire CLI bundle
+      # The Aspire CLI version is read from Aspire.Hosting.AppHost, which DnxPinned pairs the CLI with.
+      - name: Read Aspire version
+        id: aspire
         run: |
           set -euo pipefail
           version=$(sed -n 's/.*Include="Aspire\.Hosting\.AppHost" Version="\([^"]*\)".*/\1/p' src/backend/Directory.Packages.props)
-          if [[ -z "$version" ]]; then
-            echo "::error::Aspire.Hosting.AppHost version not found in Directory.Packages.props"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Aspire.Hosting.AppHost needs a literal version in Directory.Packages.props (got '${version}')"
             exit 1
           fi
-          dotnet dnx --yes "aspire.cli@${version}" -- setup
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      # Aspire CLI bundle (dashboard, DCP) that the AppHost build provisions on first use.
+      # Keyed on the Aspire version only; no restore-keys, so another version's bundle is never reused.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.aspire
+          key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
+
+      # Explicit step so a slow or failed download surfaces here instead of as ASPIRE009
+      # (120s cap) mid-build.
+      - name: Provision Aspire CLI bundle
+        run: dotnet dnx --yes "aspire.cli@${{ steps.aspire.outputs.version }}" -- setup
 
       - name: Restore
         run: dotnet restore src/backend/MyProject.slnx
