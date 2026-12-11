@@ -120,6 +120,26 @@ public class AuditServiceTests : IDisposable
         Assert.Empty(sharedContext.AuditEvents);
     }
 
+    [Fact]
+    public async Task LogAsync_SaveCancelled_KeepsEventAddedSoLaterSavePersistsIt()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var exception = await Record.ExceptionAsync(() =>
+            _sut.LogAsync(AuditActions.PasswordChange, userId: Guid.NewGuid(), ct: cts.Token));
+
+        Assert.Null(exception);
+        var entry = Assert.Single(_dbContext.ChangeTracker.Entries<AuditEvent>());
+        Assert.Equal(EntityState.Added, entry.State);
+
+        // Stands in for the non-cancellable session revocation save on the shared scoped context.
+        await _dbContext.SaveChangesAsync(CancellationToken.None);
+
+        var stored = Assert.Single(_dbContext.AuditEvents.AsNoTracking());
+        Assert.Equal(AuditActions.PasswordChange, stored.Action);
+    }
+
     /// <summary>
     /// Fails every save that contains an added <see cref="AuditEvent"/>, simulating a persistent audit insert failure.
     /// </summary>

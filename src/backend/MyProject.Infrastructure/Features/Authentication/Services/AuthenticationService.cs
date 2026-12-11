@@ -360,13 +360,25 @@ internal class AuthenticationService(
         }
 
         // The password is already reset: nothing between here and the revocation may observe client cancellation,
-        // or a disconnect could leave refresh tokens alive after a reset. Audit first (LogAsync never throws).
-        emailToken.IsUsed = true;
-        await dbContext.SaveChangesAsync(CancellationToken.None);
-
+        // or a disconnect could leave refresh tokens alive after a reset. Audit first (LogAsync never throws), then
+        // consume the email token; sessions are revoked even if that save throws.
         await auditService.LogAsync(AuditActions.PasswordReset, userId: user.Id, ct: cancellationToken);
 
-        await tokenSessionService.RevokeUserTokensAsync(user.Id);
+        try
+        {
+            emailToken.IsUsed = true;
+            await dbContext.SaveChangesAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Log before the finally: if the revocation throws too, its exception replaces this one.
+            logger.LogError(ex, "Failed to mark password reset token as used for user '{UserId}'", user.Id);
+            throw;
+        }
+        finally
+        {
+            await tokenSessionService.RevokeUserTokensAsync(user.Id);
+        }
 
         return Result.Success();
     }

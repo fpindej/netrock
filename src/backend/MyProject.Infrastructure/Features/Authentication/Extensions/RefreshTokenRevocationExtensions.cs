@@ -237,8 +237,9 @@ internal static class RefreshTokenRevocationExtensions
                     {
                         // Flushes every pending change on the shared context, not just the stamp. That is
                         // intentional: it completes work a disconnect cancelled earlier in the request (an audit
-                        // event, an authenticator reset). It is also why AuditService detaches an audit event whose
-                        // own save failed, so a persistently failing insert cannot make this save fail open.
+                        // event AuditService left Added on cancellation, an authenticator reset). It is also why
+                        // AuditService detaches an audit event whose own save failed, so a persistently failing
+                        // insert cannot make this save fail open.
                         await dbContext.SaveChangesAsync(CancellationToken.None);
                         return;
                     }
