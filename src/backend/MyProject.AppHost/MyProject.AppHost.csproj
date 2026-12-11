@@ -15,6 +15,7 @@
         <PackageReference Include="Aspire.Hosting.JavaScript" />
         <PackageReference Include="CommunityToolkit.Aspire.Hosting.MailPit" />
         <PackageReference Include="CommunityToolkit.Aspire.Hosting.Minio" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" VersionOverride="11.0.1" />
     </ItemGroup>
 
 </Project>
