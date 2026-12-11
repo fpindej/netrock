@@ -11,7 +11,7 @@ namespace MyProject.Infrastructure.Features.FileStorage.Services;
 
 /// <summary>
 /// S3-compatible implementation of <see cref="IFileStorageService"/> using the AWS SDK.
-/// Works with MinIO (local) and any S3-compatible provider (production).
+/// Works with RustFS (local) and any S3-compatible provider (production).
 /// </summary>
 internal sealed class S3FileStorageService(
     IAmazonS3 s3Client,
@@ -151,8 +151,8 @@ internal sealed class S3FileStorageService(
     /// <summary>
     /// Creates the bucket if it does not already exist (idempotent, thread-safe).
     /// Uses double-check locking so only the first concurrent request pays the S3 call cost.
-    /// Handles <see cref="AmazonS3Exception"/> with "BucketAlreadyOwnedByYou" which MinIO throws
-    /// instead of silently succeeding like AWS S3.
+    /// Handles <see cref="AmazonS3Exception"/> with "BucketAlreadyOwnedByYou" or "BucketAlreadyExists",
+    /// which S3-compatible providers such as RustFS return instead of silently succeeding like AWS S3.
     /// </summary>
     private async Task EnsureBucketExistsAsync(CancellationToken ct)
     {

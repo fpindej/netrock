@@ -8,7 +8,7 @@ user-invocable: false
 ## Overview
 
 ```
-Local dev:  Aspire AppHost -> PostgreSQL, MinIO, MailPit (containers) + API + Frontend (processes)
+Local dev:  Aspire AppHost -> PostgreSQL, RustFS, MailPit (containers) + API + Frontend (processes)
 Production: User's choice - Docker Compose, Coolify, Railway, Kubernetes, etc.
 ```
 
@@ -58,4 +58,4 @@ Production: User's choice - Docker Compose, Coolify, Railway, Kubernetes, etc.
 - [ ] `no-new-privileges:true` and `cap_drop: ALL` recommended
 - [ ] tmpfs for writable directories (.NET needs /tmp and /home/app)
 - [ ] Database not exposed on host network in production
-- [ ] MinIO credentials not using defaults
+- [ ] S3 storage credentials not using defaults

@@ -193,7 +193,7 @@ Pagination: `Paginate(int pageNumber, int pageSize)` extension on `IQueryable<T>
 
 ## File Storage
 
-`IFileStorageService` - generic S3-compatible interface (`Upload`, `Download`, `Delete`, `Exists`). Implementation: `S3FileStorageService` (works with MinIO locally, any S3-compatible provider in production).
+`IFileStorageService` - generic S3-compatible interface (`Upload`, `Download`, `Delete`, `Exists`). Implementation: `S3FileStorageService` (works with RustFS locally, any S3-compatible provider in production).
 
 **Uploading files from a controller:**
 1. Accept `IFormFile` via `[FromForm]` + `[Consumes("multipart/form-data")]` + `[RequestSizeLimit]`
@@ -244,6 +244,6 @@ Response contracts: frozen records in `Contracts/ResponseContracts.cs` - deseria
 
 ## Aspire (Local Development)
 
-Run: `dotnet run --project src/backend/MyProject.AppHost` - launches PostgreSQL, MinIO, MailPit, API, and Frontend. See `/add-aspire-dep` skill for adding dependencies.
+Run: `dotnet run --project src/backend/MyProject.AppHost` - launches PostgreSQL, RustFS, MailPit, API, and Frontend. See `/add-aspire-dep` skill for adding dependencies.
 
 **Logging gotcha**: Serilog bridges to OTEL via `writeToProviders: true` - do NOT add `Serilog.Sinks.OpenTelemetry` (causes duplicate logs).

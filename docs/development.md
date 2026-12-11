@@ -4,13 +4,13 @@
 
 ## Local Development (Aspire)
 
-Aspire is the sole local development workflow. It starts all infrastructure (PostgreSQL, MinIO, MailPit) as containers and launches the API and frontend dev server.
+Aspire is the sole local development workflow. It starts all infrastructure (PostgreSQL, RustFS, MailPit) as containers and launches the API and frontend dev server.
 
 ```bash
 dotnet run --project src/backend/MyProject.AppHost
 ```
 
-The Aspire Dashboard URL appears in the console. All service URLs (API docs, pgAdmin, MinIO, MailPit) are linked from the Dashboard.
+The Aspire Dashboard URL appears in the console. All service URLs (API docs, pgAdmin, RustFS, MailPit) are linked from the Dashboard.
 
 > **Note:** The AppHost pins the Aspire CLI to its own package version (`AspireCliInvocationMode=DnxPinned`), so a global `aspire` on your PATH is never used. The first build of the AppHost on a machine downloads that CLI bundle (orchestrator and dashboard, a few hundred MB) into `~/.aspire` through `dnx` from the .NET 10 SDK. No manual install is needed, but that first build requires network access to nuget.org. If it fails, see [Troubleshooting](troubleshooting.md#first-apphost-build-is-slow-or-fails-with-aspire009).
 

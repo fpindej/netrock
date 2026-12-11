@@ -839,7 +839,7 @@ else
   dotnet run --project src/backend/$NEW_NAME.AppHost
 
   The Aspire Dashboard URL appears in the console.
-  All service URLs (API, pgAdmin, MinIO) are visible in the Dashboard.
+  All service URLs (API, pgAdmin, RustFS) are visible in the Dashboard.
 
   ${DIM}Completed in $(($(date +%s) - START_TIME))s${NC}
 

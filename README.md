@@ -96,7 +96,7 @@ Both scripts take the same options non-interactively (`-Help` / `--help` lists t
 dotnet run --project src/backend/MyProject.AppHost
 ```
 
-That's it. Aspire starts all infrastructure (PostgreSQL, MinIO) as containers and launches the API and frontend dev server. The Aspire Dashboard URL appears in the console - all service URLs (API docs, pgAdmin, MinIO) are linked from the Dashboard.
+That's it. Aspire starts all infrastructure (PostgreSQL, RustFS) as containers and launches the API and frontend dev server. The Aspire Dashboard URL appears in the console - all service URLs (API docs, pgAdmin, RustFS) are linked from the Dashboard.
 
 | Service | URL |
 |---|---|
