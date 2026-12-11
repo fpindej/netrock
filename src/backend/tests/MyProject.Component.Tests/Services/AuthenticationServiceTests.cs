@@ -78,7 +78,7 @@ public class AuthenticationServiceTests : IDisposable
 
         _tokenSessionService = new TokenSessionService(
             _tokenProvider, _timeProvider, _cookieService, _userManager, _hybridCache,
-            authOptions, _dbContext);
+            authOptions, _dbContext, Substitute.For<ILogger<TokenSessionService>>());
 
         _sut = new AuthenticationService(
             _userManager,

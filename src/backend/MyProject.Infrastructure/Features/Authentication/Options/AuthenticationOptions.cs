@@ -126,6 +126,12 @@ public sealed class AuthenticationOptions
         public sealed class RefreshTokenOptions : IValidatableObject
         {
             /// <summary>
+            /// Upper bound for <see cref="ReuseGracePeriod"/>. Anything that must outlive the grace window
+            /// (e.g. used-token retention in the refresh token cleanup job) must stay above this value.
+            /// </summary>
+            public static readonly TimeSpan MaxReuseGracePeriod = TimeSpan.FromMinutes(2);
+
+            /// <summary>
             /// Gets or sets the refresh token lifetime for persistent (remember-me) sessions.
             /// Defaults to 7 days. Valid range: 1 day – 365 days.
             /// </summary>
@@ -136,6 +142,16 @@ public sealed class AuthenticationOptions
             /// Defaults to 24 hours. Valid range: 10 minutes – 30 days. Must be ≤ PersistentLifetime.
             /// </summary>
             public TimeSpan SessionLifetime { get; [UsedImplicitly] init; } = TimeSpan.FromHours(24);
+
+            /// <summary>
+            /// Gets or sets how long after a refresh token is used it may be presented again without
+            /// being treated as stolen. Covers legitimate concurrent refreshes (multiple tabs, SSR plus
+            /// browser requests) that race on the same token. Within this window a re-presented token
+            /// yields a new sibling token in the same lineage (same absolute expiry); after it, reuse
+            /// revokes all of the user's sessions. Defaults to 30 seconds. Valid range: 0 - 2 minutes.
+            /// Zero disables the grace window, so any reuse triggers revocation.
+            /// </summary>
+            public TimeSpan ReuseGracePeriod { get; [UsedImplicitly] init; } = TimeSpan.FromSeconds(30);
 
             /// <inheritdoc />
             public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -152,6 +168,13 @@ public sealed class AuthenticationOptions
                     yield return new ValidationResult(
                         $"SessionLifetime must be between 10 minutes and 30 days, but was {SessionLifetime}.",
                         [nameof(SessionLifetime)]);
+                }
+
+                if (ReuseGracePeriod < TimeSpan.Zero || ReuseGracePeriod > MaxReuseGracePeriod)
+                {
+                    yield return new ValidationResult(
+                        $"ReuseGracePeriod must be between 0 and {MaxReuseGracePeriod}, but was {ReuseGracePeriod}.",
+                        [nameof(ReuseGracePeriod)]);
                 }
 
                 if (SessionLifetime > PersistentLifetime)

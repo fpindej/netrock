@@ -132,4 +132,14 @@ public partial class ErrorMessagesTests
             seen[error.Code] = qualifiedName;
         }
     }
+
+    [Fact]
+    public void AuthChallengeCodes_MatchFrozenWireStrings()
+    {
+        // Frozen wire contract: the frontend auth middleware (src/frontend/src/lib/auth/middleware.ts,
+        // AUTH_CHALLENGE_CODES) keys its refresh-and-retry behavior on these literal codes.
+        // Renaming either is a breaking change for every API consumer.
+        Assert.Equal("auth_not_authenticated", ErrorMessages.Auth.NotAuthenticated.Code);
+        Assert.Equal("user_not_authenticated", ErrorMessages.User.NotAuthenticated.Code);
+    }
 }

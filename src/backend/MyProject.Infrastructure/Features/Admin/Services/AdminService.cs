@@ -14,6 +14,7 @@ using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
@@ -826,22 +827,16 @@ internal class AdminService(
     private async Task RevokeUserSessionsAsync(ApplicationUser user, Guid userId,
         CancellationToken cancellationToken)
     {
-        var tokens = await dbContext.RefreshTokens
-            .Where(rt => rt.UserId == userId && !rt.IsInvalidated)
-            .ToListAsync(cancellationToken);
-
-        foreach (var token in tokens)
+        try
         {
-            token.IsInvalidated = true;
+            await dbContext.InvalidateUserRefreshTokensAsync(userId, logger, cancellationToken);
         }
-
-        if (tokens.Count > 0)
+        finally
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            // Always rotate the stamp, even if token invalidation failed, so revocation never fails open.
+            await userManager.UpdateSecurityStampAsync(user);
+            await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
         }
-
-        await userManager.UpdateSecurityStampAsync(user);
-        await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), cancellationToken);
     }
 
     private async Task<IList<string>> GetUserRolesAsync(Guid userId)

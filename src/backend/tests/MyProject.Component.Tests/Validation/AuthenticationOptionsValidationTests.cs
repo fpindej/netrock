@@ -269,6 +269,51 @@ public class AuthenticationOptionsValidationTests
 
     #endregion
 
+    #region RefreshTokenOptions.ReuseGracePeriod
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(30)]
+    [InlineData(120)]
+    public void RefreshTokenOptions_ReuseGracePeriod_ValidSeconds_NoErrors(int seconds)
+    {
+        var options = new AuthenticationOptions.JwtOptions.RefreshTokenOptions
+        {
+            ReuseGracePeriod = TimeSpan.FromSeconds(seconds)
+        };
+
+        var results = Validate(options);
+
+        Assert.DoesNotContain(results, r => r.MemberNames.Contains(nameof(AuthenticationOptions.JwtOptions.RefreshTokenOptions.ReuseGracePeriod)));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(121)]
+    [InlineData(3600)]
+    public void RefreshTokenOptions_ReuseGracePeriod_OutOfRange_ReturnsError(int seconds)
+    {
+        var options = new AuthenticationOptions.JwtOptions.RefreshTokenOptions
+        {
+            ReuseGracePeriod = TimeSpan.FromSeconds(seconds)
+        };
+
+        var results = Validate(options);
+
+        Assert.Contains(results, r => r.MemberNames.Contains(nameof(AuthenticationOptions.JwtOptions.RefreshTokenOptions.ReuseGracePeriod)));
+    }
+
+    [Fact]
+    public void RefreshTokenOptions_ReuseGracePeriod_DefaultsTo30Seconds()
+    {
+        var options = new AuthenticationOptions.JwtOptions.RefreshTokenOptions();
+
+        Assert.Equal(TimeSpan.FromSeconds(30), options.ReuseGracePeriod);
+    }
+
+    #endregion
+
     #region EmailTokenOptions.TokenLengthInBytes
 
     [Theory]

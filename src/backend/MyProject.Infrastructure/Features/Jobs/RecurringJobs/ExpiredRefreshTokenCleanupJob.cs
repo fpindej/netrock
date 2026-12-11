@@ -1,6 +1,7 @@
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Persistence;
 
 namespace MyProject.Infrastructure.Features.Jobs.RecurringJobs;
@@ -21,12 +22,17 @@ internal sealed class ExpiredRefreshTokenCleanupJob(
     public string CronExpression => Cron.Hourly();
 
     /// <summary>
-    /// Grace period before deleting expired tokens. Avoids a race condition where a token
-    /// expires at the exact moment it is being refreshed — the auth service has loaded the
-    /// token (still valid) but hasn't called SaveChangesAsync yet, while the cleanup job
-    /// deletes the now-expired row, causing a DbUpdateConcurrencyException.
+    /// Grace period before deleting expired and used tokens.
+    /// For expired tokens it avoids a race condition where a token expires at the exact moment it is
+    /// being refreshed: the auth service has loaded the token (still valid) but hasn't called
+    /// SaveChangesAsync yet, while the cleanup job deletes the now-expired row, causing a
+    /// DbUpdateConcurrencyException.
+    /// For used tokens it keeps a just-rotated token around for longer than the refresh token reuse
+    /// grace period (at most <see cref="AuthenticationOptions.JwtOptions.RefreshTokenOptions.MaxReuseGracePeriod"/>),
+    /// so a concurrent refresh presenting it can still be recognized. Must stay above that maximum;
+    /// <c>ExpiredRefreshTokenCleanupJobTests</c> enforces it.
     /// </summary>
-    private static readonly TimeSpan ExpirationGracePeriod = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan ExpirationGracePeriod = TimeSpan.FromHours(1);
 
     /// <inheritdoc />
     public async Task ExecuteAsync()
@@ -34,7 +40,9 @@ internal sealed class ExpiredRefreshTokenCleanupJob(
         var cutoff = timeProvider.GetUtcNow().UtcDateTime - ExpirationGracePeriod;
 
         var deletedCount = await dbContext.RefreshTokens
-            .Where(t => t.ExpiredAt < cutoff || t.IsUsed || t.IsInvalidated)
+            .Where(t => t.ExpiredAt < cutoff
+                || t.IsInvalidated
+                || (t.IsUsed && (t.UsedAt == null || t.UsedAt < cutoff)))
             .ExecuteDeleteAsync();
 
         logger.LogInformation("Deleted {Count} expired refresh tokens", deletedCount);

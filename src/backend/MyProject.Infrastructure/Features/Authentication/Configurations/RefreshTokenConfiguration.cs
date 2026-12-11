@@ -26,13 +26,25 @@ internal class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken
         builder.Property(x => x.ExpiredAt)
             .IsRequired();
 
+        // IsUsed, IsInvalidated and ReissueCount are concurrency tokens: every tracked UPDATE carries
+        // "WHERE Used = @original AND Invalidated = @original AND ReissueCount = @original", so a refresh
+        // that races another refresh (or a revocation) affects 0 rows and raises DbUpdateConcurrencyException
+        // instead of silently rotating the same token twice or escaping a revocation.
         builder.Property(x => x.IsUsed)
             .HasColumnName("Used")
-            .IsRequired();
+            .IsRequired()
+            .IsConcurrencyToken();
+
+        builder.Property(x => x.UsedAt);
+
+        builder.Property(x => x.ReissueCount)
+            .IsRequired()
+            .IsConcurrencyToken();
 
         builder.Property(x => x.IsInvalidated)
             .HasColumnName("Invalidated")
-            .IsRequired();
+            .IsRequired()
+            .IsConcurrencyToken();
 
         builder.Property(x => x.IsPersistent)
             .HasColumnName("Persistent")
