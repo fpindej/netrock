@@ -12,6 +12,8 @@ dotnet run --project src/backend/MyProject.AppHost
 
 The Aspire Dashboard URL appears in the console. All service URLs (API docs, pgAdmin, MinIO, MailPit) are linked from the Dashboard.
 
+> **Note:** The first build of the AppHost on a machine downloads the Aspire CLI bundle (orchestrator and dashboard, a few hundred MB) into `~/.aspire` through `dnx`. No manual install is needed, but that first build requires network access to nuget.org. If it fails, install the Aspire CLI from [get.aspire.dev](https://get.aspire.dev) and build again.
+
 > **Note:** The init scripts launch Aspire with `DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true` so the dashboard opens without a login token. When running `dotnet run` manually, you'll need the token from the console output (or set the same variable).
 
 ### Debugging with breakpoints in Rider/VS
