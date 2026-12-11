@@ -32,11 +32,13 @@ Properties auto-map to snake_case Liquid variables (`OrderNumber` -> `order_numb
 
 All marked as **EmbeddedResource** (verify `.csproj` has `<EmbeddedResource Include="Features\Email\Templates\*.liquid" />`).
 
-**3. Register the model type** in `FluidEmailTemplateRenderer.CreateOptions()`:
+**3. Add the model type to the allow-list** in `FluidEmailTemplateRenderer.AllowedModelTypes`:
 
 ```csharp
-options.MemberAccessStrategy.Register<OrderConfirmationModel>();
+typeof(OrderConfirmationModel),
 ```
+
+Templates can only read allow-listed types: `AllowListMemberAccessStrategy` denies member access to anything else, and a value converter renders every other object as nil (so `ToString()` never leaks). Model properties must be `string`. `AllowListMemberAccessStrategyTests` fails if a model record is missing from the set.
 
 **4. Use in a service:**
 

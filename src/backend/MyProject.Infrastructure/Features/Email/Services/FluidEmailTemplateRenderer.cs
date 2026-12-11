@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Reflection;
 using System.Text.Encodings.Web;
 using Fluid;
+using Fluid.Values;
 using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
@@ -20,9 +22,22 @@ internal class FluidEmailTemplateRenderer : IEmailTemplateRenderer
     private static readonly Assembly ResourceAssembly = typeof(FluidEmailTemplateRenderer).Assembly;
     private const string ResourcePrefix = "MyProject.Infrastructure.Features.Email.Templates";
 
+    /// <summary>
+    /// The email model types whose public members templates may read.
+    /// Every model passed to <see cref="Render{TModel}"/> must be listed here.
+    /// </summary>
+    internal static readonly FrozenSet<Type> AllowedModelTypes =
+    [
+        typeof(VerifyEmailModel),
+        typeof(ResetPasswordModel),
+        typeof(AdminResetPasswordModel),
+        typeof(InvitationModel),
+        typeof(AdminDisableTwoFactorModel)
+    ];
+
     private readonly ConcurrentDictionary<string, Lazy<IFluidTemplate>> _cache = new();
 
-    // TemplateOptions is configured once at construction and treated as immutable.
+    // TemplateOptions is built once at construction and is immutable (Fluid 3).
     // Each Render call creates its own TemplateContext; safe for concurrent use.
     private readonly TemplateOptions _options;
     private readonly string _appName;
@@ -146,23 +161,44 @@ internal class FluidEmailTemplateRenderer : IEmailTemplateRenderer
     }
 
     /// <summary>
-    /// Creates <see cref="TemplateOptions"/> with snake_case member naming and all email model types registered.
+    /// Creates the immutable <see cref="TemplateOptions"/> shared by all renders.
+    /// <list type="bullet">
+    /// <item>Member names are matched with the snake_case comparer, so <c>ResetUrl</c> is read as <c>reset_url</c>.</item>
+    /// <item>Members can only be read on the exact types in <see cref="AllowedModelTypes"/>
+    /// (<see cref="AllowListMemberAccessStrategy"/>).</item>
+    /// <item>Any other value handed to Fluid (from the model, <c>SetValue</c>, or a filter) is converted to nil
+    /// by <see cref="DenyUnlistedValues"/>, so it cannot be printed through <c>ToString()</c>, enumerated,
+    /// or serialized by <c>json</c>.</item>
+    /// </list>
+    /// Every model passed to <see cref="Render{TModel}"/> must be listed in <see cref="AllowedModelTypes"/>,
+    /// otherwise the model and its members render as nil.
     /// </summary>
-    private static TemplateOptions CreateOptions()
+    internal static TemplateOptions CreateOptions()
     {
-        var options = new TemplateOptions
+        return new TemplateOptionsBuilder()
+            .WithModelNamesComparer(StringComparers.SnakeCase)
+            .WithMemberAccessStrategy(() => new AllowListMemberAccessStrategy(AllowedModelTypes))
+            .AddValueConverter(DenyUnlistedValues)
+            .Build();
+    }
+
+    /// <summary>
+    /// Fluid value converter that runs for every non-null CLR value before Fluid's built-in conversion.
+    /// Strings, primitive values (numbers, booleans, chars, enums, <see cref="DateTime"/>) and instances of
+    /// <see cref="AllowedModelTypes"/> continue to the built-in conversion (returns null).
+    /// Every other value, including collections, dictionaries and arbitrary objects, becomes nil.
+    /// Values that are already a <see cref="Fluid.Values.FluidValue"/> never reach converters.
+    /// </summary>
+    /// <param name="value">The CLR value being converted.</param>
+    /// <returns>Null to continue with the built-in conversion, or <see cref="NilValue.Instance"/> to deny the value.</returns>
+    private static object? DenyUnlistedValues(object value)
+    {
+        var type = value.GetType();
+        if (Type.GetTypeCode(type) != TypeCode.Object || AllowedModelTypes.Contains(type))
         {
-            MemberAccessStrategy =
-            {
-                MemberNameStrategy = MemberNameStrategies.SnakeCase
-            }
-        };
+            return null;
+        }
 
-        options.MemberAccessStrategy.Register<VerifyEmailModel>();
-        options.MemberAccessStrategy.Register<ResetPasswordModel>();
-        options.MemberAccessStrategy.Register<AdminResetPasswordModel>();
-        options.MemberAccessStrategy.Register<InvitationModel>();
-
-        return options;
+        return NilValue.Instance;
     }
 }
