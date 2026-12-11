@@ -326,4 +326,72 @@ public class FluidEmailTemplateRendererTests
     }
 
     #endregion
+
+    #region AdminDisableTwoFactor
+
+    [Fact]
+    public void AdminDisableTwoFactor_WithReason_RendersEncodedReasonInHtmlAndRawInText()
+    {
+        var model = new AdminDisableTwoFactorModel("john", "Lost phone & <b>'x'</b>");
+
+        var result = _sut.Render("admin-disable-2fa", model);
+
+        Assert.Equal("Two-Factor Authentication Disabled", result.Subject);
+        Assert.Contains("<strong>Reason:</strong> Lost phone &amp; &lt;b&gt;&#x27;x&#x27;&lt;/b&gt;</p>", result.HtmlBody);
+        Assert.NotNull(result.PlainTextBody);
+        Assert.Contains("Reason: Lost phone & <b>'x'</b>", result.PlainTextBody);
+    }
+
+    [Fact]
+    public void AdminDisableTwoFactor_WithoutReason_OmitsReason()
+    {
+        var model = new AdminDisableTwoFactorModel("john", null);
+
+        var result = _sut.Render("admin-disable-2fa", model);
+
+        Assert.DoesNotContain("Reason:", result.HtmlBody);
+        Assert.NotNull(result.PlainTextBody);
+        Assert.DoesNotContain("Reason:", result.PlainTextBody);
+    }
+
+    #endregion
+
+    #region EndToEnd
+
+    [Fact]
+    public void Render_EndToEnd_ProducesSubjectLayoutEncodedHtmlAndRawText()
+    {
+        var renderer = new FluidEmailTemplateRenderer(Options.Create(new EmailOptions
+        {
+            FromName = "Acme & Co",
+            FrontendBaseUrl = "https://test.example.com"
+        }));
+        const string url = "https://example.com/reset?token=a&b=\"<x>\"";
+        var model = new ResetPasswordModel(url, "2 hours");
+
+        var result = renderer.Render("reset-password", model);
+
+        // Subject: plain text, trimmed, no encoding
+        Assert.Equal("Reset Your Password", result.Subject);
+
+        // Layout: child markup is injected through the raw filter, so it is not double-encoded
+        Assert.StartsWith("<!DOCTYPE html>", result.HtmlBody.TrimStart());
+        Assert.Contains("<h2 ", result.HtmlBody);
+        Assert.DoesNotContain("&lt;h2", result.HtmlBody);
+
+        // App name and user-supplied values are HTML-encoded in the HTML body
+        Assert.Contains("Acme &amp; Co", result.HtmlBody);
+        Assert.Contains("https://example.com/reset?token=a&amp;b=&quot;&lt;x&gt;&quot;", result.HtmlBody);
+        Assert.DoesNotContain(url, result.HtmlBody);
+
+        // snake_case member access: expiration and reset_url resolve from the model properties
+        Assert.Contains("2 hours", result.HtmlBody);
+
+        // Plain text: values rendered verbatim
+        Assert.NotNull(result.PlainTextBody);
+        Assert.Contains(url, result.PlainTextBody);
+        Assert.Contains("2 hours", result.PlainTextBody);
+    }
+
+    #endregion
 }

@@ -49,10 +49,10 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **Email DI routing** (`AddEmailServices` - background vs direct vs no-op) | `EmailServiceRegistrationTests`, `docs/before-you-ship.md` |
 | **`IEmailTemplateRenderer`** (change rendering contract) | `FluidEmailTemplateRenderer`, `TemplatedEmailSender`, `FluidEmailTemplateRendererTests` |
 | **`ITemplatedEmailSender`** (change send-safe contract) | `TemplatedEmailSender`, all services calling `SendSafeAsync()` (`AuthenticationService`, `AdminService`), `TemplatedEmailSenderTests` |
-| **`EmailTemplateModels.cs`** (add/rename model record) | Matching `.liquid` templates (variables must match snake_case model properties), `FluidEmailTemplateRenderer.CreateOptions()` (register new model type), services that construct the model, `FluidEmailTemplateRendererTests` |
+| **`EmailTemplateModels.cs`** (add/rename model record) | Matching `.liquid` templates (variables must match snake_case model properties), `FluidEmailTemplateRenderer.AllowedModelTypes` (add the model type to the allow-list), services that construct the model, `FluidEmailTemplateRendererTests` |
 | **`.liquid` email template** (change variable/layout) | Matching model record in `EmailTemplateModels.cs`, `_base.liquid` if layout change, `FluidEmailTemplateRendererTests` |
 | **`_base.liquid`** (shared email layout) | All rendered HTML emails, `FluidEmailTemplateRendererTests` layout assertions |
-| **`FluidEmailTemplateRenderer`** (change rendering/caching logic) | `FluidEmailTemplateRendererTests`, `TemplatedEmailSender` |
+| **`FluidEmailTemplateRenderer`** (change rendering/caching logic) | `FluidEmailTemplateRendererTests`, `AllowListMemberAccessStrategyTests`, `TemplatedEmailSender` |
 | **`TemplatedEmailSender`** (change render+send wrapping) | `TemplatedEmailSenderTests`, `AuthenticationService`, `AdminService` |
 | **`IFileStorageService`** (change upload/download contract) | `S3FileStorageService`, `UserService` (avatar ops), any future consumer |
 | **`IImageProcessingService`** (change avatar processing) | `ImageProcessingService`, `UserService.UploadAvatarAsync` |
@@ -233,6 +233,7 @@ src/backend/MyProject.Application/Features/Email/
   EmailMessage.cs                                   Message envelope DTO
 src/backend/MyProject.Infrastructure/Features/Email/
   Services/FluidEmailTemplateRenderer.cs            Fluid-based renderer (singleton, cached)
+  Services/AllowListMemberAccessStrategy.cs         Restricts template member access to the email model types
   Services/TemplatedEmailSender.cs                  Render+send wrapper (swallows failures)
   Services/BackgroundEmailService.cs                Queues EmailDeliveryJob (Enabled + JobScheduling:Enabled)
   Services/SmtpEmailService.cs                      MailKit SMTP sender (direct when jobs disabled; job executor otherwise)
