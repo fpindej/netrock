@@ -44,7 +44,7 @@ var storage = builder.AddMinioContainer("storage", rootUser: storageUser, rootPa
 // Migrations and seeding are handled by the API on startup (development only).
 // See: ApplicationBuilderExtensions.InitializeDatabaseAsync
 
-var api = builder.AddProject<Projects.MyProject_WebApi>("api")
+var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.csproj")
     .WithEndpoint("http", e =>
     {
         e.Port = apiPort;

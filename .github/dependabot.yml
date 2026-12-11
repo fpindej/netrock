@@ -11,6 +11,12 @@ updates:
     labels:
       - backend
     groups:
+      # Listed first: a dependency joins the first group it matches, and Aspire
+      # packages (and the toolkit integrations) must move in lockstep.
+      aspire:
+        patterns:
+          - "Aspire.*"
+          - "CommunityToolkit.Aspire.*"
       minor-and-patch:
         update-types:
           - minor

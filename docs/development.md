@@ -12,11 +12,13 @@ dotnet run --project src/backend/MyProject.AppHost
 
 The Aspire Dashboard URL appears in the console. All service URLs (API docs, pgAdmin, MinIO, MailPit) are linked from the Dashboard.
 
+> **Note:** The AppHost pins the Aspire CLI to its own package version (`AspireCliInvocationMode=DnxPinned`), so a global `aspire` on your PATH is never used. The first build of the AppHost on a machine downloads that CLI bundle (orchestrator and dashboard, a few hundred MB) into `~/.aspire` through `dnx` from the .NET 10 SDK. No manual install is needed, but that first build requires network access to nuget.org. If it fails, see [Troubleshooting](troubleshooting.md#first-apphost-build-is-slow-or-fails-with-aspire009).
+
 > **Note:** The init scripts launch Aspire with `DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true` so the dashboard opens without a login token. When running `dotnet run` manually, you'll need the token from the console output (or set the same variable).
 
 ### Debugging with breakpoints in Rider/VS
 
-Launch the AppHost project from your IDE. The API runs in-process with full debugger support. Infrastructure containers are still managed by Aspire.
+Launch the AppHost project from your IDE. The API runs as a separate process that the AppHost builds and starts itself (`AddDotnetProject`), so debugging it depends on your IDE's Aspire launcher support. There is no file watcher: after changing API code, use the `api` resource's Rebuild command in the Aspire Dashboard to rebuild and restart it. Infrastructure containers are still managed by Aspire.
 
 ### Configuration
 
