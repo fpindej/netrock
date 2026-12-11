@@ -1,13 +1,17 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
+using MyProject.Application.Caching.Constants;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 
 namespace MyProject.Infrastructure.Features.Authentication.Extensions;
 
 /// <summary>
-/// Bulk refresh token revocation that tolerates concurrent refreshes.
+/// Session revocation (refresh token invalidation plus security stamp rotation) that tolerates concurrent
+/// refreshes and cannot be cancelled by a client disconnect.
 /// </summary>
 internal static class RefreshTokenRevocationExtensions
 {
@@ -16,11 +20,50 @@ internal static class RefreshTokenRevocationExtensions
     /// </summary>
     private const int MaxAttempts = 3;
 
-    /// <param name="dbContext">The database context to revoke tokens in.</param>
+    /// <summary>
+    /// Maximum number of bulk update passes in the fallback before giving up and logging an error.
+    /// </summary>
+    private const int MaxBulkPasses = 5;
+
+    /// <summary>
+    /// Maximum number of security stamp update attempts before the rotation is reported as failed.
+    /// </summary>
+    private const int MaxStampAttempts = 3;
+
+    /// <param name="dbContext">The database context the revocation runs in (shared with Identity).</param>
     extension(MyProjectDbContext dbContext)
     {
         /// <summary>
-        /// Marks every non-invalidated refresh token of the user as invalidated.
+        /// Revokes every session of a user: invalidates all refresh tokens, then rotates the security stamp
+        /// (invalidating all access tokens) and evicts the cached stamp.
+        /// <para>
+        /// Fails safe: the stamp rotation runs in a <c>finally</c> block, after detaching any pending refresh token
+        /// edit so it cannot poison Identity's save on the shared context. Nothing here observes a cancellation
+        /// token: a client disconnect must not abort logout, password change, or theft revocation.
+        /// </para>
+        /// </summary>
+        /// <param name="userId">The user whose sessions should be revoked.</param>
+        /// <param name="userManager">Identity user manager used to rotate the security stamp.</param>
+        /// <param name="hybridCache">Cache holding the security stamp used by JWT validation.</param>
+        /// <param name="logger">Logger for fallback and failure paths.</param>
+        /// <param name="knownUser">The user entity if the caller already loaded it; fetched otherwise.</param>
+        /// <exception cref="InvalidOperationException">The security stamp could not be rotated.</exception>
+        public async Task RevokeUserSessionsAsync(Guid userId, UserManager<ApplicationUser> userManager,
+            HybridCache hybridCache, ILogger logger, ApplicationUser? knownUser = null)
+        {
+            try
+            {
+                await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
+            }
+            finally
+            {
+                dbContext.DetachPendingRefreshTokenEdits();
+                await dbContext.RotateSecurityStampAsync(userId, userManager, hybridCache, logger, knownUser);
+            }
+        }
+
+        /// <summary>
+        /// Marks every non-invalidated refresh token of the user as invalidated. Not cancellable.
         /// <para>
         /// Guarantee: tokens are invalidated through tracked updates guarded by the
         /// <see cref="RefreshToken.IsUsed"/>, <see cref="RefreshToken.IsInvalidated"/> and
@@ -31,30 +74,70 @@ internal static class RefreshTokenRevocationExtensions
         /// save (its own guarded update hits an invalidated parent and fails closed).
         /// </para>
         /// <para>
-        /// If conflicts persist for <see cref="MaxAttempts"/> attempts, the method logs an error and falls back to an
-        /// unconditional bulk <c>UPDATE</c> instead of throwing. Under READ COMMITTED that statement may miss a token
-        /// committed while it waited for a row lock, which is why it is only a last resort. Callers must still
-        /// rotate the security stamp regardless of the outcome (see <c>TokenSessionService.RevokeUserTokensAsync</c>).
+        /// If conflicts persist for <see cref="MaxAttempts"/> attempts, the method logs an error and falls back to
+        /// unconditional bulk <c>UPDATE</c>s. Under READ COMMITTED a single bulk statement can miss a token committed
+        /// while it waited for a row lock, so the update is repeated until it affects no rows (at most
+        /// <see cref="MaxBulkPasses"/> passes; hitting the cap is logged as an error).
         /// </para>
         /// <para>
-        /// Does nothing (and flushes no unrelated pending changes) when the user has no active tokens.
+        /// On any exception, pending refresh token edits are detached before rethrowing so they cannot leak into a
+        /// later save on the shared context. Does nothing (and flushes no unrelated pending changes) when the user
+        /// has no active tokens.
         /// </para>
         /// </summary>
         /// <param name="userId">The user whose refresh tokens should be invalidated.</param>
         /// <param name="logger">Logger for the persistent-conflict fallback.</param>
-        /// <param name="cancellationToken">Cancellation token.</param>
-        public async Task InvalidateUserRefreshTokensAsync(Guid userId, ILogger logger,
-            CancellationToken cancellationToken)
+        public async Task InvalidateUserRefreshTokensAsync(Guid userId, ILogger logger)
+        {
+            try
+            {
+                if (await dbContext.TryInvalidateTrackedAsync(userId))
+                {
+                    return;
+                }
+
+                logger.LogError(
+                    "Refresh token revocation for user {UserId} kept conflicting with concurrent refreshes, falling back to a bulk update",
+                    userId);
+
+                await dbContext.InvalidateInBulkAsync(userId, logger);
+            }
+            catch
+            {
+                dbContext.DetachPendingRefreshTokenEdits();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Detaches every tracked <see cref="RefreshToken"/> entry that is not <see cref="EntityState.Unchanged"/>,
+        /// so a stale pending edit cannot be flushed (and fail) by an unrelated save on the shared context.
+        /// </summary>
+        private void DetachPendingRefreshTokenEdits()
+        {
+            foreach (var entry in dbContext.ChangeTracker.Entries<RefreshToken>()
+                         .Where(e => e.State != EntityState.Unchanged)
+                         .ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
+        }
+
+        /// <summary>
+        /// Invalidates the user's tokens through guarded tracked updates, retrying on concurrency conflicts.
+        /// </summary>
+        /// <returns><c>true</c> when done; <c>false</c> when conflicts persisted for every attempt.</returns>
+        private async Task<bool> TryInvalidateTrackedAsync(Guid userId)
         {
             for (var attempt = 1; attempt <= MaxAttempts; attempt++)
             {
                 var tokens = await dbContext.RefreshTokens
                     .Where(rt => rt.UserId == userId && !rt.IsInvalidated)
-                    .ToListAsync(cancellationToken);
+                    .ToListAsync(CancellationToken.None);
 
                 if (tokens.Count == 0)
                 {
-                    return;
+                    return true;
                 }
 
                 foreach (var token in tokens)
@@ -64,8 +147,8 @@ internal static class RefreshTokenRevocationExtensions
 
                 try
                 {
-                    await dbContext.SaveChangesAsync(cancellationToken);
-                    return;
+                    await dbContext.SaveChangesAsync(CancellationToken.None);
+                    return true;
                 }
                 catch (DbUpdateConcurrencyException ex)
                 {
@@ -80,23 +163,91 @@ internal static class RefreshTokenRevocationExtensions
 
                     foreach (var entry in stale)
                     {
-                        await entry.ReloadAsync(cancellationToken);
+                        await entry.ReloadAsync(CancellationToken.None);
                     }
                 }
             }
 
-            logger.LogError(
-                "Refresh token revocation for user {UserId} kept conflicting with concurrent refreshes, falling back to a bulk update",
-                userId);
+            return false;
+        }
 
+        /// <summary>
+        /// Last-resort unconditional bulk invalidation, repeated until a pass affects no rows.
+        /// </summary>
+        private async Task InvalidateInBulkAsync(Guid userId, ILogger logger)
+        {
             foreach (var entry in dbContext.ChangeTracker.Entries<RefreshToken>().ToList())
             {
                 entry.State = EntityState.Detached;
             }
 
-            await dbContext.RefreshTokens
-                .Where(rt => rt.UserId == userId && !rt.IsInvalidated)
-                .ExecuteUpdateAsync(s => s.SetProperty(rt => rt.IsInvalidated, true), cancellationToken);
+            for (var pass = 1; pass <= MaxBulkPasses; pass++)
+            {
+                var affected = await dbContext.RefreshTokens
+                    .Where(rt => rt.UserId == userId && !rt.IsInvalidated)
+                    .ExecuteUpdateAsync(s => s.SetProperty(rt => rt.IsInvalidated, true), CancellationToken.None);
+
+                if (affected == 0)
+                {
+                    return;
+                }
+            }
+
+            logger.LogError(
+                "Bulk refresh token revocation for user {UserId} still found active tokens after the maximum number of passes",
+                userId);
+        }
+
+        /// <summary>
+        /// Rotates the user's security stamp and evicts the cached stamp, retrying on Identity failures such as
+        /// <c>ConcurrencyFailure</c> with a freshly loaded user. Does nothing if the user no longer exists
+        /// (their tokens are cascade-deleted and stamp validation fails closed for a missing user).
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The stamp could not be rotated after all attempts.</exception>
+        private async Task RotateSecurityStampAsync(Guid userId, UserManager<ApplicationUser> userManager,
+            HybridCache hybridCache, ILogger logger, ApplicationUser? knownUser)
+        {
+            var user = knownUser ?? await userManager.FindByIdAsync(userId.ToString());
+
+            for (var attempt = 1; attempt <= MaxStampAttempts && user is not null; attempt++)
+            {
+                var result = await userManager.UpdateSecurityStampAsync(user);
+                if (result.Succeeded)
+                {
+                    await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
+                    return;
+                }
+
+                if (attempt < MaxStampAttempts)
+                {
+                    user = await dbContext.ReloadUserAsync(user, userId, userManager);
+                }
+            }
+
+            if (user is null)
+            {
+                return;
+            }
+
+            logger.LogError("Security stamp rotation failed for user {UserId} during session revocation", userId);
+            throw new InvalidOperationException("Security stamp rotation failed during session revocation.");
+        }
+
+        /// <summary>
+        /// Returns a fresh copy of the user: reloads the tracked entity (a plain re-fetch would return the same stale
+        /// tracked instance) or fetches it again when it is not tracked by this context.
+        /// </summary>
+        private async Task<ApplicationUser?> ReloadUserAsync(ApplicationUser user, Guid userId,
+            UserManager<ApplicationUser> userManager)
+        {
+            var entry = dbContext.Entry(user);
+            if (entry.State == EntityState.Detached)
+            {
+                return await userManager.FindByIdAsync(userId.ToString());
+            }
+
+            await entry.ReloadAsync(CancellationToken.None);
+            return entry.State == EntityState.Detached ? null : user;
         }
     }
 }

@@ -53,7 +53,7 @@ user-invocable: false
 - [ ] HttpOnly, Secure, SameSite=Strict on auth cookies
 - [ ] JWT secret is strong (64+ chars for HMAC SHA-256)
 - [ ] Token lifetimes appropriate (short access, longer refresh)
-- [ ] Refresh tokens are one-time-use with rotation, claimed atomically (concurrency token, never read-check-write); reuse outside `ReuseGracePeriod` revokes all sessions, reuse inside it issues a sibling with the same absolute expiry
+- [ ] Refresh tokens are one-time-use with rotation, claimed atomically (concurrency token, never read-check-write); reuse outside `ReuseGracePeriod` or past the per-token sibling cap revokes all sessions, reuse inside it issues a sibling bounded by the original absolute expiry; revocation is non-cancellable and always rotates the security stamp; failed-login lockout must never block refresh (it would let anyone log a victim out)
 
 ### CSRF & CORS
 - [ ] Origin header validated on all mutations via API proxy

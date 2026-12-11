@@ -296,7 +296,7 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.LockFailed);
         }
 
-        await RevokeUserSessionsAsync(user, userId, cancellationToken);
+        await RevokeUserSessionsAsync(user, userId);
         await InvalidateUserCacheAsync(userId);
         logger.LogWarning("User '{UserId}' has been locked out by admin '{CallerUserId}'",
             userId, callerUserId);
@@ -593,7 +593,7 @@ internal class AdminService(
         }
 
         await userManager.ResetAuthenticatorKeyAsync(user);
-        await RevokeUserSessionsAsync(user, userId, cancellationToken);
+        await RevokeUserSessionsAsync(user, userId);
         await InvalidateUserCacheAsync(userId);
         logger.LogWarning("Two-factor authentication disabled for user '{UserId}' by admin '{CallerUserId}'",
             userId, callerUserId);
@@ -822,22 +822,11 @@ internal class AdminService(
 
     /// <summary>
     /// Revokes all active refresh tokens for a user and rotates their security stamp,
-    /// forcing re-authentication on all devices.
+    /// forcing re-authentication on all devices. Deliberately not cancellable: the shared revocation always
+    /// rotates the stamp (with retries), even if token invalidation throws or the client disconnects.
     /// </summary>
-    private async Task RevokeUserSessionsAsync(ApplicationUser user, Guid userId,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            await dbContext.InvalidateUserRefreshTokensAsync(userId, logger, cancellationToken);
-        }
-        finally
-        {
-            // Always rotate the stamp, even if token invalidation failed, so revocation never fails open.
-            await userManager.UpdateSecurityStampAsync(user);
-            await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
-        }
-    }
+    private Task RevokeUserSessionsAsync(ApplicationUser user, Guid userId)
+        => dbContext.RevokeUserSessionsAsync(userId, userManager, hybridCache, logger, user);
 
     private async Task<IList<string>> GetUserRolesAsync(Guid userId)
     {

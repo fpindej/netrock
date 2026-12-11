@@ -252,7 +252,7 @@ internal class AuthenticationService(
         if (userId.HasValue)
         {
             await auditService.LogAsync(AuditActions.Logout, userId: userId.Value, ct: cancellationToken);
-            await tokenSessionService.RevokeUserTokensAsync(userId.Value, cancellationToken);
+            await tokenSessionService.RevokeUserTokensAsync(userId.Value);
         }
     }
 
@@ -294,7 +294,7 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.PasswordPolicyViolation);
         }
 
-        await tokenSessionService.RevokeUserTokensAsync(userId.Value, cancellationToken);
+        await tokenSessionService.RevokeUserTokensAsync(userId.Value);
 
         await auditService.LogAsync(AuditActions.PasswordChange, userId: userId.Value, ct: cancellationToken);
 
@@ -361,7 +361,7 @@ internal class AuthenticationService(
         emailToken.IsUsed = true;
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await tokenSessionService.RevokeUserTokensAsync(user.Id, cancellationToken);
+        await tokenSessionService.RevokeUserTokensAsync(user.Id);
 
         await auditService.LogAsync(AuditActions.PasswordReset, userId: user.Id, ct: cancellationToken);
 

@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Caching.Constants;
@@ -36,13 +38,17 @@ public class TokenSessionServiceTests : IDisposable
     private readonly ICookieService _cookieService = Substitute.For<ICookieService>();
     private readonly HybridCache _hybridCache = Substitute.For<HybridCache>();
     private readonly UserManager<ApplicationUser> _userManager = IdentityMockHelpers.CreateMockUserManager();
+    private readonly ILogger<TokenSessionService> _logger = Substitute.For<ILogger<TokenSessionService>>();
     private readonly List<MyProjectDbContext> _contexts = [];
     private readonly Guid _userId = Guid.NewGuid();
     private readonly ApplicationUser _user;
 
     public TokenSessionServiceTests()
     {
-        _user = new ApplicationUser { Id = _userId, UserName = "concurrent@test.com" };
+        _user = new ApplicationUser
+        {
+            Id = _userId, UserName = "concurrent@test.com", SecurityStamp = Guid.NewGuid().ToString()
+        };
         _userManager.FindByIdAsync(_userId.ToString()).Returns(_user);
         _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
@@ -77,7 +83,8 @@ public class TokenSessionServiceTests : IDisposable
         return context;
     }
 
-    private TokenSessionService CreateSut(MyProjectDbContext dbContext, TimeSpan? reuseGracePeriod = null)
+    private TokenSessionService CreateSut(MyProjectDbContext dbContext, TimeSpan? reuseGracePeriod = null,
+        UserManager<ApplicationUser>? userManager = null)
     {
         var authOptions = Options.Create(new AuthenticationOptions
         {
@@ -94,8 +101,47 @@ public class TokenSessionServiceTests : IDisposable
         });
 
         return new TokenSessionService(
-            _tokenProvider, _timeProvider, _cookieService, _userManager, _hybridCache,
-            authOptions, dbContext, Substitute.For<ILogger<TokenSessionService>>());
+            _tokenProvider, _timeProvider, _cookieService, userManager ?? _userManager, _hybridCache,
+            authOptions, dbContext, _logger);
+    }
+
+    /// <summary>
+    /// Creates a real Identity <see cref="UserManager{TUser}"/> backed by the given context, for tests that
+    /// depend on genuine lockout behavior.
+    /// </summary>
+    private static UserManager<ApplicationUser> CreateRealUserManager(MyProjectDbContext context)
+    {
+        var store = new UserStore<ApplicationUser, ApplicationRole, MyProjectDbContext, Guid>(context);
+        var identityOptions = Options.Create(new IdentityOptions
+        {
+            Lockout = { MaxFailedAccessAttempts = 5, DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5) }
+        });
+
+        return new UserManager<ApplicationUser>(store, identityOptions, new PasswordHasher<ApplicationUser>(),
+            [], [], new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(),
+            Substitute.For<IServiceProvider>(), NullLogger<UserManager<ApplicationUser>>.Instance);
+    }
+
+    private int ErrorLogCount() => _logger.ReceivedCalls()
+        .Count(c => c.GetMethodInfo().Name == nameof(ILogger.Log) && c.GetArguments()[0] is LogLevel.Error);
+
+    /// <summary>
+    /// Fails every save that carries a modified <see cref="RefreshToken"/> with a non-concurrency exception.
+    /// </summary>
+    private sealed class FailingSaveInterceptor : SaveChangesInterceptor
+    {
+        public const string Message = "simulated database failure";
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var hasModifiedToken = eventData.Context is { } context
+                && context.ChangeTracker.Entries<RefreshToken>().Any(e => e.State == EntityState.Modified);
+
+            return hasModifiedToken
+                ? throw new InvalidOperationException(Message)
+                : ValueTask.FromResult(result);
+        }
     }
 
     private async Task<Guid> SeedTokenAsync(
@@ -517,36 +563,31 @@ public class TokenSessionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Refresh_LockedOutUser_FailsWithoutClaimOrRevocation()
+    public async Task Refresh_UserLockedOutByFailedLogins_StillRefreshes()
     {
-        var tokenId = await SeedTokenAsync(PresentedToken);
+        // Failed-login lockout must not be usable to log a victim out: anyone who knows the email can
+        // trigger it. Only an admin lock (which revokes all sessions itself) ends existing sessions.
+        await SeedTokenAsync(PresentedToken);
         await SeedTokenAsync("other-device-token");
-        _userManager.IsLockedOutAsync(Arg.Any<ApplicationUser>()).Returns(true);
+        var context = CreateContext();
+        using var realUserManager = CreateRealUserManager(context);
 
-        var result = await CreateSut(CreateContext()).RefreshTokenAsync(PresentedToken, true, CancellationToken.None);
+        var user = await realUserManager.FindByIdAsync(_userId.ToString());
+        Assert.NotNull(user);
+        await realUserManager.SetLockoutEnabledAsync(user, true);
+        while (!await realUserManager.IsLockedOutAsync(user))
+        {
+            await realUserManager.AccessFailedAsync(user);
+        }
 
-        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
-        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
-        await _userManager.DidNotReceive().UpdateSecurityStampAsync(Arg.Any<ApplicationUser>());
+        var result = await CreateSut(context, userManager: realUserManager)
+            .RefreshTokenAsync(PresentedToken, true, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        _cookieService.DidNotReceive().DeleteCookie(Arg.Any<string>());
         var tokens = await ReadTokensAsync();
-        Assert.Equal(2, tokens.Count);
+        Assert.Equal(3, tokens.Count);
         Assert.All(tokens, t => Assert.False(t.IsInvalidated));
-        Assert.False(tokens.Single(t => t.Id == tokenId).IsUsed);
-    }
-
-    [Fact]
-    public async Task Refresh_LockedOutUserWithinGracePeriod_FailsWithoutSiblingOrRevocation()
-    {
-        var tokenId = await SeedTokenAsync(PresentedToken, isUsed: true, usedAt: UtcNow.AddSeconds(-1));
-        _userManager.IsLockedOutAsync(Arg.Any<ApplicationUser>()).Returns(true);
-
-        var result = await CreateSut(CreateContext()).RefreshTokenAsync(PresentedToken, false, CancellationToken.None);
-
-        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
-        await _userManager.DidNotReceive().UpdateSecurityStampAsync(Arg.Any<ApplicationUser>());
-        var token = Assert.Single(await ReadTokensAsync());
-        Assert.Equal(tokenId, token.Id);
-        Assert.Equal(0, token.ReissueCount);
     }
 
     #endregion
@@ -663,7 +704,7 @@ public class TokenSessionServiceTests : IDisposable
             t.UsedAt = UtcNow;
         }));
 
-        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId, CancellationToken.None);
+        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId);
 
         var tokens = await ReadTokensAsync();
         Assert.Equal(2, tokens.Count);
@@ -678,7 +719,7 @@ public class TokenSessionServiceTests : IDisposable
         await SeedTokenAsync("other-device-token");
         var interceptor = new ConcurrentWriteInterceptor(ConcurrentlyRefresh(PresentedToken));
 
-        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId, CancellationToken.None);
+        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId);
 
         var tokens = await ReadTokensAsync();
         Assert.Equal(3, tokens.Count);
@@ -692,7 +733,7 @@ public class TokenSessionServiceTests : IDisposable
         await SeedTokenAsync(PresentedToken, isUsed: true, usedAt: UtcNow.AddSeconds(-1));
         var interceptor = new ConcurrentWriteInterceptor(ConcurrentlyRefresh(PresentedToken));
 
-        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId, CancellationToken.None);
+        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId);
 
         var tokens = await ReadTokensAsync();
         Assert.Equal(2, tokens.Count);
@@ -706,7 +747,7 @@ public class TokenSessionServiceTests : IDisposable
         await SeedTokenAsync(PresentedToken, isInvalidated: true);
         var saveCounter = new SaveCountingInterceptor();
 
-        await CreateSut(CreateContext(saveCounter)).RevokeUserTokensAsync(_userId, CancellationToken.None);
+        await CreateSut(CreateContext(saveCounter)).RevokeUserTokensAsync(_userId);
 
         Assert.Equal(0, saveCounter.Count);
         await _userManager.Received(1).UpdateSecurityStampAsync(_user);
@@ -723,10 +764,66 @@ public class TokenSessionServiceTests : IDisposable
         // InMemory provider cannot run (issue #174). The throw confirms the fallback was reached; the
         // security stamp must still be rotated so revocation never fails open.
         await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
-            CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId, CancellationToken.None));
+            CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId));
 
+        Assert.Equal(1, ErrorLogCount());
         await _userManager.Received(1).UpdateSecurityStampAsync(_user);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RevokeUserTokens_NonConcurrencyFailure_DetachesPendingEditsThenStillRotatesStamp()
+    {
+        await SeedTokenAsync(PresentedToken);
+        await SeedTokenAsync("other-device-token");
+        var context = CreateContext(new FailingSaveInterceptor());
+        bool? pendingTokenEditsAtRotation = null;
+        _userManager.UpdateSecurityStampAsync(Arg.Any<ApplicationUser>()).Returns(_ =>
+        {
+            pendingTokenEditsAtRotation = context.ChangeTracker.Entries<RefreshToken>()
+                .Any(e => e.State != EntityState.Unchanged);
+            return IdentityResult.Success;
+        });
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateSut(context).RevokeUserTokensAsync(_userId));
+
+        Assert.Equal(FailingSaveInterceptor.Message, ex.Message);
+        Assert.False(pendingTokenEditsAtRotation);
+        await _userManager.Received(1).UpdateSecurityStampAsync(_user);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RevokeUserTokens_StampConcurrencyFailure_RetriesWithFreshUser()
+    {
+        await SeedTokenAsync(PresentedToken);
+        _userManager.UpdateSecurityStampAsync(Arg.Any<ApplicationUser>()).Returns(
+            IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure()),
+            IdentityResult.Success);
+
+        await CreateSut(CreateContext()).RevokeUserTokensAsync(_userId);
+
+        await _userManager.Received(2).UpdateSecurityStampAsync(Arg.Any<ApplicationUser>());
+        await _userManager.Received(2).FindByIdAsync(_userId.ToString());
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+        Assert.All(await ReadTokensAsync(), t => Assert.True(t.IsInvalidated));
+    }
+
+    [Fact]
+    public async Task RevokeUserTokens_StampRotationKeepsFailing_LogsErrorAndThrows()
+    {
+        await SeedTokenAsync(PresentedToken);
+        _userManager.UpdateSecurityStampAsync(Arg.Any<ApplicationUser>())
+            .Returns(IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure()));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateSut(CreateContext()).RevokeUserTokensAsync(_userId));
+
+        await _userManager.Received(3).UpdateSecurityStampAsync(Arg.Any<ApplicationUser>());
+        await _hybridCache.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        Assert.Equal(1, ErrorLogCount());
+        Assert.All(await ReadTokensAsync(), t => Assert.True(t.IsInvalidated));
     }
 
     [Fact(Skip = "InMemory EF provider does not support ExecuteUpdateAsync - requires Testcontainers (issue #174)")]
@@ -737,7 +834,7 @@ public class TokenSessionServiceTests : IDisposable
         var interceptor = new ConcurrentWriteInterceptor(
             ConcurrentlyUpdate(tokenId, t => t.ReissueCount++), fireEverySave: true);
 
-        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId, CancellationToken.None);
+        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId);
 
         Assert.All(await ReadTokensAsync(), t => Assert.True(t.IsInvalidated));
         await _userManager.Received(1).UpdateSecurityStampAsync(_user);

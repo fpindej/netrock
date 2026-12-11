@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cookies;
 using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Features.Authentication.Dtos;
@@ -36,7 +35,7 @@ internal interface ITokenSessionService
 
     /// <summary>
     /// Rotates a refresh token: validates the existing token, atomically marks it as used together with
-    /// inserting its successor, and optionally sets cookies. Locked-out users are rejected.
+    /// inserting its successor, and optionally sets cookies.
     /// Re-presenting a token within the configured reuse grace period (a concurrent refresh) issues
     /// a sibling token in the same lineage; reuse outside that window revokes all user sessions.
     /// </summary>
@@ -50,10 +49,10 @@ internal interface ITokenSessionService
     /// <summary>
     /// Revokes all active refresh tokens for a user, updates the security stamp
     /// to invalidate existing JWTs, and clears the security stamp cache.
+    /// Deliberately not cancellable: a client disconnect must not abort a revocation.
     /// </summary>
     /// <param name="userId">The user whose sessions should be revoked.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    Task RevokeUserTokensAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task RevokeUserTokensAsync(Guid userId);
 
     /// <summary>
     /// Sets access and refresh token cookies. When <paramref name="persistent"/> is true,
@@ -90,7 +89,13 @@ internal class TokenSessionService(
     /// period. Bounds how many parallel token chains a single leaked, just-rotated token can spawn; presenting the
     /// token again once the cap is reached is treated as reuse (all sessions revoked).
     /// </summary>
-    internal const int MaxReissuesPerToken = 3;
+    internal const int MaxReissuesPerToken = 5;
+
+    /// <summary>
+    /// Upper bound on how many times <see cref="HandleUsedTokenAsync"/> re-decides after losing a sibling race
+    /// before failing closed.
+    /// </summary>
+    private const int MaxDecisionAttempts = MaxReissuesPerToken + 2;
 
     private readonly AuthenticationOptions.JwtOptions _jwtOptions = authenticationOptions.Value.Jwt;
 
@@ -147,7 +152,7 @@ internal class TokenSessionService(
     /// Presenting an already-used token is handled by <see cref="HandleUsedTokenAsync"/>: within
     /// <see cref="AuthenticationOptions.JwtOptions.RefreshTokenOptions.ReuseGracePeriod"/> of the first use (and at
     /// most <see cref="MaxReissuesPerToken"/> times) it is treated as a benign concurrent refresh, otherwise as
-    /// token theft (all sessions revoked). Locked-out users are rejected without revocation.
+    /// token theft (all sessions revoked).
     /// </para>
     /// </remarks>
     public async Task<Result<AuthenticationOutput>> RefreshTokenAsync(
@@ -175,7 +180,7 @@ internal class TokenSessionService(
 
         if (storedToken.IsUsed)
         {
-            return await HandleUsedTokenAsync(storedToken, useCookies, cancellationToken);
+            return await HandleUsedTokenAsync(storedToken, useCookies);
         }
 
         var utcNow = timeProvider.GetUtcNow();
@@ -200,11 +205,6 @@ internal class TokenSessionService(
         if (user is null)
         {
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.TokenUserNotFound, ErrorType.Unauthorized);
-        }
-
-        if (await IsLockedOutAsync(user, storedToken))
-        {
-            return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
         }
 
         // Atomic claim and successor insert in a single SaveChanges: exactly one concurrent request wins the
@@ -239,7 +239,7 @@ internal class TokenSessionService(
                 "Refresh token {TokenId} for user {UserId} was claimed by a concurrent request",
                 storedToken.Id, storedToken.UserId);
 
-            return await HandleUsedTokenAsync(storedToken, useCookies, cancellationToken);
+            return await HandleUsedTokenAsync(storedToken, useCookies);
         }
 
         return Result<AuthenticationOutput>.Success(CompleteIssuance(issued, storedToken, useCookies, utcNow));
@@ -247,25 +247,11 @@ internal class TokenSessionService(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Fails safe: the security stamp rotation and cache eviction run in a <c>finally</c> block, so even if
-    /// refresh token invalidation throws, every existing access token is still invalidated.
+    /// Delegates to the shared, non-cancellable revocation in <see cref="RefreshTokenRevocationExtensions"/>:
+    /// the security stamp is always rotated (with retries), even if refresh token invalidation throws.
     /// </remarks>
-    public async Task RevokeUserTokensAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            await dbContext.InvalidateUserRefreshTokensAsync(userId, logger, cancellationToken);
-        }
-        finally
-        {
-            var user = await userManager.FindByIdAsync(userId.ToString());
-            if (user != null)
-            {
-                await userManager.UpdateSecurityStampAsync(user);
-                await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
-            }
-        }
-    }
+    public Task RevokeUserTokensAsync(Guid userId)
+        => dbContext.RevokeUserSessionsAsync(userId, userManager, hybridCache, logger);
 
     /// <inheritdoc />
     public void SetAuthCookies(string accessToken, string refreshToken, bool persistent,
@@ -311,9 +297,21 @@ internal class TokenSessionService(
     /// the window entirely.
     /// </para>
     /// </summary>
+    /// <param name="storedToken">The used token being presented.</param>
+    /// <param name="useCookies">Whether cookie mode is in use.</param>
+    /// <param name="attempt">Re-decision depth after lost sibling races; bounded by <see cref="MaxDecisionAttempts"/>.</param>
     private async Task<Result<AuthenticationOutput>> HandleUsedTokenAsync(
-        RefreshToken storedToken, bool useCookies, CancellationToken cancellationToken)
+        RefreshToken storedToken, bool useCookies, int attempt = 1)
     {
+        if (attempt > MaxDecisionAttempts)
+        {
+            // Defensive bound on re-decisions; unreachable while ReissueCount only grows, but never loop.
+            logger.LogWarning(
+                "Refresh token {TokenId} for user {UserId} kept losing sibling races, failing closed",
+                storedToken.Id, storedToken.UserId);
+            return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
+        }
+
         var utcNow = timeProvider.GetUtcNow();
 
         if (!IsWithinReuseGracePeriod(storedToken, utcNow))
@@ -321,7 +319,7 @@ internal class TokenSessionService(
             logger.LogWarning(
                 "Refresh token reuse detected for user {UserId} (token {TokenId}), revoking all sessions",
                 storedToken.UserId, storedToken.Id);
-            return await RevokeForReuseAsync(storedToken, useCookies, cancellationToken);
+            return await RevokeForReuseAsync(storedToken, useCookies);
         }
 
         if (storedToken.ReissueCount >= MaxReissuesPerToken)
@@ -329,7 +327,7 @@ internal class TokenSessionService(
             logger.LogWarning(
                 "Refresh token {TokenId} for user {UserId} exceeded the reuse grace reissue cap, revoking all sessions",
                 storedToken.Id, storedToken.UserId);
-            return await RevokeForReuseAsync(storedToken, useCookies, cancellationToken);
+            return await RevokeForReuseAsync(storedToken, useCookies);
         }
 
         if (storedToken.ExpiredAt < utcNow.UtcDateTime)
@@ -341,11 +339,6 @@ internal class TokenSessionService(
         if (user is null)
         {
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.TokenUserNotFound, ErrorType.Unauthorized);
-        }
-
-        if (await IsLockedOutAsync(user, storedToken))
-        {
-            return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
         }
 
         storedToken.ReissueCount++;
@@ -372,8 +365,9 @@ internal class TokenSessionService(
             }
 
             // Another sibling was issued concurrently (ReissueCount moved). Decide again on fresh state; this
-            // recursion is bounded because ReissueCount only grows and the cap routes to revocation.
-            return await HandleUsedTokenAsync(storedToken, useCookies, cancellationToken);
+            // recursion is bounded because ReissueCount only grows and the cap routes to revocation, and the
+            // explicit attempt counter guarantees termination regardless.
+            return await HandleUsedTokenAsync(storedToken, useCookies, attempt + 1);
         }
 
         logger.LogInformation(
@@ -387,11 +381,10 @@ internal class TokenSessionService(
     /// Treats a token presentation as theft: revokes every session of the user and fails with
     /// <see cref="ErrorMessages.Auth.TokenReused"/>, clearing cookies when cookie mode is in use.
     /// </summary>
-    private async Task<Result<AuthenticationOutput>> RevokeForReuseAsync(
-        RefreshToken storedToken, bool useCookies, CancellationToken cancellationToken)
+    private async Task<Result<AuthenticationOutput>> RevokeForReuseAsync(RefreshToken storedToken, bool useCookies)
     {
-        // The revocation invalidates this token along with every other token of the user.
-        await RevokeUserTokensAsync(storedToken.UserId, cancellationToken);
+        // The revocation invalidates this token along with every other token of the user. Not cancellable.
+        await RevokeUserTokensAsync(storedToken.UserId);
         return Fail(ErrorMessages.Auth.TokenReused, useCookies);
     }
 
@@ -405,22 +398,6 @@ internal class TokenSessionService(
         return gracePeriod > TimeSpan.Zero
             && token.UsedAt is { } usedAt
             && utcNow.UtcDateTime - usedAt <= gracePeriod;
-    }
-
-    /// <summary>
-    /// Returns whether the token owner is currently locked out. Locked-out users cannot refresh; the token is
-    /// left untouched and no revocation happens (locking a user already revokes their sessions).
-    /// </summary>
-    private async Task<bool> IsLockedOutAsync(ApplicationUser user, RefreshToken storedToken)
-    {
-        if (!await userManager.IsLockedOutAsync(user))
-        {
-            return false;
-        }
-
-        logger.LogWarning("Refresh rejected for locked-out user {UserId} (token {TokenId})",
-            storedToken.UserId, storedToken.Id);
-        return true;
     }
 
     /// <summary>
@@ -487,7 +464,21 @@ internal class TokenSessionService(
         if (await dbContext.RefreshTokens.AnyAsync(rt => rt.Id == unsavedChild.Id, CancellationToken.None))
         {
             dbContext.Entry(unsavedChild).State = EntityState.Deleted;
-            await dbContext.SaveChangesAsync(CancellationToken.None);
+            try
+            {
+                await dbContext.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // A concurrent revocation already invalidated (or removed) the stray child, so it is dead either
+                // way; ignore. Deliberately not guarded by IsRelational(): the delete is also correct when an
+                // execution strategy (EnableRetryOnFailure) replays a batch, since the existence check above is
+                // authoritative and removing a child of a lost claim is always safe.
+            }
+            finally
+            {
+                dbContext.Entry(unsavedChild).State = EntityState.Detached;
+            }
         }
 
         return parentEntry.State;

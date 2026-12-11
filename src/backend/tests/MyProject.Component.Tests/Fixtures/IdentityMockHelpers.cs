@@ -15,8 +15,11 @@ internal static class IdentityMockHelpers
         // Real password hasher: UserManager.PasswordHasher is non-virtual and services
         // use it directly (e.g. dummy password verification in AuthenticationService)
         var passwordHasher = new PasswordHasher<ApplicationUser>();
-        return Substitute.For<UserManager<ApplicationUser>>(
+        var userManager = Substitute.For<UserManager<ApplicationUser>>(
             store, null, passwordHasher, null, null, null, null, null, null);
+        // Session revocation checks the IdentityResult of the stamp rotation; default to success like Identity does
+        userManager.UpdateSecurityStampAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
+        return userManager;
     }
 
     public static SignInManager<ApplicationUser> CreateMockSignInManager(
