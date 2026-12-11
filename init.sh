@@ -750,6 +750,7 @@ fi
 # Step 5: Build and Run Tests
 if [[ "$BUILD_TEST" == "y" ]]; then
     print_step "Building solution..."
+    print_substep "First build provisions the Aspire CLI bundle (a few hundred MB), this can take a minute..."
     if dotnet build "src/backend/$NEW_NAME.slnx" -c Debug --verbosity quiet; then
         print_success "Build succeeded"
     else

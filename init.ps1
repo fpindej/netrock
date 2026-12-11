@@ -1035,6 +1035,7 @@ if ($BuildTest) {
     # Streamed, not captured: buffering into a variable and passing it to Write-Host
     # joins every compiler error onto a single unreadable line.
     Write-Step "Building solution..."
+    Write-SubStep "First build provisions the Aspire CLI bundle (a few hundred MB), this can take a minute..."
     dotnet build "src/backend/$NewName.slnx" -c Debug --verbosity quiet
     if ($LASTEXITCODE -eq 0) {
         Write-Success "Build succeeded"

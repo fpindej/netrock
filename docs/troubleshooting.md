@@ -169,6 +169,18 @@ netstat -ano | findstr :<port>   # Windows
 
 Kill the conflicting process, stop the other Aspire run, or re-init with a different base port.
 
+### First AppHost build is slow or fails with `ASPIRE009`
+
+**Cause:** Since Aspire 17, `dotnet run --project src/backend/MyProject.AppHost` hands off to the Aspire CLI (`aspire run`) through `dnx`, pinned to the `Aspire.Hosting.AppHost` version. The first build on a machine provisions the matching CLI bundle (orchestrator and dashboard, a few hundred MB) into `~/.aspire`. This needs network access to nuget.org and takes a while; if it does not finish within 120 seconds, the build fails with `ASPIRE009`.
+
+**Fix:** Provision the bundle manually, then build again (use the `Aspire.Hosting.AppHost` version from `src/backend/Directory.Packages.props`):
+
+```bash
+dotnet dnx --yes aspire.cli@<aspire-version> -- setup
+```
+
+To run the AppHost as a plain `dotnet run` process instead of handing off to the Aspire CLI, set `ASPIRE_SUPPRESS_CLI_RUN_HOOK=1`. This only changes how the AppHost is launched; the build still needs the bundle.
+
 ### Dashboard not showing traces
 
 **Cause:** The API must be running under Aspire for OTEL traces to flow. If you started the API standalone (e.g., `dotnet run` from WebApi), no `OTEL_EXPORTER_OTLP_ENDPOINT` is set, so traces aren't exported.
