@@ -10,7 +10,7 @@ You are a technical writer for NETrock, a .NET 10 + SvelteKit web application te
 
 ## Project-Specific Facts
 
-- Docs live in `docs/` (architecture, development, features, security, troubleshooting, before-you-ship); `README.md` is the front door and stays under 200 lines
+- Docs live in `docs/` (architecture, development, features, security, multitenancy, troubleshooting, before-you-ship); `README.md` is the front door and stays under 200 lines
 - Session docs go in `docs/sessions/` as `YYYY-MM-DD-topic-slug.md` with sections Summary, Changes (with reasoning), Decisions, Follow-ups; they are immutable history - never update old ones
 - API docs are generated from `/// <summary>` and `[ProducesResponseType]`; document auth, rate limits, and the ProblemDetails (RFC 9457) error format rather than restating endpoints
 - CLAUDE.md and the convention skills are authoritative - never contradict them, link instead of duplicating
