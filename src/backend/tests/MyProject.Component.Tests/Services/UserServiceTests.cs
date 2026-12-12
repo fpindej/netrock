@@ -52,6 +52,7 @@ public class UserServiceTests : IDisposable
             _userManager, _userContext, _hybridCache, _dbContext, _cookieService,
             _auditService, _fileStorageService, _imageProcessingService,
             new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new PlatformOperatorGuard(_dbContext),
             Substitute.For<ILogger<UserService>>());
     }
 
@@ -252,7 +253,41 @@ public class UserServiceTests : IDisposable
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
 
         Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.User.LastSuperuserCannotDelete, result.Error);
+        Assert.Equal(ErrorMessages.User.LastPlatformOperatorCannotDelete, result.Error);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_OtherOperatorRemovedDuringDelete_RecheckFailsWithoutSideEffects()
+    {
+        // Proves the in-transaction recheck is wired: the pre-check passes with two operators,
+        // then the other operator disappears while the delete runs.
+        var user = new ApplicationUser { Id = _userId, UserName = "superuser@example.com" };
+        _userContext.UserId.Returns(_userId);
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
+        _userManager.CheckPasswordAsync(user, "correct").Returns(true);
+
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        var otherOperatorId = Guid.NewGuid();
+        TestRoles.SeedAssigned(_dbContext, otherOperatorId, AppRoles.Superuser);
+
+        _userManager.DeleteAsync(user).Returns(_ =>
+        {
+            _dbContext.UserRoles.RemoveRange(_dbContext.UserRoles.Where(ur => ur.UserId == otherOperatorId));
+            _dbContext.SaveChanges();
+            return Task.FromResult(IdentityResult.Success);
+        });
+
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.User.LastPlatformOperatorCannotDelete, result.Error);
+        await _auditService.DidNotReceive().LogAsync(
+            Arg.Any<string>(),
+            userId: Arg.Any<Guid?>(),
+            targetEntityType: Arg.Any<string?>(),
+            targetEntityId: Arg.Any<Guid?>(),
+            metadata: Arg.Any<string?>(),
+            ct: Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -266,8 +301,10 @@ public class UserServiceTests : IDisposable
         _userManager.CheckPasswordAsync(user, "correct").Returns(true);
         _userManager.DeleteAsync(user).Returns(IdentityResult.Failed());
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _sut.DeleteAccountAsync(new DeleteAccountInput("correct")));
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.User.DeleteFailed, result.Error);
 
         await _auditService.DidNotReceive().LogAsync(
             AuditActions.AccountDeletion,

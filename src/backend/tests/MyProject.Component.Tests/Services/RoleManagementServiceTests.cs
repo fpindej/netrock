@@ -281,7 +281,7 @@ public class RoleManagementServiceTests : IDisposable
             Guid.NewGuid());
 
         Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.Roles.SuperuserPermissionsFixed, result.Error);
+        Assert.Equal(ErrorMessages.Roles.PlatformOperatorPermissionsFixed, result.Error);
     }
 
     [Fact]

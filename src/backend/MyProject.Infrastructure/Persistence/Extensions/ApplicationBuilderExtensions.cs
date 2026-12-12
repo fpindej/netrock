@@ -292,20 +292,45 @@ public static class ApplicationBuilderExtensions
             // Resolve the exact role name (case-insensitive match → canonical casing).
             var role = AppRoles.All.First(r => string.Equals(r, entry.Role, StringComparison.OrdinalIgnoreCase));
 
-            await SeedUserAsync(userManager, entry.Email, entry.Password, role, i);
+            await SeedUserAsync(userManager, entry.Email, entry.Password, role, i, Log.Logger);
         }
     }
 
-    private static async Task SeedUserAsync(
+    /// <summary>
+    /// Creates a configured seed user and assigns the role, converging an existing user that lacks
+    /// the role (for example after an earlier assignment failed). Failures are logged with the masked
+    /// email and Identity error codes (never descriptions, which can embed the email) and never throw,
+    /// so a bad seed entry cannot block startup.
+    /// </summary>
+    /// <param name="userManager">The user manager.</param>
+    /// <param name="email">The seed user's email, also used as the username.</param>
+    /// <param name="password">The seed user's password.</param>
+    /// <param name="role">The canonical role name to assign.</param>
+    /// <param name="index">The entry's index in <c>Seed:Users</c>, for log correlation.</param>
+    /// <param name="log">The logger to write to.</param>
+    internal static async Task SeedUserAsync(
         UserManager<ApplicationUser> userManager,
         string email,
         string password,
         string role,
-        int index)
+        int index,
+        ILogger log)
     {
-        if (await userManager.FindByNameAsync(email) is not null)
+        var existing = await userManager.FindByNameAsync(email);
+        if (existing is not null)
         {
-            Log.Debug("Seed:Users[{Index}] {MaskedEmail} already exists - skipping", index, PiiMasker.MaskEmail(email));
+            if (await userManager.IsInRoleAsync(existing, role))
+            {
+                log.Debug("Seed:Users[{Index}] {MaskedEmail} already exists - skipping", index, PiiMasker.MaskEmail(email));
+                return;
+            }
+
+            if (await TryAssignSeedRoleAsync(userManager, existing, email, role, index, log))
+            {
+                log.Information("Seed:Users[{Index}] {MaskedEmail} existed without role {Role} - role assigned",
+                    index, PiiMasker.MaskEmail(email), role);
+            }
+
             return;
         }
 
@@ -315,12 +340,52 @@ public static class ApplicationBuilderExtensions
         if (!result.Succeeded)
         {
             // Identity error descriptions can embed the configured email - log codes and mask instead
-            Log.Error("Seed:Users[{Index}] failed to create {MaskedEmail}: {ErrorCodes}",
+            log.Error("Seed:Users[{Index}] failed to create {MaskedEmail}: {ErrorCodes}",
                 index, PiiMasker.MaskEmail(email), string.Join("; ", result.Errors.Select(e => e.Code)));
             return;
         }
 
-        await userManager.AddToRoleAsync(user, role);
-        Log.Information("Seed: created user {MaskedEmail} with role {Role}", PiiMasker.MaskEmail(email), role);
+        if (await TryAssignSeedRoleAsync(userManager, user, email, role, index, log))
+        {
+            log.Information("Seed: created user {MaskedEmail} with role {Role}", PiiMasker.MaskEmail(email), role);
+        }
+    }
+
+    /// <summary>
+    /// Assigns <paramref name="role"/> to a seed user. Logs an Error with the masked email and the
+    /// error codes on failure, including a missing role (which the Identity store reports by throwing
+    /// <see cref="InvalidOperationException"/>), and never throws.
+    /// </summary>
+    /// <returns><c>true</c> when the role was assigned.</returns>
+    private static async Task<bool> TryAssignSeedRoleAsync(
+        UserManager<ApplicationUser> userManager,
+        ApplicationUser user,
+        string email,
+        string role,
+        int index,
+        ILogger log)
+    {
+        IdentityResult result;
+        try
+        {
+            result = await userManager.AddToRoleAsync(user, role);
+        }
+        catch (InvalidOperationException)
+        {
+            // The exception message embeds only the role name, but it is not logged: the role is
+            // already a structured property and nothing else in it is needed.
+            log.Error("Seed:Users[{Index}] failed to assign role {Role} to {MaskedEmail}: role does not exist",
+                index, role, PiiMasker.MaskEmail(email));
+            return false;
+        }
+
+        if (!result.Succeeded)
+        {
+            log.Error("Seed:Users[{Index}] failed to assign role {Role} to {MaskedEmail}: {ErrorCodes}",
+                index, role, PiiMasker.MaskEmail(email), string.Join("; ", result.Errors.Select(e => e.Code)));
+            return false;
+        }
+
+        return true;
     }
 }

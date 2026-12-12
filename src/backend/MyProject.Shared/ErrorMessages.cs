@@ -84,7 +84,8 @@ public static class ErrorMessages
         public static readonly Error PhoneNumberTaken = new("user_phone_number_taken", "This phone number is already in use.");
         public static readonly Error UpdateFailed = new("user_update_failed", "Failed to update profile.");
         public static readonly Error DeleteFailed = new("user_delete_failed", "Failed to delete account.");
-        public static readonly Error LastSuperuserCannotDelete = new("user_last_superuser_cannot_delete", "Cannot delete your account while you are the last superuser.");
+        /// <summary>Self-deletion would leave zero platform operators. Wire code frozen for API compatibility.</summary>
+        public static readonly Error LastPlatformOperatorCannotDelete = new("user_last_superuser_cannot_delete", "Cannot delete your account while you are the last superuser.");
     }
 
     /// <summary>
@@ -113,7 +114,8 @@ public static class ErrorMessages
         public static readonly Error DeleteFailed = new("admin_delete_failed", "Failed to delete user account.");
         public static readonly Error EmailVerificationFailed = new("admin_email_verification_failed", "Failed to verify email address.");
         public static readonly Error CreateUserFailed = new("admin_create_user_failed", "Failed to create user account.");
-        public static readonly Error LastSuperuserCannotDelete = new("admin_last_superuser_cannot_delete", "Cannot delete this user - they are the last superuser.");
+        /// <summary>Deleting the user would leave zero platform operators. Wire code frozen for API compatibility.</summary>
+        public static readonly Error LastPlatformOperatorCannotDelete = new("admin_last_superuser_cannot_delete", "Cannot delete this user - they are the last superuser.");
         public static readonly Error TwoFactorNotEnabled = new("admin_two_factor_not_enabled", "Two-factor authentication is not enabled for this user.");
         public static readonly Error DisableTwoFactorSelfAction = new("admin_disable_two_factor_self_action", "You cannot disable your own two-factor authentication from the admin panel.");
         public static readonly Error DisableTwoFactorFailed = new("admin_disable_two_factor_failed", "Failed to disable two-factor authentication.");
@@ -131,7 +133,8 @@ public static class ErrorMessages
         public static readonly Error RoleHasUsers = new("roles_role_has_users", "Cannot delete a role that has users assigned to it.");
         public static readonly Error InvalidPermission = new("roles_invalid_permission", "One or more permission values are invalid.");
         public static readonly Error SystemRoleNameReserved = new("roles_system_role_name_reserved", "This name is reserved for a system role.");
-        public static readonly Error SuperuserPermissionsFixed = new("roles_superuser_permissions_fixed", "Permissions of a role that grants all permissions cannot be modified.");
+        /// <summary>A platform-operator role's permissions are fixed. Wire code frozen for API compatibility.</summary>
+        public static readonly Error PlatformOperatorPermissionsFixed = new("roles_superuser_permissions_fixed", "Permissions of a role that grants all permissions cannot be modified.");
         public static readonly Error CannotGrantUnheldPermission = new("roles_cannot_grant_unheld_permission", "Cannot grant permissions that you do not hold.");
         public static readonly Error CreateFailed = new("roles_create_failed", "Failed to create role.");
         public static readonly Error UpdateFailed = new("roles_update_failed", "Failed to update role.");

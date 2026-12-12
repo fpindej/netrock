@@ -197,7 +197,7 @@ internal class RoleManagementService(
 
         if (role.GrantsAllPermissions)
         {
-            return Result.Failure(ErrorMessages.Roles.SuperuserPermissionsFixed);
+            return Result.Failure(ErrorMessages.Roles.PlatformOperatorPermissionsFixed);
         }
 
         var invalidPermissions = input.Permissions
