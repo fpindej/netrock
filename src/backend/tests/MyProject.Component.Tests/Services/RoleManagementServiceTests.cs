@@ -9,6 +9,8 @@ using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
+using MyProject.Infrastructure.Identity.Services;
+using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -32,7 +34,7 @@ public class RoleManagementServiceTests : IDisposable
 
         _sut = new RoleManagementService(
             _roleManager, _userManager, _dbContext, _hybridCache, _auditService,
-            new PermissionEscalationGuard(_dbContext), logger);
+            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()), logger);
     }
 
     public void Dispose()
