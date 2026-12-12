@@ -25,8 +25,9 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// </para>
 /// <para>
 /// Multitenancy seam: once roles live on tenant memberships, the membership roles are
-/// filtered by the scope's tenant here and nowhere else, and the rank and permission set are
-/// split per scope (platform and tenant). Consumers keep calling this resolver unchanged.
+/// filtered by the scope's tenant here, the only place that resolves authority from them, and the
+/// rank and permission set are split per scope (platform and tenant). Consumers keep calling this
+/// resolver unchanged.
 /// </para>
 /// <para>
 /// Uses the scoped <see cref="MyProjectDbContext"/>, so a call made inside an open transaction

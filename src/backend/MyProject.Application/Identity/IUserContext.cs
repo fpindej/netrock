@@ -41,10 +41,11 @@ public interface IUserContext
     bool IsInRole(string role);
 
     /// <summary>
-    /// Determines whether the current user has the specified permission.
-    /// Superuser role implicitly has all permissions.
+    /// Determines whether the current user has the specified permission, decided by
+    /// <see cref="PermissionEvaluator.HasPermission"/> from the access token's permission claims.
+    /// A platform operator role grants every permission through the wildcard claim.
     /// </summary>
     /// <param name="permission">The permission claim value to check.</param>
-    /// <returns><c>true</c> if the user has the permission or is Superuser; otherwise <c>false</c>.</returns>
+    /// <returns><c>true</c> if the user holds the permission, directly or through the wildcard; otherwise <c>false</c>.</returns>
     bool HasPermission(string permission);
 }

@@ -21,6 +21,8 @@ user-invocable: false
 - [ ] Auth middleware cannot be bypassed (no unprotected routes that should be protected)
 - [ ] `[RequirePermission]` on every action that needs it - not just `[Authorize]`
 - [ ] Role hierarchy enforced - cannot manage users at/above your rank
+- [ ] No role-name checks or ad-hoc operator bypasses - authority goes through `PermissionEvaluator`, `IRoleAuthorityResolver` and the guards, and only `RoleAuthorityRules.IsPlatformOperatorRole` decides who is the platform operator
+- [ ] Stored role claims are read for authority or API output only through `RolePermissionPolicy.Effective`, so a platform-scope permission never takes effect on a tenant-scope role; only writers that replace, add or revoke claims read them raw, each listed under `Writers` in `RoleClaimReaderTests`
 - [ ] Cannot modify your own roles, lock yourself, or delete yourself
 - [ ] Refresh token rotation works correctly - old tokens invalidated
 - [ ] Permission changes invalidate affected users' tokens and cache

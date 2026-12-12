@@ -10,9 +10,12 @@ namespace MyProject.Application.Tenancy;
 /// to a permissive default.
 /// </para>
 /// <para>
-/// Multitenancy seam: in single-tenant mode requests run in <see cref="SingleTenant"/> and jobs
-/// in <see cref="System"/>. A future tenancy epic adds <see cref="ForTenant"/> scopes resolved
-/// from the authenticated session; nothing in the application produces them yet.
+/// Multitenancy seam: in single-tenant mode requests run in <see cref="SingleTenant"/> and
+/// recurring jobs in <see cref="System"/>. Enqueued background work, such as email delivery, runs
+/// in the default <see cref="SingleTenant"/> scope too, until the enqueuer's scope is carried into
+/// the job. Once tenants exist, request middleware sets a <see cref="ForTenant"/> scope from the
+/// access token's tenant and the request default becomes <see cref="TenantScopeKind.Unresolved"/>;
+/// nothing in the application produces a tenant scope yet.
 /// </para>
 /// </summary>
 public readonly record struct TenantScope

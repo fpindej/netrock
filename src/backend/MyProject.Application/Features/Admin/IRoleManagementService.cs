@@ -6,8 +6,9 @@ namespace MyProject.Application.Features.Admin;
 /// <summary>
 /// Provides CRUD operations for roles and permission management.
 /// <para>
-/// System roles (Superuser, Admin, User) cannot be deleted or renamed.
-/// Superuser permissions are implicit and cannot be modified via this service.
+/// System roles (Superuser, Admin, User) cannot be deleted or renamed. A platform operator role
+/// (platform scope and grants all permissions; the Superuser) grants every permission through the
+/// wildcard, so its permissions cannot be modified via this service.
 /// </para>
 /// <para>
 /// Custom roles are always tenant-scope, and a tenant-scope role never grants a platform-scope
@@ -71,7 +72,8 @@ public interface IRoleManagementService
 
     /// <summary>
     /// Replaces all permission claims on a role. Rotates security stamps for all users in the role
-    /// in the same transaction. Cannot modify Superuser permissions. Requires role authority,
+    /// in the same transaction. Cannot modify the permissions of a platform operator role
+    /// (<c>roles_superuser_permissions_fixed</c>, 400). Requires role authority,
     /// platform-scope permissions cannot be assigned to a tenant-scope role
     /// (<c>roles_platform_permission_not_assignable</c>, 400), and callers cannot grant permissions
     /// they do not hold. When the role's users keep changing concurrently (for example failed
