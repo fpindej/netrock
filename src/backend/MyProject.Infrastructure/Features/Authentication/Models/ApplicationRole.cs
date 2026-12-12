@@ -7,7 +7,11 @@ namespace MyProject.Infrastructure.Features.Authentication.Models;
 /// <summary>
 /// Application-specific Identity role with <see cref="Guid"/> as the key type.
 /// <para>
-/// Multitenancy seam: tenant-scoped roles would add a nullable <c>TenantId</c> here.
+/// Multitenancy seam: <see cref="Scope"/> already separates the platform roles, which stay global,
+/// from the tenant roles. Once tenants exist, tenant roles are assigned on tenant memberships, and
+/// <see cref="IRoleAuthorityResolver"/>, the only place that resolves authority from a user's roles,
+/// filters them by tenant. Readers that only show role assignments, such as the roles in admin user
+/// responses and the role holder counts, must filter them by tenant too.
 /// </para>
 /// </summary>
 public class ApplicationRole : IdentityRole<Guid>

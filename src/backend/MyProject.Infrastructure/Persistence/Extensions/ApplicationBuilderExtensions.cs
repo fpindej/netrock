@@ -395,8 +395,8 @@ public static class ApplicationBuilderExtensions
     /// Aborts startup while a stored role is flagged to grant all permissions without being
     /// platform-scope. Such a flag grants nothing (<see cref="RoleAuthorityRules"/> fails closed),
     /// so the role is not a platform operator, but the row contradicts the rule that only
-    /// platform-scope roles grant everything (a manual edit or a pre-scope custom role) and an
-    /// operator must resolve it deliberately: clear the flag or delete the role. Runs after the
+    /// platform-scope roles grant everything (a manual edit or a pre-scope custom role) and must be
+    /// fixed deliberately in the database: clear the flag or delete the role. Runs after the
     /// upserts, so the built-in roles are already converged.
     /// </summary>
     /// <exception cref="InvalidOperationException">A tenant-scope role grants all permissions; the message names it.</exception>
