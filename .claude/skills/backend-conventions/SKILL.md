@@ -68,6 +68,8 @@ await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerId,
 
 Use the `AuditTargetTypes` constants for `targetEntityType`, never string literals: the admin user audit trail filters target matches by type.
 
+Platform actions (jobs, OAuth provider configuration, anything that changes the platform rather than one tenant's data) add `authorityScope = AuditAuthorityScopes.Platform` as the last metadata key. Ids that are not user or role Guids (job ids, provider names) go in metadata, not in the target. Every new `AuditActions` constant needs a frontend label: `audit.test.ts` fails without one.
+
 Always serialize metadata with `JsonSerializer.Serialize` - never string interpolation (JSON injection risk).
 
 ## EF Core

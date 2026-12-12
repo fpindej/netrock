@@ -17,7 +17,7 @@
 | **Validation** | FluentValidation + Data Annotations, flowing constraints into OpenAPI spec and generated TypeScript types |
 | **Caching** | HybridCache (in-process L1) with auto-invalidation via EF Core interceptor, stampede protection, key management |
 | **Database** | PostgreSQL + EF Core with soft delete, full audit trail (created/updated/deleted by + at), global query filters |
-| **Audit Trail** | Append-only audit events table with JSONB metadata, action constants covering auth, account, admin, role, and OAuth operations. Admin per-user view and user self-activity log |
+| **Audit Trail** | Append-only audit events table with JSONB metadata, action constants covering auth, account, admin, role, OAuth, and background job operations. Admin per-user view and user self-activity log |
 | **API Documentation** | OpenAPI spec + Scalar UI, with custom transformers for enums, nullable types, numeric schemas, and camelCase query params |
 | **Error Handling** | Result pattern for business logic, `ProblemDetails` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) on every error response with a stable machine-readable `code` extension alongside the human-readable `detail` |
 | **Logging** | Serilog bridged to OpenTelemetry with structured request logging, correlation, and Aspire Dashboard |
@@ -61,7 +61,7 @@
 | **Aspire Local Dev** | One `dotnet run` for the full stack - API, frontend (hot-reload), PostgreSQL, RustFS (S3 storage), MailPit (email testing), OpenTelemetry Dashboard with traces, logs, and metrics |
 | **Production Docker** | Multi-stage Dockerfiles for API (.NET) and frontend (Node), dev config stripping, non-root users, health probe binary. Deploy to any platform - Docker Compose, Coolify, Railway, Kubernetes |
 | **Init Script** | Interactive project bootstrapping - renames solution, configures ports, creates migration, launches Aspire. Works on macOS, Linux, and Windows |
-| **CI Pipeline** | GitHub Actions with smart path filtering - backend-only PRs skip frontend checks and vice versa. Coverage reports with ReportGenerator |
+| **CI Pipeline** | GitHub Actions with smart path filtering - backend-only PRs skip frontend checks and vice versa (a change to `AuditActions.cs` also runs the frontend checks, whose tests require a label for every audit action). Coverage reports with ReportGenerator |
 | **Docker Validation** | CI validates image builds on Dockerfile/dependency changes, with layer caching |
 | **Dependabot** | Weekly NuGet, npm, and GitHub Actions updates with grouped minor+patch PRs |
 | **Environment Config** | `appsettings.json` defines all options, `appsettings.Development.json` provides working dev defaults, env vars override for production |

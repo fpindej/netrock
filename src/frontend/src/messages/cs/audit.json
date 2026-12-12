@@ -21,6 +21,9 @@
 	"audit_detail_eventId": "ID události",
 
 	"audit_desc_role": "Role: {role}",
+	"audit_desc_job": "Úloha: {job}",
+	"audit_desc_jobDefinitions": "Definice úloh: {count}",
+	"audit_desc_jobDefinitionsIncomplete": "Definice úloh: {count} (obnovení nebylo dokončeno)",
 
 	"settings_activityLog_title": "Historie aktivit",
 	"settings_activityLog_description": "Nedávná aktivita na vašem účtu.",
@@ -65,5 +68,10 @@
 	"audit_action_externalAccountCreated": "Účet vytvořen přes externí přihlášení",
 	"audit_action_adminUpdateOAuthProvider": "OAuth poskytovatel aktualizován",
 	"audit_action_adminTestOAuthProvider": "OAuth poskytovatel otestován",
+	"audit_action_adminTriggerJob": "Úloha spuštěna",
+	"audit_action_adminPauseJob": "Úloha pozastavena",
+	"audit_action_adminResumeJob": "Úloha obnovena",
+	"audit_action_adminRemoveJob": "Úloha smazána",
+	"audit_action_adminRestoreJobs": "Úlohy obnoveny",
 	"audit_action_passwordSet": "Heslo nastaveno"
 }
