@@ -27,10 +27,13 @@ export const Permissions = {
 	}
 } as const;
 
-/** Returns true if the user has a specific permission. The wildcard `*` grants all. */
+/**
+ * Returns true if the user has a specific permission. An exact match: `/users/me` lists every
+ * permission a user holds, including each one a grants-all role (Superuser) implies.
+ */
 export function hasPermission(user: User | null | undefined, permission: string): boolean {
 	const permissions = user?.permissions ?? [];
-	return permissions.includes('*') || permissions.includes(permission);
+	return permissions.includes(permission);
 }
 
 /** Returns true if the user has at least one of the given permissions. */

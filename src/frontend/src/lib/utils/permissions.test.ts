@@ -32,16 +32,14 @@ describe('hasPermission', () => {
 		expect(hasPermission(user, Permissions.Users.View)).toBe(false);
 	});
 
-	it('wildcard permission grants any permission', () => {
+	it('a literal * permission grants nothing', () => {
+		// /users/me expands grants-all roles to the full permission list, so * never reaches the client
 		const user = makeUser({ permissions: ['*'] });
-		expect(hasPermission(user, Permissions.Users.Manage)).toBe(true);
-		expect(hasPermission(user, Permissions.Roles.Manage)).toBe(true);
-		expect(hasPermission(user, Permissions.Jobs.Manage)).toBe(true);
-	});
-
-	it('wildcard permission grants unknown permission strings', () => {
-		const user = makeUser({ permissions: ['*'] });
-		expect(hasPermission(user, 'some.custom.permission')).toBe(true);
+		expect(hasPermission(user, Permissions.Users.Manage)).toBe(false);
+		expect(hasPermission(user, Permissions.Roles.Manage)).toBe(false);
+		expect(hasPermission(user, Permissions.Jobs.Manage)).toBe(false);
+		expect(hasPermission(user, Permissions.OAuthProviders.Manage)).toBe(false);
+		expect(hasPermission(user, 'some.custom.permission')).toBe(false);
 	});
 
 	it('role names alone grant nothing without permissions', () => {
@@ -102,9 +100,11 @@ describe('hasAnyPermission', () => {
 		expect(hasAnyPermission(user, [])).toBe(false);
 	});
 
-	it('wildcard permission satisfies any permission check', () => {
+	it('a literal * permission satisfies no permission check', () => {
 		const user = makeUser({ permissions: ['*'] });
-		expect(hasAnyPermission(user, [Permissions.Users.Manage, Permissions.Roles.Manage])).toBe(true);
+		expect(hasAnyPermission(user, [Permissions.Users.Manage, Permissions.Roles.Manage])).toBe(
+			false
+		);
 	});
 
 	it('returns false for null user', () => {
