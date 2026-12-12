@@ -1,6 +1,8 @@
 export { default as UserTable } from './UserTable.svelte';
 export { default as UserDetailCards } from './UserDetailCards.svelte';
-export { default as RoleCardGrid } from './RoleCardGrid.svelte';
+export { default as RoleLadder } from './RoleLadder.svelte';
+export { default as RoleAuthorityBanner } from './RoleAuthorityBanner.svelte';
+export { default as RankRulesPanel } from './RankRulesPanel.svelte';
 export { default as Pagination } from './Pagination.svelte';
 export { default as AccountInfoCard } from './AccountInfoCard.svelte';
 export { default as RoleManagement } from './RoleManagement.svelte';

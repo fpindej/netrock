@@ -11,6 +11,11 @@
 				destructive:
 					'border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80',
 				success: 'border-transparent bg-success text-success-foreground hover:bg-success/80',
+				// A tinted success for status pills. Plain text-success on the tint is below AA in
+				// the light theme, so the text is mixed toward the foreground; the dark theme uses
+				// the light success foreground.
+				successSoft:
+					'border-success/30 bg-success/10 text-[color:color-mix(in_oklab,hsl(var(--success))_70%,hsl(var(--foreground)))] dark:border-success/60 dark:bg-success/30 dark:text-success-foreground',
 				warning: 'border-transparent bg-warning text-warning-foreground hover:bg-warning/80',
 				outline: 'text-foreground'
 			}

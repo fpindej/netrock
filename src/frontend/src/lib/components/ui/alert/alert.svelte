@@ -10,7 +10,11 @@
 			variant: {
 				default: 'bg-background text-foreground',
 				destructive:
-					'border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive'
+					'border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive',
+				// The text stays foreground (a success-colored text on the tint is below AA in the
+				// light theme); the icon carries the color, lightened in the dark theme for contrast.
+				success:
+					'border-success/30 bg-success/10 text-foreground [&>svg]:text-success dark:border-success dark:[&>svg]:text-success-foreground'
 			}
 		},
 		defaultVariants: {
@@ -23,14 +27,20 @@
 	let {
 		class: className,
 		variant = 'default',
+		role = 'alert',
 		ref = $bindable(null),
 		children,
 		...restProps
 	}: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
 		variant?: AlertVariant;
+		/**
+		 * The ARIA role, `alert` by default. Pass `status` for a notice that is not urgent, or
+		 * `note` for static text, so screen readers do not interrupt the user with it.
+		 */
+		role?: 'alert' | 'status' | 'note';
 	} = $props();
 </script>
 
-<div bind:this={ref} role="alert" class={cn(alertVariants({ variant }), className)} {...restProps}>
+<div bind:this={ref} {role} class={cn(alertVariants({ variant }), className)} {...restProps}>
 	{@render children?.()}
 </div>

@@ -101,7 +101,7 @@
 	"admin_pii_emailMasked": "Email hidden",
 
 	"admin_roles_title": "Roles",
-	"admin_roles_description": "View roles and their assigned user counts.",
+	"admin_roles_description": "Ordered by rank, highest first. A higher rank can manage the roles and users below it.",
 	"admin_roles_name": "Role",
 	"admin_roles_noResults": "No roles found.",
 	"admin_roles_system": "System",
@@ -123,6 +123,73 @@
 			}
 		}
 	],
+	"admin_roles_authorityUnavailable": "Could not load your rank, so your place in the ladder is not shown. Each role still shows whether you can change it.",
+	"admin_roles_signedInAs": "You are signed in as {roles}, rank {rank}",
+	"admin_roles_signedInNoRoles": "You hold no roles, rank 0",
+	"admin_roles_manageCount": [
+		{
+			"declarations": ["input count", "input total", "local totalPlural = total: plural"],
+			"selectors": ["totalPlural"],
+			"match": {
+				"totalPlural=one": "You can manage {count} of the {total} role below.",
+				"totalPlural=other": "You can manage {count} of the {total} roles below."
+			}
+		}
+	],
+	"admin_roles_viewOnlyBanner": "You can view roles but not change them: changing roles requires the roles.manage permission.",
+	"admin_roles_legendYourRank": "Your rank",
+	"admin_roles_platformScope": "Platform scope",
+	"admin_roles_platformScopeHint": "Platform roles always outrank every tenant role.",
+	"admin_roles_tenantScope": "Tenant scope",
+	"admin_roles_tenantScopeHint": "Built-in tenant roles and every custom role. Custom roles rank 0 to {max}.",
+	"admin_roles_tenantScopeHintNoCeiling": "Built-in tenant roles and every custom role.",
+	"admin_roles_platformLadderLabel": "Platform scope roles, highest rank first",
+	"admin_roles_tenantLadderLabel": "Tenant scope roles, highest rank first",
+	"admin_roles_scopeBoundary": "Platform and tenant boundary",
+	"admin_roles_custom": "Custom",
+	"admin_roles_youHoldThis": "You hold this role",
+	"admin_roles_canManage": "Can manage",
+	"admin_roles_locked": "Locked",
+	"admin_roles_viewOnly": "View only",
+	"admin_roles_reasonRankAbove": "Ranks above you",
+	"admin_roles_reasonRankEqual": "Same rank as you",
+	"admin_roles_reasonHeld": "Your own rank - description only",
+	"admin_roles_reasonPermissionsNotHeld": "Grants {permissions}, which you do not hold",
+	"admin_roles_reasonPermissionsNotHeldGeneric": "Grants permissions you do not hold",
+	"admin_roles_reasonRolesManageNotHeld": "Changing roles requires roles.manage",
+	"admin_roles_reasonSystemPermissionsOnly": "Permissions only - system role",
+	"admin_roles_moreCount": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "+{count} more",
+				"countPlural=other": "+{count} more"
+			}
+		}
+	],
+	"admin_roles_youAreHere": "You are here - rank {rank}",
+	"admin_roles_youAreHereBody": "Everything above this line is locked to you. Below it you can manage roles that grant only permissions you hold, and users whose highest rank is below yours.",
+	"admin_roles_youAreHereBodyViewOnly": "Roles below this line rank lower than you. Changing them requires the roles.manage permission.",
+	"admin_roles_youAreHereBodyRankZero": "You hold no rank above 0, so every role is locked to you.",
+	"admin_roles_you": "You",
+	"admin_roles_rankZeroTitle": "Rank 0 - where new custom roles start.",
+	"admin_roles_rankZeroBody": "They grant permissions but no authority over other users.",
+	"admin_roles_howRanksWork": "How ranks work",
+	"admin_roles_ruleUserRank": "A user's rank is the highest rank among their roles.",
+	"admin_roles_ruleStrictlyHigher": "You can manage a user or a role only when your rank is strictly higher than theirs.",
+	"admin_roles_ruleHoldPermissions": "To manage a role you must also hold every permission it grants.",
+	"admin_roles_rulePlatform": "Platform roles always rank above tenant roles. Custom roles can be ranked 0 to {max} and never at or above your own rank.",
+	"admin_roles_rulePlatformNoCeiling": "Custom roles can never be ranked at or above your own rank.",
+	"admin_roles_builtInRanks": "Built-in roles: {roles}.",
+	"admin_roles_openRole": "Open role",
+	"admin_roles_viewRole": "View role",
+	"admin_roles_openRoleNamed": "Open role {name}, {status}",
+	"admin_roles_viewRoleNamed": "View role {name}, {status}",
+	"admin_roles_rankAllowed": "Allowed: {min} to {max}. Higher rank means more authority, and it must stay below your own rank ({rank}).",
+	"admin_roles_rankAllowedCeiling": "Allowed: {min} to {max}. Higher rank means more authority, and it must stay below platform roles ({ceiling}).",
+	"admin_roles_rankZeroOnly": "You can create roles at rank 0 only.",
+	"admin_roles_rankOutsideRange": "Enter a rank from {min} to {max}.",
 	"admin_roles_detailTitle": "Role Details",
 	"admin_roles_detailDescription": "View and edit role name, description and rank.",
 	"admin_roles_systemNameReadonly": "System role names cannot be changed.",

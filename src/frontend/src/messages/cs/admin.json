@@ -103,7 +103,7 @@
 	"admin_pii_emailMasked": "E-mail skryt",
 
 	"admin_roles_title": "Role",
-	"admin_roles_description": "Zobrazení rolí a počtů přiřazených uživatelů.",
+	"admin_roles_description": "Seřazeno podle úrovně, od nejvyšší. Vyšší úroveň může spravovat role a uživatele pod sebou.",
 	"admin_roles_name": "Role",
 	"admin_roles_noResults": "Žádné role nenalezeny.",
 	"admin_roles_system": "Systémová",
@@ -127,6 +127,77 @@
 			}
 		}
 	],
+	"admin_roles_authorityUnavailable": "Vaši úroveň se nepodařilo načíst, proto se vaše místo v žebříčku nezobrazuje. U každé role stále vidíte, zda ji můžete měnit.",
+	"admin_roles_signedInAs": "Jste přihlášeni jako {roles}, úroveň {rank}",
+	"admin_roles_signedInNoRoles": "Nemáte žádnou roli, úroveň 0",
+	"admin_roles_manageCount": [
+		{
+			"declarations": ["input count", "input total", "local totalPlural = total: plural"],
+			"selectors": ["totalPlural"],
+			"match": {
+				"totalPlural=one": "Můžete spravovat {count} z {total} role níže.",
+				"totalPlural=few": "Můžete spravovat {count} z {total} rolí níže.",
+				"totalPlural=many": "Můžete spravovat {count} z {total} role níže.",
+				"totalPlural=other": "Můžete spravovat {count} z {total} rolí níže."
+			}
+		}
+	],
+	"admin_roles_viewOnlyBanner": "Role můžete zobrazit, ale ne měnit: ke změnám je potřeba oprávnění roles.manage.",
+	"admin_roles_legendYourRank": "Vaše úroveň",
+	"admin_roles_platformScope": "Platformní rozsah",
+	"admin_roles_platformScopeHint": "Platformní role mají vždy vyšší úroveň než všechny role tenanta.",
+	"admin_roles_tenantScope": "Rozsah tenanta",
+	"admin_roles_tenantScopeHint": "Vestavěné role tenanta a všechny vlastní role. Vlastní role mají úroveň 0 až {max}.",
+	"admin_roles_tenantScopeHintNoCeiling": "Vestavěné role tenanta a všechny vlastní role.",
+	"admin_roles_platformLadderLabel": "Role platformního rozsahu, od nejvyšší úrovně",
+	"admin_roles_tenantLadderLabel": "Role rozsahu tenanta, od nejvyšší úrovně",
+	"admin_roles_scopeBoundary": "Hranice platformy a tenanta",
+	"admin_roles_custom": "Vlastní",
+	"admin_roles_youHoldThis": "Tuto roli máte",
+	"admin_roles_canManage": "Můžete spravovat",
+	"admin_roles_locked": "Uzamčeno",
+	"admin_roles_viewOnly": "Jen zobrazení",
+	"admin_roles_reasonRankAbove": "Má vyšší úroveň než vy",
+	"admin_roles_reasonRankEqual": "Stejná úroveň jako vaše",
+	"admin_roles_reasonHeld": "Vaše vlastní úroveň - jen popis",
+	"admin_roles_reasonPermissionsNotHeld": "Uděluje {permissions}, které nemáte",
+	"admin_roles_reasonPermissionsNotHeldGeneric": "Uděluje oprávnění, která nemáte",
+	"admin_roles_reasonRolesManageNotHeld": "Ke změně rolí je potřeba roles.manage",
+	"admin_roles_reasonSystemPermissionsOnly": "Jen oprávnění - systémová role",
+	"admin_roles_moreCount": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "a {count} další",
+				"countPlural=few": "a {count} další",
+				"countPlural=many": "a {count} dalšího",
+				"countPlural=other": "a {count} dalších"
+			}
+		}
+	],
+	"admin_roles_youAreHere": "Jste zde - úroveň {rank}",
+	"admin_roles_youAreHereBody": "Vše nad touto čarou je pro vás uzamčeno. Pod ní můžete spravovat role, které udělují jen oprávnění, jež máte, a uživatele s nižší nejvyšší úrovní, než je vaše.",
+	"admin_roles_youAreHereBodyViewOnly": "Role pod touto čarou mají nižší úroveň než vy. K jejich změně je potřeba oprávnění roles.manage.",
+	"admin_roles_youAreHereBodyRankZero": "Nemáte úroveň vyšší než 0, proto jsou pro vás všechny role uzamčeny.",
+	"admin_roles_you": "Vy",
+	"admin_roles_rankZeroTitle": "Úroveň 0 - zde začínají nové vlastní role.",
+	"admin_roles_rankZeroBody": "Udělují oprávnění, ale žádnou pravomoc nad ostatními uživateli.",
+	"admin_roles_howRanksWork": "Jak fungují úrovně",
+	"admin_roles_ruleUserRank": "Úroveň uživatele je nejvyšší úroveň z jeho rolí.",
+	"admin_roles_ruleStrictlyHigher": "Uživatele nebo roli můžete spravovat jen tehdy, když je vaše úroveň vyšší než jejich.",
+	"admin_roles_ruleHoldPermissions": "Ke správě role musíte mít i všechna oprávnění, která uděluje.",
+	"admin_roles_rulePlatform": "Platformní role mají vždy vyšší úroveň než role tenanta. Vlastní role mohou mít úroveň 0 až {max}, nikdy však vaši úroveň nebo vyšší.",
+	"admin_roles_rulePlatformNoCeiling": "Vlastní role nikdy nemohou mít vaši úroveň nebo vyšší.",
+	"admin_roles_builtInRanks": "Vestavěné role: {roles}.",
+	"admin_roles_openRole": "Otevřít roli",
+	"admin_roles_viewRole": "Zobrazit roli",
+	"admin_roles_openRoleNamed": "Otevřít roli {name}, {status}",
+	"admin_roles_viewRoleNamed": "Zobrazit roli {name}, {status}",
+	"admin_roles_rankAllowed": "Povoleno: {min} až {max}. Vyšší úroveň znamená větší pravomoc a musí zůstat pod vaší úrovní ({rank}).",
+	"admin_roles_rankAllowedCeiling": "Povoleno: {min} až {max}. Vyšší úroveň znamená větší pravomoc a musí zůstat pod platformními rolemi ({ceiling}).",
+	"admin_roles_rankZeroOnly": "Můžete vytvářet jen role s úrovní 0.",
+	"admin_roles_rankOutsideRange": "Zadejte úroveň od {min} do {max}.",
 	"admin_roles_detailTitle": "Detail role",
 	"admin_roles_detailDescription": "Zobrazení a úprava názvu, popisu a úrovně role.",
 	"admin_roles_systemNameReadonly": "Názvy systémových rolí nelze měnit.",

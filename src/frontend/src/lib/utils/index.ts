@@ -4,5 +4,6 @@ export * from './form-draft';
 export * from './jobs';
 export * from './permissions';
 export * from './platform';
+export * from './role-ladder';
 export * from './roles';
 export * from './ui';

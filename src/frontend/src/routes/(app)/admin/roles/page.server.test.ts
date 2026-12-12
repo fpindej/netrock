@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
+import { MOCK_USER, createMockLoadEvent } from '../../../../test-utils';
+
+/** Mock API client - every GET is answered by `mockGet`, keyed on the path. */
+const mockGet = vi.fn();
+vi.mock('$lib/api', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/api')>();
+	return {
+		...actual,
+		createApiClient: () => ({ GET: (...args: unknown[]) => mockGet(...args) })
+	};
+});
+
+// Import AFTER mocks are set up
+const { load } = await import('./+page.server');
+
+type LoadEvent = Parameters<typeof load>[0];
+
+const ROLES = [{ id: 'role-user', name: 'User', rank: 100 }];
+const AUTHORITY = { rank: 100, highestRoles: [], canManageRoles: false, tenantRankCeiling: 300 };
+
+/** Builds a load event for the roles page with the given caller permissions. */
+function mockLoadEvent(permissions: string[]) {
+	return createMockLoadEvent({
+		route: { id: '/(app)/admin/roles' },
+		parent: vi.fn().mockResolvedValue({ user: { ...MOCK_USER, permissions } }),
+		url: new URL('http://localhost/admin/roles')
+	}) as unknown as LoadEvent;
+}
+
+/** Answers the roles and authority GETs with the given statuses. */
+function mockApi(rolesStatus = 200, authorityStatus = 200) {
+	mockGet.mockImplementation((path: string) => {
+		const isAuthority = path === '/api/v1/admin/roles/authority';
+		const status = isAuthority ? authorityStatus : rolesStatus;
+		const ok = status >= 200 && status < 300;
+		return Promise.resolve({
+			response: { ok, status },
+			data: ok ? (isAuthority ? AUTHORITY : ROLES) : undefined,
+			error: ok ? undefined : { detail: 'Failed' }
+		});
+	});
+}
+
+describe('admin roles page server load', () => {
+	beforeEach(() => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+	});
+
+	it('redirects a caller without roles.view to the dashboard', async () => {
+		mockApi();
+		try {
+			await load(mockLoadEvent([]));
+			expect.fail('Expected redirect to be thrown');
+		} catch (e) {
+			expect(isRedirect(e)).toBe(true);
+		}
+		expect(mockGet).not.toHaveBeenCalled();
+	});
+
+	it('loads the roles and the caller authority together', async () => {
+		mockApi();
+		const result = await load(mockLoadEvent(['roles.view']));
+
+		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/roles');
+		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/roles/authority');
+		expect(result).toEqual({ roles: ROLES, authority: AUTHORITY, authorityLoadFailed: false });
+	});
+
+	it('still renders the roles when the authority fails to load', async () => {
+		mockApi(200, 500);
+		const result = await load(mockLoadEvent(['roles.view']));
+
+		expect(result).toEqual({ roles: ROLES, authority: null, authorityLoadFailed: true });
+		expect(console.warn).toHaveBeenCalledOnce();
+	});
+
+	it('fails the page when the roles list fails to load', async () => {
+		mockApi(503, 200);
+		try {
+			await load(mockLoadEvent(['roles.view']));
+			expect.fail('Expected an error to be thrown');
+		} catch (e) {
+			expect(isHttpError(e)).toBe(true);
+			if (isHttpError(e)) expect(e.status).toBe(503);
+		}
+	});
+});

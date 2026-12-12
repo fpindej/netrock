@@ -9,8 +9,13 @@
 	import { toast } from '$lib/components/ui/sonner';
 	import { invalidateAll } from '$app/navigation';
 	import { createCooldown, createFieldShakes } from '$lib/state';
-	import { buildCreateRoleBody, formatBuiltInTenantRoleRanks } from '$lib/utils';
-	import type { AdminRole } from '$lib/types';
+	import {
+		buildCreateRoleBody,
+		formatBuiltInTenantRoleRanks,
+		getNewRoleRankLimit,
+		isRankWithinLimit
+	} from '$lib/utils';
+	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
 	import * as m from '$lib/paraglide/messages';
 	import { roleAuthorityErrorMessages } from './role-errors';
 	import RoleRankHelp from './RoleRankHelp.svelte';
@@ -19,9 +24,14 @@
 		open: boolean;
 		/** The roles list, for the built-in ranks the rank help text shows. */
 		roles: AdminRole[];
+		/**
+		 * The caller authority, whose `newRoleRankRange` bounds the rank field, or null when it did
+		 * not load: the field then takes any rank and the server alone checks it.
+		 */
+		authority: CallerRoleAuthority | null;
 	}
 
-	let { open = $bindable(), roles }: Props = $props();
+	let { open = $bindable(), roles, authority }: Props = $props();
 
 	let name = $state('');
 	let description = $state('');
@@ -39,6 +49,21 @@
 	}
 
 	let builtInRanks = $derived(formatBuiltInTenantRoleRanks(roles));
+	let rankLimit = $derived(getNewRoleRankLimit(authority));
+	let rankHint = $derived.by(() => {
+		if (!rankLimit) return undefined;
+		const { min, max, hint } = rankLimit;
+		if (hint === 'zeroOnly') return m.admin_roles_rankZeroOnly();
+		if (hint === 'allowedCeiling') {
+			// limitedByCeiling means the range ends right below the ceiling.
+			return m.admin_roles_rankAllowedCeiling({
+				min,
+				max,
+				ceiling: authority?.tenantRankCeiling ?? max + 1
+			});
+		}
+		return m.admin_roles_rankAllowed({ min, max, rank: authority?.rank ?? 0 });
+	});
 	let rankDescribedBy = $derived(
 		fieldErrors.rank ? 'role-rank-error role-rank-help' : 'role-rank-help'
 	);
@@ -49,6 +74,13 @@
 		const request = buildCreateRoleBody({ name, description, rank });
 		if (request.rankInvalid) {
 			fieldErrors = { rank: m.admin_roles_rankInvalid() };
+			fieldShakes.triggerFields(['rank']);
+			return;
+		}
+		if (rankLimit && !isRankWithinLimit(request.body.rank ?? 0, rankLimit)) {
+			fieldErrors = {
+				rank: m.admin_roles_rankOutsideRange({ min: rankLimit.min, max: rankLimit.max })
+			};
 			fieldShakes.triggerFields(['rank']);
 			return;
 		}
@@ -112,8 +144,10 @@
 								id="role-rank"
 								type="number"
 								inputmode="numeric"
-								min={0}
+								min={rankLimit?.min ?? 0}
+								max={rankLimit?.max}
 								step={1}
+								readonly={rankLimit?.hint === 'zeroOnly'}
 								bind:value={rank}
 								class={fieldShakes.class('rank')}
 								aria-invalid={!!fieldErrors.rank}
@@ -122,7 +156,11 @@
 							<FieldError id="role-rank-error" message={fieldErrors.rank} class="mt-1" />
 						</div>
 					</div>
-					<RoleRankHelp id="role-rank-help" {builtInRanks} />
+					{#if rankHint}
+						<p id="role-rank-help" class="mt-1 text-xs text-muted-foreground">{rankHint}</p>
+					{:else}
+						<RoleRankHelp id="role-rank-help" {builtInRanks} />
+					{/if}
 				</div>
 				<div>
 					<Label for="role-description">{m.admin_roles_descriptionLabel()}</Label>
