@@ -21,6 +21,8 @@
 		"@eslint/compat": "^2.1.0",
 		"@eslint/js": "^10.0.1",
 		"@inlang/paraglide-js": "^2.24.1",
+		"@inlang/plugin-m-function-matcher": "^2.4.6",
+		"@inlang/plugin-message-format": "^4.6.4",
 		"@lucide/svelte": "^1.31.0",
 		"@sveltejs/adapter-node": "^5.5.7",
 		"@sveltejs/kit": "^2.70.2",

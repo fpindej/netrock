@@ -301,6 +301,22 @@ pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/par
 
 The remaining errors resolve during a full `pnpm run build`. These errors are safe to ignore during development.
 
+### `m.xxx is not a function` or every message is missing
+
+**Cause:** Paraglide compiled without its inlang plugins, so it found no messages. The plugins (`@inlang/plugin-message-format`, `@inlang/plugin-m-function-matcher`) are pinned devDependencies, and `project.inlang/settings.json` loads them from `./node_modules/`, so no network access is needed. When `node_modules` is missing or was installed with `--prod`, the plugin files are not there.
+
+**Fix:** Install all dependencies and recompile:
+
+```bash
+cd src/frontend
+pnpm install
+pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
+```
+
+Keep `modules` in `settings.json` pointing at `./node_modules/...` paths. A URL there makes every build depend on that host being reachable. `src/inlang-settings.test.ts` fails if a module is a URL or is not a devDependency.
+
+Only `@inlang/plugin-message-format` is needed to compile messages; `@inlang/plugin-m-function-matcher` serves the Sherlock IDE extension (it finds `m.xxx()` calls). It is kept for editor support, at the cost of extra dev-only packages in the lockfile (the SDK loads only its self-contained `dist/index.js`).
+
 ### `v1.d.ts` is out of date
 
 **Cause:** The API types file (`src/lib/api/v1.d.ts`) is generated from the running API's OpenAPI spec. When backend endpoints or DTOs change, it needs regeneration.
