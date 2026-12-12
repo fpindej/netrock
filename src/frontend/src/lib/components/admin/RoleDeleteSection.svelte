@@ -10,6 +10,7 @@
 	import { adminRoutes } from '$lib/config';
 	import type { Cooldown } from '$lib/state';
 	import * as m from '$lib/paraglide/messages';
+	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
@@ -35,7 +36,8 @@
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
-				fallback: m.admin_roles_deleteError()
+				fallback: m.admin_roles_deleteError(),
+				messagesByCode: roleAuthorityErrorMessages
 			});
 		}
 	}

@@ -10,11 +10,13 @@ using MyProject.Application.Caching.Constants;
 using MyProject.Application.Features.Admin;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
+using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Features.Admin.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
@@ -164,7 +166,7 @@ internal class AdminService(
             input.Role, userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
             metadata: JsonSerializer.Serialize(new { role = input.Role }), ct: cancellationToken);
 
         return Result.Success();
@@ -287,7 +289,7 @@ internal class AdminService(
             role, userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminRemoveRole, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
             metadata: JsonSerializer.Serialize(new { role }), ct: cancellationToken);
 
         return Result.Success();
@@ -328,7 +330,7 @@ internal class AdminService(
 
         // Audit first (LogAsync never throws), then revoke; the user cache is evicted even if revocation throws.
         await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
         logger.LogWarning("User '{UserId}' has been locked out by admin '{CallerUserId}'",
             userId, callerUserId);
 
@@ -378,7 +380,7 @@ internal class AdminService(
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminUnlockUser, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
 
         return Result.Success();
     }
@@ -503,7 +505,7 @@ internal class AdminService(
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminDeleteUser, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
 
         return Result.Success();
     }
@@ -578,7 +580,7 @@ internal class AdminService(
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminVerifyEmail, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
 
         return Result.Success();
     }
@@ -612,7 +614,7 @@ internal class AdminService(
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminSendPasswordReset, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
 
         return Result.Success();
     }
@@ -659,7 +661,7 @@ internal class AdminService(
         // Audit first (LogAsync never throws). 2FA is already disabled at this point, so sessions are revoked and
         // the user cache evicted even if the authenticator reset (UserManager, cancellable) or revocation throws.
         await auditService.LogAsync(AuditActions.AdminDisableTwoFactor, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: userId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
             metadata: metadata, ct: cancellationToken);
         logger.LogWarning("Two-factor authentication disabled for user '{UserId}' by admin '{CallerUserId}'",
             userId, callerUserId);
@@ -741,9 +743,37 @@ internal class AdminService(
             user.Id, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminCreateUser, userId: callerUserId,
-            targetEntityType: "User", targetEntityId: user.Id, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: user.Id, ct: cancellationToken);
 
         return Result<Guid>.Success(user.Id);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<AuditEventListOutput>> GetUserAuditTrailAsync(Guid callerUserId, Guid userId,
+        int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        // Existence is always checked first, so ids of deleted users or other entities never
+        // return events, not even to the caller themselves.
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return Result<AuditEventListOutput>.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+        }
+
+        if (userId != callerUserId)
+        {
+            var hierarchyResult = await EnforceHierarchyAsync(callerUserId, user, cancellationToken);
+            if (hierarchyResult.IsFailure)
+            {
+                // Reading is not a mutation: a caller who does not outrank the target is denied
+                // access (403) rather than rejected as an invalid request.
+                return Result<AuditEventListOutput>.Failure(ErrorMessages.Admin.HierarchyInsufficient,
+                    ErrorType.Forbidden);
+            }
+        }
+
+        var events = await auditService.GetUserAuditEventsAsync(userId, pageNumber, pageSize, cancellationToken);
+        return Result<AuditEventListOutput>.Success(events);
     }
 
     /// <summary>
@@ -776,20 +806,7 @@ internal class AdminService(
     private async Task<Result> EnforceRolePermissionEscalationAsync(ApplicationRole targetRole,
         Guid callerUserId, CancellationToken cancellationToken)
     {
-        IReadOnlyCollection<string> requiredPermissions;
-
-        if (targetRole.GrantsAllPermissions)
-        {
-            requiredPermissions = [AppPermissions.Wildcard];
-        }
-        else
-        {
-            var targetClaims = await roleManager.GetClaimsAsync(targetRole);
-            requiredPermissions = targetClaims
-                .Where(c => c.Type == AppPermissions.ClaimType)
-                .Select(c => c.Value)
-                .ToList();
-        }
+        var requiredPermissions = await roleManager.GetEffectivePermissionsAsync(targetRole);
 
         return await escalationGuard.EnsureCallerHoldsAllAsync(callerUserId, requiredPermissions,
             ErrorMessages.Admin.RoleAssignEscalation, cancellationToken);

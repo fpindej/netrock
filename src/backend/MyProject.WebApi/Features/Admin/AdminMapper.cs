@@ -100,7 +100,9 @@ internal static class AdminMapper
         Permissions = output.Permissions,
         UserCount = output.UserCount,
         Rank = output.Rank,
-        GrantsAllPermissions = output.GrantsAllPermissions
+        GrantsAllPermissions = output.GrantsAllPermissions,
+        CanManage = output.CanManage,
+        CanEditDescription = output.CanEditDescription
     };
 
     /// <summary>
@@ -118,7 +120,7 @@ internal static class AdminMapper
     public static AdminUserResponse WithMaskedPii(this AdminUserResponse response) => new()
     {
         Id = response.Id,
-        // Username is always identical to Email in this system — mask with the same strategy.
+        // Username is always identical to Email in this system - mask with the same strategy.
         Username = PiiMasker.MaskEmail(response.Username),
         Email = PiiMasker.MaskEmail(response.Email),
         FirstName = response.FirstName,
@@ -139,7 +141,7 @@ internal static class AdminMapper
     /// Returns a copy of the list response with PII masked for all users except the caller.
     /// </summary>
     /// <param name="response">The paginated user list.</param>
-    /// <param name="callerUserId">The current user's ID — their own entry is never masked.</param>
+    /// <param name="callerUserId">The current user's ID - their own entry is never masked.</param>
     public static ListUsersResponse WithMaskedPii(this ListUsersResponse response, Guid callerUserId) => new()
     {
         Items = response.Items

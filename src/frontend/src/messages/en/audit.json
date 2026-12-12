@@ -4,6 +4,10 @@
 	"audit_trail_title": "Audit Trail",
 	"audit_trail_description": "History of actions performed on or by this user.",
 	"audit_trail_empty": "No audit events yet.",
+	"audit_trail_restricted": "You cannot view the audit trail of a user at or above your own rank.",
+	"audit_trail_noPermission": "You do not have permission to view this user's audit trail.",
+	"audit_trail_notFound": "This user could not be found. They may have been deleted.",
+	"audit_trail_loadError": "Could not load the audit trail. Please try again later.",
 
 	"audit_timeline_loadMore": "Show older events",
 	"audit_timeline_loading": "Loading...",

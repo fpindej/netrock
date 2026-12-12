@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { AdminRole } from '$lib/types';
-import { buildRoleRankMap, canManageUser, getHighestRank, getRoleRank } from './roles';
+import type { AdminRole, PermissionGroup } from '$lib/types';
+import {
+	buildRoleRankMap,
+	canManageUser,
+	canViewUserAuditTrail,
+	getAuditTrailRestriction,
+	getDisplayedRolePermissions,
+	getHighestRank,
+	getRoleEditorState,
+	getRoleRank,
+	isAuditTrailLoadFailure,
+	type RoleEditorInput
+} from './roles';
 
 /** Creates a minimal AdminRole object for testing. */
 function makeRole(name: string, rank: number): AdminRole {
@@ -148,5 +159,291 @@ describe('canManageUser', () => {
 	it('denies everything with an empty map (roles load failed)', () => {
 		const emptyMap = buildRoleRankMap([]);
 		expect(canManageUser(['Superuser'], ['User'], emptyMap)).toBe(false);
+	});
+});
+
+describe('canViewUserAuditTrail', () => {
+	const base = {
+		callerId: 'caller',
+		targetId: 'target',
+		rankMap: RANK_MAP,
+		ranksKnown: true
+	};
+
+	it('allows the caller to view their own trail regardless of rank', () => {
+		expect(
+			canViewUserAuditTrail({
+				...base,
+				targetId: 'caller',
+				callerRoles: ['User'],
+				targetRoles: ['User']
+			})
+		).toBe(true);
+	});
+
+	it('allows a strictly higher-ranked caller', () => {
+		expect(canViewUserAuditTrail({ ...base, callerRoles: ['Admin'], targetRoles: ['User'] })).toBe(
+			true
+		);
+	});
+
+	it('denies an equal-rank target', () => {
+		expect(canViewUserAuditTrail({ ...base, callerRoles: ['Admin'], targetRoles: ['Admin'] })).toBe(
+			false
+		);
+	});
+
+	it('denies a higher-rank target', () => {
+		expect(
+			canViewUserAuditTrail({ ...base, callerRoles: ['Admin'], targetRoles: ['Superuser'] })
+		).toBe(false);
+	});
+
+	it('attempts the fetch when ranks are unknown so the server decides', () => {
+		expect(
+			canViewUserAuditTrail({
+				...base,
+				rankMap: new Map(),
+				ranksKnown: false,
+				callerRoles: ['Admin'],
+				targetRoles: ['Superuser']
+			})
+		).toBe(true);
+	});
+
+	it('does not treat two missing ids as self', () => {
+		expect(
+			canViewUserAuditTrail({
+				...base,
+				callerId: undefined,
+				targetId: undefined,
+				callerRoles: ['User'],
+				targetRoles: ['User']
+			})
+		).toBe(false);
+	});
+});
+
+describe('getAuditTrailRestriction', () => {
+	it('reports the rank restriction only for the hierarchy code', () => {
+		expect(getAuditTrailRestriction('admin_hierarchy_insufficient')).toBe('rank');
+	});
+
+	it('reports a missing permission for the permission code', () => {
+		expect(getAuditTrailRestriction('auth_insufficient_permissions')).toBe('permission');
+	});
+
+	it('reports a missing permission for a 403 without a code', () => {
+		expect(getAuditTrailRestriction(null)).toBe('permission');
+	});
+});
+
+describe('isAuditTrailLoadFailure', () => {
+	it('treats a server error or a rate-limited request as a failed load', () => {
+		expect(isAuditTrailLoadFailure(500)).toBe(true);
+		expect(isAuditTrailLoadFailure(429)).toBe(true);
+	});
+
+	it('leaves 403 and 404 to the restricted and not-found states', () => {
+		expect(isAuditTrailLoadFailure(403)).toBe(false);
+		expect(isAuditTrailLoadFailure(404)).toBe(false);
+	});
+
+	it('does not flag a successful response', () => {
+		expect(isAuditTrailLoadFailure(200)).toBe(false);
+	});
+});
+
+describe('getRoleEditorState', () => {
+	/** A custom role without users that the caller can fully manage. */
+	const manageable: RoleEditorInput = {
+		hasRolesManage: true,
+		canManage: true,
+		canEditDescription: true,
+		grantsAllPermissions: false,
+		isSystem: false,
+		userCount: 0
+	};
+
+	it('allows every change on a manageable custom role without users', () => {
+		expect(getRoleEditorState(manageable)).toEqual({
+			canEditName: true,
+			canEditDescription: true,
+			canEditPermissions: true,
+			canDelete: true,
+			detailsNotice: undefined,
+			permissionsNotice: undefined
+		});
+	});
+
+	it('makes everything read-only without roles.manage, even when the server flags allow it', () => {
+		expect(getRoleEditorState({ ...manageable, hasRolesManage: false })).toEqual({
+			canEditName: false,
+			canEditDescription: false,
+			canEditPermissions: false,
+			canDelete: false,
+			detailsNotice: 'readOnly',
+			permissionsNotice: 'readOnly'
+		});
+	});
+
+	it('shows the generic read-only notice on a grants-all role without roles.manage', () => {
+		expect(
+			getRoleEditorState({ ...manageable, hasRolesManage: false, grantsAllPermissions: true })
+		).toEqual({
+			canEditName: false,
+			canEditDescription: false,
+			canEditPermissions: false,
+			canDelete: false,
+			detailsNotice: 'readOnly',
+			permissionsNotice: 'readOnly'
+		});
+	});
+
+	it('blocks deleting a manageable role that still has users', () => {
+		expect(getRoleEditorState({ ...manageable, userCount: 2 })).toEqual({
+			canEditName: true,
+			canEditDescription: true,
+			canEditPermissions: true,
+			canDelete: false,
+			detailsNotice: undefined,
+			permissionsNotice: undefined
+		});
+	});
+
+	it('locks the name and deletion of a manageable system role', () => {
+		expect(getRoleEditorState({ ...manageable, isSystem: true })).toEqual({
+			canEditName: false,
+			canEditDescription: true,
+			canEditPermissions: true,
+			canDelete: false,
+			detailsNotice: undefined,
+			permissionsNotice: undefined
+		});
+	});
+
+	it('limits a held role at the caller rank to its description', () => {
+		expect(getRoleEditorState({ ...manageable, canManage: false })).toEqual({
+			canEditName: false,
+			canEditDescription: true,
+			canEditPermissions: false,
+			canDelete: false,
+			detailsNotice: 'descriptionOnly',
+			permissionsNotice: 'permissionsRank'
+		});
+	});
+
+	it('explains a held grants-all role by its fixed permissions, not by rank', () => {
+		// A Superuser viewing the Superuser role: held at the caller's own rank.
+		expect(
+			getRoleEditorState({
+				...manageable,
+				canManage: false,
+				grantsAllPermissions: true,
+				isSystem: true
+			})
+		).toEqual({
+			canEditName: false,
+			canEditDescription: true,
+			canEditPermissions: false,
+			canDelete: false,
+			detailsNotice: 'descriptionOnly',
+			permissionsNotice: 'permissionsFixed'
+		});
+	});
+
+	it('keeps grants-all permissions fixed even when the caller can manage the role', () => {
+		expect(getRoleEditorState({ ...manageable, grantsAllPermissions: true })).toEqual({
+			canEditName: true,
+			canEditDescription: true,
+			canEditPermissions: false,
+			canDelete: true,
+			detailsNotice: undefined,
+			permissionsNotice: 'permissionsFixed'
+		});
+	});
+
+	it('locks an unheld role the caller cannot manage', () => {
+		expect(
+			getRoleEditorState({ ...manageable, canManage: false, canEditDescription: false })
+		).toEqual({
+			canEditName: false,
+			canEditDescription: false,
+			canEditPermissions: false,
+			canDelete: false,
+			detailsNotice: 'cannotManage',
+			permissionsNotice: 'cannotManage'
+		});
+	});
+
+	it('explains an unheld grants-all role by its fixed permissions', () => {
+		// An Admin viewing the Superuser role.
+		expect(
+			getRoleEditorState({
+				...manageable,
+				canManage: false,
+				canEditDescription: false,
+				grantsAllPermissions: true,
+				isSystem: true
+			})
+		).toEqual({
+			canEditName: false,
+			canEditDescription: false,
+			canEditPermissions: false,
+			canDelete: false,
+			detailsNotice: 'cannotManage',
+			permissionsNotice: 'permissionsFixed'
+		});
+	});
+
+	it('omits a notice exactly when the card is editable', () => {
+		const flags = [false, true];
+		const inputs: RoleEditorInput[] = flags.flatMap((hasRolesManage) =>
+			flags.flatMap((canManage) =>
+				flags.flatMap((canEditDescription) =>
+					flags.map((grantsAllPermissions) => ({
+						...manageable,
+						hasRolesManage,
+						canManage,
+						canEditDescription,
+						grantsAllPermissions
+					}))
+				)
+			)
+		);
+
+		for (const input of inputs) {
+			const state = getRoleEditorState(input);
+			const label = JSON.stringify(input);
+			expect(state.permissionsNotice === undefined, label).toBe(state.canEditPermissions);
+			expect(state.detailsNotice === undefined, label).toBe(
+				input.hasRolesManage && input.canManage
+			);
+		}
+	});
+});
+
+describe('getDisplayedRolePermissions', () => {
+	const groups: PermissionGroup[] = [
+		{ category: 'Users', permissions: ['users.view', 'users.manage'] },
+		{ category: 'Roles', permissions: ['roles.view'] },
+		{ category: 'Empty' }
+	];
+
+	it('shows the stored selection for a regular role', () => {
+		const selected = ['users.view'];
+		expect(getDisplayedRolePermissions(selected, groups, false)).toBe(selected);
+	});
+
+	it('shows every listed permission for a grants-all role, which stores none', () => {
+		expect(getDisplayedRolePermissions([], groups, true)).toEqual([
+			'users.view',
+			'users.manage',
+			'roles.view'
+		]);
+	});
+
+	it('shows nothing for a grants-all role when the permission list failed to load', () => {
+		expect(getDisplayedRolePermissions([], [], true)).toEqual([]);
 	});
 });
