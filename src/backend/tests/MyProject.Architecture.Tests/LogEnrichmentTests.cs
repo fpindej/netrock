@@ -1,5 +1,4 @@
 using Mono.Cecil;
-using Mono.Cecil.Cil;
 using MyProject.WebApi.Middlewares;
 
 namespace MyProject.Architecture.Tests;
@@ -19,12 +18,13 @@ public class LogEnrichmentTests
         using var module = ModuleDefinition.ReadModule(middleware.Assembly.Location);
         var type = module.GetType(middleware.FullName);
 
-        // Nested compiler-generated types (the async state machine of Invoke) are scanned too.
+        // Nested compiler-generated types (the async state machine of Invoke, closures) are scanned too.
+        // Every operand kind counts, not just calls, as in IlScanner: a method group references a member
+        // through ldftn or ldvirtftn and an expression tree through ldtoken, without calling it.
         var identityReads = WithNestedTypes(type)
             .SelectMany(t => t.Methods)
             .Where(m => m.HasBody)
             .SelectMany(m => m.Body.Instructions)
-            .Where(i => i.OpCode.FlowControl == FlowControl.Call)
             .Select(i => i.Operand)
             .OfType<MethodReference>()
             .Where(IsIdentityRead)
