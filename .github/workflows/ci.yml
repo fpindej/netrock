@@ -150,10 +150,12 @@ jobs:
       - name: Test
         run: pnpm test
 
+  # changes must stay in needs: if it fails, every area job is skipped and the
+  # gate would otherwise pass with nothing run.
   ci-passed:
     name: CI passed
     if: always()
-    needs: [backend-build, frontend-checks]
+    needs: [changes, backend-build, frontend-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
