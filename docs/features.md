@@ -52,7 +52,7 @@
 | **Error Handling** | Unified mutation error handler - rate limiting with visible cooldown timers, field-level validation with shake animations, generic errors with toast notifications |
 | **Admin UI** | Sidebar sections for Administration (users, roles) and Platform (jobs, OAuth providers). User table with search/pagination and PII masking, per-user audit trail, role card grid with a scope-aware permission editor (Platform badge, platform permissions hidden on tenant roles), job dashboard with execution history, OAuth provider management with toggle switches and test connection, 2FA management |
 | **Avatar Upload** | Drag-and-drop with client-side crop tool, preview, SkiaSharp server-side compression to WebP, S3 storage |
-| **Auth Pages** | Login with API health indicator, registration with form draft persistence, forgot/reset password flows, email verification - all with CAPTCHA integration and smooth transitions |
+| **Auth Pages** | Login with API health indicator, registration with a short-lived, names-only form draft (sessionStorage, 30-minute TTL), forgot/reset password flows, email verification - all with CAPTCHA integration and smooth transitions |
 
 ## Infrastructure & DevOps
 

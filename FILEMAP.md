@@ -120,6 +120,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | When you change... | Also update... |
 |---|---|
 | **`$lib/utils/permissions.ts`** (add permission, change `hasPermission`) | Backend `AppPermissions.cs` must have matching constant; update components checking that permission; `hasPermission` is an exact match with no `*` fallback, so it relies on `/users/me` expanding the platform operator role (Platform scope plus grants-all, today Superuser) to `AppPermissions.All` (`UserService.ToPublicPermissions`, pinned by `RoleAuthorityParityTests.CurrentUser_Permissions_MatchBaseline`) |
+| **`$lib/utils/form-draft.ts`** (`createFormDraft` - sessionStorage drafts with TTL and field allow-list; `removeLegacyFormDrafts` - removes old localStorage draft keys unread) | `$lib/components/auth/register-draft.ts` (`registerFormDraft`: names only, 30-minute TTL); `RegisterForm.svelte` (the load in `onMount` must run before the save `$effect`); root `routes/+layout.svelte` (removes the legacy `register-form-draft` localStorage key on every app start, drop that call a few releases after #624; calls `registerFormDraft.load()` so an expired draft is purged on every app start); load and save schedule removal of a live draft when its TTL ends, so expiry does not depend on the form being opened again; never add email, phone, password or other secrets to a draft's `fields`; browser tab restore can bring sessionStorage back, so the TTL is the only real limit; `form-draft.test.ts` |
 | **`v1.d.ts`** (regenerated) | Type aliases in `$lib/types/index.ts`, any component using changed schemas |
 | **`$lib/api/client.ts`** | Every component using `browserClient` or `createApiClient` |
 | **`$lib/api/error-handling.ts`** | Components that call `getErrorMessage`, `getErrorCode`, `mapFieldErrors`, `isValidationProblemDetails`, `isRateLimited`, `getRetryAfterSeconds`; `mutation.ts` (wraps these utilities); `ErrorMessagesByCode` maps: OAuth callback page, `LoginForm`, the inline map in `RoleManagement.svelte` (translates `admin_email_verification_required` from `AdminService.AssignRoleAsync`), and `roleAuthorityErrorMessages` (`$lib/components/admin/role-errors.ts`, passed as `messagesByCode` by `CreateRoleDialog`, `RoleDetailsCard`, `RolePermissionsSection`, `RoleDeleteSection`) |
@@ -215,7 +216,7 @@ src/frontend/src/
   lib/components/ui/{component}/  (shadcn - generated)
   lib/state/        {feature}.svelte.ts
   lib/types/        index.ts (type aliases)
-  lib/utils/        ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, jobs.ts
+  lib/utils/        ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, jobs.ts, form-draft.ts
   messages/         {locale}/*.json (core, dashboard, auth, admin, jobs, audit, 2fa, oauth, avatars)
   routes/(app)/     {feature}/+page.svelte, +page.server.ts
   routes/(public)/  login/+page.svelte
