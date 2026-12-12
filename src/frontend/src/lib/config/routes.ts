@@ -82,3 +82,14 @@ export function getAdminSections(user: User | null | undefined): AdminSection[] 
 		.map((scope) => ({ scope, pages: visible.filter((key) => adminRoutes[key].scope === scope) }))
 		.filter((section) => section.pages.length > 0);
 }
+
+/**
+ * The page a link to a whole admin section opens: the first page in it the user may open, or
+ * `undefined` when they may open none, in which case the section is not linked at all.
+ */
+export function getAdminSectionLanding(
+	user: User | null | undefined,
+	scope: RoleScope
+): AdminRouteKey | undefined {
+	return getAdminSections(user).find((section) => section.scope === scope)?.pages[0];
+}
