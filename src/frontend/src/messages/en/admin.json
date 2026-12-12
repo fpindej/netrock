@@ -8,11 +8,13 @@
 	"meta_adminRoles_title": "Roles",
 	"meta_adminRoles_description": "View roles and user assignments.",
 
-	"nav_admin": "Admin",
+	"nav_admin": "Administration",
 	"nav_adminUsers": "Users",
 	"nav_adminRoles": "Roles",
+	"nav_platform": "Platform",
 
-	"commandPalette_admin": "Admin",
+	"commandPalette_admin": "Administration",
+	"commandPalette_platform": "Platform",
 
 	"admin_users_title": "Users",
 	"admin_users_description": "Manage user accounts, roles, and access.",
