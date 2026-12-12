@@ -19,17 +19,20 @@ namespace MyProject.Infrastructure.Features.Jobs.Services;
 /// Uses the DI-based <see cref="IRecurringJobManager"/> and <see cref="JobStorage"/>
 /// to query, trigger, pause, and remove recurring jobs.
 /// <para>
-/// Pause state is persisted to the database and cached in a static dictionary
-/// so it survives application restarts.
+/// Pause state is persisted to the database, the source of truth shared by every instance, and cached in a static
+/// dictionary that the job list reads. A mutation reads the persisted state and refreshes the cache from it.
+/// </para>
+/// <para>
+/// Pause, resume, removal and the re-registration of each job by a restore hold the per-job
+/// <see cref="IJobMutationLock"/> across every instance, and read the scheduler and the pause state only after
+/// taking it, so overlapping mutations of one job run one after another: a mutation that waits sees the outcome of
+/// the one before it (a removed job is not found, a paused job is already paused).
 /// </para>
 /// <para>
 /// Each mutation is audited with the caller as the actor as soon as its change takes effect, before any later
 /// step that can still throw, so a mutation that fails part-way is still attributed (a retried pause, resume or
 /// removal would change nothing and record nothing). Nothing is recorded for a mutation that fails before its
 /// first change or for a no-op success (pausing a paused job, resuming a job that is not paused).
-/// Overlapping resumes of a job in one process record a single event, from the call that clears the cached pause; a
-/// resume that loses that race to another resume or to a removal changes nothing further and records nothing. The
-/// pause cache is per process, so resumes on different instances can each record an event.
 /// The audit writes take no cancellation token, so a client disconnect cannot cancel the record of a completed
 /// mutation.
 /// </para>
@@ -41,6 +44,7 @@ internal sealed class JobManagementService(
     JobStorage jobStorage,
     IEnumerable<IRecurringJobDefinition> jobDefinitions,
     IAuditService auditService,
+    IJobMutationLock jobMutationLock,
     TimeProvider timeProvider) : IJobManagementService
 {
     /// <summary>
@@ -144,6 +148,9 @@ internal sealed class JobManagementService(
     /// <inheritdoc />
     public async Task<Result> RemoveJobAsync(Guid callerUserId, string jobId)
     {
+        await using var mutationLock = await jobMutationLock.AcquireAsync(jobId);
+
+        // Checked under the lock, so a removal that waited for an overlapping one finds the job gone
         if (!JobExists(jobId))
         {
             logger.LogWarning("Attempted to remove non-existent job '{JobId}'", jobId);
@@ -171,6 +178,8 @@ internal sealed class JobManagementService(
     /// <inheritdoc />
     public async Task<Result> PauseJobAsync(Guid callerUserId, string jobId)
     {
+        await using var mutationLock = await jobMutationLock.AcquireAsync(jobId);
+
         using var connection = jobStorage.GetConnection();
         var recurringJobs = connection.GetRecurringJobs();
         var job = recurringJobs.FirstOrDefault(j => j.Id == jobId);
@@ -181,7 +190,7 @@ internal sealed class JobManagementService(
             return Result.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound);
         }
 
-        if (PausedJobCrons.ContainsKey(jobId))
+        if (await LoadPauseStateAsync(jobId) is not null)
         {
             logger.LogDebug("Job '{JobId}' is already paused", jobId);
             return Result.Success();
@@ -210,35 +219,27 @@ internal sealed class JobManagementService(
     /// <inheritdoc />
     public async Task<Result> ResumeJobAsync(Guid callerUserId, string jobId)
     {
+        await using var mutationLock = await jobMutationLock.AcquireAsync(jobId);
+
+        // Checked under the lock, so a resume that waited for an overlapping removal finds the job gone and cannot
+        // put it back on the scheduler
         if (!JobExists(jobId))
         {
             logger.LogWarning("Attempted to resume non-existent job '{JobId}'", jobId);
             return Result.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound);
         }
 
-        if (!PausedJobCrons.TryGetValue(jobId, out var originalCron))
+        var pausedJob = await LoadPauseStateAsync(jobId);
+        if (pausedJob is null)
         {
             logger.LogDebug("Job '{JobId}' is not paused, nothing to resume", jobId);
             return Result.Success();
         }
 
-        var pausedJob = await dbContext.PausedJobs.FirstOrDefaultAsync(p => p.JobId == jobId);
-        if (pausedJob is not null)
-        {
-            dbContext.PausedJobs.Remove(pausedJob);
-            await dbContext.SaveChangesAsync();
-        }
-
-        // Only the call that clears the cached pause in this process goes on to resume the job. A call that loses that
-        // race to an overlapping resume or removal of the job changes nothing further and records nothing: the winner
-        // records the outcome, and reapplying the schedule here could re-create a removed job. The loser does not
-        // repair a winning resume whose scheduler update throws either, so that job keeps the never-firing cron until
-        // the next startup, as after a single failed resume
-        if (!PausedJobCrons.TryRemove(jobId, out _))
-        {
-            logger.LogDebug("Job '{JobId}' was resumed or removed concurrently, nothing left to resume", jobId);
-            return Result.Success();
-        }
+        var originalCron = pausedJob.OriginalCron;
+        dbContext.PausedJobs.Remove(pausedJob);
+        await dbContext.SaveChangesAsync();
+        PausedJobCrons.TryRemove(jobId, out _);
 
         // Audit first (LogAsync never throws): the pause state is cleared, so the job is back on its schedule from the
         // next startup at the latest, and the resume is attributed even if the scheduler update below throws
@@ -259,7 +260,10 @@ internal sealed class JobManagementService(
         {
             foreach (var definition in definitions)
             {
-                var isPaused = PausedJobCrons.ContainsKey(definition.JobId);
+                // One job lock at a time, never two held, so a restore cannot deadlock with another restore
+                await using var mutationLock = await jobMutationLock.AcquireAsync(definition.JobId);
+
+                var isPaused = await LoadPauseStateAsync(definition.JobId) is not null;
                 var cron = isPaused ? NeverCron : definition.CronExpression;
 
                 jobManager.AddOrUpdate(
@@ -315,6 +319,26 @@ internal sealed class JobManagementService(
                 success,
                 authorityScope = AuditAuthorityScopes.Platform
             }));
+
+    /// <summary>
+    /// Reads the persisted pause state of a job and refreshes this process's cache from it, so a pause, resume or
+    /// removal made on another instance is seen here. Call it only while holding the job's mutation lock.
+    /// </summary>
+    /// <returns>The pause row, or <c>null</c> when the job is not paused.</returns>
+    private async Task<PausedJob?> LoadPauseStateAsync(string jobId)
+    {
+        var pausedJob = await dbContext.PausedJobs.FirstOrDefaultAsync(p => p.JobId == jobId);
+        if (pausedJob is null)
+        {
+            PausedJobCrons.TryRemove(jobId, out _);
+        }
+        else
+        {
+            PausedJobCrons[jobId] = pausedJob.OriginalCron;
+        }
+
+        return pausedJob;
+    }
 
     private bool JobExists(string jobId)
     {

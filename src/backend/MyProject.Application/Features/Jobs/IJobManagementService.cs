@@ -18,6 +18,11 @@ namespace MyProject.Application.Features.Jobs;
 /// that fails part-way is still attributed. Nothing is recorded for a mutation that fails before its first
 /// change or for a no-op success.
 /// </para>
+/// <para>
+/// Pause, resume, remove and restore are serialized per job across every API instance: a mutation that
+/// overlaps another of the same job runs after it and sees its outcome, so a second removal of a job
+/// returns not found and a resume that follows a removal cannot reschedule the removed job.
+/// </para>
 /// </summary>
 public interface IJobManagementService
 {
@@ -65,8 +70,7 @@ public interface IJobManagementService
     /// <summary>
     /// Resumes a previously paused recurring job, restoring its original schedule, and records an
     /// <see cref="AuditActions.AdminResumeJob"/> audit event. Resuming a job that is not paused
-    /// succeeds without a change and records nothing. A resume that overlaps another resume or a
-    /// removal of the same job and loses the race changes nothing further and records nothing.
+    /// succeeds without a change and records nothing.
     /// </summary>
     /// <param name="callerUserId">The ID of the admin resuming the job, recorded as the audit actor.</param>
     /// <param name="jobId">The recurring job identifier.</param>

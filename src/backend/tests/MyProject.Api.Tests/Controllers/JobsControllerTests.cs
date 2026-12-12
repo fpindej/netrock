@@ -153,6 +153,20 @@ public class JobsControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         await _factory.JobManagementService.Received(1).RemoveJobAsync(callerId, "test-job");
     }
 
+    [Fact]
+    public async Task RemoveJob_AlreadyRemoved_Returns404ProblemDetails()
+    {
+        // A second removal of a job (also one that waited for an overlapping removal) finds it gone
+        _factory.JobManagementService.RemoveJobAsync(Arg.Any<Guid>(), "test-job")
+            .Returns(Result.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound));
+
+        var response = await _client.SendAsync(
+            Delete("/api/v1/admin/jobs/test-job", TestAuth.WithPermissions(AppPermissions.Jobs.Manage)));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Jobs.NotFound);
+    }
+
     #endregion
 
     #region PauseJob
