@@ -1,6 +1,4 @@
 using MyProject.Infrastructure.Features.Authentication.Models;
-using Mono.Cecil;
-using Mono.Cecil.Cil;
 using NetArchTest.Rules;
 
 namespace MyProject.Architecture.Tests;
@@ -39,8 +37,7 @@ public class TenancyTests
     public void SystemScope_IsOnlyReferencedByJobDispatcher()
     {
         // NetArchTest resolves dependencies per type, and many types legitimately depend on
-        // TenantScope, so this scans IL with Mono.Cecil for calls to the TenantScope.System
-        // getter. Nested compiler-generated types are folded into their declaring type.
+        // TenantScope, so this scans IL for references to the TenantScope.System getter.
         var assemblies = new[]
         {
             InfrastructureAssembly,
@@ -49,7 +46,9 @@ public class TenancyTests
         };
 
         var referencingTypes = assemblies
-            .SelectMany(a => FindTypesCalling(a.Location, "MyProject.Application.Tenancy.TenantScope", "get_System"))
+            .SelectMany(a => IlScanner.FindTypesReferencing(a.Location, method =>
+                method.Name == "get_System"
+                && IlScanner.DeclaringTypeName(method) == "MyProject.Application.Tenancy.TenantScope"))
             .Distinct()
             .ToList();
 
@@ -67,33 +66,6 @@ public class TenancyTests
 
         Assert.NotNull(type);
         Assert.False(type.IsPublic);
-    }
-
-    private static IEnumerable<string> FindTypesCalling(string assemblyPath, string declaringType, string methodName)
-    {
-        using var module = ModuleDefinition.ReadModule(assemblyPath);
-
-        foreach (var type in module.GetTypes())
-        {
-            var callsTarget = type.Methods
-                .Where(m => m.HasBody)
-                .SelectMany(m => m.Body.Instructions)
-                .Any(i => i.OpCode.FlowControl == FlowControl.Call
-                          && i.Operand is MethodReference method
-                          && method.Name == methodName
-                          && method.DeclaringType.FullName == declaringType);
-
-            if (callsTarget)
-            {
-                var outermost = type;
-                while (outermost.DeclaringType is not null)
-                {
-                    outermost = outermost.DeclaringType;
-                }
-
-                yield return outermost.FullName;
-            }
-        }
     }
 
     private static string OutermostTypeName(string fullName)

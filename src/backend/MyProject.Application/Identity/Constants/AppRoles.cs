@@ -14,6 +14,11 @@ namespace MyProject.Application.Identity.Constants;
 /// Rank and other role metadata are authored in <see cref="Definitions"/>, seeded into the database
 /// at startup, and read from the database at runtime.
 /// </para>
+/// <para>
+/// <c>Superuser</c> is the platform operator: the only <see cref="RoleScope.Platform"/> role, and the
+/// only role that grants all permissions. <c>Admin</c>, <c>User</c> and every custom role are
+/// <see cref="RoleScope.Tenant"/> roles.
+/// </para>
 /// </summary>
 public static class AppRoles
 {
@@ -28,13 +33,14 @@ public static class AppRoles
     public const string Admin = "Admin";
 
     /// <summary>
-    /// The highest-level administrative role. Superusers can manage all users including other admins.
+    /// The platform operator role and the highest-level administrative role. Superusers can manage
+    /// all users including other admins.
     /// </summary>
     public const string Superuser = "Superuser";
 
     /// <summary>
     /// Declarative definitions of the built-in system roles: name, description, hierarchy rank,
-    /// flags, and default permissions. The startup seeder upserts these into the database,
+    /// scope, flags, and default permissions. The startup seeder upserts these into the database,
     /// which is the runtime source of truth for role metadata.
     /// </summary>
     public static readonly IReadOnlyList<RoleDefinition> Definitions =
@@ -43,6 +49,7 @@ public static class AppRoles
             Superuser,
             "Full access to every feature. Permissions are implicit and cannot be edited.",
             Rank: 3,
+            Scope: RoleScope.Platform,
             IsSystem: true,
             GrantsAllPermissions: true,
             DefaultPermissions: []),
@@ -50,6 +57,7 @@ public static class AppRoles
             Admin,
             "User and role administration with explicitly granted permissions.",
             Rank: 2,
+            Scope: RoleScope.Tenant,
             IsSystem: true,
             GrantsAllPermissions: false,
             // Admin gets user management + role viewing by default.
@@ -65,6 +73,7 @@ public static class AppRoles
             User,
             "Standard account with access to personal features only.",
             Rank: 1,
+            Scope: RoleScope.Tenant,
             IsSystem: true,
             GrantsAllPermissions: false,
             DefaultPermissions: [])

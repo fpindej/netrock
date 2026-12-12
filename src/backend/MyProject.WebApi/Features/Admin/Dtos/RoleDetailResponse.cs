@@ -1,4 +1,5 @@
 using JetBrains.Annotations;
+using MyProject.Application.Identity.Constants;
 
 namespace MyProject.WebApi.Features.Admin.Dtos;
 
@@ -28,7 +29,8 @@ public class RoleDetailResponse
     public bool IsSystem { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The permission claim values assigned to this role.
+    /// The permissions this role effectively grants. Platform permissions stored on a tenant role
+    /// and unknown values are left out, so saving this list back removes them.
     /// </summary>
     public IReadOnlyList<string> Permissions { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
 
@@ -43,15 +45,23 @@ public class RoleDetailResponse
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Whether the role implicitly grants every permission.
+    /// The authority scope of the role: Tenant for tenant administration (Admin, User and every
+    /// custom role) or Platform for platform operation (built-in system roles only). Permissions of
+    /// a Platform permission group can only be granted to a Platform role.
+    /// </summary>
+    public RoleScope Scope { [UsedImplicitly] get; [UsedImplicitly] init; }
+
+    /// <summary>
+    /// Whether the role implicitly grants every permission. Only a Platform role can; always false
+    /// for a Tenant role.
     /// </summary>
     public bool GrantsAllPermissions { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
     /// Whether the caller may rename, delete or change the permissions of this role: they hold the
     /// roles.manage permission, their hierarchy rank is strictly above the role's rank, and they hold
-    /// every permission the role grants. System-role and grants-all protections still apply on top,
-    /// and a role with assigned users cannot be deleted (see userCount). Server-authoritative.
+    /// every permission the role grants. System-role and platform-operator protections still apply on
+    /// top, and a role with assigned users cannot be deleted (see userCount). Server-authoritative.
     /// </summary>
     public bool CanManage { [UsedImplicitly] get; [UsedImplicitly] init; }
 

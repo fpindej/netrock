@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Identity;
+using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Identity.Services;
 
 namespace MyProject.Infrastructure.Features.Authentication.Models;
 
@@ -26,8 +28,18 @@ public class ApplicationRole : IdentityRole<Guid>
     public int Rank { get; set; }
 
     /// <summary>
-    /// Whether the role implicitly grants every permission. Such roles receive a single
-    /// wildcard permission claim in the JWT and their permission list cannot be edited.
+    /// The role's authority scope. Custom roles are always <see cref="RoleScope.Tenant"/> (the
+    /// default); the seeder sets and converges the scope of the built-in roles from
+    /// <see cref="AppRoles.Definitions"/>. Platform-scope permission claims are inert on a
+    /// tenant-scope role.
+    /// </summary>
+    public RoleScope Scope { get; set; }
+
+    /// <summary>
+    /// Whether the role implicitly grants every permission. Only effective on a platform-scope role
+    /// (see <see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>): such a role receives a single
+    /// wildcard permission claim in the JWT and its permission list cannot be edited. On a
+    /// tenant-scope role the flag grants nothing, and startup aborts while such a row exists.
     /// </summary>
     public bool GrantsAllPermissions { get; set; }
 }

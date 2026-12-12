@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -230,7 +228,7 @@ internal static class RefreshTokenRevocationExtensions
                         return;
                     }
 
-                    user.SecurityStamp = NewSecurityStamp();
+                    user.SecurityStamp = SecurityStampRotationExtensions.NewSecurityStamp();
                     user.ConcurrencyStamp = Guid.NewGuid().ToString();
 
                     try
@@ -268,33 +266,5 @@ internal static class RefreshTokenRevocationExtensions
                 await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
             }
         }
-    }
-
-    /// <summary>
-    /// Generates a new security stamp in the same format as ASP.NET Core Identity: 20 cryptographically random
-    /// bytes encoded as RFC 4648 Base32 (uppercase, no padding; 32 characters).
-    /// </summary>
-    private static string NewSecurityStamp()
-    {
-        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-        var bytes = RandomNumberGenerator.GetBytes(20);
-        var result = new StringBuilder(32);
-
-        for (var offset = 0; offset < bytes.Length; offset += 5)
-        {
-            // 5 bytes = 40 bits = 8 Base32 characters; 20 bytes divide evenly, so no padding is needed.
-            ulong chunk = 0;
-            for (var i = 0; i < 5; i++)
-            {
-                chunk = (chunk << 8) | bytes[offset + i];
-            }
-
-            for (var shift = 35; shift >= 0; shift -= 5)
-            {
-                result.Append(alphabet[(int)((chunk >> shift) & 0x1F)]);
-            }
-        }
-
-        return result.ToString();
     }
 }

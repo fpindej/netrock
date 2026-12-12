@@ -6,7 +6,7 @@ namespace MyProject.WebApi.Authorization;
 /// <summary>
 /// Handles <see cref="PermissionRequirement"/> by delegating to
 /// <see cref="PermissionEvaluator.HasPermission"/>: a uniform claims check where the
-/// wildcard claim of grants-all roles covers every permission. No role-name special cases.
+/// wildcard claim of platform-operator roles covers every permission. No role-name special cases.
 /// </summary>
 internal class PermissionAuthorizationHandler : AuthorizationHandler<PermissionRequirement>
 {

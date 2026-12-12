@@ -10,8 +10,15 @@ namespace MyProject.Application.Identity.Constants;
 /// so that adding a new <c>public const string</c> field is sufficient - no manual registration required.
 /// </para>
 /// <para>
-/// Roles with <c>GrantsAllPermissions</c> receive a single <see cref="Wildcard"/> claim in the JWT
-/// instead of per-permission claims. The wildcard is evaluated by <c>PermissionEvaluator</c>.
+/// Every nested class declares the <see cref="RoleScope"/> of its permissions with
+/// <see cref="PermissionScopeAttribute"/>. There is no default: discovery throws when a class lacks
+/// the attribute. Platform-scope permissions (<see cref="Platform"/>) are only effective on
+/// platform-scope roles.
+/// </para>
+/// <para>
+/// Platform-operator roles (platform scope with <c>GrantsAllPermissions</c>) receive a single
+/// <see cref="Wildcard"/> claim in the JWT instead of per-permission claims. The wildcard is
+/// evaluated by <c>PermissionEvaluator</c>.
 /// </para>
 /// </summary>
 public static class AppPermissions
@@ -25,13 +32,14 @@ public static class AppPermissions
     /// The wildcard permission claim value that grants every permission.
     /// Defined on the outer class deliberately: <see cref="All"/> is discovered from nested
     /// types only, so the wildcard can never leak into the persisted permission catalog.
-    /// It is synthesized at token generation for grants-all roles and is never stored as a role claim.
+    /// It is synthesized at token generation for platform-operator roles and is never stored as a role claim.
     /// </summary>
     public const string Wildcard = "*";
 
     /// <summary>
     /// User management permissions.
     /// </summary>
+    [PermissionScope(RoleScope.Tenant)]
     public static class Users
     {
         /// <summary>View user list and details in the admin panel.</summary>
@@ -53,6 +61,7 @@ public static class AppPermissions
     /// <summary>
     /// Role management permissions.
     /// </summary>
+    [PermissionScope(RoleScope.Tenant)]
     public static class Roles
     {
         /// <summary>View the role list and details.</summary>
@@ -69,6 +78,7 @@ public static class AppPermissions
     /// <summary>
     /// OAuth provider management permissions.
     /// </summary>
+    [PermissionScope(RoleScope.Platform)]
     public static class OAuthProviders
     {
         /// <summary>View OAuth provider configurations.</summary>
@@ -81,6 +91,7 @@ public static class AppPermissions
     /// <summary>
     /// Job scheduling permissions.
     /// </summary>
+    [PermissionScope(RoleScope.Platform)]
     public static class Jobs
     {
         /// <summary>View scheduled jobs, execution history, and status.</summary>
@@ -91,22 +102,59 @@ public static class AppPermissions
     }
 
     /// <summary>
+    /// Every permission discovered from the nested classes. Declared before the members derived
+    /// from it, because static field initializers run in textual order.
+    /// </summary>
+    private static readonly IReadOnlyList<PermissionDefinition> Discovered = DiscoverPermissions();
+
+    /// <summary>
     /// All defined permission values, discovered automatically from nested static class constants.
     /// Adding a new permission constant is sufficient - no manual registration required.
     /// </summary>
-    public static readonly IReadOnlyList<string> All = DiscoverPermissions()
+    public static readonly IReadOnlyList<string> All = Discovered
         .Select(p => p.Value)
         .ToList();
 
     /// <summary>
-    /// All permission definitions grouped by category.
+    /// All permission definitions grouped by category. Every category has exactly one scope.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<PermissionDefinition>> ByCategory =
-        DiscoverPermissions()
+        Discovered
             .GroupBy(p => p.Category)
             .ToDictionary(
                 g => g.Key,
                 g => (IReadOnlyList<PermissionDefinition>)g.ToList());
+
+    /// <summary>
+    /// The platform-scope permission values. They are only effective on platform-scope roles: a
+    /// tenant-scope role can neither be granted one nor make a stored one effective.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Platform = Discovered
+        .Where(p => p.Scope == RoleScope.Platform)
+        .Select(p => p.Value)
+        .ToList();
+
+    /// <summary>
+    /// The scope of every defined permission, keyed by permission value (ordinal).
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, RoleScope> ScopeByPermission = Discovered
+        .ToDictionary(p => p.Value, p => p.Scope, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Returns the scope of a defined permission.
+    /// <para>
+    /// Only for values already known to be defined (API inputs are validated against
+    /// <see cref="All"/> first). Stored data must never reach this method: readers of stored role
+    /// claims decide by set membership, so an unknown stored value stays inert instead of throwing.
+    /// </para>
+    /// </summary>
+    /// <param name="permission">A permission value from <see cref="All"/>.</param>
+    /// <returns>The scope declared by the permission's category.</returns>
+    /// <exception cref="ArgumentException"><paramref name="permission"/> is not a defined permission.</exception>
+    public static RoleScope GetScope(string permission)
+        => ScopeByPermission.TryGetValue(permission, out var scope)
+            ? scope
+            : throw new ArgumentException($"'{permission}' is not a defined permission.", nameof(permission));
 
     private static List<PermissionDefinition> DiscoverPermissions()
     {
@@ -115,13 +163,16 @@ public static class AppPermissions
         foreach (var nestedType in typeof(AppPermissions).GetNestedTypes(BindingFlags.Public | BindingFlags.Static))
         {
             var category = nestedType.Name;
+            var scope = nestedType.GetCustomAttribute<PermissionScopeAttribute>()?.Scope
+                ?? throw new InvalidOperationException(
+                    $"Permission class AppPermissions.{category} must declare its scope with [PermissionScope].");
             var fields = nestedType.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
                 .Where(f => f.IsLiteral && !f.IsInitOnly && f.FieldType == typeof(string));
 
             foreach (var field in fields)
             {
                 var value = (string)field.GetRawConstantValue()!;
-                permissions.Add(new PermissionDefinition(value, category));
+                permissions.Add(new PermissionDefinition(value, category, scope));
             }
         }
 

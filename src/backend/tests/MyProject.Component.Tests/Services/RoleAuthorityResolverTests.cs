@@ -26,10 +26,10 @@ public class RoleAuthorityResolverTests : IDisposable
 
     [Theory]
     [MemberData(nameof(ResolvingScopes))]
-    public async Task GrantsAllRole_YieldsOnlyWildcard(TenantScope scope)
+    public async Task PlatformOperatorRole_YieldsOnlyWildcard(TenantScope scope)
     {
         TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
-        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
+        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Users.ViewPii);
 
         var authority = await _sut.ResolveAsync(_userId, scope);
 
@@ -46,12 +46,12 @@ public class RoleAuthorityResolverTests : IDisposable
         var admin = TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Admin,
             AppPermissions.Users.View, AppPermissions.Users.Manage);
         var ops = TestRoles.SeedAssigned(_dbContext, _userId, "Ops",
-            AppPermissions.Users.View, AppPermissions.Jobs.View);
+            AppPermissions.Users.View, AppPermissions.Users.ViewPii);
 
         var authority = await _sut.ResolveAsync(_userId, scope);
 
         Assert.Equal(
-            new[] { AppPermissions.Jobs.View, AppPermissions.Users.Manage, AppPermissions.Users.View },
+            new[] { AppPermissions.Users.Manage, AppPermissions.Users.View, AppPermissions.Users.ViewPii },
             authority.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(2, authority.HierarchyRank);
         Assert.Equal(new[] { admin.Id, ops.Id }.Order(), authority.RoleIds.Order());
@@ -62,16 +62,83 @@ public class RoleAuthorityResolverTests : IDisposable
     [Fact]
     public async Task NonPermissionClaims_AreIgnored()
     {
-        var role = TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
+        var role = TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Users.ViewPii);
         _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
         {
-            RoleId = role.Id, ClaimType = "other", ClaimValue = AppPermissions.Jobs.Manage
+            RoleId = role.Id, ClaimType = "other", ClaimValue = AppPermissions.Users.Manage
         });
         await _dbContext.SaveChangesAsync();
 
         var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
 
-        Assert.Equal([AppPermissions.Jobs.View], authority.Permissions);
+        Assert.Equal([AppPermissions.Users.ViewPii], authority.Permissions);
+    }
+
+    [Fact]
+    public async Task GrantsAllTenantRole_YieldsNoWildcard()
+    {
+        // The grants-all flag is inert on a tenant-scope role: the role contributes only its
+        // permitted claims and never the wildcard
+        var role = TestRoles.SeedAssigned(_dbContext, _userId, "Root", AppPermissions.Users.View);
+        role.GrantsAllPermissions = true;
+        await _dbContext.SaveChangesAsync();
+
+        var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
+
+        Assert.Equal([AppPermissions.Users.View], authority.Permissions);
+        Assert.DoesNotContain(AppPermissions.Wildcard, authority.Permissions);
+    }
+
+    [Fact]
+    public async Task PlatformOperatorCustomRole_YieldsOnlyWildcard()
+    {
+        // The wildcard follows the scope and the flag, not the Superuser name
+        var role = TestRoles.SeedAssigned(_dbContext, _userId, "Root");
+        role.Scope = RoleScope.Platform;
+        role.GrantsAllPermissions = true;
+        await _dbContext.SaveChangesAsync();
+
+        var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
+
+        Assert.Equal([AppPermissions.Wildcard], authority.Permissions);
+    }
+
+    [Fact]
+    public async Task PlatformClaimsOnTenantRole_AreFiltered()
+    {
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Admin,
+            AppPermissions.Users.View, AppPermissions.Jobs.View, AppPermissions.OAuthProviders.Manage);
+
+        var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
+
+        Assert.Equal([AppPermissions.Users.View], authority.Permissions);
+    }
+
+    [Fact]
+    public async Task PlatformClaimsOnPlatformRole_AreKept()
+    {
+        // A platform-scope role that does not grant everything contributes its platform claims
+        var role = TestRoles.SeedAssigned(_dbContext, _userId, "PlatformSupport",
+            AppPermissions.Jobs.View, AppPermissions.Users.View);
+        role.Scope = RoleScope.Platform;
+        await _dbContext.SaveChangesAsync();
+
+        var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
+
+        Assert.Equal(new[] { AppPermissions.Jobs.View, AppPermissions.Users.View },
+            authority.Permissions.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task UnknownStoredPermissions_AreIgnored()
+    {
+        // Values no longer (or never) defined are inert and never throw
+        TestRoles.SeedAssigned(_dbContext, _userId, "Ops",
+            AppPermissions.Users.View, "legacy.permission", AppPermissions.Wildcard, "USERS.VIEW");
+
+        var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
+
+        Assert.Equal([AppPermissions.Users.View], authority.Permissions);
     }
 
     [Fact]
@@ -89,7 +156,7 @@ public class RoleAuthorityResolverTests : IDisposable
     [Fact]
     public async Task CustomRoleOnly_YieldsRankZero()
     {
-        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
+        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Users.ViewPii);
 
         var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
 
@@ -125,7 +192,7 @@ public class RoleAuthorityResolverTests : IDisposable
     [Fact]
     public async Task ReturnedPermissionSets_AreImmutable()
     {
-        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
+        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Users.ViewPii);
         var otherUser = Guid.NewGuid();
         TestRoles.SeedAssigned(_dbContext, otherUser, AppRoles.Superuser);
 
@@ -140,17 +207,18 @@ public class RoleAuthorityResolverTests : IDisposable
     [Fact]
     public async Task RoleNameCollision_OnlyAssignedRoleIdContributes()
     {
-        // Same name and case-variant name roles carry rank, grants-all and claims the user was
-        // never assigned. A join by name would leak all of them; the join by id leaks none.
-        var assigned = TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
+        // Same name and case-variant name roles carry rank, the operator flags and claims the user
+        // was never assigned. A join by name would leak all of them; the join by id leaks none.
+        var assigned = TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Users.ViewPii);
 
         var caseVariant = TestRoles.Seed(_dbContext, "OPS");
+        caseVariant.Scope = RoleScope.Platform;
         caseVariant.GrantsAllPermissions = true;
         caseVariant.Rank = 3;
         var sameName = TestRoles.Seed(_dbContext, "Ops");
         _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
         {
-            RoleId = sameName.Id, ClaimType = AppPermissions.ClaimType, ClaimValue = AppPermissions.Jobs.Manage
+            RoleId = sameName.Id, ClaimType = AppPermissions.ClaimType, ClaimValue = AppPermissions.Users.Manage
         });
         await _dbContext.SaveChangesAsync();
 
@@ -159,7 +227,7 @@ public class RoleAuthorityResolverTests : IDisposable
         // The unassigned "Ops" shares the name, so only the id proves which role contributed
         Assert.Equal([assigned.Id], authority.RoleIds);
         Assert.Equal(["Ops"], authority.RoleNames);
-        Assert.Equal([AppPermissions.Jobs.View], authority.Permissions);
+        Assert.Equal([AppPermissions.Users.ViewPii], authority.Permissions);
         Assert.Equal(0, authority.HierarchyRank);
     }
 }

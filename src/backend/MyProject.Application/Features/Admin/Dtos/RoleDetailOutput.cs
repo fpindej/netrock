@@ -1,3 +1,5 @@
+using MyProject.Application.Identity.Constants;
+
 namespace MyProject.Application.Features.Admin.Dtos;
 
 /// <summary>
@@ -7,16 +9,26 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// <param name="Name">The role name.</param>
 /// <param name="Description">An optional description of the role's purpose.</param>
 /// <param name="IsSystem">Whether this is a system-defined role that cannot be deleted or renamed.</param>
-/// <param name="Permissions">The permission claim values assigned to this role.</param>
+/// <param name="Permissions">
+/// The permissions the role's stored claims effectively grant: platform-scope permissions on a
+/// tenant-scope role and unknown values are left out, so saving this list back removes them.
+/// </param>
 /// <param name="UserCount">The number of users assigned to this role.</param>
 /// <param name="Rank">The hierarchy rank. Higher rank means more authority; custom roles have rank 0.</param>
-/// <param name="GrantsAllPermissions">Whether the role implicitly grants every permission.</param>
+/// <param name="Scope">
+/// The role's authority scope. Platform-scope permissions can only be granted to a platform-scope
+/// role; custom roles are always tenant-scope.
+/// </param>
+/// <param name="GrantsAllPermissions">
+/// Whether the role implicitly grants every permission. Only a platform-scope role can: the flag is
+/// reported as <c>false</c> for a tenant-scope role, on which it grants nothing.
+/// </param>
 /// <param name="CanManage">
 /// Whether the caller may rename, delete or change the permissions of the role: they hold the
 /// <c>roles.manage</c> permission and pass the role authority rule (rank strictly above the
 /// role's rank and holding every permission the role grants). Role-intrinsic protections (system
-/// roles cannot be renamed or deleted, grants-all permissions are fixed) still apply on top, and a
-/// role with assigned users cannot be deleted (see <paramref name="UserCount"/>).
+/// roles cannot be renamed or deleted, a platform-operator role's permissions are fixed) still
+/// apply on top, and a role with assigned users cannot be deleted (see <paramref name="UserCount"/>).
 /// </param>
 /// <param name="CanEditDescription">
 /// Whether the caller may edit the description: they hold the <c>roles.manage</c> permission and
@@ -31,6 +43,7 @@ public record RoleDetailOutput(
     IReadOnlyList<string> Permissions,
     int UserCount,
     int Rank,
+    RoleScope Scope,
     bool GrantsAllPermissions,
     bool CanManage,
     bool CanEditDescription

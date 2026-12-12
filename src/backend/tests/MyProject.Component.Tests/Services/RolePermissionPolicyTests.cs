@@ -1,0 +1,56 @@
+using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Identity.Services;
+
+namespace MyProject.Component.Tests.Services;
+
+public class RolePermissionPolicyTests
+{
+    [Fact]
+    public void Effective_TenantRole_DropsPlatformPermissions()
+    {
+        var effective = RolePermissionPolicy.Effective(RoleScope.Tenant,
+        [
+            AppPermissions.Users.View, AppPermissions.Jobs.View, AppPermissions.Roles.Manage,
+            AppPermissions.OAuthProviders.Manage
+        ]);
+
+        Assert.Equal([AppPermissions.Users.View, AppPermissions.Roles.Manage], effective);
+    }
+
+    [Fact]
+    public void Effective_PlatformRole_KeepsPlatformAndTenantPermissions()
+    {
+        var effective = RolePermissionPolicy.Effective(RoleScope.Platform,
+            [AppPermissions.Jobs.Manage, AppPermissions.Users.View]);
+
+        Assert.Equal([AppPermissions.Jobs.Manage, AppPermissions.Users.View], effective);
+    }
+
+    [Theory]
+    [InlineData(RoleScope.Tenant)]
+    [InlineData(RoleScope.Platform)]
+    public void Effective_UnknownStoredValues_AreInertAndNeverThrow(RoleScope scope)
+    {
+        // A removed permission, the wildcard (never grantable through a stored claim), a case
+        // variant and an empty or missing value are all dropped
+        var effective = RolePermissionPolicy.Effective(scope,
+            [AppPermissions.Users.View, "legacy.permission", AppPermissions.Wildcard, "USERS.VIEW", "", null]);
+
+        Assert.Equal([AppPermissions.Users.View], effective);
+    }
+
+    [Fact]
+    public void Effective_UndefinedScope_FailsClosedToTenant()
+    {
+        var effective = RolePermissionPolicy.Effective((RoleScope)99,
+            [AppPermissions.Users.View, AppPermissions.Jobs.View]);
+
+        Assert.Equal([AppPermissions.Users.View], effective);
+    }
+
+    [Fact]
+    public void Effective_NoStoredValues_ReturnsEmpty()
+    {
+        Assert.Empty(RolePermissionPolicy.Effective(RoleScope.Platform, []));
+    }
+}

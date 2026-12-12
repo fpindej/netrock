@@ -25,7 +25,21 @@ public class PlatformOperatorGuardTests : IDisposable
 
     public void Dispose() => _dbContext.Dispose();
 
+    /// <summary>Assigns a custom platform-operator role (platform scope, grants all permissions).</summary>
     private Guid SeedOperatorRole(Guid userId, string name)
+    {
+        var role = TestRoles.SeedAssigned(_dbContext, userId, name);
+        role.Scope = RoleScope.Platform;
+        role.GrantsAllPermissions = true;
+        _dbContext.SaveChanges();
+        return role.Id;
+    }
+
+    /// <summary>
+    /// Assigns a custom tenant-scope role flagged to grant all permissions. The flag is inert on a
+    /// tenant-scope role, so the role is not an operator role.
+    /// </summary>
+    private Guid SeedGrantsAllTenantRole(Guid userId, string name)
     {
         var role = TestRoles.SeedAssigned(_dbContext, userId, name);
         role.GrantsAllPermissions = true;
@@ -111,6 +125,31 @@ public class PlatformOperatorGuardTests : IDisposable
         Assert.Equal(DeletionError, recheck.Error);
     }
 
+    [Fact]
+    public async Task CaptureForUserDeletion_GrantsAllTenantRoleHolder_IsNotAnOperator()
+    {
+        // The only user holds a grants-all tenant-scope role, which is not an operator role, so
+        // no operator exists and the deletion does not affect one
+        SeedGrantsAllTenantRole(_userId, "Owner");
+
+        var capture = await _sut.CaptureForUserDeletionAsync(_userId, DeletionError);
+
+        Assert.True(capture.IsSuccess);
+        Assert.False(capture.Value.AffectsOperator);
+    }
+
+    [Fact]
+    public async Task CaptureForUserDeletion_GrantsAllTenantRoleHolder_DoesNotCountAsSecondOperator()
+    {
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        SeedGrantsAllTenantRole(_otherUserId, "Owner");
+
+        var result = await _sut.CaptureForUserDeletionAsync(_userId, DeletionError);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(DeletionError, result.Error);
+    }
+
     #endregion
 
     #region Role removal
@@ -164,6 +203,20 @@ public class PlatformOperatorGuardTests : IDisposable
         Assert.True(capture.IsSuccess);
         Assert.False(capture.Value.AffectsOperator);
         Assert.True((await _sut.RecheckAsync(capture.Value)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task CaptureForRoleRemoval_GrantsAllTenantRole_IsNotAnOperatorRole()
+    {
+        // The user is the last operator, but the role being removed is a grants-all tenant-scope
+        // role, which is not an operator role
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        var tenantRoleId = SeedGrantsAllTenantRole(_userId, "Owner");
+
+        var capture = await _sut.CaptureForRoleRemovalAsync(_userId, tenantRoleId, RemovalError);
+
+        Assert.True(capture.IsSuccess);
+        Assert.False(capture.Value.AffectsOperator);
     }
 
     [Fact]

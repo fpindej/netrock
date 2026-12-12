@@ -11,7 +11,8 @@ namespace MyProject.Application.Identity;
 /// Multitenancy seam: to add tenant scope, add a tenant claim at token generation and extend
 /// this evaluator (or scope claim values as <c>{tenantId}:{permission}</c> with
 /// <c>{tenantId}:*</c>); both call sites (authorization handler and user context) stay unchanged.
-/// A platform admin is then a grants-all role with null/global scope.
+/// A platform operator is then a platform-scope role that grants all permissions, independent of
+/// the tenant.
 /// </para>
 /// </summary>
 public static class PermissionEvaluator
