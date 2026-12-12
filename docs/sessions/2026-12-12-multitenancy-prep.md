@@ -16,8 +16,8 @@ The seeded Superuser is now the platform operator, the only `Platform` role, and
 | PR3 #574 `fix/role-management-authority` | Role update, delete and set-permissions require rank above the role and every permission it grants; `canManage`/`canEditDescription`; admin audit trail 404 for unknown users and 403 unless the caller reads their own trail or outranks the target; role events record the actor | Any `roles.manage` holder could change roles above their rank or with permissions they lack; any `users.view` holder could read any user's trail |
 | PR4 #575 `feat/audit-job-actions` | Trigger, pause, resume, remove and restore are audited with the caller and `authorityScope: "platform"`, with frontend labels | Job actions left no trail |
 | PR5 #576 `feat/role-permission-scope` | `RoleScope` on roles, `[PermissionScope]` on permission classes, `RoleAuthorityRules.IsPlatformOperatorRole`, `RolePermissionPolicy.Effective`, startup revocation of platform permissions on tenant roles, scope-aware role editor | Separates platform operation from tenant administration in data, API and UI |
-| PR6 #577 `feat/admin-platform-section` | Admin navigation split into Administration and Platform from the route registry; dead `*` branch removed from `hasPermission` | The UI mirrors the two scopes; `/users/me` never returns the wildcard |
-| PR7 #578 `feat/request-log-enrichment` | Request logs carry `UserId` and `ActorScope`, recurring job logs `ActorScope` `system`; completion events use the configured logger, without the query string | Who acted is visible in logs without PII |
+| PR6 #577 `feat/admin-platform-section` | Admin navigation split into Administration and Platform from the route registry, with sections keyed by the backend `RoleScope` and a page-scope guard test; dead `*` branch removed from `hasPermission` | The UI mirrors the two scopes; `/users/me` never returns the wildcard |
+| PR7 #578 `feat/request-log-enrichment` | Request logs carry `UserId` and `ActorScope`, recurring job logs `ActorScope` `system`; completion events use the configured logger, without the query string; database initialization logs through the configured logger, so the revocation Warning reaches OpenTelemetry | Who acted is visible in logs without PII |
 | PR8 (this PR) `docs/multitenancy-seam` | `docs/multitenancy.md` (direction, upgrade note, roadmap), security seam section rewritten, stale docs and XML comments fixed; agent conventions (backend-api rule, security and backend convention skills) now state the authority rules | Readers and upgraders need the model and the steps in one place |
 
 ## Behaviour Changes
@@ -26,7 +26,7 @@ The seeded Superuser is now the platform operator, the only `Platform` role, and
 - New error codes: `roles_rank_insufficient` (400), `roles_target_permissions_unheld` (403), `roles_platform_permission_not_assignable` (400), `roles_permissions_update_conflict` (400). The admin audit trail answers 404 and 403 where it used to answer 200.
 - Role responses gain `scope`, `canManage` and `canEditDescription`; tokens, `/users/me` and role responses list only effective permissions.
 - Job actions and role events appear in audit trails with the acting user.
-- Request-completion logs follow the configured Serilog levels and reach OpenTelemetry.
+- Request-completion and database initialization logs follow the configured Serilog levels and reach OpenTelemetry. The invalid seed-user role Warning no longer prints the configured value.
 
 The upgrade steps are in [Multitenancy](../multitenancy.md#upgrading-an-existing-project).
 
@@ -78,12 +78,22 @@ The upgrade steps are in [Multitenancy](../multitenancy.md#upgrading-an-existing
   - A platform permission put back by hand in the database granted nothing, stayed hidden in the role editor and was removed by the next save.
   - A second boot changed nothing.
   - Job actions were audited with the operator as actor, and request logs carried `UserId` and `ActorScope` without PII.
+- A fresh `init.sh` instance of the #578 head (this PR changes only docs and comments) passed the frontend suite (424 tests) and the backend suites (Unit 143, Architecture 18, Component 941 with 14 skipped, Api 424). The Aspire stack booted healthy, and the seeded Superuser is `Platform`.
+- The v1.3.0 upgrade was repeated on the #578 head: the first boot passed 32 of 32 checks, including the revocation Warnings in OpenTelemetry, and the second boot passed 6 of 6.
+- A browser pass as Superuser, Admin, a custom tenant role holding only `users.view` and a plain user, in English and Czech, at 375px and in the dark theme:
+  - The Superuser sees Administration and Platform and the Platform badge.
+  - Tenant role editors hide the platform permission groups.
+  - A save request edited to add `jobs.view` to a tenant role is rejected with the translated message.
+  - Job trigger, pause and resume work and appear in the audit trail.
+  - Admin sees only Administration, the Platform pages redirect to the dashboard, and the Superuser role is read-only for Admin.
+  - The `users.view` role sees only Users.
 
 ## Follow-Up Items
 
-- [ ] Fresh-instance check: the seeded Superuser is `Platform`, and sign-in, the role editor, the audit trail and the jobs page work
-- [ ] Browser pass over the admin area as Admin and as Superuser
 - [ ] The multitenancy roadmap in [Multitenancy](../multitenancy.md#roadmap)
-- [ ] In flight on #577: the admin navigation scope switches to the `RoleScope` type
-- [ ] In flight on #578: startup seeding logs move to the configured Serilog logger, so the revocation Warning also reaches OpenTelemetry
 - [ ] `IUserContext.IsInRole` has no callers and invites role-name checks; consider removing it
+- [ ] The role cards say "1 users": `admin_roles_userCountLabel` has no plural forms
+- [ ] A caller with `users.view` but not `roles.view` sees "Could not load available roles. Role assignment is temporarily unavailable." on a user's page, because the page always loads the role list, which needs `roles.view`
+- [ ] Audit dates follow the browser locale, not the app language: `formatAuditDate` and `formatAuditDateFull` in `$lib/utils/audit.ts` pass no locale
+
+The last three predate this stack; the browser pass found them.
