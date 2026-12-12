@@ -9,8 +9,10 @@ using Microsoft.Extensions.Options;
 using MyProject.Infrastructure.Features.Jobs.Options;
 using MyProject.Infrastructure.Features.Jobs.Services;
 using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Logging;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy;
+using Serilog.Context;
 
 namespace MyProject.Infrastructure.Features.Jobs.Extensions;
 
@@ -151,6 +153,8 @@ public static class ApplicationBuilderExtensions
     /// Creates a fresh DI scope from <paramref name="rootServiceProvider"/>, switches it to
     /// <see cref="TenantScope.System"/> before anything else is resolved, then resolves and runs
     /// the job definition. Recurring jobs are trusted platform work and run outside any request.
+    /// Every event logged from then on in the job's async flow, by the dispatcher or the job, carries
+    /// <see cref="LogPropertyNames.ActorScope"/> <see cref="ActorScopes.System"/>.
     /// </summary>
     /// <param name="rootServiceProvider">The root provider to create the job's DI scope from.</param>
     /// <param name="jobId">The job identifier to resolve and execute.</param>
@@ -161,6 +165,7 @@ public static class ApplicationBuilderExtensions
 
         using var scope = rootServiceProvider.CreateScope();
         EnterSystemScope(scope.ServiceProvider);
+        using var actorScopeTag = LogContext.PushProperty(LogPropertyNames.ActorScope, ActorScopes.System);
 
         var jobDefinitions = scope.ServiceProvider.GetServices<IRecurringJobDefinition>();
         var job = jobDefinitions.FirstOrDefault(j => j.JobId == jobId);

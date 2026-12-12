@@ -171,7 +171,17 @@ try
     app.UseMiddleware<OriginValidationMiddleware>();
 
     Log.Debug("Setting UseSerilogRequestLogging");
-    app.UseSerilogRequestLogging();
+    app.UseSerilogRequestLogging(options =>
+    {
+        // Without an explicit logger the completion event goes to the static Log.Logger, which
+        // preserveStaticLogger keeps as the console-only bootstrap logger: it ignores the configured
+        // levels and never reaches OpenTelemetry, so its UserId and ActorScope would be lost.
+        options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+
+        // PII: a query string can carry personal data, such as an admin user search term (names and
+        // emails), so RequestPath stays the bare path. Set explicitly instead of relying on the default.
+        options.IncludeQueryInRequestPath = false;
+    });
 
     Log.Debug("Setting UseMiddleware => ExceptionHandlingMiddleware");
     app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -190,6 +200,9 @@ try
 
     Log.Debug("Setting UseAuthentication");
     app.UseAuthentication();
+
+    Log.Debug("Setting UseMiddleware => RequestLogEnrichmentMiddleware");
+    app.UseMiddleware<RequestLogEnrichmentMiddleware>();
 
     Log.Debug("Setting UseRateLimiter");
     app.UseRateLimiter();
