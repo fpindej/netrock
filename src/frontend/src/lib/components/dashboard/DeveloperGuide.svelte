@@ -34,9 +34,9 @@
 					</li>
 					<li>
 						{m.dashboard_dev_customizeFile()}
-						<code class="rounded bg-muted px-1.5 py-0.5 text-xs"
-							>src/routes/(app)/dashboard/+page.svelte</code
-						>
+						<code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+							src/routes/(app)/dashboard/+page.svelte
+						</code>
 					</li>
 				</ul>
 			</div>
@@ -46,9 +46,9 @@
 				<ol class="list-inside list-decimal space-y-1 text-muted-foreground">
 					<li>
 						{m.dashboard_dev_stepEndpoint()}
-						<code class="rounded bg-muted px-1.5 py-0.5 text-xs"
-							>src/backend/WebApi/Controllers/</code
-						>
+						<code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+							src/backend/WebApi/Controllers/
+						</code>
 					</li>
 					<li>
 						{m.dashboard_dev_stepGenerate()}
@@ -56,15 +56,15 @@
 					</li>
 					<li>
 						{m.dashboard_dev_stepPage()}
-						<code class="rounded bg-muted px-1.5 py-0.5 text-xs"
-							>src/frontend/src/routes/(app)/your-page/</code
-						>
+						<code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+							src/frontend/src/routes/(app)/your-page/
+						</code>
 					</li>
 					<li>
 						{m.dashboard_dev_stepComponents()}
-						<code class="rounded bg-muted px-1.5 py-0.5 text-xs"
-							>src/frontend/src/lib/components/your-feature/</code
-						>
+						<code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+							src/frontend/src/lib/components/your-feature/
+						</code>
 					</li>
 				</ol>
 			</div>
@@ -77,9 +77,9 @@
 						<span class="text-xs">{m.dashboard_dev_cmdDev()}</span>
 					</div>
 					<div class="flex items-baseline gap-3">
-						<code class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs"
-							>pnpm run api:generate</code
-						>
+						<code class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs">
+							pnpm run api:generate
+						</code>
 						<span class="text-xs">{m.dashboard_dev_cmdGenerate()}</span>
 					</div>
 					<div class="flex items-baseline gap-3">
@@ -87,9 +87,9 @@
 						<span class="text-xs">{m.dashboard_dev_cmdDotnet()}</span>
 					</div>
 					<div class="flex items-baseline gap-3">
-						<code class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs"
-							>dotnet ef migrations add</code
-						>
+						<code class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs">
+							dotnet ef migrations add
+						</code>
 						<span class="text-xs">{m.dashboard_dev_cmdMigration()}</span>
 					</div>
 				</div>
@@ -100,8 +100,9 @@
 				<ul class="list-inside list-disc space-y-0.5 text-muted-foreground">
 					<li>
 						{m.dashboard_dev_cleanupComponents()}
-						<code class="rounded bg-muted px-1.5 py-0.5 text-xs">src/lib/components/dashboard/</code
-						>
+						<code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+							src/lib/components/dashboard/
+						</code>
 					</li>
 					<li>
 						{m.dashboard_dev_cleanupKeys()}
@@ -110,9 +111,9 @@
 					</li>
 					<li>
 						{m.dashboard_dev_cleanupBarrel()}
-						<code class="rounded bg-muted px-1.5 py-0.5 text-xs"
-							>src/lib/components/dashboard/index.ts</code
-						>
+						<code class="rounded bg-muted px-1.5 py-0.5 text-xs">
+							src/lib/components/dashboard/index.ts
+						</code>
 					</li>
 				</ul>
 			</div>

@@ -18,7 +18,7 @@
 	import { Loader2 } from '@lucide/svelte';
 	import { registerSchema } from '$lib/schemas/auth';
 	import { superForm, defaults, setError } from 'sveltekit-superforms';
-	import { zod4 as zod } from 'sveltekit-superforms/adapters';
+	import { zod } from 'sveltekit-superforms/adapters/zod4';
 
 	interface Props {
 		turnstileSiteKey: string;

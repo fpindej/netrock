@@ -1,12 +1,11 @@
-import type { Component } from 'svelte';
-import { Clock, KeyRound, Shield, Users, type IconProps } from '@lucide/svelte';
+import { Clock, KeyRound, Shield, Users, type LucideIcon } from '@lucide/svelte';
 import type { AdminRouteKey } from '$lib/config';
 import * as m from '$lib/paraglide/messages';
 
 /** How an admin page is shown in the sidebar and the command palette. */
 interface AdminPageNav {
 	label: () => string;
-	icon: Component<IconProps>;
+	icon: LucideIcon;
 }
 
 /**

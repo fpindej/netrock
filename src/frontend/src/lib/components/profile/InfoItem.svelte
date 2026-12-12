@@ -1,16 +1,14 @@
 <script lang="ts">
-	import type { Component, Snippet } from 'svelte';
-	import type { IconProps } from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
+	import type { LucideIcon } from '@lucide/svelte';
 
-	let {
-		icon: IconComponent,
-		label,
-		children
-	}: {
-		icon: Component<IconProps>;
+	interface Props {
+		icon: LucideIcon;
 		label: string;
 		children: Snippet;
-	} = $props();
+	}
+
+	let { icon: IconComponent, label, children }: Props = $props();
 </script>
 
 <div class="flex items-start gap-4 rounded-md border p-4">

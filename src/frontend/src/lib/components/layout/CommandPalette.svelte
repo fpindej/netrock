@@ -9,8 +9,7 @@
 	import * as m from '$lib/paraglide/messages';
 	import { LayoutDashboard, User, Settings, Sun, LogOut } from '@lucide/svelte';
 	import { adminPageNav } from './admin-nav';
-	import type { Component } from 'svelte';
-	import type { IconProps } from '@lucide/svelte';
+	import type { LucideIcon } from '@lucide/svelte';
 	import type { RoleScope, User as UserType } from '$lib/types';
 
 	interface Props {
@@ -21,7 +20,7 @@
 
 	type CommandItem = {
 		label: () => string;
-		icon: Component<IconProps>;
+		icon: LucideIcon;
 		action: () => void;
 		shortcut?: string;
 	};

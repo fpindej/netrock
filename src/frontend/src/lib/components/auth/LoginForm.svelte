@@ -18,7 +18,7 @@
 	import { toast } from '$lib/components/ui/sonner';
 	import { loginSchema } from '$lib/schemas/auth';
 	import { superForm, defaults } from 'sveltekit-superforms';
-	import { zod4 as zod } from 'sveltekit-superforms/adapters';
+	import { zod } from 'sveltekit-superforms/adapters/zod4';
 
 	interface Props {
 		apiUrl?: string;
