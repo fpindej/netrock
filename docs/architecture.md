@@ -25,6 +25,18 @@ The backend follows Clean Architecture with **architecture tests** that enforce 
 
 ---
 
+## Authority and Tenancy
+
+NETrock runs as a single tenant, with seams for a tenancy layer:
+
+- **Role scope** - every role is `Tenant` or `Platform` scope. The seeded `Superuser` is the platform operator: the only platform role, it grants every permission and operates the deployment (background jobs, OAuth providers). `Admin`, `User` and every custom role are tenant roles
+- **One authority resolver** - `IRoleAuthorityResolver` (Infrastructure) turns a user's role assignments into roles, rank and permissions. Tokens, `/users/me`, the hierarchy checks and role management read it, `PermissionEvaluator` (Application) decides every permission check, and the guards (`PermissionEscalationGuard`, `IPlatformOperatorGuard`) enforce the invariants
+- **Tenant scope per unit of work** - `ITenantContext` (Application) exposes it: HTTP requests run in `SingleTenant` and recurring jobs in `System`
+
+The rules are in [Security](security.md#multitenancy-seam); the direction, the upgrade note and the roadmap are in [Multitenancy](multitenancy.md).
+
+---
+
 ## Testing
 
 NETrock is thoroughly tested across 4 test projects, covering every layer of the backend:
@@ -34,7 +46,7 @@ NETrock is thoroughly tested across 4 test projects, covering every layer of the
 | **Unit Tests** | Result pattern, error messages, phone normalization, base entity, roles, permissions |
 | **Component Tests** | Auth service (login, register, refresh, token rotation, 2FA), admin service (hierarchy, role assignment, lock/delete), role management, user service, OAuth external auth |
 | **API Tests** | Full HTTP pipeline (status codes, auth gates, ProblemDetails shape), all validators, response contract testing, permission enforcement, rate limiting, 2FA endpoints, OAuth endpoints |
-| **Architecture Tests** | Layer dependency direction, naming conventions, access modifiers |
+| **Architecture Tests** | Layer dependency direction, naming conventions, access modifiers, authority seams (raw role-claim readers, who may enter the system tenant scope, log enrichment reading only the user id) |
 
 All tests run in-process - no Docker or PostgreSQL required:
 
