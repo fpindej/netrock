@@ -18,6 +18,7 @@
 	"dashboard_quickAction_profile": "Zobrazit a upravit osobní údaje a avatar.",
 	"dashboard_quickAction_settings": "Spravovat heslo, zabezpečení a předvolby.",
 	"dashboard_quickAction_admin": "Zobrazit a spravovat uživatele a role podle svých oprávnění.",
+	"dashboard_quickAction_platform": "Zobrazit a spravovat úlohy na pozadí a poskytovatele OAuth podle svých oprávnění.",
 
 	"dashboard_status_title": "Stav účtu",
 	"dashboard_status_profile": "Profil",

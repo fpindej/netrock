@@ -29,14 +29,15 @@ Adds a new project area to CI.
        run:
          working-directory: src/mobile
      steps:
-       - uses: actions/checkout@v6
+       - uses: actions/checkout@v7
        # ... setup + build + lint + test steps
    ```
-5. Add the new job to the gate job's `needs`:
+5. Add the new job to the gate job's `needs`, keeping `changes` in the list:
    ```yaml
    ci-passed:
-     needs: [backend-build, frontend-checks, mobile-checks]
+     needs: [changes, backend-build, frontend-checks, mobile-checks]
    ```
+   `changes` must stay in `needs`. If change detection fails or is cancelled, every area job is skipped, and a gate that only lists the area jobs would pass with nothing run. Skipped area jobs are fine: the gate fails only on a `failure` or `cancelled` result.
 6. *(If the project has a Dockerfile)* Add a corresponding job to `.github/workflows/docker.yml` and update its `on.paths` and `dorny/paths-filter` filters
 7. Verify: push a branch and confirm the new job appears in the PR checks
 

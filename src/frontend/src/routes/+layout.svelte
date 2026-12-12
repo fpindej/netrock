@@ -14,7 +14,9 @@
 	import { initBrowserAuth } from '$lib/api';
 	import { initBackendMonitor } from '$lib/api/backend-monitor';
 	import { ShortcutsHelp } from '$lib/components/layout';
+	import { registerFormDraft } from '$lib/components/auth';
 	import { initHealthCheck } from '$lib/state';
+	import { removeLegacyFormDrafts } from '$lib/utils';
 	import { page } from '$app/state';
 
 	let { children } = $props();
@@ -22,6 +24,12 @@
 	let canonicalUrl = $derived(page.url.origin + page.url.pathname);
 
 	onMount(() => {
+		// Older releases kept the registration draft (with email and phone) in localStorage
+		// with no expiry. Remove it on every app start, not only when /register is opened.
+		removeLegacyFormDrafts(['register-form-draft']);
+		// Loading the names-only registration draft removes it if its TTL has passed, or
+		// schedules its removal, so it never outlives the TTL on pages other than /register.
+		registerFormDraft.load();
 		initBackendMonitor();
 		initBrowserAuth(
 			createAuthMiddleware(fetch, '', async () => {

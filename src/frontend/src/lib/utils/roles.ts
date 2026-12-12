@@ -58,7 +58,10 @@ export interface AuditTrailAccessInput {
 	callerRoles: string[];
 	targetRoles: string[];
 	rankMap: RoleRankMap;
-	/** False when the roles list failed to load, so ranks cannot be compared client-side. */
+	/**
+	 * False when the roles list was not loaded (it failed, or the caller lacks `roles.view`), so
+	 * ranks cannot be compared client-side.
+	 */
 	ranksKnown: boolean;
 }
 

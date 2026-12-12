@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { User } from '$lib/types';
 import { Permissions } from '$lib/utils/permissions';
-import { adminRoutes, getAdminSections, type AdminSection } from './routes';
+import { adminRoutes, getAdminSectionLanding, getAdminSections, type AdminSection } from './routes';
 
 /** Creates a minimal User object holding the given permissions. */
 function makeUser(permissions: string[]): User {
@@ -165,5 +165,45 @@ describe('getAdminSections', () => {
 	it('returns no section without a user', () => {
 		expect(getAdminSections(null)).toEqual([]);
 		expect(getAdminSections(undefined)).toEqual([]);
+	});
+});
+
+describe('getAdminSectionLanding', () => {
+	it('opens the first page of each section for a user with every permission', () => {
+		const user = makeUser(ALL_PERMISSIONS);
+		expect(getAdminSectionLanding(user, 'Tenant')).toBe('users');
+		expect(getAdminSectionLanding(user, 'Platform')).toBe('jobs');
+	});
+
+	it('skips pages the user may not open', () => {
+		const user = makeUser([Permissions.Roles.View, Permissions.OAuthProviders.View]);
+		expect(getAdminSectionLanding(user, 'Tenant')).toBe('roles');
+		expect(getAdminSectionLanding(user, 'Platform')).toBe('oauthProviders');
+	});
+
+	it('links the Admin role defaults to Administration only', () => {
+		const user = makeUser(ADMIN_DEFAULT_PERMISSIONS);
+		expect(getAdminSectionLanding(user, 'Tenant')).toBe('users');
+		expect(getAdminSectionLanding(user, 'Platform')).toBeUndefined();
+	});
+
+	it('links a user with only platform permissions to Platform only', () => {
+		const user = makeUser([Permissions.Jobs.View]);
+		expect(getAdminSectionLanding(user, 'Tenant')).toBeUndefined();
+		expect(getAdminSectionLanding(user, 'Platform')).toBe('jobs');
+	});
+
+	it('agrees with the section the sidebar shows', () => {
+		const user = makeUser([Permissions.Users.View, Permissions.OAuthProviders.View]);
+		for (const section of getAdminSections(user)) {
+			expect(getAdminSectionLanding(user, section.scope)).toBe(section.pages[0]);
+		}
+	});
+
+	it('links no section without a user or admin permissions', () => {
+		for (const user of [null, undefined, makeUser([]), makeUser(['*'])]) {
+			expect(getAdminSectionLanding(user, 'Tenant')).toBeUndefined();
+			expect(getAdminSectionLanding(user, 'Platform')).toBeUndefined();
+		}
 	});
 });

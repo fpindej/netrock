@@ -101,35 +101,57 @@ public static class ApplicationBuilderExtensions
     /// <summary>
     /// Loads persisted pause state from the database and overrides paused jobs with a never-firing cron.
     /// Called once at startup after <see cref="RegisterRecurringJobs"/> to restore pause state.
+    /// <para>
+    /// Each paused job is applied under its <see cref="IJobMutationLock"/>, re-reading its row there, so a resume or
+    /// removal made on another instance meanwhile is not undone: a job whose row is gone is left on its schedule.
+    /// A lock that cannot be acquired in time throws and fails startup, as a database that cannot be read does.
+    /// </para>
     /// </summary>
-    private static async Task RestorePauseStateAsync(
+    /// <param name="jobManager">The recurring job manager to apply the pause to.</param>
+    /// <param name="serviceProvider">The root provider to create the restore's DI scope from.</param>
+    /// <param name="logger">The logger for restored pause states.</param>
+    internal static async Task RestorePauseStateAsync(
         IRecurringJobManager jobManager, IServiceProvider serviceProvider, ILogger logger)
     {
         using var scope = serviceProvider.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        var jobMutationLock = scope.ServiceProvider.GetRequiredService<IJobMutationLock>();
 
-        var pausedJobs = await dbContext.PausedJobs.ToListAsync();
+        // Candidates only: each row is read again under its job's lock before it is applied
+        var pausedJobIds = await dbContext.PausedJobs.Select(p => p.JobId).ToListAsync();
 
-        if (pausedJobs.Count == 0)
+        if (pausedJobIds.Count == 0)
         {
             return;
         }
 
-        foreach (var pausedJob in pausedJobs)
+        var restoredCount = 0;
+        foreach (var jobId in pausedJobIds)
         {
-            JobManagementService.PausedJobCrons[pausedJob.JobId] = pausedJob.OriginalCron;
+            await using var mutationLock = await jobMutationLock.AcquireAsync(jobId);
+
+            var pausedJob = await dbContext.PausedJobs.AsNoTracking().FirstOrDefaultAsync(p => p.JobId == jobId);
+            if (pausedJob is null)
+            {
+                JobManagementService.PausedJobCrons.TryRemove(jobId, out _);
+                logger.LogInformation("Job '{JobId}' was resumed or removed meanwhile, pause state not restored", jobId);
+                continue;
+            }
+
+            JobManagementService.PausedJobCrons[jobId] = pausedJob.OriginalCron;
 
             jobManager.AddOrUpdate(
-                pausedJob.JobId,
-                () => ExecuteJobAsync(pausedJob.JobId),
+                jobId,
+                () => ExecuteJobAsync(jobId),
                 JobManagementService.NeverCron);
+            restoredCount++;
 
             logger.LogInformation(
                 "Restored pause state for job '{JobId}' (original cron: '{OriginalCron}')",
-                pausedJob.JobId, pausedJob.OriginalCron);
+                jobId, pausedJob.OriginalCron);
         }
 
-        logger.LogInformation("Restored {Count} paused job state(s) from database", pausedJobs.Count);
+        logger.LogInformation("Restored {Count} paused job state(s) from database", restoredCount);
     }
 
     /// <summary>

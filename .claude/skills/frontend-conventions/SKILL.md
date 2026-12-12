@@ -26,7 +26,7 @@ src/
 │   ├── config/                    # i18n.ts (client-safe), server.ts (server-only - never export from barrel)
 │   ├── state/                     # .svelte.ts files only (cooldown, health, shake, theme, sidebar, shortcuts)
 │   ├── types/index.ts             # Type aliases from API schemas
-│   └── utils/                     # ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, jobs.ts
+│   └── utils/                     # ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, jobs.ts, form-draft.ts
 ├── routes/
 │   ├── (app)/                     # Authenticated (redirect guard)
 │   │   └── admin/                 # Permission-guarded per page
@@ -196,7 +196,7 @@ Root layout fetches user **once** via `getUser()` which returns `GetUserResult` 
 1. **`adminRoutes` registry** (`$lib/config/routes.ts`): single source of truth pairing each admin path with its required permission and section scope, a `RoleScope` (`'Tenant'` = Administration, `'Platform'` = Platform) that must equal the `[PermissionScope]` of the backend class declaring the page's permission (`routes.test.ts` checks it against `AppPermissions.cs`)
 2. **Admin layout**: broad gate - derives permission list from `Object.values(adminRoutes)`
 3. **Individual pages**: specific permission check via `adminRoutes.X.permission` -> redirect to `routes.dashboard`
-4. **Sidebar/CommandPalette/dashboard**: `getAdminSections(user)` returns the admin pages the user may open, filtered per page by `adminRoutes.X.permission` and grouped by scope (empty sections omitted); labels and icons come from `adminPageNav` in `$lib/components/layout/admin-nav.ts`
+4. **Sidebar/CommandPalette/dashboard**: `getAdminSections(user)` returns the admin pages the user may open, filtered per page by `adminRoutes.X.permission` and grouped by scope (empty sections omitted); labels and icons come from `adminPageNav` in `$lib/components/layout/admin-nav.ts`; a link to a whole section (the dashboard cards) opens `getAdminSectionLanding(user, scope)`, the first page of that section the user may open, and is hidden when it returns `undefined`
 5. **Backend is authoritative** - frontend guards are UX only
 
 ```typescript
@@ -218,6 +218,8 @@ Primary entity failure throws (hard error), but secondary data failures return e
 Keys: `{domain}_{feature}_{element}` (e.g., `auth_login_title`, `profile_personalInfo_firstName`).
 
 Add to the correct feature file in all locale directories (e.g., `messages/en/auth.json`). Files: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audit`, `2fa`, `oauth`, `avatars`. Locales are configured in `project.inlang/settings.json`. Use: `import * as m from '$lib/paraglide/messages'; m.key_name()`.
+
+Counts need plural variants, never a fixed noun: wrap the message in an array with `"declarations": ["input count", "local countPlural = count: plural"]`, `"selectors": ["countPlural"]` and a `match` per category (`en`: `one`/`other`; `cs`: `one`/`few`/`many`/`other`). See `admin_roles_userCountLabel`. Format dates and numbers with the app locale (`getLocale()` from `$lib/paraglide/runtime`), never the runtime default (`toLocaleString()` with no locale).
 
 `svelte-check` reports ~32 paraglide module errors - these are expected (generated at build time). Ignore them.
 

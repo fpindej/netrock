@@ -6,6 +6,8 @@ using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Admin.Extensions;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Shared;
 using MyProject.WebApi.Shared;
 
@@ -59,7 +61,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     [Fact]
     public async Task ListUsers_WithPermission_Returns200()
     {
-        _factory.AdminService.GetUsersAsync(1, 10, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, false, null, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput([], 0, 1, 10));
 
         var response = await _client.SendAsync(
@@ -96,7 +98,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     [Fact]
     public async Task ListUsers_Superuser_Returns200()
     {
-        _factory.AdminService.GetUsersAsync(1, 10, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, true, null, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput([], 0, 1, 10));
 
         var response = await _client.SendAsync(
@@ -167,7 +169,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var callerId = Guid.Parse(TestAuthHandler.DefaultUserId);
         var otherId = Guid.NewGuid();
-        _factory.AdminService.GetUsersAsync(1, 10, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, false, null, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
                 new AdminUserOutput(callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false, ["User"], true, true, null, 0, false, false),
@@ -240,7 +242,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     public async Task ListUsers_Superuser_ReturnsUnmaskedPii()
     {
         var userId = Guid.NewGuid();
-        _factory.AdminService.GetUsersAsync(1, 10, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, true, null, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
                 new AdminUserOutput(userId, "user@test.com", "John", "D", "+420123456789", null, false, ["User"], true, true, null, 0, false, false)
@@ -255,6 +257,125 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Single(body.Items);
         Assert.Equal("user@test.com", body.Items[0].Email);
         Assert.Equal("+420123456789", body.Items[0].PhoneNumber);
+    }
+
+    /// <summary>
+    /// Stubs the users list with the real search and ordering rules applied over <paramref name="users"/>,
+    /// so a test sees what the controller hands the service and what a caller gets back.
+    /// </summary>
+    private void StubUserListFrom(params ApplicationUser[] users)
+    {
+        _factory.AdminService.GetUsersAsync(1, 10, Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var canViewPii = call.ArgAt<bool>(2);
+                var search = call.ArgAt<string?>(3);
+                var matched = users.AsQueryable()
+                    .MatchingAdminSearch(search, canViewPii)
+                    .OrderedForAdminList(canViewPii)
+                    .AsEnumerable()
+                    .Select(u => new AdminUserOutput(u.Id, u.UserName ?? string.Empty, u.FirstName, u.LastName,
+                        null, null, false, ["User"], true, true, null, 0, false, false))
+                    .ToList();
+                return new AdminUserListOutput(matched, matched.Count, 1, 10);
+            });
+    }
+
+    private static ApplicationUser ListedUser(string email, string firstName, string lastName) =>
+        new() { Id = Guid.NewGuid(), UserName = email, Email = email, FirstName = firstName, LastName = lastName };
+
+    [Theory]
+    [InlineData("ceo@corp.com")]
+    [InlineData("CEO@CORP.COM")]
+    [InlineData("@corp.com")]
+    [InlineData("corp.com")]
+    public async Task ListUsers_WithoutViewPii_SearchByEmailOrDomain_ReturnsNoMatch(string search)
+    {
+        StubUserListFrom(ListedUser("ceo@corp.com", "Jane", "Smith"));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users?pageNumber=1&pageSize=10&search={Uri.EscapeDataString(search)}",
+                TestAuth.WithPermissions(AppPermissions.Users.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(0, body.TotalCount);
+        Assert.Empty(body.Items);
+        await _factory.AdminService.Received(1).GetUsersAsync(1, 10, false, search, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("ceo@corp.com")]
+    [InlineData("@corp.com")]
+    public async Task ListUsers_WithViewPii_SearchByEmailOrDomain_Matches(string search)
+    {
+        StubUserListFrom(ListedUser("ceo@corp.com", "Jane", "Smith"));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users?pageNumber=1&pageSize=10&search={Uri.EscapeDataString(search)}",
+                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Users.ViewPii)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(1, body.TotalCount);
+        Assert.Equal("ceo@corp.com", Assert.Single(body.Items).Email);
+        await _factory.AdminService.Received(1).GetUsersAsync(1, 10, true, search, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("jane")]
+    [InlineData("SMITH")]
+    public async Task ListUsers_WithoutViewPii_SearchByName_Matches(string search)
+    {
+        StubUserListFrom(ListedUser("ceo@corp.com", "Jane", "Smith"), ListedUser("other@corp.com", "Bob", "Jones"));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users?pageNumber=1&pageSize=10&search={search}",
+                TestAuth.WithPermissions(AppPermissions.Users.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
+        Assert.NotNull(body);
+        var item = Assert.Single(body.Items);
+        Assert.Equal("Smith", item.LastName);
+        Assert.NotEqual("ceo@corp.com", item.Email);
+    }
+
+    [Fact]
+    public async Task ListUsers_WithoutViewPii_OrdersByNameNotEmail()
+    {
+        StubUserListFrom(
+            ListedUser("anna@test.com", "Anna", "Zeman"),
+            ListedUser("boris@test.com", "Boris", "Adams"),
+            ListedUser("cecil@test.com", "Cecil", "Moore"));
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/users?pageNumber=1&pageSize=10", TestAuth.WithPermissions(AppPermissions.Users.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(["Adams", "Moore", "Zeman"], body.Items.Select(u => u.LastName));
+    }
+
+    [Fact]
+    public async Task ListUsers_WithViewPii_OrdersByEmail()
+    {
+        StubUserListFrom(
+            ListedUser("anna@test.com", "Anna", "Zeman"),
+            ListedUser("boris@test.com", "Boris", "Adams"),
+            ListedUser("cecil@test.com", "Cecil", "Moore"));
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/users?pageNumber=1&pageSize=10",
+                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Users.ViewPii)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(["anna@test.com", "boris@test.com", "cecil@test.com"], body.Items.Select(u => u.Email));
     }
 
     [Fact]

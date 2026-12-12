@@ -19,10 +19,18 @@ public interface IAdminService
     /// </summary>
     /// <param name="pageNumber">The page number (1-based).</param>
     /// <param name="pageSize">The number of items per page.</param>
-    /// <param name="search">Optional search term to filter by name or email.</param>
+    /// <param name="canViewPii">
+    /// Whether the caller may see PII (<c>users.view_pii</c>). When false, the search matches only
+    /// first and last name and the list is ordered by name, so neither the result count nor the
+    /// order reveals a user's email.
+    /// </param>
+    /// <param name="search">
+    /// Optional search term. Matches first and last name, and the username (the email) only when
+    /// <paramref name="canViewPii"/> is true.
+    /// </param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A paginated list of users with admin-level details.</returns>
-    Task<AdminUserListOutput> GetUsersAsync(int pageNumber, int pageSize, string? search = null,
+    Task<AdminUserListOutput> GetUsersAsync(int pageNumber, int pageSize, bool canViewPii, string? search = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -66,24 +66,15 @@ internal class AdminService(
     private readonly AuthenticationOptions.EmailTokenOptions _emailTokenOptions = authenticationOptions.Value.EmailToken;
 
     /// <inheritdoc />
-    public async Task<AdminUserListOutput> GetUsersAsync(int pageNumber, int pageSize, string? search = null,
-        CancellationToken cancellationToken = default)
+    public async Task<AdminUserListOutput> GetUsersAsync(int pageNumber, int pageSize, bool canViewPii,
+        string? search = null, CancellationToken cancellationToken = default)
     {
-        var query = dbContext.Users.AsNoTracking();
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var searchLower = search.ToLowerInvariant();
-            query = query.Where(u =>
-                (u.UserName != null && u.UserName.ToLower().Contains(searchLower)) ||
-                (u.FirstName != null && u.FirstName.ToLower().Contains(searchLower)) ||
-                (u.LastName != null && u.LastName.ToLower().Contains(searchLower)));
-        }
+        var query = dbContext.Users.AsNoTracking().MatchingAdminSearch(search, canViewPii);
 
         var totalCount = await query.CountAsync(cancellationToken);
 
         var users = await query
-            .OrderBy(u => u.UserName)
+            .OrderedForAdminList(canViewPii)
             .Paginate(pageNumber, pageSize)
             .ToListAsync(cancellationToken);
 

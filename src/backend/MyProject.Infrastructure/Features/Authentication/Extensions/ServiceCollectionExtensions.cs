@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -20,21 +22,32 @@ using MyProject.Infrastructure.Features.Authentication.Services.ExternalProvider
 namespace MyProject.Infrastructure.Features.Authentication.Extensions;
 
 /// <summary>
-/// Extension methods for registering ASP.NET Identity, JWT authentication, and token services.
+/// Extension methods for registering ASP.NET Identity, JWT authentication, token services,
+/// and the persisted Data Protection key ring.
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    /// <summary>
+    /// The Data Protection application name. Every instance must share it to read the same key ring,
+    /// and changing it invalidates every outstanding Identity token, so it is a fixed literal rather than
+    /// a value derived from the assembly, environment or content root. The init script renames it once,
+    /// together with the project.
+    /// </summary>
+    internal const string DataProtectionApplicationName = "MyProject";
+
     extension(IServiceCollection services)
     {
         /// <summary>
-        /// Configures ASP.NET Identity with the given DbContext, registers JWT bearer authentication,
-        /// and adds token provider and authentication service implementations.
+        /// Persists the Data Protection key ring to the given DbContext, configures ASP.NET Identity with it,
+        /// registers JWT bearer authentication, and adds token provider and authentication service implementations.
         /// </summary>
-        /// <typeparam name="TContext">The <see cref="DbContext"/> type used by Identity stores.</typeparam>
+        /// <typeparam name="TContext">The <see cref="DbContext"/> type used by Identity stores and the Data Protection key ring.</typeparam>
         /// <param name="configuration">The application configuration for reading authentication options.</param>
         /// <returns>The service collection for chaining.</returns>
-        public IServiceCollection AddIdentity<TContext>(IConfiguration configuration) where TContext : DbContext
+        public IServiceCollection AddIdentity<TContext>(IConfiguration configuration)
+            where TContext : DbContext, IDataProtectionKeyContext
         {
+            services.AddPersistedDataProtection<TContext>();
             services.ConfigureIdentity<TContext>(configuration);
             services.ConfigureJwtAuthentication(configuration);
 
@@ -46,6 +59,24 @@ public static class ServiceCollectionExtensions
             services.AddScoped<IExternalAuthService, ExternalAuthService>();
 
             services.ConfigureExternalProviders(configuration);
+
+            return services;
+        }
+
+        /// <summary>
+        /// Persists the ASP.NET Data Protection key ring in the database under a fixed application name.
+        /// Identity's token providers sign password reset, email verification and invitation tokens with
+        /// this key ring, so persisting it keeps outstanding links valid across redeploys and across instances.
+        /// The keys are stored unencrypted; see <c>docs/security.md</c> for the at-rest trade-off.
+        /// </summary>
+        /// <typeparam name="TContext">The <see cref="DbContext"/> that stores the key ring.</typeparam>
+        /// <returns>The service collection for chaining.</returns>
+        internal IServiceCollection AddPersistedDataProtection<TContext>()
+            where TContext : DbContext, IDataProtectionKeyContext
+        {
+            services.AddDataProtection()
+                .SetApplicationName(DataProtectionApplicationName)
+                .PersistKeysToDbContext<TContext>();
 
             return services;
         }
