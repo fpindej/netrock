@@ -43,9 +43,9 @@ public class RoleAuthorityResolverTests : IDisposable
     [MemberData(nameof(ResolvingScopes))]
     public async Task MultipleRoles_YieldsUnionOfClaimsAndHighestRank(TenantScope scope)
     {
-        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Admin,
+        var admin = TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Admin,
             AppPermissions.Users.View, AppPermissions.Users.Manage);
-        TestRoles.SeedAssigned(_dbContext, _userId, "Ops",
+        var ops = TestRoles.SeedAssigned(_dbContext, _userId, "Ops",
             AppPermissions.Users.View, AppPermissions.Jobs.View);
 
         var authority = await _sut.ResolveAsync(_userId, scope);
@@ -54,6 +54,7 @@ public class RoleAuthorityResolverTests : IDisposable
             new[] { AppPermissions.Jobs.View, AppPermissions.Users.Manage, AppPermissions.Users.View },
             authority.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(2, authority.HierarchyRank);
+        Assert.Equal(new[] { admin.Id, ops.Id }.Order(), authority.RoleIds.Order());
         Assert.Equal(new[] { AppRoles.Admin, "Ops" }.Order(StringComparer.Ordinal),
             authority.RoleNames.Order(StringComparer.Ordinal));
     }
@@ -141,7 +142,7 @@ public class RoleAuthorityResolverTests : IDisposable
     {
         // Same name and case-variant name roles carry rank, grants-all and claims the user was
         // never assigned. A join by name would leak all of them; the join by id leaks none.
-        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
+        var assigned = TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
 
         var caseVariant = TestRoles.Seed(_dbContext, "OPS");
         caseVariant.GrantsAllPermissions = true;
@@ -155,6 +156,8 @@ public class RoleAuthorityResolverTests : IDisposable
 
         var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
 
+        // The unassigned "Ops" shares the name, so only the id proves which role contributed
+        Assert.Equal([assigned.Id], authority.RoleIds);
         Assert.Equal(["Ops"], authority.RoleNames);
         Assert.Equal([AppPermissions.Jobs.View], authority.Permissions);
         Assert.Equal(0, authority.HierarchyRank);

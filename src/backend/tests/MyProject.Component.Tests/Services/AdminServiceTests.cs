@@ -6,6 +6,7 @@ using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Caching.Hybrid;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
+using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
@@ -830,7 +831,7 @@ public class AdminServiceTests : IDisposable
 
     #region GetUsersAsync
 
-    [Fact(Skip = "EF InMemory provider does not support GroupBy — requires Testcontainers (issue #174)")]
+    [Fact(Skip = "EF InMemory provider does not support GroupBy - requires Testcontainers (issue #174)")]
     public async Task GetUsers_ReturnsPagedResults()
     {
         // Seed users into InMemory database
@@ -854,7 +855,7 @@ public class AdminServiceTests : IDisposable
         Assert.Equal(3, result.PageSize);
     }
 
-    [Fact(Skip = "EF InMemory provider does not support GroupBy — requires Testcontainers (issue #174)")]
+    [Fact(Skip = "EF InMemory provider does not support GroupBy - requires Testcontainers (issue #174)")]
     public async Task GetUsers_WithSearch_FiltersResults()
     {
         _dbContext.Users.Add(new ApplicationUser
@@ -876,7 +877,7 @@ public class AdminServiceTests : IDisposable
         Assert.Equal("alice@test.com", result.Users[0].UserName);
     }
 
-    [Fact(Skip = "EF InMemory provider does not support GroupBy — requires Testcontainers (issue #174)")]
+    [Fact(Skip = "EF InMemory provider does not support GroupBy - requires Testcontainers (issue #174)")]
     public async Task GetUsers_MapsRolesCorrectly()
     {
         var userId = Guid.NewGuid();
@@ -897,7 +898,7 @@ public class AdminServiceTests : IDisposable
         Assert.Contains("Admin", user.Roles);
     }
 
-    [Fact(Skip = "EF InMemory provider does not support GroupBy — requires Testcontainers (issue #174)")]
+    [Fact(Skip = "EF InMemory provider does not support GroupBy - requires Testcontainers (issue #174)")]
     public async Task GetUsers_CalculatesLockoutStatus()
     {
         _dbContext.Users.Add(new ApplicationUser
@@ -1237,6 +1238,94 @@ public class AdminServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+    }
+
+    #endregion
+
+    #region GetUserAuditTrail
+
+    /// <summary>Stubs the audit query for <paramref name="userId"/> and returns the stubbed page.</summary>
+    private AuditEventListOutput SetupAuditEvents(Guid userId)
+    {
+        var events = new AuditEventListOutput([], 0, 1, 10);
+        _auditService.GetUserAuditEventsAsync(userId, 1, 10, Arg.Any<CancellationToken>())
+            .Returns(events);
+        return events;
+    }
+
+    [Fact]
+    public async Task GetUserAuditTrail_Self_ReturnsEventsWithoutHierarchyCheck()
+    {
+        // Rank 0 caller reading their own trail: hierarchy would fail, self is allowed
+        var caller = new ApplicationUser { Id = _callerId, UserName = "self@test.com" };
+        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
+        SetupAuditEvents(_callerId);
+
+        var result = await _sut.GetUserAuditTrailAsync(_callerId, _callerId, 1, 10);
+
+        Assert.True(result.IsSuccess);
+        await _auditService.Received(1).GetUserAuditEventsAsync(_callerId, 1, 10, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetUserAuditTrail_LowerRankTarget_ReturnsEvents()
+    {
+        SetupCallerAsAdmin();
+        SetupTargetAsUser();
+        var targetEvents = SetupAuditEvents(_targetId);
+
+        var result = await _sut.GetUserAuditTrailAsync(_callerId, _targetId, 1, 10);
+
+        // The target's trail is queried, never the caller's
+        Assert.True(result.IsSuccess);
+        Assert.Same(targetEvents, result.Value);
+        await _auditService.Received(1).GetUserAuditEventsAsync(_targetId, 1, 10, Arg.Any<CancellationToken>());
+        await _auditService.DidNotReceive().GetUserAuditEventsAsync(_callerId, Arg.Any<int>(), Arg.Any<int>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(AppRoles.Admin)]
+    [InlineData(AppRoles.Superuser)]
+    public async Task GetUserAuditTrail_EqualOrHigherRankTarget_ReturnsForbidden(string targetRole)
+    {
+        SetupCallerAsAdmin();
+        var target = new ApplicationUser { Id = _targetId, UserName = "peer@test.com" };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        TestRoles.SeedAssigned(_dbContext, _targetId, targetRole);
+
+        var result = await _sut.GetUserAuditTrailAsync(_callerId, _targetId, 1, 10);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _auditService.DidNotReceive().GetUserAuditEventsAsync(
+            Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetUserAuditTrail_UnknownOrDeletedUser_ReturnsNotFound()
+    {
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns((ApplicationUser?)null);
+
+        var result = await _sut.GetUserAuditTrailAsync(_callerId, _targetId, 1, 10);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Admin.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+        await _auditService.DidNotReceive().GetUserAuditEventsAsync(
+            Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetUserAuditTrail_SelfWhenUserNoLongerExists_ReturnsNotFound()
+    {
+        // Existence is checked before the self shortcut
+        _userManager.FindByIdAsync(_callerId.ToString()).Returns((ApplicationUser?)null);
+
+        var result = await _sut.GetUserAuditTrailAsync(_callerId, _callerId, 1, 10);
+
         Assert.Equal(ErrorType.NotFound, result.ErrorType);
     }
 

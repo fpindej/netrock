@@ -9,46 +9,66 @@ namespace MyProject.Application.Features.Admin;
 /// System roles (Superuser, Admin, User) cannot be deleted or renamed.
 /// Superuser permissions are implicit and cannot be modified via this service.
 /// </para>
+/// <para>
+/// Updating, deleting or setting the permissions of a role requires the caller's hierarchy rank
+/// to be strictly above the role's rank (otherwise <c>roles_rank_insufficient</c>, 400) and the
+/// caller to hold every permission the role grants (otherwise
+/// <c>roles_target_permissions_unheld</c>, 403). Description-only edits of a role the caller
+/// holds are exempt.
+/// </para>
 /// </summary>
 public interface IRoleManagementService
 {
     /// <summary>
-    /// Gets detailed information about a single role, including its permissions and user count.
+    /// Gets detailed information about a single role, including its permissions, user count and
+    /// what the caller may change on it (which also requires the <c>roles.manage</c> permission).
     /// </summary>
     /// <param name="roleId">The role ID.</param>
+    /// <param name="callerUserId">The ID of the user viewing the role.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The role details, or a failure if not found.</returns>
-    Task<Result<RoleDetailOutput>> GetRoleDetailAsync(Guid roleId, CancellationToken cancellationToken = default);
+    Task<Result<RoleDetailOutput>> GetRoleDetailAsync(Guid roleId, Guid callerUserId,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a new custom role.
+    /// Creates a new custom role. The role starts at rank 0 with no permissions, so no authority
+    /// check beyond the endpoint permission applies; granting permissions goes through
+    /// <see cref="SetRolePermissionsAsync"/>.
     /// </summary>
     /// <param name="input">The role name and optional description.</param>
+    /// <param name="callerUserId">The ID of the user performing the operation, recorded as the audit actor.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The new role's ID, or a failure if the name is taken.</returns>
-    Task<Result<Guid>> CreateRoleAsync(CreateRoleInput input, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> CreateRoleAsync(CreateRoleInput input, Guid callerUserId,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Updates an existing role's name and/or description.
-    /// System roles cannot be renamed.
+    /// System roles cannot be renamed. Requires role authority unless the edit changes only the
+    /// description of a role the caller holds.
     /// </summary>
     /// <param name="roleId">The role ID.</param>
     /// <param name="input">The fields to update.</param>
+    /// <param name="callerUserId">The ID of the user performing the operation.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>Success or failure with an error message.</returns>
-    Task<Result> UpdateRoleAsync(Guid roleId, UpdateRoleInput input, CancellationToken cancellationToken = default);
+    Task<Result> UpdateRoleAsync(Guid roleId, UpdateRoleInput input, Guid callerUserId,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes a custom role. System roles and roles with assigned users cannot be deleted.
+    /// Requires role authority.
     /// </summary>
     /// <param name="roleId">The role ID.</param>
+    /// <param name="callerUserId">The ID of the user performing the operation.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>Success or failure with an error message.</returns>
-    Task<Result> DeleteRoleAsync(Guid roleId, CancellationToken cancellationToken = default);
+    Task<Result> DeleteRoleAsync(Guid roleId, Guid callerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Replaces all permission claims on a role. Rotates security stamps for all users in the role.
-    /// Cannot modify Superuser permissions. Callers cannot grant permissions they do not hold.
+    /// Cannot modify Superuser permissions. Requires role authority, and callers cannot grant
+    /// permissions they do not hold.
     /// </summary>
     /// <param name="roleId">The role ID.</param>
     /// <param name="input">The new set of permissions.</param>

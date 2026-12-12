@@ -62,9 +62,11 @@ Rules:
 
 ```csharp
 await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerId,
-    targetEntityType: "User", targetEntityId: targetId,
+    targetEntityType: AuditTargetTypes.User, targetEntityId: targetId,
     metadata: JsonSerializer.Serialize(new { role = input.Role }), ct: cancellationToken);
 ```
+
+Use the `AuditTargetTypes` constants for `targetEntityType`, never string literals: the admin user audit trail filters target matches by type.
 
 Always serialize metadata with `JsonSerializer.Serialize` - never string interpolation (JSON injection risk).
 
@@ -176,6 +178,7 @@ Atomic permissions via `[RequirePermission("permission.name")]` on controller ac
 - Cannot manage users at/above your rank
 - Cannot assign/remove roles at/above your rank
 - Cannot modify your own roles, lock yourself, or delete yourself
+- Role CRUD (`RoleManagementService`): update, delete and set-permissions require rank strictly above the role's rank **and** holding every permission the role effectively grants (custom roles are rank 0, so the second check is what protects them). Failures are `roles_rank_insufficient` (400) and `roles_target_permissions_unheld` (403), checked after the system-role and fixed-permission rules and before name, user-count and permission validation. A description-only edit of a role the caller holds is exempt. `RoleDetailResponse.CanManage`/`CanEditDescription` apply the same rule and also require `roles.manage`.
 
 Permission changes on a role -> invalidate refresh tokens + rotate security stamps + clear cache for all affected users.
 

@@ -48,6 +48,7 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
                 r => r.Id,
                 (_, r) => new
                 {
+                    r.Id,
                     r.Name,
                     r.Rank,
                     r.GrantsAllPermissions,
@@ -70,6 +71,7 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
             : roles.SelectMany(r => r.Permissions).OfType<string>().ToFrozenSet(StringComparer.Ordinal);
 
         return new UserAuthority(
+            RoleIds: roles.Select(r => r.Id).ToList(),
             RoleNames: roles.Select(r => r.Name).OfType<string>().ToList(),
             HierarchyRank: roles.Max(r => r.Rank),
             Permissions: permissions);
