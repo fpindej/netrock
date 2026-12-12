@@ -2579,7 +2579,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets detailed information about a single role, including its permissions and user count. */
+		/**
+		 * Gets detailed information about a single role, including its permissions, user count and
+		 *     whether the caller may manage it (`canManage`, `canEditDescription`).
+		 */
 		get: {
 			parameters: {
 				query?: never;
@@ -2630,7 +2633,11 @@ export interface paths {
 				};
 			};
 		};
-		/** Updates an existing role's name and/or description. System roles cannot be renamed. */
+		/**
+		 * Updates an existing role's name and/or description. System roles cannot be renamed.
+		 *     The caller must rank strictly above the role and hold every permission it grants, except
+		 *     for description-only edits of a role the caller holds.
+		 */
 		put: {
 			parameters: {
 				query?: never;
@@ -2655,7 +2662,7 @@ export interface paths {
 					};
 					content?: never;
 				};
-				/** @description If the update is invalid (system role rename, name taken, etc.) */
+				/** @description If the update is invalid (system role rename, name taken, role at or above the caller's rank, etc.) */
 				400: {
 					headers: {
 						[name: string]: unknown;
@@ -2673,7 +2680,7 @@ export interface paths {
 						'application/json': components['schemas']['ProblemDetails'];
 					};
 				};
-				/** @description If the user does not have the required permission */
+				/** @description If the user does not have the required permission or does not hold every permission the role grants */
 				403: {
 					headers: {
 						[name: string]: unknown;
@@ -2703,7 +2710,10 @@ export interface paths {
 			};
 		};
 		post?: never;
-		/** Deletes a custom role. System roles and roles with assigned users cannot be deleted. */
+		/**
+		 * Deletes a custom role. System roles and roles with assigned users cannot be deleted.
+		 *     The caller must rank strictly above the role and hold every permission it grants.
+		 */
 		delete: {
 			parameters: {
 				query?: never;
@@ -2723,7 +2733,7 @@ export interface paths {
 					};
 					content?: never;
 				};
-				/** @description If the role is a system role or has users assigned */
+				/** @description If the role is a system role, has users assigned, or is at or above the caller's rank */
 				400: {
 					headers: {
 						[name: string]: unknown;
@@ -2741,7 +2751,7 @@ export interface paths {
 						'application/json': components['schemas']['ProblemDetails'];
 					};
 				};
-				/** @description If the user does not have the required permission */
+				/** @description If the user does not have the required permission or does not hold every permission the role grants */
 				403: {
 					headers: {
 						[name: string]: unknown;
@@ -2785,7 +2795,8 @@ export interface paths {
 		get?: never;
 		/**
 		 * Replaces all permissions on a role. Rotates security stamps for affected users.
-		 *     Superuser permissions cannot be modified.
+		 *     Superuser permissions cannot be modified. The caller must rank strictly above the role,
+		 *     hold every permission it currently grants, and hold every permission being granted.
 		 */
 		put: {
 			parameters: {
@@ -2811,7 +2822,7 @@ export interface paths {
 					};
 					content?: never;
 				};
-				/** @description If the permissions are invalid or Superuser is targeted */
+				/** @description If the permissions are invalid, Superuser is targeted, or the role is at or above the caller's rank */
 				400: {
 					headers: {
 						[name: string]: unknown;
@@ -2829,7 +2840,7 @@ export interface paths {
 						'application/json': components['schemas']['ProblemDetails'];
 					};
 				};
-				/** @description If the user does not have the required permission */
+				/** @description If the user does not have the required permission, or does not hold the role's current or requested permissions */
 				403: {
 					headers: {
 						[name: string]: unknown;
@@ -2926,7 +2937,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets a paginated audit trail for a specific user. */
+		/**
+		 * Gets a paginated audit trail for a specific user. Callers may read their own trail; for
+		 *     other users the caller must have a strictly higher role rank than the target.
+		 */
 		get: {
 			parameters: {
 				query?: {
@@ -2962,8 +2976,17 @@ export interface paths {
 						'application/json': components['schemas']['ProblemDetails'];
 					};
 				};
-				/** @description If the user does not have the required permission */
+				/** @description If the user does not have the required permission or does not outrank the target user */
 				403: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the user was not found */
+				404: {
 					headers: {
 						[name: string]: unknown;
 					};
@@ -4140,6 +4163,18 @@ export interface components {
 			rank?: number;
 			/** @description Whether the role implicitly grants every permission. */
 			grantsAllPermissions?: boolean;
+			/**
+			 * @description Whether the caller may rename, delete or change the permissions of this role: they hold the
+			 *     roles.manage permission, their hierarchy rank is strictly above the role's rank, and they hold
+			 *     every permission the role grants. System-role and grants-all protections still apply on top,
+			 *     and a role with assigned users cannot be deleted (see userCount). Server-authoritative.
+			 */
+			canManage?: boolean;
+			/**
+			 * @description Whether the caller may edit this role's description. Requires the roles.manage permission, and
+			 *     then either canManage or the caller holding the role themselves. Server-authoritative.
+			 */
+			canEditDescription?: boolean;
 		};
 		/** @description Request to set an initial password on a passwordless OAuth-created account. */
 		SetPasswordRequest: {
