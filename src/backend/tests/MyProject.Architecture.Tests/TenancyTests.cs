@@ -36,7 +36,7 @@ public class TenancyTests
     }
 
     [Fact]
-    public void SystemScope_IsOnlyReferencedByJobDispatcherAndTenantContext()
+    public void SystemScope_IsOnlyReferencedByJobDispatcher()
     {
         // NetArchTest resolves dependencies per type, and many types legitimately depend on
         // TenantScope, so this scans IL with Mono.Cecil for calls to the TenantScope.System
@@ -53,8 +53,9 @@ public class TenancyTests
             .Distinct()
             .ToList();
 
-        Assert.Contains(DispatcherTypeName, referencingTypes);
-        Assert.All(referencingTypes, t => Assert.Contains(t, new[] { DispatcherTypeName, ContextTypeName }));
+        // Exact match: a new caller fails the test, and so does a scan that stops finding the
+        // dispatcher, so the check can never pass vacuously.
+        Assert.Equal([DispatcherTypeName], referencingTypes);
     }
 
     [Theory]

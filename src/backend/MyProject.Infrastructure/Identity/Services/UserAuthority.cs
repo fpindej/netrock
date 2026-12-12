@@ -14,7 +14,6 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <see cref="Permissions"/> remaining the combined values consumers read.
 /// </para>
 /// </summary>
-/// <param name="RoleIds">The ids of the roles the user holds in the scope.</param>
 /// <param name="RoleNames">The display names of the roles the user holds in the scope.</param>
 /// <param name="HierarchyRank">
 /// The highest rank among the held roles, or <c>0</c> when the user holds none. In a future
@@ -26,7 +25,6 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// permissions, or the ordinal union of the held roles' permission claims.
 /// </param>
 internal sealed record UserAuthority(
-    IReadOnlyList<Guid> RoleIds,
     IReadOnlyList<string> RoleNames,
     int HierarchyRank,
     IReadOnlySet<string> Permissions)
@@ -42,5 +40,5 @@ internal sealed record UserAuthority(
     /// no roles, rank <c>0</c> and no permissions. Its collections are immutable.
     /// </summary>
     public static UserAuthority Empty { get; } =
-        new([], [], 0, FrozenSet<string>.Empty);
+        new([], 0, FrozenSet<string>.Empty);
 }

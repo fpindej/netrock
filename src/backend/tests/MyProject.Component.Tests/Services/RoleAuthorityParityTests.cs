@@ -32,9 +32,11 @@ namespace MyProject.Component.Tests.Services;
 /// allow/deny decisions and the permission escalation guard. Expected values are literals so
 /// any behaviour drift in the resolver or its consumers fails here.
 /// <para>
-/// The matrix was first run green against the previous name-based implementation (with role
-/// membership also mocked on <c>UserManager.GetRolesAsync</c>), then kept unchanged across the
-/// switch to the id-based resolver. Role membership is now only persisted in <c>UserRoles</c>.
+/// Role membership exists only as <c>UserRoles</c> rows pointing at the seeded roles, so every
+/// outcome is computed through <see cref="RoleAuthorityResolver"/>; nothing role-related is
+/// mocked on <c>UserManager</c>. The case-collision tests add unassigned roles that share an
+/// assigned role's name or differ from it only by case while carrying extra claims, rank or
+/// grants-all, pinning that authority is joined by role id and never by role name.
 /// </para>
 /// </summary>
 public class RoleAuthorityParityTests : IDisposable

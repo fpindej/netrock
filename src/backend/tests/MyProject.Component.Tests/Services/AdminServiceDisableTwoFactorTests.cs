@@ -75,12 +75,9 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         _userManager.Dispose();
     }
 
-    private ApplicationUser SetupCallerAsAdmin()
+    private void SetupCallerAsAdmin()
     {
-        var caller = new ApplicationUser { Id = _callerId, UserName = "admin@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin);
-        return caller;
     }
 
     private ApplicationUser SetupTargetAsUser(bool twoFactorEnabled = true)
@@ -248,8 +245,6 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
     public async Task DisableTwoFactor_InsufficientHierarchy_ReturnsFailure()
     {
         // Caller is User (rank 1), target is Admin (rank 2)
-        var caller = new ApplicationUser { Id = _callerId, UserName = "user@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };

@@ -77,15 +77,13 @@ public class AdminServiceTests : IDisposable
     }
 
     /// <summary>
-    /// Mocks the caller as an Admin and seeds the Admin role assignment (with the given
-    /// permission claims) into the database so rank and escalation checks can resolve it.
+    /// Seeds the caller's Admin role assignment (with the given permission claims) into the
+    /// database, where the role authority resolver reads it for rank and escalation checks.
+    /// The caller is never looked up through <c>UserManager</c>, so it needs no mock.
     /// </summary>
-    private ApplicationUser SetupCallerAsAdmin(params string[] heldPermissions)
+    private void SetupCallerAsAdmin(params string[] heldPermissions)
     {
-        var caller = new ApplicationUser { Id = _callerId, UserName = "admin@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin, heldPermissions);
-        return caller;
     }
 
     /// <summary>
@@ -254,8 +252,6 @@ public class AdminServiceTests : IDisposable
     {
         // Caller has Admin (with users.view) + a custom "Ops" role (with roles.manage).
         // Target custom role requires both - should succeed via union of caller permissions.
-        var caller = new ApplicationUser { Id = _callerId, UserName = "admin@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin, AppPermissions.Users.View);
         TestRoles.SeedAssigned(_dbContext, _callerId, "Ops", AppPermissions.Roles.Manage);
 
@@ -280,8 +276,6 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_Superuser_CanAssignAnyCustomRole()
     {
-        var caller = new ApplicationUser { Id = _callerId, UserName = "superuser@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = SetupTargetAsUser();
@@ -359,8 +353,6 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_GrantsAllRole_SuperuserCaller_Succeeds()
     {
-        var caller = new ApplicationUser { Id = _callerId, UserName = "superuser@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = SetupTargetAsUser();
@@ -583,8 +575,6 @@ public class AdminServiceTests : IDisposable
     public async Task LockUser_InsufficientHierarchy_ReturnsFailure()
     {
         // Caller is User (rank 1), target is Admin (rank 2)
-        var caller = new ApplicationUser { Id = _callerId, UserName = "user@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
@@ -696,8 +686,6 @@ public class AdminServiceTests : IDisposable
     public async Task DeleteUser_LastAdmin_Succeeds()
     {
         // Superuser (rank 3) can delete the last Admin (rank 2) - only grants-all roles are protected
-        var caller = new ApplicationUser { Id = _callerId, UserName = "superuser@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
@@ -764,13 +752,11 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteUser_SuperuserWithSecondGrantsAllHolder_Succeeds()
+    public async Task DeleteUser_GrantsAllCustomRoleHolder_SecondHolderUnblocksDeletion()
     {
         // A second user holding a grants-all role unblocks deleting a grants-all holder.
         // The caller is a Superuser (the second holder); the target holds a rank-0
         // grants-all role so the hierarchy check passes. Ranks are resolved from the database.
-        var caller = new ApplicationUser { Id = _callerId, UserName = "superuser@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
@@ -997,8 +983,6 @@ public class AdminServiceTests : IDisposable
     public async Task VerifyEmail_InsufficientHierarchy_ReturnsFailure()
     {
         // Caller is User (rank 1), target is Admin (rank 2)
-        var caller = new ApplicationUser { Id = _callerId, UserName = "user@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com", EmailConfirmed = false };
@@ -1075,8 +1059,6 @@ public class AdminServiceTests : IDisposable
     public async Task SendPasswordReset_InsufficientHierarchy_ReturnsFailure()
     {
         // Caller is User (rank 1), target is Admin (rank 2)
-        var caller = new ApplicationUser { Id = _callerId, UserName = "user@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };

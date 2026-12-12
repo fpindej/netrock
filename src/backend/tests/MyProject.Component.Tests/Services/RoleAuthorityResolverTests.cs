@@ -28,23 +28,24 @@ public class RoleAuthorityResolverTests : IDisposable
     [MemberData(nameof(ResolvingScopes))]
     public async Task GrantsAllRole_YieldsOnlyWildcard(TenantScope scope)
     {
-        var superuser = TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
         TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
 
         var authority = await _sut.ResolveAsync(_userId, scope);
 
         Assert.Equal([AppPermissions.Wildcard], authority.Permissions);
         Assert.Equal(3, authority.HierarchyRank);
-        Assert.Contains(superuser.Id, authority.RoleIds);
+        Assert.Equal(new[] { AppRoles.Superuser, "Ops" }.Order(StringComparer.Ordinal),
+            authority.RoleNames.Order(StringComparer.Ordinal));
     }
 
     [Theory]
     [MemberData(nameof(ResolvingScopes))]
     public async Task MultipleRoles_YieldsUnionOfClaimsAndHighestRank(TenantScope scope)
     {
-        var admin = TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Admin,
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Admin,
             AppPermissions.Users.View, AppPermissions.Users.Manage);
-        var ops = TestRoles.SeedAssigned(_dbContext, _userId, "Ops",
+        TestRoles.SeedAssigned(_dbContext, _userId, "Ops",
             AppPermissions.Users.View, AppPermissions.Jobs.View);
 
         var authority = await _sut.ResolveAsync(_userId, scope);
@@ -53,7 +54,6 @@ public class RoleAuthorityResolverTests : IDisposable
             new[] { AppPermissions.Jobs.View, AppPermissions.Users.Manage, AppPermissions.Users.View },
             authority.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(2, authority.HierarchyRank);
-        Assert.Equal(new[] { admin.Id, ops.Id }.Order(), authority.RoleIds.Order());
         Assert.Equal(new[] { AppRoles.Admin, "Ops" }.Order(StringComparer.Ordinal),
             authority.RoleNames.Order(StringComparer.Ordinal));
     }
@@ -80,7 +80,6 @@ public class RoleAuthorityResolverTests : IDisposable
 
         var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
 
-        Assert.Empty(authority.RoleIds);
         Assert.Empty(authority.RoleNames);
         Assert.Equal(0, authority.HierarchyRank);
         Assert.Empty(authority.Permissions);
@@ -105,7 +104,7 @@ public class RoleAuthorityResolverTests : IDisposable
         var authority = await _sut.ResolveAsync(_userId, default);
 
         Assert.Same(UserAuthority.Empty, authority);
-        Assert.Empty(authority.RoleIds);
+        Assert.Empty(authority.RoleNames);
         Assert.Equal(0, authority.HierarchyRank);
         Assert.Empty(authority.Permissions);
     }
@@ -142,7 +141,7 @@ public class RoleAuthorityResolverTests : IDisposable
     {
         // Same name and case-variant name roles carry rank, grants-all and claims the user was
         // never assigned. A join by name would leak all of them; the join by id leaks none.
-        var assigned = TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
+        TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Jobs.View);
 
         var caseVariant = TestRoles.Seed(_dbContext, "OPS");
         caseVariant.GrantsAllPermissions = true;
@@ -156,7 +155,7 @@ public class RoleAuthorityResolverTests : IDisposable
 
         var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
 
-        Assert.Equal([assigned.Id], authority.RoleIds);
+        Assert.Equal(["Ops"], authority.RoleNames);
         Assert.Equal([AppPermissions.Jobs.View], authority.Permissions);
         Assert.Equal(0, authority.HierarchyRank);
     }

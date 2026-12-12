@@ -75,7 +75,6 @@ public class UserServiceTests : IDisposable
         };
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
 
         var result = await _sut.GetCurrentUserAsync();
 
@@ -123,7 +122,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
 
         var result = await _sut.UpdateProfileAsync(
             new UpdateProfileInput("Jane", "Doe", null, "Bio text"));
@@ -200,7 +198,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.CheckPasswordAsync(user, "correct").Returns(true);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
         _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
 
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
@@ -310,7 +307,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.CheckPasswordAsync(user, "correct").Returns(true);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { AppRoles.User });
         _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
 
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
@@ -333,34 +329,6 @@ public class UserServiceTests : IDisposable
 
     #endregion
 
-    #region GetUserRoles
-
-    [Fact]
-    public async Task GetUserRoles_UserNotFound_ReturnsEmptyList()
-    {
-        _userManager.FindByIdAsync(Arg.Any<string>()).Returns((ApplicationUser?)null);
-
-        var roles = await _sut.GetUserRolesAsync(Guid.NewGuid());
-
-        Assert.Empty(roles);
-    }
-
-    [Fact]
-    public async Task GetUserRoles_UserExists_ReturnsRoles()
-    {
-        var user = new ApplicationUser { Id = _userId };
-        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User", "Admin" });
-
-        var roles = await _sut.GetUserRolesAsync(_userId);
-
-        Assert.Equal(2, roles.Count);
-        Assert.Contains("User", roles);
-        Assert.Contains("Admin", roles);
-    }
-
-    #endregion
-
     #region UploadAvatar
 
     [Fact]
@@ -370,7 +338,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
 
         var processed = new ProcessedImageOutput([1, 2, 3], "image/webp", 3);
         _imageProcessingService.ProcessAvatar(Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<int>())
@@ -491,7 +458,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
         _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
 
@@ -527,7 +493,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
         _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(ErrorMessages.FileStorage.DeleteFailed));
 
@@ -618,7 +583,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.CheckPasswordAsync(user, "correct").Returns(true);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
         _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
         _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
@@ -637,7 +601,6 @@ public class UserServiceTests : IDisposable
         _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.CheckPasswordAsync(user, "correct").Returns(true);
-        _userManager.GetRolesAsync(user).Returns(new List<string> { "User" });
         _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
         _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(ErrorMessages.FileStorage.DeleteFailed));
