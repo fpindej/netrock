@@ -27,6 +27,9 @@ public static class ApplicationBuilderExtensions
     /// <summary>
     /// Initializes the database: applies migrations (development only), seeds roles (always),
     /// and seeds users from configuration (always - env vars gate whether any users are seeded).
+    /// Every step logs through the configured Serilog logger from DI, so the events follow
+    /// <c>Serilog:MinimumLevel</c> and reach OpenTelemetry. The static Serilog logger is the
+    /// console-only bootstrap logger, which does neither.
     /// </summary>
     /// <param name="appBuilder">The application builder.</param>
     public static async Task InitializeDatabaseAsync(this IApplicationBuilder appBuilder)
@@ -34,10 +37,11 @@ public static class ApplicationBuilderExtensions
         using var scope = appBuilder.ApplicationServices.CreateScope();
         var services = scope.ServiceProvider;
         var isDevelopment = services.GetRequiredService<IHostEnvironment>().IsDevelopment();
+        var log = services.GetRequiredService<ILogger>().ForContext(typeof(ApplicationBuilderExtensions));
 
         if (isDevelopment)
         {
-            await ApplyMigrationsAsync(services);
+            await ApplyMigrationsAsync(services, log);
         }
 
         await SeedRolesAsync(
@@ -45,14 +49,14 @@ public static class ApplicationBuilderExtensions
             services.GetRequiredService<MyProjectDbContext>(),
             services.GetRequiredService<HybridCache>(),
             services.GetRequiredService<TimeProvider>(),
-            Log.Logger);
-        await SeedUsersFromConfigurationAsync(services);
+            log);
+        await SeedUsersFromConfigurationAsync(services, log);
     }
 
-    private static async Task ApplyMigrationsAsync(IServiceProvider serviceProvider)
+    private static async Task ApplyMigrationsAsync(IServiceProvider serviceProvider, ILogger log)
     {
         var dbContext = serviceProvider.GetRequiredService<MyProjectDbContext>();
-        await WaitForDatabaseAsync(dbContext);
+        await WaitForDatabaseAsync(dbContext, log);
         await dbContext.Database.MigrateAsync();
     }
 
@@ -62,7 +66,9 @@ public static class ApplicationBuilderExtensions
     /// returns <c>false</c> without logging errors, unlike <see cref="RelationalDatabaseFacadeExtensions.MigrateAsync"/>
     /// which logs at Error level on transient failures.
     /// </summary>
-    private static async Task WaitForDatabaseAsync(MyProjectDbContext dbContext)
+    /// <param name="dbContext">The database context whose connection is probed.</param>
+    /// <param name="log">The logger to write to.</param>
+    private static async Task WaitForDatabaseAsync(MyProjectDbContext dbContext, ILogger log)
     {
         const int maxAttempts = 30;
 
@@ -73,7 +79,7 @@ public static class ApplicationBuilderExtensions
                 return;
             }
 
-            Log.Information("Waiting for database to accept connections (attempt {Attempt}/{MaxAttempts})",
+            log.Information("Waiting for database to accept connections (attempt {Attempt}/{MaxAttempts})",
                 attempt, maxAttempts);
             await Task.Delay(TimeSpan.FromSeconds(2));
         }
@@ -549,7 +555,9 @@ public static class ApplicationBuilderExtensions
     /// lacks it and its email is confirmed. An existing account that lacks the role and has an
     /// unconfirmed email is logged as a warning and left untouched.
     /// </summary>
-    private static async Task SeedUsersFromConfigurationAsync(IServiceProvider serviceProvider)
+    /// <param name="serviceProvider">The startup scope's service provider.</param>
+    /// <param name="log">The logger to write to.</param>
+    private static async Task SeedUsersFromConfigurationAsync(IServiceProvider serviceProvider, ILogger log)
     {
         var configuration = serviceProvider.GetRequiredService<IConfiguration>();
         var seedOptions = configuration.GetSection(SeedOptions.SectionName).Get<SeedOptions>();
@@ -568,22 +576,24 @@ public static class ApplicationBuilderExtensions
 
             if (string.IsNullOrWhiteSpace(entry.Email) || string.IsNullOrWhiteSpace(entry.Password))
             {
-                Log.Warning("Seed:Users[{Index}] is missing Email or Password - skipping", i);
+                log.Warning("Seed:Users[{Index}] is missing Email or Password - skipping", i);
                 continue;
             }
 
             if (!validRoles.Contains(entry.Role))
             {
-                Log.Warning(
-                    "Seed:Users[{Index}] has invalid role '{Role}' - skipping. Valid roles: {ValidRoles}",
-                    i, entry.Role, string.Join(", ", AppRoles.All));
+                // The configured value is not logged: a mis-substituted deploy variable can put the
+                // password or the email into the role slot. The index identifies the entry.
+                log.Warning(
+                    "Seed:Users[{Index}] has an invalid role - skipping. Valid roles: {ValidRoles}",
+                    i, string.Join(", ", AppRoles.All));
                 continue;
             }
 
             // Resolve the exact role name (case-insensitive match → canonical casing).
             var role = AppRoles.All.First(r => string.Equals(r, entry.Role, StringComparison.OrdinalIgnoreCase));
 
-            await SeedUserAsync(userManager, entry.Email, entry.Password, role, i, Log.Logger);
+            await SeedUserAsync(userManager, entry.Email, entry.Password, role, i, log);
         }
     }
 

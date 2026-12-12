@@ -10,12 +10,15 @@ namespace MyProject.Api.Tests.Fixtures;
 /// <summary>
 /// Test authentication handler that builds claims from the Authorization header value.
 /// <para>
-/// Header format: <c>Test [roles=Role1,Role2] [permissions=perm1,perm2] [userId=guid] [email=addr]</c>
+/// Header format: <c>Test [roles=Role1,Role2] [permissions=perm1,perm2] [userId=guid] [email=addr] [userName=name]</c>
+/// </para>
+/// <para>
+/// The username claim defaults to the email, as for accounts that sign in with their email address.
 /// </para>
 /// <para>
 /// Examples:
 /// <list type="bullet">
-///   <item><c>Authorization: Test</c> — default User role, no permissions</item>
+///   <item><c>Authorization: Test</c> - default User role, no permissions</item>
 ///   <item><c>Authorization: Test roles=Admin permissions=users.view,users.manage</c></item>
 ///   <item><c>Authorization: Test roles=Superuser permissions=*</c> - wildcard claim grants every permission</item>
 /// </list>
@@ -49,7 +52,7 @@ public class TestAuthHandler(
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, config.UserId),
-            new(ClaimTypes.Name, config.Email),
+            new(ClaimTypes.Name, config.UserName ?? config.Email),
             new(ClaimTypes.Email, config.Email)
         };
 
@@ -76,6 +79,7 @@ public class TestAuthHandler(
 
         string userId = DefaultUserId;
         string email = "test@example.com";
+        string? userName = null;
         string[] roles = [AppRoles.User];
         string[] permissions = [];
 
@@ -95,6 +99,9 @@ public class TestAuthHandler(
                 case "email":
                     email = value;
                     break;
+                case "userName":
+                    userName = value;
+                    break;
                 case "roles":
                     roles = value.Split(',', StringSplitOptions.RemoveEmptyEntries);
                     break;
@@ -104,10 +111,10 @@ public class TestAuthHandler(
             }
         }
 
-        return new ParsedConfig(userId, email, roles, permissions);
+        return new ParsedConfig(userId, email, userName, roles, permissions);
     }
 
-    private record ParsedConfig(string UserId, string Email, string[] Roles, string[] Permissions);
+    private record ParsedConfig(string UserId, string Email, string? UserName, string[] Roles, string[] Permissions);
 }
 
 /// <summary>
