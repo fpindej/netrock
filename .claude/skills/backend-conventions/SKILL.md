@@ -132,8 +132,9 @@ WebApi response DTOs: classes with `init` properties and `[UsedImplicitly]` from
 
 ## Controller Conventions
 
-- Authenticated endpoints extend `ApiController` (`[Authorize]`, route `api/v1/[controller]`)
-- Public endpoints use `ControllerBase` directly (route `api/[controller]`)
+- Product endpoints extend `ApiController` (`[Authorize]`, route `api/v1/[controller]`). Every feature a fork builds goes here, versioned.
+- Platform endpoints are unversioned on purpose: authentication (`api/auth/*`) and the signed-in user's own account (`api/users`). They belong to the platform, not to the product API, so they never move under `/api/v1`. Do not report this as an inconsistency.
+- Public endpoints use `ControllerBase` directly
 - Include `/// <summary>`, `[ProducesResponseType]` per status code, and `CancellationToken` as last param
 - Never `/// <param name="cancellationToken">` - it leaks into OAS `requestBody.description`
 - File uploads: `[FromForm]` with `IFormFile`, `[Consumes("multipart/form-data")]`, `[RequestSizeLimit(bytes)]`
