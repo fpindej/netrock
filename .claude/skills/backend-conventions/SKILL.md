@@ -253,4 +253,6 @@ Run: `dotnet run --project src/backend/MyProject.AppHost` - launches PostgreSQL,
 
 **Logging gotcha**: Serilog bridges to OTEL via `writeToProviders: true` - do NOT add `Serilog.Sinks.OpenTelemetry` (causes duplicate logs).
 
+**Static logger**: `Serilog.Log` is the console-only bootstrap logger (`preserveStaticLogger: true`) and only `Program.cs` writes to it (`BootstrapLoggerTests` enforces). Everywhere else, log through `ILogger<T>` or the DI `Serilog.ILogger`, so the events follow `Serilog:MinimumLevel` and reach OpenTelemetry.
+
 **Actor tags**: `RequestLogEnrichmentMiddleware` and the job dispatcher tag logs with `UserId` and `ActorScope`; use the `LogPropertyNames` and `ActorScopes` constants (Infrastructure/Logging) for these, never literals. Never put an email or username into `LogContext` or `IDiagnosticContext`. A message template that names its own `{UserId}` overrides the context value on that event, so name the caller `{CallerUserId}` when the template's `{UserId}` is a target.
