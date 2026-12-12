@@ -14,7 +14,8 @@ import {
 	getRetryAfterSeconds,
 	isValidationProblemDetails,
 	mapFieldErrors,
-	getErrorMessage
+	getErrorMessage,
+	type ErrorMessagesByCode
 } from './error-handling';
 
 /**
@@ -37,6 +38,11 @@ export interface MutationErrorOptions {
 	 * When absent, a toast with the extracted error message (or {@link fallback}) is shown.
 	 */
 	onError?: () => void;
+	/**
+	 * Translated messages keyed by backend error `code`, used for the generic error toast.
+	 * Unknown codes fall back to the ProblemDetails `detail`, then `title`, then {@link fallback}.
+	 */
+	messagesByCode?: ErrorMessagesByCode;
 }
 
 /**
@@ -75,7 +81,14 @@ export interface MutationErrorOptions {
 export function handleMutationError(
 	response: Response,
 	error: unknown,
-	{ cooldown, fallback, onRateLimited, onValidationError, onError }: MutationErrorOptions
+	{
+		cooldown,
+		fallback,
+		onRateLimited,
+		onValidationError,
+		onError,
+		messagesByCode
+	}: MutationErrorOptions
 ): void {
 	// Backend/proxy failure - the backend-monitor middleware already triggers
 	// the 503 error page transition via invalidateAll(). Suppress the toast
@@ -104,6 +117,6 @@ export function handleMutationError(
 	if (onError) {
 		onError();
 	} else {
-		toast.error(getErrorMessage(error, fallback));
+		toast.error(getErrorMessage(error, fallback, messagesByCode));
 	}
 }

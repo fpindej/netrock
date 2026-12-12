@@ -118,6 +118,12 @@
 	"admin_roles_deleteError": "Failed to delete role",
 	"admin_roles_noPermissions": "No permissions",
 	"admin_roles_implicitFullAccess": "Implicit full access",
+	"admin_roles_rankInsufficient": "You cannot manage a role at or above your own rank.",
+	"admin_roles_targetPermissionsUnheld": "You cannot manage a role that has permissions you do not hold.",
+	"admin_roles_cannotManageNotice": "You cannot change this role because it is at or above your rank or has permissions you do not hold.",
+	"admin_roles_descriptionOnlyNotice": "You hold this role, so you can edit its description but not its name or permissions.",
+	"admin_roles_permissionsFixedNotice": "This role implicitly grants every permission, so its permissions cannot be edited.",
+	"admin_roles_permissionsRankNotice": "You cannot change the permissions of a role at or above your rank.",
 
 	"admin_warning_rolesUnavailable": "Could not load available roles. Role assignment is temporarily unavailable.",
 	"admin_warning_permissionsUnavailable": "Could not load permissions. Permission editing is temporarily unavailable.",

@@ -4,6 +4,10 @@
 	"audit_trail_title": "Audit",
 	"audit_trail_description": "Historie akcí provedených tímto uživatelem nebo na něm.",
 	"audit_trail_empty": "Zatím žádné záznamy.",
+	"audit_trail_restricted": "Nemůžete zobrazit audit uživatele na stejné nebo vyšší úrovni, než je ta vaše.",
+	"audit_trail_noPermission": "Nemáte oprávnění k zobrazení auditu tohoto uživatele.",
+	"audit_trail_notFound": "Tohoto uživatele se nepodařilo najít. Mohl být smazán.",
+	"audit_trail_loadError": "Nepodařilo se načíst audit. Zkuste to prosím později.",
 
 	"audit_timeline_loadMore": "Zobrazit starší události",
 	"audit_timeline_loading": "Načítání...",

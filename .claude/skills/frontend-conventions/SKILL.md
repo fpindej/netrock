@@ -110,6 +110,8 @@ if (response.ok) {
 }
 ```
 
+Pass `messagesByCode` (a map of backend error `code` to a paraglide message function, e.g. `{ roles_rank_insufficient: m.admin_roles_rankInsufficient }`) when an endpoint returns specific error codes the user should see translated; codes not in the map fall back to the server message or `fallback`.
+
 **Rate-limited buttons should show countdown:**
 
 ```svelte

@@ -118,6 +118,12 @@
 	"admin_roles_deleteError": "Nepodařilo se smazat roli",
 	"admin_roles_noPermissions": "Žádná oprávnění",
 	"admin_roles_implicitFullAccess": "Implicitní plný přístup",
+	"admin_roles_rankInsufficient": "Nemůžete spravovat roli na stejné nebo vyšší úrovni, než je ta vaše.",
+	"admin_roles_targetPermissionsUnheld": "Nemůžete spravovat roli s oprávněními, která sami nemáte.",
+	"admin_roles_cannotManageNotice": "Tuto roli nemůžete měnit, protože je na stejné nebo vyšší úrovni než vy nebo má oprávnění, která nemáte.",
+	"admin_roles_descriptionOnlyNotice": "Tuto roli máte přiřazenou, takže můžete upravit její popis, ale ne její název ani oprávnění.",
+	"admin_roles_permissionsFixedNotice": "Tato role implicitně uděluje všechna oprávnění, proto její oprávnění nelze upravit.",
+	"admin_roles_permissionsRankNotice": "Nemůžete měnit oprávnění role na stejné nebo vyšší úrovni, než je ta vaše.",
 
 	"admin_warning_rolesUnavailable": "Nepodařilo se načíst dostupné role. Přiřazování rolí je dočasně nedostupné.",
 	"admin_warning_permissionsUnavailable": "Nepodařilo se načíst oprávnění. Úprava oprávnění je dočasně nedostupná.",

@@ -5,8 +5,8 @@
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
 	import { Timeline, TimelineItem, TimelineContent } from '$lib/components/ui/timeline';
-	import { browserClient } from '$lib/api/client';
-	import { History } from '@lucide/svelte';
+	import { browserClient, getErrorCode } from '$lib/api';
+	import { History, Lock, TriangleAlert, UserX } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import type { AuditEvent } from '$lib/types';
 	import {
@@ -16,15 +16,40 @@
 		formatAuditDateFull,
 		getAuditDescription
 	} from '$lib/utils/audit';
+	import {
+		getAuditTrailRestriction,
+		isAuditTrailLoadFailure,
+		type AuditTrailRestriction
+	} from '$lib/utils/roles';
 
 	interface Props {
 		userId: string;
+		/**
+		 * Whether the caller may view this user's trail (self or strictly higher rank).
+		 * When false the fetch is skipped and the restricted state is shown.
+		 */
+		canView?: boolean;
 	}
 
-	let { userId }: Props = $props();
+	let { userId, canView = true }: Props = $props();
+
+	const restrictionMessages: Record<AuditTrailRestriction, () => string> = {
+		rank: m.audit_trail_restricted,
+		permission: m.audit_trail_noPermission
+	};
 
 	let events = $state<AuditEvent[]>([]);
 	let loading = $state(true);
+	let forbidden = $state(false);
+	/** The error `code` of the 403 that set `forbidden`; it only picks the restricted message. */
+	let forbiddenCode = $state<string | null>(null);
+	let notFound = $state(false);
+	let loadFailed = $state(false);
+	let restriction = $derived.by((): AuditTrailRestriction | null => {
+		// A skipped fetch is always the rank case: canViewUserAuditTrail only denies on rank
+		if (!canView) return 'rank';
+		return forbidden ? getAuditTrailRestriction(forbiddenCode) : null;
+	});
 	let loadingMore = $state(false);
 	let hasMore = $state(false);
 	let pageNumber = $state(1);
@@ -38,14 +63,31 @@
 			loadingMore = true;
 		} else {
 			loading = true;
+			// A fresh load must not show the previous user's outcome or events, neither while it
+			// is in flight nor after it fails. Write-only here: this runs synchronously inside
+			// the $effect, so reading these would make them dependencies and re-trigger the fetch.
+			forbidden = false;
+			forbiddenCode = null;
+			notFound = false;
+			loadFailed = false;
+			events = [];
 		}
 
-		const { data } = await browserClient.GET('/api/v1/admin/users/{id}/audit', {
+		const { data, error, response } = await browserClient.GET('/api/v1/admin/users/{id}/audit', {
 			params: {
 				path: { id: userId },
 				query: { pageNumber: page, pageSize: pageSize }
 			}
 		});
+
+		// Any 403 shows the restricted state; its code only picks the message
+		forbidden = response.status === 403;
+		forbiddenCode = response.status === 403 ? getErrorCode(error) : null;
+		// The user was deleted after the page loaded (unknown ids never reach this card)
+		notFound = response.status === 404;
+		// Any other failure is reported, never shown as an empty trail. A failed "show older"
+		// request keeps the events already shown, and its button stays available to retry.
+		loadFailed = !append && isAuditTrailLoadFailure(response.status);
 
 		if (data) {
 			const newEvents = (data.items as AuditEvent[]) ?? [];
@@ -83,7 +125,7 @@
 
 	$effect(() => {
 		// loadEvents reads userId synchronously (in params), so $effect tracks it automatically.
-		loadEvents(1);
+		if (canView) loadEvents(1);
 	});
 </script>
 
@@ -93,8 +135,14 @@
 		<Card.Description>{m.audit_trail_description()}</Card.Description>
 	</Card.Header>
 	<Card.Content>
-		{#if loading}
+		{#if restriction}
+			<EmptyState icon={Lock} message={restrictionMessages[restriction]()} />
+		{:else if loading}
 			<LoadingSpinner />
+		{:else if notFound}
+			<EmptyState icon={UserX} message={m.audit_trail_notFound()} />
+		{:else if loadFailed}
+			<EmptyState icon={TriangleAlert} message={m.audit_trail_loadError()} />
 		{:else if events.length === 0}
 			<EmptyState icon={History} message={m.audit_trail_empty()} />
 		{:else}
