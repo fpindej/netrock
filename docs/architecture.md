@@ -46,7 +46,7 @@ NETrock is thoroughly tested across 4 test projects, covering every layer of the
 | **Unit Tests** | Result pattern, error messages, phone normalization, base entity, roles, permissions |
 | **Component Tests** | Auth service (login, register, refresh, token rotation, 2FA), admin service (hierarchy, role assignment, lock/delete), role management, user service, OAuth external auth |
 | **API Tests** | Full HTTP pipeline (status codes, auth gates, ProblemDetails shape), all validators, response contract testing, permission enforcement, rate limiting, 2FA endpoints, OAuth endpoints |
-| **Architecture Tests** | Layer dependency direction, naming conventions, access modifiers, authority seams (raw role-claim readers, who may enter the system tenant scope, log enrichment reading only the user id) |
+| **Architecture Tests** | Layer dependency direction, naming conventions, access modifiers, authority seams (raw role-claim readers, who may enter the system tenant scope, log enrichment reading only the user id), the console-only bootstrap logger used only by `Program` |
 
 All tests run in-process - no Docker or PostgreSQL required:
 

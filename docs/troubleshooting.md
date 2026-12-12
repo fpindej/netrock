@@ -403,7 +403,7 @@ Files are split per feature: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audi
 
 1. With several API instances, allow up to 5 minutes for the other instances to pick up the change
 2. In a custom client, refresh the access token when a request fails with `auth_not_authenticated`
-3. A platform permission (`jobs.*`, `oauth_providers.*`) never takes effect on a tenant role: the API rejects it and the role editor hides it. Only the Superuser, the platform operator, holds platform permissions
+3. A platform permission (`jobs.*`, `oauth_providers.*`) never takes effect on a tenant role: the API rejects it and the role editor hides it. Only the Superuser, the platform operator, holds platform permissions. Startup revokes one that a tenant role still stores: for each such role, look for a `SystemRevokePlatformPermissions` row in the `audit.AuditEvents` table (no endpoint returns it) and a Warning in the API logs, on the console and in OpenTelemetry (see [Multitenancy](multitenancy.md#database-and-first-start))
 
 See [Security](security.md) for the full auth architecture.
 
