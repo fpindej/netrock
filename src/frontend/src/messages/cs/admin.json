@@ -27,7 +27,18 @@
 	"admin_users_active": "Aktivní",
 	"admin_users_locked": "Zamčený",
 	"admin_users_viewDetails": "Zobrazit detail",
-	"admin_users_totalUsers": "{count} uživatelů celkem",
+	"admin_users_totalUsers": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} uživatel celkem",
+				"countPlural=few": "{count} uživatelé celkem",
+				"countPlural=many": "{count} uživatele celkem",
+				"countPlural=other": "{count} uživatelů celkem"
+			}
+		}
+	],
 	"admin_users_inviteUser": "Pozvat uživatele",
 	"admin_users_inviteDescription": "Vytvoří nový uživatelský účet a odešle pozvánku s odkazem pro nastavení hesla.",
 	"admin_users_inviteEmail": "E-mail",
@@ -103,7 +114,18 @@
 	"admin_roles_descriptionPlaceholder": "Volitelný popis...",
 	"admin_roles_createSuccess": "Role byla úspěšně vytvořena",
 	"admin_roles_createError": "Nepodařilo se vytvořit roli",
-	"admin_roles_userCountLabel": "{count} uživatelů",
+	"admin_roles_userCountLabel": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} uživatel",
+				"countPlural=few": "{count} uživatelé",
+				"countPlural=many": "{count} uživatele",
+				"countPlural=other": "{count} uživatelů"
+			}
+		}
+	],
 	"admin_roles_detailTitle": "Detail role",
 	"admin_roles_detailDescription": "Zobrazení a úprava názvu, popisu a úrovně role.",
 	"admin_roles_systemNameReadonly": "Názvy systémových rolí nelze měnit.",

@@ -27,7 +27,16 @@
 	"admin_users_active": "Active",
 	"admin_users_locked": "Locked",
 	"admin_users_viewDetails": "View details",
-	"admin_users_totalUsers": "{count} users total",
+	"admin_users_totalUsers": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} user total",
+				"countPlural=other": "{count} users total"
+			}
+		}
+	],
 	"admin_users_inviteUser": "Invite User",
 	"admin_users_inviteDescription": "Create a new user account and send an invitation email with a link to set their password.",
 	"admin_users_inviteEmail": "Email",
@@ -103,7 +112,16 @@
 	"admin_roles_descriptionPlaceholder": "Optional description...",
 	"admin_roles_createSuccess": "Role created successfully",
 	"admin_roles_createError": "Failed to create role",
-	"admin_roles_userCountLabel": "{count} users",
+	"admin_roles_userCountLabel": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} user",
+				"countPlural=other": "{count} users"
+			}
+		}
+	],
 	"admin_roles_detailTitle": "Role Details",
 	"admin_roles_detailDescription": "View and edit role name, description and rank.",
 	"admin_roles_systemNameReadonly": "System role names cannot be changed.",
