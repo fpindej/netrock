@@ -1,10 +1,9 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
-	import type { IconProps } from '@lucide/svelte';
+	import type { LucideIcon } from '@lucide/svelte';
 	import { cn } from '$lib/utils';
 
 	interface Props {
-		icon: Component<IconProps>;
+		icon: LucideIcon;
 		variant: 'success' | 'error' | 'warning';
 		size?: 'md' | 'lg';
 	}

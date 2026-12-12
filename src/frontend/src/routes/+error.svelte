@@ -14,16 +14,15 @@
 		SearchX,
 		WifiOff,
 		LoaderCircle,
-		type IconProps
+		type LucideIcon
 	} from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { healthState } from '$lib/state';
-	import type { Component } from 'svelte';
 
 	function getErrorContent(status: number): {
 		title: () => string;
 		description: () => string;
-		icon: Component<IconProps>;
+		icon: LucideIcon;
 		iconColor: string;
 	} {
 		switch (status) {

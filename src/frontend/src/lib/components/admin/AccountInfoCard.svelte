@@ -195,17 +195,17 @@
 							</AlertDialog.Trigger>
 							<AlertDialog.Content>
 								<AlertDialog.Header>
-									<AlertDialog.Title
-										>{m.admin_userDetail_disable2faConfirmTitle()}</AlertDialog.Title
-									>
+									<AlertDialog.Title>
+										{m.admin_userDetail_disable2faConfirmTitle()}
+									</AlertDialog.Title>
 									<AlertDialog.Description>
 										{m.admin_userDetail_disable2faConfirmDescription()}
 									</AlertDialog.Description>
 								</AlertDialog.Header>
 								<div class="grid gap-2">
-									<Label for="disable-2fa-reason"
-										>{m.admin_userDetail_disable2faReasonLabel()}</Label
-									>
+									<Label for="disable-2fa-reason">
+										{m.admin_userDetail_disable2faReasonLabel()}
+									</Label>
 									<Textarea
 										id="disable-2fa-reason"
 										placeholder={m.admin_userDetail_disable2faReasonPlaceholder()}

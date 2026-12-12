@@ -3,12 +3,11 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { adminRoutes, getAdminSections, routes } from '$lib/config';
-	import { LayoutDashboard, Package2, CircleHelp, Search, type IconProps } from '@lucide/svelte';
+	import { LayoutDashboard, Package2, CircleHelp, Search, type LucideIcon } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { ThemeToggle, LanguageSelector, UserNav } from '$lib/components/layout';
 	import { adminPageNav } from './admin-nav';
 	import { shortcutsState, ShortcutAction, getShortcutSymbol } from '$lib/state/shortcuts.svelte';
-	import type { Component } from 'svelte';
 	import type { RoleScope, User } from '$lib/types';
 
 	interface Props {
@@ -20,7 +19,7 @@
 	const sidebar = Sidebar.useSidebar();
 	let collapsed = $derived(sidebar.state === 'collapsed');
 
-	type NavItem = { title: () => string; href: string; icon: Component<IconProps> };
+	type NavItem = { title: () => string; href: string; icon: LucideIcon };
 	type NavSection = { scope: RoleScope; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
