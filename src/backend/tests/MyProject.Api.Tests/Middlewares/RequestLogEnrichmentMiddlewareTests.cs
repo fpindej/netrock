@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -212,7 +211,7 @@ public class RequestLogEnrichmentMiddlewareTests : IClassFixture<LogCaptureWebAp
         var completion = Assert.Single(_factory.Logs.Events, e =>
             e.Category == CompletionCategory
             && Equals(e.Properties.GetValueOrDefault("StatusCode"), (int)statusCode));
-        Assert.Equal(path, Property<string>(completion, "RequestPath"));
+        Assert.Equal(path, completion.Property<string>("RequestPath"));
         return completion;
     }
 
@@ -221,36 +220,24 @@ public class RequestLogEnrichmentMiddlewareTests : IClassFixture<LogCaptureWebAp
 
     private static void AssertTaggedAsUser(CapturedLogEvent logEvent, Guid userId)
     {
-        Assert.Equal("user", Property<string>(logEvent, ActorScopeProperty));
-        Assert.Equal(userId, Property<Guid>(logEvent, UserIdProperty));
+        Assert.Equal("user", logEvent.Property<string>(ActorScopeProperty));
+        Assert.Equal(userId, logEvent.Property<Guid>(UserIdProperty));
     }
 
     private static void AssertTaggedAsAnonymous(CapturedLogEvent logEvent)
     {
-        Assert.Equal("anonymous", Property<string>(logEvent, ActorScopeProperty));
+        Assert.Equal("anonymous", logEvent.Property<string>(ActorScopeProperty));
         Assert.DoesNotContain(UserIdProperty, logEvent.Properties.Keys);
     }
-
-    private static T Property<T>(CapturedLogEvent logEvent, string name) =>
-        Assert.IsType<T>(Assert.Contains(name, logEvent.Properties));
 
     /// <summary>
     /// Scans the rendered message and every property value of every captured event for the email and
     /// the username.
     /// </summary>
     private void AssertNoEventCarriesTheEmailOrTheUserName() =>
-        Assert.All(_factory.Logs.Events.SelectMany(RenderedTexts), text =>
+        Assert.All(_factory.Logs.Events.SelectMany(e => e.RenderedTexts()), text =>
         {
             Assert.DoesNotContain(Email, text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(UserName, text, StringComparison.OrdinalIgnoreCase);
         });
-
-    /// <summary>
-    /// The rendered message and every property value of an event, structured values rendered with
-    /// their nested content.
-    /// </summary>
-    private static IEnumerable<string> RenderedTexts(CapturedLogEvent logEvent) =>
-        logEvent.Properties.Values
-            .Select(value => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty)
-            .Append(logEvent.Message);
 }

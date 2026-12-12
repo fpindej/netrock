@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 
 namespace MyProject.Api.Tests.Fixtures;
@@ -62,4 +63,27 @@ public sealed record CapturedLogEvent(
     string Category,
     string Message,
     IReadOnlyDictionary<string, object?> Properties,
-    Exception? Exception);
+    Exception? Exception)
+{
+    /// <summary>Gets the message template the event was written with, or <c>null</c> when it has none.</summary>
+    public string? Template => Properties.GetValueOrDefault("{OriginalFormat}") as string;
+
+    /// <summary>
+    /// Asserts that the event carries the property <paramref name="name"/> with a value of type
+    /// <typeparamref name="T"/>, and returns the value.
+    /// </summary>
+    /// <typeparam name="T">The expected type of the value.</typeparam>
+    /// <param name="name">The property name.</param>
+    /// <returns>The property value.</returns>
+    public T Property<T>(string name) => Assert.IsType<T>(Assert.Contains(name, Properties));
+
+    /// <summary>
+    /// The rendered message and every property value, structured values rendered with their nested
+    /// content, for scans that no event carries a value such as an email.
+    /// </summary>
+    /// <returns>The texts, the rendered message last.</returns>
+    public IEnumerable<string> RenderedTexts() =>
+        Properties.Values
+            .Select(value => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty)
+            .Append(Message);
+}
