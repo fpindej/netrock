@@ -22,7 +22,7 @@ Role and permission scopes and the platform operator exist today. Tenants, membe
 - **Role and audit-trail authority** - managing a role requires outranking it and holding every permission it grants, and the admin view of a user's audit trail is limited to your own trail and to users you outrank. Role changes are audited with the acting user. The role editor and the audit trail card follow the server's decision.
 - **Audited platform actions** - triggering, pausing, resuming, removing and restoring recurring jobs are audited with the acting user and `authorityScope: "platform"` in the metadata, which OAuth provider changes now carry too.
 - **Role and permission scope** - every role is `Tenant` or `Platform`, and every permission category declares its scope (`jobs.*` and `oauth_providers.*` are platform). Only a platform role that grants all permissions, the Superuser, is the platform operator and receives the wildcard. A tenant role never grants a platform permission: the API rejects it, every reader ignores it, and startup revokes it. The role editor hides platform permissions on tenant roles and badges platform roles.
-- **Admin navigation** - the sidebar and the command palette group admin pages into Administration (users, roles) and Platform (jobs, OAuth providers), from one route registry with a scope per page. The frontend permission check is an exact match, because `/users/me` never returns the wildcard.
+- **Admin navigation** - the sidebar and the command palette group admin pages into Administration (users, roles) and Platform (jobs, OAuth providers), from one route registry that gives each page the backend `RoleScope` of the permission that gates it. That scope picks the page's section, and a frontend test checks it against `AppPermissions.cs`. The frontend permission check is an exact match, because `/users/me` never returns the wildcard.
 - **Actor tags on logs** - request logs carry `ActorScope` (`user` or `anonymous`) and, for an authenticated caller, `UserId`; recurring job logs carry `ActorScope` `system`. No email or username is logged. The tenant id joins these tags once tenants exist.
 
 ## Upgrading an Existing Project
@@ -41,17 +41,19 @@ Backend:
 
 Frontend:
 
-- Give every admin page you added to `adminRoutes` in `$lib/config/routes.ts` a `scope`, which picks its section (Administration or Platform), and add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`. `pnpm run check` fails until both exist.
+- Give every admin page you added to `adminRoutes` in `$lib/config/routes.ts` a `scope`, typed as the generated `RoleScope`: `'Tenant'` lists the page in the Administration section, `'Platform'` in the Platform section. Set it to the scope that the permission gating the page declares with `[PermissionScope]`, which `routes.test.ts` checks (see Tests). Add the page's label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`. `pnpm run check` fails until the page has a `scope` and an `adminPageNav` entry.
 - Remove the admin entries you added by hand to `AppSidebar.svelte` and `CommandPalette.svelte`: both now list admin pages through `getAdminSections` and `adminPageNav`, keyed by `AdminRouteKey`, so a hand-written entry would show twice. `$lib/config` no longer exports the `AdminRoute` type that the earlier versions of both imported.
-- `hasPermission` in `$lib/utils/permissions.ts` is an exact match: a literal `*` grants nothing. `/users/me` already lists every permission of a grants-all role, so only `User` objects you build yourself change, such as test fixtures: give a superuser fixture the full permission list, as the template's admin layout test does.
+- `hasPermission` in `$lib/utils/permissions.ts` is an exact match: a literal `*` grants nothing. `/users/me` already lists every permission of the platform operator role, so only `User` objects you build yourself change, such as test fixtures: give a superuser fixture the full permission list, as the template's admin layout test does.
 
 Tests:
 
 - `audit.test.ts` (frontend) reads `AuditActions.cs` and fails for any action without a label in `$lib/utils/audit.ts` and an `audit_action_*` key in the `en` and `cs` `audit.json` (import any locale you added in the test). Add both for the audit actions you added.
-- `routes.test.ts` (frontend) expects a user with every permission to see exactly the template's admin pages in each section. Add the pages you registered in `adminRoutes` to its expected sections.
+- `routes.test.ts` (frontend) parses `AppPermissions.cs` and fails when an `adminRoutes` page's `scope` differs from the `[PermissionScope]` of the permission that gates it. It also pins the sections a user with every permission sees: add the pages you registered in `adminRoutes` to its expected sections.
+- Both frontend tests above read a backend file, so the template's CI `frontend` paths filter in `.github/workflows/ci.yml` also matches `src/backend/<YourProject>.Application/Features/Audit/AuditActions.cs` and `src/backend/<YourProject>.Application/Identity/Constants/AppPermissions.cs`, and its CLAUDE.md says to run the frontend checks when `AuditActions.cs` or `AppPermissions.cs` changes. Add the same to your workflow and your CLAUDE.md, or a backend-only change to either file skips the frontend tests that read it.
 - `AppPermissionsTests` (Unit) pins the exact list of platform permissions. Add the permissions of any class you marked `Platform`.
 - `AppRolesTests` (Unit) pins `Superuser` as the only platform role definition. Update it for any definition you mark `Platform`.
 - `RoleClaimReaderTests` (Architecture) fails on any method that reads stored role claims raw unless the test lists it: a reader must apply `RolePermissionPolicy.Effective` and join `FilteringReaders`, and a method that only replaces, adds or revokes claims must join `Writers`.
+- `BootstrapLoggerTests` (Architecture) fails when any type in Infrastructure or WebApi other than `Program` uses the static Serilog `Log`, the console-only bootstrap logger, as the template's seeder did before these changes. Log through `ILogger<T>` or the DI `Serilog.ILogger` instead; a seeding step you added to `InitializeDatabaseAsync` can take the logger it passes to the built-in steps.
 
 ### Database and First Start
 
@@ -67,7 +69,7 @@ dotnet ef migrations add AddRoleScope \
 No manual SQL is needed. On the first start the seeder:
 
 1. Converges `Superuser`, and any existing role whose definition you marked `Platform`, to `Platform` scope and rotates their holders' security stamps.
-2. Revokes platform permissions (`jobs.*`, `oauth_providers.*` and those of any class you marked `Platform`) from every tenant role that holds them (`Admin`, `User` or a custom role) and rotates those roles' holders' stamps. It writes one `SystemRevokePlatformPermissions` audit event per role and logs one Warning per role with the role id and the revoked permissions. The events have no actor and target a role, so no API endpoint returns them: they are visible only in the `audit.AuditEvents` table and the log.
+2. Revokes platform permissions (`jobs.*`, `oauth_providers.*` and those of any class you marked `Platform`) from every tenant role that holds them (`Admin`, `User` or a custom role) and rotates those roles' holders' stamps. For each role it records one `SystemRevokePlatformPermissions` row in the `audit.AuditEvents` table and logs one Warning with the role id and the revoked permissions. The rows have no actor and target a role, so no API endpoint returns them: query the table to see them. The Warning goes through the configured Serilog logger, so it follows `Serilog:MinimumLevel` and is written to the console and exported to OpenTelemetry.
 
 Each affected user's access token is rejected once with a 401 (`auth_not_authenticated`). Refresh tokens keep working, so the client refreshes and the next access token carries the new permissions; the bundled frontend does this silently. Users whose roles did not change notice nothing, and later starts change nothing.
 
@@ -80,6 +82,7 @@ Startup stops with a message naming the roles in two cases, which the steps abov
 
 - `Seed:Users` assigns the configured role to an existing account that lacks it when the account's email is confirmed, on every start. Remove the seed variables once the accounts exist (see [Before You Ship](before-you-ship.md)).
 - Request-completion log events go through the configured Serilog logger: they follow `Serilog:MinimumLevel` (health probe requests included), are exported to OpenTelemetry with `UserId` and `ActorScope`, and keep the query string out of `RequestPath`. The completion event of a request that failed with an unhandled exception also carries the exception, next to the existing error log.
+- Database initialization (migrations in Development, role and user seeding) logs through the configured Serilog logger too, instead of the console-only bootstrap logger. Its events, the revocation Warnings included, follow `Serilog:MinimumLevel` and are exported to OpenTelemetry besides the console. With the shipped levels the same events are logged as before; a `Warning` minimum level now drops its Information events, such as `Seed: created role` and `Seed: created user`. Like every event of the configured logger, the request-completion events above included, each is printed to the console twice: once by Serilog and once, in its own format, by the .NET console logger. The Warning for a `Seed:Users` entry with an invalid role names the entry's index and the valid roles, no longer the configured value. When startup stops, as in the two cases under Database and First Start, `Program.cs` still logs the exception that stopped it only to the console.
 
 ### API Consumers
 
