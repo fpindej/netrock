@@ -256,7 +256,7 @@ Response contracts: frozen records in `Contracts/ResponseContracts.cs` - deseria
 
 Run: `dotnet run --project src/backend/MyProject.AppHost` - launches PostgreSQL, RustFS, MailPit, API, and Frontend. See `/add-aspire-dep` skill for adding dependencies.
 
-**Logging gotcha**: Serilog bridges to OTEL via `writeToProviders: true` - do NOT add `Serilog.Sinks.OpenTelemetry` (causes duplicate logs).
+**Logging gotcha**: Serilog bridges to OTEL via `writeToProviders: true` - do NOT add `Serilog.Sinks.OpenTelemetry` (causes duplicate logs). `writeToProviders` hands every event to each registered `ILoggerProvider`, so `Program.cs` calls `builder.Logging.ClearProviders()` before `AddServiceDefaults` (Serilog owns the console; clearing later would drop the OpenTelemetry provider). Do not add another logger provider - it would receive every event too (`LoggerProviderTests` enforces).
 
 **Static logger**: `Serilog.Log` is the console-only bootstrap logger (`preserveStaticLogger: true`) and only `Program.cs` writes to it (`BootstrapLoggerTests` enforces). Everywhere else, log through `ILogger<T>` or the DI `Serilog.ILogger`, so the events follow `Serilog:MinimumLevel` and reach OpenTelemetry.
 
