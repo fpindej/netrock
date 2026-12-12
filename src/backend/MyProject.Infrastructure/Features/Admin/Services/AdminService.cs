@@ -33,12 +33,15 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// Identity-backed implementation of <see cref="IAdminService"/> for administrative user and role management.
 /// <para>
 /// All mutation operations enforce role hierarchy: the caller must have a strictly higher role rank
-/// than the target user. Self-action protection and last-admin guards are applied at this layer
+/// than the target user, and so does reading another user's audit trail. Self-action protection and
+/// the platform-operator lockout guard (<see cref="IPlatformOperatorGuard"/>) are applied at this layer
 /// to ensure consistent enforcement regardless of the consumer (controller, background job, etc.).
 /// </para>
 /// <para>
-/// Destructive actions (lock, role removal, deletion) revoke all active refresh tokens for the
-/// affected user and rotate their security stamp to invalidate in-flight access tokens.
+/// Lock and 2FA disable revoke all active refresh tokens and rotate the security stamp, ending every
+/// session. Deletion removes the refresh tokens with the user row and evicts the cached security
+/// stamp, so in-flight access tokens fail validation. Role assignment and removal only rotate the
+/// stamp: refresh tokens are kept, so the client can refresh and get a token with the new roles.
 /// </para>
 /// </summary>
 internal class AdminService(
@@ -132,8 +135,8 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.RoleAssignAboveRank);
         }
 
-        // Every assignment is escalation-checked: operators can expand any role's permission
-        // set at runtime, so system roles are not exempt. Callers holding the target's
+        // Every assignment is escalation-checked: any role's permission set can be expanded at
+        // runtime, so system roles are not exempt. Callers holding the target's
         // permissions (or the wildcard) pass; roles granting nothing pass unconditionally.
         var escalationResult = await EnforceRolePermissionEscalationAsync(role, callerUserId, cancellationToken);
         if (!escalationResult.IsSuccess)

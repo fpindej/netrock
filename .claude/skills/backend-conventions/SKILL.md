@@ -170,9 +170,13 @@ FluentValidation auto-discovered from WebApi assembly. Co-locate validators with
 Atomic permissions via `[RequirePermission("permission.name")]` on controller actions. Permissions stored as role claims, embedded in JWT as `"permission"` claims.
 
 - `AppPermissions.cs`: constants discovered via reflection (`AppPermissions.All`)
-- `PermissionAuthorizationHandler`: Superuser bypass -> claim match -> deny
+- `PermissionAuthorizationHandler` delegates to `PermissionEvaluator.HasPermission` (exact match, or the wildcard claim that only a platform operator role receives); no role-name special cases
 - Never class-level `[Authorize(Roles)]` on controllers using permissions
-- To add a role: add `public const string` to `AppRoles.cs` - reflection discovers it, seeding picks it up automatically.
+- Authority flows only through `PermissionEvaluator` (via `[RequirePermission]` or `IUserContext.HasPermission`), `IRoleAuthorityResolver` and the guards (`PermissionEscalationGuard`, `IPlatformOperatorGuard`) - never branch on a role name and never add an operator bypass in a service
+- `RoleAuthorityRules.IsPlatformOperatorRole` is the only test for the platform operator - `GrantsAllPermissions` alone grants nothing
+- Read stored role claims for authority or API output only through `RolePermissionPolicy.Effective`; a method that only replaces, adds or revokes claims reads them raw. `RoleClaimReaderTests` fails on any raw access it does not list: add a reader to `FilteringReaders` and a writer to `Writers`
+- Every `AppPermissions` class declares `[PermissionScope]` - a platform-scope permission is never granted to, or effective on, a tenant-scope role
+- To add a role: add a `RoleDefinition` (with `Scope`, usually `RoleScope.Tenant`) to `AppRoles.Definitions` - startup validation and the seeder pick it up.
 
 ### Role Hierarchy
 
@@ -182,7 +186,7 @@ Atomic permissions via `[RequirePermission("permission.name")]` on controller ac
 - Cannot modify your own roles, lock yourself, or delete yourself
 - Role CRUD (`RoleManagementService`): update, delete and set-permissions require rank strictly above the role's rank **and** holding every permission the role effectively grants (custom roles are rank 0, so the second check is what protects them). Failures are `roles_rank_insufficient` (400) and `roles_target_permissions_unheld` (403), checked after the system-role and fixed-permission rules and before name, user-count and permission validation. A description-only edit of a role the caller holds is exempt. `RoleDetailResponse.CanManage`/`CanEditDescription` apply the same rule and also require `roles.manage`.
 
-Permission changes on a role -> invalidate refresh tokens + rotate security stamps + clear cache for all affected users.
+Permission changes on a role -> rotate the holders' security stamps + clear their user and security-stamp cache entries; refresh tokens are kept, so holders silently re-authenticate instead of being logged out.
 
 ## Repository Pattern
 

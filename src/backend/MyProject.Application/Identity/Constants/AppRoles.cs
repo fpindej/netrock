@@ -34,7 +34,8 @@ public static class AppRoles
 
     /// <summary>
     /// The platform operator role and the highest-level administrative role. Superusers can manage
-    /// all users including other admins.
+    /// every user who does not hold this role, including admins. Nobody outranks it, so the API never
+    /// assigns it: operators are created by seeding (<c>Seed:Users</c>).
     /// </summary>
     public const string Superuser = "Superuser";
 
@@ -61,7 +62,8 @@ public static class AppRoles
             IsSystem: true,
             GrantsAllPermissions: false,
             // Admin gets user management + role viewing by default.
-            // Roles.Manage is deliberately excluded - only Superuser can create/edit/delete roles.
+            // Roles.Manage is deliberately excluded - by default only the platform operator role
+            // (Superuser), which grants every permission, can create/edit/delete roles.
             DefaultPermissions:
             [
                 AppPermissions.Users.View,
