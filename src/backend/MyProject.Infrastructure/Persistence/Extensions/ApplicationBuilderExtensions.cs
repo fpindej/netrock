@@ -257,7 +257,9 @@ public static class ApplicationBuilderExtensions
     /// Each entry must have a non-empty Email, Password, and a valid Role.
     /// Incomplete or invalid entries are logged as warnings and skipped.
     /// Idempotent - an existing account whose user name equals the configured email keeps its
-    /// password and profile; the only change is assigning the configured role when it is missing.
+    /// password and profile; the only change is assigning the configured role when the account
+    /// lacks it and its email is confirmed. An existing account that lacks the role and has an
+    /// unconfirmed email is logged as a warning and left untouched.
     /// </summary>
     private static async Task SeedUsersFromConfigurationAsync(IServiceProvider serviceProvider)
     {
@@ -298,11 +300,13 @@ public static class ApplicationBuilderExtensions
     }
 
     /// <summary>
-    /// Creates a configured seed user and assigns the role, converging an existing user that lacks
-    /// the role (for example after an earlier assignment failed). Failed Identity results (user
-    /// creation or role assignment) are logged with the masked email and the error codes (never
-    /// descriptions, which can embed the email) instead of thrown, so a bad seed entry cannot block
-    /// startup.
+    /// Creates a configured seed user and assigns the role. An existing user that lacks the role
+    /// (for example after an earlier assignment failed) gets it only when its email is confirmed;
+    /// otherwise a Warning is logged and the account is left untouched, because registration is
+    /// anonymous and leaves the email unconfirmed, so anyone could have registered the configured
+    /// email first. Failed Identity results (user creation or role assignment) are logged with the
+    /// masked email and the error codes (never descriptions, which can embed the email) instead of
+    /// thrown, so a bad seed entry cannot block startup.
     /// </summary>
     /// <param name="userManager">The user manager.</param>
     /// <param name="email">The seed user's email, also used as the username.</param>
@@ -327,6 +331,15 @@ public static class ApplicationBuilderExtensions
             if (await userManager.IsInRoleAsync(existing, role))
             {
                 log.Debug("Seed:Users[{Index}] {MaskedEmail} already exists - skipping", index, PiiMasker.MaskEmail(email));
+                return;
+            }
+
+            // Anyone can register the configured email, and registration leaves it unconfirmed, so
+            // an unconfirmed account is never promoted (the admin API applies the same rule).
+            if (!existing.EmailConfirmed)
+            {
+                log.Warning("Seed:Users[{Index}] {MaskedEmail} exists without role {Role} but its email is not confirmed - skipping",
+                    index, PiiMasker.MaskEmail(email), role);
                 return;
             }
 
