@@ -60,6 +60,7 @@ internal static class AdminMapper
         UserCount = output.UserCount,
         Permissions = output.Permissions,
         Rank = output.Rank,
+        Scope = output.Scope,
         GrantsAllPermissions = output.GrantsAllPermissions
     };
 
@@ -100,6 +101,7 @@ internal static class AdminMapper
         Permissions = output.Permissions,
         UserCount = output.UserCount,
         Rank = output.Rank,
+        Scope = output.Scope,
         GrantsAllPermissions = output.GrantsAllPermissions,
         CanManage = output.CanManage,
         CanEditDescription = output.CanEditDescription
@@ -111,6 +113,7 @@ internal static class AdminMapper
     public static PermissionGroupResponse ToResponse(this PermissionGroupOutput output) => new()
     {
         Category = output.Category,
+        Scope = output.Scope,
         Permissions = output.Permissions
     };
 

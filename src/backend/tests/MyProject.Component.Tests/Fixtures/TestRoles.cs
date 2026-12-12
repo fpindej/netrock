@@ -7,9 +7,9 @@ namespace MyProject.Component.Tests.Fixtures;
 
 /// <summary>
 /// Builds <see cref="ApplicationRole"/> instances for test fixtures.
-/// System roles copy their metadata (rank, flags, description) from
+/// System roles copy their metadata (rank, scope, flags, description) from
 /// <see cref="AppRoles.Definitions"/> so fixtures can never drift from the declarative source.
-/// Unknown names produce a custom role with rank 0 and no flags.
+/// Unknown names produce a tenant-scope custom role with rank 0 and no flags.
 /// </summary>
 internal static class TestRoles
 {
@@ -31,6 +31,7 @@ internal static class TestRoles
             Description = definition?.Description,
             IsSystem = definition?.IsSystem ?? false,
             Rank = definition?.Rank ?? 0,
+            Scope = definition?.Scope ?? RoleScope.Tenant,
             GrantsAllPermissions = definition?.GrantsAllPermissions ?? false
         };
     }

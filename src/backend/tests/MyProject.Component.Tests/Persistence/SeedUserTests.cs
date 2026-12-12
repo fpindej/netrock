@@ -5,7 +5,6 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence.Extensions;
 using MyProject.Shared;
 using Serilog;
-using Serilog.Core;
 using Serilog.Events;
 
 namespace MyProject.Component.Tests.Persistence;
@@ -128,19 +127,5 @@ public class SeedUserTests
         Assert.Contains("ConcurrencyFailure", rendered);
         Assert.DoesNotContain(Email, rendered);
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
-    }
-
-    /// <summary>
-    /// Serilog sink that records every event for assertions.
-    /// </summary>
-    private sealed class CollectingSink : ILogEventSink
-    {
-        private readonly List<LogEvent> _events = [];
-
-        /// <summary>Gets the captured events in emission order.</summary>
-        public IReadOnlyList<LogEvent> Events => _events;
-
-        /// <inheritdoc />
-        public void Emit(LogEvent logEvent) => _events.Add(logEvent);
     }
 }

@@ -8,9 +8,9 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// <summary>
 /// Shared guard that prevents permission escalation: a caller may only grant permissions
 /// they hold themselves. Held permissions are the caller's effective permission set in the
-/// current tenant scope, resolved by <see cref="IRoleAuthorityResolver"/>; a role with
-/// <c>GrantsAllPermissions</c> yields the wildcard and therefore every permission. The decision
-/// is made by <see cref="PermissionEvaluator.HoldsAll"/>.
+/// current tenant scope, resolved by <see cref="IRoleAuthorityResolver"/>; a platform-operator
+/// role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>) yields the wildcard and
+/// therefore every permission. The decision is made by <see cref="PermissionEvaluator.HoldsAll"/>.
 /// </summary>
 internal class PermissionEscalationGuard(
     IRoleAuthorityResolver roleAuthorityResolver,

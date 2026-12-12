@@ -10,6 +10,10 @@ namespace MyProject.Application.Features.Admin;
 /// Superuser permissions are implicit and cannot be modified via this service.
 /// </para>
 /// <para>
+/// Custom roles are always tenant-scope, and a tenant-scope role never grants a platform-scope
+/// permission: such permissions cannot be assigned to it and are left out of what it reports.
+/// </para>
+/// <para>
 /// Updating, deleting or setting the permissions of a role requires the caller's hierarchy rank
 /// to be strictly above the role's rank (otherwise <c>roles_rank_insufficient</c>, 400) and the
 /// caller to hold every permission the role grants (otherwise
@@ -31,8 +35,8 @@ public interface IRoleManagementService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a new custom role. The role starts at rank 0 with no permissions, so no authority
-    /// check beyond the endpoint permission applies; granting permissions goes through
+    /// Creates a new custom role. The role starts tenant-scope at rank 0 with no permissions, so no
+    /// authority check beyond the endpoint permission applies; granting permissions goes through
     /// <see cref="SetRolePermissionsAsync"/>.
     /// </summary>
     /// <param name="input">The role name and optional description.</param>
@@ -66,9 +70,13 @@ public interface IRoleManagementService
     Task<Result> DeleteRoleAsync(Guid roleId, Guid callerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Replaces all permission claims on a role. Rotates security stamps for all users in the role.
-    /// Cannot modify Superuser permissions. Requires role authority, and callers cannot grant
-    /// permissions they do not hold.
+    /// Replaces all permission claims on a role. Rotates security stamps for all users in the role
+    /// in the same transaction. Cannot modify Superuser permissions. Requires role authority,
+    /// platform-scope permissions cannot be assigned to a tenant-scope role
+    /// (<c>roles_platform_permission_not_assignable</c>, 400), and callers cannot grant permissions
+    /// they do not hold. When the role's users keep changing concurrently (for example failed
+    /// sign-ins) through every save attempt, nothing is changed and the call fails with
+    /// <c>roles_permissions_update_conflict</c> (400); the caller can retry.
     /// </summary>
     /// <param name="roleId">The role ID.</param>
     /// <param name="input">The new set of permissions.</param>
@@ -79,7 +87,7 @@ public interface IRoleManagementService
         Guid callerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns all available permissions grouped by category.
+    /// Returns all available permissions grouped by category, with each category's scope.
     /// </summary>
     /// <returns>The permission groups.</returns>
     IReadOnlyList<PermissionGroupOutput> GetAllPermissions();

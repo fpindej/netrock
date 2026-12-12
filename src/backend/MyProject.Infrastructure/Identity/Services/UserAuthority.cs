@@ -10,9 +10,10 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// management authority, which reads the rank, the held permissions and the held role ids)
 /// reads from this record rather than querying roles directly.
 /// <para>
-/// Multitenancy seam: today this is a single combined view. A later change splits it per scope
-/// (platform and tenant ranks and permission sets) with <see cref="HierarchyRank"/> and
-/// <see cref="Permissions"/> remaining the combined values consumers read.
+/// Multitenancy seam: today this is a single combined view over platform-scope and tenant-scope
+/// roles. A later change splits it per scope (platform and tenant ranks and permission sets) with
+/// <see cref="HierarchyRank"/> and <see cref="Permissions"/> remaining the combined values consumers
+/// read; until then the shape stays as is.
 /// </para>
 /// </summary>
 /// <param name="RoleIds">The ids of the roles the user holds in the scope.</param>
@@ -23,8 +24,9 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// audited elevation as the wildcard permission; it must not be granted implicitly here.
 /// </param>
 /// <param name="Permissions">
-/// Either exactly <c>{ <see cref="AppPermissions.Wildcard"/> }</c> when any held role grants all
-/// permissions, or the ordinal union of the held roles' permission claims.
+/// Either exactly <c>{ <see cref="AppPermissions.Wildcard"/> }</c> when any held role is a
+/// platform-operator role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>), or the ordinal
+/// union of the held roles' effective permissions (<see cref="RolePermissionPolicy.Effective"/>).
 /// </param>
 internal sealed record UserAuthority(
     IReadOnlyList<Guid> RoleIds,
@@ -33,7 +35,7 @@ internal sealed record UserAuthority(
     IReadOnlySet<string> Permissions)
 {
     /// <summary>
-    /// The immutable permission set held by a user with any grants-all role.
+    /// The immutable permission set held by a user with any platform-operator role.
     /// </summary>
     public static IReadOnlySet<string> WildcardOnly { get; } =
         new[] { AppPermissions.Wildcard }.ToFrozenSet(StringComparer.Ordinal);

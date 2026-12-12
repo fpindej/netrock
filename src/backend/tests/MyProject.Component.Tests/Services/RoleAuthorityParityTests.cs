@@ -38,12 +38,27 @@ namespace MyProject.Component.Tests.Services;
 /// outcome is computed through <see cref="RoleAuthorityResolver"/>; nothing role-related is
 /// mocked on <c>UserManager</c>. The case-collision tests add unassigned roles that share an
 /// assigned role's name or differ from it only by case while carrying extra claims, rank or
-/// grants-all, pinning that authority is joined by role id and never by role name.
+/// platform-operator authority, pinning that authority is joined by role id and never by role name.
+/// </para>
+/// <para>
+/// Scope rows pin the platform-operator predicate and the effective-permission filter: only a
+/// platform-scope role that grants all permissions yields the wildcard (a grants-all flag on a
+/// tenant-scope role grants nothing), and platform-scope permissions stored on a tenant-scope
+/// role are dropped everywhere.
 /// </para>
 /// </summary>
 public class RoleAuthorityParityTests : IDisposable
 {
     private const string CustomRoleName = "Auditor";
+
+    /// <summary>A tenant-scope custom role flagged to grant all permissions; the flag is inert.</summary>
+    private const string GrantsAllTenantRoleName = "LegacyRoot";
+
+    /// <summary>A platform-scope custom role that grants all permissions: a platform operator.</summary>
+    private const string PlatformOperatorRoleName = "Operator";
+
+    /// <summary>A tenant-scope custom role with platform permissions stored before roles had a scope.</summary>
+    private const string PlatformClaimsRoleName = "LegacyJobs";
 
     private static readonly string[] AdminPermissions =
     [
@@ -55,7 +70,7 @@ public class RoleAuthorityParityTests : IDisposable
 
     private static readonly string[] CustomPermissions =
     [
-        AppPermissions.Jobs.View,
+        AppPermissions.Users.ViewPii,
         AppPermissions.Users.View
     ];
 
@@ -85,7 +100,13 @@ public class RoleAuthorityParityTests : IDisposable
             [AppRoles.Superuser] = SeedRole(AppRoles.Superuser),
             [AppRoles.Admin] = SeedRole(AppRoles.Admin, AdminPermissions),
             [AppRoles.User] = SeedRole(AppRoles.User),
-            [CustomRoleName] = SeedRole(CustomRoleName, CustomPermissions)
+            [CustomRoleName] = SeedRole(CustomRoleName, CustomPermissions),
+            [GrantsAllTenantRoleName] = SeedRole(GrantsAllTenantRoleName, [AppPermissions.Users.View],
+                grantsAll: true),
+            [PlatformOperatorRoleName] = SeedRole(PlatformOperatorRoleName, grantsAll: true,
+                scope: RoleScope.Platform),
+            [PlatformClaimsRoleName] = SeedRole(PlatformClaimsRoleName,
+                [AppPermissions.Users.View, AppPermissions.Jobs.View, AppPermissions.OAuthProviders.Manage])
         };
     }
 
@@ -103,6 +124,9 @@ public class RoleAuthorityParityTests : IDisposable
         ["User"] = [AppRoles.User],
         ["Custom"] = [CustomRoleName],
         ["AdminCustom"] = [AppRoles.Admin, CustomRoleName],
+        ["GrantsAllTenant"] = [GrantsAllTenantRoleName],
+        ["PlatformOperator"] = [PlatformOperatorRoleName],
+        ["TenantPlatformClaims"] = [PlatformClaimsRoleName],
         ["None"] = []
     };
 
@@ -113,8 +137,11 @@ public class RoleAuthorityParityTests : IDisposable
         { "Superuser", [AppPermissions.Wildcard] },
         { "Admin", ["users.view", "users.manage", "users.assign_roles", "roles.view"] },
         { "User", [] },
-        { "Custom", ["jobs.view", "users.view"] },
-        { "AdminCustom", ["users.view", "users.manage", "users.assign_roles", "roles.view", "jobs.view"] },
+        { "Custom", ["users.view_pii", "users.view"] },
+        { "AdminCustom", ["users.view", "users.manage", "users.assign_roles", "roles.view", "users.view_pii"] },
+        { "GrantsAllTenant", ["users.view"] },
+        { "PlatformOperator", [AppPermissions.Wildcard] },
+        { "TenantPlatformClaims", ["users.view"] },
         { "None", [] }
     };
 
@@ -141,6 +168,9 @@ public class RoleAuthorityParityTests : IDisposable
     [InlineData("User")]
     [InlineData("Custom")]
     [InlineData("AdminCustom")]
+    [InlineData("GrantsAllTenant")]
+    [InlineData("PlatformOperator")]
+    [InlineData("TenantPlatformClaims")]
     [InlineData("None")]
     public async Task AccessToken_RoleClaims_MatchAssignedRoleNames(string roleSet)
     {
@@ -159,12 +189,15 @@ public class RoleAuthorityParityTests : IDisposable
 
     public static TheoryData<string, string[]> CurrentUserPermissionCases => new()
     {
-        // Grants-all expands to the full catalogue; the wildcard is never exposed.
+        // A platform operator expands to the full catalogue; the wildcard is never exposed.
         { "Superuser", AppPermissions.All.ToArray() },
         { "Admin", ["users.view", "users.manage", "users.assign_roles", "roles.view"] },
         { "User", [] },
-        { "Custom", ["jobs.view", "users.view"] },
-        { "AdminCustom", ["users.view", "users.manage", "users.assign_roles", "roles.view", "jobs.view"] },
+        { "Custom", ["users.view_pii", "users.view"] },
+        { "AdminCustom", ["users.view", "users.manage", "users.assign_roles", "roles.view", "users.view_pii"] },
+        { "GrantsAllTenant", ["users.view"] },
+        { "PlatformOperator", AppPermissions.All.ToArray() },
+        { "TenantPlatformClaims", ["users.view"] },
         { "None", [] }
     };
 
@@ -232,7 +265,12 @@ public class RoleAuthorityParityTests : IDisposable
         { "None", "User", false },
         { "None", "Custom", false },
         { "None", "AdminCustom", false },
-        { "None", "None", false }
+        { "None", "None", false },
+        // Rank is independent of the operator predicate: a rank-0 operator manages nobody, and
+        // any higher rank may manage it
+        { "PlatformOperator", "User", false },
+        { "Admin", "PlatformOperator", true },
+        { "Admin", "GrantsAllTenant", true }
     };
 
     [Theory]
@@ -269,11 +307,20 @@ public class RoleAuthorityParityTests : IDisposable
         { "Admin", AppPermissions.Users.Manage, true },
         { "Admin", AppPermissions.Jobs.View, false },
         { "User", AppPermissions.Users.View, false },
-        { "Custom", AppPermissions.Jobs.View, true },
+        { "Admin", AppPermissions.Users.ViewPii, false },
+        { "Custom", AppPermissions.Users.ViewPii, true },
         { "Custom", AppPermissions.Users.Manage, false },
-        { "AdminCustom", AppPermissions.Jobs.View, true },
+        { "AdminCustom", AppPermissions.Users.ViewPii, true },
         { "AdminCustom", AppPermissions.Users.Manage, true },
         { "AdminCustom", AppPermissions.Wildcard, false },
+        { "GrantsAllTenant", AppPermissions.Wildcard, false },
+        { "GrantsAllTenant", AppPermissions.Users.Manage, false },
+        { "GrantsAllTenant", AppPermissions.Users.View, true },
+        { "PlatformOperator", AppPermissions.Wildcard, true },
+        { "PlatformOperator", AppPermissions.Jobs.Manage, true },
+        { "TenantPlatformClaims", AppPermissions.Jobs.View, false },
+        { "TenantPlatformClaims", AppPermissions.OAuthProviders.Manage, false },
+        { "TenantPlatformClaims", AppPermissions.Users.View, true },
         { "None", AppPermissions.Users.View, false }
     };
 
@@ -297,11 +344,11 @@ public class RoleAuthorityParityTests : IDisposable
     public async Task AccessToken_RoleNameCollision_DoesNotLeakClaimsOfUnassignedRoles()
     {
         // A role whose name differs only by case, and a same-named role (as a future tenant
-        // would create), both carry claims the user does not hold. Only the assigned role's
-        // id may contribute: name-based joins would leak the wildcard and jobs.manage.
+        // would create), both carry authority the user does not hold. Only the assigned role's
+        // id may contribute: name-based joins would leak the wildcard and users.manage.
         var user = CreateUser("Custom");
-        SeedRole(CustomRoleName.ToLowerInvariant(), grantsAll: true);
-        SeedRole(CustomRoleName, permissions: [AppPermissions.Jobs.Manage]);
+        SeedRole(CustomRoleName.ToLowerInvariant(), grantsAll: true, scope: RoleScope.Platform);
+        SeedRole(CustomRoleName, permissions: [AppPermissions.Users.Manage]);
         var sut = CreateTokenProvider();
 
         var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user));
@@ -314,8 +361,8 @@ public class RoleAuthorityParityTests : IDisposable
     public async Task CurrentUser_RoleNameCollision_DoesNotLeakClaimsOfUnassignedRoles()
     {
         var user = CreateUser("Custom");
-        SeedRole(CustomRoleName.ToUpperInvariant(), grantsAll: true);
-        SeedRole(CustomRoleName, permissions: [AppPermissions.Jobs.Manage]);
+        SeedRole(CustomRoleName.ToUpperInvariant(), grantsAll: true, scope: RoleScope.Platform);
+        SeedRole(CustomRoleName, permissions: [AppPermissions.Users.Manage]);
         var userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(user.Id);
         _userManager.GetLoginsAsync(user).Returns(new List<UserLoginInfo>());
@@ -350,12 +397,18 @@ public class RoleAuthorityParityTests : IDisposable
 
     #region Fixture
 
-    private ApplicationRole SeedRole(string name, string[]? permissions = null, bool grantsAll = false)
+    private ApplicationRole SeedRole(string name, string[]? permissions = null, bool grantsAll = false,
+        RoleScope? scope = null)
     {
         var role = TestRoles.Create(name);
         if (grantsAll)
         {
             role.GrantsAllPermissions = true;
+        }
+
+        if (scope is { } explicitScope)
+        {
+            role.Scope = explicitScope;
         }
 
         _dbContext.Roles.Add(role);

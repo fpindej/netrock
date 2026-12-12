@@ -1,7 +1,5 @@
-using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 
@@ -9,17 +7,12 @@ namespace MyProject.Infrastructure.Identity.Services;
 
 /// <summary>
 /// Database-backed <see cref="IPlatformOperatorGuard"/>. Uses the scoped DbContext, so it
-/// participates in the caller's transaction. Assignments are joined to roles by role id.
+/// participates in the caller's transaction. Assignments are joined to roles by role id. Operator
+/// roles are those matching <see cref="RoleAuthorityRules.IsPlatformOperatorRoleExpression"/>, so a
+/// grants-all flag on a tenant-scope role never counts.
 /// </summary>
 internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPlatformOperatorGuard
 {
-    /// <summary>
-    /// The single definition of a platform-operator role: a role that grants all permissions.
-    /// Once roles carry a platform scope, this predicate will also require it.
-    /// </summary>
-    private static readonly Expression<Func<ApplicationRole, bool>> IsPlatformOperatorRole =
-        r => r.GrantsAllPermissions;
-
     /// <inheritdoc />
     public async Task<Result<PlatformOperatorCapture>> CaptureForUserDeletionAsync(Guid userId,
         Error lastOperatorError, CancellationToken cancellationToken = default)
@@ -39,7 +32,7 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
     {
         var isOperatorRole = await dbContext.Roles
             .Where(r => r.Id == roleId)
-            .Where(IsPlatformOperatorRole)
+            .Where(RoleAuthorityRules.IsPlatformOperatorRoleExpression)
             .AnyAsync(cancellationToken);
 
         var capture = new PlatformOperatorCapture(userId, roleId, isOperatorRole, lastOperatorError);
@@ -82,7 +75,7 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
     /// </summary>
     private IQueryable<IdentityUserRole<Guid>> OperatorAssignments() =>
         dbContext.UserRoles.Join(
-            dbContext.Roles.Where(IsPlatformOperatorRole),
+            dbContext.Roles.Where(RoleAuthorityRules.IsPlatformOperatorRoleExpression),
             ur => ur.RoleId,
             r => r.Id,
             (ur, _) => ur);
