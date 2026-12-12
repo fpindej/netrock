@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Jobs;
 using MyProject.Infrastructure.Features.Jobs.Extensions;
 using MyProject.Infrastructure.Tenancy.Extensions;
@@ -119,19 +120,5 @@ public sealed class JobDispatcherLogEnrichmentTests : IDisposable
             logger.LogInformation(Message);
             return failure is null ? Task.CompletedTask : Task.FromException(failure);
         }
-    }
-
-    /// <summary>
-    /// Serilog sink that records every event for assertions.
-    /// </summary>
-    private sealed class CollectingSink : ILogEventSink
-    {
-        private readonly List<LogEvent> _events = [];
-
-        /// <summary>Gets the captured events in emission order.</summary>
-        public IReadOnlyList<LogEvent> Events => _events;
-
-        /// <inheritdoc />
-        public void Emit(LogEvent logEvent) => _events.Add(logEvent);
     }
 }
