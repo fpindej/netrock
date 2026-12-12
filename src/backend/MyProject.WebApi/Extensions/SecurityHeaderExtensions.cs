@@ -4,7 +4,7 @@ namespace MyProject.WebApi.Extensions;
 /// Extension methods for registering security response headers middleware.
 /// </summary>
 /// <remarks>
-/// These headers are browser-instructional — they tell browsers how to behave when
+/// These headers are browser-instructional - they tell browsers how to behave when
 /// handling responses. They have zero impact on non-browser clients (mobile apps, curl, etc.).
 /// The frontend applies the same headers to page responses via the SvelteKit handle hook.
 /// API proxy routes are skipped on the frontend side since they receive these headers from the backend.
@@ -37,12 +37,12 @@ internal static class SecurityHeaderExtensions
     ///     <description>
     ///       Disables browser APIs the app doesn't use. The empty allowlist <c>()</c> denies
     ///       access entirely. To allow a specific API for the app's own origin, change the
-    ///       directive to <c>(self)</c> — never remove the header or use <c>*</c>.
+    ///       directive to <c>(self)</c> - never remove the header or use <c>*</c>.
     ///     </description>
     ///   </item>
     /// </list>
     /// <para>
-    ///   HSTS is not included here — it is environment-gated and applied separately
+    ///   HSTS is not included here - it is environment-gated and applied separately
     ///   via <c>app.UseHsts()</c> in non-development environments.
     /// </para>
     /// </remarks>

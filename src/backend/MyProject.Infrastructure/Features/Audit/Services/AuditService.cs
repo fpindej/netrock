@@ -49,12 +49,12 @@ internal class AuditService(
         {
             // The caller cancelled (for example a client disconnect), the insert itself did not fail. Keep the event
             // Added so a later non-cancellable save on the shared context (session revocation) still persists it.
-            logger.LogWarning(ex, "Audit event '{Action}' for user '{UserId}' was cancelled and left pending",
+            logger.LogWarning(ex, "Audit event '{Action}' for user '{AuditUserId}' was cancelled and left pending",
                 action, userId);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to log audit event '{Action}' for user '{UserId}'", action, userId);
+            logger.LogError(ex, "Failed to log audit event '{Action}' for user '{AuditUserId}'", action, userId);
             DetachUnsaved(auditEvent);
         }
     }

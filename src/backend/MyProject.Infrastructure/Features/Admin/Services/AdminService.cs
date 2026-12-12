@@ -163,14 +163,14 @@ internal class AdminService(
 
         if (!result.Succeeded)
         {
-            logger.LogWarning("AddToRoleAsync failed for user '{UserId}': {Errors}",
+            logger.LogWarning("AddToRoleAsync failed for user '{TargetUserId}': {Errors}",
                 userId, string.Join(", ", result.Errors.Select(e => e.Description)));
             return Result.Failure(ErrorMessages.Admin.RoleAssignFailed);
         }
 
         await RotateSecurityStampAsync(user, userId, cancellationToken);
         await InvalidateUserCacheAsync(userId);
-        logger.LogInformation("Role '{Role}' assigned to user '{UserId}' by admin '{CallerUserId}'",
+        logger.LogInformation("Role '{Role}' assigned to user '{TargetUserId}' by admin '{CallerUserId}'",
             input.Role, userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerUserId,
@@ -272,7 +272,7 @@ internal class AdminService(
             var result = await userManager.RemoveFromRoleAsync(user, role);
             if (!result.Succeeded)
             {
-                logger.LogWarning("RemoveFromRoleAsync failed for user '{UserId}': {Errors}",
+                logger.LogWarning("RemoveFromRoleAsync failed for user '{TargetUserId}': {Errors}",
                     userId, string.Join(", ", result.Errors.Select(e => e.Description)));
                 removalResult = Result.Failure(ErrorMessages.Admin.RoleRemoveFailed);
                 return;
@@ -294,7 +294,7 @@ internal class AdminService(
 
         await RotateSecurityStampAsync(user, userId, cancellationToken);
         await InvalidateUserCacheAsync(userId);
-        logger.LogInformation("Role '{Role}' removed from user '{UserId}' by admin '{CallerUserId}'",
+        logger.LogInformation("Role '{Role}' removed from user '{TargetUserId}' by admin '{CallerUserId}'",
             role, userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminRemoveRole, userId: callerUserId,
@@ -332,7 +332,7 @@ internal class AdminService(
 
         if (!result.Succeeded)
         {
-            logger.LogWarning("SetLockoutEndDateAsync (lock) failed for user '{UserId}': {Errors}",
+            logger.LogWarning("SetLockoutEndDateAsync (lock) failed for user '{TargetUserId}': {Errors}",
                 userId, string.Join(", ", result.Errors.Select(e => e.Description)));
             return Result.Failure(ErrorMessages.Admin.LockFailed);
         }
@@ -340,7 +340,7 @@ internal class AdminService(
         // Audit first (LogAsync never throws), then revoke; the user cache is evicted even if revocation throws.
         await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
-        logger.LogWarning("User '{UserId}' has been locked out by admin '{CallerUserId}'",
+        logger.LogWarning("User '{TargetUserId}' has been locked out by admin '{CallerUserId}'",
             userId, callerUserId);
 
         try
@@ -376,7 +376,7 @@ internal class AdminService(
 
         if (!result.Succeeded)
         {
-            logger.LogWarning("SetLockoutEndDateAsync (unlock) failed for user '{UserId}': {Errors}",
+            logger.LogWarning("SetLockoutEndDateAsync (unlock) failed for user '{TargetUserId}': {Errors}",
                 userId, string.Join(", ", result.Errors.Select(e => e.Description)));
             return Result.Failure(ErrorMessages.Admin.UnlockFailed);
         }
@@ -385,7 +385,7 @@ internal class AdminService(
         await userManager.ResetAccessFailedCountAsync(user);
 
         await InvalidateUserCacheAsync(userId);
-        logger.LogInformation("User '{UserId}' has been unlocked by admin '{CallerUserId}'",
+        logger.LogInformation("User '{TargetUserId}' has been unlocked by admin '{CallerUserId}'",
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminUnlockUser, userId: callerUserId,
@@ -470,7 +470,7 @@ internal class AdminService(
             var result = await userManager.DeleteAsync(user);
             if (!result.Succeeded)
             {
-                logger.LogWarning("DeleteAsync failed for user '{UserId}': {Errors}",
+                logger.LogWarning("DeleteAsync failed for user '{TargetUserId}': {Errors}",
                     userId, string.Join(", ", result.Errors.Select(e => e.Description)));
                 deletionResult = Result.Failure(ErrorMessages.Admin.DeleteFailed);
                 return;
@@ -504,13 +504,13 @@ internal class AdminService(
             var avatarDeleteResult = await fileStorageService.DeleteAsync($"avatars/{userId}.webp", cancellationToken);
             if (!avatarDeleteResult.IsSuccess)
             {
-                logger.LogWarning("Failed to delete avatar for user {UserId} during admin deletion: {Error}",
+                logger.LogWarning("Failed to delete avatar for user {TargetUserId} during admin deletion: {Error}",
                     userId, avatarDeleteResult.Error);
             }
         }
 
         await InvalidateUserCacheAsync(userId);
-        logger.LogWarning("User '{UserId}' has been deleted by admin '{CallerUserId}'",
+        logger.LogWarning("User '{TargetUserId}' has been deleted by admin '{CallerUserId}'",
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminDeleteUser, userId: callerUserId,
@@ -580,13 +580,13 @@ internal class AdminService(
 
         if (!confirmResult.Succeeded)
         {
-            logger.LogWarning("ConfirmEmailAsync failed for user '{UserId}': {Errors}",
+            logger.LogWarning("ConfirmEmailAsync failed for user '{TargetUserId}': {Errors}",
                 userId, string.Join(", ", confirmResult.Errors.Select(e => e.Description)));
             return Result.Failure(ErrorMessages.Admin.EmailVerificationFailed);
         }
 
         await InvalidateUserCacheAsync(userId);
-        logger.LogInformation("Email for user '{UserId}' manually verified by admin '{CallerUserId}'",
+        logger.LogInformation("Email for user '{TargetUserId}' manually verified by admin '{CallerUserId}'",
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminVerifyEmail, userId: callerUserId,
@@ -620,7 +620,7 @@ internal class AdminService(
         var model = new AdminResetPasswordModel(resetUrl, _emailTokenOptions.Lifetime.ToHumanReadable());
         await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminResetPassword, model, email, cancellationToken);
 
-        logger.LogInformation("Password reset email sent for user '{UserId}' by admin '{CallerUserId}'",
+        logger.LogInformation("Password reset email sent for user '{TargetUserId}' by admin '{CallerUserId}'",
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminSendPasswordReset, userId: callerUserId,
@@ -659,7 +659,7 @@ internal class AdminService(
         var disableResult = await userManager.SetTwoFactorEnabledAsync(user, false);
         if (!disableResult.Succeeded)
         {
-            logger.LogWarning("SetTwoFactorEnabledAsync (disable) failed for user '{UserId}': {Errors}",
+            logger.LogWarning("SetTwoFactorEnabledAsync (disable) failed for user '{TargetUserId}': {Errors}",
                 userId, string.Join(", ", disableResult.Errors.Select(e => e.Description)));
             return Result.Failure(ErrorMessages.Admin.DisableTwoFactorFailed);
         }
@@ -673,7 +673,7 @@ internal class AdminService(
         await auditService.LogAsync(AuditActions.AdminDisableTwoFactor, userId: callerUserId,
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
             metadata: metadata, ct: cancellationToken);
-        logger.LogWarning("Two-factor authentication disabled for user '{UserId}' by admin '{CallerUserId}'",
+        logger.LogWarning("Two-factor authentication disabled for user '{TargetUserId}' by admin '{CallerUserId}'",
             userId, callerUserId);
 
         try
@@ -683,7 +683,7 @@ internal class AdminService(
         catch (Exception ex)
         {
             // Log before the finally: if the revocation throws too, its exception replaces this one.
-            logger.LogError(ex, "Authenticator reset failed for user '{UserId}' during admin 2FA disable", userId);
+            logger.LogError(ex, "Authenticator reset failed for user '{TargetUserId}' during admin 2FA disable", userId);
             throw;
         }
         finally
@@ -738,7 +738,7 @@ internal class AdminService(
         var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
         if (!roleResult.Succeeded)
         {
-            logger.LogWarning("User '{UserId}' created but default role assignment failed", user.Id);
+            logger.LogWarning("User '{TargetUserId}' created but default role assignment failed", user.Id);
         }
 
         // Send invitation email with password reset link
@@ -749,7 +749,7 @@ internal class AdminService(
         var invitationModel = new InvitationModel(setPasswordUrl, _emailTokenOptions.Lifetime.ToHumanReadable());
         await templatedEmailSender.SendSafeAsync(EmailTemplateNames.Invitation, invitationModel, input.Email, cancellationToken);
 
-        logger.LogInformation("User '{UserId}' created via admin invitation by admin '{CallerUserId}'",
+        logger.LogInformation("User '{TargetUserId}' created via admin invitation by admin '{CallerUserId}'",
             user.Id, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminCreateUser, userId: callerUserId,

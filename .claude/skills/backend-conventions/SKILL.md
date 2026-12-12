@@ -98,7 +98,7 @@ return Result<Guid>.Success(entity.Id);
 return Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
 
 // Runtime values go in server-side logs, never in client responses
-logger.LogWarning("Operation failed for user '{UserId}': {Errors}", userId, errors);
+logger.LogWarning("Operation failed for user '{TargetUserId}': {Errors}", userId, errors);
 return Result.Failure(ErrorMessages.Admin.DeleteFailed);
 ```
 
@@ -260,4 +260,4 @@ Run: `dotnet run --project src/backend/MyProject.AppHost` - launches PostgreSQL,
 
 **Static logger**: `Serilog.Log` is the console-only bootstrap logger (`preserveStaticLogger: true`) and only `Program.cs` writes to it (`BootstrapLoggerTests` enforces). Everywhere else, log through `ILogger<T>` or the DI `Serilog.ILogger`, so the events follow `Serilog:MinimumLevel` and reach OpenTelemetry.
 
-**Actor tags**: `RequestLogEnrichmentMiddleware` and the job dispatcher tag logs with `UserId` and `ActorScope`; use the `LogPropertyNames` and `ActorScopes` constants (Infrastructure/Logging) for these, never literals. Never put an email or username into `LogContext` or `IDiagnosticContext`. A message template that names its own `{UserId}` overrides the context value on that event, so name the caller `{CallerUserId}` when the template's `{UserId}` is a target.
+**Actor tags**: `RequestLogEnrichmentMiddleware` and the job dispatcher tag logs with `UserId` and `ActorScope`; use the `LogPropertyNames` and `ActorScopes` constants (Infrastructure/Logging) for these, never literals. Never put an email or username into `LogContext` or `IDiagnosticContext`. A message template that names its own `{UserId}` overrides the context value on that event, so name `{UserId}` only for the actor (the self-service caller) and `{TargetUserId}` for any other user, such as an admin target (with the actor as `{CallerUserId}`) or the account of an anonymous flow. The audit service names the user its event records `{AuditUserId}`, because on an anonymous sign-in failure that is the targeted account, not the actor. `LogTemplateTests` (Architecture.Tests) pins the methods allowed to name `{UserId}`.

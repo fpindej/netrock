@@ -22,7 +22,7 @@ internal sealed class ExpiredEmailTokenCleanupJob(
 
     /// <summary>
     /// Grace period before deleting expired tokens. Avoids a race condition where a token
-    /// expires at the exact moment it is being resolved — the auth service has loaded the
+    /// expires at the exact moment it is being resolved - the auth service has loaded the
     /// token (still valid) but hasn't called SaveChangesAsync yet, while the cleanup job
     /// deletes the now-expired row, causing a DbUpdateConcurrencyException.
     /// </summary>

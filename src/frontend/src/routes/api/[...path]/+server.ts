@@ -79,7 +79,7 @@ function isOriginAllowed(request: Request, url: URL): boolean {
 
 	// Browsers always send Origin on cross-origin requests and on same-origin
 	// POST/PUT/PATCH/DELETE. A missing Origin on an unsafe method means either
-	// a same-origin request from an older browser or a non-browser client —
+	// a same-origin request from an older browser or a non-browser client,
 	// both are safe to allow through.
 	if (!origin) {
 		return true;

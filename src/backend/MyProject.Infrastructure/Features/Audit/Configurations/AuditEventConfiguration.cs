@@ -29,7 +29,7 @@ internal class AuditEventConfiguration : IEntityTypeConfiguration<AuditEvent>
         builder.Property(x => x.CreatedAt)
             .IsRequired();
 
-        // No FK on UserId — users are hard-deleted and audit records must survive deletion.
+        // No FK on UserId - users are hard-deleted and audit records must survive deletion.
         builder.HasIndex(x => x.UserId);
         builder.HasIndex(x => x.Action);
         builder.HasIndex(x => x.CreatedAt);

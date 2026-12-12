@@ -39,12 +39,6 @@ internal class UserContext(IHttpContextAccessor httpContextAccessor) : IUserCont
     public bool IsAuthenticated => UserId.HasValue;
 
     /// <inheritdoc />
-    public bool IsInRole(string role)
-    {
-        return httpContextAccessor.HttpContext?.User.IsInRole(role) ?? false;
-    }
-
-    /// <inheritdoc />
     public bool HasPermission(string permission)
     {
         return PermissionEvaluator.HasPermission(httpContextAccessor.HttpContext?.User, permission);

@@ -35,7 +35,7 @@ internal static class HostingExtensions
         var hostingOptions = app.ApplicationServices
             .GetRequiredService<IOptions<HostingOptions>>().Value;
 
-        // Forwarded headers — trust configured reverse proxy networks/addresses
+        // Forwarded headers - trust configured reverse proxy networks/addresses
         var forwardedHeadersOptions = new ForwardedHeadersOptions
         {
             ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
@@ -53,7 +53,7 @@ internal static class HostingExtensions
 
         app.UseForwardedHeaders(forwardedHeadersOptions);
 
-        // HTTPS scheme override — for TLS-terminating proxies that connect over HTTP internally
+        // HTTPS scheme override - for TLS-terminating proxies that connect over HTTP internally
         if (hostingOptions.ForceHttps)
         {
             app.Use(async (context, next) =>

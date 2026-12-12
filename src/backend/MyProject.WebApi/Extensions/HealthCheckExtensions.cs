@@ -53,9 +53,9 @@ internal static class HealthCheckExtensions
     /// <summary>
     /// Maps health check endpoints with rate limiting disabled:
     /// <list type="bullet">
-    ///   <item><c>/health</c> — all checks, JSON response</item>
-    ///   <item><c>/health/ready</c> — readiness checks only (DB), JSON response</item>
-    ///   <item><c>/health/live</c> — no checks, always 200 Healthy, plain text</item>
+    ///   <item><c>/health</c> - all checks, JSON response</item>
+    ///   <item><c>/health/ready</c> - readiness checks only (DB), JSON response</item>
+    ///   <item><c>/health/live</c> - no checks, always 200 Healthy, plain text</item>
     /// </list>
     /// </summary>
     /// <param name="app">The web application.</param>

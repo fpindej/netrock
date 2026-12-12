@@ -34,13 +34,6 @@ public interface IUserContext
     bool IsAuthenticated { get; }
 
     /// <summary>
-    /// Determines whether the current user belongs to the specified role.
-    /// </summary>
-    /// <param name="role">The role name to check.</param>
-    /// <returns><c>true</c> if the user is in the role; otherwise <c>false</c>.</returns>
-    bool IsInRole(string role);
-
-    /// <summary>
     /// Determines whether the current user has the specified permission, decided by
     /// <see cref="PermissionEvaluator.HasPermission"/> from the access token's permission claims.
     /// A platform operator role grants every permission through the wildcard claim.

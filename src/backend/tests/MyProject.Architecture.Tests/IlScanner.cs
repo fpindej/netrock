@@ -67,6 +67,27 @@ internal static partial class IlScanner
     }
 
     /// <summary>
+    /// Returns every method in the assembly that loads a string literal matching
+    /// <paramref name="isTarget"/>, named as written in source like <see cref="FindMethodsReferencing"/>.
+    /// The compiler folds concatenated constants into one literal, so a log message template split over
+    /// several lines is matched as a whole.
+    /// </summary>
+    /// <param name="assemblyPath">The path of the assembly to scan.</param>
+    /// <param name="isTarget">Whether a loaded string literal is one of the literals searched for.</param>
+    /// <returns>The distinct names of the source methods that load a matching literal.</returns>
+    public static IReadOnlyList<string> FindMethodsLoadingString(string assemblyPath, Func<string, bool> isTarget)
+    {
+        using var module = ModuleDefinition.ReadModule(assemblyPath);
+
+        return module.GetTypes()
+            .SelectMany(type => type.Methods)
+            .Where(m => m.HasBody && m.Body.Instructions.Any(i => i.Operand is string literal && isTarget(literal)))
+            .Select(SourceMethodName)
+            .Distinct()
+            .ToList();
+    }
+
+    /// <summary>
     /// The full name of the method's declaring type without generic arguments, for example
     /// <c>Microsoft.AspNetCore.Identity.RoleManager`1</c>.
     /// </summary>
@@ -77,14 +98,15 @@ internal static partial class IlScanner
     /// that method: a state machine type <c>&lt;Method&gt;d__4</c> (or <c>&lt;&lt;Method&gt;b__4_0&gt;d</c>
     /// for an async lambda), a lambda <c>&lt;Method&gt;b__4_0</c> and a local function
     /// <c>&lt;Method&gt;g__Local|4_0</c>. Closure classes (<c>&lt;&gt;c</c>,
-    /// <c>&lt;&gt;c__DisplayClass4_0</c>) only hold such methods and are skipped.
+    /// <c>&lt;&gt;c__DisplayClass4_0</c>) only hold such methods and are skipped. A top-level type whose
+    /// name starts with <c>&lt;</c>, such as a source-generated file-local type, is kept as it is.
     /// </summary>
     private static string SourceMethodName(MethodDefinition method)
     {
         var name = method.Name;
         var type = method.DeclaringType;
 
-        while (type.Name.StartsWith('<'))
+        while (type.Name.StartsWith('<') && type.DeclaringType is not null)
         {
             var stateMachine = StateMachineTypeName().Match(type.Name);
             if (stateMachine.Success)

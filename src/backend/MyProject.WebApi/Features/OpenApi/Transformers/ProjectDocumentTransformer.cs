@@ -39,7 +39,7 @@ internal sealed class ProjectDocumentTransformer : IOpenApiDocumentTransformer
                                     Set `rememberMe: true` in the login request body to persist cookies across browser restarts.
                                     When `false` (default), session cookies are used and expire when the browser closes.
 
-                                    Both methods work simultaneously — tokens are always returned in the response body.
+                                    Both methods work simultaneously - tokens are always returned in the response body.
                                     Cookies are only set when `?useCookies=true` is passed.
                                     """;
 

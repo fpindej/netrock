@@ -45,7 +45,7 @@ public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicatio
 
         var response = await _client.SendAsync(request);
 
-        // GET should never be blocked by CSRF middleware — any non-403 proves it passed through
+        // GET should never be blocked by CSRF middleware - any non-403 proves it passed through
         Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
@@ -80,7 +80,7 @@ public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicatio
 
         var response = await _client.SendAsync(request);
 
-        // No Origin header means same-origin or non-browser — never blocked
+        // No Origin header means same-origin or non-browser - never blocked
         Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
@@ -97,7 +97,7 @@ public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicatio
         Assert.NotEqual(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    // ── Disallowed Origin — blocked ─────────────────────────────────
+    // ── Disallowed Origin - blocked ─────────────────────────────────
 
     [Theory]
     [InlineData("POST")]

@@ -78,7 +78,7 @@ public sealed class RateLimitingOptions
 
         /// <summary>
         /// Gets or sets the maximum number of requests to queue when the permit limit is exhausted.
-        /// Defaults to 0 (no queuing — immediate rejection with 429).
+        /// Defaults to 0 (no queuing - immediate rejection with 429).
         /// </summary>
         [Range(0, 1000)]
         public int QueueLimit { get; [UsedImplicitly] init; }

@@ -62,7 +62,7 @@ public static class ServiceCollectionExtensions
                 serverOptions.ShutdownTimeout = TimeSpan.FromSeconds(30);
             });
 
-            // Register recurring job definitions — add new jobs here.
+            // Register recurring job definitions - add new jobs here.
             services.AddScoped<ExpiredRefreshTokenCleanupJob>();
             services.AddScoped<IRecurringJobDefinition>(sp =>
                 sp.GetRequiredService<ExpiredRefreshTokenCleanupJob>());
@@ -75,7 +75,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<IRecurringJobDefinition>(sp =>
                 sp.GetRequiredService<ExpiredTwoFactorChallengeCleanupJob>());
 
-            // Register fire-and-forget job classes — Hangfire resolves them from DI when executed.
+            // Register fire-and-forget job classes - Hangfire resolves them from DI when executed.
             // Example: backgroundJobClient.Enqueue<ExampleFireAndForgetJob>(job => job.ExecuteAsync("hello"));
             services.AddScoped<ExampleFireAndForgetJob>();
 
