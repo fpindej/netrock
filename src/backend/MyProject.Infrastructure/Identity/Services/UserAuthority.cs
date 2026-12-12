@@ -6,14 +6,16 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <summary>
 /// The effective authority a user holds in one tenant scope, produced by
 /// <see cref="IRoleAuthorityResolver"/>. Every authority decision derived from roles (token
-/// claims, the current-user permission list, hierarchy checks and the escalation guard) reads
-/// from this record rather than querying roles directly.
+/// claims, the current-user permission list, hierarchy checks, the escalation guard and role
+/// management authority, which reads the rank, the held permissions and the held role ids)
+/// reads from this record rather than querying roles directly.
 /// <para>
 /// Multitenancy seam: today this is a single combined view. A later change splits it per scope
 /// (platform and tenant ranks and permission sets) with <see cref="HierarchyRank"/> and
 /// <see cref="Permissions"/> remaining the combined values consumers read.
 /// </para>
 /// </summary>
+/// <param name="RoleIds">The ids of the roles the user holds in the scope.</param>
 /// <param name="RoleNames">The display names of the roles the user holds in the scope.</param>
 /// <param name="HierarchyRank">
 /// The highest rank among the held roles, or <c>0</c> when the user holds none. In a future
@@ -25,6 +27,7 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// permissions, or the ordinal union of the held roles' permission claims.
 /// </param>
 internal sealed record UserAuthority(
+    IReadOnlyList<Guid> RoleIds,
     IReadOnlyList<string> RoleNames,
     int HierarchyRank,
     IReadOnlySet<string> Permissions)
@@ -40,5 +43,5 @@ internal sealed record UserAuthority(
     /// no roles, rank <c>0</c> and no permissions. Its collections are immutable.
     /// </summary>
     public static UserAuthority Empty { get; } =
-        new([], 0, FrozenSet<string>.Empty);
+        new([], [], 0, FrozenSet<string>.Empty);
 }

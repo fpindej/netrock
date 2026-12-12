@@ -205,7 +205,7 @@ public class AuditServiceTests : IDisposable
 
         // Event targeting the user (performed by admin)
         await _sut.LogAsync(AuditActions.AdminLockUser, userId: actorId,
-            targetEntityType: "User", targetEntityId: targetUserId);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: targetUserId);
 
         var result = await _sut.GetUserAuditEventsAsync(targetUserId, pageNumber: 1, pageSize: 10);
 
@@ -227,6 +227,26 @@ public class AuditServiceTests : IDisposable
 
         Assert.Equal(1, result.TotalCount);
         Assert.Single(result.Events);
+    }
+
+    [Fact]
+    public async Task GetUserAuditEventsAsync_IgnoresTargetMatchesOfOtherEntityTypes()
+    {
+        var actorId = Guid.NewGuid();
+        var sharedId = Guid.NewGuid();
+
+        // Same id, but the events target a role and an untyped entity, not the user account
+        await _sut.LogAsync(AuditActions.AdminUpdateRole, userId: actorId,
+            targetEntityType: AuditTargetTypes.Role, targetEntityId: sharedId);
+        await _sut.LogAsync(AuditActions.AdminDeleteRole, userId: actorId, targetEntityId: sharedId);
+        await _sut.LogAsync(AuditActions.AdminLockUser, userId: actorId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: sharedId);
+
+        var result = await _sut.GetUserAuditEventsAsync(sharedId, pageNumber: 1, pageSize: 10);
+
+        var only = Assert.Single(result.Events);
+        Assert.Equal(AuditActions.AdminLockUser, only.Action);
+        Assert.Equal(1, result.TotalCount);
     }
 
     [Fact]

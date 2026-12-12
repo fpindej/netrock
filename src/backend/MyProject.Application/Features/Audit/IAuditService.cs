@@ -5,7 +5,7 @@ namespace MyProject.Application.Features.Audit;
 /// <summary>
 /// Provides audit logging and retrieval capabilities.
 /// <para>
-/// <see cref="LogAsync"/> never throws — failures are silently logged to prevent
+/// <see cref="LogAsync"/> never throws - failures are silently logged to prevent
 /// audit instrumentation from breaking the main operation.
 /// </para>
 /// </summary>
@@ -29,7 +29,10 @@ public interface IAuditService
         CancellationToken ct = default);
 
     /// <summary>
-    /// Gets a paginated list of audit events for a specific user, ordered by most recent first.
+    /// Gets a paginated list of audit events for a specific user, ordered by most recent first:
+    /// events the user performed, plus events whose target is the user account
+    /// (<see cref="AuditTargetTypes.User"/>). Events targeting other entity types never match,
+    /// even when their target id equals <paramref name="userId"/>. Performs no authorization.
     /// </summary>
     /// <param name="userId">The user whose audit events to retrieve.</param>
     /// <param name="pageNumber">The page number (1-based).</param>

@@ -7,7 +7,7 @@ namespace MyProject.Application.Identity.Constants;
 /// <para>
 /// Permissions are stored as <c>ClaimType = "permission"</c> in <c>AspNetRoleClaims</c>
 /// and embedded in the JWT. The <see cref="All"/> collection is discovered via reflection
-/// so that adding a new <c>public const string</c> field is sufficient — no manual registration required.
+/// so that adding a new <c>public const string</c> field is sufficient - no manual registration required.
 /// </para>
 /// <para>
 /// Roles with <c>GrantsAllPermissions</c> receive a single <see cref="Wildcard"/> claim in the JWT
@@ -58,7 +58,11 @@ public static class AppPermissions
         /// <summary>View the role list and details.</summary>
         public const string View = "roles.view";
 
-        /// <summary>Create, edit, and delete custom roles and assign permissions to any role.</summary>
+        /// <summary>
+        /// Create custom roles, and edit, delete or set the permissions of roles ranked below you
+        /// when you hold every permission they grant. The description of a role you hold can
+        /// always be edited.
+        /// </summary>
         public const string Manage = "roles.manage";
     }
 
@@ -88,7 +92,7 @@ public static class AppPermissions
 
     /// <summary>
     /// All defined permission values, discovered automatically from nested static class constants.
-    /// Adding a new permission constant is sufficient — no manual registration required.
+    /// Adding a new permission constant is sufficient - no manual registration required.
     /// </summary>
     public static readonly IReadOnlyList<string> All = DiscoverPermissions()
         .Select(p => p.Value)

@@ -26,7 +26,8 @@ internal record AdminUserListResponse(List<AdminUserResponse> Items, int TotalCo
 internal record AdminRoleResponse(Guid Id, string Name, string? Description, bool IsSystem, int UserCount,
     int Rank, bool GrantsAllPermissions);
 internal record RoleDetailResponse(Guid Id, string Name, string? Description, bool IsSystem,
-    List<string> Permissions, int UserCount, int Rank, bool GrantsAllPermissions);
+    List<string> Permissions, int UserCount, int Rank, bool GrantsAllPermissions, bool CanManage,
+    bool CanEditDescription);
 internal record CreateRoleResponse(Guid Id);
 internal record PermissionGroupResponse(string Category, List<string> Permissions);
 
