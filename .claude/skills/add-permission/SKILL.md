@@ -9,17 +9,18 @@ Adds a permission constant across backend and frontend.
 
 **Backend:**
 
-1. Add `public const string` field to the appropriate nested class in `src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs`:
+1. Add `public const string` field to the appropriate nested class in `src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs`. A new nested class declares the scope of its permissions with `[PermissionScope]`:
    ```csharp
+   [PermissionScope(RoleScope.Tenant)]
    public static class Orders
    {
        public const string View = "orders.view";
        public const string Manage = "orders.manage";
    }
    ```
-   `AppPermissions.All` discovers permissions via reflection - no manual registration needed.
+   `AppPermissions.All` discovers permissions via reflection - no manual registration needed. There is no default scope: discovery throws when a nested class lacks the attribute. Use `RoleScope.Tenant` unless the permission controls the platform itself (like `Jobs` or `OAuthProviders`): a `RoleScope.Platform` permission is only effective on platform-scope roles. Pin the new class's scope in `AppPermissionsTests.PermissionClass_ShouldDeclareExpectedScope` (`src/backend/tests/MyProject.Unit.Tests/Application/AppPermissionsTests.cs`).
 2. Add `[RequirePermission(AppPermissions.Orders.View)]` to the relevant controller actions
-3. *(Optional)* Add the permission to a role's `DefaultPermissions` in `AppRoles.Definitions` (`src/backend/MyProject.Application/Identity/Constants/AppRoles.cs`) - the startup seeder applies it additively
+3. *(Optional)* Add the permission to a role's `DefaultPermissions` in `AppRoles.Definitions` (`src/backend/MyProject.Application/Identity/Constants/AppRoles.cs`) - the startup seeder adds missing defaults without removing runtime grants. A platform-scope permission may only be a default of a platform-scope role: listing it on a tenant-scope role fails startup validation, and the seeder revokes any platform-scope permission stored on a tenant-scope role
 4. Verify: `dotnet build src/backend/MyProject.slnx`
 
 **Frontend:**

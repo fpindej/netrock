@@ -11,6 +11,12 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// their role metadata and their permission claims in a single query, joining
 /// <c>UserRoles</c> to <c>Roles</c> and role claims by role id.
 /// <para>
+/// Permissions: a held platform-operator role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>)
+/// yields exactly the wildcard. Otherwise each role contributes only its effective claims
+/// (<see cref="RolePermissionPolicy.Effective"/>), so platform-scope claims on a tenant-scope role and
+/// unknown stored values are ignored, and a grants-all flag on a tenant-scope role grants nothing.
+/// </para>
+/// <para>
 /// Single-tenant behaviour: <see cref="TenantScopeKind.SingleTenant"/> and
 /// <see cref="TenantScopeKind.System"/> both resolve every role the user holds. Every other kind
 /// fails closed to <see cref="UserAuthority.Empty"/>: <see cref="TenantScopeKind.Unresolved"/>
@@ -51,6 +57,7 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
                     r.Id,
                     r.Name,
                     r.Rank,
+                    r.Scope,
                     r.GrantsAllPermissions,
                     Permissions = dbContext.RoleClaims
                         .Where(rc => rc.RoleId == r.Id
@@ -66,9 +73,10 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
             return UserAuthority.Empty;
         }
 
-        var permissions = roles.Any(r => r.GrantsAllPermissions)
+        var permissions = roles.Any(r => RoleAuthorityRules.IsPlatformOperatorRole(r.Scope, r.GrantsAllPermissions))
             ? UserAuthority.WildcardOnly
-            : roles.SelectMany(r => r.Permissions).OfType<string>().ToFrozenSet(StringComparer.Ordinal);
+            : roles.SelectMany(r => RolePermissionPolicy.Effective(r.Scope, r.Permissions))
+                .ToFrozenSet(StringComparer.Ordinal);
 
         return new UserAuthority(
             RoleIds: roles.Select(r => r.Id).ToList(),

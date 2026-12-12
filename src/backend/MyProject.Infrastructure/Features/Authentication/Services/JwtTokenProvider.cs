@@ -51,8 +51,9 @@ internal class JwtTokenProvider(
 
         // Single-tenant: every token carries the user's full authority. With multitenancy this
         // scope becomes the refresh token's active tenant, so a refresh re-mints the same tenant.
-        // A grants-all role yields a single wildcard permission claim instead of per-permission
-        // claims, keeping the token constant-size and never stale when permissions are added.
+        // A platform-operator role yields a single wildcard permission claim instead of
+        // per-permission claims, keeping the token constant-size and never stale when permissions
+        // are added. Other roles contribute only the permissions their scope allows.
         var authority = await roleAuthorityResolver.ResolveAsync(user.Id, TenantScope.SingleTenant);
         claims.AddRange(authority.RoleNames.Select(role => new Claim(ClaimTypes.Role, role)));
         claims.AddRange(authority.Permissions.Select(p => new Claim(AppPermissions.ClaimType, p)));

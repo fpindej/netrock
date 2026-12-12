@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -6,9 +7,12 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using MyProject.Application.Caching.Constants;
+using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Audit.Models;
+using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence.Options;
 using MyProject.Shared;
 using Serilog;
@@ -36,7 +40,12 @@ public static class ApplicationBuilderExtensions
             await ApplyMigrationsAsync(services);
         }
 
-        await SeedRolesAsync(services);
+        await SeedRolesAsync(
+            services.GetRequiredService<RoleManager<ApplicationRole>>(),
+            services.GetRequiredService<MyProjectDbContext>(),
+            services.GetRequiredService<HybridCache>(),
+            services.GetRequiredService<TimeProvider>(),
+            Log.Logger);
         await SeedUsersFromConfigurationAsync(services);
     }
 
@@ -74,17 +83,38 @@ public static class ApplicationBuilderExtensions
     }
 
     /// <summary>
-    /// Upserts the built-in roles from <see cref="AppRoles.Definitions"/>: creates missing roles
-    /// with their metadata, updates existing roles only when metadata drifted (no writes on a
-    /// converged database), and additively seeds missing default permission claims so operator
-    /// customizations are preserved. A failed role upsert aborts startup: running with wrong
-    /// role metadata could strip every superuser of the wildcard and lock all admins out.
+    /// Upserts the built-in roles from <see cref="AppRoles.Definitions"/> and enforces the role
+    /// scope invariants. In order:
+    /// <list type="number">
+    /// <item>validates the definitions (<see cref="ValidateRoleDefinitions"/>);</item>
+    /// <item>aborts startup while a stored role's scope is not exactly one of the
+    /// <see cref="RoleScope"/> names, before any role is read or written;</item>
+    /// <item>creates missing roles with their metadata and converges the metadata of drifted
+    /// roles (no writes on a converged database), rotating the holders' security stamps when a
+    /// role's scope or grants-all flag changes;</item>
+    /// <item>additively seeds missing default permission claims, so operator customizations are
+    /// preserved;</item>
+    /// <item>aborts startup while a stored tenant-scope role is flagged to grant all permissions;</item>
+    /// <item>revokes platform-scope permission claims stored on tenant-scope roles, the one
+    /// exception to additive seeding.</item>
+    /// </list>
+    /// A failed role upsert aborts startup: running with wrong role metadata could strip every
+    /// platform operator of the wildcard and lock all admins out.
     /// </summary>
-    private static async Task SeedRolesAsync(IServiceProvider serviceProvider)
+    /// <param name="roleManager">The role manager, sharing <paramref name="dbContext"/>.</param>
+    /// <param name="dbContext">The database context the roles are seeded in.</param>
+    /// <param name="hybridCache">The cache whose user entries are evicted after stamp rotations.</param>
+    /// <param name="timeProvider">The clock for the revocation audit events.</param>
+    /// <param name="log">The logger to write to.</param>
+    internal static async Task SeedRolesAsync(
+        RoleManager<ApplicationRole> roleManager,
+        MyProjectDbContext dbContext,
+        HybridCache hybridCache,
+        TimeProvider timeProvider,
+        ILogger log)
     {
-        ValidateRoleDefinitions();
-
-        var roleManager = serviceProvider.GetRequiredService<RoleManager<ApplicationRole>>();
+        ValidateRoleDefinitions(AppRoles.Definitions);
+        await EnsureEveryRoleScopeIsKnownAsync(dbContext);
 
         foreach (var definition in AppRoles.Definitions)
         {
@@ -92,107 +122,206 @@ public static class ApplicationBuilderExtensions
 
             if (role is null)
             {
-                role = new ApplicationRole
-                {
-                    Name = definition.Name,
-                    Description = definition.Description,
-                    IsSystem = definition.IsSystem,
-                    Rank = definition.Rank,
-                    GrantsAllPermissions = definition.GrantsAllPermissions
-                };
-
-                var createResult = await roleManager.CreateAsync(role);
-                if (!createResult.Succeeded)
-                {
-                    var errors = string.Join("; ", createResult.Errors.Select(e => e.Description));
-                    throw new InvalidOperationException(
-                        $"Seeding failed to create role '{definition.Name}': {errors}");
-                }
-
-                Log.Information("Seed: created role {RoleName}", definition.Name);
+                role = await CreateRoleAsync(roleManager, definition, log);
             }
-            else
+            else if (HasMetadataDrift(role, definition))
             {
-                await UpdateRoleMetadataIfDriftedAsync(serviceProvider, roleManager, role, definition);
+                role = await ConvergeRoleMetadataAsync(dbContext, hybridCache, role.Id, definition, log);
             }
 
             await SeedDefaultPermissionsAsync(roleManager, role, definition);
         }
+
+        await EnsureNoTenantRoleGrantsAllPermissionsAsync(dbContext);
+        await RevokePlatformPermissionsFromTenantRolesAsync(dbContext, hybridCache, timeProvider, log);
     }
 
     /// <summary>
-    /// Validates invariants of <see cref="AppRoles.Definitions"/> before seeding.
-    /// The lockout invariant relies on grants-all roles sitting at the top of the hierarchy
-    /// (only then can the last holder always be reached by another holder), so every
-    /// grants-all definition must carry the maximum rank among all definitions.
+    /// Validates the invariants of the role definitions before seeding, throwing on the first
+    /// violated rule:
+    /// <list type="number">
+    /// <item>only platform-scope definitions grant all permissions, so a tenant administrator can
+    /// never hold the wildcard;</item>
+    /// <item>every platform-scope rank is above every tenant-scope rank, so no tenant role can
+    /// manage a platform operator;</item>
+    /// <item>tenant-scope definitions list no platform-scope default permissions, which a
+    /// tenant-scope role could never grant;</item>
+    /// <item>platform-scope definitions are system roles, so they cannot be renamed or deleted;</item>
+    /// <item>platform-operator definitions (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>)
+    /// carry the highest rank of all definitions (a tie is allowed), so no other role, not even
+    /// another platform-scope one, outranks an operator: the hierarchy checks alone guard who can
+    /// lock, delete or demote an operator, and the lockout invariant (another operator can always
+    /// reach the last one) relies on it.</item>
+    /// </list>
     /// </summary>
-    private static void ValidateRoleDefinitions()
+    /// <param name="definitions">The role definitions to validate.</param>
+    /// <exception cref="InvalidOperationException">A rule is violated; the message names the offending definitions.</exception>
+    internal static void ValidateRoleDefinitions(IReadOnlyList<RoleDefinition> definitions)
     {
-        var maxRank = AppRoles.Definitions.Max(d => d.Rank);
-        var offending = AppRoles.Definitions
-            .Where(d => d.GrantsAllPermissions && d.Rank != maxRank)
-            .Select(d => d.Name)
-            .ToList();
+        ThrowIfAny(
+            definitions.Where(d => d.GrantsAllPermissions && d.Scope != RoleScope.Platform).Select(d => d.Name),
+            "Only platform-scope roles may grant all permissions");
 
-        if (offending.Count > 0)
+        var platformDefinitions = definitions.Where(d => d.Scope == RoleScope.Platform).ToList();
+        var tenantDefinitions = definitions.Where(d => d.Scope != RoleScope.Platform).ToList();
+
+        if (platformDefinitions.Count > 0 && tenantDefinitions.Count > 0)
         {
-            throw new InvalidOperationException(
-                $"Roles granting all permissions must carry the maximum rank ({maxRank}): " +
-                $"{string.Join(", ", offending)}.");
+            var highestTenantRank = tenantDefinitions.Max(d => d.Rank);
+            ThrowIfAny(
+                platformDefinitions.Where(d => d.Rank <= highestTenantRank).Select(d => d.Name),
+                $"Platform-scope roles must rank above every tenant-scope role (highest tenant rank: {highestTenantRank})");
+        }
+
+        ThrowIfAny(
+            tenantDefinitions
+                .Where(d => d.DefaultPermissions.Any(p => AppPermissions.Platform.Contains(p, StringComparer.Ordinal)))
+                .Select(d => d.Name),
+            "Tenant-scope roles cannot have platform-scope default permissions");
+
+        ThrowIfAny(
+            platformDefinitions.Where(d => !d.IsSystem).Select(d => d.Name),
+            "Platform-scope roles must be system roles");
+
+        if (definitions.Count > 0)
+        {
+            var highestRank = definitions.Max(d => d.Rank);
+            ThrowIfAny(
+                definitions
+                    .Where(d => RoleAuthorityRules.IsPlatformOperatorRole(d.Scope, d.GrantsAllPermissions)
+                                && d.Rank != highestRank)
+                    .Select(d => d.Name),
+                $"Platform-operator roles must carry the highest rank of all roles ({highestRank})");
+        }
+
+        static void ThrowIfAny(IEnumerable<string> offendingRoles, string rule)
+        {
+            var offending = offendingRoles.ToList();
+            if (offending.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Invalid role definitions. {rule}: {string.Join(", ", offending)}.");
+            }
         }
     }
 
     /// <summary>
-    /// Updates a role's metadata columns when they differ from the declarative definition.
-    /// Description is deliberately excluded from drift detection: it is seeded only on create,
-    /// because operators may edit a system role's description at runtime and seeding must not
-    /// revert that. When <c>GrantsAllPermissions</c> transitions from false to true (first run
-    /// against a pre-refactor database), security stamps of users in the role are rotated so
-    /// their old access tokens (which lack the wildcard permission claim) are invalidated; the
-    /// frontend then silently refreshes and receives a wildcard token.
+    /// Creates a missing built-in role with its metadata. A new role has no holders, so no
+    /// security stamps need rotating.
     /// </summary>
-    private static async Task UpdateRoleMetadataIfDriftedAsync(
-        IServiceProvider serviceProvider,
+    /// <returns>The created role.</returns>
+    private static async Task<ApplicationRole> CreateRoleAsync(
         RoleManager<ApplicationRole> roleManager,
-        ApplicationRole role,
-        RoleDefinition definition)
+        RoleDefinition definition,
+        ILogger log)
     {
-        var grantsAllTransitioned = !role.GrantsAllPermissions && definition.GrantsAllPermissions;
-
-        var drifted = role.IsSystem != definition.IsSystem
-                      || role.Rank != definition.Rank
-                      || role.GrantsAllPermissions != definition.GrantsAllPermissions;
-
-        if (!drifted)
+        var role = new ApplicationRole
         {
-            return;
-        }
+            Name = definition.Name,
+            Description = definition.Description,
+            IsSystem = definition.IsSystem,
+            Rank = definition.Rank,
+            Scope = definition.Scope,
+            GrantsAllPermissions = definition.GrantsAllPermissions
+        };
 
-        role.IsSystem = definition.IsSystem;
-        role.Rank = definition.Rank;
-        role.GrantsAllPermissions = definition.GrantsAllPermissions;
-
-        var result = await roleManager.UpdateAsync(role);
-        if (!result.Succeeded)
+        var createResult = await roleManager.CreateAsync(role);
+        if (!createResult.Succeeded)
         {
-            // A partial metadata update (for example a missed GrantsAllPermissions flag) would
-            // leave superusers with neither the wildcard nor claims: a total admin lockout.
-            var errors = string.Join("; ", result.Errors.Select(e => e.Description));
+            var errors = string.Join("; ", createResult.Errors.Select(e => e.Description));
             throw new InvalidOperationException(
-                $"Seeding failed to update metadata for role '{definition.Name}': {errors}");
+                $"Seeding failed to create role '{definition.Name}': {errors}");
         }
 
-        Log.Information("Seed: updated metadata for role {RoleName}", definition.Name);
-
-        if (grantsAllTransitioned)
-        {
-            await RotateSecurityStampsForRoleAsync(serviceProvider, role.Id);
-        }
+        log.Information("Seed: created role {RoleName}", definition.Name);
+        return role;
     }
 
     /// <summary>
-    /// Adds missing default permission claims for a role. Additive-only so permissions granted
-    /// by operators at runtime are never removed by seeding.
+    /// Whether a stored role's metadata columns differ from its definition. Description is
+    /// deliberately excluded: it is seeded only on create, because operators may edit a system
+    /// role's description at runtime and seeding must not revert that.
+    /// </summary>
+    private static bool HasMetadataDrift(ApplicationRole role, RoleDefinition definition)
+        => role.IsSystem != definition.IsSystem
+           || role.Rank != definition.Rank
+           || role.Scope != definition.Scope
+           || role.GrantsAllPermissions != definition.GrantsAllPermissions;
+
+    /// <summary>
+    /// Converges a drifted role's metadata columns to its definition. When the scope or the
+    /// grants-all flag changes, in either direction, what the role grants changes (for example
+    /// the first run after the scope column was added turns the existing <c>Superuser</c> row from
+    /// tenant scope into the platform operator role), so the holders' security stamps are rotated
+    /// in the same transaction: their access tokens carry the old permissions, and the frontend
+    /// silently refreshes them. A change of only the rank or the system flag rotates nothing.
+    /// <para>
+    /// The update is committed through <see cref="SecurityStampRotationExtensions.CommitRoleChangeAsync"/>:
+    /// every attempt re-reads the role from a clean change tracker, a holder written concurrently
+    /// (a failed sign-in) only makes its chunk of holders be read and saved again, a role row
+    /// written concurrently (another instance converging the same role) makes the update retry
+    /// from fresh rows, and startup aborts, naming the role, only when every attempt conflicts.
+    /// The holders' cached stamps are evicted only after the commit. The returned role
+    /// is the instance the context tracks after the commit: later Identity writes for the role must
+    /// use it, because writing a stale instance would revert the converged columns.
+    /// </para>
+    /// </summary>
+    /// <returns>The converged role, tracked by <paramref name="dbContext"/>.</returns>
+    /// <exception cref="InvalidOperationException">Every attempt conflicted with a concurrent change.</exception>
+    private static async Task<ApplicationRole> ConvergeRoleMetadataAsync(
+        MyProjectDbContext dbContext,
+        HybridCache hybridCache,
+        Guid roleId,
+        RoleDefinition definition,
+        ILogger log)
+    {
+        ApplicationRole role;
+        IReadOnlyList<Guid> rotatedUserIds;
+        try
+        {
+            (role, rotatedUserIds) = await dbContext.CommitRoleChangeAsync(async () =>
+            {
+                var storedRole = await dbContext.Roles.SingleAsync(r => r.Id == roleId);
+                var grantsChanged = storedRole.Scope != definition.Scope
+                                    || storedRole.GrantsAllPermissions != definition.GrantsAllPermissions;
+
+                storedRole.IsSystem = definition.IsSystem;
+                storedRole.Rank = definition.Rank;
+                storedRole.Scope = definition.Scope;
+                storedRole.GrantsAllPermissions = definition.GrantsAllPermissions;
+                // Mirrors Identity's role update, so a concurrent edit with the old stamp fails
+                storedRole.ConcurrencyStamp = Guid.NewGuid().ToString();
+
+                IReadOnlyList<Guid> rotated = grantsChanged
+                    ? await dbContext.RotateRoleHolderStampsAsync(roleId, CancellationToken.None)
+                    : [];
+
+                return (storedRole, rotated);
+            }, CancellationToken.None);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new InvalidOperationException(
+                $"Seeding failed to update metadata for role '{definition.Name}': the role or its users " +
+                "kept changing concurrently. Restart the application to retry.", exception);
+        }
+
+        await hybridCache.EvictUserAuthCachesAsync(rotatedUserIds);
+
+        log.Information("Seed: updated metadata for role {RoleName}", definition.Name);
+        if (rotatedUserIds.Count > 0)
+        {
+            log.Information("Seed: rotated security stamps for {UserCount} user(s) in role '{RoleId}'",
+                rotatedUserIds.Count, roleId);
+        }
+
+        return role;
+    }
+
+    /// <summary>
+    /// Adds missing default permission claims for a role. Additive: permissions granted by
+    /// operators at runtime are never removed here (see
+    /// <see cref="RevokePlatformPermissionsFromTenantRolesAsync"/> for the one exception).
     /// </summary>
     private static async Task SeedDefaultPermissionsAsync(
         RoleManager<ApplicationRole> roleManager,
@@ -220,37 +349,196 @@ public static class ApplicationBuilderExtensions
     }
 
     /// <summary>
-    /// Rotates security stamps for all users in a role, invalidating their current access tokens.
-    /// Refresh tokens are intentionally preserved so the frontend can silently re-authenticate
-    /// and obtain a new JWT with updated permission claims.
+    /// Aborts startup while a stored role's scope is anything but exactly <c>'Tenant'</c> or
+    /// <c>'Platform'</c>, such as a manual edit or a value written by a newer version before a
+    /// downgrade. EF throws reading an unknown name, so every request that loads such a role
+    /// (sign-in, token refresh, the role list) would fail; and the values EF does read (a number,
+    /// another letter case, an empty string) can mean something else in C# than in the SQL checks,
+    /// which compare the exact names. Runs before any other role is read or written, so the message
+    /// names a broken built-in role too, and <see cref="RolesWithUnknownScope"/> compares the stored
+    /// text in SQL, so this check never reads the broken value itself.
     /// </summary>
-    private static async Task RotateSecurityStampsForRoleAsync(IServiceProvider serviceProvider, Guid roleId)
+    /// <exception cref="InvalidOperationException">A role stores an unknown scope; the message names it.</exception>
+    private static async Task EnsureEveryRoleScopeIsKnownAsync(MyProjectDbContext dbContext)
     {
-        var dbContext = serviceProvider.GetRequiredService<MyProjectDbContext>();
-        var userManager = serviceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var hybridCache = serviceProvider.GetRequiredService<HybridCache>();
+        var offending = await RolesWithUnknownScope(dbContext).ToListAsync();
 
-        var userIds = await dbContext.UserRoles
-            .Where(ur => ur.RoleId == roleId)
-            .Select(ur => ur.UserId)
-            .ToListAsync();
-
-        if (userIds.Count == 0) return;
-
-        var users = await dbContext.Users
-            .Where(u => userIds.Contains(u.Id))
-            .ToListAsync();
-
-        foreach (var user in users)
+        if (offending.Count > 0)
         {
-            await userManager.UpdateSecurityStampAsync(user);
-            await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(user.Id));
-            await hybridCache.RemoveAsync(CacheKeys.User(user.Id));
+            throw new InvalidOperationException(
+                "Every role must store Scope as exactly 'Tenant' or 'Platform', but these roles store " +
+                $"another value: {string.Join(", ", offending.Select(name => $"'{name}'"))}. Set Scope to " +
+                "'Tenant' on these roles (the seeder then converges built-in roles to their defined scope) " +
+                "before starting the application.");
+        }
+    }
+
+    /// <summary>
+    /// The names of the roles whose stored scope is neither <see cref="RoleScope.Tenant"/> nor
+    /// <see cref="RoleScope.Platform"/>. On a relational provider the filter compares the stored
+    /// text with the two names and only the name is selected, so the query never converts a stored
+    /// scope back to <see cref="RoleScope"/>.
+    /// </summary>
+    internal static IQueryable<string?> RolesWithUnknownScope(MyProjectDbContext dbContext)
+        => dbContext.Roles
+            .AsNoTracking()
+            .Where(r => r.Scope != RoleScope.Tenant && r.Scope != RoleScope.Platform)
+            .Select(r => r.Name);
+
+    /// <summary>
+    /// Aborts startup while a stored role is flagged to grant all permissions without being
+    /// platform-scope. Such a flag grants nothing (<see cref="RoleAuthorityRules"/> fails closed),
+    /// so the role is not a platform operator, but the row contradicts the rule that only
+    /// platform-scope roles grant everything (a manual edit or a pre-scope custom role) and an
+    /// operator must resolve it deliberately: clear the flag or delete the role. Runs after the
+    /// upserts, so the built-in roles are already converged.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A tenant-scope role grants all permissions; the message names it.</exception>
+    private static async Task EnsureNoTenantRoleGrantsAllPermissionsAsync(MyProjectDbContext dbContext)
+    {
+        // Anything but Platform counts as tenant scope, failing closed
+        var offending = await dbContext.Roles
+            .AsNoTracking()
+            .Where(r => r.GrantsAllPermissions && r.Scope != RoleScope.Platform)
+            .Select(r => r.Name)
+            .ToListAsync();
+
+        if (offending.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Only platform-scope roles may grant all permissions, but these tenant-scope roles are " +
+                $"flagged to: {string.Join(", ", offending.Select(name => $"'{name}'"))}. Clear " +
+                "GrantsAllPermissions on these roles (or delete them) before starting the application.");
+        }
+    }
+
+    /// <summary>
+    /// Revokes platform-scope permission claims stored on tenant-scope roles, the one exception
+    /// to additive seeding. Such claims were granted before roles had a scope. This version never
+    /// honors them (<see cref="RolePermissionPolicy.Effective"/> drops them at every reader), but
+    /// access tokens issued before the upgrade still carry them, so their holders' security stamps
+    /// are rotated, and the claims must not linger in the database. In one transaction the claims
+    /// are deleted, the holders' security stamps rotated, and one
+    /// <see cref="AuditActions.SystemRevokePlatformPermissions"/> event per role recorded (no
+    /// acting user; metadata names the role and the revoked permissions). The audit events share
+    /// the transaction, so a revocation is never committed without its audit trail. The
+    /// transaction is committed through <see cref="SecurityStampRotationExtensions.CommitRoleChangeAsync"/>:
+    /// every attempt re-reads the claims, a holder written concurrently (a failed sign-in) only
+    /// makes its chunk of holders be read and saved again, a claim written concurrently (another
+    /// instance revoking the same claims) makes the revocation retry from fresh rows, and startup
+    /// aborts, naming the roles, only when every attempt conflicts. After the commit the holders' cached
+    /// stamps are evicted and one Warning per role is logged with the role id and the permission
+    /// names. Idempotent: detection runs first, so a database without such claims (every boot
+    /// after the revocation) is not written to.
+    /// </summary>
+    /// <param name="dbContext">The database context the claims are revoked in.</param>
+    /// <param name="hybridCache">The cache whose user entries are evicted after the commit.</param>
+    /// <param name="timeProvider">The clock for the audit events.</param>
+    /// <param name="log">The logger to write to.</param>
+    /// <exception cref="InvalidOperationException">Every attempt conflicted with a concurrent change.</exception>
+    private static async Task RevokePlatformPermissionsFromTenantRolesAsync(
+        MyProjectDbContext dbContext,
+        HybridCache hybridCache,
+        TimeProvider timeProvider,
+        ILogger log)
+    {
+        if (!await PlatformClaimsOnTenantRoles(dbContext).AnyAsync())
+        {
+            return;
         }
 
-        Log.Information("Seed: rotated security stamps for {UserCount} user(s) in role '{RoleId}'",
-            users.Count, roleId);
+        // The revocations of the latest attempt, so a failure can name the roles
+        IReadOnlyList<PlatformPermissionRevocation> revocations = [];
+        IReadOnlyList<Guid> rotatedUserIds;
+        try
+        {
+            rotatedUserIds = await dbContext.CommitRoleChangeAsync(async () =>
+            {
+                var claims = await PlatformClaimsOnTenantRoles(dbContext).ToListAsync();
+                var roleIds = claims.Select(c => c.RoleId).Distinct().ToList();
+                var roleNames = await dbContext.Roles
+                    .Where(r => roleIds.Contains(r.Id))
+                    .ToDictionaryAsync(r => r.Id, r => r.Name);
+
+                revocations = claims
+                    .GroupBy(c => c.RoleId)
+                    .Select(g => new PlatformPermissionRevocation(
+                        g.Key,
+                        roleNames.GetValueOrDefault(g.Key),
+                        g.Select(c => c.ClaimValue).OfType<string>()
+                            .Distinct(StringComparer.Ordinal)
+                            .Order(StringComparer.Ordinal)
+                            .ToList()))
+                    .ToList();
+
+                dbContext.RoleClaims.RemoveRange(claims);
+
+                var rotated = new List<Guid>();
+                var now = timeProvider.GetUtcNow().UtcDateTime;
+                foreach (var revocation in revocations)
+                {
+                    rotated.AddRange(await dbContext.RotateRoleHolderStampsAsync(revocation.RoleId, CancellationToken.None));
+
+                    dbContext.AuditEvents.Add(new AuditEvent
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = null,
+                        Action = AuditActions.SystemRevokePlatformPermissions,
+                        TargetEntityType = AuditTargetTypes.Role,
+                        TargetEntityId = revocation.RoleId,
+                        Metadata = JsonSerializer.Serialize(new
+                        {
+                            role = revocation.RoleName,
+                            permissions = revocation.Permissions
+                        }),
+                        CreatedAt = now
+                    });
+                }
+
+                return rotated;
+            }, CancellationToken.None);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new InvalidOperationException(
+                "Seeding failed to revoke platform-scope permissions from the tenant-scope roles " +
+                $"{string.Join(", ", revocations.Select(r => $"'{r.RoleName}'"))}: their claims or users " +
+                "kept changing concurrently. Restart the application to retry.", exception);
+        }
+
+        await hybridCache.EvictUserAuthCachesAsync(rotatedUserIds);
+
+        foreach (var revocation in revocations)
+        {
+            log.Warning(
+                "Seed: revoked platform-scope permissions {Permissions} from tenant-scope role '{RoleId}': tenant-scope " +
+                "roles cannot hold platform permissions, and its holders' security stamps were rotated",
+                revocation.Permissions, revocation.RoleId);
+        }
     }
+
+    /// <summary>
+    /// Platform-scope permission claims stored on roles that are not platform-scope. Anything but
+    /// <see cref="RoleScope.Platform"/> counts as tenant scope, failing closed.
+    /// </summary>
+    private static IQueryable<IdentityRoleClaim<Guid>> PlatformClaimsOnTenantRoles(MyProjectDbContext dbContext)
+    {
+        var platformPermissions = AppPermissions.Platform;
+
+        return dbContext.RoleClaims.Where(rc =>
+            rc.ClaimType == AppPermissions.ClaimType
+            && rc.ClaimValue != null
+            && platformPermissions.Contains(rc.ClaimValue)
+            && dbContext.Roles.Any(r => r.Id == rc.RoleId && r.Scope != RoleScope.Platform));
+    }
+
+    /// <summary>
+    /// The platform-scope permissions revoked from one tenant-scope role.
+    /// </summary>
+    /// <param name="RoleId">The role the permissions were revoked from.</param>
+    /// <param name="RoleName">The role's name, recorded in the audit event.</param>
+    /// <param name="Permissions">The revoked permissions, distinct and in ordinal order.</param>
+    private sealed record PlatformPermissionRevocation(Guid RoleId, string? RoleName, IReadOnlyList<string> Permissions);
 
     /// <summary>
     /// Seeds users from the <c>Seed:Users</c> configuration section.
