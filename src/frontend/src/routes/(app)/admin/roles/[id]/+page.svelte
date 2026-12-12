@@ -8,7 +8,7 @@
 	} from '$lib/components/admin';
 	import { createCooldown } from '$lib/state';
 	import { setDynamicLabel, clearDynamicLabel } from '$lib/state/breadcrumb.svelte';
-	import { getRoleEditorState, hasPermission, Permissions } from '$lib/utils';
+	import { getRoleEditorState, hasPermission, isPlatformScope, Permissions } from '$lib/utils';
 	import type { RoleDetailsNotice, RolePermissionsNotice } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -29,6 +29,7 @@
 
 	let grantsAllPermissions = $derived(data.role?.grantsAllPermissions ?? false);
 	let isSystem = $derived(data.role?.isSystem ?? false);
+	let isPlatform = $derived(isPlatformScope(data.role?.scope));
 	let editor = $derived(
 		getRoleEditorState({
 			hasRolesManage: hasPermission(data.user, Permissions.Roles.Manage),
@@ -64,9 +65,12 @@
 
 <div class="space-y-6">
 	<div class="space-y-1">
-		<div class="flex items-center gap-3">
+		<div class="flex flex-wrap items-center gap-3">
 			{#if isSystem}
 				<Badge variant="outline">{m.admin_roles_system()}</Badge>
+			{/if}
+			{#if isPlatform}
+				<Badge variant="outline">{m.admin_roles_platform()}</Badge>
 			{/if}
 			<span class="text-sm text-muted-foreground">
 				{m.admin_roles_userCountLabel({ count: data.role?.userCount ?? 0 })}
@@ -88,6 +92,7 @@
 
 	<RolePermissionsSection
 		roleId={data.role?.id ?? ''}
+		roleScope={data.role?.scope}
 		permissionGroups={data.permissionGroups}
 		bind:selectedPermissions
 		canEditPermissions={editor.canEditPermissions}

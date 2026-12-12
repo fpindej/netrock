@@ -53,6 +53,7 @@
 	"audit_action_adminUpdateRole": "Role updated",
 	"audit_action_adminDeleteRole": "Role deleted",
 	"audit_action_adminSetRolePermissions": "Permissions updated",
+	"audit_action_systemRevokePlatformPermissions": "Platform permissions revoked",
 	"audit_action_avatarUpload": "Avatar uploaded",
 	"audit_action_avatarRemove": "Avatar removed",
 	"audit_action_twoFactorEnabled": "Two-factor authentication enabled",
