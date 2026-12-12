@@ -11,6 +11,7 @@
 	import * as Form from '$lib/components/ui/form';
 	import { PhoneInput } from '$lib/components/ui/phone-input';
 	import { AuthShell, TurnstileWidget } from '$lib/components/auth';
+	import { registerFormDraft } from './register-draft';
 	import { OAuthProviderButtons } from '$lib/components/oauth';
 	import * as m from '$lib/paraglide/messages';
 	import { toast } from '$lib/components/ui/sonner';
@@ -29,8 +30,6 @@
 	const cooldown = createCooldown();
 	let captchaToken = $state('');
 	let resetCaptcha: (() => void) | null = $state(null);
-
-	const DRAFT_KEY = 'register-form-draft';
 
 	const superform = superForm(defaults(zod(registerSchema)), {
 		SPA: true,
@@ -52,7 +51,7 @@
 
 				if (response.ok) {
 					toast.success(m.auth_register_success());
-					clearDraft();
+					registerFormDraft.clear();
 					const loginUrl = `${resolve(routes.login)}?email=${encodeURIComponent(form.data.email)}`;
 					// eslint-disable-next-line svelte/no-navigation-without-resolve -- path is resolved above, query string appended
 					await goto(loginUrl);
@@ -86,50 +85,17 @@
 
 	const { form: formData, submitting, enhance } = superform;
 
-	function saveDraft() {
-		try {
-			localStorage.setItem(
-				DRAFT_KEY,
-				JSON.stringify({
-					firstName: $formData.firstName,
-					lastName: $formData.lastName,
-					email: $formData.email,
-					phoneNumber: $formData.phoneNumber
-				})
-			);
-		} catch {
-			/* localStorage may be unavailable */
-		}
-	}
-
-	function loadDraft() {
-		try {
-			const raw = localStorage.getItem(DRAFT_KEY);
-			if (!raw) return;
-			const draft = JSON.parse(raw);
-			$formData.firstName = draft.firstName ?? '';
-			$formData.lastName = draft.lastName ?? '';
-			$formData.email = draft.email ?? '';
-			$formData.phoneNumber = draft.phoneNumber ?? '';
-		} catch {
-			/* ignore parse errors */
-		}
-	}
-
-	function clearDraft() {
-		try {
-			localStorage.removeItem(DRAFT_KEY);
-		} catch {
-			/* localStorage may be unavailable */
-		}
-	}
-
+	// The load must run before the save $effect below: saving an empty form removes the draft,
+	// so an earlier save would delete it before it is restored.
 	onMount(() => {
-		loadDraft();
+		const saved = registerFormDraft.load();
+		if (!saved) return;
+		$formData.firstName = saved.firstName ?? '';
+		$formData.lastName = saved.lastName ?? '';
 	});
 
 	$effect(() => {
-		saveDraft();
+		registerFormDraft.save({ firstName: $formData.firstName, lastName: $formData.lastName });
 	});
 </script>
 

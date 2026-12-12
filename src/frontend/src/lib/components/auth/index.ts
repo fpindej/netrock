@@ -6,3 +6,4 @@ export { default as ResetPasswordForm } from './ResetPasswordForm.svelte';
 export { default as EmailVerificationBanner } from './EmailVerificationBanner.svelte';
 export { default as TurnstileWidget } from './TurnstileWidget.svelte';
 export { default as TwoFactorStep } from './TwoFactorStep.svelte';
+export { registerFormDraft } from './register-draft';
