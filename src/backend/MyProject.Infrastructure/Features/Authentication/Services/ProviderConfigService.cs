@@ -144,13 +144,21 @@ internal sealed class ProviderConfigService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        await hybridCache.RemoveAsync(CacheKeys.ProviderConfig(canonicalName), cancellationToken);
 
+        // The change is committed: audit it first (LogAsync never throws) and without the request token. An event
+        // whose save is cancelled stays pending for a later save this operation never makes, so a client disconnect
+        // (or a cancelled cache eviction) would otherwise leave a credential change unaudited.
         await auditService.LogAsync(
             AuditActions.AdminUpdateOAuthProvider,
             userId: callerUserId,
-            metadata: JsonSerializer.Serialize(new { provider = canonicalName, enabled = input.IsEnabled }),
-            ct: cancellationToken);
+            metadata: JsonSerializer.Serialize(new
+            {
+                provider = canonicalName,
+                enabled = input.IsEnabled,
+                authorityScope = AuditAuthorityScopes.Platform
+            }));
+
+        await hybridCache.RemoveAsync(CacheKeys.ProviderConfig(canonicalName), cancellationToken);
 
         return Result.Success();
     }
@@ -183,16 +191,39 @@ internal sealed class ProviderConfigService(
             encryptionService.Decrypt(dbConfig.EncryptedClientId),
             encryptionService.Decrypt(dbConfig.EncryptedClientSecret));
 
-        var result = await knownProvider.TestConnectionAsync(credentials, cancellationToken);
+        // The probe runs with the decrypted credentials, so it is recorded whether it returns or throws. A probe that
+        // throws (for example on a token endpoint response that is not JSON) may already have sent the credentials,
+        // so it is recorded as failed before the exception propagates.
+        Result result;
+        try
+        {
+            result = await knownProvider.TestConnectionAsync(credentials, cancellationToken);
+        }
+        catch
+        {
+            await LogTestConnectionAuditAsync(callerUserId, canonicalName, success: false);
+            throw;
+        }
 
-        await auditService.LogAsync(
-            AuditActions.AdminTestOAuthProvider,
-            userId: callerUserId,
-            metadata: JsonSerializer.Serialize(new { provider = canonicalName, success = result.IsSuccess }),
-            ct: cancellationToken);
-
+        await LogTestConnectionAuditAsync(callerUserId, canonicalName, result.IsSuccess);
         return result;
     }
+
+    /// <summary>
+    /// Records the platform audit event of a provider connection test, with the caller as the actor. The write takes
+    /// no request token: an audit event whose save is cancelled stays pending for a later save this operation never
+    /// makes, so a client disconnect would otherwise leave a probe that used the stored credentials unaudited.
+    /// </summary>
+    private Task LogTestConnectionAuditAsync(Guid callerUserId, string provider, bool success) =>
+        auditService.LogAsync(
+            AuditActions.AdminTestOAuthProvider,
+            userId: callerUserId,
+            metadata: JsonSerializer.Serialize(new
+            {
+                provider,
+                success,
+                authorityScope = AuditAuthorityScopes.Platform
+            }));
 
     private async Task<ProviderCredentialsOutput?> LoadCredentialsAsync(
         string provider, CancellationToken cancellationToken)

@@ -21,6 +21,9 @@
 	"audit_detail_eventId": "Event ID",
 
 	"audit_desc_role": "Role: {role}",
+	"audit_desc_job": "Job: {job}",
+	"audit_desc_jobDefinitions": "Job definitions: {count}",
+	"audit_desc_jobDefinitionsIncomplete": "Job definitions: {count} (restore incomplete)",
 
 	"settings_activityLog_title": "Activity Log",
 	"settings_activityLog_description": "Recent activity on your account.",
@@ -65,5 +68,10 @@
 	"audit_action_externalAccountCreated": "Account created via external login",
 	"audit_action_adminUpdateOAuthProvider": "OAuth provider updated",
 	"audit_action_adminTestOAuthProvider": "OAuth provider tested",
+	"audit_action_adminTriggerJob": "Job triggered",
+	"audit_action_adminPauseJob": "Job paused",
+	"audit_action_adminResumeJob": "Job resumed",
+	"audit_action_adminRemoveJob": "Job deleted",
+	"audit_action_adminRestoreJobs": "Jobs restored",
 	"audit_action_passwordSet": "Password set"
 }
