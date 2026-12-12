@@ -1,9 +1,10 @@
 /**
- * Client-side role hierarchy utilities.
- * Ranks come from the admin roles API (`role.rank`) - the server is authoritative.
+ * Client-side role hierarchy, editor and scope utilities.
+ * Ranks and scopes come from the admin roles API (`role.rank`, `role.scope`) - the server is
+ * authoritative.
  */
 
-import type { AdminRole, PermissionGroup } from '$lib/types';
+import type { AdminRole, PermissionGroup, RoleScope } from '$lib/types';
 
 /** Map of role name to hierarchy rank, built from the admin roles API. */
 export type RoleRankMap = ReadonlyMap<string, number>;
@@ -197,4 +198,49 @@ export function getDisplayedRolePermissions(
 	return grantsAllPermissions
 		? permissionGroups.flatMap((group) => group.permissions ?? [])
 		: selected;
+}
+
+/**
+ * Whether a role or permission group has platform scope: decides the "Platform" badge and which
+ * permission groups a role can be granted. Only the exact `Platform` value counts; any other value,
+ * including a missing one, reads as tenant scope, as on the server, so a role of unexpected scope is
+ * never offered platform permissions.
+ */
+export function isPlatformScope(scope: RoleScope | undefined): boolean {
+	return scope === 'Platform';
+}
+
+/**
+ * The permission groups the role editor lists for a role. A tenant role can never be granted a
+ * platform permission (the server answers `roles_platform_permission_not_assignable`), so the
+ * platform groups are hidden for it; a platform role lists every group.
+ */
+export function getAssignablePermissionGroups(
+	permissionGroups: PermissionGroup[],
+	roleScope: RoleScope | undefined
+): PermissionGroup[] {
+	return isPlatformScope(roleScope)
+		? permissionGroups
+		: permissionGroups.filter((group) => !isPlatformScope(group.scope));
+}
+
+/**
+ * The permissions to send when saving a role: for a tenant role, the selection without any
+ * permission of a platform group, which the server would reject. It removes platform permissions
+ * instead of keeping only the listed ones, so even a save without the permission list (no groups,
+ * which the editor does not offer) could never empty the role.
+ */
+export function getRolePermissionsToSave(
+	selected: string[],
+	permissionGroups: PermissionGroup[],
+	roleScope: RoleScope | undefined
+): string[] {
+	if (isPlatformScope(roleScope)) return selected;
+
+	const platformPermissions = new Set(
+		permissionGroups
+			.filter((group) => isPlatformScope(group.scope))
+			.flatMap((group) => group.permissions ?? [])
+	);
+	return selected.filter((permission) => !platformPermissions.has(permission));
 }

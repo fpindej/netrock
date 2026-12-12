@@ -5,6 +5,7 @@
 	import { Shield, Users } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import type { AdminRole } from '$lib/types';
+	import { isPlatformScope } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 
 	interface Props {
@@ -42,10 +43,13 @@
 					class="h-full transition-colors group-hover:border-foreground/20 group-hover:bg-muted/50"
 				>
 					<Card.Header class="pb-3">
-						<div class="flex items-center gap-2">
+						<div class="flex flex-wrap items-center gap-2">
 							<Badge variant="secondary" class="text-sm">{role.name}</Badge>
 							{#if role.isSystem}
 								<Badge variant="outline" class="text-xs">{m.admin_roles_system()}</Badge>
+							{/if}
+							{#if isPlatformScope(role.scope)}
+								<Badge variant="outline" class="text-xs">{m.admin_roles_platform()}</Badge>
 							{/if}
 						</div>
 						{#if role.description}

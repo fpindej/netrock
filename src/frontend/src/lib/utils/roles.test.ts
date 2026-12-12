@@ -4,12 +4,15 @@ import {
 	buildRoleRankMap,
 	canManageUser,
 	canViewUserAuditTrail,
+	getAssignablePermissionGroups,
 	getAuditTrailRestriction,
 	getDisplayedRolePermissions,
 	getHighestRank,
 	getRoleEditorState,
+	getRolePermissionsToSave,
 	getRoleRank,
 	isAuditTrailLoadFailure,
+	isPlatformScope,
 	type RoleEditorInput
 } from './roles';
 
@@ -445,5 +448,96 @@ describe('getDisplayedRolePermissions', () => {
 
 	it('shows nothing for a grants-all role when the permission list failed to load', () => {
 		expect(getDisplayedRolePermissions([], [], true)).toEqual([]);
+	});
+});
+
+/** The permission groups as the server lists them: tenant categories, then platform ones. */
+const SCOPED_GROUPS: PermissionGroup[] = [
+	{ category: 'Users', scope: 'Tenant', permissions: ['users.view', 'users.manage'] },
+	{ category: 'Roles', scope: 'Tenant', permissions: ['roles.view', 'roles.manage'] },
+	{
+		category: 'OAuthProviders',
+		scope: 'Platform',
+		permissions: ['oauth_providers.view', 'oauth_providers.manage']
+	},
+	{ category: 'Jobs', scope: 'Platform', permissions: ['jobs.view', 'jobs.manage'] }
+];
+
+describe('isPlatformScope', () => {
+	it('marks only the Platform scope, so only platform roles show the Platform badge', () => {
+		expect(isPlatformScope('Platform')).toBe(true);
+		expect(isPlatformScope('Tenant')).toBe(false);
+	});
+
+	it('reads a missing scope as tenant scope', () => {
+		expect(isPlatformScope(undefined)).toBe(false);
+	});
+});
+
+describe('getAssignablePermissionGroups', () => {
+	it('hides the platform groups for a tenant role', () => {
+		const groups = getAssignablePermissionGroups(SCOPED_GROUPS, 'Tenant');
+
+		expect(groups.map((group) => group.category)).toEqual(['Users', 'Roles']);
+	});
+
+	it('hides the platform groups for a role without a scope', () => {
+		const groups = getAssignablePermissionGroups(SCOPED_GROUPS, undefined);
+
+		expect(groups.map((group) => group.category)).toEqual(['Users', 'Roles']);
+	});
+
+	it('lists every group for a platform role', () => {
+		expect(getAssignablePermissionGroups(SCOPED_GROUPS, 'Platform')).toEqual(SCOPED_GROUPS);
+	});
+
+	it('still shows every permission checked on a grants-all platform role', () => {
+		const groups = getAssignablePermissionGroups(SCOPED_GROUPS, 'Platform');
+
+		expect(getDisplayedRolePermissions([], groups, true)).toEqual([
+			'users.view',
+			'users.manage',
+			'roles.view',
+			'roles.manage',
+			'oauth_providers.view',
+			'oauth_providers.manage',
+			'jobs.view',
+			'jobs.manage'
+		]);
+	});
+});
+
+describe('getRolePermissionsToSave', () => {
+	it('never sends a platform permission for a tenant role', () => {
+		const selected = ['users.view', 'jobs.view', 'roles.manage', 'oauth_providers.manage'];
+
+		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Tenant')).toEqual([
+			'users.view',
+			'roles.manage'
+		]);
+	});
+
+	it('never sends a platform permission for a role without a scope', () => {
+		expect(
+			getRolePermissionsToSave(['users.view', 'jobs.manage'], SCOPED_GROUPS, undefined)
+		).toEqual(['users.view']);
+	});
+
+	it('sends a tenant role selection without platform permissions unchanged', () => {
+		const selected = ['roles.view', 'users.manage'];
+
+		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Tenant')).toEqual(selected);
+	});
+
+	it('sends every selected permission for a platform role', () => {
+		const selected = ['users.view', 'jobs.manage', 'oauth_providers.view'];
+
+		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Platform')).toEqual(selected);
+	});
+
+	it('keeps the selection when the permission list failed to load, instead of emptying the role', () => {
+		const selected = ['users.view', 'roles.view'];
+
+		expect(getRolePermissionsToSave(selected, [], 'Tenant')).toEqual(selected);
 	});
 });
