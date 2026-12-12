@@ -14,11 +14,13 @@ using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
 using MyProject.Application.Identity.Constants;
+using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Persistence.Extensions;
 using MyProject.Shared;
@@ -47,6 +49,8 @@ internal class AdminService(
     EmailTokenService emailTokenService,
     IAuditService auditService,
     PermissionEscalationGuard escalationGuard,
+    IRoleAuthorityResolver roleAuthorityResolver,
+    ITenantContext tenantContext,
     IFileStorageService fileStorageService,
     IOptions<AuthenticationOptions> authenticationOptions,
     IOptions<EmailOptions> emailOptions,
@@ -694,57 +698,25 @@ internal class AdminService(
     }
 
     /// <summary>
-    /// Verifies that the caller has a strictly higher role rank than the target user.
-    /// Both effective ranks are resolved from role metadata in a single query.
-    /// On success the result carries the caller's effective rank so rank gates at the
-    /// call sites do not have to query it again.
+    /// Verifies that the caller has a strictly higher role rank than the target user. Both
+    /// ranks come from <see cref="IRoleAuthorityResolver"/> in the current tenant scope, so
+    /// roles are matched by id and never by name. On success the result carries the caller's
+    /// effective rank so rank gates at the call sites do not have to resolve it again.
     /// </summary>
     private async Task<Result<int>> EnforceHierarchyAsync(Guid callerUserId, ApplicationUser targetUser,
         CancellationToken cancellationToken)
     {
-        var callerRoles = await GetUserRolesAsync(callerUserId);
-        var targetRoles = await userManager.GetRolesAsync(targetUser);
+        var scope = tenantContext.Current;
+        var callerAuthority = await roleAuthorityResolver.ResolveAsync(callerUserId, scope, cancellationToken);
+        var targetAuthority = await roleAuthorityResolver.ResolveAsync(targetUser.Id, scope, cancellationToken);
 
-        var ranksByName = await GetRoleMetadataAsync(callerRoles.Concat(targetRoles), cancellationToken);
-
-        var callerRank = GetHighestRank(callerRoles, ranksByName);
-        var targetRank = GetHighestRank(targetRoles, ranksByName);
-
-        if (callerRank <= targetRank)
+        if (callerAuthority.HierarchyRank <= targetAuthority.HierarchyRank)
         {
             return Result<int>.Failure(ErrorMessages.Admin.HierarchyInsufficient);
         }
 
-        return Result<int>.Success(callerRank);
+        return Result<int>.Success(callerAuthority.HierarchyRank);
     }
-
-    /// <summary>
-    /// Loads role metadata for the given role names in a single query, keyed by normalized name.
-    /// Names without a matching role row are simply absent from the result (effective rank 0).
-    /// </summary>
-    private async Task<Dictionary<string, int>> GetRoleMetadataAsync(
-        IEnumerable<string> roleNames, CancellationToken cancellationToken)
-    {
-        var normalizedNames = roleNames
-            .Select(r => r.ToUpperInvariant())
-            .Distinct()
-            .ToList();
-
-        return await dbContext.Roles
-            .AsNoTracking()
-            .Where(r => normalizedNames.Contains(r.NormalizedName!))
-            .ToDictionaryAsync(r => r.NormalizedName!, r => r.Rank, cancellationToken);
-    }
-
-    /// <summary>
-    /// Returns the highest rank among the given role names based on stored role metadata.
-    /// Unknown roles contribute rank 0.
-    /// </summary>
-    private static int GetHighestRank(IEnumerable<string> roleNames, Dictionary<string, int> ranksByName) =>
-        roleNames
-            .Select(r => ranksByName.GetValueOrDefault(r.ToUpperInvariant()))
-            .DefaultIfEmpty(0)
-            .Max();
 
     /// <summary>
     /// Enforces the lockout invariant for a role removal: the operation may not leave zero
@@ -854,17 +826,6 @@ internal class AdminService(
     /// </summary>
     private Task RevokeUserSessionsAsync(Guid userId)
         => dbContext.RevokeUserSessionsAsync(userId, hybridCache, logger);
-
-    private async Task<IList<string>> GetUserRolesAsync(Guid userId)
-    {
-        var user = await userManager.FindByIdAsync(userId.ToString());
-        if (user is null)
-        {
-            return [];
-        }
-
-        return await userManager.GetRolesAsync(user);
-    }
 
     private async Task<IReadOnlyList<AdminUserOutput>> MapUsersToOutputsAsync(
         IReadOnlyList<ApplicationUser> users, CancellationToken cancellationToken)

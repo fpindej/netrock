@@ -13,6 +13,7 @@ using MyProject.Infrastructure.Features.Email.Extensions;
 using MyProject.Infrastructure.Features.Jobs.Extensions;
 using MyProject.Infrastructure.Identity.Extensions;
 using MyProject.Infrastructure.Persistence.Extensions;
+using MyProject.Infrastructure.Tenancy.Extensions;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Extensions;
 using MyProject.WebApi.Features.OpenApi.Extensions;
@@ -53,6 +54,9 @@ try
 
         Log.Debug("Adding user context");
         builder.Services.AddUserContext();
+
+        Log.Debug("Adding tenant context");
+        builder.Services.AddTenantContext();
 
         Log.Debug("Adding caching");
         builder.Services.AddCaching(builder.Configuration);

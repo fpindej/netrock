@@ -8,7 +8,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyProject.Infrastructure.Features.Jobs.Options;
 using MyProject.Infrastructure.Features.Jobs.Services;
+using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.Infrastructure.Features.Jobs.Extensions;
 
@@ -20,7 +22,7 @@ public static class ApplicationBuilderExtensions
     /// <summary>
     /// Root service provider captured at startup, used by <see cref="ExecuteJobAsync"/>
     /// to create a fresh DI scope per job execution. Stored statically because Hangfire
-    /// serializes job arguments as JSON — <see cref="IServiceProvider"/> is not serializable.
+    /// serializes job arguments as JSON - <see cref="IServiceProvider"/> is not serializable.
     /// </summary>
     private static IServiceProvider? _rootServiceProvider;
 
@@ -76,7 +78,7 @@ public static class ApplicationBuilderExtensions
 
         if (jobDefinitions.Count == 0)
         {
-            logger.LogWarning("No IRecurringJobDefinition implementations found — no jobs registered");
+            logger.LogWarning("No IRecurringJobDefinition implementations found - no jobs registered");
             return;
         }
 
@@ -132,28 +134,40 @@ public static class ApplicationBuilderExtensions
     /// Resolves a job definition from DI and executes it.
     /// This indirection ensures each execution gets a fresh DI scope with proper lifetime management.
     /// <para>
-    /// Only the <paramref name="jobId"/> string is passed through Hangfire's serialization —
+    /// Only the <paramref name="jobId"/> string is passed through Hangfire's serialization -
     /// the service provider is accessed from the static field captured at startup.
+    /// Hangfire persists a reference to this exact method, so its signature must not change.
     /// </para>
     /// </summary>
     /// <param name="jobId">The job identifier to resolve and execute.</param>
-    public static async Task ExecuteJobAsync(string jobId)
+    public static Task ExecuteJobAsync(string jobId)
     {
-        if (_rootServiceProvider is null)
-        {
-            return;
-        }
+        return _rootServiceProvider is null
+            ? Task.CompletedTask
+            : RunJobAsync(_rootServiceProvider, jobId);
+    }
 
-        var logger = _rootServiceProvider.GetRequiredService<ILoggerFactory>()
+    /// <summary>
+    /// Creates a fresh DI scope from <paramref name="rootServiceProvider"/>, switches it to
+    /// <see cref="TenantScope.System"/> before anything else is resolved, then resolves and runs
+    /// the job definition. Recurring jobs are trusted platform work and run outside any request.
+    /// </summary>
+    /// <param name="rootServiceProvider">The root provider to create the job's DI scope from.</param>
+    /// <param name="jobId">The job identifier to resolve and execute.</param>
+    internal static async Task RunJobAsync(IServiceProvider rootServiceProvider, string jobId)
+    {
+        var logger = rootServiceProvider.GetRequiredService<ILoggerFactory>()
             .CreateLogger(typeof(ApplicationBuilderExtensions));
 
-        using var scope = _rootServiceProvider.CreateScope();
+        using var scope = rootServiceProvider.CreateScope();
+        EnterSystemScope(scope.ServiceProvider);
+
         var jobDefinitions = scope.ServiceProvider.GetServices<IRecurringJobDefinition>();
         var job = jobDefinitions.FirstOrDefault(j => j.JobId == jobId);
 
         if (job is null)
         {
-            logger.LogWarning("No IRecurringJobDefinition found for job '{JobId}' — skipping execution", jobId);
+            logger.LogWarning("No IRecurringJobDefinition found for job '{JobId}' - skipping execution", jobId);
             return;
         }
 
@@ -172,5 +186,22 @@ public static class ApplicationBuilderExtensions
             logger.LogError(ex, "Job '{JobId}' failed after {ElapsedMs}ms", jobId, stopwatch.ElapsedMilliseconds);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Switches the job's DI scope to <see cref="TenantScope.System"/>. The setter is not in DI,
+    /// so it is reached through the scope's <see cref="ITenantContext"/>; a context that cannot be
+    /// set fails the job rather than letting it run in the request default scope.
+    /// </summary>
+    /// <param name="scopedProvider">The job's scoped service provider.</param>
+    private static void EnterSystemScope(IServiceProvider scopedProvider)
+    {
+        if (scopedProvider.GetRequiredService<ITenantContext>() is not ITenantScopeSetter setter)
+        {
+            throw new InvalidOperationException(
+                "The registered ITenantContext cannot be switched to the system scope; refusing to run the job.");
+        }
+
+        setter.SetScope(TenantScope.System);
     }
 }

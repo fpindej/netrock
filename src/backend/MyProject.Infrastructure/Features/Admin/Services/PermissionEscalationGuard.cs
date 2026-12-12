@@ -1,18 +1,20 @@
-using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
-using MyProject.Infrastructure.Persistence;
+using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Admin.Services;
 
 /// <summary>
 /// Shared guard that prevents permission escalation: a caller may only grant permissions
-/// they hold themselves. Held permissions are resolved from the caller's roles in a single
-/// query; a role with <c>GrantsAllPermissions</c> counts as holding the wildcard and
-/// therefore every permission. The decision is made by <see cref="PermissionEvaluator.HoldsAll"/>.
+/// they hold themselves. Held permissions are the caller's effective permission set in the
+/// current tenant scope, resolved by <see cref="IRoleAuthorityResolver"/>; a role with
+/// <c>GrantsAllPermissions</c> yields the wildcard and therefore every permission. The decision
+/// is made by <see cref="PermissionEvaluator.HoldsAll"/>.
 /// </summary>
-internal class PermissionEscalationGuard(MyProjectDbContext dbContext)
+internal class PermissionEscalationGuard(
+    IRoleAuthorityResolver roleAuthorityResolver,
+    ITenantContext tenantContext)
 {
     /// <summary>
     /// Verifies that the caller holds every permission in <paramref name="requiredPermissions"/>.
@@ -33,28 +35,10 @@ internal class PermissionEscalationGuard(MyProjectDbContext dbContext)
             return Result.Success();
         }
 
-        var callerRoles = await dbContext.UserRoles
-            .Where(ur => ur.UserId == callerUserId)
-            .Join(dbContext.Roles,
-                ur => ur.RoleId,
-                r => r.Id,
-                (ur, r) => new
-                {
-                    r.GrantsAllPermissions,
-                    Permissions = dbContext.RoleClaims
-                        .Where(rc => rc.RoleId == r.Id && rc.ClaimType == AppPermissions.ClaimType)
-                        .Select(rc => rc.ClaimValue!)
-                        .ToList()
-                })
-            .ToListAsync(cancellationToken);
+        var callerAuthority = await roleAuthorityResolver.ResolveAsync(callerUserId, tenantContext.Current,
+            cancellationToken);
 
-        var heldPermissions = callerRoles.SelectMany(r => r.Permissions).ToList();
-        if (callerRoles.Any(r => r.GrantsAllPermissions))
-        {
-            heldPermissions.Add(AppPermissions.Wildcard);
-        }
-
-        return PermissionEvaluator.HoldsAll(heldPermissions, requiredPermissions)
+        return PermissionEvaluator.HoldsAll(callerAuthority.Permissions, requiredPermissions)
             ? Result.Success()
             : Result.Failure(failureError, ErrorType.Forbidden);
     }

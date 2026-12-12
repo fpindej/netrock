@@ -1,5 +1,4 @@
 using System.IdentityModel.Tokens.Jwt;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Component.Tests.Fixtures;
@@ -8,18 +7,17 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Identity.Services;
 
 namespace MyProject.Component.Tests.Services;
 
 public class JwtTokenProviderTests : IDisposable
 {
-    private readonly UserManager<ApplicationUser> _userManager;
     private readonly MyProjectDbContext _dbContext;
     private readonly JwtTokenProvider _sut;
 
     public JwtTokenProviderTests()
     {
-        _userManager = IdentityMockHelpers.CreateMockUserManager();
         _dbContext = TestDbContextFactory.Create();
 
         var authOptions = Options.Create(new AuthenticationOptions
@@ -33,8 +31,7 @@ public class JwtTokenProviderTests : IDisposable
         });
 
         _sut = new JwtTokenProvider(
-            _userManager,
-            _dbContext,
+            new RoleAuthorityResolver(_dbContext),
             authOptions,
             new FakeTimeProvider(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero)));
     }
@@ -42,7 +39,6 @@ public class JwtTokenProviderTests : IDisposable
     public void Dispose()
     {
         _dbContext.Dispose();
-        _userManager.Dispose();
     }
 
     [Fact]
@@ -54,7 +50,6 @@ public class JwtTokenProviderTests : IDisposable
             UserName = "test@example.com",
             SecurityStamp = "stamp-value"
         };
-        _userManager.GetRolesAsync(user).Returns(new List<string>());
 
         var token = await _sut.GenerateAccessToken(user);
 
@@ -76,7 +71,6 @@ public class JwtTokenProviderTests : IDisposable
             UserName = "test@example.com",
             SecurityStamp = securityStamp
         };
-        _userManager.GetRolesAsync(user).Returns(new List<string>());
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.GenerateAccessToken(user));
     }
