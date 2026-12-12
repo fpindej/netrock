@@ -51,6 +51,9 @@
 							{#if isPlatformScope(role.scope)}
 								<Badge variant="outline" class="text-xs">{m.admin_roles_platform()}</Badge>
 							{/if}
+							<Badge variant="outline" class="text-xs">
+								{m.admin_roles_rankBadge({ rank: role.rank ?? 0 })}
+							</Badge>
 						</div>
 						{#if role.description}
 							<p class="text-sm text-muted-foreground">{role.description}</p>

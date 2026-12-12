@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AdminRole, PermissionGroup } from '$lib/types';
 import {
+	buildCreateRoleBody,
 	buildRoleRankMap,
+	buildUpdateRoleBody,
 	canManageUser,
 	canViewUserAuditTrail,
+	formatBuiltInTenantRoleRanks,
 	getAssignablePermissionGroups,
 	getAuditTrailRestriction,
 	getDisplayedRolePermissions,
@@ -13,25 +16,30 @@ import {
 	getRoleRank,
 	isAuditTrailLoadFailure,
 	isPlatformScope,
+	parseRoleRank,
 	type RoleEditorInput
 } from './roles';
 
-/** Creates a minimal AdminRole object for testing. */
-function makeRole(name: string, rank: number): AdminRole {
+/** Creates a minimal AdminRole object for testing: a custom tenant role unless overridden. */
+function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
 	return {
 		id: '00000000-0000-0000-0000-000000000001',
 		name,
 		rank,
-		isSystem: rank > 0,
+		isSystem: false,
+		scope: 'Tenant',
 		userCount: 0,
-		permissions: []
+		permissions: [],
+		...overrides
 	};
 }
 
+/** The roles as the admin roles API lists them: the gapped built-in ranks and two custom roles. */
 const API_ROLES: AdminRole[] = [
-	makeRole('Superuser', 3),
-	makeRole('Admin', 2),
-	makeRole('User', 1),
+	makeRole('Superuser', 300, { isSystem: true, scope: 'Platform' }),
+	makeRole('Admin', 200, { isSystem: true }),
+	makeRole('User', 100, { isSystem: true }),
+	makeRole('Support', 150),
 	makeRole('Moderator', 0)
 ];
 
@@ -39,9 +47,10 @@ const RANK_MAP = buildRoleRankMap(API_ROLES);
 
 describe('buildRoleRankMap', () => {
 	it('maps each role name to its rank', () => {
-		expect(RANK_MAP.get('Superuser')).toBe(3);
-		expect(RANK_MAP.get('Admin')).toBe(2);
-		expect(RANK_MAP.get('User')).toBe(1);
+		expect(RANK_MAP.get('Superuser')).toBe(300);
+		expect(RANK_MAP.get('Admin')).toBe(200);
+		expect(RANK_MAP.get('User')).toBe(100);
+		expect(RANK_MAP.get('Support')).toBe(150);
 		expect(RANK_MAP.get('Moderator')).toBe(0);
 	});
 
@@ -57,7 +66,7 @@ describe('buildRoleRankMap', () => {
 	});
 
 	it('skips roles without a name', () => {
-		const role = makeRole('Nameless', 2);
+		const role = makeRole('Nameless', 200);
 		delete role.name;
 		const map = buildRoleRankMap([role]);
 		expect(map.size).toBe(0);
@@ -66,9 +75,9 @@ describe('buildRoleRankMap', () => {
 
 describe('getRoleRank', () => {
 	it('returns the rank from the map', () => {
-		expect(getRoleRank('Superuser', RANK_MAP)).toBe(3);
-		expect(getRoleRank('Admin', RANK_MAP)).toBe(2);
-		expect(getRoleRank('User', RANK_MAP)).toBe(1);
+		expect(getRoleRank('Superuser', RANK_MAP)).toBe(300);
+		expect(getRoleRank('Admin', RANK_MAP)).toBe(200);
+		expect(getRoleRank('User', RANK_MAP)).toBe(100);
 	});
 
 	it('returns 0 for unknown roles', () => {
@@ -91,8 +100,8 @@ describe('getRoleRank', () => {
 
 describe('getHighestRank', () => {
 	it('returns the highest rank among roles', () => {
-		expect(getHighestRank(['User', 'Admin'], RANK_MAP)).toBe(2);
-		expect(getHighestRank(['User', 'Superuser', 'Admin'], RANK_MAP)).toBe(3);
+		expect(getHighestRank(['User', 'Admin'], RANK_MAP)).toBe(200);
+		expect(getHighestRank(['User', 'Superuser', 'Admin'], RANK_MAP)).toBe(300);
 	});
 
 	it('returns 0 for an empty roles list', () => {
@@ -104,11 +113,11 @@ describe('getHighestRank', () => {
 	});
 
 	it('returns the rank of a single role', () => {
-		expect(getHighestRank(['Admin'], RANK_MAP)).toBe(2);
+		expect(getHighestRank(['Admin'], RANK_MAP)).toBe(200);
 	});
 
 	it('ignores unknown roles when a known role is present', () => {
-		expect(getHighestRank(['Unknown', 'User', 'AnotherUnknown'], RANK_MAP)).toBe(1);
+		expect(getHighestRank(['Unknown', 'User', 'AnotherUnknown'], RANK_MAP)).toBe(100);
 	});
 
 	it('returns 0 for any roles with an empty map', () => {
@@ -155,6 +164,12 @@ describe('canManageUser', () => {
 		expect(canManageUser(['Moderator'], ['User'], RANK_MAP)).toBe(false);
 	});
 
+	it('a custom role ranked between the built-in roles outranks User but not Admin', () => {
+		expect(canManageUser(['User', 'Support'], ['User'], RANK_MAP)).toBe(true);
+		expect(canManageUser(['User', 'Support'], ['Admin'], RANK_MAP)).toBe(false);
+		expect(canManageUser(['Admin'], ['User', 'Support'], RANK_MAP)).toBe(true);
+	});
+
 	it('ranked caller can manage an unknown-role target', () => {
 		expect(canManageUser(['User'], ['Unknown'], RANK_MAP)).toBe(true);
 	});
@@ -194,6 +209,12 @@ describe('canViewUserAuditTrail', () => {
 		expect(canViewUserAuditTrail({ ...base, callerRoles: ['Admin'], targetRoles: ['Admin'] })).toBe(
 			false
 		);
+	});
+
+	it('allows a custom role ranked above User to view a plain user', () => {
+		expect(
+			canViewUserAuditTrail({ ...base, callerRoles: ['User', 'Support'], targetRoles: ['User'] })
+		).toBe(true);
 	});
 
 	it('denies a higher-rank target', () => {
@@ -272,6 +293,7 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState(manageable)).toEqual({
 			canEditName: true,
 			canEditDescription: true,
+			canEditRank: true,
 			canEditPermissions: true,
 			canDelete: true,
 			detailsNotice: undefined,
@@ -283,6 +305,7 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, hasRolesManage: false })).toEqual({
 			canEditName: false,
 			canEditDescription: false,
+			canEditRank: false,
 			canEditPermissions: false,
 			canDelete: false,
 			detailsNotice: 'readOnly',
@@ -296,6 +319,7 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: false,
+			canEditRank: false,
 			canEditPermissions: false,
 			canDelete: false,
 			detailsNotice: 'readOnly',
@@ -307,6 +331,7 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, userCount: 2 })).toEqual({
 			canEditName: true,
 			canEditDescription: true,
+			canEditRank: true,
 			canEditPermissions: true,
 			canDelete: false,
 			detailsNotice: undefined,
@@ -314,10 +339,11 @@ describe('getRoleEditorState', () => {
 		});
 	});
 
-	it('locks the name and deletion of a manageable system role', () => {
+	it('locks the name, rank and deletion of a manageable system role', () => {
 		expect(getRoleEditorState({ ...manageable, isSystem: true })).toEqual({
 			canEditName: false,
 			canEditDescription: true,
+			canEditRank: false,
 			canEditPermissions: true,
 			canDelete: false,
 			detailsNotice: undefined,
@@ -329,6 +355,7 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, canManage: false })).toEqual({
 			canEditName: false,
 			canEditDescription: true,
+			canEditRank: false,
 			canEditPermissions: false,
 			canDelete: false,
 			detailsNotice: 'descriptionOnly',
@@ -348,6 +375,7 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: true,
+			canEditRank: false,
 			canEditPermissions: false,
 			canDelete: false,
 			detailsNotice: 'descriptionOnly',
@@ -359,6 +387,7 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, grantsAllPermissions: true })).toEqual({
 			canEditName: true,
 			canEditDescription: true,
+			canEditRank: true,
 			canEditPermissions: false,
 			canDelete: true,
 			detailsNotice: undefined,
@@ -372,6 +401,7 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: false,
+			canEditRank: false,
 			canEditPermissions: false,
 			canDelete: false,
 			detailsNotice: 'cannotManage',
@@ -392,6 +422,7 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: false,
+			canEditRank: false,
 			canEditPermissions: false,
 			canDelete: false,
 			detailsNotice: 'cannotManage',
@@ -422,7 +453,63 @@ describe('getRoleEditorState', () => {
 			expect(state.detailsNotice === undefined, label).toBe(
 				input.hasRolesManage && input.canManage
 			);
+			expect(state.canEditRank, label).toBe(state.canEditName);
 		}
+	});
+});
+
+describe('parseRoleRank', () => {
+	it('accepts 0 and positive whole numbers from a number input', () => {
+		expect(parseRoleRank(0)).toBe(0);
+		expect(parseRoleRank(150)).toBe(150);
+	});
+
+	it('accepts a whole number typed as text', () => {
+		expect(parseRoleRank(' 42 ')).toBe(42);
+	});
+
+	it('rejects an empty field', () => {
+		expect(parseRoleRank(null)).toBeUndefined();
+		expect(parseRoleRank(undefined)).toBeUndefined();
+		expect(parseRoleRank('')).toBeUndefined();
+	});
+
+	it('rejects a negative rank, as the server does', () => {
+		expect(parseRoleRank(-1)).toBeUndefined();
+		expect(parseRoleRank('-5')).toBeUndefined();
+	});
+
+	it('rejects a fractional or non-numeric rank', () => {
+		expect(parseRoleRank(1.5)).toBeUndefined();
+		expect(parseRoleRank('abc')).toBeUndefined();
+		expect(parseRoleRank(Number.NaN)).toBeUndefined();
+	});
+
+	it('accepts the largest 32-bit value and rejects anything above it', () => {
+		expect(parseRoleRank(2_147_483_647)).toBe(2_147_483_647);
+		expect(parseRoleRank(2_147_483_648)).toBeUndefined();
+	});
+
+	it('leaves the upper limits to the server', () => {
+		// The platform ceiling and the caller's own rank are checked server-side only.
+		expect(parseRoleRank(300)).toBe(300);
+	});
+});
+
+describe('formatBuiltInTenantRoleRanks', () => {
+	it('lists the built-in tenant roles lowest first, without platform or custom roles', () => {
+		expect(formatBuiltInTenantRoleRanks(API_ROLES)).toBe('User 100, Admin 200');
+	});
+
+	it('reads a role without a scope as tenant scope', () => {
+		const role = makeRole('Admin', 200, { isSystem: true });
+		delete role.scope;
+		expect(formatBuiltInTenantRoleRanks([role])).toBe('Admin 200');
+	});
+
+	it('is empty when no built-in tenant role is listed', () => {
+		expect(formatBuiltInTenantRoleRanks([])).toBe('');
+		expect(formatBuiltInTenantRoleRanks([makeRole('Support', 150)])).toBe('');
 	});
 });
 
@@ -539,5 +626,54 @@ describe('getRolePermissionsToSave', () => {
 		const selected = ['users.view', 'roles.view'];
 
 		expect(getRolePermissionsToSave(selected, [], 'Tenant')).toEqual(selected);
+	});
+});
+
+describe('buildCreateRoleBody', () => {
+	it('trims the text fields and sends the parsed rank', () => {
+		expect(
+			buildCreateRoleBody({ name: '  Support ', description: ' Help desk ', rank: 150 })
+		).toEqual({ body: { name: 'Support', description: 'Help desk', rank: 150 } });
+	});
+
+	it('sends an empty description as null and the default rank 0', () => {
+		expect(buildCreateRoleBody({ name: 'Support', description: '   ', rank: 0 })).toEqual({
+			body: { name: 'Support', description: null, rank: 0 }
+		});
+	});
+
+	it.each([null, '', -1, 1.5, '2147483648'])('reports rank %s as invalid', (rank) => {
+		expect(buildCreateRoleBody({ name: 'Support', description: '', rank })).toEqual({
+			rankInvalid: true
+		});
+	});
+});
+
+describe('buildUpdateRoleBody', () => {
+	const fields = { name: 'Support', description: 'Help desk', rank: 150 };
+
+	it('sends the name and the parsed rank when both may be changed', () => {
+		expect(buildUpdateRoleBody({ ...fields, canEditName: true, canEditRank: true })).toEqual({
+			body: { name: 'Support', description: 'Help desk', rank: 150 }
+		});
+	});
+
+	it('sends no rank when it may not be changed, even the current one', () => {
+		// The description-only edit of a held role must not carry a rank, which would be refused
+		expect(buildUpdateRoleBody({ ...fields, canEditName: false, canEditRank: false })).toEqual({
+			body: { name: null, description: 'Help desk', rank: null }
+		});
+	});
+
+	it('ignores an invalid rank that may not be changed', () => {
+		expect(
+			buildUpdateRoleBody({ ...fields, rank: null, canEditName: false, canEditRank: false })
+		).toEqual({ body: { name: null, description: 'Help desk', rank: null } });
+	});
+
+	it.each([null, '', -1, 1.5])('reports an editable rank %s as invalid', (rank) => {
+		expect(buildUpdateRoleBody({ ...fields, rank, canEditName: true, canEditRank: true })).toEqual({
+			rankInvalid: true
+		});
 	});
 });

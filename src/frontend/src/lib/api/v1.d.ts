@@ -2506,7 +2506,10 @@ export interface paths {
 			};
 		};
 		put?: never;
-		/** Creates a new custom role. */
+		/**
+		 * Creates a new custom role, optionally ranked. A rank above 0 must be strictly below the
+		 *     caller's rank and below every platform role's rank.
+		 */
 		post: {
 			parameters: {
 				query?: never;
@@ -2514,7 +2517,7 @@ export interface paths {
 				path?: never;
 				cookie?: never;
 			};
-			/** @description The role name and optional description */
+			/** @description The role name, optional description and optional rank */
 			requestBody: {
 				content: {
 					'application/json': components['schemas']['CreateRoleRequest'];
@@ -2528,7 +2531,7 @@ export interface paths {
 					};
 					content?: never;
 				};
-				/** @description If the role name is taken or validation fails */
+				/** @description If the role name is taken, the rank is not allowed, or validation fails */
 				400: {
 					headers: {
 						[name: string]: unknown;
@@ -2634,9 +2637,10 @@ export interface paths {
 			};
 		};
 		/**
-		 * Updates an existing role's name and/or description. System roles cannot be renamed.
-		 *     The caller must rank strictly above the role and hold every permission it grants, except
-		 *     for description-only edits of a role the caller holds.
+		 * Updates an existing role's name, description and/or rank. System roles cannot be renamed or
+		 *     re-ranked. The caller must rank strictly above the role and hold every permission it grants,
+		 *     except for description-only edits of a role the caller holds; a new rank must also be
+		 *     strictly below the caller's rank and below every platform role's rank.
 		 */
 		put: {
 			parameters: {
@@ -2662,7 +2666,7 @@ export interface paths {
 					};
 					content?: never;
 				};
-				/** @description If the update is invalid (system role rename, name taken, role at or above the caller's rank, etc.) */
+				/** @description If the update is invalid (system role rename or re-rank, name taken, role or new rank at or above the caller's rank, rank out of range, a raised rank while a user holding the role has no verified email, etc.) */
 				400: {
 					headers: {
 						[name: string]: unknown;
@@ -3720,7 +3724,7 @@ export interface components {
 			permissions?: string[];
 			/**
 			 * Format: int32
-			 * @description The hierarchy rank. Higher rank means more authority; custom roles have rank 0.
+			 * @description The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
 			 */
 			rank?: number;
 			/**
@@ -3851,6 +3855,13 @@ export interface components {
 			name: string;
 			/** @description An optional description of the role's purpose. */
 			description?: null | string;
+			/**
+			 * Format: int32
+			 * @description The hierarchy rank of the new role. Higher rank means more authority: the built-in roles are
+			 *     User 100, Admin 200 and Superuser 300. Defaults to `0` (no hierarchy authority); a
+			 *     higher rank must be strictly below the caller's own rank and below every platform role's rank.
+			 */
+			rank?: number;
 		};
 		/** @description Request to create a new user account via admin invitation. */
 		CreateUserRequest: {
@@ -4181,7 +4192,7 @@ export interface components {
 			userCount?: number;
 			/**
 			 * Format: int32
-			 * @description The hierarchy rank. Higher rank means more authority; custom roles have rank 0.
+			 * @description The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
 			 */
 			rank?: number;
 			/**
@@ -4196,10 +4207,12 @@ export interface components {
 			 */
 			grantsAllPermissions?: boolean;
 			/**
-			 * @description Whether the caller may rename, delete or change the permissions of this role: they hold the
-			 *     roles.manage permission, their hierarchy rank is strictly above the role's rank, and they hold
-			 *     every permission the role grants. System-role and platform-operator protections still apply on
-			 *     top, and a role with assigned users cannot be deleted (see userCount). Server-authoritative.
+			 * @description Whether the caller may rename, re-rank, delete or change the permissions of this role: they
+			 *     hold the roles.manage permission, their hierarchy rank is strictly above the role's rank, and
+			 *     they hold every permission the role grants. System-role and platform-operator protections still
+			 *     apply on top (a system role cannot be renamed, re-ranked or deleted), a new rank must stay
+			 *     strictly below the caller's rank, and a role with assigned users cannot be deleted (see
+			 *     userCount). Server-authoritative.
 			 */
 			canManage?: boolean;
 			/**
@@ -4270,12 +4283,19 @@ export interface components {
 			/** @description The OAuth client secret, or null to keep the existing value. */
 			clientSecret?: null | string;
 		};
-		/** @description Request to update an existing role's name and/or description. */
+		/** @description Request to update an existing role's name, description and/or rank. */
 		UpdateRoleRequest: {
 			/** @description The new role name, or `null` to keep the current name. */
 			name?: null | string;
 			/** @description The new description, or `null` to keep the current description. */
 			description?: null | string;
+			/**
+			 * Format: int32
+			 * @description The new hierarchy rank, or `null` to keep the current rank. Only custom roles can be
+			 *     re-ranked; the new rank must be at least `0`, strictly below the caller's own rank and
+			 *     below every platform role's rank.
+			 */
+			rank?: null | number;
 		};
 		/** @description Represents a request to update the user's profile information. */
 		UpdateUserRequest: {

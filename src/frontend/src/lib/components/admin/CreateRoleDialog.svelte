@@ -9,16 +9,23 @@
 	import { toast } from '$lib/components/ui/sonner';
 	import { invalidateAll } from '$app/navigation';
 	import { createCooldown, createFieldShakes } from '$lib/state';
+	import { buildCreateRoleBody, formatBuiltInTenantRoleRanks } from '$lib/utils';
+	import type { AdminRole } from '$lib/types';
 	import * as m from '$lib/paraglide/messages';
+	import { roleAuthorityErrorMessages } from './role-errors';
+	import RoleRankHelp from './RoleRankHelp.svelte';
 
 	interface Props {
 		open: boolean;
+		/** The roles list, for the built-in ranks the rank help text shows. */
+		roles: AdminRole[];
 	}
 
-	let { open = $bindable() }: Props = $props();
+	let { open = $bindable(), roles }: Props = $props();
 
 	let name = $state('');
 	let description = $state('');
+	let rank = $state<number | null>(0);
 	let isCreating = $state(false);
 	let fieldErrors = $state<Record<string, string>>({});
 	const cooldown = createCooldown();
@@ -27,17 +34,29 @@
 	function resetForm() {
 		name = '';
 		description = '';
+		rank = 0;
 		fieldErrors = {};
 	}
+
+	let builtInRanks = $derived(formatBuiltInTenantRoleRanks(roles));
+	let rankDescribedBy = $derived(
+		fieldErrors.rank ? 'role-rank-error role-rank-help' : 'role-rank-help'
+	);
 
 	async function handleCreate(e: Event) {
 		e.preventDefault();
 		if (!name.trim()) return;
+		const request = buildCreateRoleBody({ name, description, rank });
+		if (request.rankInvalid) {
+			fieldErrors = { rank: m.admin_roles_rankInvalid() };
+			fieldShakes.triggerFields(['rank']);
+			return;
+		}
 		isCreating = true;
 		fieldErrors = {};
 
 		const { response, error } = await browserClient.POST('/api/v1/admin/roles', {
-			body: { name: name.trim(), description: description.trim() || null }
+			body: request.body
 		});
 
 		isCreating = false;
@@ -51,6 +70,7 @@
 			handleMutationError(response, error, {
 				cooldown,
 				fallback: m.admin_roles_createError(),
+				messagesByCode: roleAuthorityErrorMessages,
 				onValidationError(errors) {
 					fieldErrors = errors;
 					fieldShakes.triggerFields(Object.keys(errors));
@@ -66,20 +86,43 @@
 			<Dialog.Title>{m.admin_roles_createRole()}</Dialog.Title>
 			<Dialog.Description>{m.admin_roles_createRoleDescription()}</Dialog.Description>
 		</Dialog.Header>
-		<form onsubmit={handleCreate}>
+		<!-- novalidate: the rank input keeps min/step for the spinner and mobile keyboard, but its
+		     errors go through the translated field validation in handleCreate, as in RoleDetailsCard -->
+		<form novalidate onsubmit={handleCreate}>
 			<div class="space-y-4 py-4">
 				<div>
-					<Label for="role-name">{m.admin_roles_name()}</Label>
-					<Input
-						id="role-name"
-						bind:value={name}
-						placeholder={m.admin_roles_namePlaceholder()}
-						maxlength={50}
-						class={fieldShakes.class('name')}
-						aria-invalid={!!fieldErrors.name}
-						aria-describedby={fieldErrors.name ? 'role-name-error' : undefined}
-					/>
-					<FieldError id="role-name-error" message={fieldErrors.name} class="mt-1" />
+					<!-- Name and rank share a row from sm up, so the dialog fits landscape phones -->
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_8rem]">
+						<div>
+							<Label for="role-name">{m.admin_roles_name()}</Label>
+							<Input
+								id="role-name"
+								bind:value={name}
+								placeholder={m.admin_roles_namePlaceholder()}
+								maxlength={50}
+								class={fieldShakes.class('name')}
+								aria-invalid={!!fieldErrors.name}
+								aria-describedby={fieldErrors.name ? 'role-name-error' : undefined}
+							/>
+							<FieldError id="role-name-error" message={fieldErrors.name} class="mt-1" />
+						</div>
+						<div>
+							<Label for="role-rank">{m.admin_roles_rank()}</Label>
+							<Input
+								id="role-rank"
+								type="number"
+								inputmode="numeric"
+								min={0}
+								step={1}
+								bind:value={rank}
+								class={fieldShakes.class('rank')}
+								aria-invalid={!!fieldErrors.rank}
+								aria-describedby={rankDescribedBy}
+							/>
+							<FieldError id="role-rank-error" message={fieldErrors.rank} class="mt-1" />
+						</div>
+					</div>
+					<RoleRankHelp id="role-rank-help" {builtInRanks} />
 				</div>
 				<div>
 					<Label for="role-description">{m.admin_roles_descriptionLabel()}</Label>

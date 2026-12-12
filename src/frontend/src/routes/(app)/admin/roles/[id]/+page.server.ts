@@ -13,9 +13,11 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 
 	const client = createApiClient(fetch, url.origin);
 
-	const [roleResult, permissionsResult] = await Promise.all([
+	const [roleResult, permissionsResult, rolesResult] = await Promise.all([
 		client.GET('/api/v1/admin/roles/{id}', { params: { path: { id: params.id } } }),
-		client.GET('/api/v1/admin/permissions')
+		client.GET('/api/v1/admin/permissions'),
+		// Only for the built-in ranks in the rank help text, so a failure just leaves them out
+		client.GET('/api/v1/admin/roles')
 	]);
 
 	if (!roleResult.response.ok) {
@@ -33,8 +35,16 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		);
 	}
 
+	if (!rolesResult.response.ok) {
+		console.warn(
+			`Failed to load roles list (HTTP ${rolesResult.response.status}) - ` +
+				'role detail page will render the rank help without the built-in ranks'
+		);
+	}
+
 	return {
 		role: roleResult.data,
+		roles: rolesResult.response.ok ? (rolesResult.data ?? []) : [],
 		permissionGroups: permissionsLoadFailed ? [] : (permissionsResult.data ?? []),
 		permissionsLoadFailed
 	};
