@@ -994,7 +994,7 @@ public class AdminServiceTests : IDisposable
         }
         await _dbContext.SaveChangesAsync();
 
-        var result = await _sut.GetUsersAsync(1, 3);
+        var result = await _sut.GetUsersAsync(1, 3, canViewPii: true);
 
         Assert.Equal(5, result.TotalCount);
         Assert.Equal(3, result.Users.Count);
@@ -1017,7 +1017,7 @@ public class AdminServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        var result = await _sut.GetUsersAsync(1, 10, "alice");
+        var result = await _sut.GetUsersAsync(1, 10, canViewPii: true, "alice");
 
         Assert.Equal(1, result.TotalCount);
         Assert.Single(result.Users);
@@ -1039,7 +1039,7 @@ public class AdminServiceTests : IDisposable
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = userId, RoleId = roleId });
         await _dbContext.SaveChangesAsync();
 
-        var result = await _sut.GetUsersAsync(1, 10);
+        var result = await _sut.GetUsersAsync(1, 10, canViewPii: true);
 
         var user = Assert.Single(result.Users);
         Assert.Contains("Admin", user.Roles);
@@ -1064,7 +1064,7 @@ public class AdminServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        var result = await _sut.GetUsersAsync(1, 10);
+        var result = await _sut.GetUsersAsync(1, 10, canViewPii: true);
 
         Assert.Equal(2, result.Users.Count);
         var locked = result.Users.First(u => u.UserName == "locked@test.com");

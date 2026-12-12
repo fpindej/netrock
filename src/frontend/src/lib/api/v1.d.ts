@@ -1605,7 +1605,10 @@ export interface paths {
 		get: {
 			parameters: {
 				query?: {
-					/** @description Optional search term to filter users by name or email. */
+					/**
+					 * @description Optional search term to filter users by first or last name. It also matches the email only
+					 *     when the caller has the users.view_pii permission.
+					 */
 					search?: string;
 					/** @description The page number to retrieve (1-based). */
 					pageNumber?: number;

@@ -19,6 +19,7 @@
 	"admin_users_title": "Uživatelé",
 	"admin_users_description": "Správa uživatelských účtů, rolí a přístupu.",
 	"admin_users_searchPlaceholder": "Hledat podle jména nebo e-mailu...",
+	"admin_users_searchByNamePlaceholder": "Hledat podle jména...",
 	"admin_users_noResults": "Žádní uživatelé nenalezeni.",
 	"admin_users_email": "E-mail",
 	"admin_users_name": "Jméno",

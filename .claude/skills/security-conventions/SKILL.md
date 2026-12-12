@@ -38,6 +38,7 @@ user-invocable: false
 ### PII Compliance
 - [ ] Emails, phone numbers, usernames never exposed without `users.view_pii` permission
 - [ ] PII masking happens server-side - never rely on frontend
+- [ ] Masked callers cannot probe PII through search, filters or sort order (result counts and row order are oracles too)
 - [ ] No PII in logs (structured logging with masking)
 - [ ] No PII in URLs, tokens, or error messages
 - [ ] Self-view exemption: users see their own unmasked data

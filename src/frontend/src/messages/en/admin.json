@@ -19,6 +19,7 @@
 	"admin_users_title": "Users",
 	"admin_users_description": "Manage user accounts, roles, and access.",
 	"admin_users_searchPlaceholder": "Search by name or email...",
+	"admin_users_searchByNamePlaceholder": "Search by name...",
 	"admin_users_noResults": "No users found.",
 	"admin_users_email": "Email",
 	"admin_users_name": "Name",
