@@ -6,7 +6,9 @@ namespace MyProject.Shared;
 /// so that messages remain consistent, greppable, and translatable by clients via the code.
 /// <para>
 /// Codes follow <c>{nested_class}_{field_name}</c> in snake_case and are verified by
-/// <c>ErrorMessagesTests</c>. Renaming a code is a breaking change for API consumers.
+/// <c>ErrorMessagesTests</c>. The one exception is a constant renamed after its code shipped: it
+/// keeps the shipped wire code, and the rename is listed in <c>ErrorMessagesTests.FrozenRenamedCodes</c>.
+/// Renaming a code is a breaking change for API consumers.
 /// </para>
 /// <para>
 /// All client-facing messages must be static - never interpolate runtime values

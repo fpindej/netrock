@@ -159,9 +159,12 @@ public partial class ErrorMessagesTests
     [Fact]
     public void PlatformOperatorCodes_MatchFrozenWireStrings()
     {
-        // Frozen wire contract: the C# constants were renamed to platform-operator naming, but
-        // API consumers (including the frontend ErrorMessagesByCode maps) key on these literal
-        // codes. Changing any of them is a breaking change for every API consumer.
+        // Frozen wire contract: these codes already shipped and API clients may rely on them
+        // (the frontend does not key on them today). The first three constants were renamed to
+        // platform-operator naming and keep their old codes through FrozenRenamedCodes;
+        // LastRoleHolder kept its name and is pinned alongside them because role removal
+        // returns it when the operator guard blocks the last operator assignment.
+        // Changing any of these codes is a breaking change for API consumers.
         Assert.Equal("user_last_superuser_cannot_delete", ErrorMessages.User.LastPlatformOperatorCannotDelete.Code);
         Assert.Equal("admin_last_superuser_cannot_delete", ErrorMessages.Admin.LastPlatformOperatorCannotDelete.Code);
         Assert.Equal("roles_superuser_permissions_fixed", ErrorMessages.Roles.PlatformOperatorPermissionsFixed.Code);

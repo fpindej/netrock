@@ -14,9 +14,8 @@ namespace MyProject.Infrastructure.Identity.Services;
 internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPlatformOperatorGuard
 {
     /// <summary>
-    /// The single definition of a platform-operator role. Today an operator is any holder of a
-    /// role that grants all permissions; PR 5 (role scope) narrows this to
-    /// <c>Scope == Platform &amp;&amp; GrantsAllPermissions</c>.
+    /// The single definition of a platform-operator role: a role that grants all permissions.
+    /// Once roles carry a platform scope, this predicate will also require it.
     /// </summary>
     private static readonly Expression<Func<ApplicationRole, bool>> IsPlatformOperatorRole =
         r => r.GrantsAllPermissions;
