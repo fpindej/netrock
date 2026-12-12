@@ -62,7 +62,7 @@ public class SeedUserTests
     [Fact]
     public async Task SeedUser_ExistingUserWithoutRole_AssignsRole()
     {
-        var existing = new ApplicationUser { UserName = Email, Email = Email };
+        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = true };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
         _userManager.AddToRoleAsync(existing, AppRoles.Superuser).Returns(IdentityResult.Success);
@@ -76,9 +76,30 @@ public class SeedUserTests
     }
 
     [Fact]
+    public async Task SeedUser_ExistingUnconfirmedUser_DoesNotAssignRole()
+    {
+        // Registration is anonymous and leaves the email unconfirmed, so this account could have
+        // been registered by anyone under the configured email.
+        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = false };
+        _userManager.FindByNameAsync(Email).Returns(existing);
+        _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
+
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger);
+
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Warning).RenderMessage();
+        Assert.Contains(PiiMasker.MaskEmail(Email), rendered);
+        Assert.DoesNotContain(Email, rendered);
+        Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Error);
+        Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
+    }
+
+    [Fact]
     public async Task SeedUser_ExistingUserWithRole_Skips()
     {
-        var existing = new ApplicationUser { UserName = Email, Email = Email };
+        // Unconfirmed on purpose: pins the role check ahead of the email-confirmation check.
+        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = false };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(true);
 
@@ -86,12 +107,13 @@ public class SeedUserTests
 
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        Assert.DoesNotContain(_sink.Events, e => e.Level >= LogEventLevel.Warning);
     }
 
     [Fact]
     public async Task SeedUser_ExistingUserRoleAssignmentFails_LogsErrorWithoutThrowing()
     {
-        var existing = new ApplicationUser { UserName = Email, Email = Email };
+        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = true };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
         _userManager.AddToRoleAsync(existing, AppRoles.Superuser)
