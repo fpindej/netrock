@@ -807,8 +807,6 @@ public class AdminServiceTests : IDisposable
     {
         // Proves the in-transaction recheck is wired: the pre-check passes with two operators,
         // then the other operator disappears while the delete runs.
-        var caller = new ApplicationUser { Id = _callerId, UserName = "superuser@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };

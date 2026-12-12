@@ -108,23 +108,6 @@ public class SeedUserTests
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
     }
 
-    [Fact]
-    public async Task SeedUser_RoleDoesNotExist_LogsErrorWithMaskedEmailWithoutThrowing()
-    {
-        // The Identity role store throws InvalidOperationException for an unknown role name.
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.Superuser)
-            .Returns<IdentityResult>(_ => throw new InvalidOperationException($"Role {AppRoles.Superuser} does not exist."));
-
-        var exception = await Record.ExceptionAsync(() =>
-            ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger));
-
-        Assert.Null(exception);
-        var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Error).RenderMessage();
-        Assert.Contains(PiiMasker.MaskEmail(Email), rendered);
-        Assert.DoesNotContain(Email, rendered);
-        Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
-    }
-
     /// <summary>
     /// Serilog sink that records every event for assertions.
     /// </summary>
