@@ -20,6 +20,24 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// Whether the role implicitly grants every permission. Only a platform-scope role can: the flag is
 /// reported as <c>false</c> for a tenant-scope role, on which it grants nothing.
 /// </param>
+/// <param name="CanManage">
+/// Whether the caller may rename, re-rank, delete or change the permissions of the role. The same
+/// value as <see cref="RoleDetailOutput.CanManage"/>.
+/// </param>
+/// <param name="CanEditDescription">
+/// Whether the caller may edit the description. The same value as
+/// <see cref="RoleDetailOutput.CanEditDescription"/>.
+/// </param>
+/// <param name="HeldByCaller">Whether the caller holds the role.</param>
+/// <param name="LockReason">
+/// Why the caller cannot manage the role, or <c>null</c> when <paramref name="CanManage"/> is true.
+/// An open set: treat a value you do not know as locked.
+/// </param>
+/// <param name="MissingPermissions">
+/// The permissions the role grants that the caller does not hold. Empty unless
+/// <paramref name="LockReason"/> is <see cref="RoleLockReason.PermissionsNotHeld"/>; empty with that
+/// reason means the role grants all permissions.
+/// </param>
 public record AdminRoleOutput(
     Guid Id,
     string Name,
@@ -29,5 +47,10 @@ public record AdminRoleOutput(
     IReadOnlyList<string> Permissions,
     int Rank,
     RoleScope Scope,
-    bool GrantsAllPermissions
+    bool GrantsAllPermissions,
+    bool CanManage,
+    bool CanEditDescription,
+    bool HeldByCaller,
+    RoleLockReason? LockReason,
+    IReadOnlyList<string> MissingPermissions
 );

@@ -1,11 +1,14 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Cookies;
+using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Avatar;
 using MyProject.Application.Features.Email;
@@ -32,7 +35,9 @@ namespace MyProject.Component.Tests.Services;
 /// allow/deny decisions and the permission escalation guard. Expected values are literals so
 /// any behaviour drift in the resolver or these consumers fails here. Role management
 /// authority (<see cref="RoleManagementService"/>: rank, held permissions and held role ids)
-/// is pinned in <see cref="RoleManagementServiceTests"/> instead.
+/// is pinned in <see cref="RoleManagementServiceTests"/>; the read-model rows below pin that
+/// what the role list and detail report (lock reason, grantable permissions, rank ranges)
+/// matches what the role mutations then accept or refuse, over real Identity role storage.
 /// <para>
 /// Role membership exists only as <c>UserRoles</c> rows pointing at the seeded roles, so every
 /// outcome is computed through <see cref="RoleAuthorityResolver"/>; nothing role-related is
@@ -74,6 +79,19 @@ public class RoleAuthorityParityTests : IDisposable
         AppPermissions.Users.View
     ];
 
+    /// <summary>A rank-150 custom role that may manage roles, below Admin and above User.</summary>
+    private const string StewardRoleName = "Steward";
+
+    private const int StewardRank = 150;
+
+    private static readonly string[] StewardPermissions =
+    [
+        AppPermissions.Users.View,
+        AppPermissions.Users.Manage,
+        AppPermissions.Roles.View,
+        AppPermissions.Roles.Manage
+    ];
+
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly MyProjectDbContext _dbContext;
     private readonly FakeTimeProvider _timeProvider;
@@ -106,7 +124,8 @@ public class RoleAuthorityParityTests : IDisposable
             [PlatformOperatorRoleName] = SeedRole(PlatformOperatorRoleName, grantsAll: true,
                 scope: RoleScope.Platform),
             [PlatformClaimsRoleName] = SeedRole(PlatformClaimsRoleName,
-                [AppPermissions.Users.View, AppPermissions.Jobs.View, AppPermissions.OAuthProviders.Manage])
+                [AppPermissions.Users.View, AppPermissions.Jobs.View, AppPermissions.OAuthProviders.Manage]),
+            [StewardRoleName] = SeedRole(StewardRoleName, StewardPermissions, rank: StewardRank)
         };
     }
 
@@ -127,6 +146,8 @@ public class RoleAuthorityParityTests : IDisposable
         ["GrantsAllTenant"] = [GrantsAllTenantRoleName],
         ["PlatformOperator"] = [PlatformOperatorRoleName],
         ["TenantPlatformClaims"] = [PlatformClaimsRoleName],
+        ["Steward"] = [StewardRoleName],
+        ["AdminSteward"] = [AppRoles.Admin, StewardRoleName],
         ["None"] = []
     };
 
@@ -395,12 +416,249 @@ public class RoleAuthorityParityTests : IDisposable
 
     #endregion
 
+    #region Role read models
+
+    /// <summary>The callers of the read-model rows: with and without roles.manage, at every rank.</summary>
+    private static readonly string[] ReadModelCallers =
+        ["Superuser", "Admin", "Steward", "AdminSteward", "Custom", "User", "None"];
+
+    /// <summary>Every seeded role, as named in the fixture.</summary>
+    private static readonly string[] ReadModelRoles =
+    [
+        AppRoles.Superuser, AppRoles.Admin, AppRoles.User, CustomRoleName, GrantsAllTenantRoleName,
+        PlatformOperatorRoleName, PlatformClaimsRoleName, StewardRoleName
+    ];
+
+    public static TheoryData<string, string> ReadModelPairs()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var caller in ReadModelCallers)
+        {
+            foreach (var role in ReadModelRoles)
+            {
+                data.Add(caller, role);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadModelPairs))]
+    public async Task RoleReadModel_ListAgreesWithDetailAndTheMutationOutcomeMatches(string callerSet, string roleName)
+    {
+        var caller = CreateUser(callerSet);
+        var role = _roles[roleName];
+        var roleService = CreateRoleManagementService();
+
+        var detail = (await roleService.GetRoleDetailAsync(role.Id, caller.Id)).Value;
+        var listed = (await CreateAdminService().GetRolesAsync(caller.Id)).Single(r => r.Id == role.Id);
+
+        Assert.Equal((detail.CanManage, detail.CanEditDescription, detail.HeldByCaller, detail.LockReason),
+            (listed.CanManage, listed.CanEditDescription, listed.HeldByCaller, listed.LockReason));
+        Assert.Equal(detail.MissingPermissions, listed.MissingPermissions);
+        Assert.Equal(detail.CanManage, detail.LockReason is null);
+        Assert.DoesNotContain(AppPermissions.Wildcard, detail.MissingPermissions);
+        Assert.DoesNotContain(AppPermissions.Wildcard, detail.GrantablePermissions);
+
+        var probe = await ProbeAuthorityAsync(roleService, detail, caller.Id);
+        if (probe is null)
+        {
+            // Only a held platform-operator system role has no mutation that reaches the rule, and
+            // nobody outranks its holder
+            Assert.Equal(RoleLockReason.RankEqualsCaller, detail.LockReason);
+            return;
+        }
+
+        switch (detail.LockReason)
+        {
+            case null:
+                Assert.True(probe.IsSuccess);
+                break;
+            case RoleLockReason.RankAboveCaller or RoleLockReason.RankEqualsCaller:
+                Assert.Equal(ErrorMessages.Roles.RankInsufficient, probe.Error);
+                Assert.Equal(ErrorType.Validation, probe.ErrorType);
+                break;
+            case RoleLockReason.PermissionsNotHeld:
+                Assert.Equal(ErrorMessages.Roles.TargetPermissionsUnheld, probe.Error);
+                Assert.Equal(ErrorType.Forbidden, probe.ErrorType);
+                break;
+            case RoleLockReason.RolesManageNotHeld:
+                // An endpoint-level lock: the service rule passes, and the mutation endpoints refuse
+                // the caller for lacking roles.manage (AdminControllerTests)
+                Assert.DoesNotContain(AppPermissions.Roles.Manage, StoredPermissionsOf(callerSet));
+                Assert.True(probe.IsSuccess);
+                break;
+            default:
+                Assert.Fail($"Unexpected lock reason {detail.LockReason}");
+                break;
+        }
+    }
+
+    public static TheoryData<string, string> GrantableCases => new()
+    {
+        { "Superuser", CustomRoleName },
+        { "Superuser", AppRoles.Admin },
+        { "Superuser", PlatformClaimsRoleName },
+        { "Steward", AppRoles.User },
+        { "AdminSteward", PlatformClaimsRoleName },
+        { "AdminSteward", StewardRoleName }
+    };
+
+    [Theory]
+    [MemberData(nameof(GrantableCases))]
+    public async Task GrantablePermissions_MatchWhatSetPermissionsAccepts(string callerSet, string roleName)
+    {
+        var caller = CreateUser(callerSet);
+        var role = _roles[roleName];
+        var roleService = CreateRoleManagementService();
+        var detail = (await roleService.GetRoleDetailAsync(role.Id, caller.Id)).Value;
+        Assert.True(detail.CanManage);
+
+        foreach (var permission in AppPermissions.All)
+        {
+            var result = await roleService.SetRolePermissionsAsync(role.Id,
+                new SetRolePermissionsInput([.. detail.Permissions, permission]), caller.Id);
+
+            if (detail.GrantablePermissions.Contains(permission))
+            {
+                Assert.True(result.IsSuccess, $"{permission} is grantable but was refused: {result.Error?.Code}");
+            }
+            else
+            {
+                Assert.Contains(result.Error, new[]
+                {
+                    ErrorMessages.Roles.CannotGrantUnheldPermission,
+                    ErrorMessages.Roles.PlatformPermissionNotAssignable
+                });
+            }
+        }
+    }
+
+    [Fact]
+    public async Task GrantablePermissions_PlatformOperatorRole_IsEmptyAndItsPermissionsAreFixed()
+    {
+        var caller = CreateUser("Superuser");
+        var role = _roles[PlatformOperatorRoleName];
+        var roleService = CreateRoleManagementService();
+
+        var detail = (await roleService.GetRoleDetailAsync(role.Id, caller.Id)).Value;
+        var result = await roleService.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([AppPermissions.Users.View]), caller.Id);
+
+        Assert.True(detail.CanManage);
+        Assert.Empty(detail.GrantablePermissions);
+        Assert.Equal(ErrorMessages.Roles.PlatformOperatorPermissionsFixed, result.Error);
+    }
+
+    public static TheoryData<string, string> RankRangeCases => new()
+    {
+        // Below the ceiling the caller's rank bounds the range; at the ceiling the tenant range wins
+        { "Superuser", "roles_rank_out_of_range" },
+        { "AdminSteward", "roles_rank_insufficient" },
+        { "Steward", "roles_rank_insufficient" }
+    };
+
+    [Theory]
+    [MemberData(nameof(RankRangeCases))]
+    public async Task RankRange_MaxIsAcceptedAndOneMoreIsRefused(string callerSet, string refusalCode)
+    {
+        var caller = CreateUser(callerSet);
+        var role = SeedRole("Probe");
+        var roleService = CreateRoleManagementService();
+
+        var range = (await roleService.GetRoleDetailAsync(role.Id, caller.Id)).Value.RankRange;
+        Assert.NotNull(range);
+
+        var above = await roleService.UpdateRoleAsync(role.Id, new UpdateRoleInput(null, null, range.Max + 1), caller.Id);
+        var atMax = await roleService.UpdateRoleAsync(role.Id, new UpdateRoleInput(null, null, range.Max), caller.Id);
+
+        Assert.Equal(refusalCode, above.Error?.Code);
+        Assert.True(atMax.IsSuccess);
+    }
+
+    public static TheoryData<string, int?, string> NewRoleRankRangeCases => new()
+    {
+        { "Superuser", 299, "roles_rank_out_of_range" },
+        { "AdminSteward", 199, "roles_rank_insufficient" },
+        { "Steward", 149, "roles_rank_insufficient" },
+        { "User", 99, "roles_rank_insufficient" },
+        // Rank 0: only rank 0 can be created, and it always can
+        { "Custom", null, "roles_rank_insufficient" },
+        { "None", null, "roles_rank_insufficient" }
+    };
+
+    [Theory]
+    [MemberData(nameof(NewRoleRankRangeCases))]
+    public async Task NewRoleRankRange_MaxIsAcceptedAndOneMoreIsRefused(string callerSet, int? expectedMax,
+        string refusalCode)
+    {
+        var caller = CreateUser(callerSet);
+        var roleService = CreateRoleManagementService();
+
+        var range = (await roleService.GetCallerAuthorityAsync(caller.Id)).NewRoleRankRange;
+        Assert.Equal(expectedMax, range?.Max);
+        var max = range?.Max ?? 0;
+
+        var above = await roleService.CreateRoleAsync(new CreateRoleInput("Above", null, max + 1), caller.Id);
+        var atMax = await roleService.CreateRoleAsync(new CreateRoleInput("AtMax", null, max), caller.Id);
+
+        Assert.Equal(refusalCode, above.Error?.Code);
+        Assert.True(atMax.IsSuccess);
+    }
+
+    /// <summary>
+    /// Runs the role mutation that reaches the role authority rule with nothing else in the way:
+    /// a rename for a custom role (never exempt), a description edit for an unheld system role, and
+    /// saving back the current permissions of a held system role. A held platform-operator system
+    /// role has none (its rename, rank and permissions are fixed and its description is exempt).
+    /// </summary>
+    private static async Task<Result?> ProbeAuthorityAsync(RoleManagementService roleService,
+        RoleDetailOutput detail, Guid callerId)
+    {
+        if (!detail.IsSystem)
+        {
+            return await roleService.UpdateRoleAsync(detail.Id,
+                new UpdateRoleInput($"{detail.Name}Renamed", null, null), callerId);
+        }
+
+        if (!detail.HeldByCaller)
+        {
+            return await roleService.UpdateRoleAsync(detail.Id, new UpdateRoleInput(null, "Probe", null), callerId);
+        }
+
+        if (!detail.GrantsAllPermissions)
+        {
+            return await roleService.SetRolePermissionsAsync(detail.Id,
+                new SetRolePermissionsInput(detail.Permissions), callerId);
+        }
+
+        return null;
+    }
+
+    /// <summary>The permission claims stored on the roles of a role set.</summary>
+    private static IEnumerable<string> StoredPermissionsOf(string roleSet)
+        => RoleSets[roleSet].SelectMany(name => name switch
+        {
+            AppRoles.Admin => AdminPermissions,
+            CustomRoleName => CustomPermissions,
+            StewardRoleName => StewardPermissions,
+            _ => []
+        });
+
+    #endregion
+
     #region Fixture
 
     private ApplicationRole SeedRole(string name, string[]? permissions = null, bool grantsAll = false,
-        RoleScope? scope = null)
+        RoleScope? scope = null, int? rank = null)
     {
         var role = TestRoles.Create(name);
+        if (rank is { } explicitRank)
+        {
+            role.Rank = explicitRank;
+        }
+
         if (grantsAll)
         {
             role.GrantsAllPermissions = true;
@@ -459,8 +717,20 @@ public class RoleAuthorityParityTests : IDisposable
             new RoleAuthorityResolver(_dbContext), new TenantContext(), new PlatformOperatorGuard(_dbContext),
             Substitute.For<ILogger<UserService>>());
 
+    private RoleManager<ApplicationRole> CreateRoleManager() => new(
+        new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(_dbContext),
+        [new RoleValidator<ApplicationRole>()],
+        new UpperInvariantLookupNormalizer(),
+        new IdentityErrorDescriber(),
+        NullLogger<RoleManager<ApplicationRole>>.Instance);
+
+    private RoleManagementService CreateRoleManagementService() =>
+        new(CreateRoleManager(), _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
+            CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            Substitute.For<ILogger<RoleManagementService>>());
+
     private AdminService CreateAdminService() =>
-        new(_userManager, IdentityMockHelpers.CreateMockRoleManager(), _dbContext,
+        new(_userManager, CreateRoleManager(), _dbContext,
             Substitute.For<HybridCache>(), _timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(_dbContext, _timeProvider, _authOptions), Substitute.For<IAuditService>(),
             CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new TenantContext(),

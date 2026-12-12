@@ -63,14 +63,18 @@ public class AdminServiceTests : IDisposable
 
         _fileStorageService = Substitute.For<IFileStorageService>();
 
-        _sut = new AdminService(
+        _createService = resolver => new AdminService(
             _userManager, _roleManager, _dbContext, _hybridCache, _timeProvider,
             _templatedEmailSender, emailTokenService, _auditService,
             new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()),
-            new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            resolver, new TenantContext(),
             new PlatformOperatorGuard(_dbContext),
             _fileStorageService, authOptions, emailOptions, logger);
+        _sut = _createService(new RoleAuthorityResolver(_dbContext));
     }
+
+    /// <summary>Creates the service over the shared fixture with the given role authority resolver.</summary>
+    private readonly Func<IRoleAuthorityResolver, AdminService> _createService;
 
     public void Dispose()
     {
@@ -1089,7 +1093,7 @@ public class AdminServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
         _roleManager.Roles.Returns(_dbContext.Roles);
 
-        var result = await _sut.GetRolesAsync();
+        var result = await _sut.GetRolesAsync(_callerId);
 
         Assert.Equal(2, result.Count);
     }
@@ -1105,7 +1109,7 @@ public class AdminServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
         _roleManager.Roles.Returns(_dbContext.Roles);
 
-        var result = await _sut.GetRolesAsync();
+        var result = await _sut.GetRolesAsync(_callerId);
 
         var admin = result.First(r => r.Name == AppRoles.Admin);
         var custom = result.First(r => r.Name == "Custom");
@@ -1130,7 +1134,7 @@ public class AdminServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
         _roleManager.Roles.Returns(_dbContext.Roles);
 
-        var result = await _sut.GetRolesAsync();
+        var result = await _sut.GetRolesAsync(_callerId);
 
         var superuser = result.Single(r => r.Name == AppRoles.Superuser);
         Assert.Equal(RoleScope.Platform, superuser.Scope);
@@ -1153,7 +1157,7 @@ public class AdminServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
         _roleManager.Roles.Returns(_dbContext.Roles);
 
-        var result = await _sut.GetRolesAsync();
+        var result = await _sut.GetRolesAsync(_callerId);
 
         Assert.Equal([AppPermissions.Users.View], result.Single(r => r.Id == adminRole.Id).Permissions);
         Assert.Equal([AppPermissions.Jobs.View], result.Single(r => r.Id == platformRole.Id).Permissions);
@@ -1169,10 +1173,92 @@ public class AdminServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
         _roleManager.Roles.Returns(_dbContext.Roles);
 
-        var result = await _sut.GetRolesAsync();
+        var result = await _sut.GetRolesAsync(_callerId);
 
         var role = Assert.Single(result);
         Assert.Equal(2, role.UserCount);
+    }
+
+    [Fact]
+    public async Task GetRoles_OrdersByRankDescendingThenByNameOrdinal()
+    {
+        var superuser = TestRoles.Create(AppRoles.Superuser);
+        var admin = TestRoles.Create(AppRoles.Admin);
+        var user = TestRoles.Create(AppRoles.User);
+        var lowerB = TestRoles.Create("b-support");
+        var upperZ = TestRoles.Create("Zeta");
+        var upperA = TestRoles.Create("Alpha");
+        lowerB.Rank = upperZ.Rank = upperA.Rank = 150;
+        _dbContext.Roles.AddRange(user, lowerB, superuser, upperZ, admin, upperA);
+        await _dbContext.SaveChangesAsync();
+        _roleManager.Roles.Returns(_dbContext.Roles);
+
+        var result = await _sut.GetRolesAsync(_callerId);
+
+        // Ordinal: upper case sorts before lower case
+        Assert.Equal([AppRoles.Superuser, AppRoles.Admin, "Alpha", "Zeta", "b-support", AppRoles.User],
+            result.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task GetRoles_ReportsTheCallersAuthorityOverEachRole()
+    {
+        SetupCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.View, AppPermissions.Roles.Manage);
+        var superuser = TestRoles.Seed(_dbContext, AppRoles.Superuser);
+        var user = TestRoles.Seed(_dbContext, AppRoles.User);
+        var custom = TestRoles.SeedAssigned(_dbContext, Guid.NewGuid(), "Auditor",
+            AppPermissions.Users.View, AppPermissions.Users.ViewPii);
+        _roleManager.Roles.Returns(_dbContext.Roles);
+
+        var result = await _sut.GetRolesAsync(_callerId);
+
+        var su = result.Single(r => r.Id == superuser.Id);
+        Assert.Equal(RoleLockReason.RankAboveCaller, su.LockReason);
+        Assert.Empty(su.MissingPermissions);
+        var admin = result.Single(r => r.Name == AppRoles.Admin);
+        Assert.Equal(RoleLockReason.RankEqualsCaller, admin.LockReason);
+        Assert.True(admin.HeldByCaller);
+        Assert.True(admin.CanEditDescription);
+        Assert.False(admin.CanManage);
+        var plain = result.Single(r => r.Id == user.Id);
+        Assert.True(plain.CanManage);
+        Assert.True(plain.CanEditDescription);
+        Assert.Null(plain.LockReason);
+        var auditor = result.Single(r => r.Id == custom.Id);
+        Assert.Equal(RoleLockReason.PermissionsNotHeld, auditor.LockReason);
+        Assert.Equal([AppPermissions.Users.ViewPii], auditor.MissingPermissions);
+    }
+
+    [Fact]
+    public async Task GetRoles_ResolvesTheCallerOnce()
+    {
+        SetupCallerAsAdmin(AppPermissions.Roles.View);
+        foreach (var name in new[] { AppRoles.Superuser, AppRoles.User, "Auditor", "Support" })
+        {
+            TestRoles.Seed(_dbContext, name);
+        }
+
+        _roleManager.Roles.Returns(_dbContext.Roles);
+        var resolver = new CountingRoleAuthorityResolver(new RoleAuthorityResolver(_dbContext));
+        var sut = _createService(resolver);
+
+        var result = await sut.GetRolesAsync(_callerId);
+
+        Assert.Equal(5, result.Count);
+        Assert.Equal([_callerId], resolver.ResolvedUserIds);
+    }
+
+    /// <summary>Records every user a resolution was asked for, then delegates.</summary>
+    private sealed class CountingRoleAuthorityResolver(IRoleAuthorityResolver inner) : IRoleAuthorityResolver
+    {
+        public List<Guid> ResolvedUserIds { get; } = [];
+
+        public Task<UserAuthority> ResolveAsync(Guid userId, Application.Tenancy.TenantScope scope,
+            CancellationToken cancellationToken = default)
+        {
+            ResolvedUserIds.Add(userId);
+            return inner.ResolveAsync(userId, scope, cancellationToken);
+        }
     }
 
     #endregion

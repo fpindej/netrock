@@ -398,7 +398,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Gets all roles with user counts, scope and the permissions each role effectively grants.
+    /// Gets all roles with user counts, scope, the permissions each role effectively grants and what
+    /// the caller may do with each (<c>canManage</c>, <c>canEditDescription</c>, <c>heldByCaller</c>,
+    /// <c>lockReason</c>, <c>missingPermissions</c>, the same values as the role detail). Ordered by
+    /// rank, highest first, then by name (ordinal).
     /// </summary>
     /// <returns>A list of roles with the number of users in each</returns>
     /// <response code="200">Returns the list of roles</response>
@@ -412,14 +415,41 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     public async Task<ActionResult<IReadOnlyList<AdminRoleResponse>>> ListRoles(
         CancellationToken cancellationToken)
     {
-        var roles = await adminService.GetRolesAsync(cancellationToken);
+        var callerUserId = userContext.AuthenticatedUserId;
+        var roles = await adminService.GetRolesAsync(callerUserId, cancellationToken);
 
         return Ok(roles.Select(r => r.ToResponse()).ToList());
     }
 
     /// <summary>
-    /// Gets detailed information about a single role, including its permissions, user count and
-    /// whether the caller may manage it (<c>canManage</c>, <c>canEditDescription</c>).
+    /// Gets the caller's own authority over roles: their rank, the roles they hold at that rank,
+    /// whether they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling.
+    /// Not cached: it reflects role changes on the next request.
+    /// </summary>
+    /// <returns>The caller's role authority</returns>
+    /// <response code="200">Returns the caller's role authority</response>
+    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="403">If the user does not have the required permission</response>
+    [HttpGet("roles/authority")]
+    [RequirePermission(AppPermissions.Roles.View)]
+    [ProducesResponseType(typeof(CallerRoleAuthorityResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<CallerRoleAuthorityResponse>> GetRoleAuthority(
+        CancellationToken cancellationToken)
+    {
+        var callerUserId = userContext.AuthenticatedUserId;
+        var authority = await roleManagementService.GetCallerAuthorityAsync(callerUserId, cancellationToken);
+
+        return Ok(authority.ToResponse());
+    }
+
+    /// <summary>
+    /// Gets detailed information about a single role, including its permissions, user count, whether
+    /// the caller may manage it (<c>canManage</c>, <c>canEditDescription</c>) and why not
+    /// (<c>lockReason</c>, <c>missingPermissions</c>), the ranks the caller may set
+    /// (<c>rankRange</c>, <c>hasUnverifiedHolders</c>) and the permissions they may grant
+    /// (<c>grantablePermissions</c>).
     /// </summary>
     /// <param name="id">The role ID</param>
     /// <returns>The role details with permissions</returns>

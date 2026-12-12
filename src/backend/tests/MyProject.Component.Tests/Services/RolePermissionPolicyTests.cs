@@ -53,4 +53,25 @@ public class RolePermissionPolicyTests
     {
         Assert.Empty(RolePermissionPolicy.Effective(RoleScope.Platform, []));
     }
+
+    [Fact]
+    public void EffectiveForAuthority_PlatformOperatorRole_IsExactlyTheWildcardIgnoringStoredClaims()
+    {
+        var effective = RolePermissionPolicy.EffectiveForAuthority(RoleScope.Platform, true,
+            [AppPermissions.Users.View]);
+
+        Assert.Equal([AppPermissions.Wildcard], effective);
+    }
+
+    [Theory]
+    [InlineData(RoleScope.Tenant, true)]
+    [InlineData(RoleScope.Tenant, false)]
+    [InlineData(RoleScope.Platform, false)]
+    public void EffectiveForAuthority_AnyOtherRole_IsTheEffectiveSet(RoleScope scope, bool grantsAll)
+    {
+        string?[] stored = [AppPermissions.Users.View, AppPermissions.Jobs.View, AppPermissions.Wildcard];
+
+        Assert.Equal(RolePermissionPolicy.Effective(scope, stored),
+            RolePermissionPolicy.EffectiveForAuthority(scope, grantsAll, stored));
+    }
 }
