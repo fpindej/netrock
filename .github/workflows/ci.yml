@@ -31,6 +31,8 @@ jobs:
               - 'global.json'
             frontend:
               - 'src/frontend/**'
+              # audit.test.ts fails when a backend audit action has no frontend label
+              - 'src/backend/MyProject.Application/Features/Audit/AuditActions.cs'
 
   backend-build:
     name: Backend build
