@@ -20,6 +20,10 @@ Extends CLAUDE.md Hard Rules with implementation patterns.
 ## Authorization
 - `[RequirePermission("permission.name")]` on actions - never class-level `[Authorize(Roles)]` on permission controllers
 - Role hierarchy enforced: cannot manage users at/above your rank
+- Authority flows only through `PermissionEvaluator` (via `[RequirePermission]` or `IUserContext.HasPermission`), `IRoleAuthorityResolver` and the guards (`PermissionEscalationGuard`, `IPlatformOperatorGuard`) - never branch on a role name and never add an operator bypass in a service
+- `RoleAuthorityRules.IsPlatformOperatorRole` is the only test for the platform operator - `GrantsAllPermissions` alone grants nothing
+- Read stored role claims for authority or API output only through `RolePermissionPolicy.Effective`; a method that only replaces, adds or revokes claims reads them raw. `RoleClaimReaderTests` fails on any raw access it does not list: add a reader to `FilteringReaders` and a writer to `Writers`
+- Every `AppPermissions` class declares `[PermissionScope]` - a platform-scope permission is never granted to, or effective on, a tenant-scope role
 
 ## Entities
 - Extend `BaseEntity`, private setters, invariants via methods, protected parameterless ctor for EF
