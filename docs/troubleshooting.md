@@ -397,9 +397,15 @@ Files are split per feature: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audi
 
 ### Permission changes not taking effect
 
-**Cause:** Permissions are encoded in the JWT access token. After changing a user's role or permissions, the old token remains valid until it expires. The security stamp system detects role changes, but only when the token is refreshed.
+**Cause:** Permissions travel in the JWT access token. Changing a user's roles or a role's permissions rotates the affected users' security stamps, and every request compares the token's stamp with the current one: the old access token gets a 401 (`auth_not_authenticated`), the client refreshes it, and the new token carries the new permissions. The bundled frontend refreshes silently. Each API process caches the current stamp for up to 5 minutes, and only the process that made the change evicts its entry.
 
-**Fix:** The user must log out and back in, or wait for the access token to expire and trigger a refresh. In development, access token lifetime is configurable via `Authentication:Jwt:AccessTokenLifetime` in `appsettings.Development.json`. See [Security](security.md) for the full auth architecture.
+**Fix:**
+
+1. With several API instances, allow up to 5 minutes for the other instances to pick up the change
+2. In a custom client, refresh the access token when a request fails with `auth_not_authenticated`
+3. A platform permission (`jobs.*`, `oauth_providers.*`) never takes effect on a tenant role: the API rejects it and the role editor hides it. Only the Superuser, the platform operator, holds platform permissions
+
+See [Security](security.md) for the full auth architecture.
 
 ---
 
@@ -468,7 +474,7 @@ See `appsettings.json` for the full configuration structure and [Before You Ship
 
 A single Superuser is seeded with credentials you provided during `init.sh` / `init.ps1` (defaults: `superuser@test.com` / `Superuser123!`). Configured in `appsettings.Development.json` under `Seed:Users`. You can add more seed users there if needed.
 
-Use the Superuser for full access. Create additional users with lower roles to test authorization guards.
+Use the Superuser for full access. It is the platform operator: the only role that sees the Platform section of the admin panel (background jobs, OAuth providers), while an Admin sees only Administration (users, roles). The API never assigns the Superuser role, so add another operator through `Seed:Users`. Create additional users with lower roles to test authorization guards.
 
 ### Where are the logs?
 
