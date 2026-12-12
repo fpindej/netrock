@@ -64,7 +64,6 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         _sut = new AdminService(
             _userManager, _roleManager, _dbContext, _hybridCache, _timeProvider,
             _templatedEmailSender, emailTokenService, _auditService,
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()),
             new RoleAuthorityResolver(_dbContext), new TenantContext(),
             new PlatformOperatorGuard(_dbContext),
             fileStorageService, authOptions, emailOptions, logger);

@@ -30,7 +30,7 @@ The backend follows Clean Architecture with **architecture tests** that enforce 
 NETrock runs as a single tenant, with seams for a tenancy layer:
 
 - **Role scope** - every role is `Tenant` or `Platform` scope. The seeded `Superuser` is the platform operator: the only platform role, it grants every permission and operates the deployment (background jobs, OAuth providers). `Admin`, `User` and every custom role are tenant roles
-- **One authority resolver** - `IRoleAuthorityResolver` (Infrastructure) turns a user's role assignments into roles, rank and permissions. Tokens, `/users/me`, the hierarchy checks and role management read it, `PermissionEvaluator` (Application) decides every permission check, and the guards (`PermissionEscalationGuard`, `IPlatformOperatorGuard`) enforce the invariants
+- **One authority resolver** - `IRoleAuthorityResolver` (Infrastructure) turns a user's role assignments into roles, rank and permissions. Tokens, `/users/me`, the hierarchy checks and role management read it, `PermissionEvaluator` (Application) decides every permission check, and the guards (`PermissionEscalationGuard`, `IPlatformOperatorGuard`) and the pure rules (`RoleManageAuthority`, `UserAssignmentAuthority`) enforce the invariants
 - **Tenant scope per unit of work** - `ITenantContext` (Application) exposes it: HTTP requests run in `SingleTenant` and recurring jobs in `System`
 
 The rules are in [Security](security.md#multitenancy-seam); the direction, the upgrade note and the roadmap are in [Multitenancy](multitenancy.md).

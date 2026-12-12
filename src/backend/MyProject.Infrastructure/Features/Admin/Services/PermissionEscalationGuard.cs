@@ -6,8 +6,10 @@ using MyProject.Shared;
 namespace MyProject.Infrastructure.Features.Admin.Services;
 
 /// <summary>
-/// Shared guard that prevents permission escalation: a caller may only grant permissions
-/// they hold themselves. Held permissions are the caller's effective permission set in the
+/// Guard that prevents permission escalation when setting a role's permissions
+/// (<see cref="RoleManagementService"/>): a caller may only grant permissions they hold
+/// themselves. Role assignment applies the same rule through
+/// <see cref="UserAssignmentAuthority.EvaluateEscalation"/> instead. Held permissions are the caller's effective permission set in the
 /// current tenant scope, resolved by <see cref="IRoleAuthorityResolver"/>; a platform-operator
 /// role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>) yields the wildcard and
 /// therefore every permission. The decision is made by <see cref="PermissionEvaluator.HoldsAll"/>.
@@ -19,8 +21,7 @@ internal class PermissionEscalationGuard(
     /// <summary>
     /// Verifies that the caller holds every permission in <paramref name="requiredPermissions"/>.
     /// Returns <see cref="Result.Success()"/> when the set is empty or fully covered; otherwise
-    /// a forbidden failure carrying <paramref name="failureError"/> so each call site keeps
-    /// its own stable error code.
+    /// a forbidden failure carrying <paramref name="failureError"/>.
     /// </summary>
     /// <param name="callerUserId">The id of the user attempting the grant.</param>
     /// <param name="requiredPermissions">The permissions being granted.</param>

@@ -21,6 +21,7 @@ using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Tenancy;
+using MyProject.Application.Tenancy;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -63,18 +64,19 @@ public class AdminServiceTests : IDisposable
 
         _fileStorageService = Substitute.For<IFileStorageService>();
 
-        _createService = resolver => new AdminService(
+        _createService = (resolver, tenantContext) => new AdminService(
             _userManager, _roleManager, _dbContext, _hybridCache, _timeProvider,
             _templatedEmailSender, emailTokenService, _auditService,
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()),
-            resolver, new TenantContext(),
+            resolver, tenantContext,
             new PlatformOperatorGuard(_dbContext),
             _fileStorageService, authOptions, emailOptions, logger);
-        _sut = _createService(new RoleAuthorityResolver(_dbContext));
+        _sut = _createService(new RoleAuthorityResolver(_dbContext), new TenantContext());
     }
 
-    /// <summary>Creates the service over the shared fixture with the given role authority resolver.</summary>
-    private readonly Func<IRoleAuthorityResolver, AdminService> _createService;
+    /// <summary>
+    /// Creates the service over the shared fixture with the given role authority resolver and tenant context.
+    /// </summary>
+    private readonly Func<IRoleAuthorityResolver, ITenantContext, AdminService> _createService;
 
     public void Dispose()
     {
@@ -1087,11 +1089,9 @@ public class AdminServiceTests : IDisposable
         var role1 = new ApplicationRole { Id = Guid.NewGuid(), Name = AppRoles.Admin, NormalizedName = "ADMIN" };
         var role2 = new ApplicationRole { Id = Guid.NewGuid(), Name = "Custom", NormalizedName = "CUSTOM" };
 
-        // Use the InMemory DbContext roles so roleManager.Roles resolves via EF
         _dbContext.Roles.Add(role1);
         _dbContext.Roles.Add(role2);
         await _dbContext.SaveChangesAsync();
-        _roleManager.Roles.Returns(_dbContext.Roles);
 
         var result = await _sut.GetRolesAsync(_callerId);
 
@@ -1107,7 +1107,6 @@ public class AdminServiceTests : IDisposable
         _dbContext.Roles.Add(adminRole);
         _dbContext.Roles.Add(customRole);
         await _dbContext.SaveChangesAsync();
-        _roleManager.Roles.Returns(_dbContext.Roles);
 
         var result = await _sut.GetRolesAsync(_callerId);
 
@@ -1132,7 +1131,6 @@ public class AdminServiceTests : IDisposable
 
         _dbContext.Roles.AddRange(superuserRole, grantsAllTenantRole);
         await _dbContext.SaveChangesAsync();
-        _roleManager.Roles.Returns(_dbContext.Roles);
 
         var result = await _sut.GetRolesAsync(_callerId);
 
@@ -1155,7 +1153,6 @@ public class AdminServiceTests : IDisposable
             AppPermissions.Jobs.View);
         platformRole.Scope = RoleScope.Platform;
         await _dbContext.SaveChangesAsync();
-        _roleManager.Roles.Returns(_dbContext.Roles);
 
         var result = await _sut.GetRolesAsync(_callerId);
 
@@ -1171,7 +1168,6 @@ public class AdminServiceTests : IDisposable
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = roleId, UserId = Guid.NewGuid() });
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = roleId, UserId = Guid.NewGuid() });
         await _dbContext.SaveChangesAsync();
-        _roleManager.Roles.Returns(_dbContext.Roles);
 
         var result = await _sut.GetRolesAsync(_callerId);
 
@@ -1191,7 +1187,6 @@ public class AdminServiceTests : IDisposable
         lowerB.Rank = upperZ.Rank = upperA.Rank = 150;
         _dbContext.Roles.AddRange(user, lowerB, superuser, upperZ, admin, upperA);
         await _dbContext.SaveChangesAsync();
-        _roleManager.Roles.Returns(_dbContext.Roles);
 
         var result = await _sut.GetRolesAsync(_callerId);
 
@@ -1208,7 +1203,6 @@ public class AdminServiceTests : IDisposable
         var user = TestRoles.Seed(_dbContext, AppRoles.User);
         var custom = TestRoles.SeedAssigned(_dbContext, Guid.NewGuid(), "Auditor",
             AppPermissions.Users.View, AppPermissions.Users.ViewPii);
-        _roleManager.Roles.Returns(_dbContext.Roles);
 
         var result = await _sut.GetRolesAsync(_callerId);
 
@@ -1238,9 +1232,8 @@ public class AdminServiceTests : IDisposable
             TestRoles.Seed(_dbContext, name);
         }
 
-        _roleManager.Roles.Returns(_dbContext.Roles);
         var resolver = new CountingRoleAuthorityResolver(new RoleAuthorityResolver(_dbContext));
-        var sut = _createService(resolver);
+        var sut = _createService(resolver, new TenantContext());
 
         var result = await sut.GetRolesAsync(_callerId);
 
@@ -1253,12 +1246,324 @@ public class AdminServiceTests : IDisposable
     {
         public List<Guid> ResolvedUserIds { get; } = [];
 
-        public Task<UserAuthority> ResolveAsync(Guid userId, Application.Tenancy.TenantScope scope,
+        public Task<UserAuthority> ResolveAsync(Guid userId, TenantScope scope,
             CancellationToken cancellationToken = default)
         {
             ResolvedUserIds.Add(userId);
             return inner.ResolveAsync(userId, scope, cancellationToken);
         }
+    }
+
+    #endregion
+
+    #region GetUserRoleAssignment
+
+    /// <summary>
+    /// Seeds unassigned roles around the built-in ones: Superuser (300), a ranked custom role Lead
+    /// (150), Auditor (0, grants users.view_pii) and Support (0, grants users.view).
+    /// </summary>
+    private void SeedAssignmentCatalog()
+    {
+        TestRoles.Seed(_dbContext, AppRoles.Superuser);
+        SeedUnassignedRole("Lead", 150);
+        SeedUnassignedRole("Auditor", 0, AppPermissions.Users.View, AppPermissions.Users.ViewPii);
+        SeedUnassignedRole("Support", 0, AppPermissions.Users.View);
+    }
+
+    private ApplicationRole SeedUnassignedRole(string name, int rank, params string[] permissions)
+    {
+        var role = TestRoles.Create(name);
+        role.Rank = rank;
+        _dbContext.Roles.Add(role);
+        foreach (var permission in permissions)
+        {
+            _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
+            {
+                RoleId = role.Id,
+                ClaimType = AppPermissions.ClaimType,
+                ClaimValue = permission
+            });
+        }
+
+        _dbContext.SaveChanges();
+        return role;
+    }
+
+    private void SetupTargetWithRoles(params string[] roleNames)
+    {
+        var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = true };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        foreach (var name in roleNames)
+        {
+            TestRoles.SeedAssigned(_dbContext, _targetId, name);
+        }
+    }
+
+    private void SetupCallerAsSelfTarget()
+    {
+        var caller = new ApplicationUser { Id = _callerId, UserName = "admin@test.com", EmailConfirmed = true };
+        _userManager.FindByIdAsync(_callerId.ToString()).Returns(caller);
+    }
+
+    private static readonly string[] AssigningAdminPermissions =
+    [
+        AppPermissions.Users.View, AppPermissions.Users.Manage, AppPermissions.Users.AssignRoles,
+        AppPermissions.Roles.View
+    ];
+
+    [Fact]
+    public async Task GetUserRoleAssignment_UnknownUser_ReturnsNotFound()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+
+        var result = await _sut.GetUserRoleAssignmentAsync(_callerId, Guid.NewGuid());
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Admin.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_CallerOutranks_ReportsEveryRoleWithItsLock()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetAsUser();
+        SeedAssignmentCatalog();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        Assert.Equal(UserHierarchyRelation.CallerOutranks, output.Relation);
+        Assert.Equal(200, output.CallerRank);
+        Assert.Equal(100, output.TargetRank);
+        Assert.Equal(AppRoles.User, Assert.Single(output.TargetHighestRoles).Name);
+        Assert.True(output.CanManage);
+        Assert.True(output.CanAssignRoles);
+        Assert.False(output.CanManageTwoFactor);
+        Assert.True(output.CanViewAuditTrail);
+
+        var current = Assert.Single(output.CurrentRoles);
+        Assert.Equal((AppRoles.User, 100, true, (RoleAssignmentLockReason?)null),
+            (current.Name, current.Rank, current.CanRemove, current.LockReason));
+
+        // Ordered by rank, highest first, then by name (ordinal)
+        Assert.Equal([AppRoles.Superuser, AppRoles.Admin, "Lead", "Auditor", "Support"],
+            output.AssignableRoles.Select(r => r.Name));
+        var byName = output.AssignableRoles.ToDictionary(r => r.Name);
+        Assert.Equal(RoleAssignmentLockReason.RankAboveCaller, byName[AppRoles.Superuser].LockReason);
+        Assert.Equal(RoleAssignmentLockReason.RankEqualsCaller, byName[AppRoles.Admin].LockReason);
+        Assert.True(byName["Lead"].CanAssign);
+        Assert.Null(byName["Lead"].LockReason);
+        Assert.False(byName["Auditor"].CanAssign);
+        Assert.Equal(RoleAssignmentLockReason.PermissionsNotHeld, byName["Auditor"].LockReason);
+        Assert.Equal([AppPermissions.Users.ViewPii], byName["Auditor"].MissingPermissions);
+        Assert.True(byName["Support"].CanAssign);
+        Assert.All(output.AssignableRoles.Where(r => r.LockReason != RoleAssignmentLockReason.PermissionsNotHeld),
+            r => Assert.Empty(r.MissingPermissions));
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_Self_LocksEveryRoleWithSelfAssignment()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupCallerAsSelfTarget();
+        SeedAssignmentCatalog();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _callerId)).Value;
+
+        Assert.Equal(UserHierarchyRelation.Self, output.Relation);
+        Assert.Equal(output.CallerRank, output.TargetRank);
+        Assert.False(output.CanManage);
+        Assert.False(output.CanAssignRoles);
+        Assert.True(output.CanViewAuditTrail);
+        var current = Assert.Single(output.CurrentRoles);
+        Assert.Equal(AppRoles.Admin, current.Name);
+        Assert.Equal(RoleAssignmentLockReason.SelfAssignment, current.LockReason);
+        Assert.NotEmpty(output.AssignableRoles);
+        Assert.All(output.AssignableRoles, r =>
+        {
+            Assert.False(r.CanAssign);
+            Assert.Equal(RoleAssignmentLockReason.SelfAssignment, r.LockReason);
+        });
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_SameRank_LocksWithTargetNotOutranked()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetWithRoles(AppRoles.Admin);
+        SeedAssignmentCatalog();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        Assert.Equal(UserHierarchyRelation.SameRank, output.Relation);
+        Assert.False(output.CanManage);
+        Assert.False(output.CanAssignRoles);
+        Assert.False(output.CanViewAuditTrail);
+        Assert.Equal(RoleAssignmentLockReason.TargetNotOutranked, Assert.Single(output.CurrentRoles).LockReason);
+        Assert.All(output.AssignableRoles,
+            r => Assert.Equal(RoleAssignmentLockReason.TargetNotOutranked, r.LockReason));
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_TargetOutranks_ReportsTheTargetsHighestRole()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetWithRoles(AppRoles.Superuser, AppRoles.User);
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        Assert.Equal(UserHierarchyRelation.TargetOutranks, output.Relation);
+        Assert.Equal(300, output.TargetRank);
+        Assert.Equal(AppRoles.Superuser, Assert.Single(output.TargetHighestRoles).Name);
+        Assert.Equal([AppRoles.Superuser, AppRoles.User], output.CurrentRoles.Select(r => r.Name));
+        Assert.All(output.CurrentRoles, r =>
+        {
+            Assert.False(r.CanRemove);
+            Assert.Equal(RoleAssignmentLockReason.TargetNotOutranked, r.LockReason);
+        });
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_TiedHighestRoles_AreAllReportedByNameOrdinal()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetWithRoles("lead", "Mentor");
+        foreach (var role in _dbContext.Roles.Where(r => r.Name == "lead" || r.Name == "Mentor"))
+        {
+            role.Rank = 150;
+        }
+
+        await _dbContext.SaveChangesAsync();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        Assert.Equal(150, output.TargetRank);
+        Assert.Equal(["Mentor", "lead"], output.TargetHighestRoles.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_WithoutAssignRoles_ListsNoAssignableRolesAndLocksCurrentOnes()
+    {
+        SetupCallerAsAdmin(AppPermissions.Users.View);
+        SetupTargetAsUser();
+        SeedAssignmentCatalog();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        // Outranking alone grants none of the actions: each needs its permission
+        Assert.Equal(UserHierarchyRelation.CallerOutranks, output.Relation);
+        Assert.False(output.CanManage);
+        Assert.False(output.CanAssignRoles);
+        Assert.False(output.CanManageTwoFactor);
+        Assert.True(output.CanViewAuditTrail);
+        Assert.Empty(output.AssignableRoles);
+        var current = Assert.Single(output.CurrentRoles);
+        Assert.False(current.CanRemove);
+        Assert.Equal(RoleAssignmentLockReason.AssignRolesNotHeld, current.LockReason);
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_WithoutRolesView_KeepsTheReasonButListsNoMissingPermissions()
+    {
+        SetupCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.AssignRoles);
+        SetupTargetAsUser();
+        SeedAssignmentCatalog();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        var auditor = output.AssignableRoles.Single(r => r.Name == "Auditor");
+        Assert.Equal(RoleAssignmentLockReason.PermissionsNotHeld, auditor.LockReason);
+        Assert.Empty(auditor.MissingPermissions);
+        // Support grants users.view, which the caller holds
+        Assert.True(output.AssignableRoles.Single(r => r.Name == "Support").CanAssign);
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_UnverifiedTarget_LocksOnlyRankedRoles()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetAsUser(emailConfirmed: false);
+        SeedAssignmentCatalog();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        var lead = output.AssignableRoles.Single(r => r.Name == "Lead");
+        Assert.False(lead.CanAssign);
+        Assert.Equal(RoleAssignmentLockReason.EmailNotVerified, lead.LockReason);
+        Assert.True(output.AssignableRoles.Single(r => r.Name == "Support").CanAssign);
+        // Escalation is checked before the email
+        Assert.Equal(RoleAssignmentLockReason.PermissionsNotHeld,
+            output.AssignableRoles.Single(r => r.Name == "Auditor").LockReason);
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_PlatformOperatorRoleBelowTheTopRank_RequiresTheWildcard()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetAsUser();
+        var owner = CreatePlatformOperatorOwnerRole();
+        _dbContext.Roles.Add(owner);
+        await _dbContext.SaveChangesAsync();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        // The role grants everything, so the lock lists nothing (the wildcard is never listed)
+        var listed = output.AssignableRoles.Single(r => r.Id == owner.Id);
+        Assert.False(listed.CanAssign);
+        Assert.Equal(RoleAssignmentLockReason.PermissionsNotHeld, listed.LockReason);
+        Assert.Empty(listed.MissingPermissions);
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_SuperuserCaller_CanNeverAssignSuperuser()
+    {
+        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        SetupTargetAsUser();
+        SeedUnassignedRole("Lead", 150);
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        var superuser = output.AssignableRoles.Single(r => r.Name == AppRoles.Superuser);
+        Assert.False(superuser.CanAssign);
+        Assert.Equal(RoleAssignmentLockReason.RankEqualsCaller, superuser.LockReason);
+        Assert.True(output.AssignableRoles.Single(r => r.Name == "Lead").CanAssign);
+        Assert.True(output.CanManageTwoFactor);
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_TenantScope_FailsClosed()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetAsUser();
+        SeedAssignmentCatalog();
+        var tenantContext = Substitute.For<ITenantContext>();
+        tenantContext.Current.Returns(TenantScope.ForTenant(Guid.NewGuid()));
+        var sut = _createService(new RoleAuthorityResolver(_dbContext), tenantContext);
+
+        var output = (await sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        Assert.Equal(UserHierarchyRelation.SameRank, output.Relation);
+        Assert.Equal((0, 0), (output.CallerRank, output.TargetRank));
+        Assert.Empty(output.TargetHighestRoles);
+        Assert.Empty(output.CurrentRoles);
+        Assert.Empty(output.AssignableRoles);
+        Assert.False(output.CanManage || output.CanAssignRoles || output.CanManageTwoFactor
+                     || output.CanViewAuditTrail);
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_ResolvesTheCallerAndTheTargetOnce()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        SetupTargetAsUser();
+        SeedAssignmentCatalog();
+        var resolver = new CountingRoleAuthorityResolver(new RoleAuthorityResolver(_dbContext));
+        var sut = _createService(resolver, new TenantContext());
+
+        var result = await sut.GetUserRoleAssignmentAsync(_callerId, _targetId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal([_callerId, _targetId], resolver.ResolvedUserIds);
     }
 
     #endregion
