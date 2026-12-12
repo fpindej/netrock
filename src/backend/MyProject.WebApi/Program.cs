@@ -32,6 +32,13 @@ try
     Log.Information("Starting web host");
     var builder = WebApplication.CreateBuilder(args);
 
+    Log.Debug("Clearing default logger providers");
+    // writeToProviders below hands every event of the configured logger to each registered logger provider.
+    // Serilog writes the console itself, so the default providers (console, debug, EventSource) would only
+    // repeat each event, the console one printing a second copy in its own format. This must run before
+    // AddServiceDefaults, or it would also remove the OpenTelemetry provider the events are exported through.
+    builder.Logging.ClearProviders();
+
     Log.Debug("Use Serilog");
     // preserveStaticLogger keeps the static Log.Logger as the console-only bootstrap logger that this file
     // writes to: it ignores the configured levels and never reaches OpenTelemetry. Everything else logs

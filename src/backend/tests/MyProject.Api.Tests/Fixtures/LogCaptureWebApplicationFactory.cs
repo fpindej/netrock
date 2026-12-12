@@ -6,17 +6,22 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Logs;
 
 namespace MyProject.Api.Tests.Fixtures;
 
 /// <summary>
-/// API test host that captures every log event through <see cref="Logs"/>, at the production default
-/// log level, and sets each request's raw target the way Kestrel does.
+/// API test host that captures every log event through <see cref="Logs"/>, and every log record the
+/// OpenTelemetry provider exports through <see cref="ExportedLogs"/>, at the production default log level,
+/// and sets each request's raw target the way Kestrel does.
 /// </summary>
 public sealed class LogCaptureWebApplicationFactory : CustomWebApplicationFactory
 {
     /// <summary>Gets the provider that records the application's log events.</summary>
     public CapturingLoggerProvider Logs { get; } = new();
+
+    /// <summary>Gets the processor that records the log records the OpenTelemetry provider exports.</summary>
+    public ExportedLogRecorder ExportedLogs { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -31,6 +36,7 @@ public sealed class LogCaptureWebApplicationFactory : CustomWebApplicationFactor
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<ILoggerProvider>(Logs);
+            services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddProcessor(ExportedLogs));
             services.AddSingleton<IStartupFilter, RawTargetStartupFilter>();
         });
     }
