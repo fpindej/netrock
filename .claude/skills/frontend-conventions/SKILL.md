@@ -196,7 +196,7 @@ Root layout fetches user **once** via `getUser()` which returns `GetUserResult` 
 1. **`adminRoutes` registry** (`$lib/config/routes.ts`): single source of truth pairing each admin path with its required permission and section scope, a `RoleScope` (`'Tenant'` = Administration, `'Platform'` = Platform) that must equal the `[PermissionScope]` of the backend class declaring the page's permission (`routes.test.ts` checks it against `AppPermissions.cs`)
 2. **Admin layout**: broad gate - derives permission list from `Object.values(adminRoutes)`
 3. **Individual pages**: specific permission check via `adminRoutes.X.permission` -> redirect to `routes.dashboard`
-4. **Sidebar/CommandPalette/dashboard**: `getAdminSections(user)` returns the admin pages the user may open, filtered per page by `adminRoutes.X.permission` and grouped by scope (empty sections omitted); labels and icons come from `adminPageNav` in `$lib/components/layout/admin-nav.ts`
+4. **Sidebar/CommandPalette/dashboard**: `getAdminSections(user)` returns the admin pages the user may open, filtered per page by `adminRoutes.X.permission` and grouped by scope (empty sections omitted); labels and icons come from `adminPageNav` in `$lib/components/layout/admin-nav.ts`; a link to a whole section (the dashboard cards) opens `getAdminSectionLanding(user, scope)`, the first page of that section the user may open, and is hidden when it returns `undefined`
 5. **Backend is authoritative** - frontend guards are UX only
 
 ```typescript

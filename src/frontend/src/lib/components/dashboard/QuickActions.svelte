@@ -1,8 +1,8 @@
 <script lang="ts">
 	import * as Card from '$lib/components/ui/card';
 	import { resolve } from '$app/paths';
-	import { routes, adminRoutes, getAdminSections } from '$lib/config';
-	import { UserPen, Settings, ShieldCheck, ArrowUpRight } from '@lucide/svelte';
+	import { routes, adminRoutes, getAdminSectionLanding } from '$lib/config';
+	import { UserPen, Settings, ShieldCheck, ServerCog, ArrowUpRight } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import type { User } from '$lib/types';
 
@@ -12,10 +12,15 @@
 
 	let { user }: Props = $props();
 
-	// The admin card describes the Administration section, so it links to the first page there
-	// the user may open and is hidden when they may open none.
-	let administrationPage = $derived(
-		getAdminSections(user).find((section) => section.scope === 'Tenant')?.pages[0]
+	// The admin and platform cards each describe a whole sidebar section, so each links to the
+	// first page there the user may open and is hidden when they may open none.
+	let administrationPage = $derived(getAdminSectionLanding(user, 'Tenant'));
+	let platformPage = $derived(getAdminSectionLanding(user, 'Platform'));
+
+	// Profile and Settings always show; three cards fit one row on large screens, four go 2x2
+	// there and share one row only on extra-large screens.
+	let cardCount = $derived(
+		2 + Number(administrationPage !== undefined) + Number(platformPage !== undefined)
 	);
 </script>
 
@@ -23,7 +28,11 @@
 	<h4 class="mb-4 text-sm font-medium text-muted-foreground">
 		{m.dashboard_quickActions()}
 	</h4>
-	<div class="grid gap-4 sm:grid-cols-2" class:lg:grid-cols-3={administrationPage !== undefined}>
+	<div
+		class="grid gap-4 sm:grid-cols-2"
+		class:lg:grid-cols-3={cardCount === 3}
+		class:xl:grid-cols-4={cardCount === 4}
+	>
 		<a href={resolve(routes.profile)} class="group block min-h-11 text-foreground">
 			<Card.Root class="card-hover h-full hover:border-primary/50">
 				<Card.Header>
@@ -81,6 +90,30 @@
 						</div>
 						<Card.Title class="text-base">{m.nav_admin()}</Card.Title>
 						<Card.Description>{m.dashboard_quickAction_admin()}</Card.Description>
+					</Card.Header>
+				</Card.Root>
+			</a>
+		{/if}
+
+		{#if platformPage}
+			<a
+				href={resolve(adminRoutes[platformPage].path)}
+				class="group block min-h-11 text-foreground"
+			>
+				<Card.Root class="card-hover h-full hover:border-primary/50">
+					<Card.Header>
+						<div class="flex items-center justify-between">
+							<div
+								class="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary"
+							>
+								<ServerCog class="size-5" />
+							</div>
+							<ArrowUpRight
+								class="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+							/>
+						</div>
+						<Card.Title class="text-base">{m.nav_platform()}</Card.Title>
+						<Card.Description>{m.dashboard_quickAction_platform()}</Card.Description>
 					</Card.Header>
 				</Card.Root>
 			</a>

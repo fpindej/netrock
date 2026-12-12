@@ -18,6 +18,7 @@
 	"dashboard_quickAction_profile": "View and update your personal information and avatar.",
 	"dashboard_quickAction_settings": "Manage your password, security, and preferences.",
 	"dashboard_quickAction_admin": "View and manage users and roles as your permissions allow.",
+	"dashboard_quickAction_platform": "View and manage background jobs and OAuth providers as your permissions allow.",
 
 	"dashboard_status_title": "Account Status",
 	"dashboard_status_profile": "Profile",
