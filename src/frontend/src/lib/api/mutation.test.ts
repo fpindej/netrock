@@ -179,3 +179,40 @@ describe('handleMutationError - generic errors', () => {
 		expect(toast.error).toHaveBeenCalledWith('Unexpected error');
 	});
 });
+
+// ── messagesByCode translation ──────────────────────────────────────
+
+describe('handleMutationError - messagesByCode', () => {
+	const messagesByCode = {
+		roles_rank_insufficient: () => 'Translated rank message'
+	};
+
+	it('known code - shows the translated message', () => {
+		handleMutationError(
+			mockResponse(400),
+			{ code: 'roles_rank_insufficient', detail: 'English detail' },
+			defaultOptions({ messagesByCode })
+		);
+		expect(toast.error).toHaveBeenCalledWith('Translated rank message');
+	});
+
+	it('unknown code - falls back to detail', () => {
+		handleMutationError(
+			mockResponse(403),
+			{ code: 'roles_target_permissions_unheld', detail: 'English detail' },
+			defaultOptions({ messagesByCode })
+		);
+		expect(toast.error).toHaveBeenCalledWith('English detail');
+	});
+
+	it('onError provided - takes precedence over messagesByCode', () => {
+		const onError = vi.fn();
+		handleMutationError(
+			mockResponse(400),
+			{ code: 'roles_rank_insufficient' },
+			defaultOptions({ messagesByCode, onError })
+		);
+		expect(onError).toHaveBeenCalledOnce();
+		expect(toast.error).not.toHaveBeenCalled();
+	});
+});

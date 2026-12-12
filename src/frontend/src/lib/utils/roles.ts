@@ -3,7 +3,7 @@
  * Ranks come from the admin roles API (`role.rank`) - the server is authoritative.
  */
 
-import type { AdminRole } from '$lib/types';
+import type { AdminRole, PermissionGroup } from '$lib/types';
 
 /** Map of role name to hierarchy rank, built from the admin roles API. */
 export type RoleRankMap = ReadonlyMap<string, number>;
@@ -36,4 +36,165 @@ export function canManageUser(
 	rankMap: RoleRankMap
 ): boolean {
 	return getHighestRank(callerRoles, rankMap) > getHighestRank(targetRoles, rankMap);
+}
+
+/** Inputs for {@link canViewUserAuditTrail}. */
+export interface AuditTrailAccessInput {
+	callerId: string | undefined;
+	targetId: string | undefined;
+	callerRoles: string[];
+	targetRoles: string[];
+	rankMap: RoleRankMap;
+	/** False when the roles list failed to load, so ranks cannot be compared client-side. */
+	ranksKnown: boolean;
+}
+
+/**
+ * Whether the user detail page should fetch the target's audit trail. Mirrors the server rule
+ * (self, or strictly higher rank) for UX only - the API is authoritative and answers 403.
+ * When ranks are unknown the fetch is attempted and a 403 drives the restricted state.
+ */
+export function canViewUserAuditTrail({
+	callerId,
+	targetId,
+	callerRoles,
+	targetRoles,
+	rankMap,
+	ranksKnown
+}: AuditTrailAccessInput): boolean {
+	if (callerId !== undefined && callerId === targetId) return true;
+	if (!ranksKnown) return true;
+	return canManageUser(callerRoles, targetRoles, rankMap);
+}
+
+/** Why the user detail page cannot show the target's audit trail. */
+export type AuditTrailRestriction = 'rank' | 'permission';
+
+/**
+ * Names the cause of a 403 from the user audit trail endpoint by its error `code`. Only
+ * `admin_hierarchy_insufficient` means the target ranks at or above the caller; any other 403,
+ * such as a session that no longer holds `users.view`, is a missing permission.
+ */
+export function getAuditTrailRestriction(errorCode: string | null): AuditTrailRestriction {
+	return errorCode === 'admin_hierarchy_insufficient' ? 'rank' : 'permission';
+}
+
+/**
+ * Whether a user audit trail response is a failed load: any non-2xx status except 403 and 404,
+ * which have their own restricted and not-found states. A 500 or a rate-limited 429 says nothing
+ * about the trail, so it must never be shown as an empty one.
+ */
+export function isAuditTrailLoadFailure(status: number): boolean {
+	const ok = status >= 200 && status < 300;
+	return !ok && status !== 403 && status !== 404;
+}
+
+/** Inputs for {@link getRoleEditorState}: the session gate plus the role detail response. */
+export interface RoleEditorInput {
+	/**
+	 * Whether the session holds `roles.manage`. The server flags already require it; this is a
+	 * defensive gate for a session that has gone stale against them.
+	 */
+	hasRolesManage: boolean;
+	/**
+	 * Server-authoritative: the caller holds `roles.manage`, ranks strictly above the role and
+	 * holds every permission it grants.
+	 */
+	canManage: boolean;
+	/**
+	 * Server-authoritative: the caller holds `roles.manage` and either `canManage` is true or the
+	 * caller holds the role themselves.
+	 */
+	canEditDescription: boolean;
+	grantsAllPermissions: boolean;
+	isSystem: boolean;
+	userCount: number;
+}
+
+/** Why the role details card is read-only, in whole or in part. */
+export type RoleDetailsNotice = 'readOnly' | 'descriptionOnly' | 'cannotManage';
+
+/** Why the role permissions card is read-only. */
+export type RolePermissionsNotice =
+	'readOnly' | 'permissionsFixed' | 'permissionsRank' | 'cannotManage';
+
+/** What the role editor lets the caller change, and the notices explaining the rest. */
+export interface RoleEditorState {
+	canEditName: boolean;
+	canEditDescription: boolean;
+	canEditPermissions: boolean;
+	canDelete: boolean;
+	/** Undefined exactly when the caller can manage the role. */
+	detailsNotice: RoleDetailsNotice | undefined;
+	/** Undefined exactly when the permissions are editable. */
+	permissionsNotice: RolePermissionsNotice | undefined;
+}
+
+/** The caller's authority over a role: the server flags gated on the session's `roles.manage`. */
+interface RoleEditorAuthority {
+	hasRolesManage: boolean;
+	canManage: boolean;
+	canEditDescription: boolean;
+}
+
+/**
+ * Derives what the role editor lets the caller change and which notice explains each read-only
+ * card. Mirrors the server rule for UX only - the API is authoritative.
+ */
+export function getRoleEditorState(input: RoleEditorInput): RoleEditorState {
+	const authority: RoleEditorAuthority = {
+		hasRolesManage: input.hasRolesManage,
+		canManage: input.hasRolesManage && input.canManage,
+		canEditDescription: input.hasRolesManage && input.canEditDescription
+	};
+
+	return {
+		canEditName: authority.canManage && !input.isSystem,
+		canEditDescription: authority.canEditDescription,
+		canEditPermissions: authority.canManage && !input.grantsAllPermissions,
+		canDelete: authority.canManage && !input.isSystem && input.userCount === 0,
+		detailsNotice: getRoleDetailsNotice(authority),
+		permissionsNotice: getRolePermissionsNotice(authority, input.grantsAllPermissions)
+	};
+}
+
+/** Notice for the details card (name and description). */
+function getRoleDetailsNotice({
+	hasRolesManage,
+	canManage,
+	canEditDescription
+}: RoleEditorAuthority): RoleDetailsNotice | undefined {
+	if (!hasRolesManage) return 'readOnly';
+	if (canManage) return undefined;
+	return canEditDescription ? 'descriptionOnly' : 'cannotManage';
+}
+
+/** Notice for the permissions card, naming the actual cause of the read-only state. */
+function getRolePermissionsNotice(
+	{ hasRolesManage, canManage, canEditDescription }: RoleEditorAuthority,
+	grantsAllPermissions: boolean
+): RolePermissionsNotice | undefined {
+	if (!hasRolesManage) return 'readOnly';
+	// Fixed whatever the caller's authority, so it is checked before the authority branches: a
+	// Superuser viewing the Superuser role holds it at its own rank, yet the cause is not rank.
+	if (grantsAllPermissions) return 'permissionsFixed';
+	if (canManage) return undefined;
+	// Holding a role means holding every permission it grants, so a held role the caller cannot
+	// manage is always at the caller's own rank: the rank notice is the accurate one.
+	return canEditDescription ? 'permissionsRank' : 'cannotManage';
+}
+
+/**
+ * The permissions the role editor shows as checked. A grants-all role stores no permission
+ * claims but holds every permission, so every listed permission shows checked. Display only:
+ * the editor is read-only for such roles and never saves this set.
+ */
+export function getDisplayedRolePermissions(
+	selected: string[],
+	permissionGroups: PermissionGroup[],
+	grantsAllPermissions: boolean
+): string[] {
+	return grantsAllPermissions
+		? permissionGroups.flatMap((group) => group.permissions ?? [])
+		: selected;
 }
