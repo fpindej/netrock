@@ -412,7 +412,7 @@ Files are split per feature: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audi
 | Job | Triggered by changes in |
 |---|---|
 | Backend | `src/backend/**`, `global.json` |
-| Frontend | `src/frontend/**` |
+| Frontend | `src/frontend/**`, `AuditActions.cs` (the frontend tests check every audit action has a label) |
 | Docker | Dockerfiles, `.csproj`, `package.json`, `pnpm-lock.yaml` |
 
 If your changes don't match these paths, the corresponding jobs won't run.
