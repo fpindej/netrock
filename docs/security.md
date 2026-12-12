@@ -67,7 +67,7 @@ Role authority is data (`Rank`, `IsSystem`, `GrantsAllPermissions` columns seede
 
 ## Data Protection & Audit
 
-- **Full audit trail** - append-only `AuditEvents` table with JSONB metadata, action constants covering login, registration, password changes, role modifications, OAuth connections, 2FA changes, and admin actions
+- **Full audit trail** - append-only `AuditEvents` table with JSONB metadata, action constants covering login, registration, password changes, role modifications, OAuth connections, 2FA changes, and admin actions. Platform actions (background job management, OAuth provider configuration) record their actor and `authorityScope: "platform"` in the metadata
 - **Soft delete** - nothing is ever truly gone, every mutation tracked with who/when audit fields (`CreatedAt/By`, `UpdatedAt/By`, `DeletedAt/By`)
 - **Dev config stripping** - `appsettings.Development.json` and `appsettings.Testing.json` excluded from production Docker images
 
