@@ -26,7 +26,7 @@ public class JobManagementServiceTests : IDisposable
     private readonly string _otherJobId = $"other-job-{Guid.NewGuid():N}";
 
     private readonly FailPausedJobSaveInterceptor _failPausedJobSave = new();
-    private readonly OverlappingResumeInterceptor _overlappingResume = new();
+    private readonly ClearCachedPauseInterceptor _clearCachedPause = new();
     private readonly MyProjectDbContext _dbContext;
     private readonly IRecurringJobManager _jobManager;
     private readonly IStorageConnection _connection;
@@ -35,7 +35,7 @@ public class JobManagementServiceTests : IDisposable
 
     public JobManagementServiceTests()
     {
-        _dbContext = TestDbContextFactory.Create(interceptors: [_failPausedJobSave, _overlappingResume]);
+        _dbContext = TestDbContextFactory.Create(interceptors: [_failPausedJobSave, _clearCachedPause]);
         _jobManager = Substitute.For<IRecurringJobManager>();
         _auditService = Substitute.For<IAuditService>();
 
@@ -267,9 +267,10 @@ public class JobManagementServiceTests : IDisposable
     [Fact]
     public async Task ResumeJob_PausedInCacheWithoutPauseRow_RestoresScheduleAndAuditsCaller()
     {
-        // The pause row can be gone while the cache still holds the job (another instance already deleted it, or it
-        // was removed out of band); this call still removes the cached pause and puts the job back on its schedule,
-        // so it is attributed
+        // The pause row can be gone while the cache still holds the job. In this process, that happens when another
+        // resume or a removal of the job deleted the row but has not cleared the cached pause yet: this call is the
+        // winning side, so it clears the cached pause, puts the job back on its schedule and is attributed. A resume
+        // on another instance deletes the row too, but the cache is per process, so this call records the resume again
         RegisterJob();
         JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
 
@@ -282,19 +283,21 @@ public class JobManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ResumeJob_OverlappingResumeClearsCacheFirst_RestoresScheduleAndWritesNoEvent()
+    public async Task ResumeJob_CachedPauseClearedConcurrently_LeavesScheduleAndWritesNoEvent()
     {
-        // An overlapping resume of the same job finds no pause row once this call's delete is written and removes the
-        // cached pause first, so it records the resume; this call still reapplies the schedule but records nothing
+        // An overlapping resume or removal of the same job clears the cached pause once this call's delete is written,
+        // so that call owns the outcome and its audit event: this call leaves the schedule alone (reapplying it could
+        // re-create a removed job) and records nothing
         RegisterJob();
         await MarkPausedAsync();
-        _overlappingResume.JobId = _jobId;
+        _clearCachedPause.JobId = _jobId;
 
         var result = await _sut.ResumeJobAsync(_callerId, _jobId);
 
         Assert.True(result.IsSuccess);
         Assert.False(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
-        _jobManager.Received(1).AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
+        _jobManager.DidNotReceive().AddOrUpdate(
+            _jobId, Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
         await AssertNothingAudited();
     }
 
@@ -501,13 +504,16 @@ public class JobManagementServiceTests : IDisposable
     }
 
     /// <summary>
-    /// Simulates an overlapping resume of <see cref="JobId"/> that finishes first: right after a save is written (the
-    /// pause-row delete of the resume under test), the other resume finds no pause row and removes the job from the
-    /// pause cache before the resume under test does.
+    /// Simulates an overlapping call on <see cref="JobId"/> in this process that clears the cached pause first:
+    /// right after a save is written (the pause-row delete of the resume under test), it removes the job from the
+    /// pause cache before the resume under test can. It stands in for either a concurrent resume or a concurrent
+    /// removal, because both clear the same cache key.
     /// </summary>
-    private sealed class OverlappingResumeInterceptor : SaveChangesInterceptor
+    private sealed class ClearCachedPauseInterceptor : SaveChangesInterceptor
     {
-        /// <summary>Gets or sets the job the overlapping resume runs on, or <c>null</c> to simulate none.</summary>
+        /// <summary>
+        /// Gets or sets the job whose cached pause is cleared, or <c>null</c> to simulate no overlap.
+        /// </summary>
         public string? JobId { get; set; }
 
         public override ValueTask<int> SavedChangesAsync(

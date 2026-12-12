@@ -27,6 +27,9 @@ namespace MyProject.Infrastructure.Features.Jobs.Services;
 /// step that can still throw, so a mutation that fails part-way is still attributed (a retried pause, resume or
 /// removal would change nothing and record nothing). Nothing is recorded for a mutation that fails before its
 /// first change or for a no-op success (pausing a paused job, resuming a job that is not paused).
+/// Overlapping resumes of a job in one process record a single event, from the call that clears the cached pause; a
+/// resume that loses that race to another resume or to a removal changes nothing further and records nothing. The
+/// pause cache is per process, so resumes on different instances can each record an event.
 /// The audit writes take no cancellation token, so a client disconnect cannot cancel the record of a completed
 /// mutation.
 /// </para>
@@ -226,15 +229,20 @@ internal sealed class JobManagementService(
             await dbContext.SaveChangesAsync();
         }
 
-        // Only the call that removes the cached pause records the resume, so overlapping resumes of the job record it
-        // once; a call that loses the race still reapplies the schedule below (idempotent) but records nothing
-        if (PausedJobCrons.TryRemove(jobId, out _))
+        // Only the call that clears the cached pause in this process goes on to resume the job. A call that loses that
+        // race to an overlapping resume or removal of the job changes nothing further and records nothing: the winner
+        // records the outcome, and reapplying the schedule here could re-create a removed job. The loser does not
+        // repair a winning resume whose scheduler update throws either, so that job keeps the never-firing cron until
+        // the next startup, as after a single failed resume
+        if (!PausedJobCrons.TryRemove(jobId, out _))
         {
-            // Audit first (LogAsync never throws): the pause state is cleared, so the job is back on its schedule
-            // from the next startup at the latest, and the resume is attributed even if the scheduler update below
-            // throws
-            await LogJobAuditAsync(AuditActions.AdminResumeJob, callerUserId, jobId);
+            logger.LogDebug("Job '{JobId}' was resumed or removed concurrently, nothing left to resume", jobId);
+            return Result.Success();
         }
+
+        // Audit first (LogAsync never throws): the pause state is cleared, so the job is back on its schedule from the
+        // next startup at the latest, and the resume is attributed even if the scheduler update below throws
+        await LogJobAuditAsync(AuditActions.AdminResumeJob, callerUserId, jobId);
 
         jobManager.AddOrUpdate(jobId, () => ApplicationBuilderExtensions.ExecuteJobAsync(jobId), originalCron);
         logger.LogInformation("Resumed job '{JobId}' (restored cron: '{RestoredCron}')", jobId, originalCron);

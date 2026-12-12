@@ -65,7 +65,8 @@ public interface IJobManagementService
     /// <summary>
     /// Resumes a previously paused recurring job, restoring its original schedule, and records an
     /// <see cref="AuditActions.AdminResumeJob"/> audit event. Resuming a job that is not paused
-    /// succeeds without a change and records nothing.
+    /// succeeds without a change and records nothing. A resume that overlaps another resume or a
+    /// removal of the same job and loses the race changes nothing further and records nothing.
     /// </summary>
     /// <param name="callerUserId">The ID of the admin resuming the job, recorded as the audit actor.</param>
     /// <param name="jobId">The recurring job identifier.</param>
