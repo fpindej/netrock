@@ -6,7 +6,13 @@
 
 import type { AdminRole, PermissionGroup, RoleScope } from '$lib/types';
 
-/** Map of role name to hierarchy rank, built from the admin roles API. */
+/**
+ * Map of role name to hierarchy rank, built from the admin roles API. Keyed by name because user
+ * payloads carry role names and a name identifies exactly one role: role names are globally
+ * unique (the API rejects duplicates and reserved system names). Rank alone orders the roles and
+ * is compared strictly, as the server does (see {@link canManageUser}), so no role id or scope is
+ * needed here.
+ */
 export type RoleRankMap = ReadonlyMap<string, number>;
 
 /** Builds a role name to rank map from the admin roles list. */

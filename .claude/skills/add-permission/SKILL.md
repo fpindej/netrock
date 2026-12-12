@@ -33,9 +33,9 @@ Adds a permission constant across backend and frontend.
    },
    ```
 6. Use in components: `hasPermission(user, Permissions.Orders.View)`
-7. If adding a new admin page: register it in `adminRoutes` in `$lib/config/routes.ts` (path + permission), then guard in `+page.server.ts`:
+7. If adding a new admin page: register it in `adminRoutes` in `$lib/config/routes.ts` (path + permission + scope: `'tenant'` for Administration, `'platform'` for Platform), add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`, then guard in `+page.server.ts`:
    ```typescript
    if (!hasPermission(user, adminRoutes.orders.permission)) throw redirect(303, routes.dashboard);
    ```
-8. If adding a sidebar nav item: use `adminRoutes.orders.path` and `.permission` for the nav item in `AppSidebar.svelte` - items are filtered per-permission, not as a group
+8. Do not add admin pages to `AppSidebar.svelte` or `CommandPalette.svelte` by hand: both list them from the registry through `getAdminSections`, which still filters each page per permission and only groups the visible pages by scope
 9. Verify: `cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check`

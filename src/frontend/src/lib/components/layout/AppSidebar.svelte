@@ -2,21 +2,11 @@
 	import * as Sidebar from '$lib/components/ui/sidebar';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, routes, type AdminRoute } from '$lib/config';
-	import { hasPermission } from '$lib/utils';
-	import {
-		LayoutDashboard,
-		Users,
-		Shield,
-		Clock,
-		KeyRound,
-		Package2,
-		CircleHelp,
-		Search,
-		type IconProps
-	} from '@lucide/svelte';
+	import { adminRoutes, getAdminSections, routes, type AdminScope } from '$lib/config';
+	import { LayoutDashboard, Package2, CircleHelp, Search, type IconProps } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { ThemeToggle, LanguageSelector, UserNav } from '$lib/components/layout';
+	import { adminPageNav } from './admin-nav';
 	import { shortcutsState, ShortcutAction, getShortcutSymbol } from '$lib/state/shortcuts.svelte';
 	import type { Component } from 'svelte';
 	import type { User } from '$lib/types';
@@ -31,7 +21,7 @@
 	let collapsed = $derived(sidebar.state === 'collapsed');
 
 	type NavItem = { title: () => string; href: string; icon: Component<IconProps> };
-	type AdminNavItem = NavItem & { permission: AdminRoute['permission'] };
+	type NavSection = { scope: AdminScope; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
 		{
@@ -41,35 +31,21 @@
 		}
 	];
 
-	const adminItems: AdminNavItem[] = [
-		{
-			title: m.nav_adminUsers,
-			href: resolve(adminRoutes.users.path),
-			icon: Users,
-			permission: adminRoutes.users.permission
-		},
-		{
-			title: m.nav_adminRoles,
-			href: resolve(adminRoutes.roles.path),
-			icon: Shield,
-			permission: adminRoutes.roles.permission
-		},
-		{
-			title: m.nav_adminJobs,
-			href: resolve(adminRoutes.jobs.path),
-			icon: Clock,
-			permission: adminRoutes.jobs.permission
-		},
-		{
-			title: m.nav_adminOAuthProviders,
-			href: resolve(adminRoutes.oauthProviders.path),
-			icon: KeyRound,
-			permission: adminRoutes.oauthProviders.permission
-		}
-	];
+	const sectionLabels: Record<AdminScope, () => string> = {
+		tenant: m.nav_admin,
+		platform: m.nav_platform
+	};
 
-	let visibleAdminItems = $derived(
-		adminItems.filter((item) => hasPermission(user, item.permission))
+	let adminSections = $derived(
+		getAdminSections(user).map((section): NavSection => ({
+			scope: section.scope,
+			label: sectionLabels[section.scope],
+			items: section.pages.map((key) => ({
+				title: adminPageNav[key].label,
+				href: resolve(adminRoutes[key].path),
+				icon: adminPageNav[key].icon
+			}))
+		}))
 	);
 
 	function isActive(href: string): boolean {
@@ -87,7 +63,7 @@
 	}
 </script>
 
-<!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are pre-resolved using resolve() in items array -->
+<!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are pre-resolved using resolve() in items and adminSections -->
 <Sidebar.Root collapsible="icon" class="ps-[env(safe-area-inset-left,0px)]">
 	<Sidebar.Header>
 		<Sidebar.Menu>
@@ -155,12 +131,12 @@
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
-		{#if visibleAdminItems.length > 0}
+		{#each adminSections as section (section.scope)}
 			<Sidebar.Group>
-				<Sidebar.GroupLabel>{m.nav_admin()}</Sidebar.GroupLabel>
+				<Sidebar.GroupLabel>{section.label()}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
-						{#each visibleAdminItems as item (item.href)}
+						{#each section.items as item (item.href)}
 							<Sidebar.MenuItem>
 								<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item.href)}>
 									{#snippet child({ props })}
@@ -180,7 +156,7 @@
 					</Sidebar.Menu>
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
-		{/if}
+		{/each}
 	</Sidebar.Content>
 	<Sidebar.Footer class="pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
 		{#if !sidebar.isMobile}
