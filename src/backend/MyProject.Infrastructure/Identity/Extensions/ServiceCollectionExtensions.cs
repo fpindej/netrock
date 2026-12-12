@@ -11,7 +11,7 @@ public static class ServiceCollectionExtensions
 {
     /// <summary>
     /// Registers <see cref="IUserContext"/>, <see cref="IUserService"/> and the internal
-    /// <see cref="IRoleAuthorityResolver"/> with their implementations.
+    /// <see cref="IRoleAuthorityResolver"/> and <see cref="IPlatformOperatorGuard"/> with their implementations.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for chaining.</returns>
@@ -21,6 +21,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IRoleAuthorityResolver, RoleAuthorityResolver>();
+        services.AddScoped<IPlatformOperatorGuard, PlatformOperatorGuard>();
         return services;
     }
 }

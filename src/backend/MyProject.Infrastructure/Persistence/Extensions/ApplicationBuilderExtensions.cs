@@ -256,7 +256,10 @@ public static class ApplicationBuilderExtensions
     /// Seeds users from the <c>Seed:Users</c> configuration section.
     /// Each entry must have a non-empty Email, Password, and a valid Role.
     /// Incomplete or invalid entries are logged as warnings and skipped.
-    /// Idempotent - existing users (matched by email) are not modified.
+    /// Idempotent - an existing account whose user name equals the configured email keeps its
+    /// password and profile; the only change is assigning the configured role when the account
+    /// lacks it and its email is confirmed. An existing account that lacks the role and has an
+    /// unconfirmed email is logged as a warning and left untouched.
     /// </summary>
     private static async Task SeedUsersFromConfigurationAsync(IServiceProvider serviceProvider)
     {
@@ -292,20 +295,60 @@ public static class ApplicationBuilderExtensions
             // Resolve the exact role name (case-insensitive match → canonical casing).
             var role = AppRoles.All.First(r => string.Equals(r, entry.Role, StringComparison.OrdinalIgnoreCase));
 
-            await SeedUserAsync(userManager, entry.Email, entry.Password, role, i);
+            await SeedUserAsync(userManager, entry.Email, entry.Password, role, i, Log.Logger);
         }
     }
 
-    private static async Task SeedUserAsync(
+    /// <summary>
+    /// Creates a configured seed user and assigns the role. An existing user that lacks the role
+    /// (for example after an earlier assignment failed) gets it only when its email is confirmed;
+    /// otherwise a Warning is logged and the account is left untouched, because registration is
+    /// anonymous and leaves the email unconfirmed, so anyone could have registered the configured
+    /// email first. Failed Identity results (user creation or role assignment) are logged with the
+    /// masked email and the error codes (never descriptions, which can embed the email) instead of
+    /// thrown, so a bad seed entry cannot block startup.
+    /// </summary>
+    /// <param name="userManager">The user manager.</param>
+    /// <param name="email">The seed user's email, also used as the username.</param>
+    /// <param name="password">The seed user's password.</param>
+    /// <param name="role">
+    /// The canonical name of the role to assign. The role must exist: <see cref="SeedRolesAsync"/>
+    /// creates every role in <see cref="AppRoles.Definitions"/> before users are seeded.
+    /// </param>
+    /// <param name="index">The entry's index in <c>Seed:Users</c>, for log correlation.</param>
+    /// <param name="log">The logger to write to.</param>
+    internal static async Task SeedUserAsync(
         UserManager<ApplicationUser> userManager,
         string email,
         string password,
         string role,
-        int index)
+        int index,
+        ILogger log)
     {
-        if (await userManager.FindByNameAsync(email) is not null)
+        var existing = await userManager.FindByNameAsync(email);
+        if (existing is not null)
         {
-            Log.Debug("Seed:Users[{Index}] {MaskedEmail} already exists - skipping", index, PiiMasker.MaskEmail(email));
+            if (await userManager.IsInRoleAsync(existing, role))
+            {
+                log.Debug("Seed:Users[{Index}] {MaskedEmail} already exists - skipping", index, PiiMasker.MaskEmail(email));
+                return;
+            }
+
+            // Anyone can register the configured email, and registration leaves it unconfirmed, so
+            // an unconfirmed account is never promoted (the admin API applies the same rule).
+            if (!existing.EmailConfirmed)
+            {
+                log.Warning("Seed:Users[{Index}] {MaskedEmail} exists without role {Role} but its email is not confirmed - skipping",
+                    index, PiiMasker.MaskEmail(email), role);
+                return;
+            }
+
+            if (await TryAssignSeedRoleAsync(userManager, existing, email, role, index, log))
+            {
+                log.Information("Seed:Users[{Index}] {MaskedEmail} existed without role {Role} - role assigned",
+                    index, PiiMasker.MaskEmail(email), role);
+            }
+
             return;
         }
 
@@ -315,12 +358,38 @@ public static class ApplicationBuilderExtensions
         if (!result.Succeeded)
         {
             // Identity error descriptions can embed the configured email - log codes and mask instead
-            Log.Error("Seed:Users[{Index}] failed to create {MaskedEmail}: {ErrorCodes}",
+            log.Error("Seed:Users[{Index}] failed to create {MaskedEmail}: {ErrorCodes}",
                 index, PiiMasker.MaskEmail(email), string.Join("; ", result.Errors.Select(e => e.Code)));
             return;
         }
 
-        await userManager.AddToRoleAsync(user, role);
-        Log.Information("Seed: created user {MaskedEmail} with role {Role}", PiiMasker.MaskEmail(email), role);
+        if (await TryAssignSeedRoleAsync(userManager, user, email, role, index, log))
+        {
+            log.Information("Seed: created user {MaskedEmail} with role {Role}", PiiMasker.MaskEmail(email), role);
+        }
+    }
+
+    /// <summary>
+    /// Assigns <paramref name="role"/> to a seed user. A failed Identity result is logged as an Error
+    /// with the masked email and the error codes.
+    /// </summary>
+    /// <returns><c>true</c> when the role was assigned.</returns>
+    private static async Task<bool> TryAssignSeedRoleAsync(
+        UserManager<ApplicationUser> userManager,
+        ApplicationUser user,
+        string email,
+        string role,
+        int index,
+        ILogger log)
+    {
+        var result = await userManager.AddToRoleAsync(user, role);
+        if (!result.Succeeded)
+        {
+            log.Error("Seed:Users[{Index}] failed to assign role {Role} to {MaskedEmail}: {ErrorCodes}",
+                index, role, PiiMasker.MaskEmail(email), string.Join("; ", result.Errors.Select(e => e.Code)));
+            return false;
+        }
+
+        return true;
     }
 }

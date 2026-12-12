@@ -66,6 +66,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
             _templatedEmailSender, emailTokenService, _auditService,
             new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()),
             new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new PlatformOperatorGuard(_dbContext),
             fileStorageService, authOptions, emailOptions, logger);
     }
 

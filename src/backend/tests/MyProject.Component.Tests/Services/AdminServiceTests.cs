@@ -67,6 +67,7 @@ public class AdminServiceTests : IDisposable
             _templatedEmailSender, emailTokenService, _auditService,
             new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()),
             new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new PlatformOperatorGuard(_dbContext),
             _fileStorageService, authOptions, emailOptions, logger);
     }
 
@@ -497,6 +498,37 @@ public class AdminServiceTests : IDisposable
         Assert.True(result.IsSuccess);
     }
 
+    [Fact]
+    public async Task RemoveRole_OtherOperatorRemovedDuringRemoval_RecheckFails()
+    {
+        // Proves the in-transaction recheck is wired: the pre-check passes with two operators,
+        // then the other operator disappears while the removal runs.
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+
+        var ownerRole = TestRoles.Create("Owner");
+        ownerRole.GrantsAllPermissions = true;
+        _dbContext.Roles.Add(ownerRole);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
+        await _dbContext.SaveChangesAsync();
+        var otherOperatorId = Guid.NewGuid();
+        TestRoles.SeedAssigned(_dbContext, otherOperatorId, AppRoles.Superuser);
+
+        _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
+        _userManager.IsInRoleAsync(target, "Owner").Returns(true);
+        _userManager.RemoveFromRoleAsync(target, "Owner").Returns(_ =>
+        {
+            _dbContext.UserRoles.RemoveRange(_dbContext.UserRoles.Where(ur => ur.UserId == otherOperatorId));
+            _dbContext.SaveChanges();
+            return Task.FromResult(IdentityResult.Success);
+        });
+
+        var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "Owner");
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Admin.LastRoleHolder, result.Error);
+    }
+
     #endregion
 
     #region LockUser
@@ -716,7 +748,7 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.DeleteUserAsync(_callerId, _targetId);
 
         Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.Admin.LastSuperuserCannotDelete, result.Error);
+        Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
     }
 
     [Fact]
@@ -768,6 +800,30 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.DeleteUserAsync(_callerId, _targetId);
 
         Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task DeleteUser_OtherOperatorRemovedDuringDelete_RecheckFails()
+    {
+        // Proves the in-transaction recheck is wired: the pre-check passes with two operators,
+        // then the other operator disappears while the delete runs.
+        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+
+        var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        SeedAssignedGrantsAllCustomRole(_targetId);
+
+        _userManager.DeleteAsync(target).Returns(_ =>
+        {
+            _dbContext.UserRoles.RemoveRange(_dbContext.UserRoles.Where(ur => ur.UserId == _callerId));
+            _dbContext.SaveChanges();
+            return Task.FromResult(IdentityResult.Success);
+        });
+
+        var result = await _sut.DeleteUserAsync(_callerId, _targetId);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
     }
 
     #endregion
