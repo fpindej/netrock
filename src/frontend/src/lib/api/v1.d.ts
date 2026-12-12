@@ -2466,7 +2466,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets all roles with user counts. */
+		/** Gets all roles with user counts, scope and the permissions each role effectively grants. */
 		get: {
 			parameters: {
 				query?: never;
@@ -2795,7 +2795,8 @@ export interface paths {
 		get?: never;
 		/**
 		 * Replaces all permissions on a role. Rotates security stamps for affected users.
-		 *     Superuser permissions cannot be modified. The caller must rank strictly above the role,
+		 *     Superuser permissions cannot be modified, and platform permissions (the Platform permission
+		 *     groups) cannot be granted to a Tenant role. The caller must rank strictly above the role,
 		 *     hold every permission it currently grants, and hold every permission being granted.
 		 */
 		put: {
@@ -2822,7 +2823,7 @@ export interface paths {
 					};
 					content?: never;
 				};
-				/** @description If the permissions are invalid, Superuser is targeted, or the role is at or above the caller's rank */
+				/** @description If the permissions are invalid, a platform permission is requested for a Tenant role, Superuser is targeted, the role is at or above the caller's rank, or the role's users kept changing while the permissions were saved (nothing was changed and the request can be retried) */
 				400: {
 					headers: {
 						[name: string]: unknown;
@@ -2883,7 +2884,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Returns all available permissions grouped by category. */
+		/**
+		 * Returns all available permissions grouped by category, with the scope of each category.
+		 *     Permissions of a Platform category can only be granted to a Platform role.
+		 */
 		get: {
 			parameters: {
 				query?: never;
@@ -3709,14 +3713,25 @@ export interface components {
 			 * @description The number of users assigned to this role.
 			 */
 			userCount?: number;
-			/** @description The permission claim values assigned to this role. */
+			/**
+			 * @description The permissions this role effectively grants. Platform permissions stored on a tenant role
+			 *     and unknown values are left out.
+			 */
 			permissions?: string[];
 			/**
 			 * Format: int32
 			 * @description The hierarchy rank. Higher rank means more authority; custom roles have rank 0.
 			 */
 			rank?: number;
-			/** @description Whether the role implicitly grants every permission. */
+			/**
+			 * @description The authority scope of the role: Tenant for tenant administration (Admin, User and every
+			 *     custom role) or Platform for platform operation (built-in system roles only).
+			 */
+			scope?: components['schemas']['RoleScope'];
+			/**
+			 * @description Whether the role implicitly grants every permission. Only a Platform role can; always false
+			 *     for a Tenant role.
+			 */
 			grantsAllPermissions?: boolean;
 		};
 		/** @description Represents a user's full profile and account details for admin views. */
@@ -4027,6 +4042,11 @@ export interface components {
 		PermissionGroupResponse: {
 			/** @description The category name (e.g. "Users", "Roles"). */
 			category?: string;
+			/**
+			 * @description The scope shared by every permission in this category. Platform permissions can only be
+			 *     granted to a Platform role.
+			 */
+			scope?: components['schemas']['RoleScope'];
 			/** @description The permission values in this category. */
 			permissions?: string[];
 		};
@@ -4149,7 +4169,10 @@ export interface components {
 			description?: null | string;
 			/** @description Whether this is a system-defined role that cannot be deleted or renamed. */
 			isSystem?: boolean;
-			/** @description The permission claim values assigned to this role. */
+			/**
+			 * @description The permissions this role effectively grants. Platform permissions stored on a tenant role
+			 *     and unknown values are left out, so saving this list back removes them.
+			 */
 			permissions?: string[];
 			/**
 			 * Format: int32
@@ -4161,13 +4184,22 @@ export interface components {
 			 * @description The hierarchy rank. Higher rank means more authority; custom roles have rank 0.
 			 */
 			rank?: number;
-			/** @description Whether the role implicitly grants every permission. */
+			/**
+			 * @description The authority scope of the role: Tenant for tenant administration (Admin, User and every
+			 *     custom role) or Platform for platform operation (built-in system roles only). Permissions of
+			 *     a Platform permission group can only be granted to a Platform role.
+			 */
+			scope?: components['schemas']['RoleScope'];
+			/**
+			 * @description Whether the role implicitly grants every permission. Only a Platform role can; always false
+			 *     for a Tenant role.
+			 */
 			grantsAllPermissions?: boolean;
 			/**
 			 * @description Whether the caller may rename, delete or change the permissions of this role: they hold the
 			 *     roles.manage permission, their hierarchy rank is strictly above the role's rank, and they hold
-			 *     every permission the role grants. System-role and grants-all protections still apply on top,
-			 *     and a role with assigned users cannot be deleted (see userCount). Server-authoritative.
+			 *     every permission the role grants. System-role and platform-operator protections still apply on
+			 *     top, and a role with assigned users cannot be deleted (see userCount). Server-authoritative.
 			 */
 			canManage?: boolean;
 			/**
@@ -4176,6 +4208,8 @@ export interface components {
 			 */
 			canEditDescription?: boolean;
 		};
+		/** @enum {string} */
+		RoleScope: 'Tenant' | 'Platform';
 		/** @description Request to set an initial password on a passwordless OAuth-created account. */
 		SetPasswordRequest: {
 			/** @description The new password to set. */
