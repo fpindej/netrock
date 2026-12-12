@@ -1,8 +1,7 @@
 <script lang="ts">
 	import * as Card from '$lib/components/ui/card';
 	import { resolve } from '$app/paths';
-	import { routes, adminRoutes } from '$lib/config';
-	import { hasAnyPermission } from '$lib/utils';
+	import { routes, adminRoutes, getAdminSections } from '$lib/config';
 	import { UserPen, Settings, ShieldCheck, ArrowUpRight } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import type { User } from '$lib/types';
@@ -13,11 +12,10 @@
 
 	let { user }: Props = $props();
 
-	let hasAdminAccess = $derived(
-		hasAnyPermission(
-			user,
-			Object.values(adminRoutes).map((r) => r.permission)
-		)
+	// The admin card describes the Administration section, so it links to the first page there
+	// the user may open and is hidden when they may open none.
+	let administrationPage = $derived(
+		getAdminSections(user).find((section) => section.scope === 'tenant')?.pages[0]
 	);
 </script>
 
@@ -25,7 +23,7 @@
 	<h4 class="mb-4 text-sm font-medium text-muted-foreground">
 		{m.dashboard_quickActions()}
 	</h4>
-	<div class="grid gap-4 sm:grid-cols-2" class:lg:grid-cols-3={hasAdminAccess}>
+	<div class="grid gap-4 sm:grid-cols-2" class:lg:grid-cols-3={administrationPage !== undefined}>
 		<a href={resolve(routes.profile)} class="group block min-h-11 text-foreground">
 			<Card.Root class="card-hover h-full hover:border-primary/50">
 				<Card.Header>
@@ -64,8 +62,11 @@
 			</Card.Root>
 		</a>
 
-		{#if hasAdminAccess}
-			<a href={resolve(adminRoutes.users.path)} class="group block min-h-11 text-foreground">
+		{#if administrationPage}
+			<a
+				href={resolve(adminRoutes[administrationPage].path)}
+				class="group block min-h-11 text-foreground"
+			>
 				<Card.Root class="card-hover h-full hover:border-primary/50">
 					<Card.Header>
 						<div class="flex items-center justify-between">

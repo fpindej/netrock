@@ -12,12 +12,12 @@
 	"dashboard_guide_description": "Zde je přehled toho, co vaše aplikace nabízí.",
 	"dashboard_guide_profile": "Přizpůsobte si profil pomocí vlastního avataru a osobních údajů.",
 	"dashboard_guide_security": "Zabezpečte svůj účet správou hesla a dvoufaktorovým ověřením.",
-	"dashboard_guide_admin": "Spravujte uživatele, role a systémová nastavení z administračního panelu.",
+	"dashboard_guide_admin": "Zobrazte a spravujte uživatele a role v sekci Administrace podle svých oprávnění.",
 
 	"dashboard_quickActions": "Rychlé akce",
 	"dashboard_quickAction_profile": "Zobrazit a upravit osobní údaje a avatar.",
 	"dashboard_quickAction_settings": "Spravovat heslo, zabezpečení a předvolby.",
-	"dashboard_quickAction_admin": "Spravovat uživatele, role a konfiguraci systému.",
+	"dashboard_quickAction_admin": "Zobrazit a spravovat uživatele a role podle svých oprávnění.",
 
 	"dashboard_status_title": "Stav účtu",
 	"dashboard_status_profile": "Profil",

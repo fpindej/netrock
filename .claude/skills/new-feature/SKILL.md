@@ -34,7 +34,7 @@ This chains entity -> service/API -> frontend. Commit atomically after each logi
 13. Create components in `$lib/components/{feature}/` with barrel `index.ts`
 14. Create page in `routes/(app)/{feature}/`
 15. Add i18n keys to the correct feature file in all locale directories
-16. Add sidebar navigation entry and command palette entry (both with permission if guarded)
+16. Navigation: for an admin page, add the `adminRoutes` entry (path, permission, scope) and its `adminPageNav` label and icon, and the sidebar and command palette list it automatically; for any other page, add entries to `items` in `AppSidebar.svelte` and `navItems` in `CommandPalette.svelte`
 17. Verify: `cd src/frontend && pnpm run format && pnpm run lint && pnpm run check` - loop until green
 18. Commit: `feat({feature}): add {feature} frontend page`
 

@@ -30,7 +30,7 @@ Use these as starting points - fill in the specifics from context:
    - Or `(public)/{feature}/` for unauthenticated pages
 5. Create `+page.svelte` with `<svelte:head>` using i18n title
 6. If server data needed: create `+page.server.ts` using `createApiClient(fetch, url.origin)`
-7. If admin page: add entry to `adminRoutes` in `$lib/config/routes.ts` with path and permission
+7. If admin page: add an entry to `adminRoutes` in `$lib/config/routes.ts` with path, permission and scope (`'tenant'` lists it under Administration, `'platform'` under Platform), then add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts` (svelte-check fails until both exist)
 8. If permission-guarded: add check in `+page.server.ts`:
    ```typescript
    if (!hasPermission(user, adminRoutes.feature.permission)) throw redirect(303, routes.dashboard);
@@ -39,8 +39,8 @@ Use these as starting points - fill in the specifics from context:
 **Integration:**
 
 9. Add i18n keys to the correct feature file in all locale directories
-10. Add navigation entry in `AppSidebar.svelte` (using `adminRoutes.feature.path` and `.permission` for admin pages)
-11. Add matching entry in `CommandPalette.svelte` (using `adminRoutes.feature.path` and `.permission` for admin pages)
+10. Non-admin page: add a navigation entry to `items` in `AppSidebar.svelte`. Admin pages get no hand-written entry: the sidebar lists them through `getAdminSections` from the step 7 registry entry, filtered per permission and grouped by scope
+11. Non-admin page: add a matching entry to `navItems` in `CommandPalette.svelte`. Admin pages appear in the command palette the same way as in the sidebar
 12. If public page: add route to `publicRoutes` in `src/frontend/src/routes/sitemap.xml/+server.ts`
 
 **Verify and commit:**

@@ -11,8 +11,10 @@
 	"nav_admin": "Administrace",
 	"nav_adminUsers": "Uživatelé",
 	"nav_adminRoles": "Role",
+	"nav_platform": "Platforma",
 
 	"commandPalette_admin": "Administrace",
+	"commandPalette_platform": "Platforma",
 
 	"admin_users_title": "Uživatelé",
 	"admin_users_description": "Správa uživatelských účtů, rolí a přístupu.",
