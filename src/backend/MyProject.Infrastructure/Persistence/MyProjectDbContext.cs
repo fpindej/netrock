@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Infrastructure.Features.Audit.Models;
@@ -9,10 +10,10 @@ namespace MyProject.Infrastructure.Persistence;
 
 /// <summary>
 /// Application database context extending <see cref="IdentityDbContext{TUser, TRole, TKey}"/>
-/// with refresh token storage and custom model configuration.
+/// with refresh token storage, the ASP.NET Data Protection key ring, and custom model configuration.
 /// </summary>
 internal class MyProjectDbContext(DbContextOptions<MyProjectDbContext> options)
-    : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>(options)
+    : IdentityDbContext<ApplicationUser, ApplicationRole, Guid>(options), IDataProtectionKeyContext
 {
     /// <summary>
     /// Gets or sets the refresh tokens table for JWT token rotation.
@@ -48,6 +49,12 @@ internal class MyProjectDbContext(DbContextOptions<MyProjectDbContext> options)
     /// Gets or sets the external provider configurations for admin-managed OAuth credentials.
     /// </summary>
     public DbSet<ExternalProviderConfig> ExternalProviderConfigs { get; set; }
+
+    /// <summary>
+    /// Gets or sets the ASP.NET Data Protection key ring, shared by every API instance so that
+    /// Identity tokens (password reset, email verification, invitations) survive redeploys.
+    /// </summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
     /// <summary>
     /// Configures the model by applying all <see cref="IEntityTypeConfiguration{TEntity}"/> from this assembly,
