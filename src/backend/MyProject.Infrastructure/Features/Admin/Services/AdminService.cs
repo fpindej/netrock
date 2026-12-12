@@ -51,6 +51,7 @@ internal class AdminService(
     PermissionEscalationGuard escalationGuard,
     IRoleAuthorityResolver roleAuthorityResolver,
     ITenantContext tenantContext,
+    IPlatformOperatorGuard platformOperatorGuard,
     IFileStorageService fileStorageService,
     IOptions<AuthenticationOptions> authenticationOptions,
     IOptions<EmailOptions> emailOptions,
@@ -207,30 +208,55 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.RoleNotAssigned);
         }
 
-        // Note: for the top-ranked Superuser role this guard is unreachable in practice -
-        // the rank gate above already blocks removing a role at or above the caller's rank.
-        // It protects rank-0 custom roles flagged GrantsAllPermissions.
-        var lockoutResult = await EnforceLockoutInvariantForRoleRemovalAsync(userId, roleEntity, cancellationToken);
-        if (!lockoutResult.IsSuccess)
-        {
-            return lockoutResult;
-        }
-
-        // Mutation and lockout re-verification share one transaction so two concurrent
-        // removals against the last two grants-all holders cannot both slip past the
-        // pre-check and jointly leave zero holders. Serializable is required: at READ
-        // COMMITTED a reader neither blocks on nor sees a concurrent uncommitted delete of
-        // a different row, so both re-checks could still pass; under serializable isolation
-        // Postgres aborts one transaction as transient and the retrying execution strategy
-        // re-runs it, failing the re-check with the stable error code. The InMemory test
-        // provider is not relational and ignores transactions, hence the provider guard.
+        // Lockout invariant: removing this one assignment may not leave zero platform
+        // operators (a user holding two operator roles may still drop one). For the
+        // max-rank Superuser role the rank gate above fires first, so in practice the
+        // LastRoleHolder failure is only reachable for rank-0 custom roles flagged
+        // GrantsAllPermissions.
+        //
+        // Capture, mutation and re-check share one transaction so two concurrent removals
+        // against the last two platform operators cannot jointly leave zero holders, and a
+        // target that becomes an operator concurrently cannot slip past a stale capture.
+        // Serializable is required: at READ COMMITTED a reader neither blocks on nor sees a
+        // concurrent uncommitted delete of a different row, so both re-checks could still
+        // pass; under serializable isolation Postgres aborts one transaction as transient and
+        // the retrying execution strategy re-runs it, where the fresh capture fails with the
+        // stable error code. The InMemory test provider is not relational and ignores
+        // transactions, hence the provider guard.
         var removalResult = Result.Success();
+        var isRetry = false;
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
+            if (isRetry)
+            {
+                // A failed attempt leaves the change tracker dirty (Identity rotated the
+                // tracked user's ConcurrencyStamp and staged row changes that were rolled
+                // back), so retry from a clean tracker and a freshly loaded user.
+                dbContext.ChangeTracker.Clear();
+                var reloaded = await userManager.FindByIdAsync(userId.ToString());
+                if (reloaded is null)
+                {
+                    removalResult = Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+                    return;
+                }
+
+                user = reloaded;
+            }
+
+            isRetry = true;
+
             await using var transaction = dbContext.Database.IsRelational()
                 ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
                 : await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            var operatorCapture = await platformOperatorGuard.CaptureForRoleRemovalAsync(userId, roleEntity.Id,
+                ErrorMessages.Admin.LastRoleHolder, cancellationToken);
+            if (operatorCapture.IsFailure)
+            {
+                removalResult = operatorCapture;
+                return;
+            }
 
             var result = await userManager.RemoveFromRoleAsync(user, role);
             if (!result.Succeeded)
@@ -241,7 +267,7 @@ internal class AdminService(
                 return;
             }
 
-            removalResult = await EnforceLockoutInvariantForRoleRemovalAsync(userId, roleEntity, cancellationToken);
+            removalResult = await platformOperatorGuard.RecheckAsync(operatorCapture.Value, cancellationToken);
             if (removalResult.IsFailure)
             {
                 return;
@@ -379,33 +405,56 @@ internal class AdminService(
             return hierarchyResult;
         }
 
-        // Lockout invariant: deleting the target may not leave zero grants-all holders.
-        // The flag is captured before the mutation so the in-transaction re-check below
-        // still fires after the target's role assignments are gone.
-        var targetHeldGrantsAll = await UserHoldsGrantsAllRoleAsync(userId, cancellationToken);
-        if (targetHeldGrantsAll && !await OtherGrantsAllHolderExistsAsync(userId, cancellationToken))
-        {
-            return Result.Failure(ErrorMessages.Admin.LastSuperuserCannotDelete);
-        }
-
         // Captured before the mutation: the entity is detached after a committed delete.
         var hadAvatar = user.HasAvatar;
 
-        // Mutation and lockout re-verification share one transaction so two concurrent
-        // deletions of the last two grants-all holders cannot both slip past the pre-check
-        // and jointly leave zero holders. Serializable is required: at READ COMMITTED a
-        // reader neither blocks on nor sees a concurrent uncommitted delete of a different
-        // row, so both re-checks could still pass; under serializable isolation Postgres
-        // aborts one transaction as transient and the retrying execution strategy re-runs
-        // it, failing the re-check with the stable error code. The InMemory test provider
-        // is not relational and ignores transactions, hence the provider guard.
+        // Lockout invariant: deleting the target may not leave zero platform operators.
+        // The capture is taken inside the transaction but before the mutation, so the
+        // re-check still fires after the target's role assignments are gone.
+        //
+        // Capture, mutation and re-check share one transaction so two concurrent deletions
+        // of the last two platform operators cannot jointly leave zero holders, and a target
+        // that becomes an operator concurrently cannot slip past a stale capture.
+        // Serializable is required: at READ COMMITTED a reader neither blocks on nor sees a
+        // concurrent uncommitted delete of a different row, so both re-checks could still
+        // pass; under serializable isolation Postgres aborts one transaction as transient and
+        // the retrying execution strategy re-runs it, where the fresh capture fails with the
+        // stable error code. The InMemory test provider is not relational and ignores
+        // transactions, hence the provider guard.
         var deletionResult = Result.Success();
+        var isRetry = false;
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
+            if (isRetry)
+            {
+                // A failed attempt leaves the change tracker dirty (Identity rotated the
+                // tracked user's ConcurrencyStamp and staged row changes that were rolled
+                // back), so retry from a clean tracker and a freshly loaded user.
+                dbContext.ChangeTracker.Clear();
+                var reloaded = await userManager.FindByIdAsync(userId.ToString());
+                if (reloaded is null)
+                {
+                    deletionResult = Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+                    return;
+                }
+
+                user = reloaded;
+            }
+
+            isRetry = true;
+
             await using var transaction = dbContext.Database.IsRelational()
                 ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
                 : await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            var operatorCapture = await platformOperatorGuard.CaptureForUserDeletionAsync(userId,
+                ErrorMessages.Admin.LastPlatformOperatorCannotDelete, cancellationToken);
+            if (operatorCapture.IsFailure)
+            {
+                deletionResult = operatorCapture;
+                return;
+            }
 
             var result = await userManager.DeleteAsync(user);
             if (!result.Succeeded)
@@ -416,9 +465,9 @@ internal class AdminService(
                 return;
             }
 
-            if (targetHeldGrantsAll && !await OtherGrantsAllHolderExistsAsync(userId, cancellationToken))
+            deletionResult = await platformOperatorGuard.RecheckAsync(operatorCapture.Value, cancellationToken);
+            if (deletionResult.IsFailure)
             {
-                deletionResult = Result.Failure(ErrorMessages.Admin.LastSuperuserCannotDelete);
                 return;
             }
 
@@ -716,67 +765,6 @@ internal class AdminService(
         }
 
         return Result<int>.Success(callerAuthority.HierarchyRank);
-    }
-
-    /// <summary>
-    /// Enforces the lockout invariant for a role removal: the operation may not leave zero
-    /// users holding any role that grants all permissions. Only checked when the role being
-    /// removed grants all permissions; the affected assignment itself is excluded from the count.
-    /// <para>
-    /// For the Superuser role itself this guard is effectively unreachable via
-    /// <see cref="RemoveRoleAsync"/>: the rank gate (role rank at or above the caller's rank
-    /// is blocked) fires first for a max-rank role, so the <c>LastRoleHolder</c> failure is
-    /// only reachable for rank-0 roles flagged <c>GrantsAllPermissions</c>.
-    /// </para>
-    /// </summary>
-    private async Task<Result> EnforceLockoutInvariantForRoleRemovalAsync(Guid userId,
-        ApplicationRole role, CancellationToken cancellationToken)
-    {
-        if (!role.GrantsAllPermissions)
-        {
-            return Result.Success();
-        }
-
-        var otherHolderExists = await dbContext.UserRoles
-            .Join(dbContext.Roles.Where(r => r.GrantsAllPermissions),
-                ur => ur.RoleId,
-                r => r.Id,
-                (ur, _) => new { ur.UserId, ur.RoleId })
-            .Where(x => x.UserId != userId || x.RoleId != role.Id)
-            .AnyAsync(cancellationToken);
-
-        return otherHolderExists
-            ? Result.Success()
-            : Result.Failure(ErrorMessages.Admin.LastRoleHolder);
-    }
-
-    /// <summary>
-    /// Determines whether the given user currently holds any role that grants all permissions.
-    /// </summary>
-    private async Task<bool> UserHoldsGrantsAllRoleAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        return await dbContext.UserRoles
-            .Where(ur => ur.UserId == userId)
-            .Join(dbContext.Roles.Where(r => r.GrantsAllPermissions),
-                ur => ur.RoleId,
-                r => r.Id,
-                (ur, _) => ur.UserId)
-            .AnyAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// Determines whether any user other than <paramref name="userId"/> holds a role that
-    /// grants all permissions.
-    /// </summary>
-    private async Task<bool> OtherGrantsAllHolderExistsAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        return await dbContext.UserRoles
-            .Where(ur => ur.UserId != userId)
-            .Join(dbContext.Roles.Where(r => r.GrantsAllPermissions),
-                ur => ur.RoleId,
-                r => r.Id,
-                (ur, _) => ur.UserId)
-            .AnyAsync(cancellationToken);
     }
 
     /// <summary>

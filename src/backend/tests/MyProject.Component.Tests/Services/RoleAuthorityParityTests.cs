@@ -401,7 +401,7 @@ public class RoleAuthorityParityTests : IDisposable
         new(_userManager, userContext, Substitute.ForPartsOf<NoOpHybridCache>(), _dbContext,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(),
             Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
-            new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new RoleAuthorityResolver(_dbContext), new TenantContext(), new PlatformOperatorGuard(_dbContext),
             Substitute.For<ILogger<UserService>>());
 
     private AdminService CreateAdminService() =>
@@ -409,7 +409,7 @@ public class RoleAuthorityParityTests : IDisposable
             Substitute.For<HybridCache>(), _timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(_dbContext, _timeProvider, _authOptions), Substitute.For<IAuditService>(),
             CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new TenantContext(),
-            Substitute.For<IFileStorageService>(), _authOptions,
+            new PlatformOperatorGuard(_dbContext), Substitute.For<IFileStorageService>(), _authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),
             Substitute.For<ILogger<AdminService>>());
 
