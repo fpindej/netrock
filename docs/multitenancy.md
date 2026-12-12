@@ -116,7 +116,3 @@ Roughly in dependency order:
 10. **Per-tenant owner guard** - every tenant keeps an owner, a policy separate from the platform operator guard. Deleting an account checks the owner guard in every tenant the account belongs to.
 11. **`UserAuthority` split per scope** - separate platform and tenant ranks and permission sets, with the combined values kept for existing consumers.
 12. **Audited operator elevation** - an explicit, audited "acting in tenant X" step before an operator's wildcard, a platform rank, or a tenant-scope permission granted to any other platform role applies inside a tenant.
-
-Independent of tenancy:
-
-- **Per-job serialization** of pause, resume, remove and restore, so overlapping requests for the same job, for example on different API instances, cannot interleave.

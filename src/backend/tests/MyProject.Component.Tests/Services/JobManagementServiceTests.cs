@@ -3,6 +3,7 @@ using Hangfire.Common;
 using Hangfire.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Features.Audit;
@@ -26,24 +27,30 @@ public class JobManagementServiceTests : IDisposable
     private readonly string _otherJobId = $"other-job-{Guid.NewGuid():N}";
 
     private readonly FailPausedJobSaveInterceptor _failPausedJobSave = new();
-    private readonly ClearCachedPauseInterceptor _clearCachedPause = new();
+    private readonly string _databaseName = Guid.NewGuid().ToString();
+    private readonly InMemoryDatabaseRoot _databaseRoot = new();
+    private readonly List<MyProjectDbContext> _otherInstanceContexts = [];
+    private readonly HashSet<string> _registeredJobIds = [];
+    private readonly IJobMutationLock _jobMutationLock = new JobMutationLock(connectionString: null);
     private readonly MyProjectDbContext _dbContext;
     private readonly IRecurringJobManager _jobManager;
+    private readonly JobStorage _jobStorage;
     private readonly IStorageConnection _connection;
     private readonly IAuditService _auditService;
+    private readonly IRecurringJobDefinition[] _definitions;
     private readonly JobManagementService _sut;
 
     public JobManagementServiceTests()
     {
-        _dbContext = TestDbContextFactory.Create(interceptors: [_failPausedJobSave, _clearCachedPause]);
+        _dbContext = TestDbContextFactory.Create(_databaseName, _databaseRoot, _failPausedJobSave);
         _jobManager = Substitute.For<IRecurringJobManager>();
         _auditService = Substitute.For<IAuditService>();
 
         // GetRecurringJobs() reads the "recurring-jobs" set, then one hash per id; no job is registered by default
         _connection = Substitute.For<IStorageConnection>();
-        _connection.GetAllItemsFromSet("recurring-jobs").Returns([]);
-        var jobStorage = Substitute.For<JobStorage>();
-        jobStorage.GetConnection().Returns(_connection);
+        _connection.GetAllItemsFromSet("recurring-jobs").Returns(_ => _registeredJobIds.ToHashSet());
+        _jobStorage = Substitute.For<JobStorage>();
+        _jobStorage.GetConnection().Returns(_connection);
 
         var definition = Substitute.For<IRecurringJobDefinition>();
         definition.JobId.Returns(_jobId);
@@ -51,29 +58,78 @@ public class JobManagementServiceTests : IDisposable
         var otherDefinition = Substitute.For<IRecurringJobDefinition>();
         otherDefinition.JobId.Returns(_otherJobId);
         otherDefinition.CronExpression.Returns(OriginalCron);
+        _definitions = [definition, otherDefinition];
 
-        _sut = new JobManagementService(
-            Substitute.For<ILogger<JobManagementService>>(),
-            _dbContext,
-            _jobManager,
-            jobStorage,
-            [definition, otherDefinition],
-            _auditService,
-            new FakeTimeProvider(new DateTimeOffset(2025, 6, 15, 12, 0, 0, TimeSpan.Zero)));
+        _sut = CreateService(_dbContext);
     }
 
     public void Dispose()
     {
         JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
+        foreach (var context in _otherInstanceContexts)
+        {
+            context.Dispose();
+        }
+
         _dbContext.Dispose();
+    }
+
+    /// <summary>
+    /// Creates a service on the given context that shares the scheduler, storage, audit service and job lock of
+    /// the test, the way every API instance shares Hangfire storage, the database and the advisory lock.
+    /// </summary>
+    private JobManagementService CreateService(MyProjectDbContext dbContext) =>
+        new(
+            Substitute.For<ILogger<JobManagementService>>(),
+            dbContext,
+            _jobManager,
+            _jobStorage,
+            _definitions,
+            _auditService,
+            _jobMutationLock,
+            new FakeTimeProvider(new DateTimeOffset(2025, 6, 15, 12, 0, 0, TimeSpan.Zero)));
+
+    /// <summary>
+    /// Creates a service standing in for an overlapping request (on this or another instance): its own context on
+    /// the shared database, since a context is not thread-safe.
+    /// </summary>
+    private JobManagementService CreateOverlappingService()
+    {
+        var context = TestDbContextFactory.Create(_databaseName, _databaseRoot);
+        _otherInstanceContexts.Add(context);
+        return CreateService(context);
     }
 
     /// <summary>Makes <see cref="_jobId"/> a registered recurring job in the stubbed Hangfire storage.</summary>
     private void RegisterJob()
     {
-        _connection.GetAllItemsFromSet("recurring-jobs").Returns([_jobId]);
+        _registeredJobIds.Add(_jobId);
         _connection.GetAllEntriesFromHash($"recurring-job:{_jobId}")
             .Returns(new Dictionary<string, string> { ["Cron"] = OriginalCron });
+    }
+
+    /// <summary>Makes a removal take the job out of the stubbed Hangfire storage, as the real scheduler does.</summary>
+    private void ReflectRemovalsInStorage() =>
+        _jobManager.When(m => m.RemoveIfExists(Arg.Any<string>()))
+            .Do(call => _registeredJobIds.Remove(call.Arg<string>()));
+
+    /// <summary>
+    /// Parks the first audit write until the returned gate is released. Every mutation audits while it holds the job
+    /// lock, so the first mutation stays inside its critical section and an overlapping one has to wait for it.
+    /// Every later write completes at once.
+    /// </summary>
+    private TaskCompletionSource ParkFirstAudit()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _auditService.LogAsync(
+                Arg.Any<string>(),
+                userId: Arg.Any<Guid?>(),
+                targetEntityType: Arg.Any<string?>(),
+                targetEntityId: Arg.Any<Guid?>(),
+                metadata: Arg.Any<string?>(),
+                ct: Arg.Any<CancellationToken>())
+            .Returns(gate.Task, Task.CompletedTask);
+        return gate;
     }
 
     /// <summary>Marks <see cref="_jobId"/> paused, the way <c>PauseJobAsync</c> leaves it.</summary>
@@ -207,8 +263,7 @@ public class JobManagementServiceTests : IDisposable
 
         var ex = await Assert.ThrowsAsync<DbUpdateException>(() => _sut.PauseJobAsync(_callerId, _jobId));
 
-        // The pause failed at its first change (on PostgreSQL, a concurrent pause of the same job is rejected
-        // by the unique index on the job id): the job is neither paused nor rescheduled, so there is nothing
+        // The pause failed at its first change: the job is neither paused nor rescheduled, so there is nothing
         // to attribute
         Assert.Equal(FailPausedJobSaveInterceptor.Message, ex.Message);
         Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
@@ -245,6 +300,25 @@ public class JobManagementServiceTests : IDisposable
         await AssertNothingAudited();
     }
 
+    [Fact]
+    public async Task PauseJob_PausedOnAnotherInstance_SucceedsWithoutChangeAndCachesPause()
+    {
+        // A pause made on another instance is in the database but not in this process's cache: inserting a second
+        // pause row would break the unique index on the job id
+        RegisterJob();
+        await MarkPausedAsync();
+        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
+
+        var result = await _sut.PauseJobAsync(_callerId, _jobId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(1, await _dbContext.PausedJobs.CountAsync(p => p.JobId == _jobId));
+        Assert.Equal(OriginalCron, JobManagementService.PausedJobCrons[_jobId]);
+        _jobManager.DidNotReceive().AddOrUpdate(
+            Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
+        await AssertNothingAudited();
+    }
+
     #endregion
 
     #region ResumeJob
@@ -265,12 +339,10 @@ public class JobManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ResumeJob_PausedInCacheWithoutPauseRow_RestoresScheduleAndAuditsCaller()
+    public async Task ResumeJob_ResumedOnAnotherInstance_ClearsStaleCacheAndWritesNoEvent()
     {
-        // The pause row can be gone while the cache still holds the job. In this process, that happens when another
-        // resume or a removal of the job deleted the row but has not cleared the cached pause yet: this call is the
-        // winning side, so it clears the cached pause, puts the job back on its schedule and is attributed. A resume
-        // on another instance deletes the row too, but the cache is per process, so this call records the resume again
+        // The pause row is the state every instance shares; the cache is per process. A cached pause without a row
+        // is left over from a resume on another instance, which already rescheduled and attributed the job
         RegisterJob();
         JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
 
@@ -278,27 +350,25 @@ public class JobManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
-        _jobManager.Received(1).AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
-        await AssertJobAuditedByCaller(AuditActions.AdminResumeJob);
+        _jobManager.DidNotReceive().AddOrUpdate(
+            Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
+        await AssertNothingAudited();
     }
 
     [Fact]
-    public async Task ResumeJob_CachedPauseClearedConcurrently_LeavesScheduleAndWritesNoEvent()
+    public async Task ResumeJob_PausedOnAnotherInstance_RestoresPersistedScheduleAndAuditsCaller()
     {
-        // An overlapping resume or removal of the same job clears the cached pause once this call's delete is written,
-        // so that call owns the outcome and its audit event: this call leaves the schedule alone (reapplying it could
-        // re-create a removed job) and records nothing
+        // A pause made on another instance is in the database but not in this process's cache
         RegisterJob();
         await MarkPausedAsync();
-        _clearCachedPause.JobId = _jobId;
+        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
 
         var result = await _sut.ResumeJobAsync(_callerId, _jobId);
 
         Assert.True(result.IsSuccess);
         Assert.False(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
-        _jobManager.DidNotReceive().AddOrUpdate(
-            _jobId, Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
-        await AssertNothingAudited();
+        _jobManager.Received(1).AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
+        await AssertJobAuditedByCaller(AuditActions.AdminResumeJob);
     }
 
     [Fact]
@@ -474,12 +544,165 @@ public class JobManagementServiceTests : IDisposable
         await AssertNothingAudited();
     }
 
+    [Fact]
+    public async Task RestoreJobs_JobPausedOnAnotherInstance_KeepsItPaused()
+    {
+        await MarkPausedAsync();
+        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
+
+        var result = await _sut.RestoreJobsAsync(_callerId);
+
+        Assert.True(result.IsSuccess);
+        _jobManager.Received(1).AddOrUpdate(
+            _jobId, Arg.Any<Job>(), JobManagementService.NeverCron, Arg.Any<RecurringJobOptions>());
+        _jobManager.Received(1).AddOrUpdate(_otherJobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
+        Assert.Equal(OriginalCron, JobManagementService.PausedJobCrons[_jobId]);
+    }
+
+    #endregion
+
+    #region Overlapping mutations
+
+    // Each test parks a first mutation inside its critical section (in its audit write) and starts an overlapping
+    // mutation of the same job on a second service, standing in for another request or API instance. Everything
+    // the services call completes synchronously, so without the lock the overlapping call would already be done;
+    // with it, the call waits until the first mutation has finished and then sees its outcome.
+
+    [Fact]
+    public async Task RemoveJob_OverlappingRemove_WaitsAndReturnsNotFound()
+    {
+        RegisterJob();
+        await MarkPausedAsync();
+        ReflectRemovalsInStorage();
+        var gate = ParkFirstAudit();
+
+        var first = _sut.RemoveJobAsync(_callerId, _jobId);
+        var second = CreateOverlappingService().RemoveJobAsync(_callerId, _jobId);
+
+        Assert.False(second.IsCompleted);
+        gate.SetResult();
+
+        Assert.True((await first).IsSuccess);
+        var secondResult = await second;
+        Assert.True(secondResult.IsFailure);
+        Assert.Equal(ErrorMessages.Jobs.NotFound, secondResult.Error);
+        Assert.Equal(ErrorType.NotFound, secondResult.ErrorType);
+        _jobManager.Received(1).RemoveIfExists(_jobId);
+        Assert.False(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
+        await AssertJobAuditedByCaller(AuditActions.AdminRemoveJob);
+    }
+
+    [Fact]
+    public async Task ResumeJob_OverlappingRemove_WaitsAndReturnsNotFoundWithoutReschedulingTheJob()
+    {
+        RegisterJob();
+        await MarkPausedAsync();
+        ReflectRemovalsInStorage();
+        var gate = ParkFirstAudit();
+
+        var remove = _sut.RemoveJobAsync(_callerId, _jobId);
+        var resume = CreateOverlappingService().ResumeJobAsync(_callerId, _jobId);
+
+        Assert.False(resume.IsCompleted);
+        gate.SetResult();
+
+        Assert.True((await remove).IsSuccess);
+        var resumeResult = await resume;
+        Assert.True(resumeResult.IsFailure);
+        Assert.Equal(ErrorMessages.Jobs.NotFound, resumeResult.Error);
+        Assert.Equal(ErrorType.NotFound, resumeResult.ErrorType);
+        _jobManager.DidNotReceive().AddOrUpdate(
+            Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
+        await AssertJobAuditedByCaller(AuditActions.AdminRemoveJob);
+    }
+
+    [Fact]
+    public async Task RemoveJob_OverlappingResume_WaitsAndRemovesTheResumedJob()
+    {
+        RegisterJob();
+        await MarkPausedAsync();
+        ReflectRemovalsInStorage();
+        var gate = ParkFirstAudit();
+
+        var resume = _sut.ResumeJobAsync(_callerId, _jobId);
+        var remove = CreateOverlappingService().RemoveJobAsync(_callerId, _jobId);
+
+        Assert.False(remove.IsCompleted);
+        _jobManager.DidNotReceive().RemoveIfExists(Arg.Any<string>());
+        gate.SetResult();
+
+        Assert.True((await resume).IsSuccess);
+        Assert.True((await remove).IsSuccess);
+        Received.InOrder(() =>
+        {
+            _jobManager.AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
+            _jobManager.RemoveIfExists(_jobId);
+        });
+        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
+    }
+
+    [Fact]
+    public async Task PauseJob_OverlappingPause_WaitsAndSucceedsWithoutChange()
+    {
+        RegisterJob();
+        var gate = ParkFirstAudit();
+
+        var first = _sut.PauseJobAsync(_callerId, _jobId);
+        var second = CreateOverlappingService().PauseJobAsync(_callerId, _jobId);
+
+        Assert.False(second.IsCompleted);
+        gate.SetResult();
+
+        Assert.True((await first).IsSuccess);
+        Assert.True((await second).IsSuccess);
+        Assert.Equal(1, await _dbContext.PausedJobs.CountAsync(p => p.JobId == _jobId));
+        _jobManager.Received(1).AddOrUpdate(
+            _jobId, Arg.Any<Job>(), JobManagementService.NeverCron, Arg.Any<RecurringJobOptions>());
+        await AssertJobAuditedByCaller(AuditActions.AdminPauseJob);
+    }
+
+    [Fact]
+    public async Task RestoreJobs_OverlappingRemove_WaitsForTheRemovalBeforeReRegisteringTheJob()
+    {
+        RegisterJob();
+        ReflectRemovalsInStorage();
+        var gate = ParkFirstAudit();
+
+        var remove = _sut.RemoveJobAsync(_callerId, _jobId);
+        var restore = CreateOverlappingService().RestoreJobsAsync(_callerId);
+
+        Assert.False(restore.IsCompleted);
+        _jobManager.DidNotReceive().AddOrUpdate(
+            Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
+        gate.SetResult();
+
+        Assert.True((await remove).IsSuccess);
+        Assert.True((await restore).IsSuccess);
+        Received.InOrder(() =>
+        {
+            _jobManager.RemoveIfExists(_jobId);
+            _jobManager.AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
+        });
+    }
+
+    [Fact]
+    public async Task RemoveJob_SchedulerFails_ReleasesTheJobLock()
+    {
+        RegisterJob();
+        _jobManager.When(m => m.RemoveIfExists(_jobId)).Do(_ => throw new InvalidOperationException("storage down"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.RemoveJobAsync(_callerId, _jobId));
+
+        var pause = await CreateOverlappingService().PauseJobAsync(_callerId, _jobId)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(pause.IsSuccess);
+    }
+
     #endregion
 
     /// <summary>
     /// Fails every save that holds a <see cref="PausedJob"/> in the <see cref="FailOn"/> state, simulating a database
-    /// failure in a pause-state write: the insert of a pause (on PostgreSQL, a concurrent pause of the same job
-    /// hits the unique index on the job id) or the delete of one.
+    /// failure in a pause-state write: the insert of a pause or the delete of one.
     /// </summary>
     private sealed class FailPausedJobSaveInterceptor : SaveChangesInterceptor
     {
@@ -500,31 +723,6 @@ public class JobManagementServiceTests : IDisposable
             return writesFailingState
                 ? throw new DbUpdateException(Message)
                 : ValueTask.FromResult(result);
-        }
-    }
-
-    /// <summary>
-    /// Simulates an overlapping call on <see cref="JobId"/> in this process that clears the cached pause first:
-    /// right after a save is written (the pause-row delete of the resume under test), it removes the job from the
-    /// pause cache before the resume under test can. It stands in for either a concurrent resume or a concurrent
-    /// removal, because both clear the same cache key.
-    /// </summary>
-    private sealed class ClearCachedPauseInterceptor : SaveChangesInterceptor
-    {
-        /// <summary>
-        /// Gets or sets the job whose cached pause is cleared, or <c>null</c> to simulate no overlap.
-        /// </summary>
-        public string? JobId { get; set; }
-
-        public override ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
-        {
-            if (JobId is { } jobId)
-            {
-                JobManagementService.PausedJobCrons.TryRemove(jobId, out _);
-            }
-
-            return ValueTask.FromResult(result);
         }
     }
 }
