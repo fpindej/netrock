@@ -9,7 +9,7 @@ user-invocable: false
 
 - JWT access tokens in HttpOnly cookies, refresh token rotation
 - Permission-based authorization via `[RequirePermission]` attributes
-- Role hierarchy: Superuser > Admin > User > Custom
+- Role hierarchy: Superuser (300) > Admin (200) > User (100); custom roles default to rank 0 and may be ranked from 0 up to just below the lowest platform rank (`RoleRankRules`) and only below the caller's own rank, so a custom role can outrank `User`
 - PII masking server-side via `PiiMasker` / `WithMaskedPii` - requires `users.view_pii` permission
 - CSRF protection via Origin header validation on mutations
 - CSP with nonce-based script-src
