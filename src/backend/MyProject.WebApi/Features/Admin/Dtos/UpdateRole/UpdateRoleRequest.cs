@@ -3,7 +3,7 @@ using JetBrains.Annotations;
 namespace MyProject.WebApi.Features.Admin.Dtos.UpdateRole;
 
 /// <summary>
-/// Request to update an existing role's name and/or description.
+/// Request to update an existing role's name, description and/or rank.
 /// </summary>
 public class UpdateRoleRequest
 {
@@ -16,4 +16,11 @@ public class UpdateRoleRequest
     /// The new description, or <c>null</c> to keep the current description.
     /// </summary>
     public string? Description { get; [UsedImplicitly] init; }
+
+    /// <summary>
+    /// The new hierarchy rank, or <c>null</c> to keep the current rank. Only custom roles can be
+    /// re-ranked; the new rank must be at least <c>0</c>, strictly below the caller's own rank and
+    /// below every platform role's rank.
+    /// </summary>
+    public int? Rank { get; [UsedImplicitly] init; }
 }

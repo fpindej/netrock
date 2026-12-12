@@ -224,6 +224,59 @@ public class AdminServiceTests : IDisposable
         Assert.True(result.IsSuccess);
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task AssignRole_WritesRoleStampOnlyForCustomRole(bool emailConfirmed, bool isSystem,
+        bool expectStampChange)
+    {
+        // A custom role's rank can change at runtime; the new role stamp, saved with the assignment,
+        // makes a concurrent re-rank and the assignment conflict, verified target or not. A system
+        // role's rank is fixed, so its assignments write no stamp and never conflict.
+        SetupCallerAsAdmin();
+        var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = emailConfirmed };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        var role = new ApplicationRole { Name = "CustomRole", IsSystem = isSystem, ConcurrencyStamp = "original-stamp" };
+        _roleManager.FindByNameAsync("CustomRole").Returns(role);
+        _userManager.IsInRoleAsync(target, "CustomRole").Returns(false);
+        _userManager.AddToRoleAsync(target, "CustomRole").Returns(IdentityResult.Success);
+
+        var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("CustomRole"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectStampChange, role.ConcurrencyStamp != "original-stamp");
+    }
+
+    [Fact]
+    public async Task AssignRole_RankedCustomRole_UnverifiedEmail_ReturnsFailure()
+    {
+        // A custom role given a rank carries hierarchy authority, so it needs a verified email
+        // like the built-in roles; the stored rank decides, not whether the role is built in
+        SetupCallerAsAdmin();
+        var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = false };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        _roleManager.FindByNameAsync("Support").Returns(new ApplicationRole { Name = "Support", Rank = 150 });
+        _userManager.IsInRoleAsync(target, "Support").Returns(false);
+
+        var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("Support"));
+
+        Assert.Equal(ErrorMessages.Admin.EmailVerificationRequired, result.Error);
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task AssignRole_CustomRoleRankedAtCallerRank_ReturnsFailure()
+    {
+        SetupCallerAsAdmin();
+        SetupTargetAsUser();
+        _roleManager.FindByNameAsync("Support").Returns(new ApplicationRole { Name = "Support", Rank = 200 });
+
+        var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("Support"));
+
+        Assert.Equal(ErrorMessages.Admin.RoleAssignAboveRank, result.Error);
+    }
+
     [Fact]
     public async Task AssignRole_CustomRoleWithUnheldPermissions_ReturnsForbidden()
     {
@@ -325,7 +378,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_SystemRoleWithUnheldPermissions_ReturnsForbidden()
     {
-        // Operators can expand a system role's permission set at runtime, so rank >= 1
+        // Operators can expand a system role's permission set at runtime, so ranked system
         // roles are escalation-checked too: the caller holds no permissions here.
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
@@ -682,7 +735,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task LockUser_InsufficientHierarchy_ReturnsFailure()
     {
-        // Caller is User (rank 1), target is Admin (rank 2)
+        // Caller is User (rank 100), target is Admin (rank 200)
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
@@ -793,7 +846,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task DeleteUser_LastAdmin_Succeeds()
     {
-        // Superuser (rank 3) can delete the last Admin (rank 2) - only platform-operator roles are protected
+        // Superuser (rank 300) can delete the last Admin (rank 200) - only platform-operator roles are protected
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
@@ -812,7 +865,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task DeleteUser_LastPlatformOperator_ReturnsFailure()
     {
-        // Caller is an Admin (rank 2, not an operator); the target is the only holder of a
+        // Caller is an Admin (rank 200, not an operator); the target is the only holder of a
         // rank-0 platform-operator role, so the hierarchy check passes and the lockout check is
         // what blocks the deletion. Ranks are resolved from the database.
         SetupCallerAsAdmin();
@@ -1057,7 +1110,7 @@ public class AdminServiceTests : IDisposable
         var admin = result.First(r => r.Name == AppRoles.Admin);
         var custom = result.First(r => r.Name == "Custom");
         Assert.True(admin.IsSystem);
-        Assert.Equal(2, admin.Rank);
+        Assert.Equal(200, admin.Rank);
         Assert.Equal(RoleScope.Tenant, admin.Scope);
         Assert.False(admin.GrantsAllPermissions);
         Assert.False(custom.IsSystem);
@@ -1175,7 +1228,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task VerifyEmail_InsufficientHierarchy_ReturnsFailure()
     {
-        // Caller is User (rank 1), target is Admin (rank 2)
+        // Caller is User (rank 100), target is Admin (rank 200)
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com", EmailConfirmed = false };
@@ -1251,7 +1304,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task SendPasswordReset_InsufficientHierarchy_ReturnsFailure()
     {
-        // Caller is User (rank 1), target is Admin (rank 2)
+        // Caller is User (rank 100), target is Admin (rank 200)
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
@@ -1419,6 +1472,32 @@ public class AdminServiceTests : IDisposable
         await _auditService.Received(1).GetUserAuditEventsAsync(_targetId, 1, 10, Arg.Any<CancellationToken>());
         await _auditService.DidNotReceive().GetUserAuditEventsAsync(_callerId, Arg.Any<int>(), Arg.Any<int>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(AppRoles.User, true)]
+    [InlineData(AppRoles.Admin, false)]
+    public async Task GetUserAuditTrail_RankedCustomRoleCaller_OutranksOnlyLowerTargets(string targetRole,
+        bool expectedAllowed)
+    {
+        // A support role ranked between User and Admin: every account also holds User, so only a
+        // stored rank above 100 lets its holders read a plain user's trail
+        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
+        var support = TestRoles.SeedAssigned(_dbContext, _callerId, "Support", AppPermissions.Users.View);
+        support.Rank = 150;
+        await _dbContext.SaveChangesAsync();
+        var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        TestRoles.SeedAssigned(_dbContext, _targetId, targetRole);
+        SetupAuditEvents(_targetId);
+
+        var result = await _sut.GetUserAuditTrailAsync(_callerId, _targetId, 1, 10);
+
+        Assert.Equal(expectedAllowed, result.IsSuccess);
+        if (!expectedAllowed)
+        {
+            Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+        }
     }
 
     [Theory]

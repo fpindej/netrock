@@ -445,12 +445,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Creates a new custom role.
+    /// Creates a new custom role, optionally ranked. A rank above 0 must be strictly below the
+    /// caller's rank and below every platform role's rank.
     /// </summary>
-    /// <param name="request">The role name and optional description</param>
+    /// <param name="request">The role name, optional description and optional rank</param>
     /// <returns>The created role's ID</returns>
     /// <response code="201">Role created successfully</response>
-    /// <response code="400">If the role name is taken or validation fails</response>
+    /// <response code="400">If the role name is taken, the rank is not allowed, or validation fails</response>
     /// <response code="401">If the user is not authenticated</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpPost("roles")]
@@ -477,15 +478,16 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Updates an existing role's name and/or description. System roles cannot be renamed.
-    /// The caller must rank strictly above the role and hold every permission it grants, except
-    /// for description-only edits of a role the caller holds.
+    /// Updates an existing role's name, description and/or rank. System roles cannot be renamed or
+    /// re-ranked. The caller must rank strictly above the role and hold every permission it grants,
+    /// except for description-only edits of a role the caller holds; a new rank must also be
+    /// strictly below the caller's rank and below every platform role's rank.
     /// </summary>
     /// <param name="id">The role ID</param>
     /// <param name="request">The fields to update</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Role updated successfully</response>
-    /// <response code="400">If the update is invalid (system role rename, name taken, role at or above the caller's rank, etc.)</response>
+    /// <response code="400">If the update is invalid (system role rename or re-rank, name taken, role or new rank at or above the caller's rank, rank out of range, a raised rank while a user holding the role has no verified email, etc.)</response>
     /// <response code="401">If the user is not authenticated</response>
     /// <response code="403">If the user does not have the required permission or does not hold every permission the role grants</response>
     /// <response code="404">If the role was not found</response>

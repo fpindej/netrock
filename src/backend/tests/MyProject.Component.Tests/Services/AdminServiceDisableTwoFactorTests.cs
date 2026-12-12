@@ -245,7 +245,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
     [Fact]
     public async Task DisableTwoFactor_InsufficientHierarchy_ReturnsFailure()
     {
-        // Caller is User (rank 1), target is Admin (rank 2)
+        // Caller is User (rank 100), target is Admin (rank 200)
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };

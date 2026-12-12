@@ -7,6 +7,7 @@ using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Application.Identity.Constants;
 using MyProject.Shared;
+using MyProject.WebApi.Shared;
 
 namespace MyProject.Api.Tests.Controllers;
 
@@ -619,9 +620,9 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetRolesAsync(Arg.Any<CancellationToken>())
             .Returns(new List<AdminRoleOutput>
             {
-                new(Guid.NewGuid(), "Admin", "Administrator role", true, 3, ["users.view", "roles.manage"], 2,
+                new(Guid.NewGuid(), "Admin", "Administrator role", true, 3, ["users.view", "roles.manage"], 200,
                     RoleScope.Tenant, false),
-                new(Guid.NewGuid(), "Superuser", "Platform operator role", true, 1, [], 3, RoleScope.Platform, true)
+                new(Guid.NewGuid(), "Superuser", "Platform operator role", true, 1, [], 300, RoleScope.Platform, true)
             });
 
         var response = await _client.SendAsync(
@@ -633,7 +634,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Equal(2, body.Count);
         Assert.Equal("Admin", body[0].Name);
         Assert.NotEqual(Guid.Empty, body[0].Id);
-        Assert.Equal(2, body[0].Rank);
+        Assert.Equal(200, body[0].Rank);
         Assert.Equal("Tenant", body[0].Scope);
         Assert.False(body[0].GrantsAllPermissions);
         Assert.Equal("Platform", body[1].Scope);
@@ -655,7 +656,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var roleId = Guid.NewGuid();
         _factory.RoleManagementService.GetRoleDetailAsync(roleId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Result<RoleDetailOutput>.Success(
-                new RoleDetailOutput(roleId, "Admin", "Admin role", true, [], 5, 2, RoleScope.Tenant, false, false,
+                new RoleDetailOutput(roleId, "Admin", "Admin role", true, [], 5, 200, RoleScope.Tenant, false, false,
                     true)));
 
         var response = await _client.SendAsync(
@@ -667,7 +668,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Equal(roleId, body.Id);
         Assert.Equal("Admin", body.Name);
         Assert.NotNull(body.Permissions);
-        Assert.Equal(2, body.Rank);
+        Assert.Equal(200, body.Rank);
         Assert.Equal("Tenant", body.Scope);
         Assert.False(body.GrantsAllPermissions);
         Assert.False(body.CanManage);
@@ -771,6 +772,127 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
+
+    [Theory]
+    [InlineData(150, 150)]
+    [InlineData(null, 0)]
+    public async Task CreateRole_Rank_ReachesTheServiceDefaultingToZero(int? sentRank, int expectedRank)
+    {
+        _factory.RoleManagementService.CreateRoleAsync(Arg.Any<CreateRoleInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<Guid>.Success(Guid.NewGuid()));
+        object body = sentRank is { } rank ? new { Name = "Support", Rank = rank } : new { Name = "Support" };
+
+        var response = await _client.SendAsync(
+            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.Manage), JsonContent.Create(body)));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        await _factory.RoleManagementService.Received(1).CreateRoleAsync(
+            Arg.Is<CreateRoleInput>(i => i.Name == "Support" && i.Rank == expectedRank),
+            Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CreateRole_NegativeRank_Returns400ValidationFailed()
+    {
+        var response = await _client.SendAsync(
+            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Name = "Support", Rank = -1 })));
+
+        await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
+        await _factory.RoleManagementService.DidNotReceive().CreateRoleAsync(
+            Arg.Any<CreateRoleInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [MemberData(nameof(RankFailures))]
+    public async Task CreateRole_RankRejected_Returns400WithCode(string errorCode)
+    {
+        var error = RankError(errorCode);
+        _factory.RoleManagementService.CreateRoleAsync(Arg.Any<CreateRoleInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<Guid>.Failure(error));
+
+        var response = await _client.SendAsync(
+            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Name = "Support", Rank = 250 })));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 400, error);
+    }
+
+    [Fact]
+    public async Task UpdateRole_RankOnly_ReachesTheService()
+    {
+        var roleId = Guid.NewGuid();
+        _factory.RoleManagementService.UpdateRoleAsync(roleId, Arg.Any<UpdateRoleInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Rank = 150 })));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await _factory.RoleManagementService.Received(1).UpdateRoleAsync(roleId,
+            Arg.Is<UpdateRoleInput>(i => i.Name == null && i.Description == null && i.Rank == 150),
+            Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateRole_WithoutRank_KeepsTheRank()
+    {
+        var roleId = Guid.NewGuid();
+        _factory.RoleManagementService.UpdateRoleAsync(roleId, Arg.Any<UpdateRoleInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Description = "Support desk" })));
+
+        await _factory.RoleManagementService.Received(1).UpdateRoleAsync(roleId,
+            Arg.Is<UpdateRoleInput>(i => i.Rank == null), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UpdateRole_NegativeRank_Returns400ValidationFailed()
+    {
+        var roleId = Guid.NewGuid();
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Rank = -1 })));
+
+        await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
+        await _factory.RoleManagementService.DidNotReceive().UpdateRoleAsync(
+            Arg.Any<Guid>(), Arg.Any<UpdateRoleInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [MemberData(nameof(RankFailures))]
+    [InlineData("roles_system_role_rank_cannot_be_changed")]
+    [InlineData("roles_rank_requires_verified_holders")]
+    public async Task UpdateRole_RankRejected_Returns400WithCode(string errorCode)
+    {
+        var error = RankError(errorCode);
+        var roleId = Guid.NewGuid();
+        _factory.RoleManagementService.UpdateRoleAsync(roleId, Arg.Any<UpdateRoleInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(error));
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Rank = 250 })));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 400, error);
+    }
+
+    /// <summary>The service failures a rank request can produce besides the system-role guard.</summary>
+    public static TheoryData<string> RankFailures =>
+        [ErrorMessages.Roles.RankInsufficient.Code, ErrorMessages.Roles.RankOutOfRange.Code];
+
+    private static Error RankError(string code) => new[]
+    {
+        ErrorMessages.Roles.RankInsufficient,
+        ErrorMessages.Roles.RankOutOfRange,
+        ErrorMessages.Roles.SystemRoleRankCannotBeChanged,
+        ErrorMessages.Roles.RankRequiresVerifiedHolders
+    }.Single(e => e.Code == code);
 
     [Fact]
     public async Task UpdateRole_RankInsufficient_Returns400WithCode()

@@ -20,5 +20,8 @@ public class CreateRoleRequestValidator : AbstractValidator<CreateRoleRequest>
 
         RuleFor(x => x.Description)
             .MaximumLength(200);
+
+        RuleFor(x => x.Rank)
+            .GreaterThanOrEqualTo(0);
     }
 }

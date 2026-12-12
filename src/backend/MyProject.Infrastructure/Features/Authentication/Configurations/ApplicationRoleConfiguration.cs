@@ -19,9 +19,14 @@ internal class ApplicationRoleConfiguration : IEntityTypeConfiguration<Applicati
             .IsRequired()
             .HasDefaultValue(false);
 
+        // The default 0 is the CLR default (EF's sentinel) and the rank of a role that carries no
+        // hierarchy authority. No check constraint bounds it: the tenant ceiling derives from the
+        // role definitions, so the seeder enforces the range at startup instead.
+        // ApplicationRoleRankColumnTests pins this shape.
         builder.Property(x => x.Rank)
             .IsRequired()
-            .HasDefaultValue(0);
+            .HasDefaultValue(0)
+            .HasComment("Hierarchy rank: higher means more authority, and a caller manages only roles and users ranked strictly below them. Built-in roles are converged to their defined rank at startup; custom (tenant) roles default to 0 and must stay at or above 0 and below every platform role's rank.");
 
         // Stored as the enum name. EF reads a stored name back ignoring case, a number as that enum
         // value and an empty string as Tenant, and throws on any other text, while SQL predicates

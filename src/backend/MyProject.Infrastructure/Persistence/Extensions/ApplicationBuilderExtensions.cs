@@ -100,6 +100,8 @@ public static class ApplicationBuilderExtensions
     /// role's scope or grants-all flag changes;</item>
     /// <item>additively seeds missing default permission claims, so operator customizations are
     /// preserved;</item>
+    /// <item>aborts startup while a stored tenant-scope role's rank is negative or not below every
+    /// platform role's rank (<see cref="RoleRankRules"/>);</item>
     /// <item>aborts startup while a stored tenant-scope role is flagged to grant all permissions;</item>
     /// <item>revokes platform-scope permission claims stored on tenant-scope roles, the one
     /// exception to additive seeding.</item>
@@ -138,6 +140,7 @@ public static class ApplicationBuilderExtensions
             await SeedDefaultPermissionsAsync(roleManager, role, definition);
         }
 
+        await EnsureEveryTenantRoleRankIsValidAsync(dbContext);
         await EnsureNoTenantRoleGrantsAllPermissionsAsync(dbContext);
         await RevokePlatformPermissionsFromTenantRolesAsync(dbContext, hybridCache, timeProvider, log);
     }
@@ -146,6 +149,7 @@ public static class ApplicationBuilderExtensions
     /// Validates the invariants of the role definitions before seeding, throwing on the first
     /// violated rule:
     /// <list type="number">
+    /// <item>no definition has a negative rank, which the role API never stores either;</item>
     /// <item>only platform-scope definitions grant all permissions, so a tenant administrator can
     /// never hold the wildcard;</item>
     /// <item>every platform-scope rank is above every tenant-scope rank, so no tenant role can
@@ -164,6 +168,10 @@ public static class ApplicationBuilderExtensions
     /// <exception cref="InvalidOperationException">A rule is violated; the message names the offending definitions.</exception>
     internal static void ValidateRoleDefinitions(IReadOnlyList<RoleDefinition> definitions)
     {
+        ThrowIfAny(
+            definitions.Where(d => d.Rank < 0).Select(d => d.Name),
+            "Role ranks cannot be negative");
+
         ThrowIfAny(
             definitions.Where(d => d.GrantsAllPermissions && d.Scope != RoleScope.Platform).Select(d => d.Name),
             "Only platform-scope roles may grant all permissions");
@@ -260,7 +268,8 @@ public static class ApplicationBuilderExtensions
     /// the first run after the scope column was added turns the existing <c>Superuser</c> row from
     /// tenant scope into the platform operator role), so the holders' security stamps are rotated
     /// in the same transaction: their access tokens carry the old permissions, and the frontend
-    /// silently refreshes them. A change of only the rank or the system flag rotates nothing.
+    /// silently refreshes them. A change of only the rank or the system flag rotates nothing: the
+    /// rank is in no token or cache entry, every check resolves it from the database per request.
     /// <para>
     /// The update is committed through <see cref="SecurityStampRotationExtensions.CommitRoleChangeAsync"/>:
     /// every attempt re-reads the role from a clean change tracker, a holder written concurrently
@@ -390,6 +399,37 @@ public static class ApplicationBuilderExtensions
             .AsNoTracking()
             .Where(r => r.Scope != RoleScope.Tenant && r.Scope != RoleScope.Platform)
             .Select(r => r.Name);
+
+    /// <summary>
+    /// Aborts startup while a stored tenant-scope role's rank is outside the range
+    /// <see cref="RoleRankRules.IsValidTenantRank"/> allows: negative, or at or above the lowest
+    /// platform role rank. The role API never stores such a rank, so the row comes from a manual
+    /// database edit. Platform roles must outrank every tenant role (a higher tenant rank would let
+    /// its holders manage a platform operator), and a negative rank is outside the range the API
+    /// accepts. Runs after the upserts, so the built-in roles already carry their defined rank (an upgraded database turns
+    /// the old 3/2/1 ranks into the gapped ones before this check).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A tenant-scope role stores an out-of-range rank; the message names it.</exception>
+    private static async Task EnsureEveryTenantRoleRankIsValidAsync(MyProjectDbContext dbContext)
+    {
+        // Anything but Platform counts as tenant scope, failing closed. The roles table is small,
+        // so the range is checked in memory through the one rule the role API uses too.
+        var tenantRoles = await dbContext.Roles
+            .AsNoTracking()
+            .Where(r => r.Scope != RoleScope.Platform)
+            .Select(r => new { r.Name, r.Rank })
+            .ToListAsync();
+        var offending = tenantRoles.Where(r => !RoleRankRules.IsValidTenantRank(r.Rank)).ToList();
+
+        if (offending.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Tenant-scope roles must store a rank of at least 0 and below " +
+                $"{RoleRankRules.TenantRankCeiling} (the lowest platform role rank), but these roles do not: " +
+                $"{string.Join(", ", offending.Select(r => $"'{r.Name}' ({r.Rank})"))}. Set Rank on these " +
+                "roles to a value in that range before starting the application.");
+        }
+    }
 
     /// <summary>
     /// Aborts startup while a stored role is flagged to grant all permissions without being

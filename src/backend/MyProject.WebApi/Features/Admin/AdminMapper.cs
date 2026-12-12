@@ -72,12 +72,12 @@ internal static class AdminMapper
     /// <summary>
     /// Maps a <see cref="CreateRoleRequest"/> to a <see cref="CreateRoleInput"/>.
     /// </summary>
-    public static CreateRoleInput ToInput(this CreateRoleRequest request) => new(request.Name, request.Description);
+    public static CreateRoleInput ToInput(this CreateRoleRequest request) => new(request.Name, request.Description, request.Rank);
 
     /// <summary>
     /// Maps an <see cref="UpdateRoleRequest"/> to an <see cref="UpdateRoleInput"/>.
     /// </summary>
-    public static UpdateRoleInput ToInput(this UpdateRoleRequest request) => new(request.Name, request.Description);
+    public static UpdateRoleInput ToInput(this UpdateRoleRequest request) => new(request.Name, request.Description, request.Rank);
 
     /// <summary>
     /// Maps a <see cref="CreateUserRequest"/> to a <see cref="CreateUserInput"/>.

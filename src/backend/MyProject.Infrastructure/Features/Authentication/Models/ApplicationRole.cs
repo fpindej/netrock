@@ -27,7 +27,11 @@ public class ApplicationRole : IdentityRole<Guid>
     public bool IsSystem { get; set; }
 
     /// <summary>
-    /// The hierarchy rank. Higher rank means more authority; custom roles have rank 0.
+    /// The hierarchy rank. Higher rank means more authority. This stored value is the only rank any
+    /// authority check reads. The seeder converges the built-in roles to their
+    /// <see cref="AppRoles.Definitions"/> rank; a custom role starts at 0 and may be given a rank
+    /// through the role API, which keeps it below the caller's rank and below every platform role's
+    /// rank (<see cref="RoleRankRules"/>, also enforced at startup).
     /// </summary>
     public int Rank { get; set; }
 

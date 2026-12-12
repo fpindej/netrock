@@ -40,7 +40,7 @@ public class RoleDetailResponse
     public int UserCount { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The hierarchy rank. Higher rank means more authority; custom roles have rank 0.
+    /// The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
     /// </summary>
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
@@ -58,10 +58,12 @@ public class RoleDetailResponse
     public bool GrantsAllPermissions { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Whether the caller may rename, delete or change the permissions of this role: they hold the
-    /// roles.manage permission, their hierarchy rank is strictly above the role's rank, and they hold
-    /// every permission the role grants. System-role and platform-operator protections still apply on
-    /// top, and a role with assigned users cannot be deleted (see userCount). Server-authoritative.
+    /// Whether the caller may rename, re-rank, delete or change the permissions of this role: they
+    /// hold the roles.manage permission, their hierarchy rank is strictly above the role's rank, and
+    /// they hold every permission the role grants. System-role and platform-operator protections still
+    /// apply on top (a system role cannot be renamed, re-ranked or deleted), a new rank must stay
+    /// strictly below the caller's rank, and a role with assigned users cannot be deleted (see
+    /// userCount). Server-authoritative.
     /// </summary>
     public bool CanManage { [UsedImplicitly] get; [UsedImplicitly] init; }
 
