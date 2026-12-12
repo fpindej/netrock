@@ -33,7 +33,7 @@ Adds a permission constant across backend and frontend.
    },
    ```
 6. Use in components: `hasPermission(user, Permissions.Orders.View)`
-7. If adding a new admin page: register it in `adminRoutes` in `$lib/config/routes.ts` (path + permission + scope: `'tenant'` for Administration, `'platform'` for Platform), add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`, then guard in `+page.server.ts`:
+7. If adding a new admin page: register it in `adminRoutes` in `$lib/config/routes.ts` (path + permission + scope: the same `RoleScope` as the permission class's `[PermissionScope]` from step 1, so `'Tenant'` lists it under Administration and `'Platform'` under Platform; `routes.test.ts` fails on a mismatch), add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`, then guard in `+page.server.ts`:
    ```typescript
    if (!hasPermission(user, adminRoutes.orders.permission)) throw redirect(303, routes.dashboard);
    ```

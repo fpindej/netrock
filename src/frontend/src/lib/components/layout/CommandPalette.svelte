@@ -2,7 +2,7 @@
 	import * as Command from '$lib/components/ui/command';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, getAdminSections, routes, type AdminScope } from '$lib/config';
+	import { adminRoutes, getAdminSections, routes } from '$lib/config';
 	import { shortcutsState, ShortcutAction, getShortcutSymbol } from '$lib/state/shortcuts.svelte';
 	import { toggleTheme } from '$lib/state/theme.svelte';
 	import { logout } from '$lib/auth';
@@ -11,7 +11,7 @@
 	import { adminPageNav } from './admin-nav';
 	import type { Component } from 'svelte';
 	import type { IconProps } from '@lucide/svelte';
-	import type { User as UserType } from '$lib/types';
+	import type { RoleScope, User as UserType } from '$lib/types';
 
 	interface Props {
 		user: UserType | null | undefined;
@@ -26,7 +26,7 @@
 		shortcut?: string;
 	};
 
-	type CommandSection = { scope: AdminScope; heading: () => string; items: CommandItem[] };
+	type CommandSection = { scope: RoleScope; heading: () => string; items: CommandItem[] };
 
 	function close() {
 		shortcutsState.isCommandPaletteOpen = false;
@@ -60,9 +60,9 @@
 		}
 	];
 
-	const sectionHeadings: Record<AdminScope, () => string> = {
-		tenant: m.commandPalette_admin,
-		platform: m.commandPalette_platform
+	const sectionHeadings: Record<RoleScope, () => string> = {
+		Tenant: m.commandPalette_admin,
+		Platform: m.commandPalette_platform
 	};
 
 	const actionItems: CommandItem[] = [

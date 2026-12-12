@@ -30,7 +30,7 @@ Use these as starting points - fill in the specifics from context:
    - Or `(public)/{feature}/` for unauthenticated pages
 5. Create `+page.svelte` with `<svelte:head>` using i18n title
 6. If server data needed: create `+page.server.ts` using `createApiClient(fetch, url.origin)`
-7. If admin page: add an entry to `adminRoutes` in `$lib/config/routes.ts` with path, permission and scope (`'tenant'` lists it under Administration, `'platform'` under Platform), then add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts` (svelte-check fails until both exist)
+7. If admin page: add an entry to `adminRoutes` in `$lib/config/routes.ts` with path, permission and scope (the `RoleScope` of its permission's `[PermissionScope]` class: `'Tenant'` lists it under Administration, `'Platform'` under Platform; `routes.test.ts` fails on a mismatch), then add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts` (svelte-check fails until both exist)
 8. If permission-guarded: add check in `+page.server.ts`:
    ```typescript
    if (!hasPermission(user, adminRoutes.feature.permission)) throw redirect(303, routes.dashboard);

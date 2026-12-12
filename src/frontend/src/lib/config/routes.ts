@@ -1,4 +1,4 @@
-import type { User } from '$lib/types';
+import type { RoleScope, User } from '$lib/types';
 import { hasPermission, Permissions } from '$lib/utils/permissions';
 
 /**
@@ -23,35 +23,34 @@ type PermissionValue =
 	(typeof Permissions)[keyof typeof Permissions][keyof (typeof Permissions)[keyof typeof Permissions]];
 
 /**
- * Admin sections in display order. `tenant` administers the application's own users and roles;
- * `platform` operates the deployment itself (background jobs, OAuth providers), which belongs to
- * the platform operator rather than to the application's administrators.
+ * Admin sections in display order, by role scope. `Tenant` (Administration) administers the
+ * application's own users and roles; `Platform` operates the deployment itself (background jobs,
+ * OAuth providers), which belongs to the platform operator rather than to the application's
+ * administrators.
  */
-const adminScopes = ['tenant', 'platform'] as const;
-
-/** The admin section a page is listed under. */
-export type AdminScope = (typeof adminScopes)[number];
+const adminScopes: readonly RoleScope[] = ['Tenant', 'Platform'];
 
 /**
- * Admin route registry entry - pairs a path with its required RBAC permission and the admin
- * section it is listed under. Consumed by route guards, sidebar, command palette, dashboard, and
- * breadcrumbs so that path-permission pairs are never duplicated.
+ * Admin route registry entry - pairs a path with its required RBAC permission and the scope of the
+ * admin section it is listed under, which is the scope the backend declares for that permission
+ * (`routes.test.ts` checks it against `AppPermissions.cs`). Consumed by route guards, sidebar,
+ * command palette, dashboard, and breadcrumbs so that path-permission pairs are never duplicated.
  */
 interface AdminRoute {
 	path: string;
 	permission: PermissionValue;
-	scope: AdminScope;
+	scope: RoleScope;
 }
 
 /** Every admin page. Registry order is the order pages are listed in within their section. */
 export const adminRoutes = {
-	users: { path: '/admin/users', permission: Permissions.Users.View, scope: 'tenant' },
-	roles: { path: '/admin/roles', permission: Permissions.Roles.View, scope: 'tenant' },
-	jobs: { path: '/admin/jobs', permission: Permissions.Jobs.View, scope: 'platform' },
+	users: { path: '/admin/users', permission: Permissions.Users.View, scope: 'Tenant' },
+	roles: { path: '/admin/roles', permission: Permissions.Roles.View, scope: 'Tenant' },
+	jobs: { path: '/admin/jobs', permission: Permissions.Jobs.View, scope: 'Platform' },
 	oauthProviders: {
 		path: '/admin/oauth-providers',
 		permission: Permissions.OAuthProviders.View,
-		scope: 'platform'
+		scope: 'Platform'
 	}
 } as const satisfies Record<string, AdminRoute>;
 
@@ -60,7 +59,7 @@ export type AdminRouteKey = keyof typeof adminRoutes;
 
 /** An admin section with the pages in it that the user may open, in registry order. Never empty. */
 export interface AdminSection {
-	scope: AdminScope;
+	scope: RoleScope;
 	pages: AdminRouteKey[];
 }
 

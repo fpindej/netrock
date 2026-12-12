@@ -2,14 +2,14 @@
 	import * as Sidebar from '$lib/components/ui/sidebar';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, getAdminSections, routes, type AdminScope } from '$lib/config';
+	import { adminRoutes, getAdminSections, routes } from '$lib/config';
 	import { LayoutDashboard, Package2, CircleHelp, Search, type IconProps } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import { ThemeToggle, LanguageSelector, UserNav } from '$lib/components/layout';
 	import { adminPageNav } from './admin-nav';
 	import { shortcutsState, ShortcutAction, getShortcutSymbol } from '$lib/state/shortcuts.svelte';
 	import type { Component } from 'svelte';
-	import type { User } from '$lib/types';
+	import type { RoleScope, User } from '$lib/types';
 
 	interface Props {
 		user: User | null | undefined;
@@ -21,7 +21,7 @@
 	let collapsed = $derived(sidebar.state === 'collapsed');
 
 	type NavItem = { title: () => string; href: string; icon: Component<IconProps> };
-	type NavSection = { scope: AdminScope; label: () => string; items: NavItem[] };
+	type NavSection = { scope: RoleScope; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
 		{
@@ -31,9 +31,9 @@
 		}
 	];
 
-	const sectionLabels: Record<AdminScope, () => string> = {
-		tenant: m.nav_admin,
-		platform: m.nav_platform
+	const sectionLabels: Record<RoleScope, () => string> = {
+		Tenant: m.nav_admin,
+		Platform: m.nav_platform
 	};
 
 	let adminSections = $derived(

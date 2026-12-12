@@ -12,6 +12,11 @@ import { load } from './+layout.server';
 
 type LoadEvent = Parameters<typeof load>[0];
 
+/**
+ * The built-in Admin role as `/users/me` returns it: its default permissions
+ * (`AppRoles.Definitions`). Admin is a tenant role, so it never holds a platform permission
+ * (`jobs.*`, `oauth_providers.*`).
+ */
 const MOCK_ADMIN_USER = {
 	id: '00000000-0000-0000-0000-000000000001',
 	username: 'admin@example.com',
@@ -19,7 +24,7 @@ const MOCK_ADMIN_USER = {
 	firstName: 'Admin',
 	lastName: 'User',
 	roles: ['Admin'],
-	permissions: ['users.view', 'roles.view', 'jobs.view', 'oauth_providers.view'],
+	permissions: ['users.view', 'users.manage', 'users.assign_roles', 'roles.view'],
 	emailConfirmed: true
 };
 
@@ -35,8 +40,9 @@ const MOCK_REGULAR_USER = {
 };
 
 /**
- * A grants-all role as `/users/me` returns it: the backend expands the role's `*` to every
- * permission in `AppPermissions.All`, so the frontend only ever sees explicit values.
+ * The platform operator role (Superuser) as `/users/me` returns it: the backend expands the role's
+ * `*` to every permission in `AppPermissions.All`, platform permissions included, so the frontend
+ * only ever sees explicit values.
  */
 const MOCK_SUPERUSER_USER = {
 	id: '00000000-0000-0000-0000-000000000003',
@@ -114,11 +120,17 @@ async function expectRedirect(fn: () => ReturnType<typeof load>, status: number,
 describe('admin layout server load', () => {
 	// ── Allowed access ──────────────────────────────────────────────
 
-	it('user with all admin permissions - returns user data', async () => {
+	it('Admin with its tenant permissions only - returns user data', async () => {
 		const result = await load(mockLoadEvent(MOCK_ADMIN_USER));
 		expect(result).toEqual({ user: MOCK_ADMIN_USER });
 	});
 
+	it('Superuser with every permission, platform included - returns user data', async () => {
+		const result = await load(mockLoadEvent(MOCK_SUPERUSER_USER));
+		expect(result).toEqual({ user: MOCK_SUPERUSER_USER });
+	});
+
+	// The gate reads permissions, not roles: each registry permission opens it on its own
 	it('user with only users.view - returns user data', async () => {
 		const user = { ...MOCK_REGULAR_USER, permissions: ['users.view'] };
 		const result = await load(mockLoadEvent(user));
@@ -141,11 +153,6 @@ describe('admin layout server load', () => {
 		const user = { ...MOCK_REGULAR_USER, permissions: ['oauth_providers.view'] };
 		const result = await load(mockLoadEvent(user));
 		expect(result).toEqual({ user });
-	});
-
-	it('Superuser with the full permission list - returns user data', async () => {
-		const result = await load(mockLoadEvent(MOCK_SUPERUSER_USER));
-		expect(result).toEqual({ user: MOCK_SUPERUSER_USER });
 	});
 
 	// ── Denied access ───────────────────────────────────────────────
