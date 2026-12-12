@@ -36,6 +36,7 @@
 ## Touch Targets
 
 - Minimum 44px (`min-h-11`) on all interactive elements (CLAUDE.md hard rule)
+- Dense desktop lists may stay compact for a fine pointer if they grow to 44px where touch applies: `pointer-coarse:min-h-11` (plus the mobile layout). The sidebar does this in `ui/sidebar` (menu rows 32px with a mouse, 44px on a coarse pointer and in the mobile sheet, wider icon rail on a coarse pointer); keep those commented divergences when regenerating the shadcn sidebar
 
 ## Typography Minimums
 

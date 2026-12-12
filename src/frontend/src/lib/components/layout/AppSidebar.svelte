@@ -64,7 +64,7 @@
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are pre-resolved using resolve() in items and adminSections -->
-<Sidebar.Root collapsible="icon" class="ps-[env(safe-area-inset-left,0px)]">
+<Sidebar.Root collapsible="icon">
 	<Sidebar.Header>
 		<Sidebar.Menu>
 			<Sidebar.MenuItem>
@@ -176,7 +176,7 @@
 						onclick={() => (shortcutsState.isHelpOpen = true)}
 					>
 						<CircleHelp />
-						<span class="flex-1">{m.shortcuts_help()}</span>
+						<span class="flex-1 truncate">{m.shortcuts_help()}</span>
 						<kbd
 							class="pointer-events-none ms-auto inline-flex h-5 shrink-0 items-center rounded border bg-muted px-1 font-mono text-[10px] font-medium text-muted-foreground select-none group-data-[collapsible=icon]:hidden"
 						>

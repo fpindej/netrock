@@ -53,9 +53,19 @@
 		</Sheet.Content>
 	</Sheet.Root>
 {:else}
+	<!--
+		Project divergences from upstream:
+		- On a coarse pointer the icon rail widens from 3rem to 3.75rem (44px menu
+		  button + 2 x 8px group padding), so the touch-sized buttons from
+		  sidebar-menu-button.svelte fit without clipping.
+		- The non-floating sidebar pads its outer edge by the safe-area inset
+		  (viewport-fit=cover, e.g. a notched phone in landscape) and, in icon
+		  mode, adds that inset to the rail width of both the gap and the
+		  container, so the inset never eats into the room the icons need.
+	-->
 	<div
 		bind:this={ref}
-		class="group peer hidden text-sidebar-foreground md:block"
+		class="group peer hidden text-sidebar-foreground md:block pointer-coarse:[--sidebar-width-icon:3.75rem]"
 		data-state={sidebar.state}
 		data-collapsible={sidebar.state === 'collapsed' ? collapsible : ''}
 		data-variant={variant}
@@ -71,7 +81,9 @@
 				'group-data-[side=right]:rotate-180',
 				variant === 'floating' || variant === 'inset'
 					? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
-					: 'group-data-[collapsible=icon]:w-(--sidebar-width-icon)'
+					: side === 'left'
+						? 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left,0px))]'
+						: 'group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-right,0px))]'
 			)}
 		></div>
 		<div
@@ -84,7 +96,12 @@
 				// Adjust the padding for floating and inset variants.
 				variant === 'floating' || variant === 'inset'
 					? 'p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]'
-					: 'group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-e group-data-[side=right]:border-s',
+					: cn(
+							'group-data-[side=left]:border-e group-data-[side=right]:border-s',
+							side === 'left'
+								? 'ps-[env(safe-area-inset-left,0px)] group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left,0px))]'
+								: 'pe-[env(safe-area-inset-right,0px)] group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-right,0px))]'
+						),
 				className
 			)}
 			{...restProps}
