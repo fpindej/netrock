@@ -35,6 +35,7 @@ internal sealed class UserService(
     IImageProcessingService imageProcessingService,
     IRoleAuthorityResolver roleAuthorityResolver,
     ITenantContext tenantContext,
+    IPlatformOperatorGuard platformOperatorGuard,
     ILogger<UserService> logger) : IUserService
 {
     private static readonly HybridCacheEntryOptions UserCacheOptions = new()
@@ -286,40 +287,70 @@ internal sealed class UserService(
             return Result.Failure(ErrorMessages.User.DeleteInvalidPassword);
         }
 
-        // Lockout invariant: self-deletion may not leave zero grants-all holders. The flag
-        // is captured before the mutation so the in-transaction re-check below still fires
-        // after the user's role assignments are gone.
-        var userHeldGrantsAll = await UserHoldsGrantsAllRoleAsync(userId.Value, cancellationToken);
-        if (userHeldGrantsAll && !await OtherGrantsAllHolderExistsAsync(userId.Value, cancellationToken))
-        {
-            return Result.Failure(ErrorMessages.User.LastSuperuserCannotDelete);
-        }
-
         // Captured before the mutation: the entity is detached after a committed delete.
         var hadAvatar = user.HasAvatar;
 
-        // Mutation and lockout re-verification share one transaction so two concurrent
-        // self-deletions of the last two grants-all holders cannot both slip past the
-        // pre-check and jointly leave zero holders. Serializable is required: at READ
-        // COMMITTED a reader neither blocks on nor sees a concurrent uncommitted delete of
-        // a different row, so both re-checks could still pass. Under serializable isolation
-        // Postgres aborts one transaction with a serialization failure, which Npgsql marks
-        // transient; the retrying execution strategy re-runs the delegate and the re-check
-        // then fails with the stable error code. The InMemory test provider is not
-        // relational and ignores transactions, hence the provider guard.
+        // Lockout invariant: self-deletion may not leave zero platform operators. The capture
+        // is taken inside the transaction but before the mutation, so the re-check still
+        // fires after the user's role assignments are gone.
+        //
+        // Capture, mutation and re-check share one transaction so two concurrent
+        // self-deletions of the last two platform operators cannot jointly leave zero
+        // holders, and a user who becomes an operator concurrently cannot slip past a stale
+        // capture. Serializable is required: at READ COMMITTED a reader neither blocks on nor
+        // sees a concurrent uncommitted delete of a different row, so both re-checks could
+        // still pass. Under serializable isolation Postgres aborts one transaction with a
+        // serialization failure, which Npgsql marks transient; the retrying execution
+        // strategy re-runs the delegate and the fresh capture then fails with the stable
+        // error code. The InMemory test provider is not relational and ignores
+        // transactions, hence the provider guard.
         var deletionResult = Result.Success();
+        var isRetry = false;
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
+            if (isRetry)
+            {
+                // A failed attempt leaves the change tracker dirty (Identity rotated the
+                // tracked user's ConcurrencyStamp and staged row changes that were rolled
+                // back), so retry from a clean tracker and a freshly loaded user.
+                dbContext.ChangeTracker.Clear();
+                var reloaded = await userManager.FindByIdAsync(userId.Value.ToString());
+                if (reloaded is null)
+                {
+                    deletionResult = Result.Failure(ErrorMessages.User.NotFound);
+                    return;
+                }
+
+                user = reloaded;
+            }
+
+            isRetry = true;
+
             await using var transaction = dbContext.Database.IsRelational()
                 ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
                 : await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-            await DeleteUser(user);
-
-            if (userHeldGrantsAll && !await OtherGrantsAllHolderExistsAsync(userId.Value, cancellationToken))
+            var operatorCapture = await platformOperatorGuard.CaptureForUserDeletionAsync(userId.Value,
+                ErrorMessages.User.LastPlatformOperatorCannotDelete, cancellationToken);
+            if (operatorCapture.IsFailure)
             {
-                deletionResult = Result.Failure(ErrorMessages.User.LastSuperuserCannotDelete);
+                deletionResult = operatorCapture;
+                return;
+            }
+
+            var result = await userManager.DeleteAsync(user);
+            if (!result.Succeeded)
+            {
+                logger.LogWarning("DeleteAsync failed for user '{UserId}': {Errors}",
+                    userId.Value, string.Join(", ", result.Errors.Select(e => e.Code)));
+                deletionResult = Result.Failure(ErrorMessages.User.DeleteFailed);
+                return;
+            }
+
+            deletionResult = await platformOperatorGuard.RecheckAsync(operatorCapture.Value, cancellationToken);
+            if (deletionResult.IsFailure)
+            {
                 return;
             }
 
@@ -359,35 +390,6 @@ internal sealed class UserService(
         return Result.Success();
     }
 
-    /// <summary>
-    /// Determines whether the given user currently holds any role that grants all permissions.
-    /// </summary>
-    private async Task<bool> UserHoldsGrantsAllRoleAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        return await dbContext.UserRoles
-            .Where(ur => ur.UserId == userId)
-            .Join(dbContext.Roles.Where(r => r.GrantsAllPermissions),
-                ur => ur.RoleId,
-                r => r.Id,
-                (ur, _) => ur.UserId)
-            .AnyAsync(cancellationToken);
-    }
-
-    /// <summary>
-    /// Determines whether any user other than <paramref name="userId"/> holds a role that
-    /// grants all permissions.
-    /// </summary>
-    private async Task<bool> OtherGrantsAllHolderExistsAsync(Guid userId, CancellationToken cancellationToken)
-    {
-        return await dbContext.UserRoles
-            .Where(ur => ur.UserId != userId)
-            .Join(dbContext.Roles.Where(r => r.GrantsAllPermissions),
-                ur => ur.RoleId,
-                r => r.Id,
-                (ur, _) => ur.UserId)
-            .AnyAsync(cancellationToken);
-    }
-
     private void ClearAuthCookies()
     {
         cookieService.DeleteCookie(CookieNames.AccessToken);
@@ -398,18 +400,6 @@ internal sealed class UserService(
     {
         var cacheKey = CacheKeys.User(userId);
         await hybridCache.RemoveAsync(cacheKey);
-    }
-
-    private async Task DeleteUser(ApplicationUser user)
-    {
-        var result = await userManager.DeleteAsync(user);
-
-        if (!result.Succeeded)
-        {
-            logger.LogWarning("DeleteAsync failed for user '{UserId}': {Errors}",
-                user.Id, string.Join(", ", result.Errors.Select(e => e.Description)));
-            throw new InvalidOperationException(ErrorMessages.User.DeleteFailed.Message);
-        }
     }
 
     /// <summary>
