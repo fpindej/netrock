@@ -5,7 +5,7 @@ namespace MyProject.Infrastructure.Features.Authentication.Services;
 /// <summary>
 /// Internal provider interface for generating authentication tokens.
 /// <para>
-/// This interface is internal to the Infrastructure layer — it is consumed only by
+/// This interface is internal to the Infrastructure layer - it is consumed only by
 /// <see cref="AuthenticationService"/> and implemented by <see cref="JwtTokenProvider"/>.
 /// </para>
 /// </summary>

@@ -467,7 +467,7 @@ internal class ExternalAuthService(
         var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
         if (!roleResult.Succeeded)
         {
-            logger.LogError("Failed to assign User role to externally created user {UserId}", user.Id);
+            logger.LogError("Failed to assign User role to externally created user {TargetUserId}", user.Id);
         }
 
         var loginResult = await userManager.AddLoginAsync(user,
@@ -475,7 +475,7 @@ internal class ExternalAuthService(
 
         if (!loginResult.Succeeded)
         {
-            logger.LogError("Failed to link provider {Provider} to newly created user {UserId}: {ErrorCodes}",
+            logger.LogError("Failed to link provider {Provider} to newly created user {TargetUserId}: {ErrorCodes}",
                 provider, user.Id, string.Join(", ", loginResult.Errors.Select(e => e.Code)));
 
             // Clean up the orphaned user - they have no password and no linked provider

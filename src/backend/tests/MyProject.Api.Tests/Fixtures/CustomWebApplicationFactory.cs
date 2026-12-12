@@ -40,7 +40,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        // Use Testing environment — loads appsettings.Testing.json which disables
+        // Use Testing environment - loads appsettings.Testing.json which disables
         // Hangfire, and provides a dummy DB connection string.
         // Also avoids EF migrations and dev user seeding (non-Development).
         builder.UseEnvironment("Testing");
@@ -114,7 +114,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.RemoveAll<IProviderConfigService>();
             services.AddSingleton(ProviderConfigService);
 
-            // Override auth scheme — PostConfigure runs after the app's Configure,
+            // Override auth scheme - PostConfigure runs after the app's Configure,
             // ensuring the test scheme wins over the JWT Bearer defaults.
             services.PostConfigure<AuthenticationOptions>(options =>
             {

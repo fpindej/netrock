@@ -461,3 +461,6 @@ $RECYCLE.BIN/
 
 # Claude Code local settings (user-specific permission overrides)
 .claude/settings.local.json
+
+# Playwright MCP browser session output (snapshots, screenshots, console logs)
+.playwright-mcp/

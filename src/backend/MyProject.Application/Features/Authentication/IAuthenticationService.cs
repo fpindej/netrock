@@ -75,7 +75,7 @@ public interface IAuthenticationService
 
     /// <summary>
     /// Initiates a password reset flow by generating a token and sending a reset email.
-    /// Always returns success to prevent user enumeration — if the user does not exist, no email is sent.
+    /// Always returns success to prevent user enumeration - if the user does not exist, no email is sent.
     /// </summary>
     /// <param name="email">The email address to send the reset link to.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

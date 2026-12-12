@@ -13,7 +13,7 @@ public class CorsOptionsValidationTests
         return results;
     }
 
-    #region AllowedOrigins — Conditional
+    #region AllowedOrigins - Conditional
 
     [Fact]
     public void AllowAllOriginsFalse_EmptyOrigins_ReturnsError()
@@ -98,7 +98,7 @@ public class CorsOptionsValidationTests
     [Fact]
     public void DefaultValues_AllowAllOriginsFalseAndNoOrigins_ReturnsError()
     {
-        // Default: AllowAllOrigins = false, AllowedOrigins = [] — requires origins
+        // Default: AllowAllOrigins = false, AllowedOrigins = [] - requires origins
         var options = new CorsOptions();
 
         var results = Validate(options);

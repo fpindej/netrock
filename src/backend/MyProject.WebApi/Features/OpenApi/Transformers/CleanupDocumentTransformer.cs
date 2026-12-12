@@ -6,7 +6,7 @@ namespace MyProject.WebApi.Features.OpenApi.Transformers;
 /// <summary>
 /// Post-processes the generated OpenAPI document to fix structural issues:
 /// <list type="bullet">
-///   <item>Removes redundant content types (text/plain, text/json, application/*+json) — only application/json is kept.</item>
+///   <item>Removes redundant content types (text/plain, text/json, application/*+json) - only application/json is kept.</item>
 ///   <item>Strips response bodies from HEAD operations (RFC 9110 §9.3.2).</item>
 /// </list>
 /// </summary>

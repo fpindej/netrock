@@ -7,7 +7,7 @@ using OpenTelemetry.Trace;
 namespace Microsoft.Extensions.Hosting;
 
 /// <summary>
-/// Aspire ServiceDefaults — wires up OpenTelemetry, service discovery, and HTTP client resilience.
+/// Aspire ServiceDefaults - wires up OpenTelemetry, service discovery, and HTTP client resilience.
 /// Health-check endpoint mapping is intentionally omitted because the application already
 /// provides <c>/health</c>, <c>/health/ready</c>, and <c>/health/live</c> via
 /// <c>HealthCheckExtensions.MapHealthCheckEndpoints()</c>.

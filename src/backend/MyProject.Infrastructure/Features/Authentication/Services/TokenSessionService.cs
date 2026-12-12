@@ -234,7 +234,7 @@ internal class TokenSessionService(
             }
 
             logger.LogInformation(
-                "Refresh token {TokenId} for user {UserId} was claimed by a concurrent request",
+                "Refresh token {TokenId} for user {TargetUserId} was claimed by a concurrent request",
                 storedToken.Id, storedToken.UserId);
 
             return await HandleUsedTokenAsync(storedToken, useCookies);
@@ -305,7 +305,7 @@ internal class TokenSessionService(
         {
             // Defensive bound on re-decisions; unreachable while ReissueCount only grows, but never loop.
             logger.LogWarning(
-                "Refresh token {TokenId} for user {UserId} kept losing sibling races, failing closed",
+                "Refresh token {TokenId} for user {TargetUserId} kept losing sibling races, failing closed",
                 storedToken.Id, storedToken.UserId);
             return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
         }
@@ -315,7 +315,7 @@ internal class TokenSessionService(
         if (!IsWithinReuseGracePeriod(storedToken, utcNow))
         {
             logger.LogWarning(
-                "Refresh token reuse detected for user {UserId} (token {TokenId}), revoking all sessions",
+                "Refresh token reuse detected for user {TargetUserId} (token {TokenId}), revoking all sessions",
                 storedToken.UserId, storedToken.Id);
             return await RevokeForReuseAsync(storedToken, useCookies);
         }
@@ -323,7 +323,7 @@ internal class TokenSessionService(
         if (storedToken.ReissueCount >= MaxReissuesPerToken)
         {
             logger.LogWarning(
-                "Refresh token {TokenId} for user {UserId} exceeded the reuse grace reissue cap, revoking all sessions",
+                "Refresh token {TokenId} for user {TargetUserId} exceeded the reuse grace reissue cap, revoking all sessions",
                 storedToken.Id, storedToken.UserId);
             return await RevokeForReuseAsync(storedToken, useCookies);
         }
@@ -369,7 +369,7 @@ internal class TokenSessionService(
         }
 
         logger.LogInformation(
-            "Refresh token {TokenId} for user {UserId} re-presented within the reuse grace period, issued sibling token",
+            "Refresh token {TokenId} for user {TargetUserId} re-presented within the reuse grace period, issued sibling token",
             storedToken.Id, storedToken.UserId);
 
         return Result<AuthenticationOutput>.Success(CompleteIssuance(issued, storedToken, useCookies, utcNow));

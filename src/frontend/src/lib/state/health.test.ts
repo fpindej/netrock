@@ -2,7 +2,7 @@
  * Tests for the global API health polling state.
  *
  * Covers state transitions (online/offline), adaptive polling intervals,
- * and cleanup. Visibility-based pause/resume is a browser integration —
+ * and cleanup. Visibility-based pause/resume is a browser integration,
  * not tested here since it would just verify addEventListener wiring.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';

@@ -26,13 +26,14 @@ public static class LogPropertyNames
     /// The id of the authenticated caller, added on authenticated requests only. It is the only identity
     /// value the enrichment logs: never the email or the username.
     /// <para>
-    /// A message template that names its own <c>{UserId}</c> keeps that value, because context properties
-    /// never overwrite event properties. On such an event <c>UserId</c> is the event's subject, not the
-    /// caller: a target user (several admin messages name the actor <c>{CallerUserId}</c>), or the account
-    /// of an anonymous flow such as token refresh or password reset, next to
-    /// <see cref="ActorScopes.Anonymous"/>. To find the caller, use the event's <c>CallerUserId</c> where it
-    /// has one, or else the request-completion event with the same request id and trace id, which carries
-    /// the caller's <c>UserId</c> (none on an anonymous request).
+    /// Context properties never overwrite event properties, so a message template that names its own
+    /// <c>{UserId}</c> keeps that value. Templates therefore name <c>{UserId}</c> only for the actor: the
+    /// authenticated caller of a self-service flow, the same value the enrichment adds. A user the event is
+    /// about who may not be the caller (the target of an admin action, which names the actor
+    /// <c>{CallerUserId}</c>, or the account of an anonymous flow such as token refresh or password reset) is
+    /// <c>{TargetUserId}</c>, and the user an audit event records (the caller, or the account an anonymous
+    /// sign-in attempt names) is <c>{AuditUserId}</c>. An architecture test pins the methods allowed to name
+    /// <c>{UserId}</c>.
     /// </para>
     /// </summary>
     public const string UserId = "UserId";

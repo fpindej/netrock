@@ -16,7 +16,7 @@ namespace MyProject.WebApi.Middlewares;
 /// </para>
 /// <para>
 /// Requests without an <c>Origin</c> header are allowed through because a missing header on an
-/// unsafe method means either a same-origin request from an older browser or a non-browser client —
+/// unsafe method means either a same-origin request from an older browser or a non-browser client,
 /// neither of which is vulnerable to CSRF.
 /// </para>
 /// <para>Pattern documented in .claude/skills/backend-conventions/SKILL.md.</para>

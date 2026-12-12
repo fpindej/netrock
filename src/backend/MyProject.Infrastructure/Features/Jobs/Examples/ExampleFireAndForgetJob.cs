@@ -6,11 +6,11 @@ namespace MyProject.Infrastructure.Features.Jobs.Examples;
 /// Example fire-and-forget background job demonstrating the Hangfire one-time execution pattern.
 /// <para>
 /// Unlike recurring jobs (<see cref="IRecurringJobDefinition"/>), fire-and-forget jobs are
-/// ad-hoc — they are enqueued on demand from services or controllers via <c>IBackgroundJobClient</c>
+/// ad-hoc - they are enqueued on demand from services or controllers via <c>IBackgroundJobClient</c>
 /// and executed once in the background. Hangfire handles persistence, retries, and DI scoping.
 /// </para>
 /// <para>
-/// Usage — inject <c>IBackgroundJobClient</c> into any service or controller:
+/// Usage - inject <c>IBackgroundJobClient</c> into any service or controller:
 /// <code>
 /// // Fire-and-forget (immediate background execution)
 /// backgroundJobClient.Enqueue&lt;ExampleFireAndForgetJob&gt;(
@@ -32,7 +32,7 @@ internal sealed class ExampleFireAndForgetJob(ILogger<ExampleFireAndForgetJob> l
     /// Executes the example background task. In a real application, this would send an email,
     /// process a file, call an external API, etc.
     /// <para>
-    /// All parameters must be JSON-serializable — Hangfire persists them to the database.
+    /// All parameters must be JSON-serializable - Hangfire persists them to the database.
     /// Do not pass non-serializable objects (e.g. <c>IServiceProvider</c>, <c>HttpContext</c>).
     /// </para>
     /// </summary>

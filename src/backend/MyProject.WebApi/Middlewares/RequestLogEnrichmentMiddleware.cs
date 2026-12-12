@@ -35,10 +35,10 @@ namespace MyProject.WebApi.Middlewares;
 /// </para>
 /// <para>
 /// A message template that names its own <c>{UserId}</c> keeps its value, because Serilog never
-/// overwrites event properties with context properties. There <c>UserId</c> is the event's subject, not
-/// the caller: the target user of several admin messages, which name the actor <c>{CallerUserId}</c>, or
-/// the account of an anonymous flow such as token refresh or password reset. See
-/// <see cref="LogPropertyNames.UserId"/>.
+/// overwrites event properties with context properties. Templates name <c>{UserId}</c> only for the
+/// actor and <c>{TargetUserId}</c> for any other user the event is about, such as the target of an admin
+/// action or the account of an anonymous flow; the audit service names its recorded user <c>{AuditUserId}</c>.
+/// See <see cref="LogPropertyNames.UserId"/>.
 /// </para>
 /// <para>
 /// Multitenancy seam: no tenant property is logged. Requests run in <see cref="TenantScope.SingleTenant"/>

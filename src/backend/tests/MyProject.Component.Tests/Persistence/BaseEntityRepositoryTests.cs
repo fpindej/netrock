@@ -11,7 +11,7 @@ namespace MyProject.Component.Tests.Persistence;
 /// </summary>
 public class BaseEntityRepositoryTests
 {
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task GetById_Existing_ReturnsEntity()
     {
         // Arrange: Add entity via DbContext, then retrieve via repository
@@ -19,7 +19,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task GetById_NonExistent_ReturnsNull()
     {
         // Arrange: empty database
@@ -27,7 +27,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task GetById_SoftDeleted_ReturnsNull()
     {
         // Arrange: Add entity, soft-delete it
@@ -35,7 +35,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task Add_Valid_ReturnsSuccess()
     {
         // Arrange: Create entity
@@ -44,7 +44,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task SoftDelete_Existing_SetsIsDeleted()
     {
         // Arrange: Add entity
@@ -53,7 +53,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task Restore_SoftDeleted_ClearsIsDeleted()
     {
         // Arrange: Add + SoftDelete + SaveChanges
@@ -62,7 +62,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task GetAll_WithPagination_ReturnsCorrectPage()
     {
         // Arrange: Add 15 entities
@@ -71,7 +71,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task Exists_MatchingPredicate_ReturnsTrue()
     {
         // Arrange: Add entity
@@ -79,7 +79,7 @@ public class BaseEntityRepositoryTests
         return Task.CompletedTask;
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext — implement with Testcontainers (issue #174)")]
+    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
     public Task Exists_NoMatch_ReturnsFalse()
     {
         // Arrange: empty database

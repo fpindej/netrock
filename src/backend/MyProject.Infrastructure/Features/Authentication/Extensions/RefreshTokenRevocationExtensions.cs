@@ -57,7 +57,7 @@ internal static class RefreshTokenRevocationExtensions
             catch (Exception ex)
             {
                 // Log before the finally: if the stamp rotation throws too, its exception replaces this one.
-                logger.LogError(ex, "Refresh token invalidation failed for user {UserId} during session revocation",
+                logger.LogError(ex, "Refresh token invalidation failed for user {TargetUserId} during session revocation",
                     userId);
                 throw;
             }
@@ -103,7 +103,7 @@ internal static class RefreshTokenRevocationExtensions
                 }
 
                 logger.LogError(
-                    "Refresh token revocation for user {UserId} kept conflicting with concurrent refreshes, falling back to a bulk update",
+                    "Refresh token revocation for user {TargetUserId} kept conflicting with concurrent refreshes, falling back to a bulk update",
                     userId);
 
                 await dbContext.InvalidateInBulkAsync(userId, logger);
@@ -200,7 +200,7 @@ internal static class RefreshTokenRevocationExtensions
             }
 
             logger.LogError(
-                "Bulk refresh token revocation for user {UserId} still found active tokens after the maximum number of passes",
+                "Bulk refresh token revocation for user {TargetUserId} still found active tokens after the maximum number of passes",
                 userId);
         }
 
@@ -258,7 +258,7 @@ internal static class RefreshTokenRevocationExtensions
                     }
                 }
 
-                logger.LogError("Security stamp rotation failed for user {UserId} during session revocation", userId);
+                logger.LogError("Security stamp rotation failed for user {TargetUserId} during session revocation", userId);
                 throw new InvalidOperationException("Security stamp rotation failed during session revocation.");
             }
             finally

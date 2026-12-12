@@ -347,7 +347,7 @@ internal class AuthenticationService(
 
         if (!resetResult.Succeeded)
         {
-            logger.LogWarning("Password reset rejected by Identity for user '{UserId}': {ErrorCodes}",
+            logger.LogWarning("Password reset rejected by Identity for user '{TargetUserId}': {ErrorCodes}",
                 user.Id, string.Join(", ", resetResult.Errors.Select(e => e.Code)));
 
             // Distinguish between invalid token and other Identity errors (e.g., password policy)
@@ -372,7 +372,7 @@ internal class AuthenticationService(
         catch (Exception ex)
         {
             // Log before the finally: if the revocation throws too, its exception replaces this one.
-            logger.LogError(ex, "Failed to mark password reset token as used for user '{UserId}'", user.Id);
+            logger.LogError(ex, "Failed to mark password reset token as used for user '{TargetUserId}'", user.Id);
             throw;
         }
         finally
@@ -510,7 +510,7 @@ internal class AuthenticationService(
     {
         if (string.IsNullOrWhiteSpace(user.Email))
         {
-            logger.LogWarning("Cannot send verification email: user {UserId} has no email address", user.Id);
+            logger.LogWarning("Cannot send verification email: user {TargetUserId} has no email address", user.Id);
             return;
         }
 

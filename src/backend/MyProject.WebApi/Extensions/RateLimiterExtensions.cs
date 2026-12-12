@@ -186,7 +186,7 @@ internal static class RateLimiterExtensions
             .CreateLogger(typeof(RateLimiterExtensions));
 
         logger.LogWarning(
-            "RemoteIpAddress is null — all unauthenticated requests share a single rate-limit bucket. " +
+            "RemoteIpAddress is null - all unauthenticated requests share a single rate-limit bucket. " +
             "If running behind a reverse proxy, verify the ForwardedHeaders middleware is configured correctly");
     }
 }
