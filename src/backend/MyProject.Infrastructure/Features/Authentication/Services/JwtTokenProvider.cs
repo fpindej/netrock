@@ -2,15 +2,14 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using MyProject.Application.Identity.Constants;
+using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
-using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Identity.Services;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
 
@@ -18,8 +17,7 @@ namespace MyProject.Infrastructure.Features.Authentication.Services;
 /// HMAC-SHA256 JWT implementation of <see cref="ITokenProvider"/>.
 /// </summary>
 internal class JwtTokenProvider(
-    UserManager<ApplicationUser> userManager,
-    MyProjectDbContext dbContext,
+    IRoleAuthorityResolver roleAuthorityResolver,
     IOptions<AuthenticationOptions> authenticationOptions,
     TimeProvider timeProvider) : ITokenProvider
 {
@@ -51,11 +49,13 @@ internal class JwtTokenProvider(
 
         claims.Add(new Claim(_jwtOptions.SecurityStampClaimType, HashHelper.Sha256(user.SecurityStamp)));
 
-        var userRoles = await userManager.GetRolesAsync(user);
-        claims.AddRange(userRoles.Select(role => new Claim(ClaimTypes.Role, role)));
-
-        var permissions = await GetPermissionsForRolesAsync(userRoles);
-        claims.AddRange(permissions.Select(p => new Claim(AppPermissions.ClaimType, p)));
+        // Single-tenant: every token carries the user's full authority. With multitenancy this
+        // scope becomes the refresh token's active tenant, so a refresh re-mints the same tenant.
+        // A grants-all role yields a single wildcard permission claim instead of per-permission
+        // claims, keeping the token constant-size and never stale when permissions are added.
+        var authority = await roleAuthorityResolver.ResolveAsync(user.Id, TenantScope.SingleTenant);
+        claims.AddRange(authority.RoleNames.Select(role => new Claim(ClaimTypes.Role, role)));
+        claims.AddRange(authority.Permissions.Select(p => new Claim(AppPermissions.ClaimType, p)));
 
         var token = new JwtSecurityToken(
             _jwtOptions.Issuer,
@@ -82,39 +82,5 @@ internal class JwtTokenProvider(
         rng.GetBytes(randomBytes);
 
         return randomBytes;
-    }
-
-    /// <summary>
-    /// Collects deduplicated permission claim values from all of the user's roles.
-    /// When any role grants all permissions, a single <see cref="AppPermissions.Wildcard"/>
-    /// claim is emitted instead of per-permission claims, keeping the token constant-size
-    /// and never stale when new permissions are added.
-    /// </summary>
-    private async Task<HashSet<string>> GetPermissionsForRolesAsync(IList<string> roleNames)
-    {
-        var normalizedNames = roleNames
-            .Select(r => r.ToUpperInvariant())
-            .ToList();
-
-        var grantsAll = await dbContext.Roles
-            .AnyAsync(r => normalizedNames.Contains(r.NormalizedName!) && r.GrantsAllPermissions);
-
-        if (grantsAll)
-        {
-            return [AppPermissions.Wildcard];
-        }
-
-        var permissions = await dbContext.RoleClaims
-            .Join(dbContext.Roles,
-                rc => rc.RoleId,
-                r => r.Id,
-                (rc, r) => new { r.NormalizedName, rc.ClaimType, rc.ClaimValue })
-            .Where(x => normalizedNames.Contains(x.NormalizedName!)
-                        && x.ClaimType == AppPermissions.ClaimType)
-            .Select(x => x.ClaimValue!)
-            .Distinct()
-            .ToListAsync();
-
-        return permissions.ToHashSet(StringComparer.Ordinal);
     }
 }

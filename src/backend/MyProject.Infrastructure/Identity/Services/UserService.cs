@@ -14,6 +14,7 @@ using MyProject.Application.Features.FileStorage.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Identity.Dtos;
+using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
@@ -32,6 +33,8 @@ internal sealed class UserService(
     IAuditService auditService,
     IFileStorageService fileStorageService,
     IImageProcessingService imageProcessingService,
+    IRoleAuthorityResolver roleAuthorityResolver,
+    ITenantContext tenantContext,
     ILogger<UserService> logger) : IUserService
 {
     private static readonly HybridCacheEntryOptions UserCacheOptions = new()
@@ -62,8 +65,7 @@ internal sealed class UserService(
                     return null;
                 }
 
-                var roles = await userManager.GetRolesAsync(user);
-                var permissions = await GetPermissionsForRolesAsync(roles, ct);
+                var authority = await roleAuthorityResolver.ResolveAsync(user.Id, tenantContext.Current, ct);
                 var logins = await userManager.GetLoginsAsync(user);
                 var hasPassword = await userManager.HasPasswordAsync(user);
 
@@ -75,8 +77,8 @@ internal sealed class UserService(
                     PhoneNumber: user.PhoneNumber,
                     Bio: user.Bio,
                     HasAvatar: user.HasAvatar,
-                    Roles: roles,
-                    Permissions: permissions,
+                    Roles: authority.RoleNames,
+                    Permissions: ToPublicPermissions(authority.Permissions),
                     IsEmailConfirmed: user.EmailConfirmed,
                     IsTwoFactorEnabled: user.TwoFactorEnabled,
                     LinkedProviders: logins.Select(l => l.LoginProvider).ToList(),
@@ -143,8 +145,7 @@ internal sealed class UserService(
         var cacheKey = CacheKeys.User(userId.Value);
         await hybridCache.RemoveAsync(cacheKey, cancellationToken);
 
-        var roles = await userManager.GetRolesAsync(user);
-        var permissions = await GetPermissionsForRolesAsync(roles, cancellationToken);
+        var authority = await roleAuthorityResolver.ResolveAsync(user.Id, tenantContext.Current, cancellationToken);
         var logins = await userManager.GetLoginsAsync(user);
         var hasPassword = await userManager.HasPasswordAsync(user);
 
@@ -156,8 +157,8 @@ internal sealed class UserService(
             PhoneNumber: user.PhoneNumber,
             Bio: user.Bio,
             HasAvatar: user.HasAvatar,
-            Roles: roles,
-            Permissions: permissions,
+            Roles: authority.RoleNames,
+            Permissions: ToPublicPermissions(authority.Permissions),
             IsEmailConfirmed: user.EmailConfirmed,
             IsTwoFactorEnabled: user.TwoFactorEnabled,
             LinkedProviders: logins.Select(l => l.LoginProvider).ToList(),
@@ -423,37 +424,14 @@ internal sealed class UserService(
     }
 
     /// <summary>
-    /// Collects deduplicated permission values for the given roles.
-    /// Roles that grant all permissions expand to the full permission catalog so API
-    /// consumers can keep doing exact membership checks; the wildcard is never exposed.
+    /// Converts an effective permission set into the list exposed to API consumers. A set
+    /// holding the wildcard expands to the full permission catalogue so consumers can keep
+    /// doing exact membership checks; the wildcard itself is never exposed.
     /// </summary>
-    private async Task<IReadOnlyList<string>> GetPermissionsForRolesAsync(IList<string> roleNames,
-        CancellationToken cancellationToken)
-    {
-        var normalizedNames = roleNames
-            .Select(r => r.ToUpperInvariant())
-            .ToList();
-
-        var grantsAll = await dbContext.Roles
-            .AnyAsync(r => normalizedNames.Contains(r.NormalizedName!) && r.GrantsAllPermissions,
-                cancellationToken);
-
-        if (grantsAll)
-        {
-            return AppPermissions.All;
-        }
-
-        return await dbContext.RoleClaims
-            .Join(dbContext.Roles,
-                rc => rc.RoleId,
-                r => r.Id,
-                (rc, r) => new { r.NormalizedName, rc.ClaimType, rc.ClaimValue })
-            .Where(x => normalizedNames.Contains(x.NormalizedName!)
-                        && x.ClaimType == AppPermissions.ClaimType)
-            .Select(x => x.ClaimValue!)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-    }
+    private static IReadOnlyList<string> ToPublicPermissions(IReadOnlySet<string> permissions) =>
+        permissions.Contains(AppPermissions.Wildcard)
+            ? AppPermissions.All
+            : permissions.ToList();
 
     /// <summary>
     /// Checks whether any existing user already has the given normalized phone number.

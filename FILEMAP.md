@@ -72,6 +72,10 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **`AppPermissions.cs`** (add permission) | Seed via `DefaultPermissions` in `AppRoles.Definitions`, add `[RequirePermission]` to endpoints, update frontend `$lib/utils/permissions.ts` |
 | **`PiiMasker.cs`** (Shared - change masking rules) | `AdminMapper.WithMaskedPii` extensions, `AuthenticationService` and `AdminService` (masked audit metadata + logs), `PiiMaskerTests` (Unit.Tests), `AdminMapperPiiTests` |
 | **`RequirePermission` attribute** (add to endpoint) | Remove any class-level `[Authorize(Roles)]`; ensure permission is defined in `AppPermissions.cs` |
+| **`IRoleAuthorityResolver`** / **`UserAuthority`** (Infrastructure/Identity - role-derived authority seam; joins roles by id, never by name) | `JwtTokenProvider` (role + permission claims, `TenantScope.SingleTenant`), `UserService` (`/users/me` roles + permissions, wildcard expanded to `AppPermissions.All`), `AdminService.EnforceHierarchyAsync` (ranks), `PermissionEscalationGuard` (held set); `RoleAuthorityResolverTests`, `RoleAuthorityParityTests` (token, `/users/me`, hierarchy, escalation matrix + case-collision) |
+| **`TenantScope`** / **`ITenantContext`** (Application/Tenancy - tenant scope seam) | `TenantContext` + `AddTenantContext` (Infrastructure/Tenancy, called from `Program.cs`), request-path resolver callers (`UserService`, `AdminService`, `PermissionEscalationGuard`), job dispatcher (`ApplicationBuilderExtensions.RunJobAsync` sets `System`); `TenantScopeTests` (Unit), `TenantContextTests` (Component), `TenancyTests` (Architecture) |
+| **`ITenantScopeSetter`** (Infrastructure/Tenancy - internal, not in DI) | Only `TenantContext` and the job dispatcher may depend on it (`TenancyTests` enforces); never inject it into request code |
+| **Job dispatcher** (`ApplicationBuilderExtensions.ExecuteJobAsync`) | Keep the public `ExecuteJobAsync(string)` signature (Hangfire persists it; `JobManagementService` references it); scope setup lives in `RunJobAsync`; `TenantContextTests` |
 | **`RoleManagementService`** (change role behavior) | Verify system role protection rules, check security stamp rotation, verify frontend role detail page |
 | **`IRecurringJobDefinition`** (add new job) | Register in `ServiceCollectionExtensions.AddJobScheduling()`, job auto-discovered at startup |
 | **Job scheduling config** (`ServiceCollectionExtensions.AddJobScheduling`) | `Program.cs` must call `AddJobScheduling()` and `UseJobScheduling()` |
@@ -162,6 +166,7 @@ src/backend/MyProject.{Layer}/
                    Features/Email/EmailTemplateNames.cs
                    Identity/IUserService.cs, IUserContext.cs
                    Identity/Constants/AppRoles.cs, AppPermissions.cs
+                   Tenancy/TenantScope.cs, TenantScopeKind.cs, ITenantContext.cs
                    Caching/Constants/CacheKeys.cs
                    Cookies/ICookieService.cs, Constants/CookieNames.cs
                    Persistence/IBaseEntityRepository.cs

@@ -1,0 +1,415 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Cookies;
+using MyProject.Application.Features.Audit;
+using MyProject.Application.Features.Avatar;
+using MyProject.Application.Features.Email;
+using MyProject.Application.Features.FileStorage;
+using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
+using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Caching.Services;
+using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Features.Authentication.Options;
+using MyProject.Infrastructure.Features.Authentication.Services;
+using MyProject.Infrastructure.Features.Email.Options;
+using MyProject.Infrastructure.Identity.Services;
+using MyProject.Infrastructure.Persistence;
+using MyProject.Shared;
+using MyProject.Infrastructure.Tenancy;
+
+namespace MyProject.Component.Tests.Services;
+
+/// <summary>
+/// Parity matrix pinning the single-tenant authority outcomes of every consumer of the role
+/// authority seam: access token claims, the <c>/users/me</c> permission list, role hierarchy
+/// allow/deny decisions and the permission escalation guard. Expected values are literals so
+/// any behaviour drift in the resolver or its consumers fails here.
+/// <para>
+/// The matrix was first run green against the previous name-based implementation (with role
+/// membership also mocked on <c>UserManager.GetRolesAsync</c>), then kept unchanged across the
+/// switch to the id-based resolver. Role membership is now only persisted in <c>UserRoles</c>.
+/// </para>
+/// </summary>
+public class RoleAuthorityParityTests : IDisposable
+{
+    private const string CustomRoleName = "Auditor";
+
+    private static readonly string[] AdminPermissions =
+    [
+        AppPermissions.Users.View,
+        AppPermissions.Users.Manage,
+        AppPermissions.Users.AssignRoles,
+        AppPermissions.Roles.View
+    ];
+
+    private static readonly string[] CustomPermissions =
+    [
+        AppPermissions.Jobs.View,
+        AppPermissions.Users.View
+    ];
+
+    private readonly UserManager<ApplicationUser> _userManager;
+    private readonly MyProjectDbContext _dbContext;
+    private readonly FakeTimeProvider _timeProvider;
+    private readonly IOptions<AuthenticationOptions> _authOptions;
+    private readonly Dictionary<string, ApplicationRole> _roles;
+
+    public RoleAuthorityParityTests()
+    {
+        _userManager = IdentityMockHelpers.CreateMockUserManager();
+        _dbContext = TestDbContextFactory.Create();
+        _timeProvider = new FakeTimeProvider(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
+        _authOptions = Options.Create(new AuthenticationOptions
+        {
+            Jwt = new AuthenticationOptions.JwtOptions
+            {
+                Key = "ThisIsATestSigningKeyThatIsAtLeast64CharactersLongForTestFixtures!",
+                Issuer = "test-issuer",
+                Audience = "test-audience"
+            }
+        });
+
+        _roles = new Dictionary<string, ApplicationRole>
+        {
+            [AppRoles.Superuser] = SeedRole(AppRoles.Superuser),
+            [AppRoles.Admin] = SeedRole(AppRoles.Admin, AdminPermissions),
+            [AppRoles.User] = SeedRole(AppRoles.User),
+            [CustomRoleName] = SeedRole(CustomRoleName, CustomPermissions)
+        };
+    }
+
+    public void Dispose()
+    {
+        _dbContext.Dispose();
+        _userManager.Dispose();
+    }
+
+    /// <summary>The role sets covered by the matrix, keyed by a readable label.</summary>
+    private static readonly Dictionary<string, string[]> RoleSets = new()
+    {
+        ["Superuser"] = [AppRoles.Superuser],
+        ["Admin"] = [AppRoles.Admin],
+        ["User"] = [AppRoles.User],
+        ["Custom"] = [CustomRoleName],
+        ["AdminCustom"] = [AppRoles.Admin, CustomRoleName],
+        ["None"] = []
+    };
+
+    #region Token claims
+
+    public static TheoryData<string, string[]> TokenPermissionCases => new()
+    {
+        { "Superuser", [AppPermissions.Wildcard] },
+        { "Admin", ["users.view", "users.manage", "users.assign_roles", "roles.view"] },
+        { "User", [] },
+        { "Custom", ["jobs.view", "users.view"] },
+        { "AdminCustom", ["users.view", "users.manage", "users.assign_roles", "roles.view", "jobs.view"] },
+        { "None", [] }
+    };
+
+    [Theory]
+    [MemberData(nameof(TokenPermissionCases))]
+    public async Task AccessToken_PermissionClaims_MatchBaseline(string roleSet, string[] expected)
+    {
+        var user = CreateUser(roleSet);
+        var sut = CreateTokenProvider();
+
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user));
+
+        var permissions = token.Claims
+            .Where(c => c.Type == AppPermissions.ClaimType)
+            .Select(c => c.Value)
+            .ToList();
+        Assert.Equal(permissions.Count, permissions.Distinct().Count());
+        Assert.Equal(expected.Order(StringComparer.Ordinal), permissions.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Superuser")]
+    [InlineData("Admin")]
+    [InlineData("User")]
+    [InlineData("Custom")]
+    [InlineData("AdminCustom")]
+    [InlineData("None")]
+    public async Task AccessToken_RoleClaims_MatchAssignedRoleNames(string roleSet)
+    {
+        var user = CreateUser(roleSet);
+        var sut = CreateTokenProvider();
+
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user));
+
+        var roles = token.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value);
+        Assert.Equal(RoleSets[roleSet].Order(StringComparer.Ordinal), roles.Order(StringComparer.Ordinal));
+    }
+
+    #endregion
+
+    #region /users/me
+
+    public static TheoryData<string, string[]> CurrentUserPermissionCases => new()
+    {
+        // Grants-all expands to the full catalogue; the wildcard is never exposed.
+        { "Superuser", AppPermissions.All.ToArray() },
+        { "Admin", ["users.view", "users.manage", "users.assign_roles", "roles.view"] },
+        { "User", [] },
+        { "Custom", ["jobs.view", "users.view"] },
+        { "AdminCustom", ["users.view", "users.manage", "users.assign_roles", "roles.view", "jobs.view"] },
+        { "None", [] }
+    };
+
+    [Theory]
+    [MemberData(nameof(CurrentUserPermissionCases))]
+    public async Task CurrentUser_Permissions_MatchBaseline(string roleSet, string[] expected)
+    {
+        var user = CreateUser(roleSet);
+        var userContext = Substitute.For<IUserContext>();
+        userContext.UserId.Returns(user.Id);
+        _userManager.GetLoginsAsync(user).Returns(new List<UserLoginInfo>());
+        var sut = CreateUserService(userContext);
+
+        var result = await sut.GetCurrentUserAsync();
+
+        Assert.True(result.IsSuccess);
+        var permissions = result.Value.Permissions;
+        Assert.DoesNotContain(AppPermissions.Wildcard, permissions);
+        Assert.Equal(permissions.Count, permissions.Distinct().Count());
+        Assert.Equal(expected.Order(StringComparer.Ordinal), permissions.Order(StringComparer.Ordinal));
+        Assert.Equal(RoleSets[roleSet].Order(StringComparer.Ordinal),
+            result.Value.Roles.Order(StringComparer.Ordinal));
+    }
+
+    #endregion
+
+    #region Hierarchy
+
+    public static TheoryData<string, string, bool> HierarchyCases => new()
+    {
+        // Ranks today: Superuser 3, Admin 2, User 1, custom 0, Admin+custom 2, none 0.
+        // A caller may manage a target only with a strictly higher rank.
+        { "Superuser", "Superuser", false },
+        { "Superuser", "Admin", true },
+        { "Superuser", "User", true },
+        { "Superuser", "Custom", true },
+        { "Superuser", "AdminCustom", true },
+        { "Superuser", "None", true },
+        { "Admin", "Superuser", false },
+        { "Admin", "Admin", false },
+        { "Admin", "User", true },
+        { "Admin", "Custom", true },
+        { "Admin", "AdminCustom", false },
+        { "Admin", "None", true },
+        { "User", "Superuser", false },
+        { "User", "Admin", false },
+        { "User", "User", false },
+        { "User", "Custom", true },
+        { "User", "AdminCustom", false },
+        { "User", "None", true },
+        { "Custom", "Superuser", false },
+        { "Custom", "Admin", false },
+        { "Custom", "User", false },
+        { "Custom", "Custom", false },
+        { "Custom", "AdminCustom", false },
+        { "Custom", "None", false },
+        { "AdminCustom", "Superuser", false },
+        { "AdminCustom", "Admin", false },
+        { "AdminCustom", "User", true },
+        { "AdminCustom", "Custom", true },
+        { "AdminCustom", "AdminCustom", false },
+        { "AdminCustom", "None", true },
+        { "None", "Superuser", false },
+        { "None", "Admin", false },
+        { "None", "User", false },
+        { "None", "Custom", false },
+        { "None", "AdminCustom", false },
+        { "None", "None", false }
+    };
+
+    [Theory]
+    [MemberData(nameof(HierarchyCases))]
+    public async Task Hierarchy_UnlockOutcome_MatchesBaseline(string callerSet, string targetSet, bool allowed)
+    {
+        var caller = CreateUser(callerSet);
+        var target = CreateUser(targetSet);
+        _userManager.SetLockoutEndDateAsync(target, null).Returns(IdentityResult.Success);
+        var sut = CreateAdminService();
+
+        var result = await sut.UnlockUserAsync(caller.Id, target.Id);
+
+        if (allowed)
+        {
+            Assert.True(result.IsSuccess);
+        }
+        else
+        {
+            Assert.True(result.IsFailure);
+            Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+        }
+    }
+
+    #endregion
+
+    #region Escalation guard
+
+    public static TheoryData<string, string, bool> EscalationCases => new()
+    {
+        { "Superuser", AppPermissions.Wildcard, true },
+        { "Superuser", AppPermissions.Jobs.Manage, true },
+        { "Admin", AppPermissions.Wildcard, false },
+        { "Admin", AppPermissions.Users.Manage, true },
+        { "Admin", AppPermissions.Jobs.View, false },
+        { "User", AppPermissions.Users.View, false },
+        { "Custom", AppPermissions.Jobs.View, true },
+        { "Custom", AppPermissions.Users.Manage, false },
+        { "AdminCustom", AppPermissions.Jobs.View, true },
+        { "AdminCustom", AppPermissions.Users.Manage, true },
+        { "AdminCustom", AppPermissions.Wildcard, false },
+        { "None", AppPermissions.Users.View, false }
+    };
+
+    [Theory]
+    [MemberData(nameof(EscalationCases))]
+    public async Task EscalationGuard_HeldSet_MatchesBaseline(string callerSet, string required, bool allowed)
+    {
+        var caller = CreateUser(callerSet);
+        var sut = CreateEscalationGuard();
+
+        var result = await sut.EnsureCallerHoldsAllAsync(caller.Id, [required], ErrorMessages.Admin.RoleAssignEscalation);
+
+        Assert.Equal(allowed, result.IsSuccess);
+    }
+
+    #endregion
+
+    #region Case collision
+
+    [Fact]
+    public async Task AccessToken_RoleNameCollision_DoesNotLeakClaimsOfUnassignedRoles()
+    {
+        // A role whose name differs only by case, and a same-named role (as a future tenant
+        // would create), both carry claims the user does not hold. Only the assigned role's
+        // id may contribute: name-based joins would leak the wildcard and jobs.manage.
+        var user = CreateUser("Custom");
+        SeedRole(CustomRoleName.ToLowerInvariant(), grantsAll: true);
+        SeedRole(CustomRoleName, permissions: [AppPermissions.Jobs.Manage]);
+        var sut = CreateTokenProvider();
+
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user));
+
+        var permissions = token.Claims.Where(c => c.Type == AppPermissions.ClaimType).Select(c => c.Value);
+        Assert.Equal(CustomPermissions.Order(StringComparer.Ordinal), permissions.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task CurrentUser_RoleNameCollision_DoesNotLeakClaimsOfUnassignedRoles()
+    {
+        var user = CreateUser("Custom");
+        SeedRole(CustomRoleName.ToUpperInvariant(), grantsAll: true);
+        SeedRole(CustomRoleName, permissions: [AppPermissions.Jobs.Manage]);
+        var userContext = Substitute.For<IUserContext>();
+        userContext.UserId.Returns(user.Id);
+        _userManager.GetLoginsAsync(user).Returns(new List<UserLoginInfo>());
+        var sut = CreateUserService(userContext);
+
+        var result = await sut.GetCurrentUserAsync();
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(CustomPermissions.Order(StringComparer.Ordinal),
+            result.Value.Permissions.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Hierarchy_RoleNameCollision_UsesAssignedRoleRankOnly()
+    {
+        // The caller holds a rank-0 custom role; a same-named rank-3 role exists but is not
+        // assigned. The caller must stay at rank 0 and be denied over a User target.
+        var caller = CreateUser("Custom");
+        var shadow = SeedRole(CustomRoleName);
+        shadow.Rank = 3;
+        _dbContext.SaveChanges();
+        var target = CreateUser("User");
+        var sut = CreateAdminService();
+
+        var result = await sut.UnlockUserAsync(caller.Id, target.Id);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+    }
+
+    #endregion
+
+    #region Fixture
+
+    private ApplicationRole SeedRole(string name, string[]? permissions = null, bool grantsAll = false)
+    {
+        var role = TestRoles.Create(name);
+        if (grantsAll)
+        {
+            role.GrantsAllPermissions = true;
+        }
+
+        _dbContext.Roles.Add(role);
+        foreach (var permission in permissions ?? [])
+        {
+            _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
+            {
+                RoleId = role.Id,
+                ClaimType = AppPermissions.ClaimType,
+                ClaimValue = permission
+            });
+        }
+
+        _dbContext.SaveChanges();
+        return role;
+    }
+
+    private ApplicationUser CreateUser(string roleSet)
+    {
+        var roleNames = RoleSets[roleSet];
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = $"{roleSet.ToLowerInvariant()}-{Guid.NewGuid():N}@test.com",
+            SecurityStamp = "stamp"
+        };
+
+        foreach (var name in roleNames)
+        {
+            _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = user.Id, RoleId = _roles[name].Id });
+        }
+
+        _dbContext.SaveChanges();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        return user;
+    }
+
+    private JwtTokenProvider CreateTokenProvider() =>
+        new(new RoleAuthorityResolver(_dbContext), _authOptions, _timeProvider);
+
+    private PermissionEscalationGuard CreateEscalationGuard() =>
+        new(new RoleAuthorityResolver(_dbContext), new TenantContext());
+
+    private UserService CreateUserService(IUserContext userContext) =>
+        new(_userManager, userContext, Substitute.ForPartsOf<NoOpHybridCache>(), _dbContext,
+            Substitute.For<ICookieService>(), Substitute.For<IAuditService>(),
+            Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
+            new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            Substitute.For<ILogger<UserService>>());
+
+    private AdminService CreateAdminService() =>
+        new(_userManager, IdentityMockHelpers.CreateMockRoleManager(), _dbContext,
+            Substitute.For<HybridCache>(), _timeProvider, Substitute.For<ITemplatedEmailSender>(),
+            new EmailTokenService(_dbContext, _timeProvider, _authOptions), Substitute.For<IAuditService>(),
+            CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            Substitute.For<IFileStorageService>(), _authOptions,
+            Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),
+            Substitute.For<ILogger<AdminService>>());
+
+    #endregion
+}
