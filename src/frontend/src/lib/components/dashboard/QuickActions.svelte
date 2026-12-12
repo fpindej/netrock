@@ -15,7 +15,7 @@
 	// The admin card describes the Administration section, so it links to the first page there
 	// the user may open and is hidden when they may open none.
 	let administrationPage = $derived(
-		getAdminSections(user).find((section) => section.scope === 'tenant')?.pages[0]
+		getAdminSections(user).find((section) => section.scope === 'Tenant')?.pages[0]
 	);
 </script>
 

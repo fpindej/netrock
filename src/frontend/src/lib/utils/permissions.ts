@@ -29,7 +29,8 @@ export const Permissions = {
 
 /**
  * Returns true if the user has a specific permission. An exact match: `/users/me` lists every
- * permission a user holds, including each one a grants-all role (Superuser) implies.
+ * permission a user holds, including each one the platform operator role implies (the Platform role
+ * that grants every permission, today Superuser).
  */
 export function hasPermission(user: User | null | undefined, permission: string): boolean {
 	const permissions = user?.permissions ?? [];

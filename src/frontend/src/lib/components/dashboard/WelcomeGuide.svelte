@@ -13,7 +13,7 @@
 
 	// The admin tip describes the Administration section, so it shows only to users who may open it.
 	let hasAdministration = $derived(
-		getAdminSections(user).some((section) => section.scope === 'tenant')
+		getAdminSections(user).some((section) => section.scope === 'Tenant')
 	);
 </script>
 

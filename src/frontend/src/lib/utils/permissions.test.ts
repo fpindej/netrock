@@ -33,7 +33,8 @@ describe('hasPermission', () => {
 	});
 
 	it('a literal * permission grants nothing', () => {
-		// /users/me expands grants-all roles to the full permission list, so * never reaches the client
+		// /users/me expands the platform operator role to the full permission list, so * never
+		// reaches the client
 		const user = makeUser({ permissions: ['*'] });
 		expect(hasPermission(user, Permissions.Users.Manage)).toBe(false);
 		expect(hasPermission(user, Permissions.Roles.Manage)).toBe(false);

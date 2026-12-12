@@ -33,6 +33,8 @@ jobs:
               - 'src/frontend/**'
               # audit.test.ts fails when a backend audit action has no frontend label
               - 'src/backend/MyProject.Application/Features/Audit/AuditActions.cs'
+              # routes.test.ts fails when an admin page's scope differs from its permission's scope
+              - 'src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs'
 
   backend-build:
     name: Backend build
