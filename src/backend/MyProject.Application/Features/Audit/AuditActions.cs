@@ -124,4 +124,19 @@ public static class AuditActions
 
     /// <summary>Admin tested an OAuth provider's credentials.</summary>
     public const string AdminTestOAuthProvider = "AdminTestOAuthProvider";
+
+    /// <summary>Admin manually triggered an immediate run of a recurring job.</summary>
+    public const string AdminTriggerJob = "AdminTriggerJob";
+
+    /// <summary>Admin paused a recurring job's schedule.</summary>
+    public const string AdminPauseJob = "AdminPauseJob";
+
+    /// <summary>Admin resumed a paused recurring job's schedule.</summary>
+    public const string AdminResumeJob = "AdminResumeJob";
+
+    /// <summary>Admin removed a recurring job from the scheduler.</summary>
+    public const string AdminRemoveJob = "AdminRemoveJob";
+
+    /// <summary>Admin re-registered recurring job definitions (all unless the restore failed part-way).</summary>
+    public const string AdminRestoreJobs = "AdminRestoreJobs";
 }
