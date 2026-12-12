@@ -138,6 +138,8 @@ public static class ErrorMessages
         /// <summary>A platform-operator role's permissions are fixed. Wire code frozen for API compatibility.</summary>
         public static readonly Error PlatformOperatorPermissionsFixed = new("roles_superuser_permissions_fixed", "Permissions of a role that grants all permissions cannot be modified.");
         public static readonly Error CannotGrantUnheldPermission = new("roles_cannot_grant_unheld_permission", "Cannot grant permissions that you do not hold.");
+        public static readonly Error RankInsufficient = new("roles_rank_insufficient", "You cannot manage a role at or above your own rank.");
+        public static readonly Error TargetPermissionsUnheld = new("roles_target_permissions_unheld", "You cannot manage a role that has permissions you do not hold.");
         public static readonly Error CreateFailed = new("roles_create_failed", "Failed to create role.");
         public static readonly Error UpdateFailed = new("roles_update_failed", "Failed to update role.");
         public static readonly Error DeleteFailed = new("roles_delete_failed", "Failed to delete role.");

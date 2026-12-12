@@ -91,7 +91,8 @@ internal class AuditService(
     {
         var query = dbContext.AuditEvents
             .AsNoTracking()
-            .Where(e => e.UserId == userId || e.TargetEntityId == userId);
+            .Where(e => e.UserId == userId
+                        || (e.TargetEntityType == AuditTargetTypes.User && e.TargetEntityId == userId));
 
         var totalCount = await query.CountAsync(ct);
 

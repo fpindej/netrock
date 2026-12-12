@@ -1,4 +1,5 @@
 using MyProject.Application.Features.Admin.Dtos;
+using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Shared;
 
 namespace MyProject.Application.Features.Admin;
@@ -35,7 +36,7 @@ public interface IAdminService
     /// <summary>
     /// Assigns a role to a user. The caller must have a strictly higher role rank than the target user,
     /// and can only assign roles below their own rank. For custom roles (rank 0), the caller must also
-    /// hold every permission the target role grants — preventing indirect privilege escalation.
+    /// hold every permission the target role grants - preventing indirect privilege escalation.
     /// </summary>
     /// <param name="callerUserId">The ID of the admin performing the action.</param>
     /// <param name="userId">The target user ID.</param>
@@ -135,4 +136,22 @@ public interface IAdminService
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A list of roles with the number of users in each.</returns>
     Task<IReadOnlyList<AdminRoleOutput>> GetRolesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets a paginated audit trail for a user: events the user performed and events that
+    /// targeted the user account. Callers may always read their own trail; for anyone else the
+    /// caller must have a strictly higher role rank than the target user.
+    /// </summary>
+    /// <param name="callerUserId">The ID of the user requesting the trail.</param>
+    /// <param name="userId">The ID of the user whose trail to read.</param>
+    /// <param name="pageNumber">The page number (1-based).</param>
+    /// <param name="pageSize">The number of items per page.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>
+    /// The audit events; a not-found failure when the user does not exist (including deleted
+    /// users and ids of other entities); a forbidden failure when the caller does not outrank
+    /// the target.
+    /// </returns>
+    Task<Result<AuditEventListOutput>> GetUserAuditTrailAsync(Guid callerUserId, Guid userId, int pageNumber,
+        int pageSize, CancellationToken cancellationToken = default);
 }

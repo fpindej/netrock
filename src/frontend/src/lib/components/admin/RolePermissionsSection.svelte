@@ -10,13 +10,22 @@
 	import { invalidateAll } from '$app/navigation';
 	import type { Cooldown } from '$lib/state';
 	import type { PermissionGroup } from '$lib/types';
+	import { getDisplayedRolePermissions } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
+	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
 		permissionGroups: PermissionGroup[];
 		selectedPermissions: string[];
 		canEditPermissions: boolean;
+		/** The role implicitly grants every permission: all show checked and stay read-only. */
+		grantsAllPermissions?: boolean;
+		/**
+		 * Explains why the permissions are read-only; `undefined` exactly when they are editable.
+		 * Required, so every consumer passes the reason explicitly.
+		 */
+		readOnlyMessage: string | undefined;
 		cooldown: Cooldown;
 		permissionsLoadFailed?: boolean;
 	}
@@ -26,9 +35,18 @@
 		permissionGroups,
 		selectedPermissions = $bindable(),
 		canEditPermissions,
+		grantsAllPermissions = false,
+		readOnlyMessage,
 		cooldown,
 		permissionsLoadFailed = false
 	}: Props = $props();
+
+	// A grants-all role is never editable here, so the all-checked display set cannot reach the
+	// bound selection or the save request.
+	let editable = $derived(canEditPermissions && !grantsAllPermissions);
+	let displayedPermissions = $derived(
+		getDisplayedRolePermissions(selectedPermissions, permissionGroups, grantsAllPermissions)
+	);
 
 	let isSavingPermissions = $state(false);
 
@@ -46,7 +64,8 @@
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
-				fallback: m.admin_roles_permissionsSaveError()
+				fallback: m.admin_roles_permissionsSaveError(),
+				messagesByCode: roleAuthorityErrorMessages
 			});
 		}
 	}
@@ -64,16 +83,16 @@
 				<Alert.Description>{m.admin_warning_permissionsUnavailable()}</Alert.Description>
 			</Alert.Root>
 		{/if}
-		{#if !canEditPermissions}
-			<ReadOnlyNotice message={m.common_readOnlyNotice()} />
+		{#if readOnlyMessage}
+			<ReadOnlyNotice message={readOnlyMessage} />
 		{/if}
 		<RolePermissionEditor
 			{permissionGroups}
-			selected={selectedPermissions}
-			disabled={!canEditPermissions}
+			selected={displayedPermissions}
+			disabled={!editable}
 			onchange={(perms) => (selectedPermissions = perms)}
 		/>
-		{#if canEditPermissions}
+		{#if editable}
 			<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
 				<Button
 					class="w-full sm:w-auto"

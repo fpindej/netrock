@@ -27,10 +27,12 @@ using MyProject.Infrastructure.Tenancy;
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
-/// Parity matrix pinning the single-tenant authority outcomes of every consumer of the role
+/// Parity matrix pinning the single-tenant authority outcomes of these consumers of the role
 /// authority seam: access token claims, the <c>/users/me</c> permission list, role hierarchy
 /// allow/deny decisions and the permission escalation guard. Expected values are literals so
-/// any behaviour drift in the resolver or its consumers fails here.
+/// any behaviour drift in the resolver or these consumers fails here. Role management
+/// authority (<see cref="RoleManagementService"/>: rank, held permissions and held role ids)
+/// is pinned in <see cref="RoleManagementServiceTests"/> instead.
 /// <para>
 /// Role membership exists only as <c>UserRoles</c> rows pointing at the seeded roles, so every
 /// outcome is computed through <see cref="RoleAuthorityResolver"/>; nothing role-related is

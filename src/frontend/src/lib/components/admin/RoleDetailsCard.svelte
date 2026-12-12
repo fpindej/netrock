@@ -11,6 +11,7 @@
 	import { createFieldShakes } from '$lib/state';
 	import type { Cooldown } from '$lib/state';
 	import * as m from '$lib/paraglide/messages';
+	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
@@ -18,7 +19,9 @@
 		description: string;
 		isSystem: boolean;
 		canEditName: boolean;
-		canManageRoles: boolean;
+		canEditDescription: boolean;
+		/** Explains why some or all fields are read-only; hidden when absent. */
+		notice?: string;
 		cooldown: Cooldown;
 	}
 
@@ -28,7 +31,8 @@
 		description = $bindable(),
 		isSystem,
 		canEditName,
-		canManageRoles,
+		canEditDescription,
+		notice,
 		cooldown
 	}: Props = $props();
 
@@ -55,6 +59,7 @@
 			handleMutationError(response, error, {
 				cooldown,
 				fallback: m.admin_roles_updateError(),
+				messagesByCode: roleAuthorityErrorMessages,
 				onValidationError(errors) {
 					fieldErrors = errors;
 					fieldShakes.triggerFields(Object.keys(errors));
@@ -70,8 +75,8 @@
 		<Card.Description>{m.admin_roles_detailDescription()}</Card.Description>
 	</Card.Header>
 	<Card.Content class="space-y-4">
-		{#if !canManageRoles}
-			<ReadOnlyNotice message={m.common_readOnlyNotice()} />
+		{#if notice}
+			<ReadOnlyNotice message={notice} />
 		{/if}
 		<div>
 			<Label for="role-name">{m.admin_roles_name()}</Label>
@@ -94,7 +99,7 @@
 			<Input
 				id="role-desc"
 				bind:value={description}
-				disabled={!canManageRoles}
+				disabled={!canEditDescription}
 				maxlength={200}
 				placeholder={m.admin_roles_descriptionPlaceholder()}
 				class={fieldShakes.class('description')}
@@ -103,7 +108,7 @@
 			/>
 			<FieldError id="role-desc-error" message={fieldErrors.description} class="mt-1" />
 		</div>
-		{#if canManageRoles}
+		{#if canEditDescription}
 			<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
 				<Button class="w-full sm:w-auto" disabled={isSaving || cooldown.active} onclick={saveRole}>
 					{#if cooldown.active}

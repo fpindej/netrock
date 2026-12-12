@@ -8,18 +8,43 @@
 	} from '$lib/components/admin';
 	import { createCooldown } from '$lib/state';
 	import { setDynamicLabel, clearDynamicLabel } from '$lib/state/breadcrumb.svelte';
-	import { hasPermission, Permissions } from '$lib/utils';
+	import { getRoleEditorState, hasPermission, Permissions } from '$lib/utils';
+	import type { RoleDetailsNotice, RolePermissionsNotice } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
-	let canManageRoles = $derived(hasPermission(data.user, Permissions.Roles.Manage));
+	const detailsNoticeMessages: Record<RoleDetailsNotice, () => string> = {
+		readOnly: m.common_readOnlyNotice,
+		descriptionOnly: m.admin_roles_descriptionOnlyNotice,
+		cannotManage: m.admin_roles_cannotManageNotice
+	};
+	const permissionsNoticeMessages: Record<RolePermissionsNotice, () => string> = {
+		readOnly: m.common_readOnlyNotice,
+		permissionsFixed: m.admin_roles_permissionsFixedNotice,
+		permissionsRank: m.admin_roles_permissionsRankNotice,
+		cannotManage: m.admin_roles_cannotManageNotice
+	};
+
 	let grantsAllPermissions = $derived(data.role?.grantsAllPermissions ?? false);
 	let isSystem = $derived(data.role?.isSystem ?? false);
-	let canEditPermissions = $derived(canManageRoles && !grantsAllPermissions);
-	let canEditName = $derived(canManageRoles && !isSystem);
-	let canDelete = $derived(canManageRoles && !isSystem && (data.role?.userCount ?? 0) === 0);
+	let editor = $derived(
+		getRoleEditorState({
+			hasRolesManage: hasPermission(data.user, Permissions.Roles.Manage),
+			canManage: data.role?.canManage ?? false,
+			canEditDescription: data.role?.canEditDescription ?? false,
+			grantsAllPermissions,
+			isSystem,
+			userCount: data.role?.userCount ?? 0
+		})
+	);
+	let detailsNotice = $derived(
+		editor.detailsNotice ? detailsNoticeMessages[editor.detailsNotice]() : undefined
+	);
+	let permissionsNotice = $derived(
+		editor.permissionsNotice ? permissionsNoticeMessages[editor.permissionsNotice]() : undefined
+	);
 
 	let roleName = $state(data.role?.name ?? '');
 	let roleDescription = $state(data.role?.description ?? '');
@@ -55,8 +80,9 @@
 		bind:name={roleName}
 		bind:description={roleDescription}
 		{isSystem}
-		{canEditName}
-		{canManageRoles}
+		canEditName={editor.canEditName}
+		canEditDescription={editor.canEditDescription}
+		notice={detailsNotice}
 		{cooldown}
 	/>
 
@@ -64,12 +90,14 @@
 		roleId={data.role?.id ?? ''}
 		permissionGroups={data.permissionGroups}
 		bind:selectedPermissions
-		{canEditPermissions}
+		canEditPermissions={editor.canEditPermissions}
+		{grantsAllPermissions}
+		readOnlyMessage={permissionsNotice}
 		{cooldown}
 		permissionsLoadFailed={data.permissionsLoadFailed}
 	/>
 
-	{#if canDelete}
+	{#if editor.canDelete}
 		<RoleDeleteSection roleId={data.role?.id ?? ''} {cooldown} />
 	{/if}
 </div>
