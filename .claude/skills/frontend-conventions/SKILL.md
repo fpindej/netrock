@@ -219,6 +219,8 @@ Keys: `{domain}_{feature}_{element}` (e.g., `auth_login_title`, `profile_persona
 
 Add to the correct feature file in all locale directories (e.g., `messages/en/auth.json`). Files: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audit`, `2fa`, `oauth`, `avatars`. Locales are configured in `project.inlang/settings.json`. Use: `import * as m from '$lib/paraglide/messages'; m.key_name()`.
 
+Counts need plural variants, never a fixed noun: wrap the message in an array with `"declarations": ["input count", "local countPlural = count: plural"]`, `"selectors": ["countPlural"]` and a `match` per category (`en`: `one`/`other`; `cs`: `one`/`few`/`many`/`other`). See `admin_roles_userCountLabel`. Format dates and numbers with the app locale (`getLocale()` from `$lib/paraglide/runtime`), never the runtime default (`toLocaleString()` with no locale).
+
 `svelte-check` reports ~32 paraglide module errors - these are expected (generated at build time). Ignore them.
 
 ## State

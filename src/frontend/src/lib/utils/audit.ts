@@ -1,4 +1,5 @@
 import * as m from '$lib/paraglide/messages';
+import { getLocale } from '$lib/paraglide/runtime';
 
 type TimelineVariant = 'default' | 'success' | 'destructive' | 'warning';
 
@@ -164,9 +165,10 @@ export function getAuditActionVariant(action: string | undefined): TimelineVaria
 	}
 }
 
+/** Short audit timestamp (month, day and time) in the app language, or `-` when absent. */
 export function formatAuditDate(date: string | null | undefined): string {
 	if (!date) return '-';
-	return new Date(date).toLocaleString(undefined, {
+	return new Date(date).toLocaleString(getLocale(), {
 		month: 'short',
 		day: 'numeric',
 		hour: '2-digit',
@@ -174,9 +176,10 @@ export function formatAuditDate(date: string | null | undefined): string {
 	});
 }
 
+/** Full audit date and time in the app language, or `-` when absent. */
 export function formatAuditDateFull(date: string | null | undefined): string {
 	if (!date) return '-';
-	return new Date(date).toLocaleString();
+	return new Date(date).toLocaleString(getLocale());
 }
 
 export function getAuditDescription(

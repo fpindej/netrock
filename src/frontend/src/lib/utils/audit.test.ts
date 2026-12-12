@@ -1,8 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import csAudit from '../../messages/cs/audit.json';
 import enAudit from '../../messages/en/audit.json';
-import { getAuditActionLabel, getAuditActionVariant, getAuditDescription } from './audit';
+import { getLocale, overwriteGetLocale } from '$lib/paraglide/runtime';
+import {
+	formatAuditDate,
+	formatAuditDateFull,
+	getAuditActionLabel,
+	getAuditActionVariant,
+	getAuditDescription
+} from './audit';
 
 /**
  * Every action value the backend writes, parsed from `AuditActions.cs` so that a backend action
@@ -143,5 +150,31 @@ describe('getAuditDescription', () => {
 	it('returns no description without metadata and the raw value for non-JSON metadata', () => {
 		expect(getAuditDescription('Logout', null)).toBeUndefined();
 		expect(getAuditDescription('Logout', 'not json')).toBe('not json');
+	});
+});
+
+describe('audit date formatting', () => {
+	// Midday UTC keeps the calendar day the same in every common test timezone
+	const DATE = '2026-03-15T12:00:00Z';
+	const originalGetLocale = getLocale;
+
+	afterEach(() => {
+		overwriteGetLocale(originalGetLocale);
+	});
+
+	it('returns a dash for a missing date', () => {
+		expect(formatAuditDate(null)).toBe('-');
+		expect(formatAuditDateFull(undefined)).toBe('-');
+	});
+
+	it('formats in the app language, not the runtime default', () => {
+		overwriteGetLocale(() => 'en');
+		expect(formatAuditDate(DATE)).toContain('Mar 15');
+		expect(formatAuditDateFull(DATE)).toContain('3/15/2026');
+
+		overwriteGetLocale(() => 'cs');
+		expect(formatAuditDate(DATE)).toContain('15. 3.');
+		expect(formatAuditDate(DATE)).not.toContain('Mar');
+		expect(formatAuditDateFull(DATE)).toContain('15. 3. 2026');
 	});
 });

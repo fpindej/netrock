@@ -17,7 +17,7 @@
 			callerRoles: data.user?.roles ?? [],
 			targetRoles: data.adminUser?.roles ?? [],
 			rankMap: buildRoleRankMap(data.roles ?? []),
-			ranksKnown: !data.rolesLoadFailed
+			ranksKnown: data.rolesLoaded
 		})
 	);
 

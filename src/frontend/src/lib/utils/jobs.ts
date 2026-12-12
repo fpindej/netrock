@@ -1,16 +1,17 @@
 import * as m from '$lib/paraglide/messages';
+import { getLocale } from '$lib/paraglide/runtime';
 
 type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
 
 /**
- * Format a nullable date string for job-related display.
+ * Format a nullable date string for job-related display, in the app language.
  *
  * @param date   - ISO date string, null, or undefined
  * @param fallback - Text to show when the date is absent (defaults to '-')
  */
 export function formatJobDate(date: string | null | undefined, fallback: string = '-'): string {
 	if (!date) return fallback;
-	return new Date(date).toLocaleString();
+	return new Date(date).toLocaleString(getLocale());
 }
 
 /**
