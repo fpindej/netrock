@@ -33,6 +33,10 @@ try
     var builder = WebApplication.CreateBuilder(args);
 
     Log.Debug("Use Serilog");
+    // preserveStaticLogger keeps the static Log.Logger as the console-only bootstrap logger that this file
+    // writes to: it ignores the configured levels and never reaches OpenTelemetry. Everything else logs
+    // through the configured logger from DI, as the database initialization and the request logging
+    // below do.
     builder.Host.UseSerilog((context, _, loggerConfiguration) =>
     {
         LoggerConfigurationExtensions.SetupLogger(context.Configuration, loggerConfiguration);
@@ -141,7 +145,11 @@ try
     Log.Debug("ConfigureServices => Setting AddApiDefinition");
     builder.AddOpenApiSpecification();
 
-    var app = builder.Build();
+    // RunAsync disposes the app on shutdown, but a startup step that throws before it, such as the database
+    // initialization, would skip that. await using disposes it on every exit, which flushes the configured
+    // logger and the OpenTelemetry exporter, so the events written before a failure are not lost. The second
+    // dispose after RunAsync does nothing.
+    await using var app = builder.Build();
 
     Log.Debug("Setting hosting middleware (forwarded headers, HTTPS)");
     app.UseHostingMiddleware();
@@ -171,7 +179,16 @@ try
     app.UseMiddleware<OriginValidationMiddleware>();
 
     Log.Debug("Setting UseSerilogRequestLogging");
-    app.UseSerilogRequestLogging();
+    app.UseSerilogRequestLogging(options =>
+    {
+        // Without an explicit logger the completion event goes to the static bootstrap logger (see
+        // UseSerilog above), so it would never reach OpenTelemetry with its UserId and ActorScope.
+        options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
+
+        // PII: a query string can carry personal data, such as an admin user search term (names and
+        // emails), so RequestPath stays the bare path. Set explicitly instead of relying on the default.
+        options.IncludeQueryInRequestPath = false;
+    });
 
     Log.Debug("Setting UseMiddleware => ExceptionHandlingMiddleware");
     app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -190,6 +207,9 @@ try
 
     Log.Debug("Setting UseAuthentication");
     app.UseAuthentication();
+
+    Log.Debug("Setting UseMiddleware => RequestLogEnrichmentMiddleware");
+    app.UseMiddleware<RequestLogEnrichmentMiddleware>();
 
     Log.Debug("Setting UseRateLimiter");
     app.UseRateLimiter();
