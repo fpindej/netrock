@@ -20,6 +20,9 @@
 
 	let canManageUsers = $derived(hasPermission(data.user, Permissions.Users.Manage));
 	let piiMasked = $derived(!hasPermission(data.user, Permissions.Users.ViewPii));
+	let searchLabel = $derived(
+		piiMasked ? m.admin_users_searchByNamePlaceholder() : m.admin_users_searchPlaceholder()
+	);
 
 	// page.url.pathname is already resolved - no need to pass through resolve()
 	function handleSearch(value: string) {
@@ -62,7 +65,8 @@
 			<Search class="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 			<Input
 				type="search"
-				placeholder={m.admin_users_searchPlaceholder()}
+				placeholder={searchLabel}
+				aria-label={searchLabel}
 				class="ps-9"
 				value={searchInput}
 				oninput={(e) => {

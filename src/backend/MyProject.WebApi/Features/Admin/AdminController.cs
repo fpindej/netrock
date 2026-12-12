@@ -45,12 +45,14 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
         [FromQuery] ListUsersRequest request,
         CancellationToken cancellationToken)
     {
+        var canViewPii = userContext.HasPermission(AppPermissions.Users.ViewPii);
+
         var result = await adminService.GetUsersAsync(
-            request.PageNumber, request.PageSize, request.Search, cancellationToken);
+            request.PageNumber, request.PageSize, canViewPii, request.Search, cancellationToken);
 
         var response = result.ToResponse();
 
-        if (!userContext.HasPermission(AppPermissions.Users.ViewPii))
+        if (!canViewPii)
         {
             response = response.WithMaskedPii(userContext.AuthenticatedUserId);
         }
