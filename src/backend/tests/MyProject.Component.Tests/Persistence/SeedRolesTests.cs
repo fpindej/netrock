@@ -168,12 +168,13 @@ public class SeedRolesTests : IDisposable
     [Fact]
     public async Task RankOnlyDrift_ConvergesWithoutRotation()
     {
-        // Admin's default permissions are already stored, so the default-permission seeding adds
-        // no claim. Every Identity claim write also gives the role a new concurrency stamp, so
-        // without them the stamp asserted below could change without the convergence
+        // The rank Admin stored before ranks were gapped. Admin's default permissions are already
+        // stored, so the default-permission seeding adds no claim. Every Identity claim write also
+        // gives the role a new concurrency stamp, so without them the stamp asserted below could
+        // change without the convergence
         var (adminId, holderId) = Arrange(c =>
         {
-            var admin = AddRole(c, AppRoles.Admin, role => role.Rank = 1);
+            var admin = AddRole(c, AppRoles.Admin, role => role.Rank = 2);
             AddClaims(c, admin.Id, AdminDefaults);
             return (admin.Id, AddUser(c, "holder@example.com", admin.Id));
         });
@@ -182,7 +183,7 @@ public class SeedRolesTests : IDisposable
         await SeedRolesAsync();
 
         var admin = Read(c => c.Roles.AsNoTracking().Single(r => r.Id == adminId));
-        Assert.Equal(2, admin.Rank);
+        Assert.Equal(200, admin.Rank);
         Assert.Equal(AdminDefaults.Order(StringComparer.Ordinal), PermissionsOf(adminId));
         // The convergence gives the role a new concurrency stamp like an Identity role update, so
         // a concurrent edit of the role read before it fails instead of reverting the rank
@@ -191,9 +192,90 @@ public class SeedRolesTests : IDisposable
         await AssertNoCacheEvictions();
     }
 
+    [Fact]
+    public async Task UngappedRanks_ConvergeToTheGappedRanksAndLeaveCustomRolesAlone()
+    {
+        // A database seeded before ranks were gapped: Superuser 3, Admin 2, User 1, custom 0. A
+        // custom role ranked by an administrator keeps its rank: only built-in roles converge.
+        var (holderId, supportId) = Arrange(c =>
+        {
+            var superuser = AddRole(c, AppRoles.Superuser, role => role.Rank = 3);
+            AddRole(c, AppRoles.Admin, role => role.Rank = 2);
+            AddRole(c, AppRoles.User, role => role.Rank = 1);
+            var support = AddRole(c, "Support", role => role.Rank = 150);
+            return (AddUser(c, "holder@example.com", superuser.Id), support.Id);
+        });
+
+        await SeedRolesAsync();
+
+        var ranks = Read(c => c.Roles.AsNoTracking().ToDictionary(r => r.Name!, r => r.Rank));
+        Assert.Equal(300, ranks[AppRoles.Superuser]);
+        Assert.Equal(200, ranks[AppRoles.Admin]);
+        Assert.Equal(100, ranks[AppRoles.User]);
+        Assert.Equal(150, Read(c => c.Roles.AsNoTracking().Single(r => r.Id == supportId).Rank));
+        // The rank is resolved per request and never carried in a token or cache entry
+        AssertNotRotated(holderId);
+        await AssertNoCacheEvictions();
+    }
+
     #endregion
 
     #region Abort
+
+    [Theory]
+    [InlineData(300)]
+    [InlineData(301)]
+    [InlineData(-1)]
+    public async Task TenantRoleWithOutOfRangeRank_AbortsStartupNamingTheRole(int rank)
+    {
+        Arrange(c => AddRole(c, "Support", role => role.Rank = rank));
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(SeedRolesAsync);
+
+        Assert.Contains($"'Support' ({rank})", exception.Message);
+        Assert.Contains("below 300", exception.Message);
+        Assert.DoesNotContain(AppRoles.Admin, exception.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(299)]
+    public async Task TenantRoleWithInRangeRank_DoesNotAbort(int rank)
+    {
+        Arrange(c => AddRole(c, "Support", role => role.Rank = rank));
+
+        var exception = await Record.ExceptionAsync(SeedRolesAsync);
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public async Task OutOfRangeBuiltInTenantRank_IsConvergedBeforeTheRankCheck()
+    {
+        // A hand-edited Admin rank is converged to its definition first, so it never aborts
+        Arrange(c => AddRole(c, AppRoles.Admin, role => role.Rank = 500));
+
+        var exception = await Record.ExceptionAsync(SeedRolesAsync);
+
+        Assert.Null(exception);
+        Assert.Equal(200, Read(c => c.Roles.Single(r => r.Name == AppRoles.Admin).Rank));
+    }
+
+    [Fact]
+    public async Task StoredPlatformRoleBelowTheDefinitions_DoesNotLowerTheTenantCeiling()
+    {
+        // A stored platform-scope row outside the definitions is a manual edit; the tenant rank
+        // ceiling comes from the platform definitions, so the built-in tenant roles still pass
+        Arrange(c => AddRole(c, "Operator", role =>
+        {
+            role.Scope = RoleScope.Platform;
+            role.Rank = 50;
+        }));
+
+        var exception = await Record.ExceptionAsync(SeedRolesAsync);
+
+        Assert.Null(exception);
+    }
 
     [Fact]
     public async Task TenantRoleGrantingAllPermissions_AbortsStartupNamingTheRole()

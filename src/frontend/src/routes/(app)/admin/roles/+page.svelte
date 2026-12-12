@@ -34,5 +34,5 @@
 </div>
 
 {#if canManageRoles}
-	<CreateRoleDialog bind:open={createDialogOpen} />
+	<CreateRoleDialog bind:open={createDialogOpen} roles={data.roles} />
 {/if}

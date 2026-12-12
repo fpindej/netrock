@@ -13,7 +13,7 @@ public class UpdateRoleRequestValidator : AbstractValidator<UpdateRoleRequest>
     public UpdateRoleRequestValidator()
     {
         RuleFor(x => x)
-            .Must(x => x.Name is not null || x.Description is not null)
+            .Must(x => x.Name is not null || x.Description is not null || x.Rank is not null)
             .WithMessage("At least one field must be provided.");
 
         RuleFor(x => x.Name)
@@ -25,5 +25,9 @@ public class UpdateRoleRequestValidator : AbstractValidator<UpdateRoleRequest>
         RuleFor(x => x.Description)
             .MaximumLength(200)
             .When(x => x.Description is not null);
+
+        RuleFor(x => x.Rank)
+            .GreaterThanOrEqualTo(0)
+            .When(x => x.Rank is not null);
     }
 }

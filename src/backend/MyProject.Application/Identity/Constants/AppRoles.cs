@@ -8,11 +8,15 @@ namespace MyProject.Application.Identity.Constants;
 /// values defined here use PascalCase for display purposes.
 /// </para>
 /// <para>
-/// Roles follow a strict hierarchy: <c>Superuser</c> (rank 3) &gt; <c>Admin</c> (rank 2) &gt; <c>User</c> (rank 1);
-/// custom roles have rank 0 and act as permission bundles with no hierarchy authority.
+/// Roles follow a strict hierarchy: <c>Superuser</c> (rank 300) &gt; <c>Admin</c> (rank 200) &gt;
+/// <c>User</c> (rank 100). The ranks are gapped so custom roles can sit between them: a custom role
+/// starts at rank 0 (a permission bundle with no hierarchy authority) and an administrator may give
+/// it a rank below their own and below every platform role's rank, for example 150 for a support
+/// role that outranks plain users.
 /// A caller can only manage users whose highest role rank is strictly lower than their own.
-/// Rank and other role metadata are authored in <see cref="Definitions"/>, seeded into the database
-/// at startup, and read from the database at runtime.
+/// Built-in rank and other role metadata are authored in <see cref="Definitions"/>, seeded and
+/// converged into the database at startup, and read from the database at runtime; the stored rank is
+/// the only rank any check reads.
 /// </para>
 /// <para>
 /// <c>Superuser</c> is the platform operator: the only <see cref="RoleScope.Platform"/> role, and the
@@ -49,7 +53,7 @@ public static class AppRoles
         new(
             Superuser,
             "Full access to every feature. Permissions are implicit and cannot be edited.",
-            Rank: 3,
+            Rank: 300,
             Scope: RoleScope.Platform,
             IsSystem: true,
             GrantsAllPermissions: true,
@@ -57,7 +61,7 @@ public static class AppRoles
         new(
             Admin,
             "User and role administration with explicitly granted permissions.",
-            Rank: 2,
+            Rank: 200,
             Scope: RoleScope.Tenant,
             IsSystem: true,
             GrantsAllPermissions: false,
@@ -74,7 +78,7 @@ public static class AppRoles
         new(
             User,
             "Standard account with access to personal features only.",
-            Rank: 1,
+            Rank: 100,
             Scope: RoleScope.Tenant,
             IsSystem: true,
             GrantsAllPermissions: false,

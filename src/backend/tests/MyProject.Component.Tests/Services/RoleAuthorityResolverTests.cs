@@ -34,7 +34,7 @@ public class RoleAuthorityResolverTests : IDisposable
         var authority = await _sut.ResolveAsync(_userId, scope);
 
         Assert.Equal([AppPermissions.Wildcard], authority.Permissions);
-        Assert.Equal(3, authority.HierarchyRank);
+        Assert.Equal(300, authority.HierarchyRank);
         Assert.Equal(new[] { AppRoles.Superuser, "Ops" }.Order(StringComparer.Ordinal),
             authority.RoleNames.Order(StringComparer.Ordinal));
     }
@@ -53,7 +53,7 @@ public class RoleAuthorityResolverTests : IDisposable
         Assert.Equal(
             new[] { AppPermissions.Users.Manage, AppPermissions.Users.View, AppPermissions.Users.ViewPii },
             authority.Permissions.Order(StringComparer.Ordinal));
-        Assert.Equal(2, authority.HierarchyRank);
+        Assert.Equal(200, authority.HierarchyRank);
         Assert.Equal(new[] { admin.Id, ops.Id }.Order(), authority.RoleIds.Order());
         Assert.Equal(new[] { AppRoles.Admin, "Ops" }.Order(StringComparer.Ordinal),
             authority.RoleNames.Order(StringComparer.Ordinal));
@@ -164,6 +164,21 @@ public class RoleAuthorityResolverTests : IDisposable
     }
 
     [Fact]
+    public async Task RankedCustomRole_RaisesTheHierarchyRankAboveUser()
+    {
+        // Ranks come from the stored role rows: a custom role ranked between the built-in roles
+        // gives its holder authority over plain users
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.User);
+        var support = TestRoles.SeedAssigned(_dbContext, _userId, "Support", AppPermissions.Users.View);
+        support.Rank = 150;
+        _dbContext.SaveChanges();
+
+        var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
+
+        Assert.Equal(150, authority.HierarchyRank);
+    }
+
+    [Fact]
     public async Task UnresolvedScope_YieldsEmptyAuthority()
     {
         TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
@@ -214,7 +229,7 @@ public class RoleAuthorityResolverTests : IDisposable
         var caseVariant = TestRoles.Seed(_dbContext, "OPS");
         caseVariant.Scope = RoleScope.Platform;
         caseVariant.GrantsAllPermissions = true;
-        caseVariant.Rank = 3;
+        caseVariant.Rank = 300;
         var sameName = TestRoles.Seed(_dbContext, "Ops");
         _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
         {

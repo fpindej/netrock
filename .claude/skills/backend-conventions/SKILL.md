@@ -180,11 +180,11 @@ Atomic permissions via `[RequirePermission("permission.name")]` on controller ac
 
 ### Role Hierarchy
 
-`Superuser` (3) > `Admin` (2) > `User` (1) > Custom (0). Enforced by Admin service:
+`Superuser` (300) > `Admin` (200) > `User` (100); custom roles default to 0 and may be ranked in between (at least 0, below every platform role's rank: `RoleRankRules`, also a startup abort). Every check reads the stored `ApplicationRole.Rank`, never a name. Enforced by Admin service:
 - Cannot manage users at/above your rank
 - Cannot assign/remove roles at/above your rank
 - Cannot modify your own roles, lock yourself, or delete yourself
-- Role CRUD (`RoleManagementService`): update, delete and set-permissions require rank strictly above the role's rank **and** holding every permission the role effectively grants (custom roles are rank 0, so the second check is what protects them). Failures are `roles_rank_insufficient` (400) and `roles_target_permissions_unheld` (403), checked after the system-role and fixed-permission rules and before name, user-count and permission validation. A description-only edit of a role the caller holds is exempt. `RoleDetailResponse.CanManage`/`CanEditDescription` apply the same rule and also require `roles.manage`.
+- Role CRUD (`RoleManagementService`): update, delete and set-permissions require rank strictly above the role's rank **and** holding every permission the role effectively grants (unranked custom roles are rank 0, so the second check is what protects them). Failures are `roles_rank_insufficient` (400) and `roles_target_permissions_unheld` (403), checked after the system-role and fixed-permission rules and before name, user-count and permission validation. A description-only edit of a role the caller holds is exempt. Setting a custom role's rank (create or update) also requires the new rank below the caller's (`roles_rank_insufficient`) and inside the tenant range (`roles_rank_out_of_range`); a system role's rank is fixed (`roles_system_role_rank_cannot_be_changed`). Raising a role above 0 fails while a holder's email is unverified (`roles_rank_requires_verified_holders`); `AdminService.AssignRoleAsync` writes the role's concurrency stamp on every assignment of a custom role, so an assignment and a re-rank cannot race (neither past the email check nor past the caller's rank). Rank is resolved per request, so a rank change rotates no stamps. `RoleDetailResponse.CanManage`/`CanEditDescription` apply the same rule and also require `roles.manage`.
 
 Permission changes on a role -> rotate the holders' security stamps + clear their user and security-stamp cache entries; refresh tokens are kept, so holders silently re-authenticate instead of being logged out.
 

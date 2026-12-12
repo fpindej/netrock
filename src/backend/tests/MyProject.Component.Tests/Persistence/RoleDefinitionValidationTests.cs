@@ -21,12 +21,30 @@ public class RoleDefinitionValidationTests
     }
 
     [Fact]
+    public void NegativeRankDefinition_Throws()
+    {
+        RoleDefinition[] definitions =
+        [
+            Definition("Operator", 300, RoleScope.Platform, grantsAll: true),
+            Definition("User", 100, RoleScope.Tenant),
+            Definition("Guest", -100, RoleScope.Tenant)
+        ];
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ApplicationBuilderExtensions.ValidateRoleDefinitions(definitions));
+
+        Assert.Contains("Role ranks cannot be negative", exception.Message);
+        Assert.Contains("Guest", exception.Message);
+        Assert.DoesNotContain("User", exception.Message);
+    }
+
+    [Fact]
     public void GrantsAllOnTenantDefinition_Throws()
     {
         RoleDefinition[] definitions =
         [
-            Definition("Operator", 3, RoleScope.Platform, grantsAll: true),
-            Definition("Owner", 2, RoleScope.Tenant, grantsAll: true)
+            Definition("Operator", 300, RoleScope.Platform, grantsAll: true),
+            Definition("Owner", 200, RoleScope.Tenant, grantsAll: true)
         ];
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
@@ -38,15 +56,15 @@ public class RoleDefinitionValidationTests
     }
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(1)]
+    [InlineData(200)]
+    [InlineData(100)]
     public void PlatformRankNotAboveEveryTenantRank_Throws(int platformRank)
     {
         RoleDefinition[] definitions =
         [
             Definition("Operator", platformRank, RoleScope.Platform, grantsAll: true),
-            Definition("Admin", 2, RoleScope.Tenant),
-            Definition("User", 1, RoleScope.Tenant)
+            Definition("Admin", 200, RoleScope.Tenant),
+            Definition("User", 100, RoleScope.Tenant)
         ];
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
@@ -61,8 +79,8 @@ public class RoleDefinitionValidationTests
     {
         RoleDefinition[] definitions =
         [
-            Definition("Operator", 3, RoleScope.Platform, grantsAll: true),
-            Definition("Admin", 2, RoleScope.Tenant,
+            Definition("Operator", 300, RoleScope.Platform, grantsAll: true),
+            Definition("Admin", 200, RoleScope.Tenant,
                 defaultPermissions: [AppPermissions.Users.View, AppPermissions.Jobs.View])
         ];
 
@@ -78,8 +96,8 @@ public class RoleDefinitionValidationTests
     {
         RoleDefinition[] definitions =
         [
-            Definition("Operator", 3, RoleScope.Platform, isSystem: false, grantsAll: true),
-            Definition("Admin", 2, RoleScope.Tenant)
+            Definition("Operator", 300, RoleScope.Platform, isSystem: false, grantsAll: true),
+            Definition("Admin", 200, RoleScope.Tenant)
         ];
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
@@ -97,15 +115,15 @@ public class RoleDefinitionValidationTests
         // alone decide who may lock, delete or demote a user.
         RoleDefinition[] definitions =
         [
-            Definition("Operator", 3, RoleScope.Platform, grantsAll: true),
-            Definition("PlatformSupport", 4, RoleScope.Platform, defaultPermissions: [AppPermissions.Users.Manage]),
-            Definition("Admin", 2, RoleScope.Tenant)
+            Definition("Operator", 300, RoleScope.Platform, grantsAll: true),
+            Definition("PlatformSupport", 400, RoleScope.Platform, defaultPermissions: [AppPermissions.Users.Manage]),
+            Definition("Admin", 200, RoleScope.Tenant)
         ];
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
             ApplicationBuilderExtensions.ValidateRoleDefinitions(definitions));
 
-        Assert.Contains("Platform-operator roles must carry the highest rank of all roles (4)", exception.Message);
+        Assert.Contains("Platform-operator roles must carry the highest rank of all roles (400)", exception.Message);
         Assert.Contains("Operator", exception.Message);
         Assert.DoesNotContain("PlatformSupport", exception.Message);
     }
@@ -117,9 +135,9 @@ public class RoleDefinitionValidationTests
         // platform role may share the operator's top rank
         RoleDefinition[] definitions =
         [
-            Definition("Operator", 3, RoleScope.Platform, grantsAll: true),
-            Definition("PlatformSupport", 3, RoleScope.Platform, defaultPermissions: [AppPermissions.Jobs.View]),
-            Definition("Admin", 2, RoleScope.Tenant, defaultPermissions: [AppPermissions.Users.View])
+            Definition("Operator", 300, RoleScope.Platform, grantsAll: true),
+            Definition("PlatformSupport", 300, RoleScope.Platform, defaultPermissions: [AppPermissions.Jobs.View]),
+            Definition("Admin", 200, RoleScope.Tenant, defaultPermissions: [AppPermissions.Users.View])
         ];
 
         var exception = Record.Exception(() => ApplicationBuilderExtensions.ValidateRoleDefinitions(definitions));
@@ -130,7 +148,7 @@ public class RoleDefinitionValidationTests
     [Fact]
     public void SingleScopeDefinitions_SkipTheRankRule()
     {
-        RoleDefinition[] tenantOnly = [Definition("Admin", 2, RoleScope.Tenant), Definition("User", 1, RoleScope.Tenant)];
+        RoleDefinition[] tenantOnly = [Definition("Admin", 200, RoleScope.Tenant), Definition("User", 100, RoleScope.Tenant)];
         RoleDefinition[] platformOnly = [Definition("Operator", 0, RoleScope.Platform, grantsAll: true)];
 
         Assert.Null(Record.Exception(() => ApplicationBuilderExtensions.ValidateRoleDefinitions(tenantOnly)));

@@ -21,6 +21,15 @@ namespace MyProject.Application.Features.Admin;
 /// <c>roles_target_permissions_unheld</c>, 403). Description-only edits of a role the caller
 /// holds are exempt.
 /// </para>
+/// <para>
+/// A custom role's rank can be set on create and update. The new rank must be at least <c>0</c>
+/// and below every platform role's rank (otherwise <c>roles_rank_out_of_range</c>, 400) and
+/// strictly below the caller's rank (otherwise <c>roles_rank_insufficient</c>, 400); rank
+/// <c>0</c> on create is always allowed. A system role's rank cannot be changed
+/// (<c>roles_system_role_rank_cannot_be_changed</c>, 400). Raising a role to a rank above
+/// <c>0</c> requires every user holding it to have a verified email (otherwise
+/// <c>roles_rank_requires_verified_holders</c>, 400), the same rule role assignment applies.
+/// </para>
 /// </summary>
 public interface IRoleManagementService
 {
@@ -36,21 +45,25 @@ public interface IRoleManagementService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a new custom role. The role starts tenant-scope at rank 0 with no permissions, so no
-    /// authority check beyond the endpoint permission applies; granting permissions goes through
-    /// <see cref="SetRolePermissionsAsync"/>.
+    /// Creates a new custom role. The role starts tenant-scope with no permissions at the requested
+    /// rank. At rank <c>0</c> no authority check beyond the endpoint permission applies; a higher
+    /// rank must be strictly below the caller's rank and below every platform role's rank. Granting
+    /// permissions goes through <see cref="SetRolePermissionsAsync"/>.
     /// </summary>
-    /// <param name="input">The role name and optional description.</param>
+    /// <param name="input">The role name, optional description and rank.</param>
     /// <param name="callerUserId">The ID of the user performing the operation, recorded as the audit actor.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
-    /// <returns>The new role's ID, or a failure if the name is taken.</returns>
+    /// <returns>The new role's ID, or a failure if the name is taken or the rank is not allowed.</returns>
     Task<Result<Guid>> CreateRoleAsync(CreateRoleInput input, Guid callerUserId,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Updates an existing role's name and/or description.
-    /// System roles cannot be renamed. Requires role authority unless the edit changes only the
-    /// description of a role the caller holds.
+    /// Updates an existing role's name, description and/or rank.
+    /// System roles cannot be renamed and their rank cannot be changed. Requires role authority
+    /// (checked against the role's current rank) unless the edit changes only the description of a
+    /// role the caller holds; a new rank must also be strictly below the caller's rank and below
+    /// every platform role's rank. The audit event records a rename and a rank change with their
+    /// previous values.
     /// </summary>
     /// <param name="roleId">The role ID.</param>
     /// <param name="input">The fields to update.</param>

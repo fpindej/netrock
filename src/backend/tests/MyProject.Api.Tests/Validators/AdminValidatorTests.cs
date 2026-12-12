@@ -63,6 +63,18 @@ public class CreateRoleRequestValidatorTests
     public void DescriptionTooLong_ShouldFail() =>
         _validator.TestValidate(new CreateRoleRequest { Name = "Valid", Description = new string('a', 201) })
             .ShouldHaveValidationErrorFor(x => x.Description);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(150)]
+    public void NonNegativeRank_ShouldPass(int rank) =>
+        _validator.TestValidate(new CreateRoleRequest { Name = "Valid", Rank = rank })
+            .ShouldNotHaveValidationErrorFor(x => x.Rank);
+
+    [Fact]
+    public void NegativeRank_ShouldFail() =>
+        _validator.TestValidate(new CreateRoleRequest { Name = "Valid", Rank = -1 })
+            .ShouldHaveValidationErrorFor(x => x.Rank);
 }
 
 public class UpdateRoleRequestValidatorTests
@@ -89,6 +101,16 @@ public class UpdateRoleRequestValidatorTests
     public void NameTooLong_ShouldFail() =>
         _validator.TestValidate(new UpdateRoleRequest { Name = new string('a', 51) })
             .ShouldHaveValidationErrorFor(x => x.Name);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(150)]
+    public void RankOnly_ShouldPass(int rank) =>
+        _validator.TestValidate(new UpdateRoleRequest { Rank = rank }).ShouldNotHaveAnyValidationErrors();
+
+    [Fact]
+    public void NegativeRank_ShouldFail() =>
+        _validator.TestValidate(new UpdateRoleRequest { Rank = -1 }).ShouldHaveValidationErrorFor(x => x.Rank);
 }
 
 public class SetPermissionsRequestValidatorTests

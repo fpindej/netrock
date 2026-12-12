@@ -53,7 +53,10 @@
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
-				fallback: m.admin_userDetail_roleAssignError()
+				fallback: m.admin_userDetail_roleAssignError(),
+				messagesByCode: {
+					admin_email_verification_required: m.admin_userDetail_emailVerificationRequired
+				}
 			});
 		}
 	}

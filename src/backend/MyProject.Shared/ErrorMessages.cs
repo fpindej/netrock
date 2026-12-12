@@ -130,6 +130,8 @@ public static class ErrorMessages
     {
         public static readonly Error SystemRoleCannotBeDeleted = new("roles_system_role_cannot_be_deleted", "System roles cannot be deleted.");
         public static readonly Error SystemRoleCannotBeRenamed = new("roles_system_role_cannot_be_renamed", "System roles cannot be renamed.");
+        /// <summary>A rank change was requested for a built-in system role, whose rank is defined in code and converged at startup.</summary>
+        public static readonly Error SystemRoleRankCannotBeChanged = new("roles_system_role_rank_cannot_be_changed", "The rank of a system role cannot be changed.");
         public static readonly Error RoleNotFound = new("roles_role_not_found", "Role not found.");
         public static readonly Error RoleNameTaken = new("roles_role_name_taken", "A role with this name already exists.");
         public static readonly Error RoleHasUsers = new("roles_role_has_users", "Cannot delete a role that has users assigned to it.");
@@ -140,7 +142,12 @@ public static class ErrorMessages
         /// <summary>A platform-scope permission was requested for a tenant-scope role, which can never grant it.</summary>
         public static readonly Error PlatformPermissionNotAssignable = new("roles_platform_permission_not_assignable", "Platform permissions cannot be assigned to a tenant role.");
         public static readonly Error CannotGrantUnheldPermission = new("roles_cannot_grant_unheld_permission", "Cannot grant permissions that you do not hold.");
+        /// <summary>The caller does not rank strictly above the role, or tried to give a role a rank at or above their own.</summary>
         public static readonly Error RankInsufficient = new("roles_rank_insufficient", "You cannot manage a role at or above your own rank.");
+        /// <summary>The requested rank is negative, or not below the lowest platform role rank, which every tenant role must stay under.</summary>
+        public static readonly Error RankOutOfRange = new("roles_rank_out_of_range", "The rank must be at least 0 and below the rank of every platform role.");
+        /// <summary>A role was to be raised to a rank above 0 while a user holding it has no verified email; a ranked role carries hierarchy authority, which needs a verified email.</summary>
+        public static readonly Error RankRequiresVerifiedHolders = new("roles_rank_requires_verified_holders", "Every user holding this role must have a verified email address before it can be given this rank.");
         public static readonly Error TargetPermissionsUnheld = new("roles_target_permissions_unheld", "You cannot manage a role that has permissions you do not hold.");
         /// <summary>The role's users or claims kept changing concurrently while its permissions were saved; nothing was changed and the request can be retried.</summary>
         public static readonly Error PermissionsUpdateConflict = new("roles_permissions_update_conflict", "The role's users changed while its permissions were being saved. Please try again.");

@@ -14,7 +14,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// tenant-scope role and unknown values are left out, so saving this list back removes them.
 /// </param>
 /// <param name="UserCount">The number of users assigned to this role.</param>
-/// <param name="Rank">The hierarchy rank. Higher rank means more authority; custom roles have rank 0.</param>
+/// <param name="Rank">The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.</param>
 /// <param name="Scope">
 /// The role's authority scope. Platform-scope permissions can only be granted to a platform-scope
 /// role; custom roles are always tenant-scope.
@@ -24,11 +24,11 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// reported as <c>false</c> for a tenant-scope role, on which it grants nothing.
 /// </param>
 /// <param name="CanManage">
-/// Whether the caller may rename, delete or change the permissions of the role: they hold the
-/// <c>roles.manage</c> permission and pass the role authority rule (rank strictly above the
+/// Whether the caller may rename, re-rank, delete or change the permissions of the role: they hold
+/// the <c>roles.manage</c> permission and pass the role authority rule (rank strictly above the
 /// role's rank and holding every permission the role grants). Role-intrinsic protections (system
-/// roles cannot be renamed or deleted, a platform-operator role's permissions are fixed) still
-/// apply on top, and a role with assigned users cannot be deleted (see <paramref name="UserCount"/>).
+/// roles cannot be renamed, re-ranked or deleted, a platform-operator role's permissions are fixed)
+/// still apply on top, a new rank must stay strictly below the caller's rank, and a role with assigned users cannot be deleted (see <paramref name="UserCount"/>).
 /// </param>
 /// <param name="CanEditDescription">
 /// Whether the caller may edit the description: they hold the <c>roles.manage</c> permission and

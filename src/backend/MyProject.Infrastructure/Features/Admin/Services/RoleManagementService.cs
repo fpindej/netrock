@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -24,12 +25,24 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// Role authority: updating, deleting or setting the permissions of a role requires the caller's
 /// hierarchy rank to be strictly above the role's rank <b>and</b> the caller to hold every
 /// permission the role effectively grants (a platform operator holds everything). Rank alone
-/// does not protect custom roles, which are rank 0 and therefore below every <c>User</c> holder.
+/// does not protect custom roles, which start at rank 0, below every <c>User</c> holder, until an
+/// administrator ranks them.
 /// A description-only edit of a role the caller holds is exempt, so operators can document their
 /// own role. The caller's authority comes from <see cref="IRoleAuthorityResolver"/> in the current
 /// tenant scope. The same rule, combined with the caller holding <c>roles.manage</c> (which every
 /// role mutation endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/> and
 /// <see cref="RoleDetailOutput.CanEditDescription"/>.
+/// </para>
+/// <para>
+/// Rank: a custom role's rank is set on create or update. A new rank must be valid for a tenant
+/// role (<see cref="RoleRankRules"/>, otherwise <c>roles_rank_out_of_range</c>) and strictly below
+/// the caller's rank (otherwise <c>roles_rank_insufficient</c>), so a caller can never create or
+/// raise a role they could not manage. Rank <c>0</c> on create carries no hierarchy authority and
+/// is always allowed, as before ranks were settable. Raising a role above <c>0</c> requires every
+/// holder to have a verified email (otherwise <c>roles_rank_requires_verified_holders</c>), the
+/// rule role assignment applies to a ranked role. A built-in role's rank is defined in
+/// <see cref="AppRoles.Definitions"/> and cannot be changed. The rank is in no token or cache
+/// entry (every check resolves it per request), so a rank change rotates no security stamps.
 /// </para>
 /// <para>
 /// Scope: what a role grants is read through <see cref="RolePermissionPolicy.Effective"/>, so
@@ -104,10 +117,20 @@ internal class RoleManagementService(
             return Result<Guid>.Failure(ErrorMessages.Roles.RoleNameTaken);
         }
 
+        if (input.Rank != 0)
+        {
+            var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
+            if (FindRankViolation(caller, input.Rank) is { } rankViolation)
+            {
+                return Result<Guid>.Failure(rankViolation);
+            }
+        }
+
         var role = new ApplicationRole
         {
             Name = input.Name,
             Description = input.Description,
+            Rank = input.Rank,
             Scope = RoleScope.Tenant
         };
 
@@ -119,11 +142,18 @@ internal class RoleManagementService(
             return Result<Guid>.Failure(ErrorMessages.Roles.CreateFailed);
         }
 
-        logger.LogInformation("Custom role '{RoleName}' created with ID '{RoleId}'", input.Name, role.Id);
+        logger.LogInformation("Custom role '{RoleName}' created with ID '{RoleId}' at rank {Rank}",
+            input.Name, role.Id, input.Rank);
+
+        // The rank is recorded only when it carries hierarchy authority, so a default create keeps
+        // the metadata shape it always had
+        var metadata = input.Rank != 0
+            ? JsonSerializer.Serialize(new { role = input.Name, rank = input.Rank })
+            : JsonSerializer.Serialize(new { role = input.Name });
 
         await auditService.LogAsync(AuditActions.AdminCreateRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: role.Id,
-            metadata: JsonSerializer.Serialize(new { role = input.Name }), ct: cancellationToken);
+            metadata: metadata, ct: cancellationToken);
 
         return Result<Guid>.Success(role.Id);
     }
@@ -140,17 +170,25 @@ internal class RoleManagementService(
 
         var newName = input.Name is not null && input.Name != role.Name ? input.Name : null;
         var isRename = newName is not null;
+        var newRank = input.Rank is { } requestedRank && requestedRank != role.Rank ? requestedRank : (int?)null;
+        var isRankChange = newRank is not null;
 
         if (isRename && role.IsSystem)
         {
             return Result.Failure(ErrorMessages.Roles.SystemRoleCannotBeRenamed);
         }
 
+        if (isRankChange && role.IsSystem)
+        {
+            return Result.Failure(ErrorMessages.Roles.SystemRoleRankCannotBeChanged);
+        }
+
         var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
 
         // Description-only edits of a role the caller holds are exempt from the authority rule,
-        // so a caller at the top rank can still document their own role.
-        if (isRename || !HoldsRole(caller, role))
+        // so a caller at the top rank can still document their own role. The authority rule reads
+        // the role's current rank; a new rank must then pass the same bound.
+        if (isRename || isRankChange || !HoldsRole(caller, role))
         {
             var authorityResult = await EnsureCanManageAsync(caller, role);
             if (authorityResult.IsFailure)
@@ -159,8 +197,26 @@ internal class RoleManagementService(
             }
         }
 
-        // Captured before a rename overwrites it, so the audit event keeps both names
+        if (newRank is { } rankToSet && FindRankViolation(caller, rankToSet) is { } rankViolation)
+        {
+            return Result.Failure(rankViolation);
+        }
+
+        // A ranked role carries hierarchy authority, which role assignment only hands to users with
+        // a verified email, so raising a role above 0 must not hand it to an unverified holder.
+        // A concurrent assignment cannot slip past this check: every assignment of a custom role
+        // also writes the role's concurrency stamp (AdminService.AssignRoleAsync), so either this
+        // check sees the new holder or the role save below fails on the stamp it read. The same
+        // stamp keeps an assignment from resting on a rank that a concurrent re-rank raised.
+        if (newRank is { } raisedRank && raisedRank > 0 && raisedRank > role.Rank
+            && await HasUnverifiedHolderAsync(role.Id, cancellationToken))
+        {
+            return Result.Failure(ErrorMessages.Roles.RankRequiresVerifiedHolders);
+        }
+
+        // Captured before the changes overwrite them, so the audit event keeps both values
         var previousName = role.Name;
+        var previousRank = role.Rank;
 
         if (newName is not null)
         {
@@ -183,6 +239,11 @@ internal class RoleManagementService(
             role.Description = input.Description;
         }
 
+        if (newRank is { } rank)
+        {
+            role.Rank = rank;
+        }
+
         var result = await roleManager.UpdateAsync(role);
         if (!result.Succeeded)
         {
@@ -193,13 +254,12 @@ internal class RoleManagementService(
 
         logger.LogInformation("Role '{RoleId}' updated", roleId);
 
-        var metadata = isRename
-            ? JsonSerializer.Serialize(new { role = role.Name, previousName })
-            : JsonSerializer.Serialize(new { role = role.Name });
-
         await auditService.LogAsync(AuditActions.AdminUpdateRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: metadata, ct: cancellationToken);
+            metadata: BuildUpdateAuditMetadata(role.Name,
+                isRename ? previousName : null,
+                isRankChange ? (role.Rank, previousRank) : null),
+            ct: cancellationToken);
 
         return Result.Success();
     }
@@ -417,10 +477,65 @@ internal class RoleManagementService(
     }
 
     /// <summary>
+    /// The rule for a rank set on a custom role: the rank must be valid for a tenant role
+    /// (<see cref="RoleRankRules.IsValidTenantRank"/>, otherwise <c>roles_rank_out_of_range</c>)
+    /// and strictly below the caller's rank (otherwise <c>roles_rank_insufficient</c>, the code of
+    /// the authority rule the role would then fail), so the caller keeps authority over the role.
+    /// Both are validation failures (400) like the rank failure of the authority rule.
+    /// </summary>
+    /// <returns>The violated rule's error, or <c>null</c> when the caller may set the rank.</returns>
+    private static Error? FindRankViolation(UserAuthority caller, int rank)
+    {
+        if (!RoleRankRules.IsValidTenantRank(rank))
+        {
+            return ErrorMessages.Roles.RankOutOfRange;
+        }
+
+        return rank >= caller.HierarchyRank ? ErrorMessages.Roles.RankInsufficient : null;
+    }
+
+    /// <summary>
+    /// Whether any user holding the role has no verified email.
+    /// </summary>
+    private Task<bool> HasUnverifiedHolderAsync(Guid roleId, CancellationToken cancellationToken)
+        => dbContext.Users.AnyAsync(user => !user.EmailConfirmed
+                                            && dbContext.UserRoles.Any(ur => ur.UserId == user.Id && ur.RoleId == roleId),
+            cancellationToken);
+
+    /// <summary>
     /// Whether the caller is assigned the role, matched by role id.
     /// </summary>
     private static bool HoldsRole(UserAuthority caller, ApplicationRole role)
         => caller.RoleIds.Contains(role.Id);
+
+    /// <summary>
+    /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata: the role name after the
+    /// update under <c>role</c> (which the frontend renders as "Role: X"), then the name before a
+    /// rename under <c>previousName</c> and the new and previous rank under <c>rank</c> and
+    /// <c>previousRank</c>, each pair only when that value changed.
+    /// </summary>
+    /// <param name="roleName">The role name after the update.</param>
+    /// <param name="previousName">The name before a rename, or <c>null</c> when the name did not change.</param>
+    /// <param name="rankChange">The new and previous rank, or <c>null</c> when the rank did not change.</param>
+    /// <returns>The metadata JSON to store with the audit event.</returns>
+    internal static string BuildUpdateAuditMetadata(string? roleName, string? previousName,
+        (int Rank, int PreviousRank)? rankChange)
+    {
+        var metadata = new JsonObject { ["role"] = roleName };
+
+        if (previousName is not null)
+        {
+            metadata["previousName"] = previousName;
+        }
+
+        if (rankChange is { } change)
+        {
+            metadata["rank"] = change.Rank;
+            metadata["previousRank"] = change.PreviousRank;
+        }
+
+        return metadata.ToJsonString();
+    }
 
     /// <summary>
     /// Builds the <see cref="AuditActions.AdminSetRolePermissions"/> metadata: the role name under

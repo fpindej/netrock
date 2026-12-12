@@ -228,7 +228,7 @@ public class RoleAuthorityParityTests : IDisposable
 
     public static TheoryData<string, string, bool> HierarchyCases => new()
     {
-        // Ranks today: Superuser 3, Admin 2, User 1, custom 0, Admin+custom 2, none 0.
+        // Ranks today: Superuser 300, Admin 200, User 100, custom 0, Admin+custom 200, none 0.
         // A caller may manage a target only with a strictly higher rank.
         { "Superuser", "Superuser", false },
         { "Superuser", "Admin", true },
@@ -378,11 +378,11 @@ public class RoleAuthorityParityTests : IDisposable
     [Fact]
     public async Task Hierarchy_RoleNameCollision_UsesAssignedRoleRankOnly()
     {
-        // The caller holds a rank-0 custom role; a same-named rank-3 role exists but is not
+        // The caller holds a rank-0 custom role; a same-named rank-300 role exists but is not
         // assigned. The caller must stay at rank 0 and be denied over a User target.
         var caller = CreateUser("Custom");
         var shadow = SeedRole(CustomRoleName);
-        shadow.Rank = 3;
+        shadow.Rank = 300;
         _dbContext.SaveChanges();
         var target = CreateUser("User");
         var sut = CreateAdminService();

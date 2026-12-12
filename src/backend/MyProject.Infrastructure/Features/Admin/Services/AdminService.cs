@@ -149,9 +149,23 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.RoleAlreadyAssigned);
         }
 
+        // Any role that carries hierarchy authority (a stored rank above 0, ranked custom roles
+        // included) needs a verified email; unranked custom roles are permission bundles only
         if (role.Rank > 0 && !user.EmailConfirmed)
         {
             return Result.Failure(ErrorMessages.Admin.EmailVerificationRequired);
+        }
+
+        if (!role.IsSystem)
+        {
+            // The rank and email checks above read a custom role's rank, which can change at runtime
+            // (RoleManagementService.UpdateRoleAsync). A new concurrency stamp on the tracked role is
+            // saved with the assignment, so a concurrent re-rank, which saves against the stamp it
+            // read, either sees this holder or fails on the stamp, and an assignment racing a
+            // committed re-rank fails here on the stale stamp instead. Without it a role raised to or
+            // above the caller's rank, or above 0 for an unverified user, could still be handed out.
+            // A system role's rank is fixed, so its assignments need no stamp and never conflict.
+            role.ConcurrencyStamp = Guid.NewGuid().ToString();
         }
 
         var result = await userManager.AddToRoleAsync(user, input.Role);

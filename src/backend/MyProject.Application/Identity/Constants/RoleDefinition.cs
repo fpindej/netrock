@@ -9,7 +9,10 @@ namespace MyProject.Application.Identity.Constants;
 /// </summary>
 /// <param name="Name">The role name (e.g. <c>"Admin"</c>).</param>
 /// <param name="Description">An optional human-readable description of the role's purpose.</param>
-/// <param name="Rank">The hierarchy rank. Higher rank means more authority; custom roles have rank 0.</param>
+/// <param name="Rank">
+/// The hierarchy rank. Higher rank means more authority. The seeder converges the stored rank of
+/// the built-in role to this value; custom roles start at rank 0.
+/// </param>
 /// <param name="Scope">
 /// The role's authority scope. Platform definitions must be system roles that outrank every tenant
 /// definition; tenant definitions may not list platform-scope default permissions.

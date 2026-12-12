@@ -49,11 +49,20 @@ public class AppRolesTests
     }
 
     [Fact]
+    public void Definitions_RanksAreGappedAboveTheCustomRoleDefault()
+    {
+        // Custom roles start at 0 and may be ranked between the built-in roles, so every
+        // built-in rank leaves room below it (the API exposes these values, so changing one is a
+        // value change for API consumers)
+        Assert.Equal([100, 200, 300], AppRoles.Definitions.Select(d => d.Rank).Order());
+    }
+
+    [Fact]
     public void Definitions_Superuser_ShouldGrantAllPermissionsWithNoDefaults()
     {
         var superuser = AppRoles.Definitions.Single(d => d.Name == AppRoles.Superuser);
 
-        Assert.Equal(3, superuser.Rank);
+        Assert.Equal(300, superuser.Rank);
         Assert.Equal(RoleScope.Platform, superuser.Scope);
         Assert.True(superuser.IsSystem);
         Assert.True(superuser.GrantsAllPermissions);
@@ -65,7 +74,7 @@ public class AppRolesTests
     {
         var admin = AppRoles.Definitions.Single(d => d.Name == AppRoles.Admin);
 
-        Assert.Equal(2, admin.Rank);
+        Assert.Equal(200, admin.Rank);
         Assert.Equal(RoleScope.Tenant, admin.Scope);
         Assert.True(admin.IsSystem);
         Assert.False(admin.GrantsAllPermissions);
@@ -81,7 +90,7 @@ public class AppRolesTests
     {
         var user = AppRoles.Definitions.Single(d => d.Name == AppRoles.User);
 
-        Assert.Equal(1, user.Rank);
+        Assert.Equal(100, user.Rank);
         Assert.Equal(RoleScope.Tenant, user.Scope);
         Assert.True(user.IsSystem);
         Assert.False(user.GrantsAllPermissions);

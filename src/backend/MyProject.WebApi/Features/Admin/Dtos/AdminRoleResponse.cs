@@ -40,7 +40,7 @@ public class AdminRoleResponse
     public IReadOnlyList<string> Permissions { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
 
     /// <summary>
-    /// The hierarchy rank. Higher rank means more authority; custom roles have rank 0.
+    /// The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
     /// </summary>
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 

@@ -8,7 +8,13 @@
 	} from '$lib/components/admin';
 	import { createCooldown } from '$lib/state';
 	import { setDynamicLabel, clearDynamicLabel } from '$lib/state/breadcrumb.svelte';
-	import { getRoleEditorState, hasPermission, isPlatformScope, Permissions } from '$lib/utils';
+	import {
+		formatBuiltInTenantRoleRanks,
+		getRoleEditorState,
+		hasPermission,
+		isPlatformScope,
+		Permissions
+	} from '$lib/utils';
 	import type { RoleDetailsNotice, RolePermissionsNotice } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -47,8 +53,11 @@
 		editor.permissionsNotice ? permissionsNoticeMessages[editor.permissionsNotice]() : undefined
 	);
 
+	let builtInRanks = $derived(formatBuiltInTenantRoleRanks(data.roles));
+
 	let roleName = $state(data.role?.name ?? '');
 	let roleDescription = $state(data.role?.description ?? '');
+	let roleRank = $state<number | null>(data.role?.rank ?? 0);
 	let selectedPermissions = $state<string[]>(data.role?.permissions ?? []);
 
 	const cooldown = createCooldown();
@@ -72,6 +81,7 @@
 			{#if isPlatform}
 				<Badge variant="outline">{m.admin_roles_platform()}</Badge>
 			{/if}
+			<Badge variant="outline">{m.admin_roles_rankBadge({ rank: data.role?.rank ?? 0 })}</Badge>
 			<span class="text-sm text-muted-foreground">
 				{m.admin_roles_userCountLabel({ count: data.role?.userCount ?? 0 })}
 			</span>
@@ -83,9 +93,12 @@
 		roleId={data.role?.id ?? ''}
 		bind:name={roleName}
 		bind:description={roleDescription}
+		bind:rank={roleRank}
 		{isSystem}
 		canEditName={editor.canEditName}
 		canEditDescription={editor.canEditDescription}
+		canEditRank={editor.canEditRank}
+		{builtInRanks}
 		notice={detailsNotice}
 		{cooldown}
 	/>

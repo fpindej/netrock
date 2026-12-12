@@ -14,7 +14,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// The permissions the role's stored claims effectively grant: platform-scope permissions on a
 /// tenant-scope role and unknown values are left out.
 /// </param>
-/// <param name="Rank">The hierarchy rank. Higher rank means more authority; custom roles have rank 0.</param>
+/// <param name="Rank">The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.</param>
 /// <param name="Scope">The role's authority scope. Custom roles are always tenant-scope.</param>
 /// <param name="GrantsAllPermissions">
 /// Whether the role implicitly grants every permission. Only a platform-scope role can: the flag is

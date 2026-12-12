@@ -4,7 +4,13 @@
  * authoritative.
  */
 
-import type { AdminRole, PermissionGroup, RoleScope } from '$lib/types';
+import type {
+	AdminRole,
+	CreateRoleRequest,
+	PermissionGroup,
+	RoleScope,
+	UpdateRoleRequest
+} from '$lib/types';
 
 /**
  * Map of role name to hierarchy rank, built from the admin roles API. Keyed by name because user
@@ -129,6 +135,11 @@ export type RolePermissionsNotice =
 export interface RoleEditorState {
 	canEditName: boolean;
 	canEditDescription: boolean;
+	/**
+	 * Whether the rank field is editable: the caller can manage the role and it is a custom role.
+	 * A system role's rank is fixed by its definition.
+	 */
+	canEditRank: boolean;
 	canEditPermissions: boolean;
 	canDelete: boolean;
 	/** Undefined exactly when the caller can manage the role. */
@@ -158,6 +169,7 @@ export function getRoleEditorState(input: RoleEditorInput): RoleEditorState {
 	return {
 		canEditName: authority.canManage && !input.isSystem,
 		canEditDescription: authority.canEditDescription,
+		canEditRank: authority.canManage && !input.isSystem,
 		canEditPermissions: authority.canManage && !input.grantsAllPermissions,
 		canDelete: authority.canManage && !input.isSystem && input.userCount === 0,
 		detailsNotice: getRoleDetailsNotice(authority),
@@ -165,7 +177,7 @@ export function getRoleEditorState(input: RoleEditorInput): RoleEditorState {
 	};
 }
 
-/** Notice for the details card (name and description). */
+/** Notice for the details card (name, description and rank). */
 function getRoleDetailsNotice({
 	hasRolesManage,
 	canManage,
@@ -189,6 +201,94 @@ function getRolePermissionsNotice(
 	// Holding a role means holding every permission it grants, so a held role the caller cannot
 	// manage is always at the caller's own rank: the rank notice is the accurate one.
 	return canEditDescription ? 'permissionsRank' : 'cannotManage';
+}
+
+/** The largest value the API's 32-bit rank field accepts. */
+const MAX_ROLE_RANK = 2_147_483_647;
+
+/**
+ * Parses the rank a user typed into a role rank field. Mirrors the server's input rule only: a
+ * whole number of at least 0 that fits the API's 32-bit integer. The upper limits (below the
+ * caller's own rank and below every platform role) are left to the server, which answers
+ * `roles_rank_insufficient` or `roles_rank_out_of_range`.
+ *
+ * @returns The rank, or `undefined` when the value is empty or not such a number.
+ */
+export function parseRoleRank(value: number | string | null | undefined): number | undefined {
+	if (value === null || value === undefined) return undefined;
+	const text = String(value).trim();
+	if (!/^\d+$/.test(text)) return undefined;
+	const rank = Number(text);
+	return rank <= MAX_ROLE_RANK ? rank : undefined;
+}
+
+/** A role request body, or `rankInvalid` when the typed rank fails {@link parseRoleRank}. */
+export type RoleRequestBody<T> =
+	{ body: T; rankInvalid?: never } | { body?: never; rankInvalid: true };
+
+/** The values of the create role dialog, as typed. */
+export interface CreateRoleFields {
+	name: string;
+	description: string;
+	/** A number input's value, so `null` while the field is empty. */
+	rank: number | string | null;
+}
+
+/**
+ * Builds the create role request: name and description trimmed (an empty description is sent as
+ * `null`) and the typed rank parsed by {@link parseRoleRank}.
+ */
+export function buildCreateRoleBody({
+	name,
+	description,
+	rank
+}: CreateRoleFields): RoleRequestBody<CreateRoleRequest> {
+	const parsedRank = parseRoleRank(rank);
+	if (parsedRank === undefined) return { rankInvalid: true };
+	return { body: { name: name.trim(), description: description.trim() || null, rank: parsedRank } };
+}
+
+/** The values of the role details card, as typed, and which of them the caller may change. */
+export interface UpdateRoleFields {
+	name: string;
+	description: string;
+	/** A number input's value, so `null` while the field is empty. */
+	rank: number | string | null;
+	canEditName: boolean;
+	canEditRank: boolean;
+}
+
+/**
+ * Builds the role update request. The name is sent only when it may be changed, and the rank only
+ * when {@link RoleEditorState.canEditRank} allows it: a rank change is never covered by the
+ * description-only exemption for a held role, so sending one there (even the current rank, or an
+ * empty field) would be refused or rejected. Only an editable rank is validated.
+ */
+export function buildUpdateRoleBody({
+	name,
+	description,
+	rank,
+	canEditName,
+	canEditRank
+}: UpdateRoleFields): RoleRequestBody<UpdateRoleRequest> {
+	const parsedRank = canEditRank ? parseRoleRank(rank) : null;
+	if (parsedRank === undefined) return { rankInvalid: true };
+	return { body: { name: canEditName ? name : null, description, rank: parsedRank } };
+}
+
+/**
+ * The built-in tenant roles with their ranks, lowest first (for example `User 100, Admin 200`),
+ * for the rank help text, so it shows where a custom role would sit. Taken from the roles list,
+ * so it follows the server's definitions. Platform roles are left out: a custom role can never
+ * reach their rank.
+ */
+export function formatBuiltInTenantRoleRanks(roles: AdminRole[]): string {
+	return roles
+		.filter((role) => role.isSystem && role.name && !isPlatformScope(role.scope))
+		.map((role) => ({ name: role.name ?? '', rank: role.rank ?? 0 }))
+		.sort((a, b) => a.rank - b.rank)
+		.map((role) => `${role.name} ${role.rank}`)
+		.join(', ');
 }
 
 /**
