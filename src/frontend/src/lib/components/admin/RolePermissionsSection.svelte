@@ -9,29 +9,43 @@
 	import { toast } from '$lib/components/ui/sonner';
 	import { invalidateAll } from '$app/navigation';
 	import type { Cooldown } from '$lib/state';
-	import type { PermissionGroup } from '$lib/types';
-	import { getDisplayedRolePermissions } from '$lib/utils';
+	import type { PermissionGroup, RoleScope } from '$lib/types';
+	import {
+		getAssignablePermissionGroups,
+		getDisplayedRolePermissions,
+		getRolePermissionsToSave
+	} from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
+		/**
+		 * The role's scope: a tenant role lists no platform permission group and never saves a
+		 * platform permission. Required, so every consumer passes it explicitly.
+		 */
+		roleScope: RoleScope | undefined;
 		permissionGroups: PermissionGroup[];
 		selectedPermissions: string[];
 		canEditPermissions: boolean;
 		/** The role implicitly grants every permission: all show checked and stay read-only. */
 		grantsAllPermissions?: boolean;
 		/**
-		 * Explains why the permissions are read-only; `undefined` exactly when they are editable.
+		 * Explains why the caller may not edit the permissions; `undefined` exactly when they may.
 		 * Required, so every consumer passes the reason explicitly.
 		 */
 		readOnlyMessage: string | undefined;
 		cooldown: Cooldown;
+		/**
+		 * The permission list failed to load: a warning replaces the choices, and nothing can be
+		 * saved until a reload succeeds.
+		 */
 		permissionsLoadFailed?: boolean;
 	}
 
 	let {
 		roleId,
+		roleScope,
 		permissionGroups,
 		selectedPermissions = $bindable(),
 		canEditPermissions,
@@ -42,10 +56,12 @@
 	}: Props = $props();
 
 	// A grants-all role is never editable here, so the all-checked display set cannot reach the
-	// bound selection or the save request.
-	let editable = $derived(canEditPermissions && !grantsAllPermissions);
+	// bound selection or the save request. Without the permission list there is nothing to choose
+	// from, so the save action is withheld too.
+	let editable = $derived(canEditPermissions && !grantsAllPermissions && !permissionsLoadFailed);
+	let assignableGroups = $derived(getAssignablePermissionGroups(permissionGroups, roleScope));
 	let displayedPermissions = $derived(
-		getDisplayedRolePermissions(selectedPermissions, permissionGroups, grantsAllPermissions)
+		getDisplayedRolePermissions(selectedPermissions, assignableGroups, grantsAllPermissions)
 	);
 
 	let isSavingPermissions = $state(false);
@@ -54,7 +70,9 @@
 		isSavingPermissions = true;
 		const { response, error } = await browserClient.PUT('/api/v1/admin/roles/{id}/permissions', {
 			params: { path: { id: roleId } },
-			body: { permissions: selectedPermissions }
+			body: {
+				permissions: getRolePermissionsToSave(selectedPermissions, permissionGroups, roleScope)
+			}
 		});
 		isSavingPermissions = false;
 
@@ -87,7 +105,7 @@
 			<ReadOnlyNotice message={readOnlyMessage} />
 		{/if}
 		<RolePermissionEditor
-			{permissionGroups}
+			permissionGroups={assignableGroups}
 			selected={displayedPermissions}
 			disabled={!editable}
 			onchange={(perms) => (selectedPermissions = perms)}

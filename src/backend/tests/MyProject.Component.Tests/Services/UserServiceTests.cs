@@ -247,7 +247,7 @@ public class UserServiceTests : IDisposable
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _userManager.CheckPasswordAsync(user, "correct").Returns(true);
 
-        // Set up a single grants-all role holder in the database
+        // Set up a single platform-operator role holder in the database
         TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
 
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
@@ -319,7 +319,7 @@ public class UserServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteAccount_SuperuserWithSecondGrantsAllHolder_Succeeds()
+    public async Task DeleteAccount_SuperuserWithSecondPlatformOperator_Succeeds()
     {
         var user = new ApplicationUser { Id = _userId, UserName = "superuser@example.com" };
         _userContext.UserId.Returns(_userId);
@@ -327,7 +327,7 @@ public class UserServiceTests : IDisposable
         _userManager.CheckPasswordAsync(user, "correct").Returns(true);
         _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
 
-        // A second user holding the grants-all role satisfies the lockout invariant.
+        // A second user holding a platform-operator role satisfies the lockout invariant.
         var superuserRole = TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = superuserRole.Id, UserId = Guid.NewGuid() });
         await _dbContext.SaveChangesAsync();

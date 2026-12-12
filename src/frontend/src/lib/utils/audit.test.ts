@@ -93,6 +93,15 @@ describe('platform job actions', () => {
 	});
 });
 
+describe('platform permission revocation', () => {
+	it('labels SystemRevokePlatformPermissions with the warning variant of other role changes', () => {
+		expect(getAuditActionLabel('SystemRevokePlatformPermissions')).toBe(
+			'Platform permissions revoked'
+		);
+		expect(getAuditActionVariant('SystemRevokePlatformPermissions')).toBe('warning');
+	});
+});
+
 describe('getAuditDescription', () => {
 	it.each([
 		['AdminTriggerJob', { jobId: 'cleanup', authorityScope: 'platform' }],

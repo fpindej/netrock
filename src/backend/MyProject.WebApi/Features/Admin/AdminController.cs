@@ -396,7 +396,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Gets all roles with user counts.
+    /// Gets all roles with user counts, scope and the permissions each role effectively grants.
     /// </summary>
     /// <returns>A list of roles with the number of users in each</returns>
     /// <response code="200">Returns the list of roles</response>
@@ -549,14 +549,15 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
 
     /// <summary>
     /// Replaces all permissions on a role. Rotates security stamps for affected users.
-    /// Superuser permissions cannot be modified. The caller must rank strictly above the role,
+    /// Superuser permissions cannot be modified, and platform permissions (the Platform permission
+    /// groups) cannot be granted to a Tenant role. The caller must rank strictly above the role,
     /// hold every permission it currently grants, and hold every permission being granted.
     /// </summary>
     /// <param name="id">The role ID</param>
     /// <param name="request">The new set of permissions</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Permissions updated successfully</response>
-    /// <response code="400">If the permissions are invalid, Superuser is targeted, or the role is at or above the caller's rank</response>
+    /// <response code="400">If the permissions are invalid, a platform permission is requested for a Tenant role, Superuser is targeted, the role is at or above the caller's rank, or the role's users kept changing while the permissions were saved (nothing was changed and the request can be retried)</response>
     /// <response code="401">If the user is not authenticated</response>
     /// <response code="403">If the user does not have the required permission, or does not hold the role's current or requested permissions</response>
     /// <response code="404">If the role was not found</response>
@@ -586,7 +587,8 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Returns all available permissions grouped by category.
+    /// Returns all available permissions grouped by category, with the scope of each category.
+    /// Permissions of a Platform category can only be granted to a Platform role.
     /// </summary>
     /// <returns>Permission groups</returns>
     /// <response code="200">Returns the permission groups</response>

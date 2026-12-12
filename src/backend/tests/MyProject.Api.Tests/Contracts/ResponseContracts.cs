@@ -24,12 +24,12 @@ internal record AdminUserListResponse(List<AdminUserResponse> Items, int TotalCo
 
 // Admin - Roles
 internal record AdminRoleResponse(Guid Id, string Name, string? Description, bool IsSystem, int UserCount,
-    int Rank, bool GrantsAllPermissions);
+    int Rank, string Scope, bool GrantsAllPermissions);
 internal record RoleDetailResponse(Guid Id, string Name, string? Description, bool IsSystem,
-    List<string> Permissions, int UserCount, int Rank, bool GrantsAllPermissions, bool CanManage,
+    List<string> Permissions, int UserCount, int Rank, string Scope, bool GrantsAllPermissions, bool CanManage,
     bool CanEditDescription);
 internal record CreateRoleResponse(Guid Id);
-internal record PermissionGroupResponse(string Category, List<string> Permissions);
+internal record PermissionGroupResponse(string Category, string Scope, List<string> Permissions);
 
 // Jobs
 internal record RecurringJobResponse(string Id, string Cron, DateTimeOffset? NextExecution,

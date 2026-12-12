@@ -1,4 +1,5 @@
 using JetBrains.Annotations;
+using MyProject.Application.Identity.Constants;
 
 namespace MyProject.WebApi.Features.Admin.Dtos;
 
@@ -33,7 +34,8 @@ public class AdminRoleResponse
     public int UserCount { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The permission claim values assigned to this role.
+    /// The permissions this role effectively grants. Platform permissions stored on a tenant role
+    /// and unknown values are left out.
     /// </summary>
     public IReadOnlyList<string> Permissions { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
 
@@ -43,7 +45,14 @@ public class AdminRoleResponse
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Whether the role implicitly grants every permission.
+    /// The authority scope of the role: Tenant for tenant administration (Admin, User and every
+    /// custom role) or Platform for platform operation (built-in system roles only).
+    /// </summary>
+    public RoleScope Scope { [UsedImplicitly] get; [UsedImplicitly] init; }
+
+    /// <summary>
+    /// Whether the role implicitly grants every permission. Only a Platform role can; always false
+    /// for a Tenant role.
     /// </summary>
     public bool GrantsAllPermissions { [UsedImplicitly] get; [UsedImplicitly] init; }
 }

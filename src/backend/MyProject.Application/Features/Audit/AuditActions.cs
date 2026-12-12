@@ -77,6 +77,14 @@ public static class AuditActions
     /// <summary>Admin updated role permissions.</summary>
     public const string AdminSetRolePermissions = "AdminSetRolePermissions";
 
+    /// <summary>
+    /// The system revoked platform-scope permissions from a tenant-scope role at startup, because
+    /// tenant-scope roles cannot hold platform permissions. They were granted before roles had a
+    /// scope, so the role's holders may have used them until this revocation. Recorded without an
+    /// acting user; the metadata names the role and the revoked permissions.
+    /// </summary>
+    public const string SystemRevokePlatformPermissions = "SystemRevokePlatformPermissions";
+
     /// <summary>User uploaded an avatar image.</summary>
     public const string AvatarUpload = "AvatarUpload";
 

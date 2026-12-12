@@ -1,3 +1,4 @@
+using System.Reflection;
 using MyProject.Application.Identity.Constants;
 
 namespace MyProject.Unit.Tests.Application;
@@ -95,5 +96,65 @@ public class AppPermissionsTests
         var totalFromCategories = AppPermissions.ByCategory.Values.Sum(list => list.Count);
 
         Assert.Equal(AppPermissions.All.Count, totalFromCategories);
+    }
+
+    [Fact]
+    public void EveryPermissionClass_ShouldDeclareItsScope()
+    {
+        // There is no default scope: a new permission class without the attribute fails here
+        // (and makes discovery throw at startup)
+        var nestedClasses = typeof(AppPermissions).GetNestedTypes(BindingFlags.Public | BindingFlags.Static);
+
+        Assert.NotEmpty(nestedClasses);
+        Assert.All(nestedClasses, type =>
+            Assert.True(type.GetCustomAttribute<PermissionScopeAttribute>() is not null,
+                $"AppPermissions.{type.Name} lacks [PermissionScope]."));
+    }
+
+    [Theory]
+    [InlineData("Users", RoleScope.Tenant)]
+    [InlineData("Roles", RoleScope.Tenant)]
+    [InlineData("OAuthProviders", RoleScope.Platform)]
+    [InlineData("Jobs", RoleScope.Platform)]
+    public void PermissionClass_ShouldDeclareExpectedScope(string category, RoleScope expected)
+    {
+        var type = typeof(AppPermissions).GetNestedType(category, BindingFlags.Public);
+
+        Assert.NotNull(type);
+        Assert.Equal(expected, type.GetCustomAttribute<PermissionScopeAttribute>()?.Scope);
+        Assert.All(AppPermissions.ByCategory[category], p => Assert.Equal(expected, p.Scope));
+    }
+
+    [Fact]
+    public void Platform_ShouldContainExactlyThePlatformScopePermissions()
+    {
+        Assert.Equal(
+            new[]
+            {
+                AppPermissions.Jobs.Manage, AppPermissions.Jobs.View,
+                AppPermissions.OAuthProviders.Manage, AppPermissions.OAuthProviders.View
+            },
+            AppPermissions.Platform.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void GetScope_ShouldReturnTheDeclaredScope()
+    {
+        Assert.Equal(RoleScope.Tenant, AppPermissions.GetScope(AppPermissions.Users.View));
+        Assert.Equal(RoleScope.Tenant, AppPermissions.GetScope(AppPermissions.Roles.Manage));
+        Assert.Equal(RoleScope.Platform, AppPermissions.GetScope(AppPermissions.Jobs.View));
+        Assert.Equal(RoleScope.Platform, AppPermissions.GetScope(AppPermissions.OAuthProviders.Manage));
+    }
+
+    [Theory]
+    [InlineData("legacy.permission")]
+    [InlineData(AppPermissions.Wildcard)]
+    [InlineData("USERS.VIEW")]
+    [InlineData("")]
+    public void GetScope_UnknownPermission_ShouldThrow(string permission)
+    {
+        var exception = Assert.Throws<ArgumentException>(() => AppPermissions.GetScope(permission));
+
+        Assert.Equal("permission", exception.ParamName);
     }
 }

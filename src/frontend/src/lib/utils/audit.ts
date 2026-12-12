@@ -56,6 +56,8 @@ export function getAuditActionLabel(action: string | undefined): string {
 			return m.audit_action_adminDeleteRole();
 		case 'AdminSetRolePermissions':
 			return m.audit_action_adminSetRolePermissions();
+		case 'SystemRevokePlatformPermissions':
+			return m.audit_action_systemRevokePlatformPermissions();
 		case 'AvatarUpload':
 			return m.audit_action_avatarUpload();
 		case 'AvatarRemove':
@@ -144,6 +146,7 @@ export function getAuditActionVariant(action: string | undefined): TimelineVaria
 		case 'AdminCreateRole':
 		case 'AdminUpdateRole':
 		case 'AdminSetRolePermissions':
+		case 'SystemRevokePlatformPermissions':
 		case 'AvatarUpload':
 		case 'AvatarRemove':
 		case 'TwoFactorRecoveryCodesRegenerated':

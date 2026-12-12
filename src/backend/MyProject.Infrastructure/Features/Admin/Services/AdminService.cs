@@ -211,10 +211,11 @@ internal class AdminService(
         }
 
         // Lockout invariant: removing this one assignment may not leave zero platform
-        // operators (a user holding two operator roles may still drop one). For the
-        // max-rank Superuser role the rank gate above fires first, so in practice the
-        // LastRoleHolder failure is only reachable for rank-0 custom roles flagged
-        // GrantsAllPermissions.
+        // operators (a user holding two operator roles may still drop one). Startup validation
+        // keeps every platform-operator definition at the highest rank of all roles, so for
+        // every seeded operator role (today only Superuser) the rank gate above fires first; the
+        // guard is defense in depth for a stored operator row outside the definitions, such as a
+        // hand-edited platform-operator role below the top rank.
         //
         // Capture, mutation and re-check share one transaction so two concurrent removals
         // against the last two platform operators cannot jointly leave zero holders, and a
@@ -527,9 +528,9 @@ internal class AdminService(
                 .Where(rc => rc.ClaimType == AppPermissions.ClaimType)
                 .Select(rc => new { rc.RoleId, rc.ClaimValue })
                 .ToListAsync(cancellationToken))
-            .GroupBy(rc => rc.RoleId)
-            .ToDictionary(g => g.Key, g => g.Select(c => c.ClaimValue!).ToList());
+            .ToLookup(rc => rc.RoleId, rc => rc.ClaimValue);
 
+        // Reported like every other reader: only the permissions each role effectively grants
         return roles
             .Select(role => new AdminRoleOutput(
                 role.Id,
@@ -537,9 +538,10 @@ internal class AdminService(
                 role.Description,
                 role.IsSystem,
                 roleCounts.GetValueOrDefault(role.Id),
-                roleClaims.GetValueOrDefault(role.Id, []),
+                RolePermissionPolicy.Effective(role.Scope, roleClaims[role.Id]),
                 role.Rank,
-                role.GrantsAllPermissions))
+                role.Scope,
+                RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions)))
             .ToList();
     }
 
@@ -798,10 +800,12 @@ internal class AdminService(
     }
 
     /// <summary>
-    /// Verifies that the caller holds everything the target role grants. A grants-all role
+    /// Verifies that the caller holds everything the target role grants. A platform-operator role
     /// carries no stored permission claims, so assigning it hands out wildcard access; the
-    /// caller must therefore hold the wildcard themselves. For other roles the stored
-    /// permission claims are required; roles granting nothing are allowed unconditionally.
+    /// caller must therefore hold the wildcard themselves. For other roles the permissions their
+    /// stored claims effectively grant are required (platform-scope permissions on a tenant-scope
+    /// role and unknown values grant nothing, so they are not required); roles granting nothing
+    /// are allowed unconditionally.
     /// </summary>
     private async Task<Result> EnforceRolePermissionEscalationAsync(ApplicationRole targetRole,
         Guid callerUserId, CancellationToken cancellationToken)

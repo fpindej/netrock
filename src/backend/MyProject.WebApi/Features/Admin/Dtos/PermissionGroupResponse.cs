@@ -1,4 +1,5 @@
 using JetBrains.Annotations;
+using MyProject.Application.Identity.Constants;
 
 namespace MyProject.WebApi.Features.Admin.Dtos;
 
@@ -11,6 +12,12 @@ public class PermissionGroupResponse
     /// The category name (e.g. "Users", "Roles").
     /// </summary>
     public string Category { [UsedImplicitly] get; [UsedImplicitly] init; } = string.Empty;
+
+    /// <summary>
+    /// The scope shared by every permission in this category. Platform permissions can only be
+    /// granted to a Platform role.
+    /// </summary>
+    public RoleScope Scope { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
     /// The permission values in this category.

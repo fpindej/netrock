@@ -89,16 +89,28 @@ public class AdminServiceTests : IDisposable
     }
 
     /// <summary>
-    /// Seeds a rank-0 custom role flagged <c>GrantsAllPermissions</c> and assigns it to the user.
-    /// This shape is not creatable through the API (<c>GrantsAllPermissions</c> is seed-only); it
-    /// exists so tests can put a grants-all holder below the caller's rank and exercise the
-    /// lockout guard branch directly.
+    /// Seeds a rank-0 custom platform-operator role (platform scope, <c>GrantsAllPermissions</c>)
+    /// and assigns it to the user. This shape is not creatable through the API (scope and
+    /// <c>GrantsAllPermissions</c> are seed-only); it exists so tests can put a platform operator
+    /// below the caller's rank and exercise the lockout guard branch directly.
     /// </summary>
-    private void SeedAssignedGrantsAllCustomRole(Guid userId)
+    private void SeedAssignedPlatformOperatorCustomRole(Guid userId)
     {
         var role = TestRoles.SeedAssigned(_dbContext, userId, "Root");
+        role.Scope = RoleScope.Platform;
         role.GrantsAllPermissions = true;
         _dbContext.SaveChanges();
+    }
+
+    /// <summary>
+    /// Creates (without persisting) a rank-0 platform-operator custom role named "Owner".
+    /// </summary>
+    private static ApplicationRole CreatePlatformOperatorOwnerRole()
+    {
+        var role = TestRoles.Create("Owner");
+        role.Scope = RoleScope.Platform;
+        role.GrantsAllPermissions = true;
+        return role;
     }
 
     private ApplicationUser SetupTargetAsUser(bool emailConfirmed = true)
@@ -332,15 +344,14 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AssignRole_GrantsAllRole_CallerWithoutWildcard_ReturnsForbidden()
+    public async Task AssignRole_PlatformOperatorRole_CallerWithoutWildcard_ReturnsForbidden()
     {
-        // A grants-all role has no stored claims; assigning it hands out wildcard access.
+        // A platform-operator role has no stored claims; assigning it hands out wildcard access.
         // An admin holding users.assign_roles but not the wildcard must be blocked.
         SetupCallerAsAdmin(AppPermissions.Users.AssignRoles, AppPermissions.Users.View);
         SetupTargetAsUser();
 
-        var ownerRole = TestRoles.Create("Owner");
-        ownerRole.GrantsAllPermissions = true;
+        var ownerRole = CreatePlatformOperatorOwnerRole();
         _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
 
         var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("Owner"));
@@ -353,19 +364,63 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AssignRole_GrantsAllRole_SuperuserCaller_Succeeds()
+    public async Task AssignRole_PlatformOperatorRole_SuperuserCaller_Succeeds()
     {
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = SetupTargetAsUser();
 
-        var ownerRole = TestRoles.Create("Owner");
-        ownerRole.GrantsAllPermissions = true;
+        var ownerRole = CreatePlatformOperatorOwnerRole();
         _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
         _userManager.IsInRoleAsync(target, "Owner").Returns(false);
         _userManager.AddToRoleAsync(target, "Owner").Returns(IdentityResult.Success);
 
         var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("Owner"));
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task AssignRole_GrantsAllTenantRole_RequiresOnlyItsPermittedClaims()
+    {
+        // The grants-all flag is inert on a tenant-scope role, so assigning it hands out only its
+        // permitted claims and the caller needs no wildcard
+        SetupCallerAsAdmin(AppPermissions.Users.View);
+        var target = SetupTargetAsUser();
+
+        var ownerRole = TestRoles.Create("Owner");
+        ownerRole.GrantsAllPermissions = true;
+        _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
+        _roleManager.GetClaimsAsync(ownerRole).Returns(
+            [new Claim(AppPermissions.ClaimType, AppPermissions.Users.View)]);
+        _userManager.IsInRoleAsync(target, "Owner").Returns(false);
+        _userManager.AddToRoleAsync(target, "Owner").Returns(IdentityResult.Success);
+
+        var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("Owner"));
+
+        Assert.True(result.IsSuccess);
+    }
+
+    [Fact]
+    public async Task AssignRole_TenantRoleWithInertClaims_DoesNotRequireThem()
+    {
+        // A platform permission and an unknown value stored on a tenant-scope role grant nothing,
+        // so the caller does not need to hold them to assign the role
+        SetupCallerAsAdmin(AppPermissions.Users.View);
+        var target = SetupTargetAsUser();
+
+        var customRole = new ApplicationRole { Id = Guid.NewGuid(), Name = "LegacyRole" };
+        _roleManager.FindByNameAsync("LegacyRole").Returns(customRole);
+        _roleManager.GetClaimsAsync(customRole).Returns(
+        [
+            new Claim(AppPermissions.ClaimType, AppPermissions.Users.View),
+            new Claim(AppPermissions.ClaimType, AppPermissions.Jobs.Manage),
+            new Claim(AppPermissions.ClaimType, "legacy.permission")
+        ]);
+        _userManager.IsInRoleAsync(target, "LegacyRole").Returns(false);
+        _userManager.AddToRoleAsync(target, "LegacyRole").Returns(IdentityResult.Success);
+
+        var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("LegacyRole"));
 
         Assert.True(result.IsSuccess);
     }
@@ -455,14 +510,13 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RemoveRole_LastGrantsAllHolder_ReturnsFailure()
+    public async Task RemoveRole_LastPlatformOperatorHolder_ReturnsFailure()
     {
-        // Removing the only assignment of any grants-all role would lock everyone out.
+        // Removing the only assignment of any platform-operator role would lock everyone out.
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
 
-        var ownerRole = TestRoles.Create("Owner");
-        ownerRole.GrantsAllPermissions = true;
+        var ownerRole = CreatePlatformOperatorOwnerRole();
         _dbContext.Roles.Add(ownerRole);
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
         await _dbContext.SaveChangesAsync();
@@ -477,14 +531,13 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task RemoveRole_GrantsAllRole_SecondHolderUnblocksRemoval()
+    public async Task RemoveRole_PlatformOperatorRole_SecondHolderUnblocksRemoval()
     {
-        // A second user holding another grants-all role satisfies the lockout invariant.
+        // A second user holding another platform-operator role satisfies the lockout invariant.
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
 
-        var ownerRole = TestRoles.Create("Owner");
-        ownerRole.GrantsAllPermissions = true;
+        var ownerRole = CreatePlatformOperatorOwnerRole();
         _dbContext.Roles.Add(ownerRole);
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
         await _dbContext.SaveChangesAsync();
@@ -507,8 +560,7 @@ public class AdminServiceTests : IDisposable
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
 
-        var ownerRole = TestRoles.Create("Owner");
-        ownerRole.GrantsAllPermissions = true;
+        var ownerRole = CreatePlatformOperatorOwnerRole();
         _dbContext.Roles.Add(ownerRole);
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
         await _dbContext.SaveChangesAsync();
@@ -528,6 +580,29 @@ public class AdminServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.LastRoleHolder, result.Error);
+    }
+
+    [Fact]
+    public async Task RemoveRole_LastHolderOfGrantsAllTenantRole_IsNotGuarded()
+    {
+        // The grants-all flag is inert on a tenant-scope role, so its last holder is not a
+        // platform operator and the lockout guard does not apply
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+
+        var ownerRole = TestRoles.Create("Owner");
+        ownerRole.GrantsAllPermissions = true;
+        _dbContext.Roles.Add(ownerRole);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
+        await _dbContext.SaveChangesAsync();
+
+        _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
+        _userManager.IsInRoleAsync(target, "Owner").Returns(true);
+        _userManager.RemoveFromRoleAsync(target, "Owner").Returns(IdentityResult.Success);
+
+        var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "Owner");
+
+        Assert.True(result.IsSuccess);
     }
 
     #endregion
@@ -718,13 +793,13 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task DeleteUser_LastAdmin_Succeeds()
     {
-        // Superuser (rank 3) can delete the last Admin (rank 2) - only grants-all roles are protected
+        // Superuser (rank 3) can delete the last Admin (rank 2) - only platform-operator roles are protected
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
 
-        // Only 1 user in Admin role - this should not block deletion (Admin does not grant all permissions)
+        // Only 1 user in Admin role - this should not block deletion (Admin is not a platform-operator role)
         TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.Admin);
 
         _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
@@ -735,21 +810,40 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteUser_LastGrantsAllHolder_ReturnsFailure()
+    public async Task DeleteUser_LastPlatformOperator_ReturnsFailure()
     {
-        // Caller is an Admin (rank 2, not grants-all); the target is the only holder of a
-        // rank-0 role flagged GrantsAllPermissions, so the hierarchy check passes and the
-        // lockout check is what blocks the deletion. Ranks are resolved from the database.
+        // Caller is an Admin (rank 2, not an operator); the target is the only holder of a
+        // rank-0 platform-operator role, so the hierarchy check passes and the lockout check is
+        // what blocks the deletion. Ranks are resolved from the database.
         SetupCallerAsAdmin();
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
-        SeedAssignedGrantsAllCustomRole(_targetId);
+        SeedAssignedPlatformOperatorCustomRole(_targetId);
 
         var result = await _sut.DeleteUserAsync(_callerId, _targetId);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
+    }
+
+    [Fact]
+    public async Task DeleteUser_OnlyHolderOfGrantsAllTenantRole_IsNotGuarded()
+    {
+        // The grants-all flag is inert on a tenant-scope role, so its only holder is not a
+        // platform operator and the lockout guard does not block the deletion
+        SetupCallerAsAdmin();
+
+        var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        var role = TestRoles.SeedAssigned(_dbContext, _targetId, "Root");
+        role.GrantsAllPermissions = true;
+        await _dbContext.SaveChangesAsync();
+        _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
+
+        var result = await _sut.DeleteUserAsync(_callerId, _targetId);
+
+        Assert.True(result.IsSuccess);
     }
 
     [Fact]
@@ -785,16 +879,16 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteUser_GrantsAllCustomRoleHolder_SecondHolderUnblocksDeletion()
+    public async Task DeleteUser_PlatformOperatorCustomRoleHolder_SecondHolderUnblocksDeletion()
     {
-        // A second user holding a grants-all role unblocks deleting a grants-all holder.
-        // The caller is a Superuser (the second holder); the target holds a rank-0
-        // grants-all role so the hierarchy check passes. Ranks are resolved from the database.
+        // A second platform operator unblocks deleting a platform operator. The caller is a
+        // Superuser (the second operator); the target holds a rank-0 platform-operator role so
+        // the hierarchy check passes. Ranks are resolved from the database.
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
-        SeedAssignedGrantsAllCustomRole(_targetId);
+        SeedAssignedPlatformOperatorCustomRole(_targetId);
 
         _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
 
@@ -812,7 +906,7 @@ public class AdminServiceTests : IDisposable
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
-        SeedAssignedGrantsAllCustomRole(_targetId);
+        SeedAssignedPlatformOperatorCustomRole(_targetId);
 
         _userManager.DeleteAsync(target).Returns(_ =>
         {
@@ -964,10 +1058,52 @@ public class AdminServiceTests : IDisposable
         var custom = result.First(r => r.Name == "Custom");
         Assert.True(admin.IsSystem);
         Assert.Equal(2, admin.Rank);
+        Assert.Equal(RoleScope.Tenant, admin.Scope);
         Assert.False(admin.GrantsAllPermissions);
         Assert.False(custom.IsSystem);
         Assert.Equal(0, custom.Rank);
+        Assert.Equal(RoleScope.Tenant, custom.Scope);
         Assert.False(custom.GrantsAllPermissions);
+    }
+
+    [Fact]
+    public async Task GetRoles_ReportsGrantsAllOnlyForPlatformOperatorRoles()
+    {
+        var superuserRole = TestRoles.Create(AppRoles.Superuser);
+        var grantsAllTenantRole = TestRoles.Create("Root");
+        grantsAllTenantRole.GrantsAllPermissions = true;
+
+        _dbContext.Roles.AddRange(superuserRole, grantsAllTenantRole);
+        await _dbContext.SaveChangesAsync();
+        _roleManager.Roles.Returns(_dbContext.Roles);
+
+        var result = await _sut.GetRolesAsync();
+
+        var superuser = result.Single(r => r.Name == AppRoles.Superuser);
+        Assert.Equal(RoleScope.Platform, superuser.Scope);
+        Assert.True(superuser.GrantsAllPermissions);
+        var root = result.Single(r => r.Name == "Root");
+        Assert.Equal(RoleScope.Tenant, root.Scope);
+        Assert.False(root.GrantsAllPermissions);
+    }
+
+    [Fact]
+    public async Task GetRoles_ReportsOnlyEffectivePermissions()
+    {
+        // A tenant-scope role drops platform permissions and unknown values; a platform-scope
+        // role keeps its platform permissions
+        var adminRole = TestRoles.SeedAssigned(_dbContext, Guid.NewGuid(), AppRoles.Admin,
+            AppPermissions.Users.View, AppPermissions.Jobs.View, "legacy.permission");
+        var platformRole = TestRoles.SeedAssigned(_dbContext, Guid.NewGuid(), "PlatformSupport",
+            AppPermissions.Jobs.View);
+        platformRole.Scope = RoleScope.Platform;
+        await _dbContext.SaveChangesAsync();
+        _roleManager.Roles.Returns(_dbContext.Roles);
+
+        var result = await _sut.GetRolesAsync();
+
+        Assert.Equal([AppPermissions.Users.View], result.Single(r => r.Id == adminRole.Id).Permissions);
+        Assert.Equal([AppPermissions.Jobs.View], result.Single(r => r.Id == platformRole.Id).Permissions);
     }
 
     [Fact]

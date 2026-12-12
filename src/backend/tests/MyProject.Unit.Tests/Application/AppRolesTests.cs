@@ -54,6 +54,7 @@ public class AppRolesTests
         var superuser = AppRoles.Definitions.Single(d => d.Name == AppRoles.Superuser);
 
         Assert.Equal(3, superuser.Rank);
+        Assert.Equal(RoleScope.Platform, superuser.Scope);
         Assert.True(superuser.IsSystem);
         Assert.True(superuser.GrantsAllPermissions);
         Assert.Empty(superuser.DefaultPermissions);
@@ -65,6 +66,7 @@ public class AppRolesTests
         var admin = AppRoles.Definitions.Single(d => d.Name == AppRoles.Admin);
 
         Assert.Equal(2, admin.Rank);
+        Assert.Equal(RoleScope.Tenant, admin.Scope);
         Assert.True(admin.IsSystem);
         Assert.False(admin.GrantsAllPermissions);
         Assert.Contains(AppPermissions.Users.View, admin.DefaultPermissions);
@@ -80,21 +82,19 @@ public class AppRolesTests
         var user = AppRoles.Definitions.Single(d => d.Name == AppRoles.User);
 
         Assert.Equal(1, user.Rank);
+        Assert.Equal(RoleScope.Tenant, user.Scope);
         Assert.True(user.IsSystem);
         Assert.False(user.GrantsAllPermissions);
         Assert.Empty(user.DefaultPermissions);
     }
 
     [Fact]
-    public void Definitions_GrantsAllRoles_ShouldCarryMaximumRank()
+    public void Definitions_Superuser_ShouldBeTheOnlyPlatformRole()
     {
-        // The lockout invariant relies on grants-all roles sitting at the top of the
-        // hierarchy; the seeder enforces the same rule at startup.
-        var maxRank = AppRoles.Definitions.Max(d => d.Rank);
+        // The seeder validates the scope rules at startup; this pins the shipped shape
+        var platformRoles = AppRoles.Definitions.Where(d => d.Scope == RoleScope.Platform).Select(d => d.Name);
 
-        Assert.All(
-            AppRoles.Definitions.Where(d => d.GrantsAllPermissions),
-            d => Assert.Equal(maxRank, d.Rank));
+        Assert.Equal([AppRoles.Superuser], platformRoles);
     }
 
     [Fact]

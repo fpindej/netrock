@@ -7,6 +7,7 @@ import type { components } from '$lib/api/v1';
 export type User = components['schemas']['UserResponse'];
 export type AdminUser = components['schemas']['AdminUserResponse'];
 export type AdminRole = components['schemas']['AdminRoleResponse'];
+export type RoleScope = components['schemas']['RoleScope'];
 export type PermissionGroup = components['schemas']['PermissionGroupResponse'];
 export type AuditEvent = components['schemas']['AuditEventResponse'];
 export type Job = components['schemas']['RecurringJobResponse'];

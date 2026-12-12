@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Caching.Hybrid;
-using MyProject.Application.Caching.Constants;
 using MyProject.Application.Features.Admin;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
@@ -11,6 +10,7 @@ using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Admin.Extensions;
+using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
@@ -23,7 +23,7 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// <para>
 /// Role authority: updating, deleting or setting the permissions of a role requires the caller's
 /// hierarchy rank to be strictly above the role's rank <b>and</b> the caller to hold every
-/// permission the role effectively grants (a grants-all caller holds everything). Rank alone
+/// permission the role effectively grants (a platform operator holds everything). Rank alone
 /// does not protect custom roles, which are rank 0 and therefore below every <c>User</c> holder.
 /// A description-only edit of a role the caller holds is exempt, so operators can document their
 /// own role. The caller's authority comes from <see cref="IRoleAuthorityResolver"/> in the current
@@ -31,10 +31,15 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// role mutation endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/> and
 /// <see cref="RoleDetailOutput.CanEditDescription"/>.
 /// </para>
+/// <para>
+/// Scope: what a role grants is read through <see cref="RolePermissionPolicy.Effective"/>, so
+/// platform-scope permissions stored on a tenant-scope role are never reported or counted, and
+/// only a platform-operator role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>) grants
+/// everything. Platform-scope permissions cannot be assigned to a tenant-scope role.
+/// </para>
 /// </summary>
 internal class RoleManagementService(
     RoleManager<ApplicationRole> roleManager,
-    UserManager<ApplicationUser> userManager,
     MyProjectDbContext dbContext,
     HybridCache hybridCache,
     IAuditService auditService,
@@ -53,8 +58,9 @@ internal class RoleManagementService(
             return Result<RoleDetailOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
         }
 
-        var permissions = await roleManager.GetPermissionClaimsAsync(role);
-        IReadOnlyList<string> effectivePermissions = role.GrantsAllPermissions
+        var permissions = await roleManager.GetGrantedPermissionsAsync(role);
+        var isPlatformOperatorRole = RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions);
+        IReadOnlyList<string> effectivePermissions = isPlatformOperatorRole
             ? [AppPermissions.Wildcard]
             : permissions;
 
@@ -77,7 +83,8 @@ internal class RoleManagementService(
             permissions,
             userCount,
             role.Rank,
-            role.GrantsAllPermissions,
+            role.Scope,
+            isPlatformOperatorRole,
             canManage,
             canEditDescription));
     }
@@ -100,7 +107,8 @@ internal class RoleManagementService(
         var role = new ApplicationRole
         {
             Name = input.Name,
-            Description = input.Description
+            Description = input.Description,
+            Scope = RoleScope.Tenant
         };
 
         var result = await roleManager.CreateAsync(role);
@@ -254,7 +262,9 @@ internal class RoleManagementService(
             return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
         }
 
-        if (role.GrantsAllPermissions)
+        // Only a platform-operator role is fixed: a grants-all flag on a tenant-scope role grants
+        // nothing, so such a role is edited like any other tenant-scope role.
+        if (RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions))
         {
             return Result.Failure(ErrorMessages.Roles.PlatformOperatorPermissionsFixed);
         }
@@ -275,6 +285,16 @@ internal class RoleManagementService(
             return Result.Failure(ErrorMessages.Roles.InvalidPermission);
         }
 
+        // A tenant-scope role can never grant a platform-scope permission, so storing one is
+        // rejected rather than silently ignored. Checked after the authority and validity checks
+        // (every value is a defined permission here) and before the escalation guard, so a
+        // platform permission the caller does not hold reports the scope violation.
+        if (role.Scope != RoleScope.Platform
+            && input.Permissions.Any(p => AppPermissions.GetScope(p) == RoleScope.Platform))
+        {
+            return Result.Failure(ErrorMessages.Roles.PlatformPermissionNotAssignable);
+        }
+
         // Escalation guard: callers cannot grant permissions they don't hold
         var escalationResult = await escalationGuard.EnsureCallerHoldsAllAsync(callerUserId,
             input.Permissions, ErrorMessages.Roles.CannotGrantUnheldPermission, cancellationToken);
@@ -287,39 +307,53 @@ internal class RoleManagementService(
         // exactly the set the role grants after the change
         var distinctPermissions = input.Permissions.Distinct(StringComparer.Ordinal).ToList();
 
-        var strategy = dbContext.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
+        IReadOnlyList<Guid> rotatedUserIds;
+        try
         {
-            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            rotatedUserIds = await dbContext.CommitRoleChangeAsync(async () =>
+            {
+                // Replaces every stored permission claim, including values the role does not
+                // effectively grant (a platform permission on a tenant-scope role, an unknown
+                // value), which the role detail never returns and so never sends back
+                var storedClaims = await dbContext.RoleClaims
+                    .Where(rc => rc.RoleId == roleId && rc.ClaimType == AppPermissions.ClaimType)
+                    .ToListAsync(cancellationToken);
+                dbContext.RoleClaims.RemoveRange(storedClaims);
 
-            // Bulk-remove existing permission claims
-            await dbContext.RoleClaims
-                .Where(rc => rc.RoleId == roleId && rc.ClaimType == AppPermissions.ClaimType)
-                .ExecuteDeleteAsync(cancellationToken);
+                dbContext.RoleClaims.AddRange(distinctPermissions.Select(permission =>
+                    new IdentityRoleClaim<Guid>
+                    {
+                        RoleId = roleId,
+                        ClaimType = AppPermissions.ClaimType,
+                        ClaimValue = permission
+                    }));
 
-            // Bulk-add new permission claims
-            dbContext.RoleClaims.AddRange(distinctPermissions.Select(permission =>
-                new IdentityRoleClaim<Guid>
-                {
-                    RoleId = roleId,
-                    ClaimType = AppPermissions.ClaimType,
-                    ClaimValue = permission
-                }));
-            await dbContext.SaveChangesAsync(cancellationToken);
+                // The holders' access tokens carry the old permissions, so they re-authenticate
+                return await dbContext.RotateRoleHolderStampsAsync(roleId, cancellationToken);
+            }, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Nothing was committed: the role keeps its previous permissions until a retry succeeds
+            logger.LogWarning(
+                "Permissions of role '{RoleId}' were not updated: the role's claims or users kept changing concurrently",
+                roleId);
+            return Result.Failure(ErrorMessages.Roles.PermissionsUpdateConflict);
+        }
 
-            // Rotate security stamps for all users in this role to force re-auth
-            await RotateSecurityStampsForRoleAsync(roleId, cancellationToken);
-
-            await transaction.CommitAsync(cancellationToken);
-        });
+        await hybridCache.EvictUserAuthCachesAsync(rotatedUserIds);
 
         logger.LogInformation("Permissions updated for role '{RoleName}' (ID '{RoleId}'): [{Permissions}]",
             role.Name, roleId, string.Join(", ", input.Permissions));
+        logger.LogInformation(
+            "Rotated security stamps for {UserCount} user(s) in role '{RoleId}'", rotatedUserIds.Count, roleId);
 
+        // Not cancellable: the change is committed, and an audit save cancelled by a client
+        // disconnect stays pending for a later save that this request never makes
         await auditService.LogAsync(AuditActions.AdminSetRolePermissions, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
             metadata: BuildSetPermissionsAuditMetadata(role.Name, distinctPermissions),
-            ct: cancellationToken);
+            ct: CancellationToken.None);
 
         return Result.Success();
     }
@@ -327,9 +361,11 @@ internal class RoleManagementService(
     /// <inheritdoc />
     public IReadOnlyList<PermissionGroupOutput> GetAllPermissions()
     {
+        // Scope is declared per category, so every permission of a group shares it
         return AppPermissions.ByCategory
             .Select(kvp => new PermissionGroupOutput(
                 kvp.Key,
+                kvp.Value[0].Scope,
                 kvp.Value.Select(p => p.Value).ToList()))
             .ToList();
     }
@@ -402,35 +438,4 @@ internal class RoleManagementService(
             role = roleName,
             permissions = grantedPermissions.Order(StringComparer.Ordinal).ToList()
         });
-
-    /// <summary>
-    /// Rotates security stamps for all users in a role, invalidating their current access tokens.
-    /// Refresh tokens are intentionally preserved so the frontend can silently re-authenticate
-    /// and obtain a new JWT with updated permission claims - avoiding a disruptive sign-out.
-    /// </summary>
-    private async Task RotateSecurityStampsForRoleAsync(Guid roleId,
-        CancellationToken cancellationToken)
-    {
-        var userIds = await dbContext.UserRoles
-            .Where(ur => ur.RoleId == roleId)
-            .Select(ur => ur.UserId)
-            .ToListAsync(cancellationToken);
-
-        if (userIds.Count == 0) return;
-
-        // Load all affected users in a single query
-        var users = await dbContext.Users
-            .Where(u => userIds.Contains(u.Id))
-            .ToListAsync(cancellationToken);
-
-        foreach (var user in users)
-        {
-            await userManager.UpdateSecurityStampAsync(user);
-            await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(user.Id), cancellationToken);
-            await hybridCache.RemoveAsync(CacheKeys.User(user.Id), cancellationToken);
-        }
-
-        logger.LogInformation(
-            "Rotated security stamps for {UserCount} user(s) in role '{RoleId}'", users.Count, roleId);
-    }
 }
