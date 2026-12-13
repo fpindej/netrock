@@ -1,38 +1,19 @@
 ---
-description: Add a rate limit policy to an endpoint
+description: Throttle an endpoint or protect it from abuse with a new rate limit policy (429) - RateLimitPolicies.cs, RateLimitingOptions.cs, RateLimiterExtensions.cs and the appsettings files. State-changing admin and job endpoints reuse AdminMutations instead.
 user-invocable: true
 ---
 
-Adds a rate limit policy.
+State-changing admin and job endpoints reuse `RateLimitPolicies.AdminMutations`; add a new policy only for a different audience or budget.
 
-## Steps
+Copy the `AdminMutations` policy end to end:
 
-1. Add a constant to `src/backend/MyProject.WebApi/Shared/RateLimitPolicies.cs`:
-   ```csharp
-   public const string MyPolicy = "my-policy";
-   ```
-2. Add a nested configuration class inside `RateLimitingOptions` in `src/backend/MyProject.WebApi/Options/RateLimitingOptions.cs` (extend `FixedWindowPolicyOptions`):
-   ```csharp
-   public sealed class MyPolicyLimitOptions : FixedWindowPolicyOptions
-   {
-       public MyPolicyLimitOptions()
-       {
-           PermitLimit = 10;
-           Window = TimeSpan.FromMinutes(1);
-           QueueLimit = 0;
-       }
-   }
-   ```
-3. Add the property to `RateLimitingOptions` (same file):
-   ```csharp
-   [Required]
-   [ValidateObjectMembers]
-   public MyPolicyLimitOptions MyPolicy { get; init; } = new();
-   ```
-4. Register in `src/backend/MyProject.WebApi/Extensions/RateLimiterExtensions.cs` using existing helpers:
-   - `AddIpPolicy(...)` for unauthenticated endpoints (partitions by IP)
-   - `AddUserPolicy(...)` for authenticated endpoints (partitions by user identity)
-5. Add config section to both `appsettings.json` and `appsettings.Development.json`
-6. Apply to endpoints: `[EnableRateLimiting(RateLimitPolicies.MyPolicy)]`
-7. Add `[ProducesResponseType(StatusCodes.Status429TooManyRequests)]` to the endpoint
-8. Verify: `dotnet build src/backend/MyProject.slnx`
+- `src/backend/MyProject.WebApi/Shared/RateLimitPolicies.cs`: the constant (kebab-case name).
+- `src/backend/MyProject.WebApi/Options/RateLimitingOptions.cs`: a nested `{Name}LimitOptions : FixedWindowPolicyOptions` with ctor defaults, plus a `[Required] [ValidateObjectMembers]` property.
+- `src/backend/MyProject.WebApi/Extensions/RateLimiterExtensions.cs`: register with `AddIpPolicy` (anonymous endpoints, partitioned by IP) or `AddUserPolicy` (authenticated, partitioned by user).
+- The endpoint, as in `src/backend/MyProject.WebApi/Features/Admin/JobsController.cs`: `[EnableRateLimiting(RateLimitPolicies.X)]`, `[ProducesResponseType(StatusCodes.Status429TooManyRequests)]` without `typeof`, and a `/// <response code="429">` doc line.
+
+## Traps
+
+- Add the section to `appsettings.json`, `appsettings.Development.json` and `appsettings.Testing.json`. The Testing file sets every policy to `PermitLimit` 10000. Without it, API tests fall back to the strict ctor defaults and start returning 429.
+- `PermitLimit` must be 1-10000 (`MyProject.Api.Tests/Validation/RateLimitingOptionsValidationTests.cs`).
+- Update the policy list in the Rate Limiting row of `docs/features.md`.

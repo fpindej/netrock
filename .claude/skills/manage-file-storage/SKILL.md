@@ -1,46 +1,45 @@
 ---
-description: Swap or remove the file storage provider (S3-compatible, RustFS locally)
+description: Swap the S3-compatible file storage provider (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2) or remove file storage and avatars entirely - RustFS in the AppHost, FileStorage config, avatar upload endpoints and UI.
 user-invocable: true
 argument-hint: "[swap|remove]"
 ---
 
-Swaps S3 provider or removes file storage entirely.
+## Swap provider
 
-## Swap S3 Provider (Cloudflare R2, DigitalOcean Spaces, etc.)
+No code change for most providers: `S3FileStorageService` speaks the standard S3 API. Set the `FileStorage__*` env vars on the API: `Endpoint`, `AccessKey`, `SecretKey`, `BucketName`, `UseSSL=true`, and `Region` (`auto` for R2, the region name for Spaces). Production credentials must never be the defaults. The checklist lives in `docs/before-you-ship.md` (File storage).
 
-No code changes needed - `S3FileStorageService` uses the standard S3 API. Only configuration:
+Traps in `src/backend/MyProject.Infrastructure/Features/FileStorage/Extensions/ServiceCollectionExtensions.cs`:
 
-Set the `FileStorage__*` environment variables on your API container:
+- The client always uses `ForcePathStyle = true`, and `Region` maps to `AuthenticationRegion`.
+- Checksums are `WHEN_REQUIRED` for broad S3-compatible support. On AWS S3, switch both `RequestChecksumCalculation` and `ResponseChecksumValidation` to `WHEN_SUPPORTED` in code. The `AWS_*_CHECKSUM_*` env vars do not override values set in code.
+- The API creates the bucket itself on the first S3 health check or upload (`S3FileStorageService.EnsureBucketExistsAsync`). Pre-create it only when the provider's keys lack CreateBucket permission.
 
-```env
-# Cloudflare R2
-FileStorage__Endpoint=https://<account-id>.r2.cloudflarestorage.com
-FileStorage__AccessKey=<R2-access-key>
-FileStorage__SecretKey=<R2-secret-key>
-FileStorage__BucketName=my-bucket
-FileStorage__UseSSL=true
-FileStorage__Region=auto
+## Remove file storage
 
-# DigitalOcean Spaces
-FileStorage__Endpoint=https://<region>.digitaloceanspaces.com
-FileStorage__AccessKey=<spaces-key>
-FileStorage__SecretKey=<spaces-secret>
-FileStorage__BucketName=my-space
-FileStorage__UseSSL=true
-FileStorage__Region=<region>
-```
+**AppHost** (`src/backend/MyProject.AppHost/`): in `Program.cs`, the RustFS `storage` resource, the `storage-*` parameters, `.WaitFor(storage)` and every `FileStorage__*` `WithEnvironment`; the `storage-*` entries under `Parameters` in its `appsettings.json`; the `CommunityToolkit.Aspire.Hosting.RustFs` `PackageReference` in the AppHost csproj and its `PackageVersion`.
 
-Pre-create the bucket in your provider's console. Restart - no rebuild needed.
+**Backend:**
+- `Application/Features/FileStorage/`, `Application/Features/Avatar/` (`IImageProcessingService`), `Infrastructure/Features/FileStorage/`, `Infrastructure/Features/Avatar/`.
+- The `AddFileStorageServices` and `AddAvatarServices` calls in `src/backend/MyProject.WebApi/Program.cs`.
+- The S3 health check in `WebApi/Extensions/HealthCheckExtensions.cs`.
+- The avatar actions in `UsersController` and `Features/Users/Dtos/UploadAvatar/`.
+- `AWSSDK.S3`, `SkiaSharp` and `SkiaSharp.NativeAssets.Linux.NoDependencies`: remove them from `Directory.Packages.props` and from the `PackageReference`s in `MyProject.Infrastructure.csproj`.
 
-## Remove File Storage Entirely
+**`HasAvatar`:** this is a schema change and a breaking API change. It lives on `ApplicationUser` (`Infrastructure/Features/Authentication/Models/ApplicationUser.cs`) and flows through `UserOutput`, `AdminUserOutput`, `UserResponse`, `AdminUserResponse`, `UserMapper`, `AdminMapper`, `UserService` and `AdminService`.
+- Regenerate the frontend types with /gen-types (`.claude/skills/gen-types/SKILL.md`) and note the change in the commit body.
+- Migration: see /new-entity (`.claude/skills/new-entity/SKILL.md`). The template adds none and lists the change under Heads-up; a derived project adds one.
 
-1. **Infrastructure:** Remove the RustFS `storage` resource, its `storage-*` parameters, and the `FileStorage__*` env wiring from `MyProject.AppHost/Program.cs`; remove the `storage-user` / `storage-password` entries from the AppHost `appsettings.json`
-2. **Backend:** Remove `Application/Features/FileStorage/`, `Application/Features/Avatar/`, `Infrastructure/Features/FileStorage/`, `Infrastructure/Features/Avatar/`
-3. **Entity:** Remove `HasAvatar` from `ApplicationUser`
-4. **Endpoints:** Remove avatar endpoints from `UsersController`, `UploadAvatar/` DTOs
-5. **DTOs:** Remove `HasAvatar` from `UserOutput`, `AdminUserOutput`, `UserResponse`, `AdminUserResponse`, mappers
-6. **DI:** Remove `AddFileStorageServices()` and `AddAvatarServices()` from `Program.cs`
-7. **NuGet:** Remove `AWSSDK.S3`, `SkiaSharp`, `SkiaSharp.NativeAssets.Linux.NoDependencies`, `CommunityToolkit.Aspire.Hosting.RustFs` from `Directory.Packages.props` (and the RustFs reference from the AppHost `.csproj`)
-8. **Frontend:** Remove `AvatarDialog.svelte`, update `ProfileHeader.svelte` and `UserNav.svelte` to remove avatar image
-9. **Config:** Remove `FileStorage` section from all `appsettings*.json`
-10. **Health check:** Remove S3 health check from `HealthCheckExtensions.cs`
+**Audit:** remove `AuditActions.AvatarUpload` and `AvatarRemove`, their cases in `src/frontend/src/lib/utils/audit.ts`, and the `audit_action_avatar*` keys in every locale.
+
+**Frontend:**
+- In `$lib/components/profile/`: `AvatarDialog`, `AvatarSelectStep`, `AvatarCropStep` and their exports in the `index.ts` barrel.
+- The avatar image in `ProfileHeader.svelte` and `$lib/components/layout/UserNav.svelte`.
+- `$lib/utils/crop.ts`, `crop.test.ts` and the `crop` export in `$lib/utils/index.ts`.
+- `src/frontend/src/messages/{en,cs}/avatars.json`, and the avatar mentions in `dashboard.json`.
+
+**Tests:** `UsersControllerTests`, `ImageProcessingServiceTests`, `FileStorageOptionsValidationTests`, the `HasAvatar` fields in `ResponseContracts`, `AdminMapperPiiTests`, `UserServiceTests` and `AdminServiceTests`.
+
+**Config and docs:**
+- The `FileStorage` section in every `appsettings*.json`.
+- `docs/before-you-ship.md` (File storage), `docs/features.md`, `docs/development.md` (RustFS mentions) and the `+5`/`+6` rows of the port table in `docs/troubleshooting.md`.
+- The resource list of the `MyProject.AppHost/Program.cs` entry in FILEMAP.md Singleton Files.

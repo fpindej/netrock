@@ -1,62 +1,23 @@
 ---
-description: Add a transactional email template using Fluid (Liquid)
+description: Send a new kind of email or notification - a Fluid (Liquid) template trio in Infrastructure/Features/Email/Templates, a model record in EmailTemplateModels.cs, the renderer allow-list and an EmailTemplateNames constant.
 user-invocable: true
 ---
 
-Adds a transactional email template using Fluid (Liquid).
+Copy the invitation email end to end:
 
-Each email has a 3-file pattern plus a model record.
+- Templates: `src/backend/MyProject.Infrastructure/Features/Email/Templates/invitation.liquid`, `invitation.subject.liquid`, `invitation.text.liquid`.
+- Model: `InvitationModel` in `src/backend/MyProject.Application/Features/Email/Models/EmailTemplateModels.cs`.
+- Name constant: `src/backend/MyProject.Application/Features/Email/EmailTemplateNames.cs`.
+- Call site: `SendSafeAsync(EmailTemplateNames.Invitation, ...)` in `src/backend/MyProject.Infrastructure/Features/Admin/Services/AdminService.cs`.
+- Tests: `src/backend/tests/MyProject.Component.Tests/Services/FluidEmailTemplateRendererTests.cs` (subject, HTML variable injection, text variant).
 
-## Steps
+## Couplings and traps
 
-**1. Create the model record** in `src/backend/MyProject.Application/Features/Email/Models/EmailTemplateModels.cs`:
-
-```csharp
-/// <summary>
-/// Model for the order-confirmation template. Exposed as <c>order_number</c> and <c>total</c> in Liquid.
-/// </summary>
-public record OrderConfirmationModel(string OrderNumber, string Total);
-```
-
-Properties auto-map to snake_case Liquid variables (`OrderNumber` -> `order_number`).
-
-**2. Create 3 template files** in `src/backend/MyProject.Infrastructure/Features/Email/Templates/`:
-
-- `order-confirmation.liquid` - HTML body fragment (injected into `_base.liquid` via `{{ body | raw }}`):
-  ```html
-  <h2 style="margin: 0 0 20px 0; font-size: 22px; font-weight: 700; color: #333333;">Order Confirmed</h2>
-  <p style="margin: 0 0 16px 0;">Your order <strong>{{ order_number }}</strong> totaling {{ total }} has been confirmed.</p>
-  ```
-- `order-confirmation.subject.liquid` - Subject line (plain text, no HTML)
-- `order-confirmation.text.liquid` - Plain text body (optional but recommended)
-
-All marked as **EmbeddedResource** (verify `.csproj` has `<EmbeddedResource Include="Features\Email\Templates\*.liquid" />`).
-
-**3. Add the model type to the allow-list** in `FluidEmailTemplateRenderer.AllowedModelTypes`:
-
-```csharp
-typeof(OrderConfirmationModel),
-```
-
-Templates can only read allow-listed types: `AllowListMemberAccessStrategy` denies member access to anything else, and a value converter renders every other object as nil (so `ToString()` never leaks). Model properties must be `string`. `AllowListMemberAccessStrategyTests` fails if a model record is missing from the set.
-
-**4. Use in a service:**
-
-```csharp
-await templatedEmailSender.SendSafeAsync("order-confirmation",
-    new OrderConfirmationModel(order.Number, order.FormattedTotal),
-    customer.Email, cancellationToken);
-```
-
-**5. Add tests** in `FluidEmailTemplateRendererTests.cs` - test subject rendering, HTML variable injection, and plain text variant.
-
-**6. Verify:** `dotnet test src/backend/MyProject.slnx -c Release`
-
-## Conventions
-
-- Template names: kebab-case (`order-confirmation`, not `orderConfirmation`)
-- HTML templates: inline styles (email clients ignore `<style>` blocks in fragments)
-- `_base.liquid` provides the wrapper (header with `{{ app_name }}`, card, footer) - fragments provide inner content only
-- HTML body: `HtmlEncoder.Default` (XSS-safe). Subject/plain text: unencoded
-- Subject: static text or config-sourced variables only - never raw user input
-- `{{ app_name }}` is automatically available from `EmailOptions.FromName`
+- Names are kebab-case. Model properties map to snake_case Liquid variables (`OrderNumber` -> `order_number`).
+- Model properties must be `string` or `string?` (`AllowListMemberAccessStrategyTests.EmailModels_ExposeOnlyStringProperties`).
+- Add the model type to `FluidEmailTemplateRenderer.AllowedModelTypes` (`Infrastructure/Features/Email/Services/FluidEmailTemplateRenderer.cs`). Templates can read only allow-listed types, and every other object renders as nil so `ToString()` never leaks. `RendererOptions_AllowEveryEmailModelType` fails when a model is missing.
+- The `.liquid` file is an HTML fragment injected into `_base.liquid` through `{{ body | raw }}`. Use inline styles: email clients drop `<style>` in fragments. The templates are embedded by the `Features\Email\Templates\*.liquid` glob in `MyProject.Infrastructure.csproj`, so no csproj edit is needed.
+- The HTML body is encoded with `HtmlEncoder.Default`. The subject and plain-text body are not encoded, so the subject must never contain raw user input.
+- `{{ app_name }}` comes from `EmailOptions.FromName` automatically.
+- Rendered emails, links included, are persisted as Hangfire job payloads (`EmailDeliveryJob`). Put nothing secret in them beyond the intended link.
+- Update the template list in the Email row of `docs/features.md`.

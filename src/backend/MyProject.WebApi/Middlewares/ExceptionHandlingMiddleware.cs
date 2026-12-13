@@ -11,7 +11,6 @@ namespace MyProject.WebApi.Middlewares;
 /// Catches unhandled exceptions and maps them to standardized <see cref="ProblemDetails"/> JSON responses.
 /// </summary>
 /// <remarks>
-/// <para>Pattern documented in .claude/skills/backend-conventions/SKILL.md.</para>
 /// <para>
 /// This middleware runs ahead of <see cref="RequestLogEnrichmentMiddleware"/>, so the events it logs carry
 /// no actor tags. An unhandled exception is therefore also attached to the request-completion event through
