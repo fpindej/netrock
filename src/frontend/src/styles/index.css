@@ -12,6 +12,9 @@
 /* Dark mode variant */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Short landscape viewports (a phone on its side): too short to stack content, wide enough for two columns */
+@custom-variant landscape-short (@media (orientation: landscape) and (max-height: 30rem));
+
 /* Design tokens and theme variables */
 @import './themes.css';
 

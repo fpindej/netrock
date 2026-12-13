@@ -233,22 +233,15 @@ export type RoleRequestBody<T> =
 export interface CreateRoleFields {
 	name: string;
 	description: string;
-	/** A number input's value, so `null` while the field is empty. */
-	rank: number | string | null;
 }
 
 /**
  * Builds the create role request: name and description trimmed (an empty description is sent as
- * `null`) and the typed rank parsed by {@link parseRoleRank}.
+ * `null`). It sends no rank, so every new role starts in No authority (rank 0) and is placed
+ * afterwards with Move.
  */
-export function buildCreateRoleBody({
-	name,
-	description,
-	rank
-}: CreateRoleFields): RoleRequestBody<CreateRoleRequest> {
-	const parsedRank = parseRoleRank(rank);
-	if (parsedRank === undefined) return { rankInvalid: true };
-	return { body: { name: name.trim(), description: description.trim() || null, rank: parsedRank } };
+export function buildCreateRoleBody({ name, description }: CreateRoleFields): CreateRoleRequest {
+	return { name: name.trim(), description: description.trim() || null };
 }
 
 /** The values of the role details card, as typed, and which of them the caller may change. */

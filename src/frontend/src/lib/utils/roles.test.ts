@@ -630,21 +630,17 @@ describe('getRolePermissionsToSave', () => {
 });
 
 describe('buildCreateRoleBody', () => {
-	it('trims the text fields and sends the parsed rank', () => {
-		expect(
-			buildCreateRoleBody({ name: '  Support ', description: ' Help desk ', rank: 150 })
-		).toEqual({ body: { name: 'Support', description: 'Help desk', rank: 150 } });
+	it('trims the text fields and sends no rank, so the role starts in No authority', () => {
+		const body = buildCreateRoleBody({ name: '  Support ', description: ' Help desk ' });
+
+		expect(body).toEqual({ name: 'Support', description: 'Help desk' });
+		expect(body).not.toHaveProperty('rank');
 	});
 
-	it('sends an empty description as null and the default rank 0', () => {
-		expect(buildCreateRoleBody({ name: 'Support', description: '   ', rank: 0 })).toEqual({
-			body: { name: 'Support', description: null, rank: 0 }
-		});
-	});
-
-	it.each([null, '', -1, 1.5, '2147483648'])('reports rank %s as invalid', (rank) => {
-		expect(buildCreateRoleBody({ name: 'Support', description: '', rank })).toEqual({
-			rankInvalid: true
+	it('sends an empty description as null', () => {
+		expect(buildCreateRoleBody({ name: 'Support', description: '   ' })).toEqual({
+			name: 'Support',
+			description: null
 		});
 	});
 });

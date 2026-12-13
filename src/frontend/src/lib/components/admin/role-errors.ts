@@ -22,3 +22,24 @@ export const roleAuthorityErrorMessages: ErrorMessagesByCode = {
 	roles_platform_permission_not_assignable: m.admin_roles_platformPermissionNotAssignable,
 	roles_permissions_update_conflict: m.admin_roles_permissionsUpdateConflict
 };
+
+/**
+ * Translations for the error codes of moving a role (`PUT /api/v1/admin/roles/{id}/position`):
+ * the role-authority codes above, the rank codes worded as levels (the Move dialog shows no rank
+ * number), `roles_position_no_room`,
+ * `roles_position_anchor_not_found`, `roles_position_conflict` (the roles changed meanwhile;
+ * nothing changed, so the places are loaded again), `roles_role_not_found` and
+ * `validation_failed` (a place the server no longer accepts, such as the role as its own anchor).
+ */
+export const rolePlacementErrorMessages: ErrorMessagesByCode = {
+	...roleAuthorityErrorMessages,
+	roles_rank_insufficient: m.admin_roles_positionRankInsufficient,
+	roles_rank_out_of_range: m.admin_roles_positionOutOfRange,
+	roles_system_role_rank_cannot_be_changed: m.admin_roles_positionSystemRoleFixed,
+	roles_rank_requires_verified_holders: m.admin_roles_positionRequiresVerifiedHolders,
+	roles_position_no_room: m.admin_roles_positionNoRoom,
+	roles_position_anchor_not_found: m.admin_roles_positionAnchorNotFound,
+	roles_position_conflict: m.admin_roles_positionConflict,
+	roles_role_not_found: m.admin_roles_positionRoleNotFound,
+	validation_failed: m.admin_roles_positionInvalid
+};
