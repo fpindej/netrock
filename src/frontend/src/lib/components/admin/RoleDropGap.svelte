@@ -18,7 +18,9 @@
      floats over the spacing above the row, and its drop band covers that spacing, rail included,
      reaching only a few pixels into the cards around it (never their drag handles). A "Join this
      level" label it overlaps sits above it (see `RoleDropZone`). The line between the levels shows
-     only while the pointer is over the place, so it does not stack on the levels' outlines. -->
+     only while the pointer is over the place: a hairline in the middle of the spacing between
+     the levels, which should leave it clear of the "Join this level" outlines on either side, and
+     short of their ends, so the two read apart. -->
 <li aria-hidden="true" class="relative z-10 h-0">
 	<div
 		data-role-drop={target.index}
@@ -26,8 +28,9 @@
 	>
 		<div class="relative flex min-w-0 flex-1 items-center justify-center">
 			{#if active}
-				<span class="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-primary"
-				></span>
+				<!-- A hairline in the middle of the spacing, short of the ends, so it stays clear of
+				     the neighbouring levels' outlines. No translate: it stays on a whole pixel. -->
+				<span class="absolute inset-x-6 top-1/2 h-px rounded-full bg-primary"></span>
 			{/if}
 			<span
 				class={cn(

@@ -160,9 +160,10 @@ export function createRoleDrag(feedback: RoleDragFeedback) {
 const ROLE_DRAG_THRESHOLD = 4;
 
 /**
- * How far, in pixels, the pointer moves after the places appeared, or after the ladder moved under
- * it, before the place under it is highlighted and takes a drop. A nudge on a handle that ends
- * while the places load never reaches it, so it never drops anywhere.
+ * How far, in pixels, the pointer moves after the places appeared, or after a highlighted place
+ * moved away from under it, before the place under it is highlighted and takes a drop. A drag that
+ * is already this far from its press when the places appear counts as moved. A nudge on a handle
+ * that ends while the places load never reaches it, so it never drops anywhere.
  */
 const ROLE_DRAG_ARM_DISTANCE = 8;
 
@@ -204,10 +205,11 @@ export interface RoleDragPointerOptions {
  * Turns pointer events on the ladder into a drag: a left mouse press on a handle becomes a drag
  * once the pointer moves `ROLE_DRAG_THRESHOLD` pixels, and a release drops the role only on the
  * highlighted place. A place is highlighted only by the pointer moving onto it on purpose: once
- * the places are loaded, and again whenever the ladder moves under a still pointer (a scroll), the
- * pointer must move `ROLE_DRAG_ARM_DISTANCE` pixels from where it was before anything under it is
- * highlighted. So a place that was under the pointer when it appeared never takes a drop from a
- * nudge, and a release before that cancels. Anything else cancels too: a release elsewhere, a
+ * the places are loaded (unless the drag is already that far from its press), and again whenever a
+ * scroll moves the highlighted place from under the pointer, the pointer must move
+ * `ROLE_DRAG_ARM_DISTANCE` pixels from where it was before anything under it is highlighted. A
+ * scroll alone never highlights a place. So a place that was under the pointer when it appeared
+ * never takes a drop from a nudge, and a release before that cancels. Anything else cancels too: a release elsewhere, a
  * released button seen on a move, Escape, a cancelled pointer or the window losing focus.
  */
 export function createRoleDragPointer(options: RoleDragPointerOptions) {
@@ -222,8 +224,8 @@ export function createRoleDragPointer(options: RoleDragPointerOptions) {
 	let pointer: { x: number; y: number } | null = null;
 	let hovered: number | null = null;
 	/**
-	 * Where the pointer was when the places appeared or last moved under it; null before the
-	 * places loaded. Nothing is highlighted until the pointer moves far enough from it.
+	 * Where the pointer was when the places appeared or a highlighted place left it; null before
+	 * the places loaded. Nothing is highlighted until the pointer moves far enough from it.
 	 */
 	let settledAt: { x: number; y: number } | null = null;
 	/** Whether the pointer moved far enough from `settledAt` to highlight places. */
@@ -243,9 +245,12 @@ export function createRoleDragPointer(options: RoleDragPointerOptions) {
 	}
 
 	/**
-	 * The place to highlight with the pointer at `at`. Only a move (`moved`) highlights a place;
-	 * a refresh keeps the highlighted place while it is still under the pointer and otherwise
-	 * clears it and waits for the pointer to move again.
+	 * The place to highlight with the pointer at `at`. When the places first appear, a drag already
+	 * the arm distance from its press highlights the place under it, and a shorter one waits for
+	 * the pointer to move on. After that only a move (`moved`) highlights a new place; a refresh
+	 * keeps the highlighted place while it is still under the pointer, and once it is gone clears
+	 * it and waits for the pointer to move on again. A refresh with nothing highlighted changes
+	 * nothing, so the moves made between refreshes still add up.
 	 */
 	function placeAt(at: { x: number; y: number }, moved: boolean): number | null {
 		if (drag.state.phase !== 'ready') {
@@ -255,13 +260,23 @@ export function createRoleDragPointer(options: RoleDragPointerOptions) {
 		}
 		const hit = hitTest(at.x, at.y);
 		if (settledAt === null) {
-			// The places just appeared: what is under the pointer now was not pointed at.
+			// The places just appeared. A drag already the arm distance from its press is
+			// deliberate: the pointer was taken there on purpose, and since the places float over
+			// the ladder nothing slid under it, so it is armed now. A shorter one may be a nudge
+			// on the handle: what is under it now was not pointed at.
+			if (press && Math.hypot(at.x - press.x, at.y - press.y) >= ROLE_DRAG_ARM_DISTANCE) {
+				settledAt = at;
+				armed = true;
+				return hit;
+			}
 			settle(at);
 			return null;
 		}
 		if (!moved) {
 			if (hit !== null && hit === hovered) return hit;
-			settle(at);
+			// Only a lost highlight holds off the next one; otherwise the moves made between
+			// refreshes (an auto-scroll refreshes every frame) still add up to the arm distance.
+			if (hovered !== null) settle(at);
 			return null;
 		}
 		if (!armed) {
@@ -344,8 +359,10 @@ export function createRoleDragPointer(options: RoleDragPointerOptions) {
 
 		/**
 		 * Checks the place under the still pointer after the ladder changed under it: the places
-		 * loaded, the page scrolled or auto-scrolled. It never highlights a new place: one that is
-		 * no longer under the pointer is cleared, and the pointer must move on before the next.
+		 * loaded, the page scrolled or auto-scrolled. Once the places loaded it highlights the
+		 * place under a drag already the arm distance from its press; otherwise it never
+		 * highlights a new place: one that is no longer under the pointer is cleared, and the
+		 * pointer must move on before the next.
 		 */
 		refresh(): void {
 			if (press?.started && pointer) set(pointer, placeAt(pointer, false));

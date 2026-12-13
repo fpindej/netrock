@@ -362,7 +362,7 @@ describe('createRoleDragPointer', () => {
 
 		pointer.move(moveTo(14, 10));
 		expect(drag.start).toHaveBeenCalledWith(AUDITOR);
-		// The place under the pointer when the places appear is not highlighted.
+		// After a short drag, the place under the pointer when the places appear is not highlighted.
 		expect(views.at(-1)).toEqual({ pointer: { x: 14, y: 10 }, hovered: null });
 	});
 
@@ -379,8 +379,8 @@ describe('createRoleDragPointer', () => {
 		expect(pointer.pressed).toBe(false);
 	});
 
-	it('cancels a release on a place that was never highlighted, as when the ladder shifted', () => {
-		// The places load while the pointer is still: nothing was highlighted at its point.
+	it('cancels a release after the places loaded when nothing was highlighted yet', () => {
+		// No refresh ran since the places loaded, so nothing was highlighted at the pointer.
 		const { pointer, drag } = pointerSetup({ phase: 'loading', role: AUDITOR });
 		pointer.down(AUDITOR, press);
 		pointer.move(moveTo(40, 40));
@@ -410,23 +410,62 @@ describe('createRoleDragPointer', () => {
 		expect(drag.drop).toHaveBeenCalledWith(null);
 	});
 
-	it('arms a place under the pointer when the places appear only after the pointer moves 8px', () => {
+	it('after a short drag, arms a place under the pointer only once it moves 8px on', () => {
 		const { pointer, drag, views, setPlace } = pointerSetup({ phase: 'loading', role: AUDITOR });
 		pointer.down(AUDITOR, press);
-		pointer.move(moveTo(40, 40));
+		pointer.move(moveTo(16, 10));
 
 		drag.state = READY;
 		setPlace(3);
 		pointer.refresh();
 		expect(views.at(-1)?.hovered).toBeNull();
 
-		pointer.move(moveTo(45, 40));
+		pointer.move(moveTo(21, 10));
 		expect(views.at(-1)?.hovered).toBeNull();
 
-		pointer.move(moveTo(48, 40));
-		expect(views.at(-1)).toEqual({ pointer: { x: 48, y: 40 }, hovered: 3 });
+		pointer.move(moveTo(24, 10));
+		expect(views.at(-1)).toEqual({ pointer: { x: 24, y: 10 }, hovered: 3 });
 
-		pointer.up({ pointerId: 1, x: 48, y: 40 });
+		pointer.up({ pointerId: 1, x: 24, y: 10 });
+		expect(drag.drop).toHaveBeenCalledWith(3);
+	});
+
+	it('drops a drag that went far and stopped before the places loaded on the place under it', () => {
+		const { pointer, drag, views, setPlace } = pointerSetup({ phase: 'loading', role: AUDITOR });
+		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(50, 10));
+		expect(views.at(-1)?.hovered).toBeNull();
+
+		drag.state = READY;
+		setPlace(3);
+		pointer.refresh();
+		expect(views.at(-1)).toEqual({ pointer: { x: 50, y: 10 }, hovered: 3 });
+
+		pointer.up({ pointerId: 1, x: 50, y: 10 });
+		expect(drag.drop).toHaveBeenCalledWith(3);
+	});
+
+	it('adds up the moves made between refreshes, as during an auto-scroll', () => {
+		const { pointer, drag, views, setPlace } = pointerSetup({ phase: 'loading', role: AUDITOR });
+		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(14, 10));
+		drag.state = READY;
+		setPlace(null);
+		pointer.refresh();
+
+		// Each frame scrolls (a refresh with nothing highlighted), then the pointer moves 3px.
+		setPlace(3);
+		pointer.refresh();
+		pointer.move(moveTo(17, 10));
+		pointer.refresh();
+		pointer.move(moveTo(20, 10));
+		expect(views.at(-1)?.hovered).toBeNull();
+		pointer.refresh();
+		expect(views.at(-1)?.hovered).toBeNull();
+		pointer.move(moveTo(23, 10));
+		expect(views.at(-1)).toEqual({ pointer: { x: 23, y: 10 }, hovered: 3 });
+
+		pointer.up({ pointerId: 1, x: 23, y: 10 });
 		expect(drag.drop).toHaveBeenCalledWith(3);
 	});
 
@@ -460,6 +499,22 @@ describe('createRoleDragPointer', () => {
 		pointer.move(moveTo(42, 40));
 		expect(views.at(-1)?.hovered).toBeNull();
 		pointer.up({ pointerId: 1, x: 42, y: 40 });
+		expect(drag.drop).toHaveBeenCalledWith(null);
+	});
+
+	it('never highlights a place a scroll brings under an armed pointer with nothing highlighted', () => {
+		const { pointer, drag, views, setPlace } = pointerSetup();
+		setPlace(null);
+		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(14, 10));
+		pointer.move(moveTo(50, 10));
+		expect(views.at(-1)?.hovered).toBeNull();
+
+		setPlace(3);
+		pointer.refresh();
+		expect(views.at(-1)?.hovered).toBeNull();
+
+		pointer.up({ pointerId: 1, x: 50, y: 10 });
 		expect(drag.drop).toHaveBeenCalledWith(null);
 	});
 

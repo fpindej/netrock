@@ -125,8 +125,9 @@
 		pointerDrag.cancel();
 	}
 
-	// The places rendered (as overlays, so nothing moved): note where the still pointer is, so only
-	// a deliberate move from there highlights a place (see `createRoleDragPointer`).
+	// The places rendered (as overlays, so nothing moved): a drag already far from its press takes
+	// the place under the pointer; after a shorter one only a deliberate move from where the pointer
+	// is now highlights a place (see `createRoleDragPointer`).
 	$effect(() => {
 		void dropTargets;
 		void tick().then(() => pointerDrag.refresh());
