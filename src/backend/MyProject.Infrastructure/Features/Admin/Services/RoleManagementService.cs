@@ -52,7 +52,7 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// <para>
 /// Placement: <see cref="GetRolePlacementsAsync"/> and <see cref="SetRolePositionAsync"/> place a
 /// role relative to other roles through <see cref="RolePlacementCalculator"/>, the same rank rules
-/// (<see cref="RoleRankRules.FindViolation(int, int)"/>, <see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>)
+/// (<see cref="RoleRankRules.FindViolation(int, int, int)"/>, <see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>)
 /// and authority rule as a rank update. A move runs in one serializable transaction with a single
 /// save, writing the concurrency stamp of every role it changes. Known limitation: a rank set by
 /// create or update is not serializable, so it can interleave with a move; a role the move does not

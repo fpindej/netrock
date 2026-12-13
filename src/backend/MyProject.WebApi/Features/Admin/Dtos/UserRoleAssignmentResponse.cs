@@ -29,6 +29,12 @@ public class UserRoleAssignmentResponse
     public int TargetRank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
+    /// The roles the caller holds at callerRank, sorted by name. Several when roles tie, empty when
+    /// the caller holds no roles.
+    /// </summary>
+    public IReadOnlyList<RoleReferenceResponse> CallerHighestRoles { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
+
+    /// <summary>
     /// The roles the user holds at targetRank, sorted by name. Several when roles tie, empty when the
     /// user holds no roles.
     /// </summary>

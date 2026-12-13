@@ -197,6 +197,7 @@ internal static class AdminMapper
         Relation = output.Relation,
         CallerRank = output.CallerRank,
         TargetRank = output.TargetRank,
+        CallerHighestRoles = output.CallerHighestRoles.Select(r => r.ToResponse()).ToList(),
         TargetHighestRoles = output.TargetHighestRoles.Select(r => r.ToResponse()).ToList(),
         CanManage = output.CanManage,
         CanAssignRoles = output.CanAssignRoles,

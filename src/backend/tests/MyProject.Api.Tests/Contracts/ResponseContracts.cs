@@ -42,8 +42,8 @@ internal record RolePositionResponse(int Rank, List<Guid> RespacedRoleIds);
 
 // Admin - User role assignment
 internal record UserRoleAssignmentResponse(string Relation, int CallerRank, int TargetRank,
-    List<RoleReferenceResponse> TargetHighestRoles, bool CanManage, bool CanAssignRoles, bool CanManageTwoFactor,
-    bool CanViewAuditTrail, List<AssignedRoleResponse> CurrentRoles, List<AssignableRoleResponse> AssignableRoles);
+    List<RoleReferenceResponse> CallerHighestRoles, List<RoleReferenceResponse> TargetHighestRoles, bool CanManage,
+    bool CanAssignRoles, bool CanManageTwoFactor, bool CanViewAuditTrail, List<AssignedRoleResponse> CurrentRoles, List<AssignableRoleResponse> AssignableRoles);
 internal record AssignedRoleResponse(Guid Id, string Name, int Rank, string Scope, bool IsSystem, bool CanRemove,
     string? LockReason);
 internal record AssignableRoleResponse(Guid Id, string Name, int Rank, string Scope, bool IsSystem, bool CanAssign,

@@ -583,11 +583,8 @@ internal class AdminService(
         // name with a held one is never reported as held
         var heldRoleIds = target.RoleIds.ToHashSet();
 
-        var targetHighestRoles = catalog
-            .Where(entry => heldRoleIds.Contains(entry.Role.Id) && entry.Role.Rank == target.HierarchyRank)
-            .Select(entry => new RoleReferenceOutput(entry.Role.Id, entry.Role.Name ?? string.Empty))
-            .OrderBy(role => role.Name, StringComparer.Ordinal)
-            .ToList();
+        var callerHighestRoles = HighestRoles(caller);
+        var targetHighestRoles = HighestRoles(target);
 
         var currentRoles = catalog
             .Where(entry => heldRoleIds.Contains(entry.Role.Id))
@@ -618,6 +615,7 @@ internal class AdminService(
             relation,
             caller.HierarchyRank,
             target.HierarchyRank,
+            callerHighestRoles,
             targetHighestRoles,
             outranks && PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.Manage]),
             outranks && canAssignRoles,
@@ -626,6 +624,18 @@ internal class AdminService(
             isSelf || outranks,
             currentRoles,
             assignableRoles));
+
+        // The roles held at the authority's rank, by id like every other match here. An empty
+        // authority holds no roles, so it names none.
+        List<RoleReferenceOutput> HighestRoles(UserAuthority authority)
+        {
+            var roleIds = authority.RoleIds.ToHashSet();
+            return catalog
+                .Where(entry => roleIds.Contains(entry.Role.Id) && entry.Role.Rank == authority.HierarchyRank)
+                .Select(entry => new RoleReferenceOutput(entry.Role.Id, entry.Role.Name ?? string.Empty))
+                .OrderBy(role => role.Name, StringComparer.Ordinal)
+                .ToList();
+        }
     }
 
     /// <inheritdoc />

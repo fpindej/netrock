@@ -490,10 +490,12 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var callerId = Guid.NewGuid();
         var userId = Guid.NewGuid();
         var userRoleId = Guid.NewGuid();
+        var adminRoleId = Guid.NewGuid();
         var auditorId = Guid.NewGuid();
         _factory.AdminService.GetUserRoleAssignmentAsync(callerId, userId, Arg.Any<CancellationToken>())
             .Returns(Result<UserRoleAssignmentOutput>.Success(new UserRoleAssignmentOutput(
-                UserHierarchyRelation.CallerOutranks, 200, 100, [new RoleReferenceOutput(userRoleId, "User")],
+                UserHierarchyRelation.CallerOutranks, 200, 100, [new RoleReferenceOutput(adminRoleId, "Admin")],
+                [new RoleReferenceOutput(userRoleId, "User")],
                 true, true, false, true,
                 [new AssignedRoleOutput(userRoleId, "User", 100, RoleScope.Tenant, true, true, null)],
                 [
@@ -510,6 +512,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.NotNull(body);
         Assert.Equal("CallerOutranks", body.Relation);
         Assert.Equal((200, 100), (body.CallerRank, body.TargetRank));
+        Assert.Equal(new RoleReferenceResponse(adminRoleId, "Admin"), Assert.Single(body.CallerHighestRoles));
         Assert.Equal(new RoleReferenceResponse(userRoleId, "User"), Assert.Single(body.TargetHighestRoles));
         Assert.True(body.CanManage);
         Assert.True(body.CanAssignRoles);
@@ -529,7 +532,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var userId = Guid.NewGuid();
         _factory.AdminService.GetUserRoleAssignmentAsync(Arg.Any<Guid>(), userId, Arg.Any<CancellationToken>())
             .Returns(Result<UserRoleAssignmentOutput>.Success(new UserRoleAssignmentOutput(
-                UserHierarchyRelation.SameRank, 200, 200, [], false, false, false, false,
+                UserHierarchyRelation.SameRank, 200, 200, [], [], false, false, false, false,
                 [
                     new AssignedRoleOutput(Guid.NewGuid(), "Admin", 200, RoleScope.Tenant, true, false,
                         RoleAssignmentLockReason.TargetNotOutranked)

@@ -4982,6 +4982,11 @@ export interface components {
 			 */
 			targetRank?: number;
 			/**
+			 * @description The roles the caller holds at callerRank, sorted by name. Several when roles tie, empty when
+			 *     the caller holds no roles.
+			 */
+			callerHighestRoles?: components['schemas']['RoleReferenceResponse'][];
+			/**
 			 * @description The roles the user holds at targetRank, sorted by name. Several when roles tie, empty when the
 			 *     user holds no roles.
 			 */

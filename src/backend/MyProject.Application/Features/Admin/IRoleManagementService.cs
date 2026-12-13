@@ -139,7 +139,8 @@ public interface IRoleManagementService
     /// The role must be a tenant custom role the caller manages (otherwise
     /// <c>roles_system_role_rank_cannot_be_changed</c> or <c>roles_rank_insufficient</c>, 400, or
     /// <c>roles_target_permissions_unheld</c>, 403); the anchor must be another tenant role
-    /// (<c>roles_position_anchor_not_found</c>, 400); the place must be below the caller's rank
+    /// (<c>roles_position_anchor_not_found</c>, 400; an anchor equal to the route id is refused
+    /// earlier by the controller with <c>validation_failed</c>, 400); the place must be below the caller's rank
     /// (<c>roles_rank_insufficient</c>, 400) and inside the tenant rank range
     /// (<c>roles_rank_out_of_range</c>, 400, never reached while every stored tenant rank is valid);
     /// raising the role needs every holder verified (<c>roles_rank_requires_verified_holders</c>, 400);

@@ -271,7 +271,8 @@ internal static class RolePlacementCalculator
             RolePlacementFailure.TargetOutOfRange or RolePlacementFailure.TargetAtOrAboveCaller
                 => RolePlacementLockReason.AtOrAboveCallerRank,
             RolePlacementFailure.HoldersNotVerified => RolePlacementLockReason.HoldersNotVerified,
-            // No room, and any failure added later, never reads as placeable
+            // No room, an anchor that is not found (ListOptions only anchors to listed tenant roles,
+            // so it never offers one) and any failure added later never read as placeable
             _ => RolePlacementLockReason.NoRoom
         };
     }
