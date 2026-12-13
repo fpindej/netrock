@@ -40,7 +40,8 @@ init_data() {
     SKIP_FILES=(init.sh init.ps1)
     SKIP_EXTENSIONS=(png jpg jpeg gif ico webp woff woff2 ttf otf pdf zip)
 
-    # Step 12 (10.1). A trailing slash marks a directory.
+    # Step 12 (10.1). A trailing slash marks a directory. Mirrored by the
+    # template-identity job in .github/workflows/init-scripts.yml.
     CLEANUP_PATHS=(init.sh init.ps1 .init/ docs/initialization.md 'docs/sessions/2*.md'
         docs/sessions/assets/ .claude/skills/init-verify/ .github/workflows/claude.yml
         .github/workflows/claude-code-review.yml .github/workflows/init-scripts.yml)
@@ -2367,6 +2368,7 @@ step_verify() {
         handle_failure 10
     fi
 
+    # Same markers as the template-identity job in .github/workflows/init-scripts.yml.
     if scan_files 1 'fpindej/netrock' 'discord.gg/' 'pindej.cz'; then
         for f in ${SCAN_FILES[@]+"${SCAN_FILES[@]}"}; do
             links="${links:+$links, }$f"

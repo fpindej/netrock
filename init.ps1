@@ -132,6 +132,7 @@ $script:StepExitCodes = @{
 }
 
 # Removed by step 12 (section 10.1). Kind: file, dir or sessions (docs/sessions/2*.md).
+# Mirrored by the template-identity job in .github/workflows/init-scripts.yml.
 $script:CleanupItems = @(
     @{ Path = 'init.sh'; Kind = 'file'; Required = $true },
     @{ Path = 'init.ps1'; Kind = 'file'; Required = $true },
@@ -152,6 +153,7 @@ $script:GnuFlagMap = @(
     @('--keep-on-failure', '-KeepOnFailure'), @('--help', '-Help')
 )
 
+# Same markers as the template-identity job in .github/workflows/init-scripts.yml.
 $script:TemplateLinkMarkers = @('fpindej/netrock', 'discord.gg/', 'pindej.cz')
 $script:DotnetEnvironment = @{ DOTNET_NOLOGO = '1'; MSBUILDDISABLENODEREUSE = '1'; DOTNET_CLI_USE_MSBUILD_SERVER = '0' }
 $script:GitEnvironment = @{ GIT_TERMINAL_PROMPT = '0' }

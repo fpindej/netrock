@@ -17,6 +17,11 @@ name: Init scripts
 #   rollback, --keep-on-failure, rerun on an initialized tree and the ZIP download
 #   (no repository) path.
 #
+# Outside the spec, a drift guard:
+# - template-identity: runs on every push and PR, whatever changed. No file that
+#   survives init may carry the template's links (fpindej/netrock, discord.gg/,
+#   pindej.cz), the markers init warns about as "Template links remain".
+#
 # The trigger deliberately has no top-level `paths:` filter. Path-filtering the
 # whole workflow would stop init-scripts-passed from reporting on unrelated PRs,
 # leaving a required status check pending forever. Same shape as ci.yml: a changes
@@ -943,12 +948,125 @@ jobs:
           Check ((Get-Status $dir).Count -eq 0) 'working tree clean'
           Complete-Checks
 
-  # changes must stay in needs: if it fails, every other job is skipped and the gate
-  # would otherwise pass with nothing run.
+  # Always runs: a link added to a surviving doc breaks init no matter which paths
+  # the PR touched, and the smoke only runs when init paths change.
+  template-identity:
+    name: Template identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Same markers as init.sh (scan_files in step_verify) and init.ps1
+      # ($script:TemplateLinkMarkers). Overlay sources are scanned too: init copies
+      # them over their targets, so their content survives under another path.
+      - name: No template links in files that survive init
+        run: |
+          set -euo pipefail
+          # Mirrors CLEANUP_PATHS in init.sh and $script:CleanupItems in init.ps1:
+          # change all three together. A trailing slash marks a directory.
+          cleanup=(init.sh init.ps1 .init/ docs/initialization.md 'docs/sessions/2*.md'
+            docs/sessions/assets/ .claude/skills/init-verify/ .github/workflows/claude.yml
+            .github/workflows/claude-code-review.yml .github/workflows/init-scripts.yml)
+          markers=(fpindej/netrock discord.gg/ pindej.cz)
+          overlay=.init/overlay
+          remove_list=.init/remove.txt
+          for p in "$overlay" "$remove_list"; do
+            [ -e "$p" ] || { echo "::error::$p is missing"; exit 1; }
+          done
+
+          dropped=()
+          # Identity removals, parsed as init does: skip blank and # lines, strip CR.
+          while IFS= read -r line || [ -n "$line" ]; do
+            line=${line%$'\r'}
+            case $line in '' | '#'*) continue ;; esac
+            [ -n "${line//[[:space:]]/}" ] || continue
+            dropped+=("$line")
+          done <"$remove_list"
+          # Overlay targets: init replaces them with the overlay copy.
+          overlay_files=()
+          while IFS= read -r -d '' f; do
+            overlay_files+=("$overlay/$f")
+            dropped+=("$f")
+          done < <(git -C "$overlay" ls-files -z)
+          [ ${#overlay_files[@]} -gt 0 ] || { echo "::error::$overlay has no tracked files"; exit 1; }
+
+          is_dropped() {
+            local f=$1 p rest
+            for p in "${dropped[@]}"; do
+              [[ $f == "$p" ]] && return 0
+            done
+            for p in "${cleanup[@]}"; do
+              case $p in
+                # Follows init's removal glob, which does not descend into
+                # subfolders, so a nested session file survives and is scanned.
+                'docs/sessions/2*.md')
+                  [[ $f == docs/sessions/2*.md ]] || continue
+                  rest=${f#docs/sessions/}
+                  [[ $rest == */* ]] || return 0
+                  ;;
+                */) [[ $f == "$p"* ]] && return 0 ;;
+                *) [[ $f == "$p" ]] && return 0 ;;
+              esac
+            done
+            return 1
+          }
+
+          files=()
+          while IFS= read -r -d '' f; do
+            is_dropped "$f" && continue
+            files+=("$f")
+          done < <(git ls-files -z)
+          files+=("${overlay_files[@]}")
+          echo "Scanning ${#files[@]} files that survive init."
+
+          args=()
+          for m in "${markers[@]}"; do args+=(-e "$m"); done
+          # git grep exits 1 for "no match" only; anything else must fail the step.
+          rc=0
+          matched=$(git --literal-pathspecs grep -l -z -I -F "${args[@]}" -- "${files[@]}" | tr '\0' '\n') || rc=$?
+          if [ "$rc" -eq 1 ]; then
+            echo "No template links in files that survive init."
+            exit 0
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::git grep failed with exit $rc"
+            exit 1
+          fi
+
+          # Workflow commands decode %XX, so escape what comes from the PR: % CR LF
+          # everywhere, and : , in the file property.
+          pct='%'
+          esc_msg() {
+            local s=${1//"$pct"/%25}
+            s=${s//$'\r'/%0D}
+            printf '%s' "${s//$'\n'/%0A}"
+          }
+          esc_prop() {
+            local s
+            s=$(esc_msg "$1")
+            s=${s//:/%3A}
+            printf '%s' "${s//,/%2C}"
+          }
+          echo "Init keeps these files, so derived projects would inherit the links (file:line):"
+          while IFS= read -r file; do
+            while IFS= read -r hit; do
+              line=${hit%%:*}
+              echo "::error file=$(esc_prop "$file"),line=$line::$(esc_msg "Template link in a file that survives init: $file:$hit")"
+              printf '%s:%s\n' "$file" "$hit"
+            done < <(git --literal-pathspecs grep -h -n -I -F "${args[@]}" -- "$file")
+          done <<<"$matched"
+          exit 1
+
+  # changes must stay in needs: if it fails, every job gated on it is skipped and the
+  # gate would otherwise pass with only template-identity run.
   init-scripts-passed:
     name: Init scripts passed
     if: always()
-    needs: [changes, lint-sh, lint-ps, smoke, edge-cases]
+    needs: [changes, lint-sh, lint-ps, smoke, edge-cases, template-identity]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
