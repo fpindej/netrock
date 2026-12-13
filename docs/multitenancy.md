@@ -2,13 +2,15 @@
 
 > **Covers:** tenancy status, direction, roadmap, and the upgrade note for the authority changes. **Read this if:** you add entities or permissions, plan multi-tenant work, track epic #590, or upgrade a project made from v1.3.0.
 
+Issue numbers in this document (such as #590) refer to the NETrock template's issue tracker.
+
 **TL;DR**
 - Status: single tenant today.
 - Built: role and permission scopes, the authority resolver and tenant scope seam, the platform operator (Superuser) and its lockout guard.
-- Planned: tenants, memberships and `TenantId` under epic [#590](https://github.com/fpindej/netrock/issues/590) (sub-issues #591 to #602, all open).
+- Planned: tenants, memberships and `TenantId` under epic #590 (sub-issues #591 to #602, all open).
 - Upgrading a project made from v1.3.0? See [Upgrading an Existing Project](#upgrading-an-existing-project).
 
-**Building features today:** `TenantId` does not exist yet ([#598](https://github.com/fpindej/netrock/issues/598)), so entities have no tenant column. Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
+**Building features today:** `TenantId` does not exist yet (#598), so entities have no tenant column. Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
 
 What is built today and what is planned under epic #590 (dashed = planned).
 
@@ -43,7 +45,7 @@ Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The 
 |---|---|
 | Isolation | One shared database. Tenant-owned rows get a `TenantId` column, filtered by EF Core named query filters |
 | Identity | One global account per person, with a membership in each tenant it belongs to. Roles are assigned on the membership |
-| Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant. Acting inside a tenant only through an explicit, audited elevation is planned ([#602](https://github.com/fpindej/netrock/issues/602)) |
+| Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant. Acting inside a tenant only through an explicit, audited elevation is planned (#602) |
 | Everything else | Tenant scope: the `Admin` and `User` roles, every custom role, and the user and role permissions |
 
 ## What Is in Place
@@ -63,22 +65,22 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 
 ## Roadmap
 
-Epic [#590](https://github.com/fpindej/netrock/issues/590), roughly in dependency order:
+Epic #590, roughly in dependency order:
 
 | # | Item | Issue | Notes |
 |---|---|---|---|
-| 1 | Membership entity | [#591](https://github.com/fpindej/netrock/issues/591) | A user's membership in a tenant, carrying the roles assigned there |
-| 2 | Tenant claim | [#592](https://github.com/fpindej/netrock/issues/592) | The active tenant (chosen at sign-in or with a switcher) is stored on the refresh token, so a refresh keeps it |
-| 3 | Request tenant scope | [#593](https://github.com/fpindej/netrock/issues/593) | `ITenantContext` defaults to `Unresolved`, not `SingleTenant`; middleware sets the scope from the token, so unscoped code resolves no authority. `IRoleAuthorityResolver` filters membership roles by tenant and stays the only authority source |
-| 4 | Membership-scoped user administration | [#594](https://github.com/fpindej/netrock/issues/594) | Ships with item 3 (notes below) |
-| 5 | Tenant-scoped role administration | [#595](https://github.com/fpindej/netrock/issues/595) | Each custom role belongs to one tenant; `Admin` and `User` become templates shared by every tenant (notes below) |
-| 6 | Per-tenant cache keys | [#596](https://github.com/fpindej/netrock/issues/596) | The cached current user (`user:{id}`) key gets the tenant; evictions by user id alone clear every tenant's entry |
-| 7 | Id-based role routes | [#597](https://github.com/fpindej/netrock/issues/597) | Role assignment and removal use role names, which become ambiguous with per-tenant roles |
-| 8 | `TenantId` and EF Core named query filters | [#598](https://github.com/fpindej/netrock/issues/598) | On tenant-owned data. `BaseEntityRepository.RestoreAsync` calls `IgnoreQueryFilters()`, which would also drop the tenant filter; it must ignore only the soft-delete filter, by name |
-| 9 | Hangfire scope propagation | [#599](https://github.com/fpindej/netrock/issues/599) | Enqueued work (such as email delivery) carries the enqueuer's scope; an unresolved scope denies. Today it runs in `SingleTenant` with no actor tag |
-| 10 | Per-tenant owner guard | [#600](https://github.com/fpindej/netrock/issues/600) | Every tenant keeps an owner, separate from the platform operator guard; deleting an account checks every tenant it belongs to |
-| 11 | `UserAuthority` split per scope | [#601](https://github.com/fpindej/netrock/issues/601) | Separate platform and tenant ranks and permission sets; combined values stay for existing consumers |
-| 12 | Audited operator elevation | [#602](https://github.com/fpindej/netrock/issues/602) | An explicit, audited "acting in tenant X" step before platform authority applies inside a tenant (notes below) |
+| 1 | Membership entity | #591 | A user's membership in a tenant, carrying the roles assigned there |
+| 2 | Tenant claim | #592 | The active tenant (chosen at sign-in or with a switcher) is stored on the refresh token, so a refresh keeps it |
+| 3 | Request tenant scope | #593 | `ITenantContext` defaults to `Unresolved`, not `SingleTenant`; middleware sets the scope from the token, so unscoped code resolves no authority. `IRoleAuthorityResolver` filters membership roles by tenant and stays the only authority source |
+| 4 | Membership-scoped user administration | #594 | Ships with item 3 (notes below) |
+| 5 | Tenant-scoped role administration | #595 | Each custom role belongs to one tenant; `Admin` and `User` become templates shared by every tenant (notes below) |
+| 6 | Per-tenant cache keys | #596 | The cached current user (`user:{id}`) key gets the tenant; evictions by user id alone clear every tenant's entry |
+| 7 | Id-based role routes | #597 | Role assignment and removal use role names, which become ambiguous with per-tenant roles |
+| 8 | `TenantId` and EF Core named query filters | #598 | On tenant-owned data. `BaseEntityRepository.RestoreAsync` calls `IgnoreQueryFilters()`, which would also drop the tenant filter; it must ignore only the soft-delete filter, by name |
+| 9 | Hangfire scope propagation | #599 | Enqueued work (such as email delivery) carries the enqueuer's scope; an unresolved scope denies. Today it runs in `SingleTenant` with no actor tag |
+| 10 | Per-tenant owner guard | #600 | Every tenant keeps an owner, separate from the platform operator guard; deleting an account checks every tenant it belongs to |
+| 11 | `UserAuthority` split per scope | #601 | Separate platform and tenant ranks and permission sets; combined values stay for existing consumers |
+| 12 | Audited operator elevation | #602 | An explicit, audited "acting in tenant X" step before platform authority applies inside a tenant (notes below) |
 
 <details>
 <summary>Design notes for items 4, 5 and 12</summary>

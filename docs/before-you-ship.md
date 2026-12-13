@@ -126,7 +126,7 @@ After the first deploy, sign in as the Superuser and configure OAuth providers i
 
 ## Build the Images
 
-NETrock does not prescribe an orchestrator, pipeline or registry. Both images run as non-root.
+The project does not prescribe an orchestrator, pipeline or registry. Both images run as non-root.
 
 | Image | Dockerfile | Port |
 |---|---|---|

@@ -114,7 +114,7 @@ sequenceDiagram
 
 ## Authority and Tenancy
 
-NETrock runs as a single tenant, with seams for a tenancy layer.
+The app runs as a single tenant, with seams for a tenancy layer.
 
 | Type | Layer | Role |
 |---|---|---|
