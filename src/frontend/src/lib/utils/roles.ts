@@ -1,87 +1,9 @@
 /**
- * Client-side role hierarchy, editor and scope utilities.
- * Ranks and scopes come from the admin roles API (`role.rank`, `role.scope`) - the server is
- * authoritative.
+ * Client-side role editor, scope and audit trail utilities.
+ * Ranks, scopes and every authority flag come from the admin API - the server is authoritative.
  */
 
-import type {
-	AdminRole,
-	CreateRoleRequest,
-	PermissionGroup,
-	RoleScope,
-	UpdateRoleRequest
-} from '$lib/types';
-
-/**
- * Map of role name to hierarchy rank, built from the admin roles API. Keyed by name because user
- * payloads carry role names and a name identifies exactly one role: role names are globally
- * unique (the API rejects duplicates and reserved system names). Rank alone orders the roles and
- * is compared strictly, as the server does (see {@link canManageUser}), so no role id or scope is
- * needed here.
- */
-export type RoleRankMap = ReadonlyMap<string, number>;
-
-/** Builds a role name to rank map from the admin roles list. */
-export function buildRoleRankMap(roles: AdminRole[]): RoleRankMap {
-	const rankMap = new Map<string, number>();
-	for (const role of roles) {
-		if (role.name) {
-			rankMap.set(role.name, role.rank ?? 0);
-		}
-	}
-	return rankMap;
-}
-
-/** Returns the numeric rank for a role name. Unknown roles return 0. */
-export function getRoleRank(role: string, rankMap: RoleRankMap): number {
-	return rankMap.get(role) ?? 0;
-}
-
-/** Returns the highest rank from a list of role names. */
-export function getHighestRank(roles: string[], rankMap: RoleRankMap): number {
-	return Math.max(0, ...roles.map((role) => getRoleRank(role, rankMap)));
-}
-
-/** Returns true if the caller's roles outrank the target's roles (strictly greater). */
-export function canManageUser(
-	callerRoles: string[],
-	targetRoles: string[],
-	rankMap: RoleRankMap
-): boolean {
-	return getHighestRank(callerRoles, rankMap) > getHighestRank(targetRoles, rankMap);
-}
-
-/** Inputs for {@link canViewUserAuditTrail}. */
-export interface AuditTrailAccessInput {
-	callerId: string | undefined;
-	targetId: string | undefined;
-	callerRoles: string[];
-	targetRoles: string[];
-	rankMap: RoleRankMap;
-	/**
-	 * False when the roles list was not loaded (it failed, or the caller lacks `roles.view`), so
-	 * ranks cannot be compared client-side.
-	 */
-	ranksKnown: boolean;
-}
-
-/**
- * Whether the user detail page should fetch the target's audit trail. Mirrors the server rule
- * (self, or strictly higher rank) for UX only - the API is authoritative and answers 403.
- * When ranks are unknown the fetch is attempted and a 403 drives the restricted state.
- */
-export function canViewUserAuditTrail({
-	callerId,
-	targetId,
-	callerRoles,
-	targetRoles,
-	rankMap,
-	ranksKnown
-}: AuditTrailAccessInput): boolean {
-	if (callerId !== undefined && callerId === targetId) return true;
-	if (!ranksKnown) return true;
-	return canManageUser(callerRoles, targetRoles, rankMap);
-}
+import type { CreateRoleRequest, PermissionGroup, RoleScope, UpdateRoleRequest } from '$lib/types';
 
 /** Why the user detail page cannot show the target's audit trail. */
 export type AuditTrailRestriction = 'rank' | 'permission';

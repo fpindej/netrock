@@ -63,8 +63,12 @@ export function getRoleStatusText(status: RoleStatus): string {
 /** How many missing permissions the lock reason names before it summarizes the rest. */
 const NAMED_MISSING_PERMISSIONS = 2;
 
-/** Names the permissions a role grants that the caller does not hold, in the app language. */
-function formatMissingPermissions(missing: string[]): string {
+/**
+ * Names the permissions a role grants that the caller does not hold, in the app language: the
+ * first two, then a count of the rest. Shared by the role status labels and the user detail
+ * assign list.
+ */
+export function formatMissingPermissions(missing: string[]): string {
 	const locale = getLocale();
 	const named = missing.slice(0, NAMED_MISSING_PERMISSIONS);
 	const rest = missing.length - named.length;

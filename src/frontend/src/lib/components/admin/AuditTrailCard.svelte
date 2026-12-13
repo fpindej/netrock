@@ -25,8 +25,9 @@
 	interface Props {
 		userId: string;
 		/**
-		 * Whether the caller may view this user's trail (self or strictly higher rank).
-		 * When false the fetch is skipped and the restricted state is shown.
+		 * Whether the caller may view this user's trail, from the server's `canViewAuditTrail`
+		 * (self or strictly higher rank). When false the fetch is skipped and the restricted
+		 * state is shown; when the flag is unknown, pass true and the server's 403 decides.
 		 */
 		canView?: boolean;
 	}
@@ -46,7 +47,7 @@
 	let notFound = $state(false);
 	let loadFailed = $state(false);
 	let restriction = $derived.by((): AuditTrailRestriction | null => {
-		// A skipped fetch is always the rank case: canViewUserAuditTrail only denies on rank
+		// A skipped fetch is always the rank case: the server's canViewAuditTrail only denies on rank
 		if (!canView) return 'rank';
 		return forbidden ? getAuditTrailRestriction(forbiddenCode) : null;
 	});

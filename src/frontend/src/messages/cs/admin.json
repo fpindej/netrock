@@ -88,7 +88,70 @@
 	"admin_userDetail_deleteSuccess": "Uživatelský účet byl smazán",
 	"admin_userDetail_deleteError": "Nepodařilo se smazat uživatelský účet",
 	"admin_userDetail_selectRole": "Vyberte roli...",
-	"admin_userDetail_cannotManage": "Nemáte dostatečná oprávnění ke správě tohoto uživatele.",
+	"admin_userDetail_outrankTitle": "Máte vyšší úroveň než tento uživatel",
+	"admin_userDetail_outrankBody": [
+		{
+			"declarations": [
+				"input callerRoles",
+				"input targetRoles",
+				"input callerTie",
+				"input targetTie"
+			],
+			"selectors": ["callerTie", "targetTie"],
+			"match": {
+				"callerTie=no, targetTie=no": "Vaše nejvyšší role, {callerRoles}, je nad nejvyšší rolí tohoto uživatele, {targetRoles}.",
+				"callerTie=yes, targetTie=no": "Vaše nejvyšší role, {callerRoles}, jsou nad nejvyšší rolí tohoto uživatele, {targetRoles}.",
+				"callerTie=no, targetTie=yes": "Vaše nejvyšší role, {callerRoles}, je nad nejvyššími rolemi tohoto uživatele, {targetRoles}.",
+				"callerTie=yes, targetTie=yes": "Vaše nejvyšší role, {callerRoles}, jsou nad nejvyššími rolemi tohoto uživatele, {targetRoles}."
+			}
+		}
+	],
+	"admin_userDetail_outrankBodyNoRoles": "Tento uživatel nemá žádnou roli, a je tedy pod vaší úrovní.",
+	"admin_userDetail_outrankNoPermissions": "Máte vyšší úroveň než tento uživatel, ale nemáte oprávnění měnit role ani účet tohoto uživatele.",
+	"admin_userDetail_lockedTitle": "Tohoto uživatele nemůžete spravovat",
+	"admin_userDetail_lockedSameRank": [
+		{
+			"declarations": ["input targetRoles", "input targetTie"],
+			"selectors": ["targetTie"],
+			"match": {
+				"targetTie=no": "Nejvyšší role tohoto uživatele, {targetRoles}, je na vaší úrovni. Role a účet tohoto uživatele může měnit jen někdo nad vámi oběma.",
+				"targetTie=yes": "Nejvyšší role tohoto uživatele, {targetRoles}, jsou na vaší úrovni. Role a účet tohoto uživatele může měnit jen někdo nad vámi oběma."
+			}
+		}
+	],
+	"admin_userDetail_lockedSameRankNoRoles": "Jste na stejné úrovni a navzájem nad sebou nemáte pravomoc. Role a účet tohoto uživatele může měnit jen někdo nad vámi oběma.",
+	"admin_userDetail_lockedOutranks": [
+		{
+			"declarations": [
+				"input callerRoles",
+				"input targetRoles",
+				"input callerTie",
+				"input targetTie"
+			],
+			"selectors": ["callerTie", "targetTie"],
+			"match": {
+				"callerTie=no, targetTie=no": "Nejvyšší role tohoto uživatele, {targetRoles}, je nad vaší nejvyšší rolí, {callerRoles}.",
+				"callerTie=yes, targetTie=no": "Nejvyšší role tohoto uživatele, {targetRoles}, je nad vašimi nejvyššími rolemi, {callerRoles}.",
+				"callerTie=no, targetTie=yes": "Nejvyšší role tohoto uživatele, {targetRoles}, jsou nad vaší nejvyšší rolí, {callerRoles}.",
+				"callerTie=yes, targetTie=yes": "Nejvyšší role tohoto uživatele, {targetRoles}, jsou nad vašimi nejvyššími rolemi, {callerRoles}."
+			}
+		}
+	],
+	"admin_userDetail_lockedOutranksNoRoles": "Tento uživatel je nad vaší úrovní.",
+	"admin_userDetail_lockedSelf": "Toto je váš vlastní účet. Vaše role musí změnit někdo s vyšší úrovní.",
+	"admin_userDetail_removeRoleNamed": "Odebrat roli {role}",
+	"admin_userDetail_assignOrdered": "Seřazeno od nejvyšší úrovně. Role, které uživatel už má, nejsou uvedeny.",
+	"admin_userDetail_belowYourLevel": "Pod vaší úrovní",
+	"admin_userDetail_canAssign": "Lze přiřadit",
+	"admin_userDetail_assignmentUnavailable": "Nepodařilo se načíst, co můžete s tímto uživatelem dělat. Akce s rolemi a účtem jsou dočasně nedostupné.",
+	"admin_userDetail_needsVerifiedEmail": "Vyžaduje ověřený e-mail",
+	"admin_userDetail_reasonAssignRolesNotHeld": "Ke změně rolí je potřeba users.assign_roles",
+	"admin_userDetail_reasonSelf": "Vlastní role měnit nemůžete",
+	"admin_userDetail_reasonTargetNotOutranked": "Tento uživatel nemá nižší úroveň než vy",
+	"admin_userDetail_noAssignableRoles": "Žádné role, které můžete přiřadit",
+	"admin_userDetail_verifiedEmailNote": "Přiřazení role nad úrovní Bez pravomoci vyžaduje, aby měl uživatel ověřený e-mail.",
+	"admin_userDetail_roleAssignEscalation": "Nelze přiřadit roli, která uděluje oprávnění, jež nemáte.",
+	"admin_userDetail_lastRoleHolder": "Tento uživatel je posledním držitelem role, proto ji nelze odebrat.",
 	"admin_userDetail_verifyEmail": "Ověřit",
 	"admin_userDetail_verifyEmailSuccess": "E-mailová adresa byla úspěšně ověřena",
 	"admin_userDetail_verifyEmailError": "Nepodařilo se ověřit e-mailovou adresu",
@@ -309,7 +372,6 @@
 		}
 	],
 
-	"admin_warning_rolesUnavailable": "Nepodařilo se načíst dostupné role. Přiřazování rolí je dočasně nedostupné.",
 	"admin_warning_permissionsUnavailable": "Nepodařilo se načíst oprávnění. Úprava oprávnění je dočasně nedostupná.",
 
 	"serverError_failedToLoadUsers": "Nepodařilo se načíst uživatele",
