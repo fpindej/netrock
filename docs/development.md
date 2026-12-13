@@ -1,71 +1,166 @@
 # Development
 
-> Back to [README](../README.md)
+> **Covers:** running the app locally, the daily change loop, and adding features. **Read this if:** you have an initialized project and want to run, change, extend and verify it.
+
+**TL;DR**
+- One command starts everything: `dotnet run --project src/backend/MyProject.AppHost`. All ports derive from one base port (default 13000).
+- The API has no file watcher: after backend changes, use the `api` resource's Rebuild command in the Aspire Dashboard.
+- Changed an entity? Add a migration. Changed an endpoint or DTO? Run `pnpm run api:generate`.
+- Run the [verify commands](#verify-before-a-pr) before you open a PR.
+- Deploying? See [Before You Ship](before-you-ship.md).
+
+The daily development loop: initialize once, then change, rebuild, regenerate and check.
+
+```mermaid
+flowchart TB
+    init["Run init script once"] --> run["Run AppHost"]
+    run --> code[Change code]
+    code --> mig["Entity changed?<br/>dotnet ef migrations add"]
+    mig --> rebuild["Backend changed?<br/>Rebuild api in the Dashboard"]
+    rebuild --> gen["API changed?<br/>pnpm run api:generate"]
+    gen --> verify["Run all checks"]
+    verify -- "more changes" --> code
+    verify -- done --> pr[Open a PR]
+```
+
+If an entity changed, add a migration; after backend changes, rebuild `api` in the Dashboard; if the API changed, run `pnpm run api:generate`; then run the [checks](#verify-before-a-pr).
+
+## Adding a Feature
+
+Use these Claude Code skills; run each as a slash command. For a full feature, chain `/new-entity`, `/new-endpoint`, `/gen-types` and `/new-page`.
+
+| Skill | What it does |
+|---|---|
+| [`/new-entity`](../.claude/skills/new-entity/SKILL.md) | Create a backend entity with EF Core configuration and migration |
+| [`/new-endpoint`](../.claude/skills/new-endpoint/SKILL.md) | Add an API endpoint to an existing feature controller |
+| [`/new-page`](../.claude/skills/new-page/SKILL.md) | Create a frontend page with routing, i18n, and navigation |
+| [`/add-permission`](../.claude/skills/add-permission/SKILL.md) | Add a permission constant across backend and frontend |
+| [`/gen-types`](../.claude/skills/gen-types/SKILL.md) | Regenerate frontend API types from the backend OpenAPI spec |
+
+Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui` builds or polishes a UI surface with real-browser verification, `/create-pr` opens a PR, `/review-pr` reviews one. Type `/` to list them all (19, plus the template-only `/init-verify`). Conventions load from the path-scoped rules in [`.claude/rules/`](../.claude/rules/); see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
 
 ## Local Development (Aspire)
 
-Aspire is the sole local development workflow. It starts all infrastructure (PostgreSQL, RustFS, MailPit) as containers and launches the API and frontend dev server.
+From the repository root:
 
 ```bash
 dotnet run --project src/backend/MyProject.AppHost
 ```
 
-The Aspire Dashboard URL appears in the console. All service URLs (API docs, pgAdmin, RustFS, MailPit) are linked from the Dashboard.
+This starts PostgreSQL (with pgAdmin), RustFS (S3-compatible storage), MailPit (catches all outgoing email), the API and the SvelteKit dev server. The Aspire Dashboard URL appears in the console; the Dashboard links every service, including the API docs.
 
-> **Note:** The AppHost pins the Aspire CLI to its own package version (`AspireCliInvocationMode=DnxPinned`), so a global `aspire` on your PATH is never used. The first build of the AppHost on a machine downloads that CLI bundle (orchestrator and dashboard, a few hundred MB) into `~/.aspire` through `dnx` from the .NET 10 SDK. No manual install is needed, but that first build requires network access to nuget.org. If it fails, see [Troubleshooting](troubleshooting.md#first-apphost-build-is-slow-or-fails-with-aspire009).
+### First run
 
-> **Note:** The init scripts launch Aspire with `DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true` so the dashboard opens without a login token. When running `dotnet run` manually, you'll need the token from the console output (or set the same variable).
+- **Aspire CLI is pinned** (`AspireCliInvocationMode=DnxPinned`), so a global `aspire` on your PATH is never used. The first build downloads it through `dnx` and needs network access to nuget.org. If it fails, see [First AppHost build is slow or fails with `ASPIRE009`](troubleshooting.md#first-apphost-build-is-slow-or-fails-with-aspire009).
+- **Dashboard login token.** The Dashboard requires a login token. The sign-in link that carries it is printed in the console when the AppHost starts.
 
-### Debugging with breakpoints in Rider/VS
+### Services and ports
 
-Launch the AppHost project from your IDE. The API runs as a separate process that the AppHost builds and starts itself (`AddDotnetProject`), so debugging it depends on your IDE's Aspire launcher support. There is no file watcher: after changing API code, use the `api` resource's Rebuild command in the Aspire Dashboard to rebuild and restart it. Infrastructure containers are still managed by Aspire.
+Aspire resources, their ports (offsets from the base frontend port) and start order. Dashed resources run only in local run mode.
+
+```mermaid
+flowchart LR
+    frontend["frontend<br/>SvelteKit via pnpm<br/>:BASE"]
+    api["api<br/>.NET WebApi<br/>:BASE+2"]
+    db[("db<br/>PostgreSQL<br/>:BASE+4")]
+    pgadmin["pgAdmin<br/>:BASE+3"]
+    storage[("storage<br/>RustFS<br/>:BASE+5, console :BASE+6")]
+    mailpit["mailpit<br/>SMTP :BASE+7, UI :BASE+8"]
+
+    frontend -- "API_URL, waits for" --> api
+    api -- "connection string, waits for" --> db
+    api -- "FileStorage__*, waits for" --> storage
+    api -- "Email__Smtp__*, waits for" --> mailpit
+    pgadmin -. "browses" .-> db
+
+    classDef optional stroke-dasharray: 5 5
+    class pgadmin,mailpit optional
+```
+
+The API waits for PostgreSQL, RustFS and MailPit before it starts. The frontend waits for the API and gets its address through `API_URL`. pgAdmin and MailPit run only in local run mode.
+
+Init picks the base port (default 13000). Every service lives at an offset from it:
+
+| Offset | Default | Service |
+|---|---|---|
+| +0 | 13000 | Frontend |
+| +2 | 13002 | API |
+| +3 | 13003 | pgAdmin |
+| +4 | 13004 | PostgreSQL |
+| +5 | 13005 | RustFS (S3 API) |
+| +6 | 13006 | RustFS Console |
+| +7 | 13007 | MailPit SMTP |
+| +8 | 13008 | MailPit web UI |
+
+Port conflicts show up when the AppHost starts: see [Port already in use](troubleshooting.md#port-already-in-use).
+
+### Working on the API
+
+There is no file watcher: after you change API code, use the `api` resource's Rebuild command in the Dashboard.
+
+To debug in Rider or Visual Studio, launch the AppHost project from your IDE. The AppHost starts the API as a separate process (`AddDotnetProject`), so breakpoints depend on your IDE's Aspire launcher support.
 
 ### Configuration
 
-Behavioral config (log levels, rate limits, JWT lifetimes, CORS, seed users, OAuth providers) lives in `appsettings.Development.json`. Infrastructure connection strings are injected by Aspire via environment variables - no manual config needed.
-
-### Email Testing
-
-MailPit captures all outgoing emails locally. Access the MailPit web UI from the Aspire Dashboard (port `BASE_PORT + 8`). Email verification, password reset, invitation, and 2FA disable notification emails all appear there immediately.
-
----
-
-## Claude Code Skills
-
-NETrock ships with 20+ native Claude Code skills that automate common development tasks. Type `/` in Claude Code to see all available skills.
-
-Key skills for daily development:
-
-| Skill | When to use |
+| Where | What lives there |
 |---|---|
-| `/new-feature` | Adding a new full-stack feature (entity through to frontend page) |
-| `/new-endpoint` | Adding an API endpoint to an existing feature |
-| `/new-entity` | Creating a new backend entity with EF Core config |
-| `/new-page` | Creating a new frontend page with routing and i18n |
-| `/gen-types` | After changing backend DTOs or endpoints |
-| `/create-pr` | When your work is ready for review |
-| `/review-pr` | Reviewing someone else's PR |
-| `/review-design` | Checking UI/UX quality of frontend components |
-
-The project context files (`CLAUDE.md`, `FILEMAP.md`) plus specialized agents, convention skills, and lifecycle hooks provide Claude Code with deep understanding of the architecture and conventions. No separate onboarding needed.
-
----
+| WebApi `appsettings.Development.json` | Log levels, rate limits, access token lifetime, CORS, seed users |
+| Env vars injected by Aspire | Connection string, JWT key, file storage and SMTP settings (nothing to set by hand) |
+| AppHost `appsettings.json` | Parameters: PostgreSQL password, storage credentials, JWT secret |
+| Database (admin UI) | OAuth providers and their credentials |
 
 ## Database Migrations
 
+Restore the local tools once (this installs `dotnet-ef`), then add a migration. From the repository root:
+
 ```bash
+dotnet tool restore
 dotnet ef migrations add <Name> \
-  --project src/backend/<YourProject>.Infrastructure \
-  --startup-project src/backend/<YourProject>.WebApi \
+  --project src/backend/MyProject.Infrastructure \
+  --startup-project src/backend/MyProject.WebApi \
   --output-dir Persistence/Migrations
 ```
 
-Migrations auto-apply on startup in Development.
+Migrations apply automatically when the API starts in Development. For other environments, apply them yourself before deploying ([First Deploy](before-you-ship.md#first-deploy)).
+
+## Frontend API Types
+
+`v1.d.ts` is generated from the API's OpenAPI spec. After you change an endpoint or DTO, start the API and run:
+
+```bash
+cd src/frontend && pnpm run api:generate
+```
+
+Without a running API, run the `/gen-types` skill's script from the repository root instead; it exports the spec through the API test host and produces the same file:
+
+```bash
+bash .claude/skills/gen-types/scripts/generate.sh
+```
+
+Never hand-edit `v1.d.ts`. If the command fails, see [`api:generate` fails](troubleshooting.md#pnpm-run-apigenerate-fails-fetch-failed--econnrefused).
+
+## Adding a Locale
+
+The frontend uses [Paraglide JS](https://inlang.com/m/gerre34r/library-inlang-paraglideJs) with per-feature message files (`core`, `auth`, `admin` and others). To add a locale:
+
+1. Add the locale code to `locales` in `src/frontend/project.inlang/settings.json`.
+2. Add its label and flag to `LANGUAGE_METADATA` in `src/frontend/src/lib/config/i18n.ts`.
+3. Create `src/frontend/src/messages/{locale}/` with every feature file, and translate them.
+
+When you add i18n keys later, add them in every locale.
+
+## Verify Before a PR
+
+Run these from the repository root (same as the Verification section in [CLAUDE.md](../CLAUDE.md)):
+
+```bash
+# Backend (run when src/backend/ changed)
+dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
+
+# Frontend (run when src/frontend/, AuditActions.cs or AppPermissions.cs changed)
+cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
+```
 
 ---
 
-## Production Deployment
-
-Production deployment is up to you. The project provides production-ready Dockerfiles (`src/backend/MyProject.WebApi/Dockerfile` and `src/frontend/Dockerfile`) but does not prescribe an orchestrator, build pipeline, or registry. Use whatever fits your infrastructure.
-
-See [Before You Ship](before-you-ship.md) for the configuration checklist.
+Back to the [README](../README.md) / [docs index](../README.md#documentation).

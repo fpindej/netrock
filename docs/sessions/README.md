@@ -1,6 +1,11 @@
 # Session Documentation
 
-This directory contains documentation generated at the end of each AI-assisted coding session.
+This directory holds the notes written for each stack of PRs or major feature built with AI assistance.
+
+## When
+
+One session doc per stack or major feature, not per PR or per session. A single small PR needs none.
+Session docs are immutable history: never update old ones to match the current state.
 
 ## File Naming
 
@@ -70,7 +75,7 @@ deletion after squash-merge.
 
 ## Commit
 
-Session docs are committed as the **final commit** of the session:
+Session docs are committed as the **final commit** of the top PR of the stack (or the feature's PR):
 
 ```
 docs: add session notes for {topic}
