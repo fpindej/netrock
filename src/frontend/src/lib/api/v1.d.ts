@@ -2469,7 +2469,12 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets all roles with user counts, scope and the permissions each role effectively grants. */
+		/**
+		 * Gets all roles with user counts, scope, the permissions each role effectively grants and what
+		 *     the caller may do with each (`canManage`, `canEditDescription`, `heldByCaller`,
+		 *     `lockReason`, `missingPermissions`, the same values as the role detail). Ordered by
+		 *     rank, highest first, then by name (ordinal).
+		 */
 		get: {
 			parameters: {
 				query?: never;
@@ -2578,6 +2583,64 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/roles/authority': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Gets the caller's own authority over roles: their rank, the roles they hold at that rank,
+		 *     whether they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling.
+		 *     Not cached: it reflects role changes on the next request.
+		 */
+		get: {
+			parameters: {
+				query?: never;
+				header?: never;
+				path?: never;
+				cookie?: never;
+			};
+			requestBody?: never;
+			responses: {
+				/** @description Returns the caller's role authority */
+				200: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['CallerRoleAuthorityResponse'];
+					};
+				};
+				/** @description If the user is not authenticated */
+				401: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the user does not have the required permission */
+				403: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+			};
+		};
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/roles/{id}': {
 		parameters: {
 			query?: never;
@@ -2586,8 +2649,11 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Gets detailed information about a single role, including its permissions, user count and
-		 *     whether the caller may manage it (`canManage`, `canEditDescription`).
+		 * Gets detailed information about a single role, including its permissions, user count, whether
+		 *     the caller may manage it (`canManage`, `canEditDescription`) and why not
+		 *     (`lockReason`, `missingPermissions`), the ranks the caller may set
+		 *     (`rankRange`, `hasUnverifiedHolders`) and the permissions they may grant
+		 *     (`grantablePermissions`).
 		 */
 		get: {
 			parameters: {
@@ -3740,6 +3806,31 @@ export interface components {
 			 *     for a Tenant role.
 			 */
 			grantsAllPermissions?: boolean;
+			/**
+			 * @description Whether the caller may rename, re-rank, delete or change the permissions of this role. The
+			 *     same value as canManage on the role detail. Server-authoritative.
+			 */
+			canManage?: boolean;
+			/**
+			 * @description Whether the caller may edit this role's description. The same value as canEditDescription on
+			 *     the role detail. Server-authoritative.
+			 */
+			canEditDescription?: boolean;
+			/** @description Whether the caller holds this role. */
+			heldByCaller?: boolean;
+			/**
+			 * @description Why the caller cannot manage this role, or null when canManage is true. Checked in order:
+			 *     RankAboveCaller (the role ranks above the caller), RankEqualsCaller (the same rank; managing
+			 *     needs a strictly higher one), PermissionsNotHeld (the role grants a permission the caller
+			 *     does not hold), RolesManageNotHeld (the caller lacks the roles.manage permission). An open
+			 *     set: later versions may add values, so treat a value you do not know as locked.
+			 */
+			lockReason?: null | components['schemas']['RoleLockReason'];
+			/**
+			 * @description The permissions this role grants that the caller does not hold. Empty unless lockReason is
+			 *     PermissionsNotHeld; empty with that reason means the role grants all permissions.
+			 */
+			missingPermissions?: string[];
 		};
 		/** @description Represents a user's full profile and account details for admin views. */
 		AdminUserResponse: {
@@ -3844,6 +3935,34 @@ export interface components {
 			 *     Null when bool AuthenticationResponse.RequiresTwoFactor is false.
 			 */
 			challengeToken?: null | string;
+		};
+		/** @description The caller's own authority over roles. */
+		CallerRoleAuthorityResponse: {
+			/**
+			 * Format: int32
+			 * @description The caller's hierarchy rank: the highest rank among the roles they hold, or 0 without roles.
+			 *     Today this combines platform and tenant roles; a later multi-tenant version reports them
+			 *     separately.
+			 */
+			rank?: number;
+			/**
+			 * @description The roles the caller holds at their rank, sorted by name. Several when roles tie, empty when
+			 *     the caller holds no roles.
+			 */
+			highestRoles?: components['schemas']['RoleReferenceResponse'][];
+			/** @description Whether the caller holds the roles.manage permission, which every role mutation requires. */
+			canManageRoles?: boolean;
+			/**
+			 * @description The ranks the caller may give a new custom role, or null when only rank 0 is possible because
+			 *     the caller's rank, or the tenant rank ceiling, is 0. Creating a role still requires canManageRoles.
+			 */
+			newRoleRankRange?: null | components['schemas']['RankRangeResponse'];
+			/**
+			 * Format: int32
+			 * @description The exclusive upper bound of any custom role's rank (the lowest platform role rank), or null
+			 *     when no platform role is defined.
+			 */
+			tenantRankCeiling?: null | number;
 		};
 		/** @description Represents a request to change the current user's password. */
 		ChangePasswordRequest: {
@@ -4074,6 +4193,27 @@ export interface components {
 			/** @description Stable, machine-readable error code (snake_case). Use it to branch on the error or as a translation key instead of matching the human-readable detail. */
 			code?: string;
 		};
+		/**
+		 * @description The inclusive range of ranks the caller may give a custom role. The upper bound is one below the
+		 *     lower of the caller's own rank and the lowest platform role rank.
+		 */
+		RankRangeResponse: {
+			/**
+			 * Format: int32
+			 * @description The lowest allowed rank, always 0.
+			 */
+			min?: number;
+			/**
+			 * Format: int32
+			 * @description The highest allowed rank.
+			 */
+			max?: number;
+			/**
+			 * @description Whether max comes from the lowest platform role rank (the tenant rank ceiling) rather than
+			 *     from the caller's own rank.
+			 */
+			limitedByCeiling?: boolean;
+		};
 		/** @description Detailed recurring job response including execution history. */
 		RecurringJobDetailResponse: {
 			/** @description The unique job identifier. */
@@ -4223,6 +4363,55 @@ export interface components {
 			 *     then either canManage or the caller holding the role themselves. Server-authoritative.
 			 */
 			canEditDescription?: boolean;
+			/** @description Whether the caller holds this role. */
+			heldByCaller?: boolean;
+			/**
+			 * @description Why the caller cannot manage this role, or null when canManage is true. Checked in order:
+			 *     RankAboveCaller (the role ranks above the caller), RankEqualsCaller (the same rank; managing
+			 *     needs a strictly higher one), PermissionsNotHeld (the role grants a permission the caller
+			 *     does not hold), RolesManageNotHeld (the caller lacks the roles.manage permission). An open
+			 *     set: later versions may add values, so treat a value you do not know as locked.
+			 */
+			lockReason?: null | components['schemas']['RoleLockReason'];
+			/**
+			 * @description The permissions this role grants that the caller does not hold. Empty unless lockReason is
+			 *     PermissionsNotHeld; empty with that reason means the role grants all permissions.
+			 */
+			missingPermissions?: string[];
+			/**
+			 * @description The ranks the caller may give this role, or null when its rank cannot be changed: the caller
+			 *     cannot manage the role, or it is a system role. A rank outside the range fails with
+			 *     roles_rank_insufficient or roles_rank_out_of_range.
+			 */
+			rankRange?: null | components['schemas']['RankRangeResponse'];
+			/**
+			 * @description Whether a user holding this role has no verified email. When true, saving a rank above the
+			 *     current one (and above 0) fails with roles_rank_requires_verified_holders. Null when not
+			 *     evaluated, because rankRange is null.
+			 */
+			hasUnverifiedHolders?: null | boolean;
+			/**
+			 * @description The permissions the caller may grant this role: those the role's scope allows and the caller
+			 *     holds. Empty unless canManage is true and the role is not the platform operator role, whose
+			 *     permissions are fixed. Saving any other permission fails.
+			 */
+			grantablePermissions?: string[];
+		};
+		/** @enum {string} */
+		RoleLockReason:
+			'RankAboveCaller' | 'RankEqualsCaller' | 'PermissionsNotHeld' | 'RolesManageNotHeld';
+		/**
+		 * @description A reference to a role by id, with its display name. Match roles by id: names can repeat across
+		 *     tenants in a later multi-tenant version.
+		 */
+		RoleReferenceResponse: {
+			/**
+			 * Format: uuid
+			 * @description The unique identifier of the role.
+			 */
+			id?: string;
+			/** @description The name of the role. */
+			name?: string;
 		};
 		/** @enum {string} */
 		RoleScope: 'Tenant' | 'Platform';

@@ -35,13 +35,27 @@ public interface IRoleManagementService
 {
     /// <summary>
     /// Gets detailed information about a single role, including its permissions, user count and
-    /// what the caller may change on it (which also requires the <c>roles.manage</c> permission).
+    /// what the caller may change on it (which also requires the <c>roles.manage</c> permission):
+    /// the management flags, the first reason the role is locked to the caller, the permissions the
+    /// caller lacks, the ranks the caller may set, whether raising the rank is blocked by an
+    /// unverified holder, and the permissions the caller may grant the role.
     /// </summary>
     /// <param name="roleId">The role ID.</param>
     /// <param name="callerUserId">The ID of the user viewing the role.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>The role details, or a failure if not found.</returns>
     Task<Result<RoleDetailOutput>> GetRoleDetailAsync(Guid roleId, Guid callerUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gets the caller's own authority over roles in the current tenant scope: their rank, the roles
+    /// they hold at that rank, whether they hold <c>roles.manage</c>, the ranks they may give a new
+    /// role and the tenant rank ceiling. Never fails: a caller without roles has rank <c>0</c>.
+    /// </summary>
+    /// <param name="callerUserId">The ID of the user asking.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The caller's role authority.</returns>
+    Task<CallerRoleAuthorityOutput> GetCallerAuthorityAsync(Guid callerUserId,
         CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -29,9 +29,11 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// administrator ranks them.
 /// A description-only edit of a role the caller holds is exempt, so operators can document their
 /// own role. The caller's authority comes from <see cref="IRoleAuthorityResolver"/> in the current
-/// tenant scope. The same rule, combined with the caller holding <c>roles.manage</c> (which every
-/// role mutation endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/> and
-/// <see cref="RoleDetailOutput.CanEditDescription"/>.
+/// tenant scope. The rule is defined once in <see cref="RoleManageAuthority"/>: the mutations map its
+/// failures to error codes, and its read layer, which adds the caller holding <c>roles.manage</c>
+/// (which every role mutation endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/>,
+/// <see cref="RoleDetailOutput.CanEditDescription"/> and <see cref="RoleDetailOutput.LockReason"/>
+/// without logging. Only a refused mutation logs a warning.
 /// </para>
 /// <para>
 /// Rank: a custom role's rank is set on create or update. A new rank must be valid for a tenant
@@ -73,17 +75,32 @@ internal class RoleManagementService(
 
         var permissions = await roleManager.GetGrantedPermissionsAsync(role);
         var isPlatformOperatorRole = RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions);
-        IReadOnlyList<string> effectivePermissions = isPlatformOperatorRole
-            ? [AppPermissions.Wildcard]
-            : permissions;
+        var effectivePermissions =
+            RolePermissionPolicy.EffectiveForAuthority(role.Scope, role.GrantsAllPermissions, permissions);
 
         var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
 
         // The flags describe what the caller can actually change, so they also require the
-        // roles.manage permission that every role mutation endpoint demands.
-        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]);
-        var canManage = holdsRolesManage && CheckManageAuthority(caller, role, effectivePermissions).IsSuccess;
-        var canEditDescription = holdsRolesManage && (canManage || HoldsRole(caller, role));
+        // roles.manage permission that every role mutation endpoint demands. Pure: a read never
+        // logs a refusal.
+        var decision = RoleManageAuthority.Evaluate(caller, role, effectivePermissions);
+
+        // The rank of a system role is fixed, so only a manageable custom role reports a range
+        var rankRange = decision.CanManage && !role.IsSystem
+                        && RoleRankRules.MaxSettableRank(caller.HierarchyRank) is { } settable
+            ? new RankRangeOutput(0, settable.Max, settable.LimitedByCeiling)
+            : null;
+
+        bool? hasUnverifiedHolders = rankRange is not null
+            ? await HasUnverifiedHolderAsync(role.Id, cancellationToken)
+            : null;
+
+        // A platform-operator role's permissions are fixed, so nothing is grantable on it
+        IReadOnlyList<string> grantablePermissions = decision.CanManage && !isPlatformOperatorRole
+            ? RolePermissionPolicy.Effective(role.Scope, AppPermissions.All)
+                .Where(permission => PermissionEvaluator.HoldsAll(caller.Permissions, [permission]))
+                .ToList()
+            : [];
 
         var userCount = await dbContext.UserRoles
             .CountAsync(ur => ur.RoleId == roleId, cancellationToken);
@@ -98,8 +115,50 @@ internal class RoleManagementService(
             role.Rank,
             role.Scope,
             isPlatformOperatorRole,
-            canManage,
-            canEditDescription));
+            decision.CanManage,
+            decision.CanEditDescription,
+            decision.HeldByCaller,
+            decision.LockReason,
+            decision.MissingPermissions,
+            rankRange,
+            hasUnverifiedHolders,
+            grantablePermissions));
+    }
+
+    /// <inheritdoc />
+    public async Task<CallerRoleAuthorityOutput> GetCallerAuthorityAsync(Guid callerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
+
+        // Keyed by role id, never by name, so a role that shares a name with a held one never shows
+        List<RoleReferenceOutput> highestRoles = [];
+        if (caller.RoleIds.Count > 0)
+        {
+            var roleIds = caller.RoleIds;
+            var rank = caller.HierarchyRank;
+            var rows = await dbContext.Roles
+                .AsNoTracking()
+                .Where(r => roleIds.Contains(r.Id) && r.Rank == rank)
+                .Select(r => new { r.Id, r.Name })
+                .ToListAsync(cancellationToken);
+
+            highestRoles = rows
+                .Select(r => new RoleReferenceOutput(r.Id, r.Name ?? string.Empty))
+                .OrderBy(r => r.Name, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        var newRoleRankRange = RoleRankRules.MaxSettableRank(caller.HierarchyRank) is { } settable
+            ? new RankRangeOutput(0, settable.Max, settable.LimitedByCeiling)
+            : null;
+
+        return new CallerRoleAuthorityOutput(
+            caller.HierarchyRank,
+            highestRoles,
+            PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]),
+            newRoleRankRange,
+            RoleRankRules.CeilingOrNull(RoleRankRules.TenantRankCeiling));
     }
 
     /// <inheritdoc />
@@ -188,7 +247,7 @@ internal class RoleManagementService(
         // Description-only edits of a role the caller holds are exempt from the authority rule,
         // so a caller at the top rank can still document their own role. The authority rule reads
         // the role's current rank; a new rank must then pass the same bound.
-        if (isRename || isRankChange || !HoldsRole(caller, role))
+        if (isRename || isRankChange || !RoleManageAuthority.HoldsRole(caller, role))
         {
             var authorityResult = await EnsureCanManageAsync(caller, role);
             if (authorityResult.IsFailure)
@@ -455,26 +514,22 @@ internal class RoleManagementService(
     }
 
     /// <summary>
-    /// The role authority rule: the caller's rank must be strictly above the role's rank, and
-    /// the caller must hold every permission the role effectively grants. Status mapping follows
-    /// the existing checks: a rank failure is a 400 like the admin user-hierarchy check, unheld
-    /// permissions are a 403 like the escalation guard.
+    /// The role authority rule (<see cref="RoleManageAuthority.EvaluateAuthority"/>) as a result:
+    /// the caller's rank must be strictly above the role's rank, and the caller must hold every
+    /// permission the role effectively grants. Status mapping follows the existing checks: a rank
+    /// failure is a 400 like the admin user-hierarchy check, unheld permissions are a 403 like the
+    /// escalation guard.
     /// </summary>
     private static Result CheckManageAuthority(UserAuthority caller, ApplicationRole role,
         IReadOnlyCollection<string> roleEffectivePermissions)
-    {
-        if (caller.HierarchyRank <= role.Rank)
+        => RoleManageAuthority.EvaluateAuthority(caller, role, roleEffectivePermissions) switch
         {
-            return Result.Failure(ErrorMessages.Roles.RankInsufficient);
-        }
-
-        if (!PermissionEvaluator.HoldsAll(caller.Permissions, roleEffectivePermissions))
-        {
-            return Result.Failure(ErrorMessages.Roles.TargetPermissionsUnheld, ErrorType.Forbidden);
-        }
-
-        return Result.Success();
-    }
+            null => Result.Success(),
+            RoleAuthorityFailure.PermissionsNotHeld =>
+                Result.Failure(ErrorMessages.Roles.TargetPermissionsUnheld, ErrorType.Forbidden),
+            // Both rank failures, and any failure added later, refuse with the rank error
+            _ => Result.Failure(ErrorMessages.Roles.RankInsufficient)
+        };
 
     /// <summary>
     /// The rule for a rank set on a custom role: the rank must be valid for a tenant role
@@ -501,12 +556,6 @@ internal class RoleManagementService(
         => dbContext.Users.AnyAsync(user => !user.EmailConfirmed
                                             && dbContext.UserRoles.Any(ur => ur.UserId == user.Id && ur.RoleId == roleId),
             cancellationToken);
-
-    /// <summary>
-    /// Whether the caller is assigned the role, matched by role id.
-    /// </summary>
-    private static bool HoldsRole(UserAuthority caller, ApplicationRole role)
-        => caller.RoleIds.Contains(role.Id);
 
     /// <summary>
     /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata: the role name after the

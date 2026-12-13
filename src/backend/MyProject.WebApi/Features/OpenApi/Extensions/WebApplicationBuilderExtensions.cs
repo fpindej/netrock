@@ -19,6 +19,7 @@ internal static class WebApplicationBuilderExtensions
         {
             opt.AddDocumentTransformer<ProjectDocumentTransformer>();
             opt.AddDocumentTransformer<CleanupDocumentTransformer>();
+            opt.AddDocumentTransformer<NullableReferenceDescriptionTransformer>();
             opt.AddOperationTransformer<BearerSecurityOperationTransformer>();
             opt.AddOperationTransformer<CamelCaseQueryParameterTransformer>();
             opt.AddSchemaTransformer<EnumSchemaTransformer>();

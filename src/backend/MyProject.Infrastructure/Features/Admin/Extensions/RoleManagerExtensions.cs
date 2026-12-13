@@ -29,21 +29,22 @@ internal static class RoleManagerExtensions
         }
 
         /// <summary>
-        /// Returns the permissions the role effectively grants. A platform-operator role
-        /// (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>) stores no permission claims but
-        /// grants everything, so it yields exactly <c>{ <see cref="AppPermissions.Wildcard"/> }</c>
-        /// without reading stored claims; any other role, including a tenant-scope role carrying the
-        /// grants-all flag, yields <see cref="GetGrantedPermissionsAsync"/>.
+        /// Returns the permissions the role effectively grants for authority decisions, through
+        /// <see cref="RolePermissionPolicy.EffectiveForAuthority"/>: exactly
+        /// <c>{ <see cref="AppPermissions.Wildcard"/> }</c> for a platform-operator role
+        /// (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>), which stores no permission claims
+        /// but grants everything; any other role, including a tenant-scope role carrying the
+        /// grants-all flag, yields <see cref="GetGrantedPermissionsAsync"/>. An operator role's stored
+        /// claims are never read.
         /// </summary>
         /// <param name="role">The role to read.</param>
         public async Task<IReadOnlyList<string>> GetEffectivePermissionsAsync(ApplicationRole role)
         {
-            if (RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions))
-            {
-                return [AppPermissions.Wildcard];
-            }
+            IEnumerable<string> granted = RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions)
+                ? []
+                : await roleManager.GetGrantedPermissionsAsync(role);
 
-            return await roleManager.GetGrantedPermissionsAsync(role);
+            return RolePermissionPolicy.EffectiveForAuthority(role.Scope, role.GrantsAllPermissions, granted);
         }
     }
 }

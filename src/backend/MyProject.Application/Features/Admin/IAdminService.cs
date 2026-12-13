@@ -140,11 +140,13 @@ public interface IAdminService
     Task<Result<Guid>> CreateUserAsync(Guid callerUserId, CreateUserInput input, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gets all roles with user counts.
+    /// Gets all roles with user counts and what the caller may do with each (the same flags and lock
+    /// reason as the role detail), ordered by rank, highest first, then by name (ordinal).
     /// </summary>
+    /// <param name="callerUserId">The ID of the user viewing the roles.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A list of roles with the number of users in each.</returns>
-    Task<IReadOnlyList<AdminRoleOutput>> GetRolesAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AdminRoleOutput>> GetRolesAsync(Guid callerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets a paginated audit trail for a user: events the user performed and events that

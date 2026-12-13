@@ -520,9 +520,11 @@ internal class AdminService(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<AdminRoleOutput>> GetRolesAsync(
+    public async Task<IReadOnlyList<AdminRoleOutput>> GetRolesAsync(Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
+        var caller = await roleAuthorityResolver.ResolveAsync(callerUserId, tenantContext.Current, cancellationToken);
+
         var roles = await roleManager.Roles
             .AsNoTracking()
             .ToListAsync(cancellationToken);
@@ -538,18 +540,33 @@ internal class AdminService(
                 .ToListAsync(cancellationToken))
             .ToLookup(rc => rc.RoleId, rc => rc.ClaimValue);
 
-        // Reported like every other reader: only the permissions each role effectively grants
+        // Reported like every other reader: only the permissions each role effectively grants. The
+        // flags come from the same pure rule as the role detail, so the two always agree.
         return roles
-            .Select(role => new AdminRoleOutput(
-                role.Id,
-                role.Name ?? string.Empty,
-                role.Description,
-                role.IsSystem,
-                roleCounts.GetValueOrDefault(role.Id),
-                RolePermissionPolicy.Effective(role.Scope, roleClaims[role.Id]),
-                role.Rank,
-                role.Scope,
-                RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions)))
+            .OrderByDescending(role => role.Rank)
+            .ThenBy(role => role.Name, StringComparer.Ordinal)
+            .Select(role =>
+            {
+                var permissions = RolePermissionPolicy.Effective(role.Scope, roleClaims[role.Id]);
+                var decision = RoleManageAuthority.Evaluate(caller, role,
+                    RolePermissionPolicy.EffectiveForAuthority(role.Scope, role.GrantsAllPermissions, permissions));
+
+                return new AdminRoleOutput(
+                    role.Id,
+                    role.Name ?? string.Empty,
+                    role.Description,
+                    role.IsSystem,
+                    roleCounts.GetValueOrDefault(role.Id),
+                    permissions,
+                    role.Rank,
+                    role.Scope,
+                    RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions),
+                    decision.CanManage,
+                    decision.CanEditDescription,
+                    decision.HeldByCaller,
+                    decision.LockReason,
+                    decision.MissingPermissions);
+            })
             .ToList();
     }
 

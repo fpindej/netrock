@@ -351,7 +351,9 @@ On top of the [error code table](#authorization-error-codes):
 - **Rank is never cached.** It is read from the database on every request and lives in no token, so a rank change rotates no stamps and applies on the next request.
 - **System roles** (`IsSystem`) cannot be deleted or renamed; the Superuser's permission set cannot be edited.
 - You cannot grant a permission you do not hold.
-- The role detail's `canManage` and `canEditDescription` fields apply the same rules.
+- **Read models match the mutations.** The role list and detail report `canManage`, `canEditDescription`, `heldByCaller` and the first `lockReason` (rank above, rank equal, permissions not held, then `roles.manage` not held) from the same pure rule the mutations enforce (`RoleManageAuthority`), so a flag never disagrees with a mutation's outcome (`RoleAuthorityParityTests`).
+- **Read model bounds.** `rankRange` and the caller's `newRoleRankRange` are the bounds `roles_rank_insufficient` and `roles_rank_out_of_range` enforce; `hasUnverifiedHolders` is `true` exactly when raising the rank would fail with `roles_rank_requires_verified_holders`; `grantablePermissions` is exactly what set-permissions accepts. `missingPermissions` is listed only for a permissions lock and never contains `*` (a role that grants everything shows the reason and an empty list).
+- **No operator flag, no logging on reads.** No response says whether the caller is the operator (`limitedByCeiling` only says which bound applies). Read models are uncached and never log a refusal.
 
 ### Actors in logs
 
@@ -368,7 +370,8 @@ NETrock runs as a single tenant, but a tenancy layer can scope authority at a fe
 |---|---|
 | `IRoleAuthorityResolver` | A user's roles, rank and permissions in a `TenantScope`, joining assignments to roles by id, never by name. Read by tokens, `/users/me`, hierarchy checks, the escalation guard and role management. Scopes other than single-tenant or system resolve no authority. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |
-| Escalation guards | `PermissionEscalationGuard` (grant or assign only what you hold), the user hierarchy check in `AdminService`, the role authority rule in `RoleManagementService`. |
+| Escalation guards | `PermissionEscalationGuard` (grant or assign only what you hold), the user hierarchy check in `AdminService`, the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
+| Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`) and the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`). Read-only projections of `RoleManageAuthority` and `RoleRankRules` over the resolver's authority in the current scope, never a separate rule. |
 | `IPlatformOperatorGuard` | The lockout invariant, checked before and after the change in one serializable transaction (self-delete, admin delete, role removal). |
 | `PermissionEvaluator` | Whether held claims cover a required permission, honoring the wildcard. |
 

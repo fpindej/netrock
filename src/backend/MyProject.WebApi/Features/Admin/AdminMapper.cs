@@ -61,7 +61,12 @@ internal static class AdminMapper
         Permissions = output.Permissions,
         Rank = output.Rank,
         Scope = output.Scope,
-        GrantsAllPermissions = output.GrantsAllPermissions
+        GrantsAllPermissions = output.GrantsAllPermissions,
+        CanManage = output.CanManage,
+        CanEditDescription = output.CanEditDescription,
+        HeldByCaller = output.HeldByCaller,
+        LockReason = output.LockReason,
+        MissingPermissions = output.MissingPermissions
     };
 
     /// <summary>
@@ -104,7 +109,44 @@ internal static class AdminMapper
         Scope = output.Scope,
         GrantsAllPermissions = output.GrantsAllPermissions,
         CanManage = output.CanManage,
-        CanEditDescription = output.CanEditDescription
+        CanEditDescription = output.CanEditDescription,
+        HeldByCaller = output.HeldByCaller,
+        LockReason = output.LockReason,
+        MissingPermissions = output.MissingPermissions,
+        RankRange = output.RankRange?.ToResponse(),
+        HasUnverifiedHolders = output.HasUnverifiedHolders,
+        GrantablePermissions = output.GrantablePermissions
+    };
+
+    /// <summary>
+    /// Maps a <see cref="RankRangeOutput"/> to a <see cref="RankRangeResponse"/>.
+    /// </summary>
+    public static RankRangeResponse ToResponse(this RankRangeOutput output) => new()
+    {
+        Min = output.Min,
+        Max = output.Max,
+        LimitedByCeiling = output.LimitedByCeiling
+    };
+
+    /// <summary>
+    /// Maps a <see cref="RoleReferenceOutput"/> to a <see cref="RoleReferenceResponse"/>.
+    /// </summary>
+    public static RoleReferenceResponse ToResponse(this RoleReferenceOutput output) => new()
+    {
+        Id = output.Id,
+        Name = output.Name
+    };
+
+    /// <summary>
+    /// Maps a <see cref="CallerRoleAuthorityOutput"/> to a <see cref="CallerRoleAuthorityResponse"/>.
+    /// </summary>
+    public static CallerRoleAuthorityResponse ToResponse(this CallerRoleAuthorityOutput output) => new()
+    {
+        Rank = output.Rank,
+        HighestRoles = output.HighestRoles.Select(r => r.ToResponse()).ToList(),
+        CanManageRoles = output.CanManageRoles,
+        NewRoleRankRange = output.NewRoleRankRange?.ToResponse(),
+        TenantRankCeiling = output.TenantRankCeiling
     };
 
     /// <summary>

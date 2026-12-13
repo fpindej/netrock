@@ -8,7 +8,8 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// The single definition of a platform-operator role: a <see cref="RoleScope.Platform"/> role that
 /// grants all permissions. Every place that reads <see cref="ApplicationRole.GrantsAllPermissions"/>
 /// as authority goes through this predicate: the wildcard synthesis in
-/// <see cref="RoleAuthorityResolver"/> and <c>RoleManagerExtensions.GetEffectivePermissionsAsync</c>,
+/// <see cref="RoleAuthorityResolver"/> and <see cref="RolePermissionPolicy.EffectiveForAuthority"/>
+/// (behind <c>RoleManagerExtensions.GetEffectivePermissionsAsync</c> and the role read models),
 /// the lockout invariant in <see cref="PlatformOperatorGuard"/>, the fixed-permissions rule and role
 /// authority in <c>RoleManagementService</c>, the reported <c>GrantsAllPermissions</c> of roles, and
 /// the startup rule that operator definitions carry the highest rank

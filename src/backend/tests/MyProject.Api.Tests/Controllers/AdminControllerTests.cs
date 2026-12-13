@@ -738,12 +738,13 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     [Fact]
     public async Task ListRoles_WithPermission_Returns200()
     {
-        _factory.AdminService.GetRolesAsync(Arg.Any<CancellationToken>())
+        _factory.AdminService.GetRolesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(new List<AdminRoleOutput>
             {
                 new(Guid.NewGuid(), "Admin", "Administrator role", true, 3, ["users.view", "roles.manage"], 200,
-                    RoleScope.Tenant, false),
-                new(Guid.NewGuid(), "Superuser", "Platform operator role", true, 1, [], 300, RoleScope.Platform, true)
+                    RoleScope.Tenant, false, false, false, true, RoleLockReason.RankEqualsCaller, []),
+                new(Guid.NewGuid(), "Superuser", "Platform operator role", true, 1, [], 300, RoleScope.Platform, true,
+                    false, false, false, RoleLockReason.RankAboveCaller, [])
             });
 
         var response = await _client.SendAsync(
@@ -760,6 +761,113 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.False(body[0].GrantsAllPermissions);
         Assert.Equal("Platform", body[1].Scope);
         Assert.True(body[1].GrantsAllPermissions);
+        Assert.False(body[0].CanManage);
+        Assert.True(body[0].HeldByCaller);
+        Assert.Equal("RankEqualsCaller", body[0].LockReason);
+        Assert.Empty(body[0].MissingPermissions);
+        Assert.Equal("RankAboveCaller", body[1].LockReason);
+    }
+
+    [Fact]
+    public async Task ListRoles_PassesCallerId()
+    {
+        var callerId = Guid.NewGuid();
+        _factory.AdminService.GetRolesAsync(callerId, Arg.Any<CancellationToken>())
+            .Returns(new List<AdminRoleOutput>
+            {
+                new(Guid.NewGuid(), "Custom", null, false, 0, [], 0, RoleScope.Tenant, false, true, true, false,
+                    null, [])
+            });
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/roles", TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<List<AdminRoleResponse>>();
+        Assert.NotNull(body);
+        Assert.True(Assert.Single(body).CanManage);
+    }
+
+    [Fact]
+    public async Task ListRoles_LockReason_SerializesAsStringAndNullWhenManageable()
+    {
+        _factory.AdminService.GetRolesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new List<AdminRoleOutput>
+            {
+                new(Guid.NewGuid(), "Auditor", null, false, 0, [AppPermissions.Users.ViewPii], 0, RoleScope.Tenant,
+                    false, false, false, false, RoleLockReason.PermissionsNotHeld, [AppPermissions.Users.ViewPii]),
+                new(Guid.NewGuid(), "Support", null, false, 0, [], 0, RoleScope.Tenant, false, true, true, false,
+                    null, [])
+            });
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var locked = json.RootElement[0];
+        Assert.Equal(JsonValueKind.String, locked.GetProperty("lockReason").ValueKind);
+        Assert.Equal("PermissionsNotHeld", locked.GetProperty("lockReason").GetString());
+        Assert.Equal(AppPermissions.Users.ViewPii, locked.GetProperty("missingPermissions")[0].GetString());
+        Assert.Equal(JsonValueKind.Null, json.RootElement[1].GetProperty("lockReason").ValueKind);
+    }
+
+    [Fact]
+    public async Task GetRoleAuthority_WithPermission_Returns200AndPassesCallerId()
+    {
+        var callerId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        _factory.RoleManagementService.GetCallerAuthorityAsync(callerId, Arg.Any<CancellationToken>())
+            .Returns(new CallerRoleAuthorityOutput(200, [new RoleReferenceOutput(adminId, "Admin")], true,
+                new RankRangeOutput(0, 199, false), 300));
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/roles/authority",
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<CallerRoleAuthorityResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(200, body.Rank);
+        Assert.Equal(new RoleReferenceResponse(adminId, "Admin"), Assert.Single(body.HighestRoles));
+        Assert.True(body.CanManageRoles);
+        Assert.Equal(new RankRangeResponse(0, 199, false), body.NewRoleRankRange);
+        Assert.Equal(300, body.TenantRankCeiling);
+    }
+
+    [Fact]
+    public async Task GetRoleAuthority_RankZeroCaller_SerializesNullRangeAndCeiling()
+    {
+        _factory.RoleManagementService.GetCallerAuthorityAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new CallerRoleAuthorityOutput(0, [], false, null, null));
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/roles/authority", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("newRoleRankRange").ValueKind);
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("tenantRankCeiling").ValueKind);
+        Assert.Equal(0, json.RootElement.GetProperty("highestRoles").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task GetRoleAuthority_WithoutPermission_Returns403()
+    {
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/roles/authority", TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetRoleAuthority_Unauthenticated_Returns401()
+    {
+        using var anonClient = _factory.CreateClient();
+
+        var response = await anonClient.GetAsync("/api/v1/admin/roles/authority");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]
@@ -778,7 +886,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.RoleManagementService.GetRoleDetailAsync(roleId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Result<RoleDetailOutput>.Success(
                 new RoleDetailOutput(roleId, "Admin", "Admin role", true, [], 5, 200, RoleScope.Tenant, false, false,
-                    true)));
+                    true, true, RoleLockReason.RankEqualsCaller, [], null, null, [])));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.View)));
@@ -803,7 +911,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.RoleManagementService.GetRoleDetailAsync(roleId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Result<RoleDetailOutput>.Success(
                 new RoleDetailOutput(roleId, "Superuser", null, true, [], 1, 3, RoleScope.Platform, true, false,
-                    false)));
+                    false, false, RoleLockReason.RankAboveCaller, [], null, null, [])));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.View)));
@@ -822,7 +930,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var callerId = Guid.NewGuid();
         _factory.RoleManagementService.GetRoleDetailAsync(roleId, callerId, Arg.Any<CancellationToken>())
             .Returns(Result<RoleDetailOutput>.Success(
-                new RoleDetailOutput(roleId, "Custom", null, false, [], 0, 0, RoleScope.Tenant, false, true, true)));
+                new RoleDetailOutput(roleId, "Custom", null, false, [], 0, 0, RoleScope.Tenant, false, true, true,
+                    false, null, [], new RankRangeOutput(0, 199, false), false, [AppPermissions.Users.View])));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/roles/{roleId}",
@@ -832,6 +941,32 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var body = await response.Content.ReadFromJsonAsync<RoleDetailResponse>();
         Assert.NotNull(body);
         Assert.True(body.CanManage);
+        Assert.Null(body.LockReason);
+        Assert.Empty(body.MissingPermissions);
+        Assert.Equal(new RankRangeResponse(0, 199, false), body.RankRange);
+        Assert.False(body.HasUnverifiedHolders);
+        Assert.Equal([AppPermissions.Users.View], body.GrantablePermissions);
+    }
+
+    [Fact]
+    public async Task GetRole_LockedRole_SerializesReasonAndNullRange()
+    {
+        var roleId = Guid.NewGuid();
+        _factory.RoleManagementService.GetRoleDetailAsync(roleId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<RoleDetailOutput>.Success(
+                new RoleDetailOutput(roleId, "Auditor", null, false, [AppPermissions.Users.ViewPii], 0, 0,
+                    RoleScope.Tenant, false, false, false, false, RoleLockReason.PermissionsNotHeld,
+                    [AppPermissions.Users.ViewPii], null, null, [])));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("PermissionsNotHeld", json.RootElement.GetProperty("lockReason").GetString());
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("rankRange").ValueKind);
+        Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("hasUnverifiedHolders").ValueKind);
+        Assert.Equal(0, json.RootElement.GetProperty("grantablePermissions").GetArrayLength());
     }
 
     [Fact]
