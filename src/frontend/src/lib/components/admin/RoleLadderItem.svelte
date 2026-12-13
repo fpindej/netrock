@@ -7,7 +7,9 @@
 		ChevronRight,
 		CircleCheck,
 		Eye,
+		GripVertical,
 		KeyRound,
+		Loader2,
 		Lock,
 		MapPin,
 		Users
@@ -27,6 +29,7 @@
 		showsFixedLevelHint
 	} from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
+	import type { RoleLadderDrag } from './role-drag';
 
 	interface Props {
 		role: AdminRole;
@@ -37,13 +40,22 @@
 		pinRank?: number;
 		/** Opens the Move dialog. The Move button shows only with it, on a role that can move. */
 		onMove?: (role: AdminRole) => void;
+		/**
+		 * The drag on the ladder, given only on a mouse: a role with Move then also shows a drag
+		 * handle. The handle is hidden from assistive technology and never focusable, so Move stays
+		 * the way to move a role by keyboard, touch or screen reader.
+		 */
+		drag?: RoleLadderDrag;
 	}
 
-	let { role, pinRank, onMove }: Props = $props();
+	let { role, pinRank, onMove, drag }: Props = $props();
 
 	let pinned = $derived(isCallerRankRole(role, pinRank));
 	let movable = $derived(onMove !== undefined && canMoveRole(role));
 	let fixedLevel = $derived(showsFixedLevelHint(role));
+	let draggable = $derived(movable && drag !== undefined);
+	let dragged = $derived(drag?.draggedRoleId !== undefined && drag.draggedRoleId === role.id);
+	let saving = $derived(dragged && drag?.saving === true);
 
 	let status = $derived(getRoleStatus(role));
 	let statusText = $derived(getRoleStatusText(status));
@@ -63,12 +75,39 @@
      sidebar, the rules panel or a tied role beside it never squeezes the text column. -->
 <div class="@container">
 	<div
+		aria-busy={saving || undefined}
 		class={cn(
 			'relative grid gap-x-4 gap-y-2 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:border-foreground/25 @xl:grid-cols-[minmax(0,1fr)_auto]',
-			!role.canManage && 'border-dashed bg-muted/40 shadow-none'
+			!role.canManage && 'border-dashed bg-muted/40 shadow-none',
+			dragged && 'opacity-40'
 		)}
 	>
 		<div class="flex min-w-0 flex-wrap items-center gap-2 @xl:col-start-1 @xl:row-start-1">
+			{#if draggable}
+				<!-- Mouse only (see the drag prop). It sits above the card's stretched link. It stays in
+				     place but takes no press while a move runs or a rate limit is waited out. -->
+				<span
+					aria-hidden="true"
+					title={drag?.waitSeconds
+						? m.common_waitSeconds({ seconds: drag.waitSeconds })
+						: m.admin_roles_dragHandle()}
+					class={cn(
+						'relative z-10 -my-2.5 -ms-2 flex h-11 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground select-none',
+						dragged && !saving
+							? 'cursor-grabbing'
+							: drag?.disabled
+								? 'cursor-default'
+								: 'cursor-grab hover:bg-muted hover:text-foreground active:cursor-grabbing'
+					)}
+					onpointerdown={(event) => drag?.begin(role, event)}
+				>
+					{#if saving}
+						<Loader2 class="size-4 motion-safe:animate-spin" />
+					{:else}
+						<GripVertical class="size-4" />
+					{/if}
+				</span>
+			{/if}
 			<span class="font-semibold break-words">{role.name}</span>
 			<Badge variant="outline" class="shrink-0 font-medium">
 				{role.isSystem ? m.admin_roles_system() : m.admin_roles_custom()}

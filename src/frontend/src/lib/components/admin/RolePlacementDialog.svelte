@@ -5,7 +5,7 @@
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { toast } from '$lib/components/ui/sonner';
 	import { CircleAlert, Loader2 } from '@lucide/svelte';
-	import { createCooldown } from '$lib/state';
+	import { createCooldown, type Cooldown } from '$lib/state';
 	import type { AdminRole, RolePlacementOption } from '$lib/types';
 	import type { MovedRole } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
@@ -22,16 +22,20 @@
 		role: MovedRole | null;
 		/** The roles list, for the level names and the preview (display only). */
 		roles: AdminRole[];
+		/**
+		 * The rate-limit cooldown of moves; the roles page shares one with its drag and drop, so
+		 * a limit hit by either way of moving holds both.
+		 */
+		cooldown?: Cooldown;
 	}
 
-	let { open = $bindable(), role, roles }: Props = $props();
+	let { open = $bindable(), role, roles, cooldown = createCooldown() }: Props = $props();
 
 	let options = $state<RolePlacementOption[] | null>(null);
 	let loadFailed = $state(false);
 	let value = $state('');
 	let isSaving = $state(false);
 	let errorMessage = $state<string | undefined>(undefined);
-	const cooldown = createCooldown();
 
 	/** Bumped on every load, so a slow response for an earlier open or role is dropped. */
 	let loadToken = 0;

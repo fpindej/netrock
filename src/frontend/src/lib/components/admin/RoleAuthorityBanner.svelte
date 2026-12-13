@@ -7,9 +7,11 @@
 	interface Props {
 		authority: CallerRoleAuthority;
 		roles: AdminRole[];
+		/** Whether the roles below can be dragged (a mouse, and a role with Move): says so. */
+		offersDrag?: boolean;
 	}
 
-	let { authority, roles }: Props = $props();
+	let { authority, roles, offersDrag = false }: Props = $props();
 
 	let roleNames = $derived(
 		(authority.highestRoles ?? []).map((role) => role.name ?? '').filter(Boolean)
@@ -25,11 +27,17 @@
 	// permission the caller lacks is not counted.
 	let manageCount = $derived(roles.filter((role) => role.canManage).length);
 	// With no role the caller can change, "You can change 0 roles" says nothing: the line is left out.
+	// On a mouse, with a role to drag, the line adds that roles can be dragged as well as moved.
 	let summary = $derived(
 		!authority.canManageRoles
 			? m.admin_roles_viewOnlyBanner()
 			: manageCount > 0
-				? m.admin_roles_manageCount({ count: manageCount })
+				? [
+						m.admin_roles_manageCount({ count: manageCount }),
+						offersDrag && m.admin_roles_dragBannerHint()
+					]
+						.filter(Boolean)
+						.join(' ')
 				: undefined
 	);
 </script>
