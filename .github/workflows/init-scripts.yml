@@ -589,11 +589,6 @@ jobs:
         working-directory: ${{ env.SMOKE_DIR }}/src/frontend
         run: cp .env.test .env
 
-      - name: Frontend generate paraglide messages
-        if: matrix.frontend
-        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
-        run: pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
-
       - name: Frontend lint
         if: matrix.frontend
         working-directory: ${{ env.SMOKE_DIR }}/src/frontend
