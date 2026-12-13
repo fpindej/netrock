@@ -14,7 +14,7 @@ The Aspire Dashboard URL appears in the console. All service URLs (API docs, pgA
 
 > **Note:** The AppHost pins the Aspire CLI to its own package version (`AspireCliInvocationMode=DnxPinned`), so a global `aspire` on your PATH is never used. The first build of the AppHost on a machine downloads that CLI bundle (orchestrator and dashboard, a few hundred MB) into `~/.aspire` through `dnx` from the .NET 10 SDK. No manual install is needed, but that first build requires network access to nuget.org. If it fails, see [Troubleshooting](troubleshooting.md#first-apphost-build-is-slow-or-fails-with-aspire009).
 
-> **Note:** The init scripts launch Aspire with `DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true` so the dashboard opens without a login token. When running `dotnet run` manually, you'll need the token from the console output (or set the same variable).
+> **Note:** The dashboard requires a login token. The sign-in link that carries it is printed in the console when the AppHost starts.
 
 ### Debugging with breakpoints in Rider/VS
 

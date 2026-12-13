@@ -28,7 +28,7 @@ Role and permission scopes and the platform operator exist today. Tenants, membe
 
 ## Upgrading an Existing Project
 
-This section is the upgrade note for these changes, for projects created from v1.3.0 or from a later commit before them; NETrock's [release notes](https://github.com/fpindej/netrock/releases) cover the rest of the release. A project created from v1.2.1 or earlier must first adopt the data-driven role model that v1.3.0 introduced (`RoleDefinition` entries in `AppRoles.Definitions` and the `Rank`, `IsSystem` and `GrantsAllPermissions` role metadata); this note does not cover that step. A project created after these changes needs none of it, because its initial migration already contains the new column.
+This section is the upgrade note for these changes, for projects created from v1.3.0 or from a later commit before them; the NETrock template's release notes cover the rest of the release. A project created from v1.2.1 or earlier must first adopt the data-driven role model that v1.3.0 introduced (`RoleDefinition` entries in `AppRoles.Definitions` and the `Rank`, `IsSystem` and `GrantsAllPermissions` role metadata); this note does not cover that step. A project created after these changes needs none of it, because its initial migration already contains the new column.
 
 ### Your Own Code
 

@@ -60,7 +60,7 @@
 |---|---|
 | **Aspire Local Dev** | One `dotnet run` for the full stack - API, frontend (hot-reload), PostgreSQL, RustFS (S3 storage), MailPit (email testing), OpenTelemetry Dashboard with traces, logs, and metrics |
 | **Production Docker** | Multi-stage Dockerfiles for API (.NET) and frontend (Node), dev config stripping, non-root users, health probe binary. Deploy to any platform - Docker Compose, Coolify, Railway, Kubernetes |
-| **Init Script** | Interactive project bootstrapping - renames solution, configures ports, creates migration, launches Aspire. Works on macOS, Linux, and Windows |
+| **Project Initialization** | Bootstrapped from the NETrock template by a one-time init script (macOS, Linux, and Windows) that renamed the solution, set the ports, generated the development secrets and seed credentials, and created the initial migration. The script removes itself after a successful run |
 | **CI Pipeline** | GitHub Actions with smart path filtering - backend-only PRs skip frontend checks and vice versa (a change to `AuditActions.cs` or `AppPermissions.cs` also runs the frontend checks, whose tests require a label for every audit action and check each admin page's scope against its permission's). Coverage reports with ReportGenerator |
 | **Docker Validation** | CI validates image builds on Dockerfile/dependency changes, with layer caching |
 | **Dependabot** | Weekly NuGet, npm, and GitHub Actions updates with grouped minor+patch PRs |
