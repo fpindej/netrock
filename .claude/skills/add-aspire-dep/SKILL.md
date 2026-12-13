@@ -26,6 +26,6 @@ Copy the RustFS resource in `src/backend/MyProject.AppHost/Program.cs` (paramete
 
 ## Lists that name the resources
 
-Update the resource list in the FILEMAP.md `MyProject.AppHost/Program.cs` row and the first paragraph of `docs/development.md`.
+Update the resource list of the `MyProject.AppHost/Program.cs` entry in FILEMAP.md Singleton Files and the first paragraph of `docs/development.md`.
 
 A build does not prove the resource starts: run the stack as CLAUDE.md Verification describes.

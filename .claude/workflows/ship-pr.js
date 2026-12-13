@@ -25,6 +25,7 @@ const A = args || {}
 if (!A.worktree || !A.brief) throw new Error('ship-pr needs args {worktree, brief, dims?, base?, implement?}')
 const WT = A.worktree
 const DIMS = ['backend', 'security', 'frontend', 'ux', 'devops', 'deadcode', 'docs']
+if (A.dims != null && !Array.isArray(A.dims)) throw new Error(`dims must be an array of: ${DIMS.join(', ')}`)
 const badDims = (A.dims || []).filter(d => !DIMS.includes(d))
 if (badDims.length) throw new Error(`unknown dims ${badDims.join(', ')}; use any of ${DIMS.join(', ')}`)
 
@@ -67,13 +68,14 @@ const NO_COMMIT = `Never commit, push or switch branches. Finally run git -C ${W
 const diffOf = base => `The change: git -C ${WT} diff ${base} (and git -C ${WT} status --short for untracked files).`
 
 const pickDims = changed => {
-  const has = re => changed.some(f => re.test(f))
+  const rel = changed.map(f => f.replace(WT + '/', '').replace(/^\.\//, ''))
+  const has = re => rel.some(f => re.test(f))
   const d = []
   if (has(/^src\/backend\//)) d.push('backend')
   if (has(/^src\/(backend|frontend)\//)) d.push('security')
   if (has(/^src\/frontend\//)) d.push('frontend')
   if (has(/^src\/frontend\/src\/(routes|lib\/components)\//)) d.push('ux')
-  if (has(/(^|\/)Dockerfile|^\.github\/|AppHost|^init\.(sh|ps1)$|Directory\.(Packages|Build)\.props$/)) d.push('devops')
+  if (has(/(^|\/)Dockerfile|^\.github\/|AppHost|^init\.(sh|ps1)$|Directory\.(Packages|Build)\.props$|^\.claude\/(hooks|workflows|skills\/[^/]+\/scripts)\//)) d.push('devops')
   if (has(/\.md$/)) d.push('docs')
   d.push('deadcode')
   return d
@@ -171,4 +173,5 @@ const final = await agent([
   'Report green, exact counts per test project and frontend step, and any fixes.',
 ].join('\n\n'), { label: 'final', phase: 'Final check', schema: FINAL })
 
-return { worktree: WT, base, dims, impl, commits, history, final }
+// The last fix round is checked by the final verification only, not re-reviewed: review history[last].fix before merging.
+return { worktree: WT, base, dims, impl, commits, history, lastFixUnreviewed: history.length ? history[history.length - 1].fix || null : null, final }

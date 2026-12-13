@@ -15,7 +15,7 @@ Implement the task you are given in the tree you are pointed at.
 
 ## Verification
 
-Run the commands in `CLAUDE.md` Verification for every stack you touched and fix failures until they pass. Report a red result rather than calling the work done.
+Run the commands in `CLAUDE.md` Verification for every stack you touched. Report a red result rather than calling the work done.
 
 ## Report
 

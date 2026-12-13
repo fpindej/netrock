@@ -19,7 +19,7 @@ public class OpenApiDocumentExportTests
     /// InMemory database) and writes the response body unchanged to the path in <see cref="ExportPathVariable"/>.
     /// </summary>
     [OpenApiExportFact]
-    public async Task ExportV1Document()
+    public async Task V1Document_ExportPathSet_IsWritten()
     {
         var exportPath = Environment.GetEnvironmentVariable(ExportPathVariable);
         if (string.IsNullOrWhiteSpace(exportPath))

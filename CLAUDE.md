@@ -43,7 +43,7 @@ Backend layers: WebApi -> Application <- Infrastructure -> Domain + Shared
 ### Cross-Cutting
 
 - Security first: when convenience and security conflict, choose security. Deny by default, open selectively. Full PII compliance (`users.view_pii` permission, server-side masking, no PII in logs, URLs or errors)
-- Work on a feature branch; never commit to master
+- Work on a feature branch; never commit to the default branch (master here)
 - Atomic commits: `type(scope): imperative description` (Conventional Commits). No `Co-Authored-By` lines (`.claude/settings.json` attribution also suppresses them)
 - No dead code: remove unused imports, variables, functions, files and stale references in the same commit
 - No em dashes anywhere (code, comments, docs, UI). Use `-` or rewrite the sentence

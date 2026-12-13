@@ -3,7 +3,7 @@ description: Convention-aware production-readiness review of a pull request - di
 argument-hint: "[PR number or URL]"
 ---
 
-Runs in the main session, not `context: fork`: a forked Explore agent could not spawn the reviewer agents (2026-08-23). Research only, never modify files. For a generic pass without project reviewers use the built-in `/code-review` (also what CI runs, `.github/workflows/claude-code-review.yml`).
+Runs in the main session, not `context: fork`: a forked Explore agent could not spawn the reviewer agents (2026-08-23). Research only, never modify files. For a generic pass without project reviewers use the built-in `/code-review`.
 
 **Current branch:** !`git branch --show-current`
 **Open PR for this branch:** !`gh pr view --json number,title,url --jq '"#\(.number) \(.title) - \(.url)"' 2>/dev/null || echo "(no open PR)"`

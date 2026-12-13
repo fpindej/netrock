@@ -5,7 +5,7 @@ paths:
 
 # Backend rules
 
-Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminController.CreateRole`, `Dtos/CreateRole/`, `RoleManagementService`).
+Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminController.CreateRole`, `Dtos/CreateRole/`, `RoleManagementService`), except its anonymous `new { id }` 201 body: return a typed response as `AuthController` does.
 
 ## Couplings outside src/backend
 
@@ -13,7 +13,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 - New `AuditActions` constant: label and variant in `src/frontend/src/lib/utils/audit.ts` plus `audit_action_*` keys in every locale (`audit.test.ts` parses `AuditActions.cs` and fails without them).
 - New `AppPermissions` constant: `src/frontend/src/lib/utils/permissions.ts`, `DefaultPermissions` in `AppRoles.Definitions` if a built-in role gets it, the scope pin in `Unit.Tests/Application/AppPermissionsTests.cs`, and for an admin page the `adminRoutes` scope (`routes.test.ts`). Procedure: `/add-permission` (`.claude/skills/add-permission/SKILL.md`).
 - New `.csproj` referenced by WebApi: add its COPY line to the restore layer of `src/backend/MyProject.WebApi/Dockerfile`.
-- New `[Required]` options section: values in `appsettings.Testing.json` too, or the API test host fails to start. New rate-limit policy: add it there too (every policy is `PermitLimit` 10000), or API tests fall back to the strict defaults. Options classes: copy `Infrastructure/Features/Captcha/Options/CaptchaOptions.cs` and its registration (`BindConfiguration`, `ValidateDataAnnotations`, `ValidateOnStart`).
+- New `[Required]` options section: values in `appsettings.Testing.json` too, or the API test host fails to start. New rate-limit policy: add it there too (every policy is `PermitLimit` 10000), or API tests fall back to the strict defaults. Options classes: /add-env-var (`.claude/skills/add-env-var/SKILL.md`).
 
 ## Controllers and OpenAPI
 
@@ -59,8 +59,8 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 
 ## Tests
 
-- `Unit.Tests`: no mocks or DI. `Component.Tests`: `TestDbContextFactory.Create()` (InMemory), NSubstitute, `IdentityMockHelpers`. `Api.Tests`: `Fixtures/CustomWebApplicationFactory`.
+- `Unit.Tests`: no mocks or DI. `Component.Tests`: `TestDbContextFactory.Create()` (InMemory), NSubstitute, `IdentityMockHelpers`. `Api.Tests`: `Fixtures/CustomWebApplicationFactory`. `Architecture.Tests`: layer dependencies, naming, visibility and IL-scanned guards (`RoleClaimReaderTests`, `LogTemplateTests`, `BootstrapLoggerTests`, `AccessModifierTests`).
 - InMemory does not translate queries like PostgreSQL; real-database tests use `[PostgresFact]`, which skips silently unless `TEST_POSTGRES_CONNECTION_STRING` is set.
 - API tests run in the Testing environment (`appsettings.Testing.json`: jobs, email and caching off). Mocks live on the shared factory: a new service mock is a Substitute property, swapped in its registration and cleared in `ResetMocks()`; every test class ctor calls `_factory.ResetMocks()`.
 - Auth headers from `TestAuth` (`Fixtures/TestAuthHandler.cs`): `User()`, `WithPermissions(...)`, `Admin(...)`, `Superuser()` (platform operator), `WithUserAndPermissions(id, ...)`; no header gives 401. 200/201 bodies assert against frozen records in `Api.Tests/Contracts/ResponseContracts.cs`.
-- Options validation tests: `Component.Tests/Validation/` (WebApi options in `Api.Tests/Validation/`). Names `{Method}_{Scenario}_{Expected}`. No conditional tests. No new test frameworks or packages without asking.
+- Options validation tests: `Component.Tests/Validation/` (WebApi options in `Api.Tests/Validation/`). Names `{Method}_{Scenario}_{Expected}`. No conditional tests (the one exception is the skip-by-default `OpenApiDocumentExportTests` that /gen-types runs). No new test frameworks or packages without asking.

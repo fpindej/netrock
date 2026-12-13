@@ -1,5 +1,5 @@
 ---
-description: TEMPLATE-ONLY - verify a change in the real running app by instantiating the template in a feature worktree, seeding users and roles, capturing screenshots with a layout audit, then reverting every init artifact. Use when a change needs runtime or visual verification (UI, auth flows, permissions, seeding). Removed by init.sh, so never reference it from skills that survive init.
+description: Template repo only - verify a change in the real running app by instantiating the template in a feature worktree, seeding users and roles, capturing screenshots with a layout audit, then reverting every init artifact. Use when a change needs runtime or visual verification (UI, auth flows, permissions, seeding). Removed by init.sh: other files may reference it only behind an existence check ("while `.claude/skills/init-verify/` exists").
 ---
 
 The template in placeholder form (`MyProject`, `{INIT_*}` values) cannot run the stack; a throwaway instantiation can. Nothing from the instantiation may reach a commit. `/polish-ui` step 5 runs inside this loop.
