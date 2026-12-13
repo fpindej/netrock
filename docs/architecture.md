@@ -3,12 +3,12 @@
 > Back to [README](../README.md)
 
 ```
-Frontend (SvelteKit :5173)
+Frontend (SvelteKit; local :13000 by default, container :3000)
     |
     |  /api/* proxy (catch-all server route)
     |  Forwards cookies + headers, validates CSRF origin
     v
-Backend API (.NET :8080)
+Backend API (.NET; local base port + 2 = :13002 by default, container :8080)
     |
     |  Clean Architecture
     |  WebApi -> Application <- Infrastructure -> Domain (+Shared)

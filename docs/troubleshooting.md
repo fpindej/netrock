@@ -21,8 +21,8 @@
 ## Quick Diagnostics
 
 ```bash
-# API health
-curl http://localhost:8080/health/live
+# API health (local API port = base port + 2, default 13002; 8080 inside the container)
+curl http://localhost:13002/health/live
 
 # Toolchain versions
 dotnet --version
@@ -288,18 +288,18 @@ corepack enable
 pnpm install
 ```
 
-### `pnpm run check` shows ~30 Paraglide errors
+### `Cannot find module '$lib/paraglide/messages'`
 
-**Cause:** Paraglide JS generates its output at build time into `src/lib/paraglide/`. Before building, these files don't exist and `svelte-check` reports missing imports. Even after compiling Paraglide, `svelte-check` may still report ~30 module-level errors from the generated output - these are expected and do not affect functionality.
+**Cause:** Paraglide JS generates its output into `src/lib/paraglide/` (gitignored), so a fresh clone does not have it. `pnpm run dev`, `pnpm run build` and `pnpm run test` generate it through the Vite plugin, and `pnpm run check` compiles it before running `svelte-check`. The error shows up when `svelte-check` or an editor runs before any of these.
 
-**Fix:** Compile Paraglide to reduce noise:
+**Fix:** Run the check script, which must finish with 0 errors:
 
 ```bash
 cd src/frontend
-pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
+pnpm run check
 ```
 
-The remaining errors resolve during a full `pnpm run build`. These errors are safe to ignore during development.
+If it still reports Paraglide errors, the compile itself failed: see the next entry.
 
 ### `m.xxx is not a function` or every message is missing
 
@@ -331,6 +331,8 @@ Only `@inlang/plugin-message-format` is needed to compile messages; `@inlang/plu
    ```
 
 This fetches `http://localhost:<API_PORT>/openapi/v1.json` and regenerates the types file. Never hand-edit `v1.d.ts`.
+
+Without a running API (or in the un-initialized template), run `bash .claude/skills/gen-types/scripts/generate.sh` from the repo root instead: it exports the spec through the API test host and produces the same file.
 
 ### `pnpm run api:generate` fails (`fetch failed` / `ECONNREFUSED`)
 
@@ -366,7 +368,7 @@ Then edit `.env.local` to set the correct API port.
 - `ms-*` / `me-*` instead of `ml-*` / `mr-*` (margin)
 - `ps-*` / `pe-*` instead of `pl-*` / `pr-*` (padding)
 
-Run `pnpm run lint` to catch violations. See the frontend conventions skill in `.claude/skills/frontend-conventions/` for the full style guide.
+Run `pnpm run lint` to catch violations. See `.claude/rules/frontend.md` for the full style rules.
 
 ### i18n key not found
 
