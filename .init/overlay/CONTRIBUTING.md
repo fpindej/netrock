@@ -17,9 +17,14 @@
 
 ## Checks
 
-Run these before opening a pull request:
+Run these before opening a pull request and fix every failure:
 
 ```bash
-dotnet build src/backend/MyProject.slnx && dotnet test src/backend/MyProject.slnx -c Release
+# Backend (src/backend/ changed)
+dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
+
+# Frontend (src/frontend/, AuditActions.cs or AppPermissions.cs changed)
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
+
+`pnpm run check` compiles the Paraglide messages itself and must report 0 errors.
