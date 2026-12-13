@@ -53,8 +53,7 @@ function parsePermissionScopes(source: string): Map<string, string> {
  * The scope the backend declares for each permission value, so that an admin page is listed under
  * the scope of the permission that guards it. The `frontend` paths filter in
  * `.github/workflows/ci.yml` also matches `AppPermissions.cs`, so a backend-only change to it runs
- * these tests. The init scripts rename the project in this path (and in the filter) along with its
- * directory.
+ * these tests. Renaming the project must rename this path and that filter along with the directory.
  */
 const BACKEND_PERMISSION_SCOPES = parsePermissionScopes(
 	readFileSync(

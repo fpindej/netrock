@@ -30,8 +30,8 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// The Data Protection application name. Every instance must share it to read the same key ring,
     /// and changing it invalidates every outstanding Identity token, so it is a fixed literal rather than
-    /// a value derived from the assembly, environment or content root. The init script renames it once,
-    /// together with the project.
+    /// a value derived from the assembly, environment or content root. It changes only when the project
+    /// itself is renamed.
     /// </summary>
     internal const string DataProtectionApplicationName = "MyProject";
 
