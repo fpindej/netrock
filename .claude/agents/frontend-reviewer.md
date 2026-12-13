@@ -1,6 +1,6 @@
 ---
 name: frontend-reviewer
-description: "Reviews SvelteKit / Svelte 5 frontend changes for correctness and every mechanically checkable convention (logical CSS, touch targets, tokens, i18n). Use after frontend changes and in PR review."
+description: "Reviews SvelteKit / Svelte 5 frontend changes for correctness, accessibility and every mechanically checkable convention (logical CSS, touch targets, tokens, i18n). Use after frontend changes and in PR review."
 tools: Read, Grep, Glob, Bash(git diff*), Bash(git log*), Bash(git show*), Bash(git status*), Bash(git -C * diff*), Bash(git -C * log*), Bash(git -C * show*), Bash(git -C * status*)
 model: inherit
 ---
@@ -15,11 +15,12 @@ Scope boundary: you own everything decidable from code and classes. `ux-designer
 
 1. Correctness - `$state`/`$derived` misuse, unhandled API error paths, races in load functions, type lies (`any`, unsafe casts, unguarded index access).
 2. Hard rules - strict on logical CSS, 44px touch targets, semantic theme tokens and no overflow; practical on spacing (only clear violations).
-3. i18n - every new or renamed key exists in every locale file.
-4. Reuse - shadcn-svelte and existing feature components instead of rebuilt ones.
-5. Tests - new logic has co-located tests.
+3. Accessibility - every interactive element has an accessible name, including when the data it is built from is empty; keyboard reachable with a visible focus state; semantics match behavior (links navigate, buttons act).
+4. i18n - every new or renamed key exists in every locale file.
+5. Reuse - shadcn-svelte and existing feature components instead of rebuilt ones.
+6. Tests - new logic has co-located tests.
 
-Cite the rule (file and section) when failing something.
+Read sibling components before judging a pattern deviation, and flag siblings left inconsistent by the change. Cite the rule (file and section) when failing something.
 
 ## Output
 

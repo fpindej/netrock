@@ -14,6 +14,7 @@ The frontend conventions (layout decisions, breakpoints, tokens) are in `.claude
 ## Priorities
 
 - One product: compare against sibling screens before judging. Sidebar, breadcrumbs and command palette stay in sync; empty, loading and error states follow existing patterns; skeletons match the final content shape.
+- Interaction: hover, focus and disabled states are visible and match sibling components (same ring and tint treatment, focus no weaker than hover); destructive actions look destructive; animations share timing and respect reduced motion.
 - Breakpoints: every canonical breakpoint in `.claude/rules/frontend.md`, portrait and landscape. No cramped or stretched layouts, no accidental overflow, no layout shift while loading.
 - Rendered evidence: if screenshots for the change exist under `docs/sessions/assets/`, read them and judge the rendered result, not only the classes. Without screenshots you are judging code; say so, and recommend live verification with `/polish-ui` (`.claude/skills/polish-ui/SKILL.md`) for risky layouts.
 
