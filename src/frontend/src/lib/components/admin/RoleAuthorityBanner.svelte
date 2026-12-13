@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { CircleCheck, Eye, Lock, MapPin } from '@lucide/svelte';
 	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
-	import { getManageCount } from '$lib/utils';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import * as m from '$lib/paraglide/messages';
 
@@ -12,25 +11,25 @@
 
 	let { authority, roles }: Props = $props();
 
-	let rank = $derived(authority.rank ?? 0);
 	let roleNames = $derived(
 		(authority.highestRoles ?? []).map((role) => role.name ?? '').filter(Boolean)
 	);
 	let title = $derived(
 		roleNames.length > 0
 			? m.admin_roles_signedInAs({
-					roles: new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(roleNames),
-					rank
+					roles: new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(roleNames)
 				})
 			: m.admin_roles_signedInNoRoles()
 	);
-	let manageCount = $derived(getManageCount(roles, rank));
-	// With no role ranked below the caller, "0 of the 0 roles below" says nothing: the line is left out.
+	// The server's canManage flags, not a rank comparison: a role below the caller that grants a
+	// permission the caller lacks is not counted.
+	let manageCount = $derived(roles.filter((role) => role.canManage).length);
+	// With no role the caller can change, "You can change 0 roles" says nothing: the line is left out.
 	let summary = $derived(
 		!authority.canManageRoles
 			? m.admin_roles_viewOnlyBanner()
-			: manageCount.total > 0
-				? m.admin_roles_manageCount(manageCount)
+			: manageCount > 0
+				? m.admin_roles_manageCount({ count: manageCount })
 				: undefined
 	);
 </script>
@@ -85,7 +84,7 @@
 			>
 				<MapPin class="size-3" />
 			</span>
-			{m.admin_roles_legendYourRank()}
+			{m.admin_roles_legendYourLevel()}
 		</li>
 	</ul>
 </div>

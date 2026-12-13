@@ -1,41 +1,30 @@
 <script lang="ts">
 	import * as Card from '$lib/components/ui/card';
-	import { ArrowUp, KeyRound, Shield, Users } from '@lucide/svelte';
-	import type { AdminRole } from '$lib/types';
-	import { cn, formatBuiltInRoleRanks, getHighestCustomRank } from '$lib/utils';
+	import { Anchor, ArrowUp, Equal, KeyRound, Shield, Users } from '@lucide/svelte';
+	import { cn } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 
 	interface Props {
-		/** The roles list, for the built-in ranks in the footer. */
-		roles: AdminRole[];
-		/** The exclusive upper bound of a custom role's rank, or null when it is not known. */
-		tenantRankCeiling: number | null | undefined;
 		class?: string;
 	}
 
-	let { roles, tenantRankCeiling, class: className }: Props = $props();
+	let { class: className }: Props = $props();
 
-	let highestCustomRank = $derived(getHighestCustomRank(tenantRankCeiling));
-	let builtInRanks = $derived(formatBuiltInRoleRanks(roles));
-	let rules = $derived([
-		{ icon: Users, text: m.admin_roles_ruleUserRank() },
+	const rules = [
+		{ icon: Users, text: m.admin_roles_ruleUserLevel() },
 		{ icon: ArrowUp, text: m.admin_roles_ruleStrictlyHigher() },
+		{ icon: Equal, text: m.admin_roles_ruleSameLevel() },
 		{ icon: KeyRound, text: m.admin_roles_ruleHoldPermissions() },
-		{
-			icon: Shield,
-			text:
-				highestCustomRank === null
-					? m.admin_roles_rulePlatformNoCeiling()
-					: m.admin_roles_rulePlatform({ max: highestCustomRank })
-		}
-	]);
+		{ icon: Anchor, text: m.admin_roles_ruleFixedLevels() },
+		{ icon: Shield, text: m.admin_roles_rulePlatform() }
+	];
 </script>
 
 <Card.Root class={cn('self-start', className)}>
 	<Card.Header class="pb-3">
 		<h4 class="font-semibold">{m.admin_roles_howRanksWork()}</h4>
 	</Card.Header>
-	<Card.Content class="space-y-4">
+	<Card.Content>
 		<ul class="space-y-3 text-sm">
 			{#each rules as rule (rule.text)}
 				<li class="flex items-start gap-3">
@@ -44,10 +33,5 @@
 				</li>
 			{/each}
 		</ul>
-		{#if builtInRanks}
-			<p class="border-t pt-3 text-xs text-muted-foreground">
-				{m.admin_roles_builtInRanks({ roles: builtInRanks })}
-			</p>
-		{/if}
 	</Card.Content>
 </Card.Root>

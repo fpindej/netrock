@@ -1,0 +1,57 @@
+<script lang="ts">
+	import { Equal, MapPin } from '@lucide/svelte';
+	import type { AdminRole } from '$lib/types';
+	import { isCallerRankRole } from '$lib/utils';
+	import * as m from '$lib/paraglide/messages';
+	import RoleLadderItem from './RoleLadderItem.svelte';
+	import RoleLadderRow from './RoleLadderRow.svelte';
+
+	interface Props {
+		/** The roles of one level (equal rank), in the server's order. */
+		roles: AdminRole[];
+		/** The rank whose held roles get the "You" pin (see `getCallerPinRank`). */
+		pinRank?: number;
+		/** Opens the Move dialog for a role (see `RoleLadderItem`). */
+		onMove?: (role: AdminRole) => void;
+	}
+
+	let { roles, pinRank, onMove }: Props = $props();
+
+	let pinned = $derived(roles.some((role) => isCallerRankRole(role, pinRank)));
+	let tied = $derived(roles.length > 1);
+</script>
+
+<RoleLadderRow>
+	{#snippet node()}
+		{#if pinned}
+			<span
+				class="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground ring-4 ring-background"
+			>
+				<MapPin class="size-3.5" />
+			</span>
+		{:else}
+			<span class="flex size-6 items-center justify-center">
+				<span class="size-2.5 rounded-full bg-muted-foreground/60 ring-4 ring-background"></span>
+			</span>
+		{/if}
+	{/snippet}
+
+	{#if tied}
+		<!-- Roles on one level share a dashed group: order among them does not exist. -->
+		<div class="@container rounded-xl border border-dashed p-2 sm:p-3">
+			<ul class="grid gap-2 sm:gap-3 @2xl:grid-cols-2">
+				{#each roles as role (role.id)}
+					<li class="min-w-0"><RoleLadderItem {role} {pinRank} {onMove} /></li>
+				{/each}
+			</ul>
+			<p class="mt-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+				<Equal class="size-3.5 shrink-0" aria-hidden="true" />
+				{m.admin_roles_sameLevel()}
+			</p>
+		</div>
+	{:else}
+		{#each roles as role (role.id)}
+			<RoleLadderItem {role} {pinRank} {onMove} />
+		{/each}
+	{/if}
+</RoleLadderRow>

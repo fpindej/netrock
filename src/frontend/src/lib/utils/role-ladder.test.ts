@@ -2,19 +2,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getLocale, overwriteGetLocale } from '$lib/paraglide/runtime';
 import type { AdminRole, CallerRoleAuthority, RoleLockReason } from '$lib/types';
 import {
-	formatBuiltInRoleRanks,
+	canMoveRole,
 	getCallerPinRank,
-	getHighestCustomRank,
-	getManageCount,
-	getNewRoleRankLimit,
+	getRoleLadderLevels,
 	getRoleStatus,
 	getRoleStatusLabel,
 	getRoleStatusText,
 	getYouAreHerePlacement,
 	groupPermissions,
+	groupRolesIntoLevels,
 	isCallerRankRole,
-	isRankWithinLimit,
-	splitRolesByScope
+	showsFixedLevelHint
 } from './role-ladder';
 
 /** Creates a role as the roles list returns it: a locked custom tenant role unless overridden. */
@@ -42,7 +40,6 @@ function makeAuthority(overrides: Partial<CallerRoleAuthority> = {}): CallerRole
 		rank: 200,
 		highestRoles: [{ id: 'id-Admin', name: 'Admin' }],
 		canManageRoles: true,
-		newRoleRankRange: { min: 0, max: 199, limitedByCeiling: false },
 		tenantRankCeiling: 300,
 		...overrides
 	};
@@ -108,7 +105,7 @@ describe('getRoleStatus', () => {
 	});
 
 	it('names each status', () => {
-		expect(getRoleStatusText('canManage')).toBe('Can manage');
+		expect(getRoleStatusText('canManage')).toBe('Can change');
 		expect(getRoleStatusText('viewOnly')).toBe('View only');
 		expect(getRoleStatusText('locked')).toBe('Locked');
 	});
@@ -129,20 +126,20 @@ describe('getRoleStatusLabel', () => {
 			canEditDescription: true,
 			lockReason: 'RankEqualsCaller'
 		});
-		expect(getRoleStatusLabel(held)).toBe('Your own rank - description only');
+		expect(getRoleStatusLabel(held)).toBe('Your level - description only');
 	});
 
 	it('falls back to the lock reason for a held role the caller may not describe', () => {
 		const held = makeRole('Admin', 200, { heldByCaller: true, lockReason: 'RankEqualsCaller' });
-		expect(getRoleStatusLabel(held)).toBe('Same rank as you');
+		expect(getRoleStatusLabel(held)).toBe('Your level');
 	});
 
 	it('explains a role ranked above the caller', () => {
-		expect(getRoleStatusLabel(SUPERUSER)).toBe('Ranks above you');
+		expect(getRoleStatusLabel(SUPERUSER)).toBe('Above you');
 	});
 
 	it('explains a role at the caller rank', () => {
-		expect(getRoleStatusLabel(ADMIN)).toBe('Same rank as you');
+		expect(getRoleStatusLabel(ADMIN)).toBe('Your level');
 	});
 
 	it('names a single missing permission', () => {
@@ -202,46 +199,76 @@ describe('getRoleStatusLabel', () => {
 	});
 });
 
-describe('splitRolesByScope', () => {
-	it('splits by scope and keeps the server order', () => {
-		expect(splitRolesByScope(ROLES)).toEqual({
-			platform: [SUPERUSER],
-			tenant: [ADMIN, SUPPORT, USER, DRAFT]
+describe('groupRolesIntoLevels', () => {
+	it('groups equal ranks into one level, highest first, keeping the list order inside', () => {
+		const auditor = makeRole('Auditor', 150);
+		expect(groupRolesIntoLevels([ADMIN, auditor, SUPPORT, USER])).toEqual([
+			[ADMIN],
+			[auditor, SUPPORT],
+			[USER]
+		]);
+	});
+
+	it('orders the levels by rank even when the list is not', () => {
+		expect(groupRolesIntoLevels([USER, ADMIN])).toEqual([[ADMIN], [USER]]);
+	});
+
+	it('reads a missing rank as 0', () => {
+		const role = makeRole('Legacy', 0, { rank: undefined });
+		expect(groupRolesIntoLevels([role, DRAFT])).toEqual([[role, DRAFT]]);
+	});
+});
+
+describe('getRoleLadderLevels', () => {
+	it('splits platform levels, tenant levels and the No authority roles', () => {
+		expect(getRoleLadderLevels(ROLES)).toEqual({
+			platform: [[SUPERUSER]],
+			tenant: [[ADMIN], [SUPPORT], [USER]],
+			noAuthority: [DRAFT]
 		});
 	});
 
 	it('reads a missing scope as tenant', () => {
 		const role = makeRole('Legacy', 10, { scope: undefined });
-		expect(splitRolesByScope([role])).toEqual({ platform: [], tenant: [role] });
+		expect(getRoleLadderLevels([role])).toEqual({
+			platform: [],
+			tenant: [[role]],
+			noAuthority: []
+		});
+	});
+
+	it('keeps an empty No authority level', () => {
+		expect(getRoleLadderLevels([ADMIN]).noAuthority).toEqual([]);
 	});
 });
 
 describe('getYouAreHerePlacement', () => {
-	const sections = splitRolesByScope(ROLES);
+	const levels = getRoleLadderLevels(ROLES);
 
-	it('sits below the caller rank roles of the tenant section', () => {
-		expect(getYouAreHerePlacement(sections, 200)).toEqual({ section: 'tenant', index: 1 });
+	it('sits below the caller level of the tenant section', () => {
+		expect(getYouAreHerePlacement(levels, 200)).toEqual({ section: 'tenant', index: 1 });
 	});
 
-	it('keeps every tied role above the marker', () => {
-		const tied = splitRolesByScope([SUPERUSER, ADMIN, makeRole('Auditor', 200), SUPPORT, USER]);
-		expect(getYouAreHerePlacement(tied, 200)).toEqual({ section: 'tenant', index: 2 });
+	it('never splits a tie: the whole caller level stays above the marker', () => {
+		const tied = getRoleLadderLevels([SUPERUSER, ADMIN, makeRole('Auditor', 200), SUPPORT, USER]);
+		expect(tied.tenant[0]).toHaveLength(2);
+		expect(getYouAreHerePlacement(tied, 200)).toEqual({ section: 'tenant', index: 1 });
 	});
 
-	it('sits in the platform section, below the operator role, for an operator', () => {
-		expect(getYouAreHerePlacement(sections, 300)).toEqual({ section: 'platform', index: 1 });
+	it('sits in the platform section, below the operator level, for an operator', () => {
+		expect(getYouAreHerePlacement(levels, 300)).toEqual({ section: 'platform', index: 1 });
 	});
 
-	it('sits at the top of the tenant section for a rank between the scopes', () => {
-		expect(getYouAreHerePlacement(sections, 250)).toEqual({ section: 'tenant', index: 0 });
+	it('sits at the top of the tenant section for a caller between the scopes', () => {
+		expect(getYouAreHerePlacement(levels, 250)).toEqual({ section: 'tenant', index: 0 });
 	});
 
-	it('sits below every role, rank 0 roles included, for a caller at rank 0', () => {
-		expect(getYouAreHerePlacement(sections, 0)).toEqual({ section: 'tenant', index: 4 });
+	it('sits after the No authority level for a caller without authority', () => {
+		expect(getYouAreHerePlacement(levels, 0)).toEqual({ section: 'noAuthority' });
 	});
 
 	it('uses the tenant section when there are no platform roles', () => {
-		const tenantOnly = splitRolesByScope([ADMIN, USER]);
+		const tenantOnly = getRoleLadderLevels([ADMIN, USER]);
 		expect(getYouAreHerePlacement(tenantOnly, 200)).toEqual({ section: 'tenant', index: 1 });
 	});
 });
@@ -285,90 +312,37 @@ describe('isCallerRankRole', () => {
 	});
 });
 
-describe('getManageCount', () => {
-	it('counts the manageable roles out of the roles below the caller', () => {
-		expect(getManageCount(ROLES, 200)).toEqual({ count: 3, total: 3 });
+describe('canMoveRole', () => {
+	it('moves a custom tenant role the caller can manage', () => {
+		expect(canMoveRole(SUPPORT)).toBe(true);
+		expect(canMoveRole(DRAFT)).toBe(true);
 	});
 
-	it('counts locked roles below the caller in the total only', () => {
-		const compliance = makeRole('Compliance', 120, { lockReason: 'PermissionsNotHeld' });
-		expect(getManageCount([...ROLES, compliance], 200)).toEqual({ count: 3, total: 4 });
+	it('never moves a system role, even a manageable one', () => {
+		expect(canMoveRole(USER)).toBe(false);
 	});
 
-	it('finds nothing below a caller at rank 0', () => {
-		expect(getManageCount([DRAFT], 0)).toEqual({ count: 1, total: 0 });
-	});
-});
-
-describe('formatBuiltInRoleRanks', () => {
-	it('lists the built-in roles lowest first, platform roles included', () => {
-		expect(formatBuiltInRoleRanks(ROLES)).toBe('User 100, Admin 200, Superuser 300');
-	});
-
-	it('is empty without built-in roles', () => {
-		expect(formatBuiltInRoleRanks([SUPPORT])).toBe('');
+	it('never moves a platform role or a role the caller cannot manage', () => {
+		expect(canMoveRole({ ...SUPPORT, scope: 'Platform' })).toBe(false);
+		expect(canMoveRole({ ...SUPPORT, canManage: false })).toBe(false);
 	});
 });
 
-describe('getHighestCustomRank', () => {
-	it('is one below the exclusive ceiling', () => {
-		expect(getHighestCustomRank(300)).toBe(299);
+describe('showsFixedLevelHint', () => {
+	it('shows on a built-in tenant role below the caller', () => {
+		expect(showsFixedLevelHint(USER)).toBe(true);
+		expect(
+			showsFixedLevelHint({ ...USER, canManage: false, lockReason: 'PermissionsNotHeld' })
+		).toBe(true);
 	});
 
-	it('is null without a ceiling', () => {
-		expect(getHighestCustomRank(null)).toBeNull();
-		expect(getHighestCustomRank(undefined)).toBeNull();
-	});
-});
-
-describe('getNewRoleRankLimit', () => {
-	it('is unknown when the authority did not load', () => {
-		expect(getNewRoleRankLimit(null)).toBeUndefined();
+	it('hides on a built-in role on the caller level or above, whose level no move can join', () => {
+		expect(showsFixedLevelHint(ADMIN)).toBe(false);
+		expect(showsFixedLevelHint({ ...ADMIN, lockReason: 'RankAboveCaller' })).toBe(false);
 	});
 
-	it('is bounded by the caller rank', () => {
-		expect(getNewRoleRankLimit(makeAuthority())).toEqual({ min: 0, max: 199, hint: 'allowed' });
-	});
-
-	it('names the ceiling when it is the bound', () => {
-		const authority = makeAuthority({
-			rank: 300,
-			newRoleRankRange: { min: 0, max: 299, limitedByCeiling: true }
-		});
-		expect(getNewRoleRankLimit(authority)).toEqual({
-			min: 0,
-			max: 299,
-			hint: 'allowedCeiling'
-		});
-	});
-
-	it('allows rank 0 only for a null range', () => {
-		const authority = makeAuthority({ rank: 0, newRoleRankRange: null });
-		expect(getNewRoleRankLimit(authority)).toEqual({ min: 0, max: 0, hint: 'zeroOnly' });
-	});
-
-	it('allows rank 0 only for a range ending at 0', () => {
-		const authority = makeAuthority({
-			rank: 1,
-			newRoleRankRange: { min: 0, max: 0, limitedByCeiling: false }
-		});
-		expect(getNewRoleRankLimit(authority)).toEqual({ min: 0, max: 0, hint: 'zeroOnly' });
-	});
-});
-
-describe('isRankWithinLimit', () => {
-	const limit = { min: 0, max: 199, hint: 'allowed' } as const;
-
-	it('accepts both ends of the range', () => {
-		expect(isRankWithinLimit(0, limit)).toBe(true);
-		expect(isRankWithinLimit(199, limit)).toBe(true);
-	});
-
-	it('rejects a rank above the range', () => {
-		expect(isRankWithinLimit(200, limit)).toBe(false);
-	});
-
-	it('accepts any rank when the limit is unknown', () => {
-		expect(isRankWithinLimit(5000, undefined)).toBe(true);
+	it('hides on platform and custom roles', () => {
+		expect(showsFixedLevelHint(SUPERUSER)).toBe(false);
+		expect(showsFixedLevelHint(SUPPORT)).toBe(false);
 	});
 });

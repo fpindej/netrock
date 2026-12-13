@@ -5,5 +5,6 @@ export * from './jobs';
 export * from './permissions';
 export * from './platform';
 export * from './role-ladder';
+export * from './role-placement';
 export * from './roles';
 export * from './ui';

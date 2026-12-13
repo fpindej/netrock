@@ -33,27 +33,50 @@ describe('admin_users_totalUsers plural forms', () => {
 });
 
 describe('admin_roles_manageCount plural forms', () => {
-	it('picks the noun by the total in English', () => {
-		expect(m.admin_roles_manageCount({ count: 0, total: 1 }, { locale: 'en' })).toBe(
-			'You can manage 0 of the 1 role below.'
+	it('uses one and other in English', () => {
+		expect(m.admin_roles_manageCount({ count: 1 }, { locale: 'en' })).toBe(
+			'You can change 1 role below your level.'
 		);
-		expect(m.admin_roles_manageCount({ count: 2, total: 5 }, { locale: 'en' })).toBe(
-			'You can manage 2 of the 5 roles below.'
+		expect(m.admin_roles_manageCount({ count: 5 }, { locale: 'en' })).toBe(
+			'You can change 5 roles below your level.'
 		);
 	});
 
-	it('picks the noun by the total in Czech', () => {
-		expect(m.admin_roles_manageCount({ count: 0, total: 0 }, { locale: 'cs' })).toBe(
-			'Můžete spravovat 0 z 0 rolí níže.'
+	it('uses one, few, many and other in Czech', () => {
+		expect(m.admin_roles_manageCount({ count: 1 }, { locale: 'cs' })).toBe(
+			'Můžete měnit 1 roli pod vaší úrovní.'
 		);
-		expect(m.admin_roles_manageCount({ count: 1, total: 1 }, { locale: 'cs' })).toBe(
-			'Můžete spravovat 1 z 1 role níže.'
+		expect(m.admin_roles_manageCount({ count: 3 }, { locale: 'cs' })).toBe(
+			'Můžete měnit 3 role pod vaší úrovní.'
 		);
-		expect(m.admin_roles_manageCount({ count: 1, total: 2 }, { locale: 'cs' })).toBe(
-			'Můžete spravovat 1 z 2 rolí níže.'
+		expect(m.admin_roles_manageCount({ count: 5 }, { locale: 'cs' })).toBe(
+			'Můžete měnit 5 rolí pod vaší úrovní.'
 		);
-		expect(m.admin_roles_manageCount({ count: 2, total: 5 }, { locale: 'cs' })).toBe(
-			'Můžete spravovat 2 z 5 rolí níže.'
+		expect(m.admin_roles_manageCount({ count: 1.5 }, { locale: 'cs' })).toBe(
+			'Můžete měnit 1.5 role pod vaší úrovní.'
+		);
+	});
+});
+
+describe('admin_roles_placementRespacing plural forms', () => {
+	it('uses one and other in English', () => {
+		expect(m.admin_roles_placementRespacing({ count: 1 }, { locale: 'en' })).toBe(
+			'1 other role shifts to make room; the order of roles does not change.'
+		);
+		expect(m.admin_roles_placementRespacing({ count: 3 }, { locale: 'en' })).toBe(
+			'3 other roles shift to make room; the order of roles does not change.'
+		);
+	});
+
+	it('uses one, few, many and other in Czech', () => {
+		expect(m.admin_roles_placementRespacing({ count: 1 }, { locale: 'cs' })).toBe(
+			'1 další role se posune, aby vzniklo místo; pořadí rolí se nemění.'
+		);
+		expect(m.admin_roles_placementRespacing({ count: 4 }, { locale: 'cs' })).toBe(
+			'4 další role se posunou, aby vzniklo místo; pořadí rolí se nemění.'
+		);
+		expect(m.admin_roles_placementRespacing({ count: 7 }, { locale: 'cs' })).toBe(
+			'7 dalších rolí se posune, aby vzniklo místo; pořadí rolí se nemění.'
 		);
 	});
 });

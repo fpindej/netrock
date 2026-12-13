@@ -26,13 +26,13 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 		);
 	}
 
-	// The caller's rank is secondary: without it the ladder still renders from the per-role
-	// server flags, just without the banner, the "You are here" marker and the rank range.
+	// The caller's authority is secondary: without it the ladder still renders from the per-role
+	// server flags, just without the banner and the "You are here" marker.
 	const authorityLoadFailed = !authorityResult.response.ok;
 	if (authorityLoadFailed) {
 		console.warn(
 			`Failed to load the caller's role authority (HTTP ${authorityResult.response.status}) - ` +
-				'roles page will render without the rank banner and marker'
+				'roles page will render without the authority banner and marker'
 		);
 	}
 

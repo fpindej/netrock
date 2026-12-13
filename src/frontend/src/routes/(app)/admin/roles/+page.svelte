@@ -6,16 +6,26 @@
 		CreateRoleDialog,
 		RankRulesPanel,
 		RoleAuthorityBanner,
-		RoleLadder
+		RoleLadder,
+		RolePlacementDialog
 	} from '$lib/components/admin';
 	import { hasPermission, Permissions } from '$lib/utils';
 	import { Plus, TriangleAlert } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
+	import type { AdminRole } from '$lib/types';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
 	let createDialogOpen = $state(false);
+	let moveDialogOpen = $state(false);
+	let movingRole = $state<AdminRole | null>(null);
+
+	function openMoveDialog(role: AdminRole) {
+		movingRole = role;
+		moveDialogOpen = true;
+	}
+
 	// The server's canManageRoles when the caller authority loaded, else the session permission.
 	let canManageRoles = $derived(
 		data.authority?.canManageRoles ?? hasPermission(data.user, Permissions.Roles.Manage)
@@ -51,15 +61,16 @@
 	{/if}
 
 	<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
-		<RoleLadder roles={data.roles} authority={data.authority} />
-		<RankRulesPanel
+		<RoleLadder
 			roles={data.roles}
-			tenantRankCeiling={data.authority?.tenantRankCeiling}
-			class="xl:sticky xl:top-6"
+			authority={data.authority}
+			onMove={canManageRoles ? openMoveDialog : undefined}
 		/>
+		<RankRulesPanel class="xl:sticky xl:top-6" />
 	</div>
 </div>
 
 {#if canManageRoles}
-	<CreateRoleDialog bind:open={createDialogOpen} roles={data.roles} authority={data.authority} />
+	<CreateRoleDialog bind:open={createDialogOpen} />
+	<RolePlacementDialog bind:open={moveDialogOpen} role={movingRole} roles={data.roles} />
 {/if}

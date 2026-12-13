@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
-	import * as m from '$lib/paraglide/messages';
-	import RoleLadderItem from './RoleLadderItem.svelte';
+	import type { RoleLevel } from '$lib/utils';
+	import RoleLadderLevel from './RoleLadderLevel.svelte';
 	import RoleLadderRow from './RoleLadderRow.svelte';
 	import YouAreHereMarker from './YouAreHereMarker.svelte';
 
@@ -11,16 +11,17 @@
 		hint: string;
 		/** The accessible name of the section's list. */
 		listLabel: string;
-		roles: AdminRole[];
-		/** Shows the "Rank" column label beside the title (the top section only). */
-		showRankLabel?: boolean;
+		/** The section's levels, highest first. */
+		levels: RoleLevel[];
 		/** The caller authority when the marker sits in this section. */
 		markerAuthority?: CallerRoleAuthority;
-		/** The index of `roles` the marker is inserted before (`roles.length` for last). */
+		/** The number of levels above the marker (`levels.length` for last). */
 		markerIndex?: number;
-		/** The rank whose held roles get the "Your rank" pin (see `getCallerPinRank`). */
+		/** The rank whose held roles get the "You" pin (see `getCallerPinRank`). */
 		pinRank?: number;
-		/** Rows after the roles, such as the rank 0 slot. */
+		/** Opens the Move dialog for a role (see `RoleLadderItem`). */
+		onMove?: (role: AdminRole) => void;
+		/** Rows after the levels, such as the No authority level. */
 		footer?: Snippet;
 	}
 
@@ -28,24 +29,17 @@
 		title,
 		hint,
 		listLabel,
-		roles,
-		showRankLabel = false,
+		levels,
 		markerAuthority,
 		markerIndex = 0,
 		pinRank,
+		onMove,
 		footer
 	}: Props = $props();
 </script>
 
 <section>
 	<RoleLadderRow element="div">
-		{#snippet rank()}
-			{#if showRankLabel}
-				<span class="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-					{m.admin_roles_rank()}
-				</span>
-			{/if}
-		{/snippet}
 		<h4 class="pt-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
 			{title}
 		</h4>
@@ -53,13 +47,13 @@
 	</RoleLadderRow>
 
 	<ol aria-label={listLabel}>
-		{#each roles as role, index (role.id)}
+		{#each levels as level, index (level[0]?.id)}
 			{#if markerAuthority && index === markerIndex}
 				<YouAreHereMarker authority={markerAuthority} />
 			{/if}
-			<RoleLadderItem {role} {pinRank} />
+			<RoleLadderLevel roles={level} {pinRank} {onMove} />
 		{/each}
-		{#if markerAuthority && markerIndex >= roles.length}
+		{#if markerAuthority && markerIndex >= levels.length}
 			<YouAreHereMarker authority={markerAuthority} />
 		{/if}
 		{@render footer?.()}
