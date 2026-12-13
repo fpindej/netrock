@@ -62,7 +62,7 @@
 		bind:value
 		{disabled}
 		aria-label={m.admin_roles_placementListLabel({ role: role.name ?? '' })}
-		class="relative min-h-24 flex-1 content-start gap-1 overflow-y-auto rounded-lg border p-1 md:min-h-0 landscape-short:min-h-0"
+		class="relative min-h-24 flex-1 content-start gap-1 overflow-y-auto rounded-lg border p-1 md:min-h-0 landscape-short:min-h-24"
 	>
 		{#each rows as row (row.kind === 'option' ? row.index : 'above-you')}
 			{#if row.kind === 'aboveYou'}
@@ -133,7 +133,7 @@
 	</RadioGroup.Root>
 
 	<div
-		class="min-h-16 space-y-3 overflow-y-auto text-sm md:min-h-0 landscape-short:min-h-0"
+		class="min-h-16 space-y-3 overflow-y-auto text-sm md:min-h-0 landscape-short:min-h-16"
 		aria-live="polite"
 	>
 		<h3 class="font-semibold">{m.admin_roles_placementPreviewTitle()}</h3>
