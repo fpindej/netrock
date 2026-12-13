@@ -1,41 +1,28 @@
 ---
-description: Add a permission constant across backend and frontend
+description: Add or move a permission - a new constant in AppPermissions.cs, a permission-gated endpoint, a permission-gated admin page, or moving a permission between tenant and platform scope. Covers the backend constant, scope pin tests, default grants and the frontend mirror.
 user-invocable: true
 ---
 
-Adds a permission constant across backend and frontend.
+Copy the closest existing class: `AppPermissions.Roles` (Tenant) or `AppPermissions.Jobs` (Platform) in `src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs`, with its mirror in `src/frontend/src/lib/utils/permissions.ts`.
 
-## Steps
+## Backend
 
-**Backend:**
+- Permissions live in a nested class that carries `[PermissionScope(RoleScope.X)]`. There is no default scope: discovery throws at startup when the attribute is missing. `AppPermissions.All` is found by reflection, so there is no registry to update.
+- Use `Tenant` unless the permission controls the platform itself (like `Jobs` or `OAuthProviders`). A `Platform` permission is effective only on platform-scope roles.
+- Pin the scope in `src/backend/tests/MyProject.Unit.Tests/Application/AppPermissionsTests.cs`:
+  - a new class gets an `InlineData` row in `PermissionClass_ShouldDeclareExpectedScope`;
+  - every new platform permission is added to `Platform_ShouldContainExactlyThePlatformScopePermissions`.
+- Gate actions with `[RequirePermission(AppPermissions.X.Y)]` on each action. Never use a class-level `[Authorize(Roles = ...)]`.
+- Default grants are optional, through `DefaultPermissions` in `AppRoles.Definitions` (`AppRoles.cs`). The seeder adds missing defaults and never removes runtime grants.
+- A platform permission listed as a default of a tenant role fails startup validation. The seeder also revokes platform permissions stored on tenant roles, so moving a permission to platform scope takes it away from every tenant role at the next startup.
 
-1. Add `public const string` field to the appropriate nested class in `src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs`. A new nested class declares the scope of its permissions with `[PermissionScope]`:
-   ```csharp
-   [PermissionScope(RoleScope.Tenant)]
-   public static class Orders
-   {
-       public const string View = "orders.view";
-       public const string Manage = "orders.manage";
-   }
-   ```
-   `AppPermissions.All` discovers permissions via reflection - no manual registration needed. There is no default scope: discovery throws when a nested class lacks the attribute. Use `RoleScope.Tenant` unless the permission controls the platform itself (like `Jobs` or `OAuthProviders`): a `RoleScope.Platform` permission is only effective on platform-scope roles. Pin the new class's scope in `AppPermissionsTests.PermissionClass_ShouldDeclareExpectedScope` (`src/backend/tests/MyProject.Unit.Tests/Application/AppPermissionsTests.cs`).
-2. Add `[RequirePermission(AppPermissions.Orders.View)]` to the relevant controller actions
-3. *(Optional)* Add the permission to a role's `DefaultPermissions` in `AppRoles.Definitions` (`src/backend/MyProject.Application/Identity/Constants/AppRoles.cs`) - the startup seeder adds missing defaults without removing runtime grants. A platform-scope permission may only be a default of a platform-scope role: listing it on a tenant-scope role fails startup validation, and the seeder revokes any platform-scope permission stored on a tenant-scope role
-4. Verify: `dotnet build src/backend/MyProject.slnx`
+## Frontend
 
-**Frontend:**
+- Add the constant to `permissions.ts`. `hasPermission` is exact-match: it relies on `/users/me` expanding the wildcard, so `*` is never exposed to the client.
+- The role editor (`$lib/components/admin/RolePermissionEditor.svelte`) shows raw permission strings, so no i18n label is needed per permission.
+- For a gated admin page, follow /new-page (`.claude/skills/new-page/SKILL.md`). The coupling that belongs to this skill: the page's `adminRoutes` `scope` must equal the permission class's `[PermissionScope]`. `routes.test.ts` parses `AppPermissions.cs` and fails on a mismatch, so a scope change moves the page to the other section too. The page also needs `ContentHeader.svelte` breadcrumb entries, which are not type-checked.
 
-5. Add matching constants to `src/frontend/src/lib/utils/permissions.ts`:
-   ```typescript
-   Orders: {
-       View: 'orders.view',
-       Manage: 'orders.manage',
-   },
-   ```
-6. Use in components: `hasPermission(user, Permissions.Orders.View)`
-7. If adding a new admin page: register it in `adminRoutes` in `$lib/config/routes.ts` (path + permission + scope: the same `RoleScope` as the permission class's `[PermissionScope]` from step 1, so `'Tenant'` lists it under Administration and `'Platform'` under Platform; `routes.test.ts` fails on a mismatch), add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`, then guard in `+page.server.ts`:
-   ```typescript
-   if (!hasPermission(user, adminRoutes.orders.permission)) throw redirect(303, routes.dashboard);
-   ```
-8. Do not add admin pages to `AppSidebar.svelte` or `CommandPalette.svelte` by hand: both list them from the registry through `getAdminSections`, which still filters each page per permission and only groups the visible pages by scope
-9. Verify: `cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check`
+## Couplings outside src/
+
+- The `frontend` paths filter in `.github/workflows/ci.yml` matches `AppPermissions.cs`, so a backend-only permission change still runs `routes.test.ts`. Run the frontend checks too (see CLAUDE.md Verification). If the file ever moves, update the path there and in `docs/multitenancy.md` (Tests).
+- A new or moved platform-scope class changes the platform lists in `docs/security.md`, `docs/multitenancy.md`, `docs/troubleshooting.md`, `docs/architecture.md`, `docs/features.md` and `docs/before-you-ship.md` (FILEMAP.md, `AppPermissions.cs` row).
