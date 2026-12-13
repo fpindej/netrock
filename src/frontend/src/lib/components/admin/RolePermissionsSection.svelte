@@ -128,7 +128,7 @@
 		{#if editable}
 			<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
 				<Button
-					class="w-full sm:w-auto"
+					class="min-h-11 w-full sm:w-auto"
 					disabled={isSavingPermissions || cooldown.active}
 					onclick={savePermissions}
 				>

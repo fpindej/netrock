@@ -1,10 +1,10 @@
 /**
- * Shared test utilities for SvelteKit server load function tests.
+ * Shared test utilities for route and component tests.
  *
- * Provides a mock user constant and a factory for building mock ServerLoadEvent
- * objects, eliminating duplication across route-level test files.
+ * Provides a mock user constant, a factory for building mock ServerLoadEvent
+ * objects, and a helper that reads a server-rendered button's classes.
  */
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 
 /** A realistic user object matching the shape returned by getUser(). */
 export const MOCK_USER = {
@@ -76,4 +76,18 @@ export function createMockLoadEvent(overrides: Record<string, unknown> = {}) {
 		parent: vi.fn().mockResolvedValue({}),
 		...overrides
 	};
+}
+
+/**
+ * The classes of the `<button>` around `label` in server-rendered markup, for touch target
+ * checks (the shadcn Button default is 36px, `h-9`, so a 44px button adds `min-h-11`).
+ */
+export function buttonClassesFor(body: string, label: string): string[] {
+	const labelIndex = body.indexOf(label);
+	expect(labelIndex, label).toBeGreaterThan(-1);
+	const start = body.lastIndexOf('<button', labelIndex);
+	expect(start, `button around ${label}`).toBeGreaterThan(-1);
+	const match = /class="([^"]*)"/.exec(body.slice(start, labelIndex));
+	expect(match, `class of button around ${label}`).not.toBeNull();
+	return match?.[1]?.split(' ') ?? [];
 }
