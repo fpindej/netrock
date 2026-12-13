@@ -6,6 +6,10 @@ import RoleLadderItem from './RoleLadderItem.svelte';
 import RoleAuthorityBanner from './RoleAuthorityBanner.svelte';
 import RankRulesPanel from './RankRulesPanel.svelte';
 import RolePlacementPicker from './RolePlacementPicker.svelte';
+import RoleLadderSection from './RoleLadderSection.svelte';
+import NoAuthorityLevel from './NoAuthorityLevel.svelte';
+import { NO_ROLE_DROP_TARGETS } from '$lib/utils';
+import type { RoleLadderDrag } from './role-drag';
 
 // Server-rendered markup contracts for the roles page ladder and the Move dialog body: they guard
 // the structure and the server-driven states.
@@ -386,6 +390,21 @@ describe('RoleAuthorityBanner', () => {
 		expect(body).not.toContain('View only');
 	});
 
+	it('says roles can be dragged only when the ladder offers it', () => {
+		const authority = { ...VIEW_ONLY_ADMIN, canManageRoles: true };
+		const offered = render(RoleAuthorityBanner, {
+			props: { authority, roles: ROLES, offersDrag: true }
+		}).body;
+		const plain = render(RoleAuthorityBanner, { props: { authority, roles: ROLES } }).body;
+		const viewOnly = render(RoleAuthorityBanner, {
+			props: { authority: VIEW_ONLY_ADMIN, roles: ROLES, offersDrag: true }
+		}).body;
+
+		expect(offered).toContain('You can change 1 role below your level. Drag a role, or use Move.');
+		expect(plain).not.toContain('Drag a role');
+		expect(viewOnly).not.toContain('Drag a role');
+	});
+
 	it('leaves out the count when the caller can change no role', () => {
 		const { body } = render(RoleAuthorityBanner, {
 			props: {
@@ -554,5 +573,211 @@ describe('RolePlacementPicker', () => {
 
 		expect(group).toMatch(/class="[^"]*\boverflow-y-auto\b/);
 		expect(group).toMatch(/class="[^"]*\bmd:min-h-0\b/);
+	});
+});
+
+describe('drag and drop on the ladder', () => {
+	/** A drag as the ladder passes it to its rows on a mouse. */
+	function ladderDrag(overrides: Partial<RoleLadderDrag> = {}): RoleLadderDrag {
+		return {
+			begin: () => {},
+			saving: false,
+			disabled: false,
+			waitSeconds: 0,
+			targets: NO_ROLE_DROP_TARGETS,
+			hovered: null,
+			...overrides
+		};
+	}
+
+	/** The drag handle of a card. */
+	const HANDLE = /<span[^>]*title="Drag to a new place, or use Move"[^>]*>/;
+
+	it('renders no drag handle in the server markup, and an always-present live region', () => {
+		const { body } = render(RoleLadder, {
+			props: { roles: ROLES, authority: VIEW_ONLY_ADMIN, onMove: () => {} }
+		});
+
+		expect(body).not.toMatch(HANDLE);
+		expect(body).not.toContain('data-role-drop');
+		expect(body).toMatch(/<p class="sr-only" role="status" aria-live="polite">/);
+	});
+
+	it('gives a role with Move a handle that is hidden from assistive technology and unfocusable', () => {
+		const { body } = render(RoleLadderItem, {
+			props: { role: SUPPORT, onMove: () => {}, drag: ladderDrag() }
+		});
+
+		const handle = body.match(HANDLE)?.[0] ?? '';
+		expect(handle).toContain('aria-hidden="true"');
+		expect(handle).not.toContain('tabindex');
+		expect(handle).toMatch(/class="[^"]*\brelative\b[^"]*\bz-10\b[^"]*\bh-11\b/);
+		expect(handle).not.toContain('touch-');
+		expect(body.indexOf('Drag to a new place')).toBeLessThan(body.indexOf('Support'));
+	});
+
+	it('gives no handle to a role without Move', () => {
+		const drag = ladderDrag();
+		const onMove = () => {};
+
+		expect(render(RoleLadderItem, { props: { role: ADMIN, onMove, drag } }).body).not.toMatch(
+			HANDLE
+		);
+		expect(render(RoleLadderItem, { props: { role: HELD_USER, onMove, drag } }).body).not.toMatch(
+			HANDLE
+		);
+		expect(render(RoleLadderItem, { props: { role: SUPPORT, drag } }).body).not.toMatch(HANDLE);
+	});
+
+	it('dims the dragged card and marks it busy while the move saves', () => {
+		const dragging = render(RoleLadderItem, {
+			props: { role: SUPPORT, onMove: () => {}, drag: ladderDrag({ draggedRoleId: SUPPORT.id }) }
+		}).body;
+		const saving = render(RoleLadderItem, {
+			props: {
+				role: SUPPORT,
+				onMove: () => {},
+				drag: ladderDrag({ draggedRoleId: SUPPORT.id, saving: true })
+			}
+		}).body;
+		const other = render(RoleLadderItem, {
+			props: { role: SUPPORT, onMove: () => {}, drag: ladderDrag({ draggedRoleId: 'id-Other' }) }
+		}).body;
+
+		expect(dragging).toContain('opacity-40');
+		expect(dragging).not.toContain('aria-busy');
+		expect(saving).toContain('aria-busy="true"');
+		expect(other).not.toContain('opacity-40');
+		// Only the content is dimmed, never a whole element around the handle, so the saving
+		// spinner shows at full opacity.
+		expect(saving).not.toMatch(/class="(?:[^"]*\s)?opacity-40[\s"]/);
+		expect(saving).toContain('[&amp;>:not([data-drag-handle])]:opacity-40');
+		expect(saving.match(HANDLE)?.[0]).toContain('data-drag-handle');
+	});
+
+	it('shows a spinner on the handle of the card whose move saves', () => {
+		const saving = render(RoleLadderItem, {
+			props: {
+				role: SUPPORT,
+				onMove: () => {},
+				drag: ladderDrag({ draggedRoleId: SUPPORT.id, saving: true, disabled: true })
+			}
+		}).body;
+		const dragging = render(RoleLadderItem, {
+			props: {
+				role: SUPPORT,
+				onMove: () => {},
+				drag: ladderDrag({ draggedRoleId: SUPPORT.id, disabled: true })
+			}
+		}).body;
+
+		expect(saving.match(HANDLE)?.[0]).toBeDefined();
+		expect(saving).toMatch(/lucide-loader-circle[^"]*motion-safe:animate-spin/);
+		expect(dragging).not.toContain('animate-spin');
+	});
+
+	it('stops inviting a drag while one runs or a rate limit is waited out', () => {
+		const handleOf = (drag: RoleLadderDrag) =>
+			render(RoleLadderItem, { props: { role: SUPPORT, onMove: () => {}, drag } }).body.match(
+				/<span[^>]*aria-hidden="true"[^>]*title="[^"]*"[^>]*>/
+			)?.[0] ?? '';
+
+		const open = handleOf(ladderDrag());
+		const busy = handleOf(ladderDrag({ disabled: true }));
+		const waiting = handleOf(ladderDrag({ disabled: true, waitSeconds: 12 }));
+
+		expect(open).toContain('cursor-grab');
+		expect(open).toContain('hover:bg-muted');
+		expect(busy).toContain('cursor-default');
+		expect(busy).not.toContain('cursor-grab');
+		expect(busy).not.toContain('hover:bg-muted');
+		expect(waiting).toContain('title="Wait 12s"');
+	});
+
+	it('shows the gaps below the marker and the levels to join, only where the targets say', () => {
+		const drag = ladderDrag({
+			targets: {
+				gaps: new Map([
+					[1, { index: 0 }],
+					[3, { index: 1 }]
+				]),
+				levels: new Map([[2, { index: 2 }]])
+			},
+			hovered: 2
+		});
+		const { body } = render(RoleLadderSection, {
+			props: {
+				title: 'Tenant',
+				hint: 'Hint',
+				listLabel: 'Tenant roles',
+				levels: [[ADMIN], [SUPPORT], [USER]],
+				markerAuthority: VIEW_ONLY_ADMIN,
+				markerIndex: 1,
+				drag
+			}
+		});
+
+		expectInOrder(
+			body,
+			'id-Admin',
+			'role="note"',
+			'data-role-drop="0"',
+			'New level here',
+			'id-Support',
+			'data-role-drop="2"',
+			'id-User',
+			'Join this level',
+			'data-role-drop="1"',
+			'New level here'
+		);
+		expect(body.match(/New level here/g)).toHaveLength(2);
+		expect(body.match(/Join this level/g)).toHaveLength(1);
+		expect(body.match(/<li aria-hidden="true"/g)).toHaveLength(2);
+		// The hovered level is highlighted solid, the other places stay dashed.
+		expect(body).toMatch(/data-role-drop="2" class="[^"]*\boutline-solid\b/);
+		// The gap rows have no height, so showing them never shifts the ladder; their drop band
+		// floats over the spacing above, rail included.
+		expect(body).toMatch(
+			/<li aria-hidden="true" class="[^"]*\bh-0\b[^"]*"><div data-role-drop="0"/
+		);
+		expect(body).toMatch(/data-role-drop="0" class="[^"]*\babsolute\b[^"]*\binset-x-0\b/);
+		expect(body).toMatch(
+			/data-role-drop="0"[^>]*>(?:(?!<\/li>).)*?<span class="[^"]*\bborder-dashed\b(?![^"]*border-solid)/s
+		);
+		// The level's drop area reaches its offset outline, and its label takes the drop too, above
+		// the band of the gap that overlaps it.
+		expect(body).toMatch(/data-role-drop="2" class="[^"]*\bbefore:-inset-1\.5\b/);
+		expect(body).toMatch(/class="absolute end-3 -top-3 z-20 [^"]*">Join this level/);
+		expect(body).not.toContain('pointer-events-none');
+	});
+
+	it('shows no place without targets', () => {
+		const { body } = render(RoleLadderSection, {
+			props: {
+				title: 'Tenant',
+				hint: 'Hint',
+				listLabel: 'Tenant roles',
+				levels: [[ADMIN], [SUPPORT], [USER]],
+				drag: ladderDrag()
+			}
+		});
+
+		expect(body).not.toContain('data-role-drop');
+		expect(body).not.toContain('New level here');
+		expect(body).not.toContain('Join this level');
+	});
+
+	it('highlights No authority when the role can be dropped there', () => {
+		const drag = ladderDrag({
+			targets: { gaps: new Map(), levels: new Map(), noAuthority: { index: 4 } }
+		});
+
+		const shown = render(NoAuthorityLevel, { props: { roles: [], drag } }).body;
+		const plain = render(NoAuthorityLevel, { props: { roles: [], drag: ladderDrag() } }).body;
+
+		expect(shown).toContain('data-role-drop="4"');
+		expect(shown).toContain('Join No authority');
+		expect(plain).not.toContain('data-role-drop');
+		expect(plain).not.toContain('Join No authority');
 	});
 });

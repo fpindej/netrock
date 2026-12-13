@@ -9,7 +9,9 @@
 		RoleLadder,
 		RolePlacementDialog
 	} from '$lib/components/admin';
-	import { hasPermission, Permissions } from '$lib/utils';
+	import { createCooldown } from '$lib/state';
+	import { canMoveRole, hasPermission, Permissions, ROLE_DRAG_POINTER_QUERY } from '$lib/utils';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { Plus, TriangleAlert } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
 	import type { AdminRole } from '$lib/types';
@@ -30,6 +32,12 @@
 	let canManageRoles = $derived(
 		data.authority?.canManageRoles ?? hasPermission(data.user, Permissions.Roles.Manage)
 	);
+
+	// One rate-limit cooldown for both ways of moving a role: the Move dialog and drag and drop.
+	const moveCooldown = createCooldown();
+	// The ladder offers drag and drop on a mouse, on the roles with Move; the banner says so.
+	const mouse = new MediaQuery(ROLE_DRAG_POINTER_QUERY, false);
+	let offersDrag = $derived(canManageRoles && mouse.current && data.roles.some(canMoveRole));
 </script>
 
 <svelte:head>
@@ -57,7 +65,7 @@
 	{/if}
 
 	{#if data.authority}
-		<RoleAuthorityBanner authority={data.authority} roles={data.roles} />
+		<RoleAuthorityBanner authority={data.authority} roles={data.roles} {offersDrag} />
 	{/if}
 
 	<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
@@ -65,6 +73,7 @@
 			roles={data.roles}
 			authority={data.authority}
 			onMove={canManageRoles ? openMoveDialog : undefined}
+			cooldown={moveCooldown}
 		/>
 		<RankRulesPanel class="xl:sticky xl:top-6" />
 	</div>
@@ -72,5 +81,10 @@
 
 {#if canManageRoles}
 	<CreateRoleDialog bind:open={createDialogOpen} />
-	<RolePlacementDialog bind:open={moveDialogOpen} role={movingRole} roles={data.roles} />
+	<RolePlacementDialog
+		bind:open={moveDialogOpen}
+		role={movingRole}
+		roles={data.roles}
+		cooldown={moveCooldown}
+	/>
 {/if}

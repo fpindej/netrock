@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { Equal, MapPin } from '@lucide/svelte';
 	import type { AdminRole } from '$lib/types';
-	import { isCallerRankRole } from '$lib/utils';
+	import { isCallerRankRole, type RoleDropTarget } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
+	import type { RoleLadderDrag } from './role-drag';
+	import RoleDropZone from './RoleDropZone.svelte';
 	import RoleLadderItem from './RoleLadderItem.svelte';
 	import RoleLadderRow from './RoleLadderRow.svelte';
 
@@ -13,9 +15,13 @@
 		pinRank?: number;
 		/** Opens the Move dialog for a role (see `RoleLadderItem`). */
 		onMove?: (role: AdminRole) => void;
+		/** The drag on the ladder, on a mouse only (see `RoleLadderItem`). */
+		drag?: RoleLadderDrag;
+		/** The "Join this level" place while a role is dragged, if the level takes a drop. */
+		dropTarget?: RoleDropTarget;
 	}
 
-	let { roles, pinRank, onMove }: Props = $props();
+	let { roles, pinRank, onMove, drag, dropTarget }: Props = $props();
 
 	let pinned = $derived(roles.some((role) => isCallerRankRole(role, pinRank)));
 	let tied = $derived(roles.length > 1);
@@ -36,22 +42,28 @@
 		{/if}
 	{/snippet}
 
-	{#if tied}
-		<!-- Roles on one level share a dashed group: order among them does not exist. -->
-		<div class="@container rounded-xl border border-dashed p-2 sm:p-3">
-			<ul class="grid gap-2 sm:gap-3 @2xl:grid-cols-2">
-				{#each roles as role (role.id)}
-					<li class="min-w-0"><RoleLadderItem {role} {pinRank} {onMove} /></li>
-				{/each}
-			</ul>
-			<p class="mt-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-				<Equal class="size-3.5 shrink-0" aria-hidden="true" />
-				{m.admin_roles_sameLevel()}
-			</p>
-		</div>
-	{:else}
-		{#each roles as role (role.id)}
-			<RoleLadderItem {role} {pinRank} {onMove} />
-		{/each}
-	{/if}
+	<RoleDropZone
+		target={dropTarget}
+		active={dropTarget !== undefined && drag?.hovered === dropTarget.index}
+		label={m.admin_roles_dropJoinLevel()}
+	>
+		{#if tied}
+			<!-- Roles on one level share a dashed group: order among them does not exist. -->
+			<div class="@container rounded-xl border border-dashed p-2 sm:p-3">
+				<ul class="grid gap-2 sm:gap-3 @2xl:grid-cols-2">
+					{#each roles as role (role.id)}
+						<li class="min-w-0"><RoleLadderItem {role} {pinRank} {onMove} {drag} /></li>
+					{/each}
+				</ul>
+				<p class="mt-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+					<Equal class="size-3.5 shrink-0" aria-hidden="true" />
+					{m.admin_roles_sameLevel()}
+				</p>
+			</div>
+		{:else}
+			{#each roles as role (role.id)}
+				<RoleLadderItem {role} {pinRank} {onMove} {drag} />
+			{/each}
+		{/if}
+	</RoleDropZone>
 </RoleLadderRow>

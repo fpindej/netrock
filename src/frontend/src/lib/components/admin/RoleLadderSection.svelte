@@ -2,6 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
 	import type { RoleLevel } from '$lib/utils';
+	import type { RoleLadderDrag } from './role-drag';
+	import RoleDropGap from './RoleDropGap.svelte';
 	import RoleLadderLevel from './RoleLadderLevel.svelte';
 	import RoleLadderRow from './RoleLadderRow.svelte';
 	import YouAreHereMarker from './YouAreHereMarker.svelte';
@@ -21,6 +23,11 @@
 		pinRank?: number;
 		/** Opens the Move dialog for a role (see `RoleLadderItem`). */
 		onMove?: (role: AdminRole) => void;
+		/**
+		 * The drag on the ladder, on a mouse only. Its drop targets are indexed by tenant level, so
+		 * only the tenant section gets it; platform roles never move.
+		 */
+		drag?: RoleLadderDrag;
 		/** Rows after the levels, such as the No authority level. */
 		footer?: Snippet;
 	}
@@ -34,9 +41,19 @@
 		markerIndex = 0,
 		pinRank,
 		onMove,
+		drag,
 		footer
 	}: Props = $props();
 </script>
+
+<!-- A "New level here" line above the level at `index` (after the last level: above the footer),
+     below the marker, as every open place is below the caller. -->
+{#snippet gap(index: number)}
+	{@const target = drag?.targets.gaps.get(index)}
+	{#if target}
+		<RoleDropGap {target} active={drag?.hovered === target.index} />
+	{/if}
+{/snippet}
 
 <section>
 	<RoleLadderRow element="div">
@@ -51,11 +68,19 @@
 			{#if markerAuthority && index === markerIndex}
 				<YouAreHereMarker authority={markerAuthority} />
 			{/if}
-			<RoleLadderLevel roles={level} {pinRank} {onMove} />
+			{@render gap(index)}
+			<RoleLadderLevel
+				roles={level}
+				{pinRank}
+				{onMove}
+				{drag}
+				dropTarget={drag?.targets.levels.get(index)}
+			/>
 		{/each}
 		{#if markerAuthority && markerIndex >= levels.length}
 			<YouAreHereMarker authority={markerAuthority} />
 		{/if}
+		{@render gap(levels.length)}
 		{@render footer?.()}
 	</ol>
 </section>
