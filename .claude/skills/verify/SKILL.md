@@ -1,24 +1,11 @@
 ---
-description: Run full verification (backend build+test, frontend test+lint+check)
-user-invocable: true
+description: Run the project's verification - the backend and/or frontend commands from CLAUDE.md for the stacks that changed - and report pass/fail with counts per step. Use before committing, before opening a PR, or when asked to verify, test or check the build.
 ---
 
-# /verify
+Run the commands in the CLAUDE.md "Verification" section. They are the only copy; do not substitute your own.
 
-Run the full post-change verification pipeline. Report the result of each step. If any step fails, stop and show the errors.
+- Pick the stacks from the changed files (`git status`, `git diff --stat` against the base). The frontend commands also run when `AuditActions.cs` or `AppPermissions.cs` changed. If unsure, run both.
+- Run each step in order and stop at the first failure, showing its errors.
+- Report counts per step: tests passed, failed and skipped per test project, frontend tests, lint and format result, svelte-check errors and warnings. Compare warnings with the base branch and say "same as before" instead of treating existing warnings as new.
 
-## Backend (run when `src/backend/` changed)
-
-```bash
-dotnet build src/backend/MyProject.slnx && dotnet test src/backend/MyProject.slnx -c Release
-```
-
-## Frontend (run when `src/frontend/` changed)
-
-```bash
-cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
-```
-
-If unsure which stack changed, run both. Fix all failures before reporting success.
-
-For UI-visible changes, static checks are not enough: also verify in a real browser (`/polish-ui` step 5 describes the breakpoint/theme sweep).
+UI-visible changes also need a real-browser check. In the template repo (`.claude/skills/init-verify/` exists), use `/init-verify`. In a generated project, follow the "Browser verification" step of `/polish-ui`.

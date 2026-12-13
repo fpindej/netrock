@@ -32,22 +32,22 @@ MailPit captures all outgoing emails locally. Access the MailPit web UI from the
 
 ## Claude Code Skills
 
-NETrock ships with 20+ native Claude Code skills that automate common development tasks. Type `/` in Claude Code to see all available skills.
+NETrock ships with 19 native Claude Code skills that automate common development tasks (plus the template-only `/init-verify`). Type `/` in Claude Code to see all available skills.
 
 Key skills for daily development:
 
 | Skill | When to use |
 |---|---|
-| `/new-feature` | Adding a new full-stack feature (entity through to frontend page) |
 | `/new-endpoint` | Adding an API endpoint to an existing feature |
 | `/new-entity` | Creating a new backend entity with EF Core config |
 | `/new-page` | Creating a new frontend page with routing and i18n |
 | `/gen-types` | After changing backend DTOs or endpoints |
 | `/create-pr` | When your work is ready for review |
 | `/review-pr` | Reviewing someone else's PR |
-| `/review-design` | Checking UI/UX quality of frontend components |
+| `/verify` | Before committing - runs the checks for the stacks that changed |
+| `/polish-ui` | Building or polishing a UI surface, with real-browser verification |
 
-The project context files (`CLAUDE.md`, `FILEMAP.md`) plus specialized agents, convention skills, and lifecycle hooks provide Claude Code with deep understanding of the architecture and conventions. No separate onboarding needed.
+The project context files (`CLAUDE.md`, `FILEMAP.md`) plus path-scoped rules (`.claude/rules/`), agents, and lifecycle hooks provide Claude Code with deep understanding of the architecture and conventions. For a full feature, chain `/new-entity`, `/new-endpoint`, `/gen-types`, and `/new-page`. No separate onboarding needed.
 
 ---
 

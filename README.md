@@ -113,23 +113,22 @@ Add your domain entities, services, and pages - the architecture guides you.
 
 ## Claude Code Integration
 
-NETrock ships with 20+ native [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills that automate common development workflows. Type `/` in Claude Code to see all available skills.
+NETrock ships with 19 native [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills that automate common development workflows (plus `/init-verify`, which only exists in the un-initialized template). Type `/` in Claude Code to see all available skills.
 
 | Skill | What it does |
 |---|---|
-| `/new-feature` | Scaffold a full-stack feature - entity, service, controller, frontend page |
 | `/new-endpoint` | Add an API endpoint to an existing feature |
 | `/new-entity` | Create a domain entity with EF Core configuration |
 | `/new-page` | Create a frontend page with routing, i18n, and navigation |
 | `/gen-types` | Regenerate frontend TypeScript types from the OpenAPI spec |
-| `/create-pr` | Create a PR with session docs, reviews, and labels |
+| `/create-pr` | Open a PR (or one layer of a stack) with the project's body format, labels, and session doc |
 | `/review-pr` | Review a PR for production-readiness |
-| `/review-design` | Review frontend components for UI/UX standards |
+| `/verify` | Run the backend and frontend checks for the stacks that changed |
 | `/polish-ui` | Design-quality workflow: taste brief, guidelines audit, real-browser verification |
 | `/create-issue` | Create a GitHub issue with labels |
 | `/create-release` | Create a GitHub release with auto-generated notes |
 
-Skills are also loaded automatically when Claude Code plans work - it reads the relevant skill and follows the procedure without you having to invoke it. The project also includes `CLAUDE.md` and `FILEMAP.md` as structured context files, plus 13 specialized agents (`.claude/agents/`), lifecycle hooks (`.claude/hooks/`) for auto-formatting, safety gates, and quality checks, pinned plugins (C#/TypeScript LSP plus official .NET, Aspire, and Svelte skill packs), and a Playwright MCP server (`.mcp.json`) for browser-level verification. See [`.claude/README.md`](.claude/README.md) for how it fits together. No separate onboarding needed.
+Skills are also loaded automatically when Claude Code plans work - it reads the relevant skill and follows the procedure without you having to invoke it. The project also includes `CLAUDE.md` and `FILEMAP.md` as structured context files, path-scoped convention rules (`.claude/rules/`), 7 agents (`.claude/agents/`: an engineer, five reviewers, and a tech writer), a `ship-pr` workflow (`.claude/workflows/`), lifecycle hooks (`.claude/hooks/`) for auto-formatting, safety gates, and quality checks, pinned plugins (C#/TypeScript LSP plus official .NET, Aspire, and Svelte skill packs), and a Playwright MCP server (`.mcp.json`) for browser-level verification. See [`.claude/README.md`](.claude/README.md) for how it fits together. No separate onboarding needed.
 
 ---
 
@@ -137,9 +136,10 @@ Skills are also loaded automatically when Claude Code plans work - it reads the 
 
 | File | Purpose |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | Hard rules, verification, agent team guide, architecture overview |
-| [`.claude/agents/`](.claude/agents/) | Specialized agents - engineers, reviewers, designers, devops, tech writer |
-| [`.claude/skills/`](.claude/skills/) | Procedures, convention references, and design tokens (use `/` to list) |
+| [`CLAUDE.md`](CLAUDE.md) | Hard rules, working model, verification, architecture overview |
+| [`.claude/rules/`](.claude/rules/) | Backend, frontend, and infra conventions, loaded when matching files are touched |
+| [`.claude/agents/`](.claude/agents/) | Agents - an engineer, backend/frontend/security/devops/UX reviewers, a tech writer |
+| [`.claude/skills/`](.claude/skills/) | Multi-file procedures (use `/` to list) |
 | [`.claude/hooks/`](.claude/hooks/) | Lifecycle hooks - auto-format, safety gates, quality checks |
 | [`FILEMAP.md`](FILEMAP.md) | Change impact tables - "when you change X, also update Y" |
 

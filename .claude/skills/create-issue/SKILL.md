@@ -1,25 +1,14 @@
 ---
-description: Create a GitHub issue with labels and optional sub-issues
-user-invocable: true
+description: File a GitHub issue with a Conventional Commit title and labels, split into linked sub-issues when the work crosses backend and frontend or has independent deliverables. Use when asked to file, open or create an issue, or to record a follow-up.
 ---
 
-Creates a GitHub issue.
-
-Infers type, scope, labels, and whether to split into sub-issues from context. Asks only if the user hasn't described what needs to be done.
-
-## Steps
-
-1. Determine title in Conventional Commit format: `type(scope): description`
-   - Infer type (`feat`, `fix`, `refactor`, `chore`, `docs`) and scope from the description
-2. Write a body: problem, proposed approach, affected files/areas
-3. Apply labels - all that fit: `backend`, `frontend`, `security`, `feature`, `bug`, `documentation`
-4. If the work crosses stack boundary (backend + frontend) or has multiple independent deliverables, split into sub-issues:
+1. Title: `type(scope): description`, with type `feat`, `fix`, `refactor`, `chore` or `docs`.
+2. Body: problem, proposed approach, affected files or areas.
+3. Labels, all that fit: `backend`, `frontend`, `security`, `feature`, `bug`, `documentation`.
+4. Split into sub-issues when the work crosses backend and frontend or has independent deliverables; keep small, tightly coupled work in one issue. Linking needs the numeric id, and the argument order below matches the `gh api` allowlist entries in `.claude/settings.json`:
    ```bash
    gh issue create --title "..." --body "..." --label "..."
-   # Get sub-issue numeric ID
    gh api --method GET /repos/{owner}/{repo}/issues/{sub_number} --jq '.id'
-   # Link to parent
    gh api --method POST /repos/{owner}/{repo}/issues/{parent_number}/sub_issues --field sub_issue_id={id}
    ```
-5. For small, tightly coupled changes - create a single issue (don't over-split)
-6. Report created URL(s)
+5. Report the created URL(s).

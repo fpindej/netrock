@@ -1,26 +1,44 @@
 ---
-description: TEMPLATE-ONLY - verify changes against a fully running stack by instantiating the template, checking in the browser, then reverting every init artifact. Use whenever a change needs visual or runtime verification in the real app. Removed by init.sh, do not reference from skills that survive init.
+description: Template repo only - verify a change in the real running app by instantiating the template in a feature worktree, seeding users and roles, capturing screenshots with a layout audit, then reverting every init artifact. Use when a change needs runtime or visual verification (UI, auth flows, permissions, seeding). Removed by init.sh: other files may reference it only behind an existence check ("while `.claude/skills/init-verify/` exists").
 ---
 
-Verify template changes in a real running app. The template's placeholder form (`MyProject`) cannot run the full stack; a throwaway instantiation can. Nothing from the instantiation may leak into commits.
+The template in placeholder form (`MyProject`, `{INIT_*}` values) cannot run the stack; a throwaway instantiation can. Nothing from the instantiation may reach a commit. `/polish-ui` step 5 runs inside this loop.
 
-When polishing UI in the template, run `/polish-ui` step 5 (browser verification) inside this loop.
+Only `init.sh` is exercised here. `init.ps1` changes need their own check (CI `init-scripts.yml` or a Windows run).
 
-## The loop
+## Loop
 
-1. **Commit first**: the real (pre-init, template-form) changes must be committed before anything else - the revert below destroys uncommitted work. Capture the SHA: `PRE_INIT_SHA=$(git rev-parse HEAD)`. Init enforces this too: it refuses to run on a tree with uncommitted changes (ignored files are fine).
-2. **Snapshot Docker**: note existing containers/volumes (`docker ps -aq`, `docker volume ls -q`) so cleanup removes only what this run creates.
-3. **Instantiate**: `./init.sh --name VerifyApp --yes --no-commit --no-build --no-aspire` (add `--port <base>` when the default range 13000-13008 is busy; init checks the ports and suggests a free base). Do NOT add `--no-migration` - the initial migration is what makes the stack actually run (the build still runs for it even with `--no-build`). If init fails, it rolls the tree back to `PRE_INIT_SHA` by itself and prints the log path. No `src/frontend/.env.local` is created or needed: the AppHost injects `API_URL` and the Turnstile test key.
-4. **Run**: `dotnet run --project src/backend/VerifyApp.AppHost` in the background. The frontend serves at the base port (default `http://localhost:13000`); confirm with a probe, do not assume.
-5. **Verify**: drive the browser (Playwright), capture screenshots at all required breakpoints and both themes. Save screenshots OUTSIDE the repo (scratchpad) - the revert deletes untracked repo files.
-6. **Preview fixes cheaply**: small copy/style fixes can be edited directly in the instantiated tree to preview live before teardown - these edits are throwaway, the real fix is applied pre-init afterwards.
-7. **Teardown**:
-   - Stop Aspire.
-   - `git reset --hard "$PRE_INIT_SHA"` (the project hook blocks a bare `git reset --hard` - always pass the explicit target).
-   - Delete untracked init artifacts: verify `git ls-files --others --exclude-standard` lists ONLY instantiation files, then remove them (the project hook blocks `git clean` - use the list + `rm`).
-   - Delete gitignored leftovers too: the instantiation's `bin`/`obj` output is invisible to the untracked listing. Remove the renamed project trees wholesale (`rm -rf src/backend/<Name>.* src/backend/tests/<Name>.*`), then `find src/backend -type d -empty -delete`.
-   - Remove the Docker containers/volumes created since the snapshot (Aspire volumes are named `<name>-db-data`, `<name>-rustfs-data`).
-8. **Apply findings pre-init**: fixes discovered during verification go into the template files (normal delegation rules), then commit. Repeat the loop if the fix needs visual confirmation.
+Keep `$S` (a scratch dir outside the repo) for everything that must survive the revert: state files, the copied scripts, screenshots. Shell state does not persist between commands, so write values to files.
+
+1. **Guard.** Refuse to run in the main worktree or on the default branch: `git rev-parse --git-dir` must differ from `git rev-parse --git-common-dir`, and `git branch --show-current` must be empty (detached) or not the default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, minus the `origin/` prefix). A throwaway detached worktree (`git worktree add --detach <path> HEAD`) is the safest host: it only gets committed content.
+2. **Commit first.** The revert destroys uncommitted work. `git rev-parse HEAD > $S/pre-init-sha`. Init enforces this too: it refuses to run on a tree with uncommitted changes (ignored files are fine).
+3. **Pick a free name and base port.** The default base is 13000; init checks the range and suggests a free base when it is busy. The stack uses base..base+8 (frontend base, API base+2, pgAdmin +3, Postgres +4, RustFS +5/+6, Mailpit +7/+8). Check every one is free (`lsof -nP -iTCP:<port> -sTCP:LISTEN`), and that `docker volume ls -q` has no `<slug>-db-data` / `<slug>-rustfs-data` (slug = kebab-case name, `SetupCheck` -> `setup-check`). Never reuse another session's ports, containers or volumes.
+4. **Snapshot.** `docker ps -aq > $S/containers.before; docker volume ls -q > $S/volumes.before`.
+5. **Copy the scripts out.** init.sh deletes `.claude/skills/init-verify` (TEMPLATE_DIRS): `cp -R .claude/skills/init-verify/scripts $S/iv`.
+6. **Instantiate.** `./init.sh --name <Name> --port <base> --yes --no-commit --no-build --no-aspire`. Never `--no-migration`: the template ships no migrations and the Initial migration is what lets the stack run (init builds WebApi for it even with `--no-build`). If init fails, it rolls the tree back to the pre-init commit by itself and prints the log path. No `src/frontend/.env.local` is created or needed: the AppHost injects `API_URL` and the Turnstile test key.
+7. **Run.** `dotnet run --project src/backend/<Name>.AppHost` in the background, log to `$S`. Aspire installs the frontend packages itself (`WithPnpm`). Probe `http://localhost:<base>` and `http://localhost:<base+2>/health` until they answer; do not assume. Seeded login: `superuser@test.com` / `Superuser123!` (init.sh defaults), the only account, role Superuser.
+8. **Seed.** `node $S/iv/seed.mjs --api http://localhost:<base+2> --out $S/ids.json`. It registers users through `/api/auth/register` (Turnstile test token), verifies their email as the superuser, creates custom roles with permissions and assigns roles. Default fixture: two Admins, `support@test.com` (Support, rank 120, users.view), `manager@test.com` (RoleManager, rank 150, roles.view/manage + users.view/assign_roles), two plain users, `unverified@test.com`; password `Password123!`. Override with `--fixture f.json` (same shape as `DEFAULT_FIXTURE`). Safe to re-run: existing users, roles, verifications and assignments are skipped (a rank or description change in the fixture is not applied to an existing role). Exit code 1 means a step failed; it retries 429s using `Retry-After`.
+9. **Capture.** Install Playwright outside the repo once: `npm i --prefix $S/pw playwright && npx --prefix $S/pw playwright install chromium`. Write a plan (see the header of `scripts/shots.mjs`) and run `node $S/iv/shots.mjs --fe http://localhost:<base> --api http://localhost:<base+2> --plan plan.json --out $S/shots --playwright $S/pw`. Open the PNGs; `report.json` lists per shot the final path (`redirected` for guard redirects), `lang`, `dark`, `coarse` (touch emulation, default for widths under 1024), horizontal overflow, <44px targets in `<main>`, and console errors. Cover the breakpoints in `.claude/rules/frontend.md`, both themes, both locales, and every role the change affects.
+10. **Preview fixes cheaply.** Small fixes may be edited in the instantiated tree to preview live. They are throwaway; the real fix goes into the template form afterwards.
+11. **Teardown**, in this order:
+    - Stop the AppHost: SIGTERM this worktree's `aspire run` (`pkill -TERM -f "aspire run --project $PWD/"`); SIGINT to a backgrounded run was ignored. Within seconds Aspire removes its session containers and anonymous volumes. Confirm nothing listens on base..base+8 and no process path contains the worktree.
+    - `git reset --hard "$(cat $S/pre-init-sha)"`. The project hook blocks a bare `git reset --hard`; always pass the target.
+    - `git ls-files --others --exclude-standard`: check it lists only instantiation files, then `rm` them (the hook blocks `git clean`).
+    - Gitignored `bin`/`obj` of the renamed projects are invisible to that listing: `rm -rf src/backend/<Name>.* src/backend/tests/<Name>.*`, then `find src/backend -type d -empty -delete`.
+    - `git status --porcelain --ignored` must then show nothing init-related (`node_modules`, `.svelte-kit`, `src/lib/paraglide`, `project.inlang/cache` are ordinary dev output).
+    - Remove the named volumes, which outlive the AppHost, by exact name: `docker volume rm <slug>-db-data <slug>-rustfs-data`. Diff `docker ps -aq` / `docker volume ls -q` against the snapshot for leftovers; other sessions create containers and volumes concurrently, so remove only what is clearly this AppHost's (Aspire names containers `<resource>-<random>`: `db-`, `pgadmin-`, `storage-`, `mailpit-`).
+    - A throwaway worktree is then removed with `git worktree remove --force <path>`.
+12. **Apply findings** to the template files, commit, and repeat the loop if the fix needs visual confirmation.
+
+For changes to schema or seeding, also upgrade from the previous release tag on real Postgres and boot twice: the second boot must change nothing.
+
+## Traps
+
+- Auth cookies are `__Secure-ACCESS-TOKEN` / `__Secure-REFRESH-TOKEN` with the Secure flag. Browsers send them to `http://localhost`; scripted clients (Python cookiejar, curl cookie jars, a plain Playwright form login) do not, so every page answers 303 to `/login`. `shots.mjs` logs in through `/api/auth/login?useCookies=true` and injects the cookies with `secure: true`; for curl, copy the Cookie header by hand or use the bearer token.
+- Playwright MCP is flaky here (a tab stops receiving clicks while fill still works; the connection can drop). Use `shots.mjs` or a Playwright script; for access checks, the API plus curl page guards (303 to `/dashboard` for pages the role cannot open) are enough.
+- Locale is the `PARAGLIDE_LOCALE` cookie, theme the `theme` localStorage key. The app shell scrolls inside a container, so `fullPage` captures miss content: use a tall viewport.
+- Aspire 17: `dotnet run` on the AppHost hands off to `aspire run`, fetched through `dnx aspire.cli@<version>` (no global install needed; `ASPIRE_SUPPRESS_CLI_RUN_HOOK=1` disables the hand-off). The orchestrator (DCP) runs as a separate process tree (parent pid 1), so stop the stack through `aspire run`, not by killing `dotnet run`. `<Name>.AppHost/aspire.config.json` is tracked (renamed by init); a run creates no new files in the repo.
+- The Aspire dashboard and OTLP ports come from `src/backend/<Name>.AppHost/Properties/launchSettings.json` (15244, 17219, 19207, 20022, 21207, 22022) and do not move with `--port`, so two instances at once collide. Check them before step 7.
 
 ## Evidence
 

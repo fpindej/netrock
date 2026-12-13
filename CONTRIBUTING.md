@@ -35,13 +35,12 @@ Not every feature belongs in a template. NETrock provides a solid foundation - f
 ### Submitting Code
 
 1. **Create a branch** from `master` - never push directly to `master`
-2. **Follow the conventions** documented in [`CLAUDE.md`](CLAUDE.md) and the convention skills in [`.claude/skills/`](.claude/skills/)
-3. **Run all checks** before opening a PR:
+2. **Follow the conventions** in [`CLAUDE.md`](CLAUDE.md) and the path-scoped rules in [`.claude/rules/`](.claude/rules/)
+3. **Run all checks** before opening a PR (the commands in the `CLAUDE.md` Verification section):
 
 ```bash
 # Backend
-dotnet build src/backend/MyProject.slnx
-dotnet test src/backend/MyProject.slnx -c Release
+dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
 
 # Frontend
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
@@ -57,33 +56,11 @@ cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run
 
 These are non-negotiable. PRs that don't follow them will be requested to change.
 
-### Backend (.NET)
-
-- `Result`/`Result<T>` for all fallible operations - never throw for business logic
-- `TimeProvider` (injected) - never `DateTime.UtcNow` or `DateTimeOffset.UtcNow`
-- C# 13 `extension(T)` syntax for new extension methods
-- Never `null!` - fix the design instead
-- Typed DTOs only - `ProblemDetails` (RFC 9457) for all error responses, never anonymous objects or raw strings
-- `internal` on all Infrastructure service implementations
-- XML docs (`/// <summary>`) on all public and internal API surface
-- `System.Text.Json` only - never `Newtonsoft.Json`
-- NuGet versions in `Directory.Packages.props` only - never in `.csproj` files
-- All tests must pass
-
-### Frontend (SvelteKit)
-
-- Svelte 5 Runes only: `$props`, `$state`, `$derived`, `$effect` - never `export let`
-- `interface Props` + `$props()` - never `$props<{...}>()`
-- Logical CSS only: `ms-*`/`me-*`/`ps-*`/`pe-*` - never `ml-*`/`mr-*`/`pl-*`/`pr-*`
-- No `any` type - define proper interfaces
-- Feature folders in `$lib/components/{feature}/` with barrel `index.ts`
-- Never hand-edit `v1.d.ts` - regenerate with `pnpm run api:generate`
-
-### Cross-Cutting
-
-- Security restrictive by default - deny first, open selectively
-- Don't introduce dependencies without discussion - open an issue first
-- Update documentation if your change affects conventions, file maps, or workflows
+- The hard rules in [`CLAUDE.md`](CLAUDE.md#hard-rules) apply to every change, human or AI-written. They are kept there only, so they cannot drift.
+- Conventions and traps per stack live in [`.claude/rules/`](.claude/rules/) (`backend.md`, `frontend.md`, `infra.md`).
+- All tests must pass, and behaviour changes come with tests.
+- Don't introduce dependencies (including test frameworks) without discussion - open an issue first.
+- Update documentation if your change affects conventions, file maps, or workflows.
 
 ## What Makes a Good Contribution
 
@@ -113,7 +90,7 @@ These are non-negotiable. PRs that don't follow them will be requested to change
 - Use `.claude/skills/` procedures when adding entities, endpoints, or pages (type `/` to list available skills)
 - Check [FILEMAP.md](FILEMAP.md) for change impact - "when you change X, also update Y"
 - The architecture tests will catch dependency violations at build time
-- Run `pnpm run api:generate` after any backend API change
+- Regenerate `v1.d.ts` after any backend API change with the `/gen-types` skill (`bash .claude/skills/gen-types/scripts/generate.sh`; no running API needed)
 - `init.sh` and `init.ps1` must behave identically (same steps, messages, flags and exit codes, see [docs/initialization.md](docs/initialization.md)): change both in the same pull request. When you change README.md, SECURITY.md, CONTRIBUTING.md or the issue templates, check whether the project-neutral copies in `.init/overlay/` need the same change
 
 ## Questions?

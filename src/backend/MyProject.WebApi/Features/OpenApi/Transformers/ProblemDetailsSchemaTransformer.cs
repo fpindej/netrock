@@ -10,7 +10,7 @@ namespace MyProject.WebApi.Features.OpenApi.Transformers;
 /// The extension is written at runtime via <c>ProblemDetails.Extensions</c>, which the schema
 /// generator cannot see, so it is declared here to keep generated clients (frontend <c>v1.d.ts</c>) accurate.
 /// </summary>
-/// <remarks>See .claude/skills/backend-conventions/SKILL.md for the error code convention.</remarks>
+/// <remarks>See .claude/rules/backend.md for the error code convention.</remarks>
 internal sealed class ProblemDetailsSchemaTransformer : IOpenApiSchemaTransformer
 {
     /// <inheritdoc />

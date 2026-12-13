@@ -1,0 +1,58 @@
+---
+paths:
+  - "src/frontend/**"
+---
+
+# Frontend rules
+
+Extends the CLAUDE.md hard rules. Copy the nearest existing feature (forms: `$lib/components/settings/ChangePasswordForm.svelte`; detail page with secondary data: `routes/(app)/admin/roles/[id]/`). Page wiring and nav: `/new-page` (`.claude/skills/new-page/SKILL.md`).
+
+## API and errors
+
+- API-first: if the backend lacks data you need, propose the endpoint; do not work around it.
+- Types come from `$lib/api/v1.d.ts` (generated: `/gen-types`, `.claude/skills/gen-types/SKILL.md`) aliased in `$lib/types`. Server loads use `createApiClient(fetch, url.origin)`; client code uses `browserClient`.
+- File uploads use native `fetch()` + `FormData`, not `browserClient` (openapi-fetch breaks multipart); `invalidateAll()` after success.
+- Branch on the ProblemDetails `code`, never on `detail` text: `getErrorMessage(error, fallback, messagesByCode)` / `getErrorCode()`; unknown codes fall back to `detail`, `title`, then the fallback. Forms with validation and rate limits use `handleMutationError()` with `createCooldown()`/`createFieldShakes()`.
+- Auth middleware (`$lib/auth/middleware.ts`) refreshes only on a 401 with code `auth_not_authenticated` (or a body-less 401 on `HEAD`), deduplicates the refresh, and replays once from a pristine clone captured in `onRequest` (safe for all methods: the challenge fires before the endpoint runs). Business 401s (wrong password, 2FA code) are never refreshed. Never retry with the already-sent `Request`: SvelteKit's server `fetch` mutates it with the stale cookie.
+- Secondary fetch failures return `[]` plus a `*LoadFailed` flag that the component must show as an `Alert`; only the primary entity failure throws.
+- `$lib/config/server.ts` (`$env/dynamic/private`) is server-only; never export it from the `$lib/config` barrel.
+
+## Admin pages and navigation
+
+- `adminRoutes` in `$lib/config/routes.ts` pairs each admin path with its permission and `scope` (`'Tenant'` = Administration, `'Platform'` = Platform); the scope must equal the backend `[PermissionScope]` of the permission's class (`routes.test.ts` parses `AppPermissions.cs`).
+- Labels and icons come from `adminPageNav` in `$lib/components/layout/admin-nav.ts`. Sidebar, command palette and dashboard list pages through `getAdminSections(user)`; section links open `getAdminSectionLanding(user, scope)` and hide when it is `undefined`.
+- Breadcrumbs: every new page needs `segmentLabels` and `segmentHrefs` entries in `ContentHeader.svelte` (not type-checked).
+- Page guards: `if (!hasPermission(user, adminRoutes.X.permission)) throw redirect(303, routes.dashboard)`. Frontend guards are UX only; the backend is authoritative.
+- Roles admin UI target (#603 decision; the current rank fields and `admin_roles_rank*` strings are not migrated yet): new roles UI work shows role order as levels, never rank numbers, sliders or number fields. Ties are one shared level, rank 0 is "No authority" (where new roles start), roles move by relative placement through the server (clients never do rank arithmetic). The only number is a read-only "API rank: N" line on role detail. The backend keeps integer `rank` in every response.
+
+## i18n
+
+- Keys `{domain}_{feature}_{element}`, in the matching feature file under every locale dir in `src/messages/` (en, cs). Nav labels are `nav_*`. `import * as m from '$lib/paraglide/messages'`.
+- Counts need plural variants (`declarations`/`selectors`/`match`; en `one`/`other`, cs `one`/`few`/`many`/`other`); copy `admin_roles_userCountLabel` (`plurals.test.ts` guards). Format dates and numbers with `getLocale()` from `$lib/paraglide/runtime`, never a bare `toLocaleString()`.
+- Locales live in `project.inlang/settings.json`; its plugins load from `./node_modules/` (pinned devDependencies), never a CDN URL (`src/inlang-settings.test.ts`).
+- `pnpm run check` compiles Paraglide first and must report 0 errors.
+
+## Breakpoints
+
+Mobile-first: base styles at 320px, then `sm:`/`md:`/`lg:`/`xl:`. Verify at 320, 375, 768, 1024, 1440 and 2560 wide, portrait and landscape, light and dark.
+
+## Layout and styling
+
+- `h-dvh`, not `h-screen`. Page content `max-w-7xl mx-auto`; content grids `lg:grid-cols-2` (not `xl:`); dialog grids start `grid-cols-1`. Padding scales `p-4 sm:p-6 lg:p-8`, gaps `gap-2 sm:gap-3 lg:gap-4`. `min-w-0` on text flex children, `shrink-0` on icons and badges.
+- Action buttons: default size (no `size="sm"`/`"lg"`), `w-full sm:w-auto`, wrapper `flex flex-col gap-2 sm:flex-row sm:justify-end`.
+- Dialogs: keep the shadcn `dialog-content` width (`max-w-[calc(100%-2rem)] sm:max-w-lg`); fit content instead of `overflow-y-auto`.
+- Colors only from semantic tokens (`bg-background`, `bg-muted`, `text-muted-foreground`, `text-primary`, `text-destructive`, `border`, `border-destructive`, `ring`; defined in `src/styles/themes.css`), never `text-gray-*`, `bg-white` or hex. Muted backgrounds use `/40`-style opacity.
+- Minimum font `text-xs`. Animations `motion-safe:`. Safe areas always with a fallback: `env(safe-area-inset-top, 0px)`, bottom-fixed `pb-[max(...,env(safe-area-inset-bottom,0px))]`.
+- Logical CSS covers `start-*`/`end-*`, `text-start`/`text-end`, `border-s`/`border-e` and `gap-*` instead of `space-x-*`, including in generated shadcn components.
+- Dense desktop lists may be compact for a fine pointer if they reach 44px on touch via `pointer-coarse:min-h-11`. `ui/sidebar` does this (32px rows with a mouse, 44px on a coarse pointer and in the mobile sheet, wider icon rail); keep those commented divergences when regenerating the shadcn sidebar (`sidebar.test.ts` pins them).
+
+## Code
+
+- Reactive state only in `.svelte.ts` files under `$lib/state/`; pure helpers stay in `.ts`.
+- `noUncheckedIndexedAccess` is on: guard index access.
+
+## Tests
+
+- Vitest, co-located `foo.test.ts`, explicit `import { describe, it, expect, vi } from 'vitest'`. Environment is `node` with `restoreMocks: true`; `src/test-setup.ts` mocks `$app/navigation`, `$app/paths`, `$app/environment` and `$app/state` globally; mock `$env/*` per test.
+- No DOM environment is installed. Component tests render with `render()` from `svelte/server` and assert on the HTML (copy `lib/components/ui/sidebar/sidebar.test.ts`). Load functions are tested directly (`page.server.test.ts` / `layout.server.test.ts` next to the route).
+- No conditional tests, no `any` in tests, no new test frameworks or packages without asking.
