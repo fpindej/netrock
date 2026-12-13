@@ -1,101 +1,72 @@
 ---
-description: Reviews a Dependabot PR and evaluates whether the dependency update is safe to merge. Use when a Dependabot PR is opened, when evaluating dependency updates, or when asked to check if a version bump is safe.
+description: Review a Dependabot PR (NuGet, npm or GitHub Actions) in a disposable worktree and give a SAFE TO MERGE / NEEDS MANUAL REVIEW / DO NOT MERGE verdict, applying the project's LTS-only .NET policy. Use when a Dependabot PR is opened or when asked whether a dependency bump is safe.
 context: fork
 agent: Explore
 allowed-tools: Read, Glob, Grep, Bash, WebFetch
 argument-hint: "[PR number or URL]"
 ---
 
-Reviews a Dependabot PR and evaluates whether it is safe to merge.
-
-Argument: PR number or URL.
-
 **Open Dependabot PRs:**
 !`gh pr list --author 'app/dependabot' --json number,title --jq '.[] | "#\(.number) \(.title)"' 2>/dev/null | head -10 || echo "(none found)"`
 
-## Steps
+## Safety first
 
-1. Fetch PR metadata: `gh pr view {number} --json number,title,headRefName,body,labels,author`
-2. **Verify the author is `app/dependabot`.** If it is not, STOP and report - this skill fetches and builds the PR's code locally, and that is only acceptable for Dependabot-authored version bumps. Never proceed for an arbitrary PR number.
-3. Get the diff: `gh pr diff {number}`
-4. Identify the package, old version, new version, and version bump type (patch / minor / major)
+This skill builds and tests PR code locally, which executes it (MSBuild targets, test code, package scripts).
 
-## Determine scope
+1. `gh pr view {n} --json number,title,headRefName,body,labels,author,files`. If the author is not `app/dependabot`, stop and report. Never run this for another author.
+2. Never `gh pr checkout` (it switches the user's branch). Use a disposable worktree:
+   ```bash
+   git fetch origin pull/{n}/head
+   git worktree add /tmp/dependabot-{n} FETCH_HEAD
+   # ... verify ...
+   git worktree remove --force /tmp/dependabot-{n}
+   ```
+3. Frontend installs use `pnpm install --ignore-scripts`. If the package genuinely needs its install scripts, do not run them: the verdict is NEEDS MANUAL REVIEW.
 
-| Signal | How to check |
-|---|---|
-| Backend (.NET) | Diff touches `Directory.Packages.props` |
-| Frontend (pnpm) | Diff touches `package.json` / `pnpm-lock.yaml` |
-| Dev-only dependency | Package appears only in test projects, build tooling, or `devDependencies` |
-| Production dependency | Package is imported/used in shipped code |
+## Scope (from `.github/dependabot.yml`)
 
-## Evaluate risk
+| Ecosystem | Files | Notes |
+|---|---|---|
+| nuget (`/src/backend`) | `src/backend/Directory.Packages.props` | Groups: `aspire` (listed first), then `minor-and-patch`. A grouped PR carries many packages. |
+| nuget (`dotnet-ef`) | `.config/dotnet-tools.json` | Keep it in step with `FrameworkVersion` in `Directory.Packages.props` (EF Core uses that version). |
+| npm (`/src/frontend`) | `package.json`, `pnpm-lock.yaml` | Group `minor-and-patch`. |
+| github-actions (`/`) | `.github/workflows/*.yml` | Nothing to build. Check the action's changelog, its inputs and outputs, and runner changes. |
 
-### 1. Version bump type
+## Project policy
 
-- **Patch** (x.y.Z) - bug fixes, low risk
-- **Minor** (x.Y.0) - new features, backwards-compatible by semver, low-medium risk
-- **Major** (X.0.0) - potentially breaking, high risk - requires careful review
+- **LTS .NET only.** STS releases (.NET 11) are skipped; the next TFM move is .NET 12 (#637). Framework-aligned packages (`Microsoft.AspNetCore.*`, `Microsoft.EntityFrameworkCore.*`, `Microsoft.Extensions.*` incl. Caching.Hybrid, `Microsoft.Bcl.Cryptography`, `Npgsql.EntityFrameworkCore.PostgreSQL`, `Serilog.AspNetCore`, `dotnet-ef`) have their majors ignored in `dependabot.yml` and move only with the TFM upgrade in `Directory.Build.props`. `Directory.Packages.props` has a comment on each hold. A PR that still proposes such a major is DO NOT MERGE.
+- Some `Microsoft.Extensions.*` packages (Http.Resilience, ServiceDiscovery, TimeProvider.Testing) can run on 11.x while their net10 dependency group stays on 10.0.x runtime packages. Dependabot will not propose those majors, so they move by hand (#638). Any 11.x that targets net11 only or pulls .NET 11 runtime packages (NU1605 against the framework pins) stays on 10.x.
+- `Aspire.*` and `CommunityToolkit.Aspire.*` move in lockstep. A PR that splits them is NEEDS MANUAL REVIEW.
+- SvelteKit 3 / adapter-node 6 is a tracked migration (#636), not a bump: NEEDS MANUAL REVIEW.
 
-### 2. Changelog review
+## Evaluate
 
-- Read the Dependabot PR body for release notes / changelog links
-- If the PR body includes a changelog summary, check for breaking changes, deprecations, and behavioral changes
-- For major bumps: `WebFetch` the changelog URL if provided
+- Bump type per package. For majors, and for any package with breaking notes, read the changelog linked from the PR body (`WebFetch`).
+- Usage: find direct references (`grep` the namespace or import under `src/backend/` and `src/frontend/src/`, and the `.csproj` files) and decide production vs dev-only. Transitive-only packages are lower risk.
+- Run the tests every time, in the worktree, as one Release compile:
+  - Backend: `dotnet build /tmp/dependabot-{n}/src/backend/MyProject.slnx -c Release && dotnet test /tmp/dependabot-{n}/src/backend/MyProject.slnx -c Release --no-build`
+  - Frontend: `cd /tmp/dependabot-{n}/src/frontend && pnpm install --ignore-scripts && pnpm run test && pnpm run check`
+- Passing tests never override known breaking changes. When in doubt, NEEDS MANUAL REVIEW.
 
-### 3. Usage impact
-
-- Search the codebase for direct imports/usages of the package:
-  - .NET: `grep -r "using.*{PackageNamespace}" src/backend/` and check `.csproj` references
-  - Frontend: `grep -r "from ['\"].*{package}" src/frontend/src/`
-- Check if the package is a transitive dependency (only in lock file, not directly referenced)
-- For major bumps: check if any API surface we use was deprecated or removed
-
-### 4. Test verification
-
-Never `gh pr checkout` - that would switch the user's working tree. Test in a disposable worktree:
-
-```bash
-git fetch origin pull/{number}/head
-git worktree add /tmp/dependabot-{number} FETCH_HEAD
-```
-
-- Backend: `dotnet build /tmp/dependabot-{number}/src/backend/MyProject.slnx && dotnet test /tmp/dependabot-{number}/src/backend/MyProject.slnx -c Release`
-- Frontend: `cd /tmp/dependabot-{number}/src/frontend && pnpm install --ignore-scripts && pnpm run test && pnpm run check`
-  - `--ignore-scripts` is deliberate: package lifecycle scripts are the main local code-execution risk of building PR content. If the updated package genuinely needs its install scripts to function, do NOT run them - verdict is NEEDS MANUAL REVIEW.
-- Afterwards: `git worktree remove --force /tmp/dependabot-{number}`
-- If tests pass, that's a strong signal. If they fail, identify whether the failure is related to the update.
-
-## Output format
+## Output
 
 ```
-## Dependabot Review: {package} {old} -> {new}
+## Dependabot Review: #{n} {package or group} {old} -> {new}
 
-**Bump type**: patch / minor / major
-**Scope**: backend / frontend
+**Bump type**: patch / minor / major (per package for groups)
+**Scope**: backend / frontend / actions
 **Dependency type**: production / dev-only
-**Test result**: PASS / FAIL
+**Test result**: PASS / FAIL (counts per suite) / not applicable
 
 ### Risk assessment
-
-{Summary of findings - changelog highlights, breaking changes, usage impact}
+{changelog highlights, breaking changes, usage impact, policy hits}
 
 ### Verdict: SAFE TO MERGE / NEEDS MANUAL REVIEW / DO NOT MERGE
-
-{Reasoning for verdict}
+{reasoning}
 ```
-
-### Verdict criteria
 
 | Verdict | When |
 |---|---|
-| **SAFE TO MERGE** | Patch/minor bump, tests pass, no breaking changes in changelog, no security advisories |
-| **NEEDS MANUAL REVIEW** | Major bump with passing tests, or minor bump with deprecation warnings, or unfamiliar package with wide usage |
-| **DO NOT MERGE** | Tests fail due to the update, known breaking changes that affect our usage, security concerns in the new version |
-
-## Rules
-
-- Research only - never modify the user's working tree; file side effects stay inside the disposable worktree. Building/testing still EXECUTES code from the PR (MSBuild targets, test code) with your privileges - that is why the author check and `--ignore-scripts` are mandatory, and why this skill is for Dependabot PRs only
-- Always run the test suite - never skip it
-- When in doubt, verdict is NEEDS MANUAL REVIEW, not SAFE TO MERGE
-- A passing test suite does not override known breaking changes in the changelog
+| SAFE TO MERGE | Patch or minor, tests pass, no breaking or deprecation notes that affect our usage, no advisories, no policy hit |
+| NEEDS MANUAL REVIEW | Major with passing tests, deprecation warnings, install scripts required, widely used unfamiliar package, split Aspire group, tracked migration |
+| DO NOT MERGE | Tests fail because of the update, breaking changes that hit our usage, security concerns in the new version, a framework-aligned major ahead of the TFM move |

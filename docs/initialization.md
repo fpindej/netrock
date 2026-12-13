@@ -1,0 +1,313 @@
+# Initialization
+
+> Back to [README](../README.md) · Related: [Troubleshooting](troubleshooting.md) · [Development](development.md)
+
+`init.sh` (macOS, Linux) and `init.ps1` (Windows PowerShell 5.1 and PowerShell 7) turn the NETrock template into your own project. They take the same options, run the same steps and print the same messages. This page is template-only: init deletes it together with the scripts.
+
+## Contents
+
+- [Run Init](#run-init)
+- [What Init Does](#what-init-does)
+- [Options](#options)
+- [Input Rules](#input-rules)
+- [Dev Superuser](#dev-superuser)
+- [After Init](#after-init)
+- [Failures and Rollback](#failures-and-rollback)
+- [Exit Codes](#exit-codes)
+- [CI and Scripted Runs](#ci-and-scripted-runs)
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## Run Init
+
+From the template root (the folder that contains `init.sh`):
+
+```bash
+./init.sh                       # macOS / Linux
+```
+
+```powershell
+.\init.ps1                      # Windows
+```
+
+Init checks the prerequisites, asks for the project name, base port, dev superuser email and password (Enter keeps the default), prints the plan, and asks `Proceed? [Y/n]`. Nothing changes before you confirm.
+
+Unattended, with flags and defaults only:
+
+```bash
+./init.sh --name Acme --yes
+```
+
+```powershell
+.\init.ps1 -Name Acme -Yes
+```
+
+To see the plan without changing anything, add `--dry-run` (`-DryRun`):
+
+```bash
+./init.sh --name Acme --port 14000 --dry-run
+```
+
+A dry run runs the checks, prints the plan with every rename and every edited file, writes no log and exits 0. Without a terminal it needs `--name`.
+
+### Before you run it
+
+| Requirement | Why |
+|---|---|
+| Clean working tree (`git status` shows nothing; ignored files are fine) | Rollback resets to the commit you start from |
+| `git config user.name` and `user.email` set | Init commits the result |
+| Template folder is not inside another git repository | Rollback must only touch this folder |
+| .NET SDK matching `global.json`, Node.js 24+, pnpm via `corepack enable` | Build, migration and tests run during init |
+| Docker | Only to run the app afterwards; init warns if it is missing |
+
+A ZIP download without `.git` works: init creates a repository and a baseline commit (`chore: import NETrock template`) first, so rollback has something to return to.
+
+---
+
+## What Init Does
+
+| Step | Runs when |
+|---|---|
+| Creating a git baseline commit | No repository, or a repository without commits |
+| Replacing template identity files | Always. Copies `.init/overlay/` (README, SECURITY, CONTRIBUTING, issue templates) and deletes `.github/FUNDING.yml` and `CODE_OF_CONDUCT.md` |
+| Renaming MyProject to `<Name>` | The name is not `MyProject`. Renames file contents and paths |
+| Configuring ports, slug and secrets | Always. Writes ports, the kebab-case slug, and a random 64-character JWT key and encryption key |
+| Seeding the dev superuser | Always. Writes the email and password into `appsettings.Development.json` |
+| Restoring .NET tools | No `--no-migration` |
+| Restoring packages | The build runs |
+| Building the solution (Release) | No `--no-build`, or the migration runs |
+| Creating the initial migration | No `--no-migration` |
+| Running the tests | No `--no-build` |
+| Verifying the result | Always. Fails if any `{INIT_` placeholder or stale `MyProject` reference remains |
+| Removing template files | Always. Deletes the init scripts, `.init/`, this page, dated session docs, the `init-verify` skill and template-only workflows |
+| Committing | No `--no-commit`. One commit: `chore: initialize <Name> from the NETrock template` |
+
+Steps that will not run are not numbered and are listed under `Skipped` in the plan. Init makes no intermediate commits. Command output goes to a log file in the OS temp folder (`netrock-init-<yyyyMMdd-HHmmss>.log`), never into the project; the path is printed when execution starts and on failure.
+
+At the end, init prints the URLs and the dev login. In an interactive terminal it offers to start the app (`dotnet run --project src/backend/<Name>.AppHost`) unless you pass `--no-aspire`.
+
+---
+
+## Options
+
+| bash | PowerShell | Default | Meaning |
+|---|---|---|---|
+| `-n`, `--name <Name>` | `-Name`, `-n` | prompted | Project name in PascalCase. Required with `--yes` |
+| `-p`, `--port <port>` | `-Port`, `-p` | `13000` | Base port; the stack uses base to base + 8 |
+| `-e`, `--email <email>` | `-Email`, `-e` | `superuser@test.com` | Dev superuser email (also the login username) |
+| `--password <pw>` | `-Password` | `Superuser123!` | Dev superuser password. Prefer `NETROCK_INIT_PASSWORD` |
+| `-y`, `--yes` | `-Yes`, `-y` | off | No prompts; flags and defaults only. Never starts the app |
+| `--dry-run` | `-DryRun` | off | Checks and plan only; changes nothing |
+| `--no-migration` | `-NoMigration` | off | Skip tool restore and the initial migration |
+| `--no-build` | `-NoBuild` | off | Skip the tests. The build still runs when the migration runs |
+| `--no-commit` | `-NoCommit` | off | Leave the changes uncommitted and unstaged |
+| `--no-aspire` | `-NoAspire` | off | Do not offer to start the app at the end |
+| `--keep-on-failure` | `-KeepOnFailure` | off | On failure, keep the half-initialized tree instead of rolling back |
+| `-h`, `--help` | `-Help`, `-h` | off | Print help and exit |
+
+bash also accepts `--name=Acme`. PowerShell takes no positional arguments: `.\init.ps1 Acme` is rejected with a hint to use `-Name Acme`. GNU spellings in PowerShell (`--yes`) are rejected with the PowerShell name.
+
+| Environment variable | Effect |
+|---|---|
+| `NETROCK_INIT_PASSWORD` | Dev superuser password. Precedence: `--password`, then this variable, then the prompt, then the default. Empty counts as unset |
+| `NO_COLOR`, `CI` | Plain output: no colors, no live timers |
+
+---
+
+## Input Rules
+
+| Input | Rule |
+|---|---|
+| Name | Starts with an uppercase letter, letters and digits only (`Acme`, `InvoiceHub`), at most 32 characters. Rejected: case variants of `MyProject` (such as `Myproject`) and `Program`, `Result`, `Task`, `Guid`, `Options`, `Serilog`, which break the build |
+| Port | Whole number from 1024 to 65527, no leading zeros. Base to base + 8 must be free |
+| Email | `name@example.com` using letters, digits and `. _ + -`, at most 255 characters |
+| Password | 6 to 255 characters, at least one lowercase letter, one uppercase letter and one digit, no control characters |
+
+The slug is the name in kebab-case (`InvoiceHub` gives `invoice-hub`). It names the database, the Docker volumes and the storage bucket. Port offsets are listed in [Troubleshooting](troubleshooting.md#port-already-in-use).
+
+An invalid value from a flag or environment variable exits 2. An invalid answer at a prompt is re-asked.
+
+---
+
+## Dev Superuser
+
+Init seeds one Superuser, the platform operator, into `Seed:Users` in `src/backend/<Name>.WebApi/appsettings.Development.json`. It exists for local development only: never reuse these credentials anywhere else, and see [Before You Ship](before-you-ship.md) for bootstrapping an operator in production.
+
+The plan and summary show the password only when it is the default. For a custom password, prefer `NETROCK_INIT_PASSWORD` over `--password`. Init never writes the email, the password or the generated secrets to the log.
+
+---
+
+## After Init
+
+```bash
+dotnet run --project src/backend/<Name>.AppHost
+```
+
+Aspire injects `API_URL` and Cloudflare's always-pass Turnstile test key into the frontend, so init no longer creates `src/frontend/.env.local` and a fresh clone of your initialized repository runs without it. You only need `.env.local` to run `pnpm dev` without Aspire:
+
+```bash
+cp src/frontend/.env.example src/frontend/.env.local
+```
+
+The Aspire dashboard sign-in link is printed in the console.
+
+---
+
+## Failures and Rollback
+
+When a step fails or you press Ctrl+C, init prints the last 30 lines of output, the failed command and the log path, then rolls back automatically:
+
+1. Resets to the commit you started from (`git reset --hard <sha>`)
+2. Removes untracked files init created
+3. Removes `bin`/`obj` leftovers inside renamed project folders
+
+It then prints `Rolled back: the project is exactly as it was before init` and the command to retry with the same values. A second Ctrl+C during rollback is ignored. In a ZIP download, the repository and baseline commit are kept, so a rerun works the same way.
+
+With `--keep-on-failure`, init leaves the half-initialized tree for inspection and prints the commands to roll back by hand:
+
+```bash
+git reset --hard <sha>
+git clean -fd
+rm -rf src/backend/<Name>.* src/backend/tests/<Name>.*
+```
+
+On Windows the last command is `Remove-Item -Recurse -Force src/backend/<Name>.*, src/backend/tests/<Name>.*`. Init refuses to run again until the tree is clean.
+
+The commit is the only step without rollback. If `git commit` fails (for example a locked signing key), the project is initialized but not committed; fix the cause and run the two commands init prints:
+
+```bash
+git add -A
+git commit -m "chore: initialize <Name> from the NETrock template"
+```
+
+---
+
+## Exit Codes
+
+| Code | Meaning | Changes |
+|---|---|---|
+| 0 | Success, help or dry run | |
+| 1 | Internal error | Rolled back, if execution had started |
+| 2 | Usage error (unknown option, invalid value, no terminal without `--yes`, input ended) | None |
+| 3 | Preflight failed (missing tool, dirty tree, nested repository, busy ports, already initialized) | None |
+| 4 | Aborted at `Proceed?` | None |
+| 5 | File changes failed | Rolled back |
+| 6 | Restore failed | Rolled back |
+| 7 | Build failed | Rolled back |
+| 8 | Migration failed | Rolled back |
+| 9 | Tests failed | Rolled back |
+| 10 | Placeholders or stale `MyProject` references remain | Rolled back |
+| 11 | Git commit failed | Baseline step: the repository init created is removed. Final commit: no rollback |
+| 130 | Interrupted | Rolled back, unless the commit had started |
+
+With `--keep-on-failure`, "Rolled back" becomes "kept as is".
+
+---
+
+## CI and Scripted Runs
+
+Without a terminal, init never prompts. Pass `--yes` and `--name`, or it exits 2:
+
+```bash
+NETROCK_INIT_PASSWORD='Str0ng-dev-pass' ./init.sh --name Acme --port 14000 --yes --no-aspire
+```
+
+```powershell
+$env:NETROCK_INIT_PASSWORD = 'Str0ng-dev-pass'; .\init.ps1 -Name Acme -Port 14000 -Yes -NoAspire
+```
+
+Output is plain (no colors, no carriage returns) when stdout is redirected or `NO_COLOR` or `CI` is set. Set `git config user.name` and `user.email` first: CI runners usually have no git identity.
+
+---
+
+## Troubleshooting
+
+### Permission denied running `init.sh`
+
+**Cause:** The execute bit was lost, for example by an archive tool.
+
+**Fix:**
+
+```bash
+chmod +x init.sh
+./init.sh
+```
+
+`init.sh` supports macOS and Linux. On Windows, use `init.ps1`.
+
+### PowerShell execution policy blocks `init.ps1`
+
+**Cause:** Windows defaults to a `Restricted` execution policy that prevents running `.ps1` scripts.
+
+**Fix:** Bypass it for this session only:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\init.ps1
+```
+
+Or for one run: `powershell -ExecutionPolicy Bypass -File .\init.ps1` (Windows PowerShell 5.1) or `pwsh -ExecutionPolicy Bypass -File .\init.ps1` (PowerShell 7).
+
+### `init.ps1 is not digitally signed` after downloading a ZIP
+
+**Cause:** Files extracted from a downloaded ZIP carry the Mark of the Web, so `RemoteSigned` refuses to run them. Cloning with git does not set this mark.
+
+**Fix:**
+
+```powershell
+Unblock-File .\init.ps1
+.\init.ps1
+```
+
+### `No interactive terminal`
+
+**Cause:** Input is piped or redirected (CI, `echo | ./init.sh`, some remoting hosts), so init cannot prompt. It exits 2 instead of waiting.
+
+**Fix:** Pass the values as flags: `./init.sh --name Acme --yes` (`.\init.ps1 -Name Acme -Yes`). See [CI and Scripted Runs](#ci-and-scripted-runs).
+
+### Project name rejected
+
+**Cause:** The name breaks one of the [input rules](#input-rules): not PascalCase (`my-app`, `todo_app`, `123App`), longer than 32 characters, a case variant of `MyProject`, or a reserved name such as `Task` that would not compile.
+
+**Fix:** Pick a different name, for example `AcmeApp` instead of `Task`.
+
+### `Ports in use`
+
+**Cause:** Something listens on one of the ports from base to base + 8 (another project, a dev server, a database).
+
+**Fix:** Stop it, or use the base port init suggests: `./init.sh --port 14000`. To find the process:
+
+```bash
+lsof -i :13000                    # macOS / Linux
+netstat -ano | findstr :13000     # Windows
+```
+
+### `Working tree has uncommitted changes`
+
+**Cause:** Init requires a clean tree so rollback restores exactly what you had.
+
+**Fix:** Commit or stash the changes (`git stash -u`). If an earlier run stopped with `--keep-on-failure`, run the rollback commands it printed.
+
+### `This project is already initialized`
+
+**Cause:** No `{INIT_` placeholders are left, so there is nothing to do. If an earlier run reported "initialized but not committed", commit it with the two commands from [Failures and Rollback](#failures-and-rollback).
+
+### `dotnet-ef` not found or `Restoring .NET tools` fails
+
+**Cause:** `.config/dotnet-tools.json` is missing or the EF Core CLI tool cannot be restored (for example no network access to nuget.org).
+
+**Fix:** Restore the manifest from the template and try the restore yourself:
+
+```bash
+git checkout -- .config/dotnet-tools.json
+dotnet tool restore --configfile src/backend/nuget.config
+```
+
+Or skip the migration with `--no-migration` (`-NoMigration`) and create it later as described in [Development](development.md#database-migrations).
+
+### .NET SDK not found
+
+**Cause:** No installed SDK matches the major version and minimum in `global.json`.
+
+**Fix:** Install the SDK from the link init prints, then check with `dotnet --list-sdks`.
