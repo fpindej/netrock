@@ -402,7 +402,7 @@ public static class ApplicationBuilderExtensions
 
     /// <summary>
     /// Aborts startup while a stored tenant-scope role's rank is outside the range
-    /// <see cref="RoleRankRules.IsValidTenantRank"/> allows: negative, or at or above the lowest
+    /// <see cref="RoleRankRules.IsValidTenantRank(int)"/> allows: negative, or at or above the lowest
     /// platform role rank. The role API never stores such a rank, so the row comes from a manual
     /// database edit. Platform roles must outrank every tenant role (a higher tenant rank would let
     /// its holders manage a platform operator), and a negative rank is outside the range the API

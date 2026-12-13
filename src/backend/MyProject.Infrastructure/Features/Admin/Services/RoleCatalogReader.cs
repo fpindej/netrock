@@ -26,15 +26,18 @@ internal sealed record RoleCatalogEntry(
     IReadOnlyList<string> AuthorityPermissions);
 
 /// <summary>
-/// The single loader of the role catalog for the read models: the role list
-/// (<c>AdminService.GetRolesAsync</c>) and the user role-assignment read model
-/// (<c>AdminService.GetUserRoleAssignmentAsync</c>). Three queries (roles, user counts, permission
+/// The single loader of the role catalog: for the read models, the role list
+/// (<c>AdminService.GetRolesAsync</c>), the user role-assignment read model
+/// (<c>AdminService.GetUserRoleAssignmentAsync</c>) and the role placements
+/// (<c>RoleManagementService.GetRolePlacementsAsync</c>), and for the one mutation that decides on
+/// the whole catalog, the role move (<c>RoleManagementService.SetRolePositionAsync</c>, inside its
+/// transaction). Three queries (roles, user counts, permission
 /// claims), whatever the number of roles; stored claims pass through <see cref="RolePermissionPolicy"/>
 /// here, so no consumer reads raw role claims.
 /// <para>
 /// Multitenancy seam: today every role is returned. Once roles are per tenant, this is the one place
 /// where the catalog is filtered to the active tenant's roles and the platform roles, so the read
-/// models built on it need no change.
+/// models and the role move built on it need no change.
 /// </para>
 /// </summary>
 internal static class RoleCatalogReader

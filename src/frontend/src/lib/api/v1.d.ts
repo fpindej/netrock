@@ -2932,6 +2932,173 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/roles/{id}/placements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the places the caller could move a role to, highest first, relative to the other roles
+		 *     (Above the top level, SameAs and Below each level, NoAuthority last), each with
+		 *     `canPlace`, the first `lockReason`, `isCurrent` and how many other roles the move
+		 *     would shift to make room (`respacedRoleCount`). The move endpoint applies the same rule, so
+		 *     a place with `canPlace` true is accepted. Not cached. Empty for a platform role.
+		 */
+		get: {
+			parameters: {
+				query?: never;
+				header?: never;
+				path: {
+					/** @description The role ID */
+					id: string;
+				};
+				cookie?: never;
+			};
+			requestBody?: never;
+			responses: {
+				/** @description Returns the places */
+				200: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['RolePlacementsResponse'];
+					};
+				};
+				/** @description If the user is not authenticated */
+				401: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the user does not have the required permission */
+				403: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the role was not found */
+				404: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+			};
+		};
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/roles/{id}/position': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Moves a custom role relative to another role: onto the anchor's level (SameAs), onto a new
+		 *     level directly above or below it, or to rank 0 (NoAuthority). The server picks the rank and,
+		 *     when no rank is free there, shifts other roles the caller manages just enough to make room
+		 *     without changing their order. A place where the role already is changes nothing (200 with the
+		 *     current rank). The same rules as a rank update apply.
+		 */
+		put: {
+			parameters: {
+				query?: never;
+				header?: never;
+				path: {
+					/** @description The role ID */
+					id: string;
+				};
+				cookie?: never;
+			};
+			/** @description The anchor role and the placement */
+			requestBody: {
+				content: {
+					'application/json': components['schemas']['SetRolePositionRequest'];
+				};
+			};
+			responses: {
+				/** @description Role moved (or already at the place) */
+				200: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['RolePositionResponse'];
+					};
+				};
+				/** @description If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another tenant role (roles_position_anchor_not_found), the role is a system role, the role or the place is at or above the caller's rank, the place is outside the tenant rank range (roles_rank_out_of_range, never reached while every stored tenant rank is valid), the move raises the role while a holder has no verified email, there is no room at the place (roles_position_no_room), or the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried) */
+				400: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the user is not authenticated */
+				401: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the user does not have the required permission or does not hold every permission the role grants */
+				403: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the role was not found */
+				404: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description Too Many Requests */
+				429: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+			};
+		};
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/roles/{id}/permissions': {
 		parameters: {
 			query?: never;
@@ -4555,6 +4722,91 @@ export interface components {
 		/** @enum {string} */
 		RoleLockReason:
 			'RankAboveCaller' | 'RankEqualsCaller' | 'PermissionsNotHeld' | 'RolesManageNotHeld';
+		/** @enum {string} */
+		RolePlacement: 'Above' | 'SameAs' | 'Below' | 'NoAuthority';
+		/** @enum {string} */
+		RolePlacementLockReason:
+			| 'RolesManageNotHeld'
+			| 'SystemRoleFixed'
+			| 'RankAtOrAboveCaller'
+			| 'PermissionsNotHeld'
+			| 'CurrentPosition'
+			| 'AtOrAboveCallerRank'
+			| 'HoldersNotVerified'
+			| 'NoRoom';
+		/**
+		 * @description One place a role could be moved to. Send its anchorRoleId and placement to
+		 *     PUT /api/v1/admin/roles/{id}/position to move the role there.
+		 */
+		RolePlacementOptionResponse: {
+			/**
+			 * Format: uuid
+			 * @description The role the place is relative to, or null for NoAuthority and for the current place of a role
+			 *     that is alone on its level.
+			 */
+			anchorRoleId?: null | string;
+			/** @description The anchor role's name, or null when there is no anchor. */
+			anchorRoleName?: null | string;
+			/** @description Where the place is relative to the anchor: Above, SameAs, Below or NoAuthority. */
+			placement?: components['schemas']['RolePlacement'];
+			/** @description Whether the caller may move the role here. Server-authoritative. */
+			canPlace?: boolean;
+			/**
+			 * @description Why the caller cannot move the role here, or null when canPlace is true. Checked in order:
+			 *     RolesManageNotHeld (the caller lacks roles.manage), SystemRoleFixed (a system or platform role
+			 *     never moves), RankAtOrAboveCaller (the role ranks at or above the caller), PermissionsNotHeld
+			 *     (the role grants a permission the caller does not hold), CurrentPosition (the role is already
+			 *     here), AtOrAboveCallerRank (the place is at or above the caller's own level), HoldersNotVerified
+			 *     (the place is above the role's current level, out of a tie included, and a user holding it has
+			 *     no verified email), NoRoom (no rank is free
+			 *     here and the roles around it cannot be spaced out). An open set: later versions may add
+			 *     values, so treat a value you do not know as locked.
+			 */
+			lockReason?: null | components['schemas']['RolePlacementLockReason'];
+			/** @description Whether the role is already here. */
+			isCurrent?: boolean;
+			/**
+			 * Format: int32
+			 * @description How many other roles the move would shift to make room (their order never changes); 0 unless
+			 *     canPlace is true.
+			 */
+			respacedRoleCount?: number;
+		};
+		/** @description The places the caller could move a role to, top to bottom. */
+		RolePlacementsResponse: {
+			/**
+			 * Format: uuid
+			 * @description The role the places are for.
+			 */
+			roleId?: string;
+			/**
+			 * Format: int32
+			 * @description The role's current rank.
+			 */
+			currentRank?: number;
+			/**
+			 * @description The places, highest first: Above the top level, then SameAs and Below each level, then
+			 *     NoAuthority. Rank 0 is offered only as NoAuthority. The role's current place is listed once,
+			 *     with isCurrent true: as SameAs another role of its level, as SameAs with a null anchor when the
+			 *     role is alone on its level, or as NoAuthority at rank 0. Empty for a platform role.
+			 */
+			options?: components['schemas']['RolePlacementOptionResponse'][];
+		};
+		/** @description The outcome of moving a role. */
+		RolePositionResponse: {
+			/**
+			 * Format: int32
+			 * @description The role's rank after the move. It can equal the previous rank: when the role was already at
+			 *     the place (respacedRoleIds is then empty), or when making room only shifted other roles, such as
+			 *     lowering a tied partner to put the role on a new level above it.
+			 */
+			rank?: number;
+			/**
+			 * @description The other roles whose rank was shifted to make room, ordered by id. Their order relative to
+			 *     each other and to every other role is unchanged.
+			 */
+			respacedRoleIds?: string[];
+		};
 		/**
 		 * @description A reference to a role by id, with its display name. Match roles by id: names can repeat across
 		 *     tenants in a later multi-tenant version.
@@ -4579,6 +4831,21 @@ export interface components {
 		SetPermissionsRequest: {
 			/** @description The full set of permission values to assign to the role. */
 			permissions: string[];
+		};
+		/** @description Request to move a role relative to another role. The server picks the rank. */
+		SetRolePositionRequest: {
+			/**
+			 * Format: uuid
+			 * @description The role to place this role relative to: another tenant role. Required for Above, SameAs and
+			 *     Below; must be null for NoAuthority.
+			 */
+			anchorRoleId?: null | string;
+			/**
+			 * @description Where to place the role: Above (a new level directly above the anchor's level), SameAs (the
+			 *     anchor's level, so neither role outranks the other), Below (a new level directly below the
+			 *     anchor's level) or NoAuthority (rank 0, outranking no one).
+			 */
+			placement: components['schemas']['RolePlacement'];
 		};
 		/** @description Request to disable two-factor authentication for the current user. */
 		TwoFactorDisableRequest: {

@@ -6,6 +6,7 @@ using MyProject.WebApi.Features.Admin.Dtos.CreateRole;
 using MyProject.WebApi.Features.Admin.Dtos.CreateUser;
 using MyProject.WebApi.Features.Admin.Dtos.ListUsers;
 using MyProject.WebApi.Features.Admin.Dtos.SetPermissions;
+using MyProject.WebApi.Features.Admin.Dtos.SetRolePosition;
 using MyProject.WebApi.Features.Admin.Dtos.UpdateRole;
 
 namespace MyProject.WebApi.Features.Admin;
@@ -116,6 +117,45 @@ internal static class AdminMapper
         RankRange = output.RankRange?.ToResponse(),
         HasUnverifiedHolders = output.HasUnverifiedHolders,
         GrantablePermissions = output.GrantablePermissions
+    };
+
+    /// <summary>
+    /// Maps a <see cref="SetRolePositionRequest"/> to a <see cref="SetRolePositionInput"/>.
+    /// </summary>
+    public static SetRolePositionInput ToInput(this SetRolePositionRequest request)
+        => new(request.AnchorRoleId, request.Placement);
+
+    /// <summary>
+    /// Maps a <see cref="RolePlacementsOutput"/> to a <see cref="RolePlacementsResponse"/>.
+    /// </summary>
+    public static RolePlacementsResponse ToResponse(this RolePlacementsOutput output) => new()
+    {
+        RoleId = output.RoleId,
+        CurrentRank = output.CurrentRank,
+        Options = output.Options.Select(o => o.ToResponse()).ToList()
+    };
+
+    /// <summary>
+    /// Maps a <see cref="RolePlacementOptionOutput"/> to a <see cref="RolePlacementOptionResponse"/>.
+    /// </summary>
+    public static RolePlacementOptionResponse ToResponse(this RolePlacementOptionOutput output) => new()
+    {
+        AnchorRoleId = output.AnchorRoleId,
+        AnchorRoleName = output.AnchorRoleName,
+        Placement = output.Placement,
+        CanPlace = output.CanPlace,
+        LockReason = output.LockReason,
+        IsCurrent = output.IsCurrent,
+        RespacedRoleCount = output.RespacedRoleCount
+    };
+
+    /// <summary>
+    /// Maps a <see cref="RolePositionOutput"/> to a <see cref="RolePositionResponse"/>.
+    /// </summary>
+    public static RolePositionResponse ToResponse(this RolePositionOutput output) => new()
+    {
+        Rank = output.Rank,
+        RespacedRoleIds = output.RespacedRoleIds
     };
 
     /// <summary>

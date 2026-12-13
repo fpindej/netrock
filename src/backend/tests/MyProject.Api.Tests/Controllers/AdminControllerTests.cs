@@ -1365,6 +1365,239 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
     #endregion
 
+    #region RolePlacement
+
+    [Fact]
+    public async Task GetRolePlacements_WithPermission_Returns200AndSerializesNamesAndNulls()
+    {
+        var roleId = Guid.NewGuid();
+        var callerId = Guid.NewGuid();
+        var anchorId = Guid.NewGuid();
+        _factory.RoleManagementService.GetRolePlacementsAsync(roleId, callerId, Arg.Any<CancellationToken>())
+            .Returns(Result<RolePlacementsOutput>.Success(new RolePlacementsOutput(roleId, 0,
+            [
+                new RolePlacementOptionOutput(anchorId, "Admin", RolePlacement.Above, false,
+                    RolePlacementLockReason.AtOrAboveCallerRank, false, 0),
+                new RolePlacementOptionOutput(anchorId, "Admin", RolePlacement.Below, true, null, false, 2),
+                new RolePlacementOptionOutput(null, null, RolePlacement.NoAuthority, false,
+                    RolePlacementLockReason.CurrentPosition, true, 0)
+            ])));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/roles/{roleId}/placements",
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<RolePlacementsResponse>();
+        Assert.NotNull(body);
+        Assert.Equal((roleId, 0), (body.RoleId, body.CurrentRank));
+        Assert.Equal(
+            [
+                new RolePlacementOptionResponse(anchorId, "Admin", "Above", false, "AtOrAboveCallerRank", false, 0),
+                new RolePlacementOptionResponse(anchorId, "Admin", "Below", true, null, false, 2),
+                new RolePlacementOptionResponse(null, null, "NoAuthority", false, "CurrentPosition", true, 0)
+            ],
+            body.Options);
+    }
+
+    [Fact]
+    public async Task GetRolePlacements_UnknownRole_Returns404WithCode()
+    {
+        _factory.RoleManagementService.GetRolePlacementsAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<RolePlacementsOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/roles/{Guid.NewGuid()}/placements", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Roles.RoleNotFound);
+    }
+
+    [Fact]
+    public async Task GetRolePlacements_WithoutPermission_Returns403()
+    {
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/roles/{Guid.NewGuid()}/placements", TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetRolePlacements_Unauthenticated_Returns401()
+    {
+        using var anonClient = _factory.CreateClient();
+
+        var response = await anonClient.GetAsync($"/api/v1/admin/roles/{Guid.NewGuid()}/placements");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SetRolePosition_WithPermission_Returns200AndPassesTheRequest()
+    {
+        var roleId = Guid.NewGuid();
+        var callerId = Guid.NewGuid();
+        var anchorId = Guid.NewGuid();
+        var respacedId = Guid.NewGuid();
+        _factory.RoleManagementService.SetRolePositionAsync(roleId,
+                new SetRolePositionInput(anchorId, RolePlacement.Below), callerId, Arg.Any<CancellationToken>())
+            .Returns(Result<RolePositionOutput>.Success(new RolePositionOutput(101, [respacedId])));
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{roleId}/position",
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.Manage),
+                JsonContent.Create(new { AnchorRoleId = anchorId, Placement = "Below" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<RolePositionResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(101, body.Rank);
+        Assert.Equal([respacedId], body.RespacedRoleIds);
+    }
+
+    [Fact]
+    public async Task SetRolePosition_NoAuthorityWithoutAnchor_ReachesTheService()
+    {
+        var roleId = Guid.NewGuid();
+        _factory.RoleManagementService.SetRolePositionAsync(roleId, Arg.Any<SetRolePositionInput>(), Arg.Any<Guid>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Result<RolePositionOutput>.Success(new RolePositionOutput(0, [])));
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{roleId}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Placement = "NoAuthority" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await _factory.RoleManagementService.Received(1).SetRolePositionAsync(roleId,
+            new SetRolePositionInput(null, RolePlacement.NoAuthority), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    public static TheoryData<string> InvalidPositionBodies => new()
+    {
+        """{"anchorRoleId":"3f2c9a8e-1d4b-4c55-9e1a-2b7d6c8f0a11"}""",
+        """{"anchorRoleId":"3f2c9a8e-1d4b-4c55-9e1a-2b7d6c8f0a11","placement":"Sideways"}""",
+        """{"anchorRoleId":"3f2c9a8e-1d4b-4c55-9e1a-2b7d6c8f0a11","placement":7}""",
+        """{"placement":"Above"}""",
+        """{"anchorRoleId":"00000000-0000-0000-0000-000000000000","placement":"SameAs"}""",
+        """{"anchorRoleId":"3f2c9a8e-1d4b-4c55-9e1a-2b7d6c8f0a11","placement":"NoAuthority"}"""
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidPositionBodies))]
+    public async Task SetRolePosition_InvalidBody_Returns400ValidationFailed(string body)
+    {
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                new StringContent(body, System.Text.Encoding.UTF8, "application/json")));
+
+        await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
+        await _factory.RoleManagementService.DidNotReceive().SetRolePositionAsync(Arg.Any<Guid>(),
+            Arg.Any<SetRolePositionInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("SameAs")]
+    [InlineData("Above")]
+    [InlineData("Below")]
+    public async Task SetRolePosition_AnchorIsTheMovedRole_Returns400ValidationFailed(string placement)
+    {
+        var roleId = Guid.NewGuid();
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{roleId}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { AnchorRoleId = roleId, Placement = placement })));
+
+        await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
+        await _factory.RoleManagementService.DidNotReceive().SetRolePositionAsync(Arg.Any<Guid>(),
+            Arg.Any<SetRolePositionInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    public static TheoryData<string> PositionFailures => new()
+    {
+        ErrorMessages.Roles.PositionAnchorNotFound.Code,
+        ErrorMessages.Roles.PositionNoRoom.Code,
+        ErrorMessages.Roles.PositionConflict.Code,
+        ErrorMessages.Roles.RankInsufficient.Code,
+        ErrorMessages.Roles.RankOutOfRange.Code,
+        ErrorMessages.Roles.SystemRoleRankCannotBeChanged.Code,
+        ErrorMessages.Roles.RankRequiresVerifiedHolders.Code
+    };
+
+    [Theory]
+    [MemberData(nameof(PositionFailures))]
+    public async Task SetRolePosition_Refused_Returns400WithCode(string errorCode)
+    {
+        var error = new[]
+        {
+            ErrorMessages.Roles.PositionAnchorNotFound, ErrorMessages.Roles.PositionNoRoom,
+            ErrorMessages.Roles.PositionConflict, ErrorMessages.Roles.RankInsufficient,
+            ErrorMessages.Roles.RankOutOfRange, ErrorMessages.Roles.SystemRoleRankCannotBeChanged,
+            ErrorMessages.Roles.RankRequiresVerifiedHolders
+        }.Single(e => e.Code == errorCode);
+        _factory.RoleManagementService.SetRolePositionAsync(Arg.Any<Guid>(), Arg.Any<SetRolePositionInput>(),
+                Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<RolePositionOutput>.Failure(error));
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { AnchorRoleId = Guid.NewGuid(), Placement = "Above" })));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 400, error);
+    }
+
+    [Fact]
+    public async Task SetRolePosition_TargetPermissionsUnheld_Returns403WithCode()
+    {
+        _factory.RoleManagementService.SetRolePositionAsync(Arg.Any<Guid>(), Arg.Any<SetRolePositionInput>(),
+                Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<RolePositionOutput>.Failure(ErrorMessages.Roles.TargetPermissionsUnheld, ErrorType.Forbidden));
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { AnchorRoleId = Guid.NewGuid(), Placement = "SameAs" })));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 403, ErrorMessages.Roles.TargetPermissionsUnheld);
+    }
+
+    [Fact]
+    public async Task SetRolePosition_UnknownRole_Returns404WithCode()
+    {
+        _factory.RoleManagementService.SetRolePositionAsync(Arg.Any<Guid>(), Arg.Any<SetRolePositionInput>(),
+                Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Result<RolePositionOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound));
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                JsonContent.Create(new { Placement = "NoAuthority" })));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Roles.RoleNotFound);
+    }
+
+    [Fact]
+    public async Task SetRolePosition_WithOnlyRolesView_Returns403()
+    {
+        // The read model reports RolesManageNotHeld for every place; the move itself is refused here
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.View),
+                JsonContent.Create(new { Placement = "NoAuthority" })));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await _factory.RoleManagementService.DidNotReceive().SetRolePositionAsync(Arg.Any<Guid>(),
+            Arg.Any<SetRolePositionInput>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SetRolePosition_Unauthenticated_Returns401()
+    {
+        using var anonClient = _factory.CreateClient();
+
+        var response = await anonClient.PutAsJsonAsync($"/api/v1/admin/roles/{Guid.NewGuid()}/position",
+            new { Placement = "NoAuthority" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    #endregion
+
     #region Permissions
 
     [Fact]

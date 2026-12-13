@@ -151,6 +151,12 @@ public static class ErrorMessages
         public static readonly Error TargetPermissionsUnheld = new("roles_target_permissions_unheld", "You cannot manage a role that has permissions you do not hold.");
         /// <summary>The role's users or claims kept changing concurrently while its permissions were saved; nothing was changed and the request can be retried.</summary>
         public static readonly Error PermissionsUpdateConflict = new("roles_permissions_update_conflict", "The role's users changed while its permissions were being saved. Please try again.");
+        /// <summary>A role was to be placed relative to an anchor that does not exist, is the moved role itself, or is a platform role.</summary>
+        public static readonly Error PositionAnchorNotFound = new("roles_position_anchor_not_found", "The role to place this role relative to was not found.");
+        /// <summary>No rank is free at the requested place and the roles around it cannot be spaced out to make room.</summary>
+        public static readonly Error PositionNoRoom = new("roles_position_no_room", "There is no room for the role at this place.");
+        /// <summary>The roles kept changing concurrently while a role was being placed; nothing was changed and the request can be retried.</summary>
+        public static readonly Error PositionConflict = new("roles_position_conflict", "The roles changed while this role was being placed. Please try again.");
         public static readonly Error CreateFailed = new("roles_create_failed", "Failed to create role.");
         public static readonly Error UpdateFailed = new("roles_update_failed", "Failed to update role.");
         public static readonly Error DeleteFailed = new("roles_delete_failed", "Failed to delete role.");

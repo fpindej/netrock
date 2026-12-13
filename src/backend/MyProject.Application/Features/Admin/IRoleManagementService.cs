@@ -116,6 +116,47 @@ public interface IRoleManagementService
         Guid callerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lists the places the caller could move a role to, highest first, relative to the other roles:
+    /// <c>Above</c> the top level, <c>SameAs</c> and <c>Below</c> each level, and <c>NoAuthority</c>
+    /// (rank <c>0</c>) last. Each place reports whether the caller may move the role there, the first
+    /// reason they may not, whether the role is already there, and how many other roles the move
+    /// would shift to make room. The same rule decides <see cref="SetRolePositionAsync"/>, so every
+    /// place reported as placeable is accepted. A platform-scope role has no places.
+    /// </summary>
+    /// <param name="roleId">The role to move.</param>
+    /// <param name="callerUserId">The ID of the user asking.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The places, or a failure if the role is not found (<c>roles_role_not_found</c>, 404).</returns>
+    Task<Result<RolePlacementsOutput>> GetRolePlacementsAsync(Guid roleId, Guid callerUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Moves a custom role relative to another role: onto the anchor's level (<c>SameAs</c>), onto a
+    /// new level directly above or below it, or to rank <c>0</c> (<c>NoAuthority</c>). The server picks
+    /// the rank; when no rank is free there, it shifts other roles the caller manages just enough to
+    /// make room (down first, then up), never changing which of them outranks which.
+    /// <para>
+    /// The role must be a tenant custom role the caller manages (otherwise
+    /// <c>roles_system_role_rank_cannot_be_changed</c> or <c>roles_rank_insufficient</c>, 400, or
+    /// <c>roles_target_permissions_unheld</c>, 403); the anchor must be another tenant role
+    /// (<c>roles_position_anchor_not_found</c>, 400); the place must be below the caller's rank
+    /// (<c>roles_rank_insufficient</c>, 400) and inside the tenant rank range
+    /// (<c>roles_rank_out_of_range</c>, 400, never reached while every stored tenant rank is valid);
+    /// raising the role needs every holder verified (<c>roles_rank_requires_verified_holders</c>, 400);
+    /// and room must be possible (<c>roles_position_no_room</c>, 400). A place where the role already is changes nothing. When
+    /// the roles keep changing concurrently, nothing is changed and the call fails with
+    /// <c>roles_position_conflict</c> (400); the caller can retry. Every changed role is audited.
+    /// </para>
+    /// </summary>
+    /// <param name="roleId">The role to move.</param>
+    /// <param name="input">The anchor and the placement.</param>
+    /// <param name="callerUserId">The ID of the user performing the operation.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The role's new rank and the shifted roles, or a failure with an error message.</returns>
+    Task<Result<RolePositionOutput>> SetRolePositionAsync(Guid roleId, SetRolePositionInput input,
+        Guid callerUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns all available permissions grouped by category, with each category's scope.
     /// </summary>
     /// <returns>The permission groups.</returns>
