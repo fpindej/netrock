@@ -39,7 +39,7 @@
 
 | Feature | What you get | Where |
 |---|---|---|
-| **Svelte 5 Runes** | `$state`, `$derived` and `$effect`; no legacy stores, no `export let`. | [Frontend conventions](../.claude/skills/frontend-conventions/SKILL.md) |
+| **Svelte 5 Runes** | `$state`, `$derived` and `$effect`; no legacy stores, no `export let`. | [Frontend rules](../.claude/rules/frontend.md) |
 | **Type-Safe API Client** | Types generated from the OpenAPI spec; a backend contract change breaks the build, not your users. | [`lib/api`](../src/frontend/src/lib/api) |
 | **shadcn-svelte UI** | Components on bits-ui primitives, themed with CSS variables and Tailwind CSS 4. | [`components/ui`](../src/frontend/src/lib/components/ui) |
 | **Command Palette** | Cmd+K / Ctrl+K navigation limited to pages you can access. Shift+? opens shortcut help. | [`CommandPalette.svelte`](../src/frontend/src/lib/components/layout/CommandPalette.svelte) |
@@ -61,12 +61,12 @@
 |---|---|---|
 | **Aspire Local Dev** | One `dotnet run` starts the API, SvelteKit, PostgreSQL, RustFS, MailPit and the Aspire Dashboard. | [Local Development (Aspire)](development.md#local-development-aspire) |
 | **Production Docker** | Multi-stage Dockerfiles for API and frontend, non-root users; the API image includes a HealthProbe binary. | [API Dockerfile](../src/backend/MyProject.WebApi/Dockerfile), [frontend Dockerfile](../src/frontend/Dockerfile) |
-| **Init Script** | Renames the solution, sets ports, creates the first migration and launches Aspire. | [Quick Start](../README.md#quick-start) |
+| **Project Initialization** | A one-time init script (macOS, Linux, Windows) renamed the solution, set the ports, generated the dev secrets and seed credentials, and created the initial migration, then removed itself. | Removed after init |
 | **CI Pipeline** | GitHub Actions with path filters, so backend-only PRs skip frontend checks and vice versa. ReportGenerator coverage. | [`ci.yml`](../.github/workflows/ci.yml) |
 | **Docker Validation** | CI builds the API or frontend image, with layer caching, when its Dockerfile or dependencies change. | [`docker.yml`](../.github/workflows/docker.yml) |
 | **Dependabot** | Weekly NuGet, npm and GitHub Actions updates; NuGet and npm minor and patch updates are grouped. | [`dependabot.yml`](../.github/dependabot.yml) |
 | **Environment Config** | `appsettings.json` defines every option, `appsettings.Development.json` holds dev values, env vars override both. | [Configuration](development.md#configuration) |
 | **Production Hardening** | Dev config stripped from images, reverse proxy trust, and a startup failure on `AllowAllOrigins=true` outside Development. | [Must Do](before-you-ship.md#must-do) |
-| **Claude Code** | 20+ skills, 13 agents and lifecycle hooks. | [`.claude/README.md`](../.claude/README.md) |
+| **Claude Code** | 19 skills, path-scoped convention rules, 7 agents (an engineer, five reviewers, a tech writer), a `ship-pr` workflow and lifecycle hooks. | [`.claude/README.md`](../.claude/README.md) |
 
 Back to the [README](../README.md) / [docs index](../README.md#documentation).

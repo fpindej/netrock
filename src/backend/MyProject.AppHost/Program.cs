@@ -79,7 +79,7 @@ if (builder.ExecutionContext.IsRunMode)
 
 // ── Frontend (SvelteKit) ────────────────────────────────────────────────────
 
-builder.AddViteApp("frontend", "../../../src/frontend")
+var frontend = builder.AddViteApp("frontend", "../../../src/frontend")
     .WithPnpm()
     .WithEndpoint("http", e =>
     {
@@ -88,5 +88,13 @@ builder.AddViteApp("frontend", "../../../src/frontend")
     })
     .WithEnvironment("API_URL", "http://127.0.0.1:" + apiPort)
     .WaitFor(api);
+
+// Cloudflare's always-pass Turnstile test key, for local runs only, so a fresh clone
+// works without src/frontend/.env.local. Process environment wins over .env* files,
+// so using a real site key under Aspire requires changing it here.
+if (builder.ExecutionContext.IsRunMode)
+{
+    frontend.WithEnvironment("TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+}
 
 builder.Build().Run();

@@ -80,22 +80,22 @@ Already initialized? Run `dotnet run --project src/backend/MyProject.AppHost`, t
 ```bash
 git clone https://github.com/fpindej/netrock.git my-saas
 cd my-saas
-./init.sh                     # Windows: .\init.ps1
+./init.sh                     # Windows (PowerShell 5.1 or 7): .\init.ps1
 dotnet run --project src/backend/MyProject.AppHost
 ```
 
+Init needs a clean working tree. It checks the prerequisites and ports, asks for a project name, base port and dev superuser credentials, and shows the plan before changing anything. It then renames `MyProject`, sets ports and secrets, builds, creates the initial migration, runs the tests and commits the result. If any step fails, it rolls the project back to exactly where it was and prints the log path.
+
 Init can launch Aspire for you at the end; run the last line to start it yourself or again later. Aspire starts PostgreSQL (with pgAdmin), RustFS and MailPit as containers, then the API and the SvelteKit dev server. Open the frontend at `http://localhost:13000` (default base port).
 
-Sign in as the Superuser, the platform operator with full access, using the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`). They are stored in `appsettings.Development.json`.
+Sign in as the Superuser, the platform operator with full access, using the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`). It is seeded for local development only from `Seed:Users` in `appsettings.Development.json`; never reuse these credentials outside local development.
 
 <details>
 <summary><b>Init options and ports</b></summary>
 
-Init asks for a project name, a base port (default 13000) and the Superuser email and password, then renames everything. A checklist lets you create the initial migration, build and run tests, commit to git, and launch Aspire.
-
-- **Non-interactive:** both scripts take the same options (`--help` / `-Help` lists them), for example `./init.sh --name MyApi --port 14000 --yes` or `.\init.ps1 -Name MyApi -Port 14000 -Yes`.
-- **Windows:** runs on Windows PowerShell 5.1 or PowerShell 7 (CI tests PowerShell 7). If the execution policy blocks it, see [troubleshooting](docs/troubleshooting.md#powershell-execution-policy-blocks-initps1-windows).
-- **ZIP download:** `init.sh` is committed as executable; if you get "permission denied" (for example after a ZIP download), run `chmod +x init.sh` ([troubleshooting](docs/troubleshooting.md#permission-denied-running-initsh), template only).
+- **Non-interactive:** both scripts take the same options (`--help` / `-Help` lists them), for example `./init.sh --name Acme --port 14000 --yes` or `.\init.ps1 -Name Acme -Port 14000 -Yes`.
+- **Preview:** `--dry-run` (`-DryRun`) prints the plan and changes nothing.
+- **Everything else:** all options, exit codes, rollback and fixes for common problems (execution policy, ZIP downloads, ports, name rules) are in [docs/initialization.md](docs/initialization.md).
 
 | Service | URL |
 |---|---|
@@ -106,23 +106,23 @@ Init asks for a project name, a base port (default 13000) and the Superuser emai
 
 </details>
 
-Next: [Development](docs/development.md) for the daily loop (`/new-feature` with Claude Code). Deploying? Start with [Before You Ship](docs/before-you-ship.md).
+Next: [Development](docs/development.md) for the daily loop and the Claude Code skills that add a feature. Deploying? Start with [Before You Ship](docs/before-you-ship.md).
 
 ## Claude Code Integration
 
-NETrock ships 20+ [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills. Type `/` in Claude Code to list them; Claude Code also loads the relevant skill on its own when it plans work.
+NETrock ships 19 [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills, plus `/init-verify`, which exists only in the un-initialized template. Type `/` in Claude Code to list them; Claude Code also loads the relevant skill on its own when it plans work.
 
 | Skill | What it does |
 |---|---|
-| `/new-feature` | Scaffold a full-stack feature from entity to frontend page |
 | `/new-endpoint` | Add an API endpoint to an existing feature controller |
 | `/gen-types` | Regenerate frontend API types from the backend OpenAPI spec |
-| `/create-pr` | Create a PR with session docs, reviews and labels |
+| `/verify` | Run the backend and frontend checks for the stacks that changed |
+| `/create-pr` | Open a PR (or one layer of a stack) with the project's body format, labels and session doc |
 | `/review-pr` | Review a PR for production-readiness |
 
-More skills: `/new-entity` (entity with EF Core configuration and migration), `/new-page` (page with routing, i18n and navigation), `/review-design` (UI/UX standards review), `/polish-ui` (taste brief, guidelines audit, real-browser verification), `/create-issue` and `/create-release` (GitHub issue with labels, release with generated notes).
+More skills: `/new-entity` (entity with EF Core configuration and migration), `/new-page` (page with routing, i18n and navigation), `/polish-ui` (taste brief, guidelines audit, real-browser verification), `/create-issue` and `/create-release` (GitHub issue with labels, release with generated notes).
 
-Also included: `CLAUDE.md` and `FILEMAP.md` as context files, 13 specialized agents (`.claude/agents/`), lifecycle hooks for auto-formatting, safety gates and quality checks (`.claude/hooks/`), plugins enabled in `.claude/settings.json` (C# and TypeScript LSP plus the official .NET, Aspire and Svelte skill packs), and a Playwright MCP server (`.mcp.json`) for browser checks. See [`.claude/README.md`](.claude/README.md) for how it fits together.
+Also included: `CLAUDE.md` and `FILEMAP.md` as context files, path-scoped convention rules (`.claude/rules/`), 7 agents (`.claude/agents/`: an engineer, backend/frontend/security/devops/UX reviewers, a tech writer), a `ship-pr` workflow (`.claude/workflows/`), lifecycle hooks for auto-formatting, safety gates and quality checks (`.claude/hooks/`), plugins enabled in `.claude/settings.json` (C# and TypeScript LSP plus the official .NET, Aspire and Svelte skill packs), and a Playwright MCP server (`.mcp.json`) for browser checks. See [`.claude/README.md`](.claude/README.md) for how it fits together.
 
 ## Documentation
 
@@ -131,7 +131,7 @@ Also included: `CLAUDE.md` and `FILEMAP.md` as context files, 13 specialized age
 | Getting started | [Quick Start](#quick-start) · [Development](docs/development.md) · [Troubleshooting](docs/troubleshooting.md) |
 | Building | [Adding a Feature](docs/development.md#adding-a-feature) · [Architecture](docs/architecture.md) · [Features](docs/features.md) · [Security](docs/security.md) · [Multitenancy](docs/multitenancy.md) |
 | Shipping | [Before You Ship](docs/before-you-ship.md) |
-| Reference | [`CLAUDE.md`](CLAUDE.md) · [`FILEMAP.md`](FILEMAP.md) · [`.claude/README.md`](.claude/README.md) · [Backend conventions](.claude/skills/backend-conventions/SKILL.md) · [Frontend conventions](.claude/skills/frontend-conventions/SKILL.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) |
+| Reference | [`CLAUDE.md`](CLAUDE.md) · [`FILEMAP.md`](FILEMAP.md) · [`.claude/README.md`](.claude/README.md) · [Backend rules](.claude/rules/backend.md) · [Frontend rules](.claude/rules/frontend.md) · [Infra rules](.claude/rules/infra.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) |
 
 ## Contributing and Support
 

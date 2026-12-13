@@ -27,18 +27,17 @@ If an entity changed, add a migration; after backend changes, rebuild `api` in t
 
 ## Adding a Feature
 
-Use these Claude Code skills; run each as a slash command.
+Use these Claude Code skills; run each as a slash command. For a full feature, chain `/new-entity`, `/new-endpoint`, `/gen-types` and `/new-page`.
 
 | Skill | What it does |
 |---|---|
-| [`/new-feature`](../.claude/skills/new-feature/SKILL.md) | Scaffold a full-stack feature from entity to frontend page |
 | [`/new-entity`](../.claude/skills/new-entity/SKILL.md) | Create a backend entity with EF Core configuration and migration |
 | [`/new-endpoint`](../.claude/skills/new-endpoint/SKILL.md) | Add an API endpoint to an existing feature controller |
 | [`/new-page`](../.claude/skills/new-page/SKILL.md) | Create a frontend page with routing, i18n, and navigation |
 | [`/add-permission`](../.claude/skills/add-permission/SKILL.md) | Add a permission constant across backend and frontend |
 | [`/gen-types`](../.claude/skills/gen-types/SKILL.md) | Regenerate frontend API types from the backend OpenAPI spec |
 
-Other skills: `/create-pr` opens a PR, `/review-pr` reviews one, `/review-design` checks UI/UX quality. Type `/` to list them all, and see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
+Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui` builds or polishes a UI surface with real-browser verification, `/create-pr` opens a PR, `/review-pr` reviews one. Type `/` to list them all (19, plus the template-only `/init-verify`). Conventions load from the path-scoped rules in [`.claude/rules/`](../.claude/rules/); see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
 
 ## Local Development (Aspire)
 
@@ -53,7 +52,7 @@ This starts PostgreSQL (with pgAdmin), RustFS (S3-compatible storage), MailPit (
 ### First run
 
 - **Aspire CLI is pinned** (`AspireCliInvocationMode=DnxPinned`), so a global `aspire` on your PATH is never used. The first build downloads it through `dnx` and needs network access to nuget.org. If it fails, see [First AppHost build is slow or fails with `ASPIRE009`](troubleshooting.md#first-apphost-build-is-slow-or-fails-with-aspire009).
-- **Dashboard login token.** Init launches Aspire with `DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true`, so no token is needed. When you run `dotnet run` yourself, copy the token from the console output or set the same variable.
+- **Dashboard login token.** The Dashboard requires a login token. The sign-in link that carries it is printed in the console when the AppHost starts.
 
 ### Services and ports
 
@@ -126,10 +125,16 @@ Migrations apply automatically when the API starts in Development. For other env
 
 ## Frontend API Types
 
-`v1.d.ts` is generated from the running API's OpenAPI spec. After you change an endpoint or DTO, start the API and run:
+`v1.d.ts` is generated from the API's OpenAPI spec. After you change an endpoint or DTO, start the API and run:
 
 ```bash
 cd src/frontend && pnpm run api:generate
+```
+
+Without a running API, run the `/gen-types` skill's script from the repository root instead; it exports the spec through the API test host and produces the same file:
+
+```bash
+bash .claude/skills/gen-types/scripts/generate.sh
 ```
 
 Never hand-edit `v1.d.ts`. If the command fails, see [`api:generate` fails](troubleshooting.md#pnpm-run-apigenerate-fails-fetch-failed--econnrefused).
@@ -150,7 +155,7 @@ Run these from the repository root (same as the Verification section in [CLAUDE.
 
 ```bash
 # Backend (run when src/backend/ changed)
-dotnet build src/backend/MyProject.slnx && dotnet test src/backend/MyProject.slnx -c Release
+dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
 
 # Frontend (run when src/frontend/, AuditActions.cs or AppPermissions.cs changed)
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check

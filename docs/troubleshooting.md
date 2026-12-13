@@ -65,45 +65,6 @@ Nothing matches? See [Still Stuck?](#still-stuck). The API stops in production? 
 
 ---
 
-## Init Script
-
-### Permission denied running `init.sh`
-
-**Cause:** `init.sh` is committed as executable, so this only happens after a ZIP download or on a filesystem that lost the execute bit. **Fix:** `chmod +x init.sh`, then `./init.sh`.
-
-### PowerShell execution policy blocks `init.ps1` (Windows)
-
-The message contains `running scripts is disabled on this system`.
-
-**Cause:** Windows defaults to the `Restricted` execution policy. **Fix:** from the repository root, use one of:
-
-```powershell
-# Bypass for this session only
-Set-ExecutionPolicy -Scope Process Bypass
-.\init.ps1
-
-# Bypass inline (use pwsh instead of powershell on PowerShell 7)
-powershell -ExecutionPolicy Bypass -File .\init.ps1
-```
-
-### `init.ps1 is not digitally signed` after downloading a ZIP (Windows)
-
-**Cause:** files extracted from a downloaded ZIP carry the Mark of the Web, so `RemoteSigned` refuses them. Cloning with git does not set this mark. **Fix:** `Unblock-File .\init.ps1`, then `.\init.ps1`.
-
-### No interactive console detected
-
-`No interactive console detected - using the default options.`
-
-**Cause:** the options checklist needs a real console; with piped or redirected input (CI, `echo | .\init.ps1`, some remoting hosts) the script uses the defaults. **Fix:** pass flags instead, for example `.\init.ps1 -Name MyApi -Yes -NoBuild -NoAspire`.
-
-### Project name rejected
-
-`Project name must start with uppercase letter and contain only alphanumeric characters`
-
-**Fix:** match `^[A-Z][a-zA-Z0-9]*$`. Valid: `MyAwesomeApi`, `TodoApp`. Invalid: `my-app`, `todo_app`, `123App`.
-
----
-
 ## Aspire and Local Services
 
 [Docker](#docker-is-not-running) / [Port in use](#port-already-in-use) / [ASPIRE009](#first-apphost-build-is-slow-or-fails-with-aspire009) / [Database connection](#database-connection-fails-under-aspire) / [No traces](#dashboard-not-showing-traces) / [Storage bucket](#storage-bucket-not-created) / [Old MinIO volume](#old-minio-storage-volume-left-behind-after-upgrading)
@@ -116,12 +77,14 @@ powershell -ExecutionPolicy Bypass -File .\init.ps1
 
 The message contains `port is already allocated`, `address already in use` or `EADDRINUSE`.
 
-**Cause:** another process, or another Aspire project, holds one of the ports derived from the base port ([full map](development.md#services-and-ports)). Init never binds ports, so this shows up when the AppHost starts. **Fix:** stop the other process or Aspire run:
+**Cause:** another process, or another Aspire project, holds one of the ports derived from the base port: `Ports` in `src/backend/MyProject.AppHost/appsettings.json`, set at initialization ([full map](development.md#services-and-ports)). **Fix:** stop the other process or Aspire run:
 
 ```bash
 lsof -i :13000                   # macOS / Linux
 netstat -ano | findstr :13000    # Windows
 ```
+
+To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json`; the frontend and API ports also appear in `README.md`, `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example`, `src/frontend/src/lib/config/server.ts` and the `api:generate` script in `src/frontend/package.json`.
 
 ### First AppHost build is slow or fails with `ASPIRE009`
 
@@ -223,18 +186,20 @@ pnpm install
 
 `Cannot find module '$lib/paraglide/messages' or its corresponding type declarations.`
 
-**Cause:** Paraglide generates `src/lib/paraglide/`, and it has not run yet. **Fix:** run `pnpm dev` or `pnpm run build` once, or compile it:
+**Cause:** Paraglide generates `src/lib/paraglide/` (gitignored), so a fresh clone does not have it. `pnpm run dev`, `pnpm run build` and `pnpm run test` generate it through the Vite plugin, and `pnpm run check` compiles it before `svelte-check`. The error appears when `svelte-check` or an editor runs before any of these. **Fix:** run the check script, which must finish with 0 errors:
 
 ```bash
 cd src/frontend
-pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
+pnpm run check
 ```
+
+If it still reports Paraglide errors, the compile itself failed: see the next entry.
 
 ### `m.xxx is not a function` or every message is missing
 
 `TypeError: m.xxx is not a function`
 
-**Cause:** Paraglide compiled without its inlang plugins, so it found no messages. `project.inlang/settings.json` loads the plugins (pinned devDependencies) from `./node_modules/`, so they are missing when `node_modules` is missing or was installed with `--prod`. **Fix:** run `pnpm install` in `src/frontend`, then the compile command above.
+**Cause:** Paraglide compiled without its inlang plugins, so it found no messages. `project.inlang/settings.json` loads the plugins (pinned devDependencies) from `./node_modules/`, so they are missing when `node_modules` is missing or was installed with `--prod`. **Fix:** run `pnpm install` in `src/frontend`, then `pnpm run check`.
 
 Keep `modules` in `settings.json` pointing at `./node_modules/...` paths. `src/inlang-settings.test.ts` fails if a module is a URL or is not a devDependency.
 
@@ -246,7 +211,7 @@ Keep `modules` in `settings.json` pointing at `./node_modules/...` paths. `src/i
 
 The message contains `Property 'xxx' does not exist on type` after a backend DTO or endpoint change.
 
-**Cause:** `v1.d.ts` is generated from the running API's OpenAPI spec and was not regenerated. **Fix:** with the API running, run `cd src/frontend && pnpm run api:generate` ([Frontend API Types](development.md#frontend-api-types)). Never hand-edit `v1.d.ts`.
+**Cause:** `v1.d.ts` is generated from the API's OpenAPI spec and was not regenerated. **Fix:** with the API running, run `cd src/frontend && pnpm run api:generate`. Without a running API (or in the un-initialized template), run `bash .claude/skills/gen-types/scripts/generate.sh` from the repository root instead: it exports the spec through the API test host and produces the same file ([Frontend API Types](development.md#frontend-api-types)). Never hand-edit `v1.d.ts`.
 
 ### `pnpm run api:generate` fails (`fetch failed` / `ECONNREFUSED`)
 
@@ -260,7 +225,7 @@ The message contains `Property 'xxx' does not exist on type` after a backend DTO
 
 `/api` calls return `502` or `503`.
 
-**Cause:** the SvelteKit proxy forwards `/api/*` to `API_URL` and cannot reach it. **Fix:** under Aspire, the AppHost injects `API_URL`, so check the `api` resource and its logs. With standalone `pnpm dev`, start the API too; `pnpm dev` does not start it. `API_URL` comes from `src/frontend/.env.local` and falls back to the API port init chose. If you changed the API port, set `API_URL` in `src/frontend/.env.local` to the new port. If the file is missing (for example in a clone of an already-initialized repo), create it first with `cp src/frontend/.env.example src/frontend/.env.local`, then edit `API_URL`.
+**Cause:** the SvelteKit proxy forwards `/api/*` to `API_URL` and cannot reach it. **Fix:** under Aspire, the AppHost injects `API_URL` and Cloudflare's always-pass Turnstile test key (`TURNSTILE_SITE_KEY`), so no env file is needed: check the `api` resource and its logs. With standalone `pnpm dev`, start the API too; `pnpm dev` does not start it. Both variables then come from `src/frontend/.env.local`, which is gitignored and not created for you. Create it with `cp src/frontend/.env.example src/frontend/.env.local`; `.env.example` already points `API_URL` at your API port. If you changed the API port, update `API_URL` there.
 
 ---
 
@@ -340,7 +305,7 @@ A `403` ProblemDetails with `Cross-origin requests are not allowed`.
 
 ### Which user should I log in as?
 
-The Superuser seeded with the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`, also in the [README Quick Start](../README.md#quick-start)), configured under `Seed:Users` in `appsettings.Development.json`. It is the platform operator, the only role that sees the Platform section of the admin UI (background jobs, OAuth providers). The API never assigns the Superuser role, so add more operators through `Seed:Users`. Create users with lower roles to test authorization; see [Security](security.md).
+The Superuser seeded from `Seed:Users` in `appsettings.Development.json`, set at initialization (defaults: `superuser@test.com` / `Superuser123!`). It is for local development only. It is the platform operator, the only role that sees the Platform section of the admin UI (background jobs, OAuth providers); an Admin sees only Administration (users, roles). The API never assigns the Superuser role, so add more operators through `Seed:Users`. Create users with lower roles to test authorization; see [Security](security.md).
 
 ### Where are the logs?
 
@@ -360,9 +325,8 @@ docker volume rm <volume-name>
 
 ## Still Stuck?
 
-1. **Search [existing GitHub issues](https://github.com/fpindej/netrock/issues).** Someone may have hit the same problem.
-2. **Ask in [Discord](https://discord.gg/5rHquRptSh).** The community and maintainers are active.
-3. **Open a [new issue](https://github.com/fpindej/netrock/issues/new)** with your OS and Docker version, the full error message or log output, and steps to reproduce.
+1. **Search the project's issue tracker.** Someone may have hit the same problem.
+2. **Open a new issue** with your OS and Docker version, the full error message or log output, and steps to reproduce.
 
 ---
 

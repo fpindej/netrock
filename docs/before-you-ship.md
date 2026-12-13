@@ -73,7 +73,7 @@ Set `Email__Enabled=true` (it is `false` in `appsettings.json`) and configure a 
 
 ### File Storage
 
-Point the API at any S3-compatible provider (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2) with `FileStorage__Endpoint`, `FileStorage__AccessKey`, `FileStorage__SecretKey`, `FileStorage__BucketName`, `FileStorage__Region` (if needed) and `FileStorage__UseSSL=true`. Use the `/manage-file-storage` skill for provider configs or to remove file storage.
+Point the API at any S3-compatible provider (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2) with `FileStorage__Endpoint`, `FileStorage__AccessKey`, `FileStorage__SecretKey`, `FileStorage__BucketName`, `FileStorage__Region` (if needed) and `FileStorage__UseSSL=true`. Use the `/manage-file-storage` skill for provider-specific values (such as `Region=auto` on R2) or to remove file storage.
 
 <details>
 <summary>AWS S3 checksums</summary>

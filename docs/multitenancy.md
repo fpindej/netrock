@@ -95,7 +95,7 @@ Epic [#590](https://github.com/fpindej/netrock/issues/590), roughly in dependenc
 
 Deep reference for projects created from v1.3.0, or a later commit before these changes. Newer projects need none of it: their initial migration already has the new column. Projects older than the data-driven role model (`RoleDefinition` entries in `AppRoles.Definitions`, `Rank`, `IsSystem` and `GrantsAllPermissions` metadata) must adopt that model first.
 
-Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to #579); gapped built-in ranks and custom role ranks in v1.5.0 (#580); single-copy console logging ([Operations](#operations), #629) after v1.5.0. See the [release notes](https://github.com/fpindej/netrock/releases) for the rest.
+Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to #579); gapped built-in ranks and custom role ranks in v1.5.0 (#580); single-copy console logging ([Operations](#operations), #629) after v1.5.0. The NETrock template's release notes cover the rest.
 
 ### Your Own Code
 

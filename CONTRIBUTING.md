@@ -15,7 +15,7 @@
 ## Getting Started
 
 1. **Fork the repository** and clone your fork. Prerequisites are in the [README Quick Start](README.md#quick-start).
-2. **Do not run init on your PR branch.** Init renames the project, deletes the init scripts and template-only workflows, and commits by default, so the branch can no longer produce a template PR.
+2. **Do not run init on your PR branch.** Init renames the project, deletes the init scripts and template-only workflows, and commits by default, so the branch can no longer produce a template PR. Init itself is documented in [docs/initialization.md](docs/initialization.md).
 3. **Read the docs.** At minimum, read [`CLAUDE.md`](CLAUDE.md) before making changes.
 
 ### Checking a change in the running app
@@ -54,25 +54,29 @@ Not every feature belongs in a template. NETrock provides the foundation; featur
 ## Submitting Code
 
 1. **Create a branch** from `master`. Never push directly to `master`.
-2. **Follow the conventions** in [`CLAUDE.md`](CLAUDE.md) and the convention skills in [`.claude/skills/`](.claude/skills/). Use the skill procedures when adding entities, endpoints or pages (type `/` to list them), and check [FILEMAP.md](FILEMAP.md) for change impact ("when you change X, also update Y").
-3. **Regenerate API types** after a backend API change with `pnpm run api:generate` (or `/gen-types`). It needs a running, initialized API, so run it inside the [running-app loop](#checking-a-change-in-the-running-app).
-4. **Run all checks** before opening a PR, as listed in [Development: Verify Before a PR](docs/development.md#verify-before-a-pr). The architecture tests run in `dotnet test` and fail it on dependency violations.
-
-5. **Open a PR** against `master` and fill in the PR template.
-6. **Use Conventional Commits**: `type(scope): imperative description`
+2. **Follow the conventions** in [`CLAUDE.md`](CLAUDE.md) and the path-scoped rules in [`.claude/rules/`](.claude/rules/) (`backend.md`, `frontend.md`, `infra.md`). Use the procedures in [`.claude/skills/`](.claude/skills/) when adding entities, endpoints or pages (type `/` to list them), and check [FILEMAP.md](FILEMAP.md) for change impact ("when you change X, also update Y").
+3. **Keep the init scripts in sync.** `init.sh` and `init.ps1` must behave identically (same steps, messages, flags and exit codes, see [docs/initialization.md](docs/initialization.md)), so change both in the same PR. When you change README.md, SECURITY.md, CONTRIBUTING.md or the issue templates, check whether the project-neutral copies in `.init/overlay/` need the same change.
+4. **Regenerate API types** after a backend API change with the `/gen-types` skill (`bash .claude/skills/gen-types/scripts/generate.sh` from the repo root; no running API needed).
+5. **Run all checks** before opening a PR (the commands in the `CLAUDE.md` Verification section, also listed in [Development: Verify Before a PR](docs/development.md#verify-before-a-pr)). The architecture tests run in `dotnet test` and fail it on dependency violations.
+6. **Open a PR** against `master` and fill in the PR template.
+7. **Use Conventional Commits**: `type(scope): imperative description`
    - `feat(backend): add webhook support`
    - `fix(frontend): prevent double-submit on login`
    - `docs: update deployment guide`
 
 ## Code Standards
 
-The binding rules are the [`CLAUDE.md` Hard Rules](CLAUDE.md#hard-rules). PRs that do not follow them will be asked to change. Also update the docs when your change affects conventions, file maps or workflows.
+The binding rules are the [`CLAUDE.md` Hard Rules](CLAUDE.md#hard-rules), for every change, human or AI-written. They live only there, so they cannot drift. PRs that do not follow them will be asked to change.
+
+- Conventions and traps per stack: [`.claude/rules/`](.claude/rules/) (`backend.md`, `frontend.md`, `infra.md`).
+- All tests pass, and behaviour changes come with tests.
+- Update the docs when your change affects conventions, file maps or workflows.
 
 ## What Makes a Good Contribution
 
 | Welcome | Discuss first (open an issue) | Probably not for the template |
 |---|---|---|
-| Bug fixes with tests that reproduce the issue | New dependencies (NuGet or npm packages) | Business-domain features (e-commerce, CMS, etc.) |
+| Bug fixes with tests that reproduce the issue | New dependencies (NuGet or npm packages, test frameworks) | Business-domain features (e-commerce, CMS, etc.) |
 | Security improvements | Architectural changes | Alternative database providers |
 | Performance improvements with benchmarks | New infrastructure services | Alternative frontend frameworks |
 | Documentation improvements | Changes to the auth/permission system | Features that only apply to specific hosting providers |
