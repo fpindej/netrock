@@ -117,6 +117,16 @@ describe('RoleLadderItem', () => {
 		expect(body).not.toMatch(/\bmd:/);
 	});
 
+	it('fills its grid cell and pins the actions to the bottom, narrow or wide', () => {
+		const { body } = render(RoleLadderItem, { props: { role: SUPPORT, onMove: () => {} } });
+
+		expect(body).toContain('<div class="@container h-full">');
+		expect(body).toMatch(/class="relative flex h-full flex-col [^"]*@xl:grid @xl:grid-cols-/);
+		expect(body).toContain('@xl:grid-rows-[auto_1fr_auto]');
+		expect(body).toMatch(/<div class="mt-auto [^"]*@xl:row-start-3[^"]*">\s*<span[^>]*>\s*<svg/);
+		expectInOrder(body, 'class="mt-auto ', 'aria-label="Move role Support"', 'Open role');
+	});
+
 	it('opens a manageable role through a 44px stretched link named with its status', () => {
 		const { body } = render(RoleLadderItem, { props: { role: SUPPORT } });
 

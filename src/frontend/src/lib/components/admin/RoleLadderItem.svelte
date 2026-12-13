@@ -72,12 +72,15 @@
 
 <!-- The whole card opens the role through the stretched link in its footer; the Move button sits
      above that link. The two-column layout follows the card's own width, not the viewport, so a
-     sidebar, the rules panel or a tied role beside it never squeezes the text column. -->
-<div class="@container">
+     sidebar, the rules panel or a tied role beside it never squeezes the text column. The card
+     fills its box, so tied roles in one grid row share a height: a narrow card stacks as a column
+     with the actions pushed down, a wide one gives the spare height to the description row, and
+     either way the actions sit at the bottom. Outside a grid row the height is the content's. -->
+<div class="@container h-full">
 	<div
 		aria-busy={saving || undefined}
 		class={cn(
-			'relative grid gap-x-4 gap-y-2 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:border-foreground/25 @xl:grid-cols-[minmax(0,1fr)_auto]',
+			'relative flex h-full flex-col gap-x-4 gap-y-2 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:border-foreground/25 @xl:grid @xl:grid-cols-[minmax(0,1fr)_auto] @xl:grid-rows-[auto_1fr_auto]',
 			!role.canManage && 'border-dashed bg-muted/40 shadow-none',
 			dragged && '[&>:not(:first-child)]:opacity-40'
 		)}
@@ -189,7 +192,7 @@
 		<!-- On a narrow card the user count takes its own row and the actions stay together on the
 		     next, so every card wraps the same way whatever its name or count. -->
 		<div
-			class="flex flex-wrap items-center gap-x-4 gap-y-1 @xl:col-start-2 @xl:row-start-3 @xl:justify-end"
+			class="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 @xl:col-start-2 @xl:row-start-3 @xl:justify-end"
 		>
 			<span class="flex w-full items-center gap-1 text-xs text-muted-foreground @sm:w-auto">
 				<Users class="size-3.5 shrink-0" aria-hidden="true" />
