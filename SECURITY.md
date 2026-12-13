@@ -1,8 +1,15 @@
 # Security Policy
 
+> **Covers:** how to report a vulnerability in the NETrock template and what happens next. **Read this if:** you found a security issue in NETrock.
+
+**TL;DR**
+- Report privately, never in a public issue.
+- Acknowledgment within 48 hours; target fix within 90 days.
+- Covers the template repo only; your deployed app is yours.
+
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in NETrock, **please report it responsibly**. Do not open a public issue.
+If you discover a security vulnerability in NETrock, **please report it responsibly**.
 
 ### Preferred: GitHub Private Vulnerability Reporting
 
@@ -39,7 +46,7 @@ Security vulnerabilities include (but are not limited to):
 
 - **Acknowledgment**: within 48 hours of report
 - **Target fix**: within 90 days, depending on severity and complexity
-- **Disclosure**: coordinated with the reporter — we won't publish details until a fix is available
+- **Disclosure**: coordinated with the reporter. We won't publish details until a fix is available.
 
 ## Credit
 
@@ -47,4 +54,6 @@ Reporters are credited in the release notes by default. If you prefer to remain 
 
 ## Scope
 
-This policy covers the **NETrock template repository** itself. Once you run the init script and customize the project, security of your deployed application is your responsibility — though the template gives you a strong starting point. See [docs/security.md](docs/security.md) for the security architecture overview.
+This policy covers the **NETrock template repository** itself. Once you run the init script and customize the project, the security of your deployed application is your responsibility. See [docs/security.md](docs/security.md) for how the template protects you and what you still own.
+
+Back to the [README](README.md) / [docs index](README.md#documentation).
