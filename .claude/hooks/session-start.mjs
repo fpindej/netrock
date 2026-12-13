@@ -11,10 +11,11 @@ let input = {};
 try {
   input = JSON.parse(readFileSync(0, 'utf8'));
 } catch {
-  // No input - use the project dir
+  // No input - fall back to $CLAUDE_PROJECT_DIR
 }
 
-const root = hookRoot(input.cwd) || input.cwd || process.cwd();
+const root = hookRoot(input.cwd);
+if (!root) process.exit(0);
 const frontendDir = join(root, 'src/frontend');
 
 const ok = (cmd, args, cwd) =>
