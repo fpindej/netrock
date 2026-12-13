@@ -1,54 +1,67 @@
 # Troubleshooting & FAQ
 
-> Back to [README](../README.md) · Related: [Development](development.md) · [Security](security.md) · [Architecture](architecture.md)
+> **Covers:** exact error messages and their fixes, grouped by area. **Read this if:** something failed and you have an error message.
 
-## Contents
-
-- [Quick Diagnostics](#quick-diagnostics)
-- [Prerequisites & Versions](#prerequisites--versions)
-- [Init Script](#init-script)
-- [Aspire (Local Development)](#aspire-local-development)
-- [Backend Development](#backend-development)
-- [Frontend Development](#frontend-development)
-- [Authentication & Authorization](#authentication--authorization)
-- [CI/CD](#cicd)
-- [Production Deployment](#production-deployment)
-- [General FAQ](#general-faq)
-- [Still Stuck?](#still-stuck)
+**TL;DR**
+- App will not start locally? Work through the [triage chart](#the-app-will-not-start) first.
+- Otherwise search this page (Ctrl+F) for the exact error text you see.
+- Ports live in [Development: Services and ports](development.md#services-and-ports).
+- Production configuration lives in [Before You Ship](before-you-ship.md).
 
 ---
 
-## Quick Diagnostics
+## The App Will Not Start
 
-```bash
-# API health
-curl http://localhost:8080/health/live
+Local triage when `dotnet run --project src/backend/MyProject.AppHost` does not give you a working app. Answer the questions in order; each box names the entry that fixes it.
 
-# Toolchain versions
-dotnet --version
-node --version
-pnpm --version
-docker compose version
+```mermaid
+flowchart TD
+    Q1(["1: Is Docker running?"])
+    Q2(["2: Build fails with ASPIRE009?"])
+    Q3(["3: Port 'already in use' or 'already allocated'?"])
+    Q4(["4: API cannot reach the database?"])
+    Q5(["5: /api calls return 502 or 503?"])
+    Q6(["6: API stops at startup naming roles?"])
+    E1["Docker is not running"]
+    E2["First AppHost build is slow or fails with ASPIRE009"]
+    E3["Port already in use"]
+    E4["Database connection fails under Aspire"]
+    E5["Frontend cannot reach the API with standalone pnpm dev"]
+    E6["Multitenancy: Database and First Start"]
+
+    Q1 -- no --> E1
+    Q1 -- yes --> Q2
+    Q2 -- yes --> E2
+    Q2 -- no --> Q3
+    Q3 -- yes --> E3
+    Q3 -- no --> Q4
+    Q4 -- yes --> E4
+    Q4 -- no --> Q5
+    Q5 -- yes --> E5
+    Q5 -- no --> Q6
+    Q6 -- yes --> E6
 ```
+
+1. [Docker is not running](#docker-is-not-running)
+2. [First AppHost build is slow or fails with `ASPIRE009`](#first-apphost-build-is-slow-or-fails-with-aspire009)
+3. [Port already in use](#port-already-in-use)
+4. [Database connection fails under Aspire](#database-connection-fails-under-aspire)
+5. [Frontend cannot reach the API with standalone `pnpm dev`](#frontend-cannot-reach-the-api-with-standalone-pnpm-dev)
+6. [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start) (rare: after an upgrade or a manual database edit)
+
+Nothing matches? See [Still Stuck?](#still-stuck). The API stops in production? See [Production](#production).
 
 ---
 
-## Prerequisites & Versions
+## Quick Checks
 
-| Tool | Required | Check |
-|---|---|---|
-| .NET SDK | 10.0+ (pinned in `global.json`) | `dotnet --version` |
-| Node.js | 24+ | `node --version` |
-| pnpm | 10.x (managed via corepack) | `pnpm --version` |
-| Docker | Recent with Compose V2 | `docker compose version` |
-| Git | Any recent version | `git --version` |
-
-If pnpm is not found, enable corepack first:
-
-```bash
-corepack enable
-pnpm --version
-```
+| Command | Expect |
+|---|---|
+| `curl http://localhost:13002/health/live` | A response from the API (base port + 2). |
+| `docker info` | Succeeds. |
+| `dotnet --version` | 10.0 or later (`global.json`). |
+| `node --version` | 24 or later. |
+| `pnpm --version` | 10.x. If `pnpm` is not found, run `corepack enable`. |
 
 ---
 
@@ -56,450 +69,287 @@ pnpm --version
 
 ### Permission denied running `init.sh`
 
-**Cause:** The script doesn't have execute permission.
-
-**Fix:**
-
-```bash
-chmod +x init.sh
-./init.sh
-```
+**Cause:** `init.sh` is committed as executable, so this only happens after a ZIP download or on a filesystem that lost the execute bit. **Fix:** `chmod +x init.sh`, then `./init.sh`.
 
 ### PowerShell execution policy blocks `init.ps1` (Windows)
 
-**Cause:** Windows defaults to a `Restricted` execution policy that prevents running `.ps1` scripts.
+The message contains `running scripts is disabled on this system`.
 
-**Fix:** Run one of:
+**Cause:** Windows defaults to the `Restricted` execution policy. **Fix:** from the repository root, use one of:
 
 ```powershell
-# Option 1: Bypass for this session only
+# Bypass for this session only
 Set-ExecutionPolicy -Scope Process Bypass
 .\init.ps1
 
-# Option 2: Bypass inline
-pwsh -ExecutionPolicy Bypass -File init.ps1
+# Bypass inline (use pwsh instead of powershell on PowerShell 7)
+powershell -ExecutionPolicy Bypass -File .\init.ps1
 ```
 
 ### `init.ps1 is not digitally signed` after downloading a ZIP (Windows)
 
-**Cause:** Files extracted from a downloaded ZIP carry the Mark of the Web, so `RemoteSigned` refuses to run them even when the execution policy is otherwise fine. Cloning with git does not set this mark.
+**Cause:** files extracted from a downloaded ZIP carry the Mark of the Web, so `RemoteSigned` refuses them. Cloning with git does not set this mark. **Fix:** `Unblock-File .\init.ps1`, then `.\init.ps1`.
 
-**Fix:**
+### No interactive console detected
 
-```powershell
-Unblock-File .\init.ps1
-.\init.ps1
-```
+`No interactive console detected - using the default options.`
 
-### `init.ps1` seems to hang at the options checklist
+**Cause:** the options checklist needs a real console; with piped or redirected input (CI, `echo | .\init.ps1`, some remoting hosts) the script uses the defaults. **Fix:** pass flags instead, for example `.\init.ps1 -Name MyApi -Yes -NoBuild -NoAspire`.
 
-**Cause:** The checklist needs a real console to read single keypresses. When input is piped or redirected (CI, `echo | .\init.ps1`, some remoting hosts), it cannot be shown.
+### Project name rejected
 
-**Fix:** The script detects this and falls back to the default options. To choose options explicitly in a non-interactive run, pass the flags instead:
+`Project name must start with uppercase letter and contain only alphanumeric characters`
 
-```powershell
-.\init.ps1 -Name MyApi -Yes -NoBuild -NoAspire
-```
-
-### Name validation fails (`must be PascalCase`)
-
-**Cause:** The project name must match `^[A-Z][a-zA-Z0-9]*$` - start with an uppercase letter, alphanumeric only. No hyphens, underscores, or spaces.
-
-**Valid:** `MyAwesomeApi`, `TodoApp`, `WebApi`
-**Invalid:** `my-app`, `todo_app`, `123App`
-
-### Port conflict during init (`EADDRINUSE` / `address already in use`)
-
-**Cause:** The base port (default `13000`) or one of its offsets is already in use. The init script allocates ports across the full range:
-
-| Offset | Service |
-|---|---|
-| +0 | Frontend |
-| +2 | API |
-| +3 | pgAdmin |
-| +4 | PostgreSQL |
-| +5 | RustFS (S3 API) |
-| +6 | RustFS Console |
-| +7 | MailPit SMTP |
-| +8 | MailPit HTTP |
-
-**Fix:** Check what's using the port and pick a different base:
-
-```bash
-lsof -i :13000           # macOS / Linux
-netstat -ano | findstr :13000   # Windows
-```
-
-### `dotnet-ef` not found
-
-**Cause:** The EF Core CLI tool isn't installed or restored.
-
-**Fix:**
-
-```bash
-dotnet tool restore
-```
-
-This restores tools declared in `.config/dotnet-tools.json`, including `dotnet-ef`.
+**Fix:** match `^[A-Z][a-zA-Z0-9]*$`. Valid: `MyAwesomeApi`, `TodoApp`. Invalid: `my-app`, `todo_app`, `123App`.
 
 ---
 
-## Aspire (Local Development)
+## Aspire and Local Services
+
+[Docker](#docker-is-not-running) / [Port in use](#port-already-in-use) / [ASPIRE009](#first-apphost-build-is-slow-or-fails-with-aspire009) / [Database connection](#database-connection-fails-under-aspire) / [No traces](#dashboard-not-showing-traces) / [Storage bucket](#storage-bucket-not-created) / [Old MinIO volume](#old-minio-storage-volume-left-behind-after-upgrading)
 
 ### Docker is not running
 
-**Cause:** Aspire uses Docker to run infrastructure containers (PostgreSQL, RustFS). Docker Desktop must be running.
-
-**Fix:**
-
-```bash
-docker info    # Must succeed - if not, start Docker Desktop
-```
+**Cause:** Aspire runs PostgreSQL, RustFS, pgAdmin and MailPit as containers. **Fix:** start Docker, then check that `docker info` succeeds.
 
 ### Port already in use
 
-**Cause:** Another process (or another Aspire project) is bound to the same frontend or API port. Ports are configured during `init` (default base port: 13000).
+The message contains `port is already allocated`, `address already in use` or `EADDRINUSE`.
 
-**Fix:**
+**Cause:** another process, or another Aspire project, holds one of the ports derived from the base port ([full map](development.md#services-and-ports)). Init never binds ports, so this shows up when the AppHost starts. **Fix:** stop the other process or Aspire run:
 
 ```bash
-lsof -i :<port>              # macOS / Linux
-netstat -ano | findstr :<port>   # Windows
+lsof -i :13000                   # macOS / Linux
+netstat -ano | findstr :13000    # Windows
 ```
-
-Kill the conflicting process, stop the other Aspire run, or re-init with a different base port.
 
 ### First AppHost build is slow or fails with `ASPIRE009`
 
-**Cause:** Since Aspire 17, `dotnet run --project src/backend/MyProject.AppHost` hands off to the Aspire CLI (`aspire run`) through `dnx`, pinned to the `Aspire.Hosting.AppHost` version. The first build on a machine provisions the matching CLI bundle (orchestrator and dashboard, a few hundred MB) into `~/.aspire`. This needs network access to nuget.org and takes a while; if it does not finish within 120 seconds, the build fails with `ASPIRE009`.
+**Cause:** `dotnet run --project src/backend/MyProject.AppHost` hands off to the Aspire CLI (`aspire run`) through `dnx`, pinned to the `Aspire.Hosting.AppHost` version. The first build on a machine provisions the CLI bundle from nuget.org; if that takes longer than 120 seconds, the build fails with `ASPIRE009`.
 
-**Fix:** Provision the bundle manually, then build again (use the `Aspire.Hosting.AppHost` version from `src/backend/Directory.Packages.props`):
+**Fix:** provision the bundle manually with the `Aspire.Hosting.AppHost` version from `src/backend/Directory.Packages.props`, then build again:
 
 ```bash
 dotnet dnx --yes aspire.cli@<aspire-version> -- setup
 ```
 
-To run the AppHost as a plain `dotnet run` process instead of handing off to the Aspire CLI, set `ASPIRE_SUPPRESS_CLI_RUN_HOOK=1`. This only changes how the AppHost is launched; the build still needs the bundle.
-
-### Dashboard not showing traces
-
-**Cause:** The API must be running under Aspire for OTEL traces to flow. If you started the API standalone (e.g., `dotnet run` from WebApi), no `OTEL_EXPORTER_OTLP_ENDPOINT` is set, so traces aren't exported.
-
-**Fix:** Always start via the AppHost:
-
-```bash
-dotnet run --project src/backend/MyProject.AppHost
-```
+`ASPIRE_SUPPRESS_CLI_RUN_HOOK=1` runs the AppHost as a plain `dotnet run` process instead; the build still needs the bundle.
 
 ### Database connection fails under Aspire
 
-**Cause:** Aspire injects `ConnectionStrings:Database` via environment variables, which take precedence over `appsettings.Development.json`. If the API connects to the wrong database, verify the Aspire-injected connection string is correct (check the Aspire Dashboard environment tab for the `api` resource).
+**Cause:** Aspire injects `ConnectionStrings__Database`, which overrides the standalone defaults (`localhost:5432`) in `appsettings.Development.json`. **Fix:**
 
-**Fix:** The `appsettings.Development.json` has standalone defaults (localhost:5432) for running without Aspire. When running under Aspire, these are overridden automatically. If you see connection issues, check that the `db` resource in `MyProject.AppHost/Program.cs` is healthy and that no conflicting `ConnectionStrings__Database` environment variable is set in your shell.
+1. Unset `ConnectionStrings__Database` in your shell.
+2. Start through the AppHost, not the API project on its own.
+3. In the Aspire Dashboard, check that `db` is healthy and see the injected value in the `api` resource's environment tab.
+
+### Dashboard not showing traces
+
+**Cause:** only the AppHost sets `OTEL_EXPORTER_OTLP_ENDPOINT`, so a standalone API run exports nothing. **Fix:** start with `dotnet run --project src/backend/MyProject.AppHost`.
+
+### Storage bucket not created
+
+**Cause:** the API creates the bucket on the first S3 health check (`/health` or `/health/ready`) or the first upload, whichever comes first. If it is still missing after that, storage did not initialize or the bucket name does not match the configuration. **Fix:** check the `api` logs in the Aspire Dashboard for file storage errors, then open the RustFS Console from the `storage` resource's `console` endpoint (sign in with the `storage-user` / `storage-password` AppHost parameters).
 
 ### Old MinIO storage volume left behind after upgrading
 
-**Cause:** Older versions of this template ran MinIO for local file storage and kept its data in the `<project-slug>-storage-data` volume. RustFS uses a separate `<project-slug>-rustfs-data` volume, so the old one is no longer used (its files, such as avatars, are not migrated).
+Only for projects created before the switch from MinIO to RustFS.
 
-**Fix:** Remove the unused volume to free disk space:
+<details>
+<summary>Cause and fix</summary>
+
+MinIO kept its data in `<project-slug>-storage-data`; RustFS uses `<project-slug>-rustfs-data`, and old files such as avatars are not migrated. Remove the unused volume:
 
 ```bash
 docker volume rm <project-slug>-storage-data
 ```
 
-### Storage bucket not created
-
-**Cause:** The API creates the bucket itself the first time it touches storage: on the first S3 health check (`/health` or `/health/ready`) or the first upload (`S3FileStorageService`), whichever comes first. Until then it does not exist. If it is still missing after that, the storage service didn't initialize properly or the bucket name doesn't match configuration.
-
-**Fix:** Check the `api` resource logs in the Aspire Dashboard for file storage errors, then open the RustFS Console from the Dashboard - look for the `storage` resource and click its `console` endpoint link (log in with the `storage-user` / `storage-password` AppHost parameters).
+</details>
 
 ---
 
-## Backend Development
+## Backend
+
+[`dotnet-ef` not found](#dotnet-ef-not-found) / [Restore errors](#dotnet-build-fails-after-pulling-nu1xxx--restore-errors) / [Pending model changes](#ef-core-model-changes-not-reflected) / [Disposed context](#cannot-access-a-disposed-context) / [Tests: connection refused](#tests-fail-with-connection-refused)
+
+### `dotnet-ef` not found
+
+`Could not execute because the specified command or file was not found.`
+
+**Cause:** the EF Core CLI is a local tool in `.config/dotnet-tools.json` that is not restored yet. **Fix:** run `dotnet tool restore` from the repository root.
 
 ### `dotnet build` fails after pulling (`NU1xxx` / restore errors)
 
-**Cause:** NuGet packages need to be restored after dependency changes.
-
-**Fix:**
+**Cause:** dependencies changed and packages are not restored. **Fix:** from the repository root:
 
 ```bash
 dotnet restore src/backend/MyProject.slnx
 dotnet build src/backend/MyProject.slnx
 ```
 
-### Tests fail with "connection refused"
-
-**Cause:** No Docker containers are needed for tests. Both component tests and API integration tests use EF Core's InMemory database provider - each test gets a fresh GUID-named database. Caching and Hangfire are disabled via `appsettings.Testing.json`.
-
-If you see "connection refused," something is incorrectly trying to reach PostgreSQL - usually a misconfigured test fixture or a service that was not replaced by the test infrastructure.
-
-**Fix:** Verify you're running the correct test project and that `CustomWebApplicationFactory` (API tests) or `TestDbContextFactory` (component tests) is properly configured.
-
 ### EF Core model changes not reflected
 
-**Cause:** In Development mode, the API calls `Database.Migrate()` on startup to apply pending migrations. If you changed an entity but didn't create a migration, the database schema won't match your model.
+The message contains `has pending changes`.
 
-> If your deployment manages the schema externally (e.g., SQL scripts or a separate migration tool), this entry may not apply. See [Development - Database Migrations](development.md#database-migrations) for the full workflow.
+**Cause:** you changed an entity without adding a migration. In Development the API applies pending migrations at startup, so the schema follows your model only once a migration exists. If your deployment manages the schema some other way, this entry may not apply. **Fix:** add a migration ([Database Migrations](development.md#database-migrations)), then use Rebuild on the `api` resource in the Aspire Dashboard.
 
-**Fix:**
+### Cannot access a disposed context
 
-```bash
-dotnet ef migrations add <MigrationName> \
- --project src/backend/MyProject.Infrastructure \
- --startup-project src/backend/MyProject.WebApi \
- --output-dir Persistence/Migrations
-```
+The message contains `Cannot access a disposed context` (`ObjectDisposedException`).
 
-Restart the API - the migration applies automatically on startup.
+**Cause:** a missing `await` on an async EF Core call, so the `DbContext` is disposed before the query completes. **Fix:** `await` every EF Core call (`ToListAsync`, `FirstOrDefaultAsync`, `SaveChangesAsync` and so on), and look for fire-and-forget calls or methods missing `async`.
 
-### "Cannot access a disposed context" (`ObjectDisposedException`)
+### Tests fail with "connection refused"
 
-**Cause:** A missing `await` on an async EF Core call. The `DbContext` gets disposed before the query completes.
-
-**Fix:** Ensure every EF Core call (`ToListAsync`, `FirstOrDefaultAsync`, `SaveChangesAsync`, etc.) is properly `await`-ed. Check for fire-and-forget patterns or missing `async` on method signatures.
-
-### `TimeProvider` not injected
-
-**Cause:** The application registers `TimeProvider.System` as a singleton. If your service constructor takes `TimeProvider`, DI resolves it automatically.
-
-**Fix:**
-
-- In application code: inject `TimeProvider` via constructor - it's already registered
-- In tests: use `FakeTimeProvider` from `Microsoft.Extensions.Time.Testing`:
-  ```csharp
-  var timeProvider = new FakeTimeProvider(
-      new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
-  ```
-- Never use `DateTime.UtcNow` or `DateTimeOffset.UtcNow` directly - always go through the injected `TimeProvider`
+**Cause:** tests need no containers: Component and API tests use the EF Core InMemory provider, and `appsettings.Testing.json` turns off caching and Hangfire. Something still reaches for PostgreSQL, usually a fixture or a service the test infrastructure did not replace. **Fix:** check that you run the right test project and that `CustomWebApplicationFactory` (API tests) or `TestDbContextFactory` (Component tests) is set up correctly.
 
 ---
 
-## Frontend Development
+## Frontend
+
+[Lockfile](#pnpm-install-fails-or-produces-a-different-lockfile) / [Paraglide module](#paraglide-messages-module-not-found) / [`m.xxx`](#mxxx-is-not-a-function-or-every-message-is-missing) / [i18n key](#i18n-key-not-found) / [`v1.d.ts`](#v1dts-is-out-of-date) / [`api:generate`](#pnpm-run-apigenerate-fails-fetch-failed--econnrefused) / [Proxy 502/503](#frontend-cannot-reach-the-api-with-standalone-pnpm-dev)
 
 ### `pnpm install` fails or produces a different lockfile
 
-**Cause:** The project pins pnpm via corepack (`packageManager` field in `package.json`). Using a system-installed pnpm or a different version causes lockfile conflicts. CI uses `--frozen-lockfile` and will reject mismatches.
-
-**Fix:**
+**Cause:** the project pins pnpm through corepack (`packageManager` in `package.json`); another pnpm version changes the lockfile, and CI installs with `--frozen-lockfile`. **Fix:**
 
 ```bash
+cd src/frontend
 corepack enable
 pnpm install
 ```
 
-### `pnpm run check` shows ~30 Paraglide errors
+### Paraglide messages module not found
 
-**Cause:** Paraglide JS generates its output at build time into `src/lib/paraglide/`. Before building, these files don't exist and `svelte-check` reports missing imports. Even after compiling Paraglide, `svelte-check` may still report ~30 module-level errors from the generated output - these are expected and do not affect functionality.
+`Cannot find module '$lib/paraglide/messages' or its corresponding type declarations.`
 
-**Fix:** Compile Paraglide to reduce noise:
+**Cause:** Paraglide generates `src/lib/paraglide/`, and it has not run yet. **Fix:** run `pnpm dev` or `pnpm run build` once, or compile it:
 
 ```bash
 cd src/frontend
 pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
 ```
-
-The remaining errors resolve during a full `pnpm run build`. These errors are safe to ignore during development.
 
 ### `m.xxx is not a function` or every message is missing
 
-**Cause:** Paraglide compiled without its inlang plugins, so it found no messages. The plugins (`@inlang/plugin-message-format`, `@inlang/plugin-m-function-matcher`) are pinned devDependencies, and `project.inlang/settings.json` loads them from `./node_modules/`, so no network access is needed. When `node_modules` is missing or was installed with `--prod`, the plugin files are not there.
+`TypeError: m.xxx is not a function`
 
-**Fix:** Install all dependencies and recompile:
+**Cause:** Paraglide compiled without its inlang plugins, so it found no messages. `project.inlang/settings.json` loads the plugins (pinned devDependencies) from `./node_modules/`, so they are missing when `node_modules` is missing or was installed with `--prod`. **Fix:** run `pnpm install` in `src/frontend`, then the compile command above.
 
-```bash
-cd src/frontend
-pnpm install
-pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
-```
-
-Keep `modules` in `settings.json` pointing at `./node_modules/...` paths. A URL there makes every build depend on that host being reachable. `src/inlang-settings.test.ts` fails if a module is a URL or is not a devDependency.
-
-Only `@inlang/plugin-message-format` is needed to compile messages; `@inlang/plugin-m-function-matcher` serves the Sherlock IDE extension (it finds `m.xxx()` calls). It is kept for editor support, at the cost of extra dev-only packages in the lockfile (the SDK loads only its self-contained `dist/index.js`).
-
-### `v1.d.ts` is out of date
-
-**Cause:** The API types file (`src/lib/api/v1.d.ts`) is generated from the running API's OpenAPI spec. When backend endpoints or DTOs change, it needs regeneration.
-
-**Fix:**
-
-1. Make sure the API is running (via Aspire or locally)
-2. Run:
-   ```bash
-   cd src/frontend
-   pnpm run api:generate
-   ```
-
-This fetches `http://localhost:<API_PORT>/openapi/v1.json` and regenerates the types file. Never hand-edit `v1.d.ts`.
-
-### `pnpm run api:generate` fails (`fetch failed` / `ECONNREFUSED`)
-
-**Cause:** The script fetches the OpenAPI spec from the running API. If the API isn't running or the port is wrong, the fetch fails.
-
-**Fix:**
-
-1. Start the API via Aspire (`dotnet run --project src/backend/MyProject.AppHost`) or locally from your IDE
-2. Verify the API is responding:
-   ```bash
-   curl http://localhost:<API_PORT>/openapi/v1.json
-   ```
-3. If the port doesn't match, check the `api:generate` script in `src/frontend/package.json` and update the port
-
-### Frontend can't find API when running locally (outside Docker)
-
-**Cause:** `src/frontend/.env.local` is created by the init script and is gitignored. If you cloned an already-initialized repo, this file won't exist. It contains `API_URL` and `TURNSTILE_SITE_KEY`.
-
-**Fix:**
-
-```bash
-cp src/frontend/.env.example src/frontend/.env.local
-```
-
-Then edit `.env.local` to set the correct API port.
-
-### Styles not applying (Tailwind / logical CSS)
-
-**Cause:** The project uses Tailwind CSS 4 with logical CSS properties. Physical directional classes (`ml-*`, `mr-*`, `pl-*`, `pr-*`) are not allowed.
-
-**Fix:** Use logical equivalents:
-
-- `ms-*` / `me-*` instead of `ml-*` / `mr-*` (margin)
-- `ps-*` / `pe-*` instead of `pl-*` / `pr-*` (padding)
-
-Run `pnpm run lint` to catch violations. See the frontend conventions skill in `.claude/skills/frontend-conventions/` for the full style guide.
+Keep `modules` in `settings.json` pointing at `./node_modules/...` paths. `src/inlang-settings.test.ts` fails if a module is a URL or is not a devDependency.
 
 ### i18n key not found
 
-**Cause:** Translation keys must exist in all locale files.
+**Cause:** the key is missing from a locale. **Fix:** add it to the matching feature file (`core`, `dashboard`, `auth`, `admin`, `jobs`, `audit`, `2fa`, `oauth`, `avatars`) in every locale: `src/frontend/src/messages/{locale}/{feature}.json`. Locales are set in `project.inlang/settings.json`.
 
-**Fix:** Add the key to the correct feature file in every locale directory under `src/frontend/src/messages/`:
+### `v1.d.ts` is out of date
 
-```
-src/frontend/src/messages/{locale}/{feature}.json
-```
+The message contains `Property 'xxx' does not exist on type` after a backend DTO or endpoint change.
 
-Files are split per feature: `core`, `dashboard`, `auth`, `admin`, `jobs`, `audit`, `2fa`, `oauth`, `avatars`. Configured locales and the base locale are defined in `project.inlang/settings.json`.
+**Cause:** `v1.d.ts` is generated from the running API's OpenAPI spec and was not regenerated. **Fix:** with the API running, run `cd src/frontend && pnpm run api:generate` ([Frontend API Types](development.md#frontend-api-types)). Never hand-edit `v1.d.ts`.
+
+### `pnpm run api:generate` fails (`fetch failed` / `ECONNREFUSED`)
+
+**Cause:** the script fetches the OpenAPI spec from the running API, which is down or on another port. **Fix:**
+
+1. Start the API: `dotnet run --project src/backend/MyProject.AppHost`, or from your IDE.
+2. Check it answers: `curl http://localhost:<API_PORT>/openapi/v1.json`.
+3. If the port differs, update the `api:generate` script in `src/frontend/package.json`.
+
+### Frontend cannot reach the API with standalone `pnpm dev`
+
+`/api` calls return `502` or `503`.
+
+**Cause:** the SvelteKit proxy forwards `/api/*` to `API_URL` and cannot reach it. **Fix:** under Aspire, the AppHost injects `API_URL`, so check the `api` resource and its logs. With standalone `pnpm dev`, start the API too; `pnpm dev` does not start it. `API_URL` comes from `src/frontend/.env.local` and falls back to the API port init chose. If you changed the API port, set `API_URL` in `src/frontend/.env.local` to the new port. If the file is missing (for example in a clone of an already-initialized repo), create it first with `cp src/frontend/.env.example src/frontend/.env.local`, then edit `API_URL`.
 
 ---
 
-## Authentication & Authorization
+## Auth and Sessions
 
 ### 401 after logging in successfully
 
-**Cause:** The auth system uses HttpOnly JWT cookies. If the cookie isn't being set, common causes are:
+A `401` with ProblemDetails `code: auth_not_authenticated`.
 
-- **Wrong domain / origin** - the API and frontend must share the same origin or be properly proxied through the BFF
-- **SameSite / Secure flags** - cookies use `SameSite=None` + `Secure=true` for cross-origin support. In production, this requires HTTPS
-- **CORS misconfiguration** - the API has a CORS startup guard; check the allowed origins
-
-**Fix:** Open browser DevTools → Network tab. Inspect the login response headers - look for `Set-Cookie`. If the cookie is present but not being sent on subsequent requests, check the `Domain`, `Path`, `SameSite`, and `Secure` attributes.
+**Cause:** the HttpOnly session cookies are not set or not sent back. They use `SameSite=None` and `Secure`, which needs HTTPS in production. Usually the frontend and API do not share an origin and requests skip the SvelteKit proxy, the site runs on plain HTTP, or the CORS allowed origins are wrong. **Fix:** in DevTools, open the Network tab and look for `Set-Cookie` on the login response. If the cookie is set but not sent later, check its `Domain`, `Path`, `SameSite` and `Secure` attributes.
 
 ### Token refresh loops / unexpected redirect to login
 
-**Cause:** The frontend auth middleware intercepts 401 responses and attempts a single token refresh (`POST /api/auth/refresh`). Key behaviors:
+**Cause:** on a 401 with code `auth_not_authenticated`, the frontend runs one shared `POST /api/auth/refresh` and replays the request once; other 401s pass through. If the refresh fails, the user goes to `/login`. **Fix:**
 
-- Only the authentication challenge triggers a refresh - a 401 whose ProblemDetails `code` is `auth_not_authenticated` (or any 401 on a `HEAD` request, which cannot carry a body). Business 401s such as wrong password or wrong 2FA code pass through untouched
-- Concurrent 401s share a single refresh attempt (deduplicated)
-- After a successful refresh, the original request is replayed **once** for every method (`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, ...). This is safe because the challenge 401 is returned before the endpoint runs. If the replay also returns 401, that 401 propagates to the caller
-- The replay is built from a pristine copy of the request taken before it was sent, so bodies (including multipart uploads) are preserved and, during SSR, SvelteKit attaches the refreshed cookies instead of the stale ones
-- If the refresh itself fails, the user is redirected to `/login`
+1. Check the refresh token cookie: it may have expired or been revoked by reuse detection. Reuse warnings in the API logs can mean a security event.
+2. A 401 right after a successful refresh: check that the backend challenge still returns `auth_not_authenticated`.
+3. Signed out everywhere after opening several tabs: `Authentication:Jwt:RefreshToken:ReuseGracePeriod` (default 30 seconds) must not be `0`.
 
-**Fix:** If you're seeing unexpected login redirects:
-
-1. Check the refresh token cookie - it may have expired or been invalidated by reuse detection
-2. If a request still fails with 401 right after a successful refresh, check that the backend challenge still emits the `auth_not_authenticated` code - the middleware only refreshes on that code
-3. Check the API logs for refresh token reuse detection warnings - this indicates a potential security event
-4. Concurrent refreshes of the same token (several tabs, or SSR and the browser refreshing at once) are absorbed by the reuse grace period (`Authentication:Jwt:RefreshToken:ReuseGracePeriod`, default 30 seconds). If users are logged out on every device after opening several tabs, check that it has not been set to `0`
+Session details: [Security](security.md).
 
 ### Permission changes not taking effect
 
-**Cause:** Permissions travel in the JWT access token. Changing a user's roles or a role's permissions rotates the affected users' security stamps, and every request compares the token's stamp with the current one: the old access token gets a 401 (`auth_not_authenticated`), the client refreshes it, and the new token carries the new permissions. The bundled frontend refreshes silently. Each API process caches the current stamp for up to 5 minutes, and only the process that made the change evicts its entry.
+**Cause:** permissions travel in the access token. Changing roles or role permissions rotates the affected users' security stamps, so the old token gets a 401 (`auth_not_authenticated`), the client refreshes, and the new token carries the change. The bundled frontend refreshes silently. Each API process caches the stamp for up to 5 minutes, and only the process that made the change evicts its entry. **Fix:**
 
-**Fix:**
-
-1. With several API instances, allow up to 5 minutes for the other instances to pick up the change
-2. In a custom client, refresh the access token when a request fails with `auth_not_authenticated`
-3. A platform permission (`jobs.*`, `oauth_providers.*`) never takes effect on a tenant role: the API rejects it and the role editor hides it. Only the Superuser, the platform operator, holds platform permissions. Startup revokes one that a tenant role still stores: for each such role, look for a `SystemRevokePlatformPermissions` row in the `audit.AuditEvents` table (no endpoint returns it) and a Warning in the API logs, on the console and in OpenTelemetry (see [Multitenancy](multitenancy.md#database-and-first-start))
-
-See [Security](security.md) for the full auth architecture.
+1. With several API instances, allow up to 5 minutes (see [Security: What You Still Own](security.md#what-you-still-own)).
+2. In a custom client, refresh the access token on `auth_not_authenticated`.
+3. Platform permissions (`jobs.*`, `oauth_providers.*`) never take effect on a tenant role; only the Superuser, the platform operator, holds them. See [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
 
 ---
 
-## CI/CD
+## CI
 
 ### Jobs are skipped
 
-**Cause:** The CI pipeline uses [`dorny/paths-filter`](https://github.com/dorny/paths-filter) to detect which files changed:
+**Cause:** a job runs only when its paths changed (`ci.yml` uses [`dorny/paths-filter`](https://github.com/dorny/paths-filter); the image build is a separate `docker.yml`). **Fix:** expected. To force a run, push a change to a matched path or re-run the workflow.
 
-| Job | Triggered by changes in |
-|---|---|
-| Backend | `src/backend/**`, `global.json` |
-| Frontend | `src/frontend/**`, `AuditActions.cs`, `AppPermissions.cs` (the frontend tests check every audit action has a label and every admin page's scope matches its permission's) |
-| Docker | Dockerfiles, `.csproj`, `package.json`, `pnpm-lock.yaml` |
-
-If your changes don't match these paths, the corresponding jobs won't run.
-
-**Fix:** This is expected behavior - it keeps CI fast. If you need to force a run, push a trivial change to a matched path or re-run the workflow manually from GitHub Actions.
+| Job | Workflow | Runs when these change |
+|---|---|---|
+| Backend | `ci.yml` | `src/backend/**`, `global.json` |
+| Frontend | `ci.yml` | `src/frontend/**`, `AuditActions.cs`, `AppPermissions.cs` (the frontend tests check every audit action has a label and every admin page's scope matches its permission's) |
+| Docker | `docker.yml` | Dockerfiles, backend `.csproj` files, `src/backend/Directory.Packages.props`, `src/frontend/package.json`, `src/frontend/pnpm-lock.yaml` |
 
 ### Docker build fails in CI
 
-**Cause:** Dockerfile paths or build contexts may not match what `docker.yml` expects.
+**Cause:** a Dockerfile path or build context does not match `.github/workflows/docker.yml`. **Fix:** keep `src/backend/MyProject.WebApi/Dockerfile` (context `src/backend`) and `src/frontend/Dockerfile` (context `src/frontend`), or update the workflow.
 
-**Fix:** Verify that your Dockerfile is in the expected location (`src/backend/MyProject.WebApi/Dockerfile` or `src/frontend/Dockerfile`) and that the build context matches the workflow configuration in `.github/workflows/docker.yml`.
+### Where is the coverage report?
 
-### Coverage report not posted on PR
-
-**Cause:** The coverage reporting action version may be incompatible or the required permissions are missing.
-
-**Fix:** Check the GitHub Actions logs for the specific step. Verify the action version in `.github/workflows/ci.yml` and ensure the workflow has `pull-requests: write` permission.
+In the job summary of the backend run in GitHub Actions. CI does not post it on the pull request.
 
 ---
 
-## Production Deployment
+## Production
+
+Configure production with [Before You Ship](before-you-ship.md#must-do); it lists every required variable. A startup message naming roles: see [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
+
+### API refuses to start with `AllowAllOrigins`
+
+The message starts with `AllowAllOrigins is enabled in a non-development environment.`
+
+**Cause:** `AllowAllOrigins` is `true` outside Development; the API refuses to start on purpose. **Fix:** turn it off and set `Cors__AllowedOrigins__0` to your production domain (CORS row in [Must Do](before-you-ship.md#must-do)).
 
 ### SvelteKit CSRF errors in production (`403 Cross-site POST form submissions are forbidden`)
 
-**Cause:** SvelteKit requires the `ORIGIN` environment variable when running behind a TLS-terminating reverse proxy. Without it, form submissions and non-GET requests are rejected.
+**Cause:** behind a TLS-terminating reverse proxy, SvelteKit needs `ORIGIN`, or it rejects form submissions. **Fix:** set `ORIGIN=https://your-domain.com` on the frontend container.
 
-**Fix:** Set the `ORIGIN` environment variable on the frontend container:
+### API proxy rejects cross-origin requests
 
-```env
-ORIGIN=https://your-domain.com
-```
+A `403` ProblemDetails with `Cross-origin requests are not allowed`.
 
-If you have multiple origins (e.g., `www` and apex domain), use `ALLOWED_ORIGINS` for the extras.
-
-### Required production environment variables
-
-These must be set on the API container before it will start correctly:
-
-| Variable | Purpose |
-|---|---|
-| `ConnectionStrings__Database` | PostgreSQL connection string |
-| `Authentication__Jwt__Key` | Minimum 64 characters - generate with `openssl rand -base64 64` |
-| `Cors__AllowedOrigins__0` | Production domain (e.g., `https://your-domain.com`) |
-| `ASPNETCORE_ENVIRONMENT` | Must be `Production` |
-
-See `appsettings.json` for the full configuration structure and [Before You Ship](before-you-ship.md) for the production checklist.
+**Cause:** the SvelteKit `/api` proxy rejects state-changing requests whose `Origin` is neither the app's own nor in `ALLOWED_ORIGINS`. **Fix:** add the extra origins (for example `www` next to the apex domain) to `ALLOWED_ORIGINS` on the frontend container, comma-separated. It does not affect SvelteKit's form CSRF check.
 
 ---
 
-## General FAQ
+## FAQ
 
 ### Which user should I log in as?
 
-A single Superuser is seeded with credentials you provided during `init.sh` / `init.ps1` (defaults: `superuser@test.com` / `Superuser123!`). Configured in `appsettings.Development.json` under `Seed:Users`. You can add more seed users there if needed.
-
-Use the Superuser for full access. It is the platform operator: the only role that sees the Platform section of the admin panel (background jobs, OAuth providers), while an Admin sees only Administration (users, roles). The API never assigns the Superuser role, so add another operator through `Seed:Users`. Create additional users with lower roles to test authorization guards.
+The Superuser seeded with the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`, also in the [README Quick Start](../README.md#quick-start)), configured under `Seed:Users` in `appsettings.Development.json`. It is the platform operator, the only role that sees the Platform section of the admin UI (background jobs, OAuth providers). The API never assigns the Superuser role, so add more operators through `Seed:Users`. Create users with lower roles to test authorization; see [Security](security.md).
 
 ### Where are the logs?
 
-- **Aspire Dashboard:** Traces, logs, and metrics are all visible in the Aspire Dashboard (URL shown in console when starting the AppHost)
-- **Production:** Set `OTEL_EXPORTER_OTLP_ENDPOINT` to route logs to your collector (Grafana, Datadog, etc.)
+- **Locally:** traces, logs and metrics are in the Aspire Dashboard (URL printed when the AppHost starts).
+- **Production:** set `OTEL_EXPORTER_OTLP_ENDPOINT` to send logs to your collector (Grafana, Datadog and others). See [Before You Ship: Logging](before-you-ship.md#logging).
 
 ### How do I reset everything?
 
-Stop the Aspire AppHost (Ctrl+C) - all containers stop and system resources are freed. Data persists in named Docker volumes (PostgreSQL and RustFS). To wipe everything and start fresh, remove the volumes:
+Stopping the AppHost (Ctrl+C) stops all containers. Data persists in named volumes (PostgreSQL and RustFS). To start fresh, remove them:
 
 ```bash
 docker volume ls | grep <project-slug>
@@ -510,11 +360,10 @@ docker volume rm <volume-name>
 
 ## Still Stuck?
 
-If this guide didn't solve your problem:
+1. **Search [existing GitHub issues](https://github.com/fpindej/netrock/issues).** Someone may have hit the same problem.
+2. **Ask in [Discord](https://discord.gg/5rHquRptSh).** The community and maintainers are active.
+3. **Open a [new issue](https://github.com/fpindej/netrock/issues/new)** with your OS and Docker version, the full error message or log output, and steps to reproduce.
 
-1. **Search [existing GitHub issues](https://github.com/fpindej/netrock/issues)** - someone may have hit the same problem
-2. **Ask in [Discord](https://discord.gg/5rHquRptSh)** - the community and maintainers are active
-3. **Open a [new issue](https://github.com/fpindej/netrock/issues/new)** - include:
-  - Your OS and Docker version
-  - The full error message or log output
-  - Steps to reproduce
+---
+
+Back to the [README](../README.md) / [docs index](../README.md#documentation).
