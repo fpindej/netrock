@@ -1,95 +1,28 @@
 ---
-description: Add a Hangfire background job (recurring or one-time)
+description: Run work in the background, on a schedule, or with retry later - a Hangfire recurring job (IRecurringJobDefinition) or a one-time job enqueued through IBackgroundJobClient, under Infrastructure/Features/*/Jobs.
 user-invocable: true
 ---
 
-Adds a recurring or one-time Hangfire background job.
+Paths below are under `src/backend/MyProject.Infrastructure/Features/`.
 
-## Recurring Job
+## Recurring job
 
-**1. Create the job class** in `src/backend/MyProject.Infrastructure/Features/Jobs/RecurringJobs/{JobName}Job.cs`:
+Copy `Jobs/RecurringJobs/ExpiredRefreshTokenCleanupJob.cs` (contract documented in `Jobs/IRecurringJobDefinition.cs`) and its test `src/backend/tests/MyProject.Component.Tests/Services/ExpiredRefreshTokenCleanupJobTests.cs`.
 
-```csharp
-using Hangfire;
-using Microsoft.Extensions.Logging;
+- Register it in `AddJobScheduling` (`Jobs/Extensions/ServiceCollectionExtensions.cs`) next to the existing jobs: `AddScoped<TJob>()` plus `AddScoped<IRecurringJobDefinition>(sp => sp.GetRequiredService<TJob>())`. These registrations come after the early `return` for `!options.Enabled`, so they only exist when scheduling is on. `UseJobScheduling()` discovers them.
+- `JobId` is kebab-case and stable. It keys the Hangfire recurring job and the persisted pause state in `hangfire.pausedjobs`, so renaming it orphans both.
+- Recurring jobs run through the static dispatcher `ExecuteJobAsync(string jobId)` in `Jobs/Extensions/ApplicationBuilderExtensions.cs`. Never change its signature: Hangfire persists the method reference. Each run gets a fresh scope switched to `TenantScope.System`, with logs tagged `ActorScope=System`.
+- Jobs show in the admin UI at `/admin/jobs`. The Hangfire dashboard is at `/hangfire` on the API, in development only.
 
-namespace MyProject.Infrastructure.Features.Jobs.RecurringJobs;
+## One-time job
 
-/// <summary>
-/// Brief description of what this job does and why.
-/// </summary>
-internal sealed class MyCleanupJob(
-    MyProjectDbContext dbContext,
-    TimeProvider timeProvider,
-    ILogger<MyCleanupJob> logger) : IRecurringJobDefinition
-{
-    /// <inheritdoc />
-    public string JobId => "my-cleanup";
+Copy `Email/Jobs/EmailDeliveryJob.cs` and its enqueue in `Email/Services/BackgroundEmailService.cs`. Do not copy `Jobs/Examples/ExampleFireAndForgetJob.cs`: it has no retry and no cancellation token.
 
-    /// <inheritdoc />
-    public string CronExpression => Cron.Daily();
+- One-time jobs enqueued through `IBackgroundJobClient` bypass the dispatcher, so they run without its `TenantScope.System` switch and `ActorScope=System` log tag.
+- `IBackgroundJobClient` is registered only when `JobScheduling:Enabled` is true, and `appsettings.Testing.json` sets it to false. A service that injects it needs a fallback registration; copy the branches in `AddEmailServices` (`Email/Extensions/ServiceCollectionExtensions.cs`).
+- Arguments must be JSON-serializable and are persisted in the `hangfire` schema. Never pass `IServiceProvider`, `HttpContext` or `DbContext`. Treat payloads as sensitive data.
+- A trailing `CancellationToken` parameter is injected by Hangfire (server shutdown). Pass `CancellationToken.None` in the enqueue expression.
+- `[AutomaticRetry]` retries only when the method throws, and it re-runs the whole method. Let exceptions propagate and keep the job idempotent.
+- Transactional email is already queued: `ITemplatedEmailSender.SendSafeAsync` -> `BackgroundEmailService` -> `EmailDeliveryJob`. Never wrap email sends in another job.
 
-    /// <inheritdoc />
-    public async Task ExecuteAsync()
-    {
-        // Job logic here - each execution gets its own DI scope
-        logger.LogInformation("Job completed");
-    }
-}
-```
-
-Key conventions:
-- Mark `internal sealed`, use primary constructor
-- Descriptive `JobId` (kebab-case, e.g. `"expired-token-cleanup"`)
-- `Hangfire.Cron` helpers: `Cron.Hourly()`, `Cron.Daily()`, `Cron.Weekly()`
-
-**2. Register in DI** - add two lines to `src/backend/MyProject.Infrastructure/Features/Jobs/Extensions/ServiceCollectionExtensions.cs`:
-
-```csharp
-services.AddScoped<MyCleanupJob>();
-services.AddScoped<IRecurringJobDefinition>(sp => sp.GetRequiredService<MyCleanupJob>());
-```
-
-**3. Verify:** `dotnet build src/backend/MyProject.slnx`
-
-`UseJobScheduling()` discovers all `IRecurringJobDefinition` implementations automatically. The job appears in admin panel at `/admin/jobs`. Pause state persists to DB (`hangfire.pausedjobs`).
-
-**Configuration** via `appsettings.json`: `"JobScheduling": { "Enabled": true, "WorkerCount": 4 }`. Dev dashboard at `http://localhost:8080/hangfire`.
-
-## One-Time Job
-
-For ad-hoc background work (call API, process file, generate report), use `IBackgroundJobClient` directly.
-
-Note: transactional emails are already queued automatically - `ITemplatedEmailSender.SendSafeAsync()` routes through `BackgroundEmailService` -> `EmailDeliveryJob` (`Features/Email/Jobs/`) whenever email and job scheduling are both enabled. Do not wrap email sends in another job.
-
-**1. Create the job class** in `src/backend/MyProject.Infrastructure/Features/{Feature}/Jobs/` (or `Features/Jobs/` for cross-cutting jobs):
-
-```csharp
-internal sealed class ReportGenerationJob(
-    IReportService reportService,
-    ILogger<ReportGenerationJob> logger)
-{
-    [AutomaticRetry(Attempts = 3, DelaysInSeconds = [30, 120, 600])]
-    public async Task ExecuteAsync(Guid reportId, CancellationToken cancellationToken)
-    {
-        await reportService.GenerateAsync(reportId, cancellationToken);
-        logger.LogInformation("Generated report '{ReportId}'", reportId);
-    }
-}
-```
-
-All parameters must be **JSON-serializable** (Hangfire persists them). Never pass `IServiceProvider`, `HttpContext`, or `DbContext` as arguments. A trailing `CancellationToken` parameter is injected by Hangfire (server shutdown) - pass `CancellationToken.None` in the enqueue expression.
-
-Let exceptions propagate - `[AutomaticRetry]` only retries when the method throws. Retries re-run the whole method, so keep it idempotent.
-
-**2. Register:** `services.AddScoped<ReportGenerationJob>();`
-
-**3. Enqueue:**
-
-```csharp
-// Fire-and-forget
-backgroundJobClient.Enqueue<ReportGenerationJob>(job => job.ExecuteAsync(reportId, CancellationToken.None));
-
-// Delayed
-backgroundJobClient.Schedule<ReportGenerationJob>(job => job.ExecuteAsync(reportId, CancellationToken.None), TimeSpan.FromMinutes(30));
-```
+Config section: `JobScheduling { Enabled, WorkerCount }`.
