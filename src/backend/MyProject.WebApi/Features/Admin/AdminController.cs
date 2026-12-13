@@ -11,6 +11,7 @@ using MyProject.WebApi.Features.Admin.Dtos.CreateUser;
 using MyProject.WebApi.Features.Admin.Dtos.DisableTwoFactor;
 using MyProject.WebApi.Features.Admin.Dtos.ListUsers;
 using MyProject.WebApi.Features.Admin.Dtos.SetPermissions;
+using MyProject.WebApi.Features.Admin.Dtos.SetRolePosition;
 using MyProject.WebApi.Features.Admin.Dtos.UpdateRole;
 using MyProject.WebApi.Features.Audit;
 using MyProject.WebApi.Features.Audit.Dtos.ListAuditEvents;
@@ -502,6 +503,88 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     {
         var callerUserId = userContext.AuthenticatedUserId;
         var result = await roleManagementService.GetRoleDetailAsync(id, callerUserId, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
+        return Ok(result.Value.ToResponse());
+    }
+
+    /// <summary>
+    /// Lists the places the caller could move a role to, highest first, relative to the other roles
+    /// (Above the top level, SameAs and Below each level, NoAuthority last), each with
+    /// <c>canPlace</c>, the first <c>lockReason</c>, <c>isCurrent</c> and how many other roles the move
+    /// would shift to make room (<c>respacedRoleCount</c>). The move endpoint applies the same rule, so
+    /// a place with <c>canPlace</c> true is accepted. Not cached. Empty for a platform role.
+    /// </summary>
+    /// <param name="id">The role ID</param>
+    /// <returns>The places the role could be moved to</returns>
+    /// <response code="200">Returns the places</response>
+    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="403">If the user does not have the required permission</response>
+    /// <response code="404">If the role was not found</response>
+    [HttpGet("roles/{id:guid}/placements")]
+    [RequirePermission(AppPermissions.Roles.View)]
+    [ProducesResponseType(typeof(RolePlacementsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<RolePlacementsResponse>> GetRolePlacements(Guid id,
+        CancellationToken cancellationToken)
+    {
+        var callerUserId = userContext.AuthenticatedUserId;
+        var result = await roleManagementService.GetRolePlacementsAsync(id, callerUserId, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
+        return Ok(result.Value.ToResponse());
+    }
+
+    /// <summary>
+    /// Moves a custom role relative to another role: onto the anchor's level (SameAs), onto a new
+    /// level directly above or below it, or to rank 0 (NoAuthority). The server picks the rank and,
+    /// when no rank is free there, shifts other roles the caller manages just enough to make room
+    /// without changing their order. A place where the role already is changes nothing (200 with the
+    /// current rank). The same rules as a rank update apply.
+    /// </summary>
+    /// <param name="id">The role ID</param>
+    /// <param name="request">The anchor role and the placement</param>
+    /// <returns>The role's new rank and the roles shifted to make room</returns>
+    /// <response code="200">Role moved (or already at the place)</response>
+    /// <response code="400">If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another tenant role (roles_position_anchor_not_found), the role is a system role, the role or the place is at or above the caller's rank, the place is outside the tenant rank range (roles_rank_out_of_range, never reached while every stored tenant rank is valid), the move raises the role while a holder has no verified email, there is no room at the place (roles_position_no_room), or the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried)</response>
+    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="403">If the user does not have the required permission or does not hold every permission the role grants</response>
+    /// <response code="404">If the role was not found</response>
+    [HttpPut("roles/{id:guid}/position")]
+    [RequirePermission(AppPermissions.Roles.Manage)]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
+    [ProducesResponseType(typeof(RolePositionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<ActionResult<RolePositionResponse>> SetRolePosition(
+        Guid id,
+        [FromBody] SetRolePositionRequest request,
+        CancellationToken cancellationToken)
+    {
+        // The body validator cannot see the route id, so a role anchored to itself is refused here
+        if (request.AnchorRoleId == id)
+        {
+            ModelState.AddModelError(nameof(SetRolePositionRequest.AnchorRoleId),
+                "The anchor role must be another role than the one being moved.");
+            return ValidationProblem(ModelState);
+        }
+
+        var callerUserId = userContext.AuthenticatedUserId;
+        var result = await roleManagementService.SetRolePositionAsync(id, request.ToInput(), callerUserId,
+            cancellationToken);
 
         if (!result.IsSuccess)
         {

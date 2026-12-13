@@ -14,6 +14,10 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// version reports them separately.
 /// </param>
 /// <param name="TargetRank">The user's hierarchy rank, combined the same way.</param>
+/// <param name="CallerHighestRoles">
+/// The roles the caller holds at <paramref name="CallerRank"/>, sorted by name (ordinal). Several
+/// when roles tie, none when the caller holds no roles.
+/// </param>
 /// <param name="TargetHighestRoles">
 /// The roles the user holds at <paramref name="TargetRank"/>, sorted by name (ordinal). Several when
 /// roles tie, none when the user holds no roles.
@@ -36,6 +40,7 @@ public record UserRoleAssignmentOutput(
     UserHierarchyRelation Relation,
     int CallerRank,
     int TargetRank,
+    IReadOnlyList<RoleReferenceOutput> CallerHighestRoles,
     IReadOnlyList<RoleReferenceOutput> TargetHighestRoles,
     bool CanManage,
     bool CanAssignRoles,

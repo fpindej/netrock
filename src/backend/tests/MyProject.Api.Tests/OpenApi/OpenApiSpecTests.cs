@@ -12,6 +12,7 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
     [InlineData("CallerRoleAuthorityResponse", "newRoleRankRange", "or null when only rank 0 is possible")]
     [InlineData("AssignedRoleResponse", "lockReason", "treat a value you do not know as locked")]
     [InlineData("AssignableRoleResponse", "lockReason", "treat a value you do not know as locked")]
+    [InlineData("RolePlacementOptionResponse", "lockReason", "treat a value you do not know as locked")]
     public async Task NullableReferenceProperty_CarriesDescriptionOnProperty(
         string schemaName, string propertyName, string expectedText)
     {
@@ -30,6 +31,50 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
 
         Assert.Contains("treat a value you do not know as the caller not outranking the user",
             property["description"]?.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("RolePlacement", new[] { "Above", "SameAs", "Below", "NoAuthority" })]
+    [InlineData("RolePlacementLockReason", new[]
+    {
+        "RolesManageNotHeld", "SystemRoleFixed", "RankAtOrAboveCaller", "PermissionsNotHeld", "CurrentPosition",
+        "AtOrAboveCallerRank", "HoldersNotVerified", "NoRoom"
+    })]
+    public async Task PlacementEnums_AreNamedStringEnums(string schemaName, string[] expectedValues)
+    {
+        var schema = await GetSchemaAsync(schemaName);
+
+        Assert.Equal("string", schema["type"]?.GetValue<string>());
+        Assert.Equal(expectedValues, schema["enum"]!.AsArray().Select(value => value!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task SetRolePositionRequest_RequiresThePlacement()
+    {
+        var schema = await GetSchemaAsync("SetRolePositionRequest");
+
+        Assert.Contains("placement", schema["required"]!.AsArray().Select(value => value!.GetValue<string>()));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/admin/roles/{id}/placements", "get", "200")]
+    [InlineData("/api/v1/admin/roles/{id}/position", "put", "429")]
+    public async Task PlacementEndpoints_AreDocumented(string path, string method, string status)
+    {
+        using var client = factory.CreateClient();
+        var spec = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+
+        Assert.NotNull(spec?["paths"]?[path]?[method]?["responses"]?[status]);
+    }
+
+    private async Task<JsonNode> GetSchemaAsync(string schemaName)
+    {
+        using var client = factory.CreateClient();
+        var spec = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+
+        var schema = spec?["components"]?["schemas"]?[schemaName];
+        Assert.NotNull(schema);
+        return schema;
     }
 
     private async Task<JsonNode> GetPropertyAsync(string schemaName, string propertyName)

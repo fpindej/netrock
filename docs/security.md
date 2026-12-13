@@ -305,6 +305,9 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 | Rank raised above the lowest level while a holder is unverified | `roles_rank_requires_verified_holders` | 400 |
 | Platform permission on a tenant role | `roles_platform_permission_not_assignable` | 400 |
 | Holders kept changing during a permission save; nothing changed, retry | `roles_permissions_update_conflict` | 400 |
+| Role move anchor missing or a platform role | `roles_position_anchor_not_found` | 400 |
+| No rank free at the chosen place, even after shifting the roles the caller manages | `roles_position_no_room` | 400 |
+| Roles kept changing during a role move; nothing changed, refetch the placements and retry | `roles_position_conflict` | 400 |
 
 </details>
 
@@ -355,9 +358,18 @@ On top of the [error code table](#authorization-error-codes):
 - **Read model bounds.** `rankRange` and the caller's `newRoleRankRange` are the bounds `roles_rank_insufficient` and `roles_rank_out_of_range` enforce; `hasUnverifiedHolders` is `true` exactly when raising the rank would fail with `roles_rank_requires_verified_holders`; `grantablePermissions` is exactly what set-permissions accepts. `missingPermissions` is listed only for a permissions lock and never contains `*` (a role that grants everything shows the reason and an empty list).
 - **No operator flag, no logging on reads.** No response says whether the caller is the operator (`limitedByCeiling` only says which bound applies). Read models are uncached and never log a refusal.
 
+### Role placement
+
+`PUT /api/v1/admin/roles/{id}/position` (`roles.manage`, `AdminMutations` rate limit) moves a custom role relative to another tenant role; `GET /api/v1/admin/roles/{id}/placements` (`roles.view`) lists the places.
+
+- **Same rule as the move.** Both go through the pure `RolePlacementCalculator`, so every `canPlace` and `lockReason` matches the move's outcome (`RolePlacementParityTests`). The moved role passes the same checks as a rank update (system role fixed, `RoleManageAuthority`, `RoleRankRules.FindViolation`, verified holders when raised).
+- **Making room.** The server shifts only whole levels whose every role the caller manages, below the caller's level and above the lowest (system, platform, lowest-level and unmanageable roles stay fixed), down first and up only if every raised role's holders are verified. A shift never reorders or merges levels: the order is re-checked on the catalog the attempt read, and every role the move writes is re-checked against its stored row before saving.
+- **One transaction.** The move runs in one serializable transaction with a single save that writes every changed role's concurrency stamp, so a concurrent assignment or re-rank of those roles conflicts; if the roles keep changing it fails with `roles_position_conflict` and nothing changes. Every changed role is audited, without PII.
+- **Known limitation.** A rank set by role create or update is not serializable and can interleave with a move; when it changes a role the move does not write, the two may end up on one level. Each change still passes every rule on its own, so no one gains authority they could not already grant.
+
 ### User role-assignment read model
 
-`GET /api/v1/admin/users/{id}/role-assignment` (`users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
+`GET /api/v1/admin/users/{id}/role-assignment` (`users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the caller's and the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
 
 - **Same rule as the mutations.** Flags come from `UserAssignmentAuthority`, which the assign and remove endpoints enforce (`RoleAuthorityParityTests`).
 - **Caller's authority, server-side.** Every permission it reflects is the caller's, resolved in the current tenant scope, never read from token claims. An unresolved tenant scope fails closed: no roles, rank 0, everything locked.
@@ -382,7 +394,7 @@ NETrock runs as a single tenant, but a tenancy layer can scope authority at a fe
 | `IRoleAuthorityResolver` | A user's roles, rank and permissions in a `TenantScope`, joining assignments to roles by id, never by name. Read by tokens, `/users/me`, hierarchy checks, the escalation guard and role management. Scopes other than single-tenant or system resolve no authority. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |
 | Escalation guards | `PermissionEscalationGuard` (grant only what you hold); the user assignment rule in `UserAssignmentAuthority` (act only on users you outrank, assign only roles below you whose permissions you hold), which `AdminService` enforces on every user mutation; the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
-| Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`), the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`) and what the caller may do with one user's roles and account (`GET /api/v1/admin/users/{id}/role-assignment`). Read-only projections of `RoleManageAuthority`, `UserAssignmentAuthority` and `RoleRankRules` over the resolver's authority (the caller's and the user's) in the current scope, never a separate rule. The role catalog they list comes from one loader, `RoleCatalogReader`, the one place its tenant filter goes; role detail and the role and user mutations load roles themselves ([roadmap](multitenancy.md#roadmap) step 5). |
+| Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`), the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`), what the caller may do with one user's roles and account (`GET /api/v1/admin/users/{id}/role-assignment`) and where the caller may move a role (`GET /api/v1/admin/roles/{id}/placements`). Read-only projections of `RoleManageAuthority`, `UserAssignmentAuthority`, `RoleRankRules` and `RolePlacementCalculator` over the resolver's authority (the caller's and the user's) in the current scope, never a separate rule. The role catalog they list comes from one loader, `RoleCatalogReader`, the one place its tenant filter goes; role detail and the role and user mutations load roles themselves, except the role move, which reads the whole catalog through the same loader ([roadmap](multitenancy.md#roadmap) step 5). |
 | `IPlatformOperatorGuard` | The lockout invariant, checked before and after the change in one serializable transaction (self-delete, admin delete, role removal). |
 | `PermissionEvaluator` | Whether held claims cover a required permission, honoring the wildcard. |
 

@@ -35,11 +35,15 @@ internal record RoleReferenceResponse(Guid Id, string Name);
 internal record CallerRoleAuthorityResponse(int Rank, List<RoleReferenceResponse> HighestRoles, bool CanManageRoles,
     RankRangeResponse? NewRoleRankRange, int? TenantRankCeiling);
 internal record CreateRoleResponse(Guid Id);
+internal record RolePlacementsResponse(Guid RoleId, int CurrentRank, List<RolePlacementOptionResponse> Options);
+internal record RolePlacementOptionResponse(Guid? AnchorRoleId, string? AnchorRoleName, string Placement, bool CanPlace,
+    string? LockReason, bool IsCurrent, int RespacedRoleCount);
+internal record RolePositionResponse(int Rank, List<Guid> RespacedRoleIds);
 
 // Admin - User role assignment
 internal record UserRoleAssignmentResponse(string Relation, int CallerRank, int TargetRank,
-    List<RoleReferenceResponse> TargetHighestRoles, bool CanManage, bool CanAssignRoles, bool CanManageTwoFactor,
-    bool CanViewAuditTrail, List<AssignedRoleResponse> CurrentRoles, List<AssignableRoleResponse> AssignableRoles);
+    List<RoleReferenceResponse> CallerHighestRoles, List<RoleReferenceResponse> TargetHighestRoles, bool CanManage,
+    bool CanAssignRoles, bool CanManageTwoFactor, bool CanViewAuditTrail, List<AssignedRoleResponse> CurrentRoles, List<AssignableRoleResponse> AssignableRoles);
 internal record AssignedRoleResponse(Guid Id, string Name, int Rank, string Scope, bool IsSystem, bool CanRemove,
     string? LockReason);
 internal record AssignableRoleResponse(Guid Id, string Name, int Rank, string Scope, bool IsSystem, bool CanAssign,

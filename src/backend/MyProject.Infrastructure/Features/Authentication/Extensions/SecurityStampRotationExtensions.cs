@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -72,10 +73,17 @@ internal static class SecurityStampRotationExtensions
         /// A token to cancel the change before it commits. The commit itself ignores it, so a
         /// cancellation never leaves the caller unsure whether the change committed.
         /// </param>
+        /// <param name="isolationLevel">
+        /// The isolation level of each attempt's transaction on a relational provider, or <c>null</c>
+        /// for the provider default. With <see cref="IsolationLevel.Serializable"/>, PostgreSQL aborts
+        /// an attempt that raced another serializable transaction as a transient failure, which the
+        /// retrying execution strategy re-runs from fresh rows; when its retries run out, the
+        /// strategy's <see cref="Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException"/> reaches the caller.
+        /// </param>
         /// <returns>The result of the committed attempt.</returns>
         /// <exception cref="DbUpdateConcurrencyException">Every attempt conflicted with a concurrent change.</exception>
         public async Task<TResult> CommitRoleChangeAsync<TResult>(Func<Task<TResult>> stageChange,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, IsolationLevel? isolationLevel = null)
         {
             var strategy = dbContext.Database.CreateExecutionStrategy();
 
@@ -89,7 +97,10 @@ internal static class SecurityStampRotationExtensions
                         // failure, reads fresh rows instead of the entities an earlier attempt loaded
                         dbContext.ChangeTracker.Clear();
 
-                        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                        // The InMemory test provider is not relational and ignores transactions
+                        await using var transaction = isolationLevel is { } level && dbContext.Database.IsRelational()
+                            ? await dbContext.Database.BeginTransactionAsync(level, cancellationToken)
+                            : await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
                         var result = await stageChange();
                         await dbContext.SaveChangesAsync(cancellationToken);

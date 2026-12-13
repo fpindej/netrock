@@ -65,4 +65,37 @@ public class RoleRankRulesTests
     {
         Assert.Equal(expected, RoleRankRules.IsValidTenantRank(rank));
     }
+
+    [Theory]
+    [InlineData(200, -1, "OutOfRange")]
+    [InlineData(400, 300, "OutOfRange")]
+    [InlineData(200, 200, "AtOrAboveCaller")]
+    [InlineData(200, 250, "AtOrAboveCaller")]
+    [InlineData(0, 0, "AtOrAboveCaller")]
+    [InlineData(200, 199, null)]
+    [InlineData(200, 0, null)]
+    [InlineData(400, 299, null)]
+    public void FindViolation_ChecksTheRangeThenTheCallerRank(int callerRank, int rank, string? expected)
+    {
+        Assert.Equal(expected, RoleRankRules.FindViolation(callerRank, rank)?.ToString());
+    }
+
+    [Fact]
+    public void FindViolation_WithAnUnboundedCeiling_AllowsEveryRankBelowTheCaller()
+    {
+        Assert.Null(RoleRankRules.FindViolation(int.MaxValue, int.MaxValue - 1, int.MaxValue));
+        Assert.Equal(RoleRankViolation.OutOfRange, RoleRankRules.FindViolation(int.MaxValue, int.MaxValue, int.MaxValue));
+    }
+
+    [Theory]
+    [InlineData(0, 150, true)]
+    [InlineData(100, 150, true)]
+    [InlineData(150, 150, false)]
+    [InlineData(150, 100, false)]
+    [InlineData(150, 0, false)]
+    [InlineData(0, 0, false)]
+    public void RaiseRequiresVerifiedHolders_OnlyForARaiseAboveZero(int currentRank, int newRank, bool expected)
+    {
+        Assert.Equal(expected, RoleRankRules.RaiseRequiresVerifiedHolders(currentRank, newRank));
+    }
 }

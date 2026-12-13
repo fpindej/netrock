@@ -1,7 +1,9 @@
+using System.Data;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Caching.Hybrid;
 using MyProject.Application.Features.Admin;
@@ -16,6 +18,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
+using Npgsql;
 
 namespace MyProject.Infrastructure.Features.Admin.Services;
 
@@ -45,6 +48,16 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// rule role assignment applies to a ranked role. A built-in role's rank is defined in
 /// <see cref="AppRoles.Definitions"/> and cannot be changed. The rank is in no token or cache
 /// entry (every check resolves it per request), so a rank change rotates no security stamps.
+/// </para>
+/// <para>
+/// Placement: <see cref="GetRolePlacementsAsync"/> and <see cref="SetRolePositionAsync"/> place a
+/// role relative to other roles through <see cref="RolePlacementCalculator"/>, the same rank rules
+/// (<see cref="RoleRankRules.FindViolation(int, int, int)"/>, <see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>)
+/// and authority rule as a rank update. A move runs in one serializable transaction with a single
+/// save, writing the concurrency stamp of every role it changes. Known limitation: a rank set by
+/// create or update is not serializable, so it can interleave with a move; a role the move does not
+/// write can then end up on the same level as one it does. Each change still passes every authority
+/// and rank rule on its own, and a stamp conflict on a role both write fails one of them.
 /// </para>
 /// <para>
 /// Scope: what a role grants is read through <see cref="RolePermissionPolicy.Effective"/>, so
@@ -267,7 +280,7 @@ internal class RoleManagementService(
         // also writes the role's concurrency stamp (AdminService.AssignRoleAsync), so either this
         // check sees the new holder or the role save below fails on the stamp it read. The same
         // stamp keeps an assignment from resting on a rank that a concurrent re-rank raised.
-        if (newRank is { } raisedRank && raisedRank > 0 && raisedRank > role.Rank
+        if (newRank is { } raisedRank && RoleRankRules.RaiseRequiresVerifiedHolders(role.Rank, raisedRank)
             && await HasUnverifiedHolderAsync(role.Id, cancellationToken))
         {
             return Result.Failure(ErrorMessages.Roles.RankRequiresVerifiedHolders);
@@ -478,6 +491,260 @@ internal class RoleManagementService(
     }
 
     /// <inheritdoc />
+    public async Task<Result<RolePlacementsOutput>> GetRolePlacementsAsync(Guid roleId, Guid callerUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
+        var role = catalog.FirstOrDefault(entry => entry.Role.Id == roleId)?.Role;
+        if (role is null)
+        {
+            return Result<RolePlacementsOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+        }
+
+        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
+        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]);
+
+        // Without roles.manage every place is locked first by that, so the holders are never read
+        IReadOnlySet<Guid> unverifiedRoleIds = holdsRolesManage
+            ? await LoadRoleIdsWithUnverifiedHoldersAsync(cancellationToken)
+            : new HashSet<Guid>();
+
+        var context = BuildPlacementContext(catalog, caller, unverifiedRoleIds);
+        var options = RolePlacementCalculator.ListOptions(context, roleId)
+            .Select(candidate =>
+            {
+                var lockReason = RolePlacementCalculator.ToLockReason(candidate.Outcome, holdsRolesManage);
+                return new RolePlacementOptionOutput(
+                    candidate.Anchor?.Id,
+                    candidate.Anchor?.Name,
+                    candidate.Placement,
+                    lockReason is null,
+                    lockReason,
+                    candidate.Outcome.IsCurrent,
+                    lockReason is null ? candidate.Outcome.Shifts.Count : 0);
+            })
+            .ToList();
+
+        return Result<RolePlacementsOutput>.Success(new RolePlacementsOutput(role.Id, role.Rank, options));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<RolePositionOutput>> SetRolePositionAsync(Guid roleId, SetRolePositionInput input,
+        Guid callerUserId, CancellationToken cancellationToken = default)
+    {
+        StagedPlacement staged;
+        try
+        {
+            // Serializable: the placement reads every role's rank and every holder's verification,
+            // so a concurrent serializable placement that changes what it read aborts one of them,
+            // and the retry recomputes from fresh rows. Each changed role also writes its concurrency
+            // stamp, so a concurrent role assignment (which writes the stamp too) or re-rank conflicts.
+            staged = await dbContext.CommitRoleChangeAsync(
+                () => StagePlacementAsync(roleId, input, callerUserId, cancellationToken),
+                cancellationToken, IsolationLevel.Serializable);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            logger.LogWarning("Role '{RoleId}' was not placed: the roles kept changing concurrently", roleId);
+            return Result<RolePositionOutput>.Failure(ErrorMessages.Roles.PositionConflict);
+        }
+        catch (RetryLimitExceededException ex) when (IsSerializationConflict(ex))
+        {
+            logger.LogWarning("Role '{RoleId}' was not placed: the roles kept changing concurrently", roleId);
+            return Result<RolePositionOutput>.Failure(ErrorMessages.Roles.PositionConflict);
+        }
+
+        if (staged.Result.IsFailure || !staged.Changed)
+        {
+            return staged.Result;
+        }
+
+        var position = staged.Result.Value;
+        logger.LogInformation(
+            "Role '{RoleId}' placed {Placement} role '{AnchorRoleId}' at rank {Rank}; {RespacedCount} role(s) respaced",
+            roleId, input.Placement, input.AnchorRoleId, position.Rank, position.RespacedRoleIds.Count);
+
+        // Not cancellable: the change is committed, and an audit save cancelled by a client
+        // disconnect stays pending for a later save that this request never makes
+        await auditService.LogAsync(AuditActions.AdminUpdateRole, userId: callerUserId,
+            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
+            metadata: BuildPlacementAuditMetadata(staged.RoleName, (position.Rank, staged.PreviousRank),
+                input.Placement == RolePlacement.NoAuthority ? null : input.AnchorRoleId, input.Placement,
+                position.RespacedRoleIds),
+            ct: CancellationToken.None);
+
+        foreach (var shift in staged.Shifts)
+        {
+            await auditService.LogAsync(AuditActions.AdminUpdateRole, userId: callerUserId,
+                targetEntityType: AuditTargetTypes.Role, targetEntityId: shift.RoleId,
+                metadata: BuildRespacedAuditMetadata(shift.RoleName, (shift.Rank, shift.PreviousRank), roleId),
+                ct: CancellationToken.None);
+        }
+
+        return staged.Result;
+    }
+
+    /// <summary>
+    /// One attempt of <see cref="SetRolePositionAsync"/>, run inside its transaction: reads the role
+    /// catalog, the caller and the holders, applies <see cref="RolePlacementCalculator.Evaluate(RolePlacementContext, Guid, Guid?, RolePlacement)"/> and
+    /// stages the new rank and a new concurrency stamp on every changed role. Saves nothing itself.
+    /// </summary>
+    private async Task<StagedPlacement> StagePlacementAsync(Guid roleId, SetRolePositionInput input,
+        Guid callerUserId, CancellationToken cancellationToken)
+    {
+        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
+        var role = catalog.FirstOrDefault(entry => entry.Role.Id == roleId)?.Role;
+        if (role is null)
+        {
+            return StagedPlacement.Refused(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+        }
+
+        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
+        var unverifiedRoleIds = await LoadRoleIdsWithUnverifiedHoldersAsync(cancellationToken);
+        var context = BuildPlacementContext(catalog, caller, unverifiedRoleIds);
+        var outcome = RolePlacementCalculator.Evaluate(context, roleId, input.AnchorRoleId, input.Placement);
+
+        if (outcome.Failure is { } failure)
+        {
+            var (error, errorType) = ToError(failure);
+            logger.LogWarning("Placement of role '{RoleId}' refused: {ErrorCode}", roleId, error.Code);
+            return StagedPlacement.Refused(error, errorType);
+        }
+
+        if (outcome.IsCurrent)
+        {
+            // Already there: nothing is written, audited or stamped
+            return new StagedPlacement(Result<RolePositionOutput>.Success(new RolePositionOutput(role.Rank, [])),
+                false, role.Name, role.Rank, []);
+        }
+
+        // Defense in depth against a calculator change: never save a move that reorders other roles
+        if (!RolePlacementCalculator.PreservesOrder(context.Roles, roleId, outcome.Shifts))
+        {
+            logger.LogError("Placement of role '{RoleId}' would reorder other roles; nothing was changed", roleId);
+            return StagedPlacement.Refused(ErrorMessages.Roles.UpdateFailed, ErrorType.Validation);
+        }
+
+        var changes = outcome.Shifts
+            .Select(shift => (shift.RoleId, shift.PreviousRank, shift.Rank))
+            .Prepend((RoleId: roleId, PreviousRank: role.Rank, outcome.Rank))
+            .ToList();
+        var changedIds = changes.Select(change => change.RoleId).ToList();
+        var tracked = await dbContext.Roles
+            .Where(r => changedIds.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, cancellationToken);
+
+        foreach (var (changedId, previousRank, rank) in changes)
+        {
+            // The rows this attempt decided on must be the rows it writes; anything else restarts it
+            if (!tracked.TryGetValue(changedId, out var entity) || entity.Rank != previousRank
+                || entity.Scope != RoleScope.Tenant || entity.IsSystem)
+            {
+                throw new DbUpdateConcurrencyException($"Role '{changedId}' changed while a role was being placed.");
+            }
+
+            entity.Rank = rank;
+            entity.ConcurrencyStamp = Guid.NewGuid().ToString();
+        }
+
+        var shifts = outcome.Shifts
+            .Select(shift => new StagedShift(shift.RoleId, tracked[shift.RoleId].Name, shift.PreviousRank, shift.Rank))
+            .ToList();
+
+        return new StagedPlacement(
+            Result<RolePositionOutput>.Success(new RolePositionOutput(outcome.Rank,
+                outcome.Shifts.Select(shift => shift.RoleId).ToList())),
+            true, role.Name, role.Rank, shifts);
+    }
+
+    /// <summary>
+    /// Builds the calculator's view of the catalog: each role with whether the caller manages it
+    /// (<see cref="RoleManageAuthority.EvaluateAuthority"/>) and whether a holder is unverified.
+    /// </summary>
+    private static RolePlacementContext BuildPlacementContext(IReadOnlyList<RoleCatalogEntry> catalog,
+        UserAuthority caller, IReadOnlySet<Guid> unverifiedRoleIds)
+        => new(
+            catalog.Select(entry => new RolePlacementRole(
+                    entry.Role.Id,
+                    entry.Role.Name ?? string.Empty,
+                    entry.Role.Rank,
+                    entry.Role.Scope,
+                    entry.Role.IsSystem,
+                    RoleManageAuthority.EvaluateAuthority(caller, entry.Role, entry.AuthorityPermissions),
+                    unverifiedRoleIds.Contains(entry.Role.Id)))
+                .ToList(),
+            caller.HierarchyRank,
+            RoleRankRules.TenantRankCeiling);
+
+    /// <summary>
+    /// The ids of the roles held by at least one user without a verified email, in one query.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> LoadRoleIdsWithUnverifiedHoldersAsync(CancellationToken cancellationToken)
+        => (await dbContext.UserRoles
+                .Where(ur => dbContext.Users.Any(user => user.Id == ur.UserId && !user.EmailConfirmed))
+                .Select(ur => ur.RoleId)
+                .Distinct()
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+    /// <summary>
+    /// Maps a refused placement to the error code of the rule it breaks: the codes the role update
+    /// returns for the same rule, plus the placement's own anchor and room codes.
+    /// </summary>
+    private static (Error Error, ErrorType ErrorType) ToError(RolePlacementFailure failure) => failure switch
+    {
+        RolePlacementFailure.SystemRoleFixed => (ErrorMessages.Roles.SystemRoleRankCannotBeChanged, ErrorType.Validation),
+        RolePlacementFailure.PermissionsNotHeld => (ErrorMessages.Roles.TargetPermissionsUnheld, ErrorType.Forbidden),
+        RolePlacementFailure.AnchorNotFound => (ErrorMessages.Roles.PositionAnchorNotFound, ErrorType.Validation),
+        RolePlacementFailure.TargetOutOfRange => (ErrorMessages.Roles.RankOutOfRange, ErrorType.Validation),
+        RolePlacementFailure.HoldersNotVerified => (ErrorMessages.Roles.RankRequiresVerifiedHolders, ErrorType.Validation),
+        RolePlacementFailure.NoRoom => (ErrorMessages.Roles.PositionNoRoom, ErrorType.Validation),
+        // Both rank failures, and any failure added later, refuse with the rank error
+        _ => (ErrorMessages.Roles.RankInsufficient, ErrorType.Validation)
+    };
+
+    /// <summary>
+    /// Whether the retrying execution strategy gave up on a PostgreSQL serialization failure or
+    /// deadlock, which a concurrent placement or role change causes under serializable isolation.
+    /// </summary>
+    /// <param name="exception">The exception the strategy threw.</param>
+    /// <returns><c>true</c> when the last failure was a serialization conflict.</returns>
+    internal static bool IsSerializationConflict(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is PostgresException
+                {
+                    SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
+                })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// What one placement attempt decided: the result, whether it staged a change, and for the audit
+    /// trail the moved role's name and previous rank and the shifted roles.
+    /// </summary>
+    private sealed record StagedPlacement(
+        Result<RolePositionOutput> Result,
+        bool Changed,
+        string? RoleName,
+        int PreviousRank,
+        IReadOnlyList<StagedShift> Shifts)
+    {
+        /// <summary>A refused attempt: nothing is staged.</summary>
+        public static StagedPlacement Refused(Error error, ErrorType errorType)
+            => new(Result<RolePositionOutput>.Failure(error, errorType), false, null, 0, []);
+    }
+
+    /// <summary>A role shifted to make room, with its name for the audit trail.</summary>
+    private sealed record StagedShift(Guid RoleId, string? RoleName, int PreviousRank, int Rank);
+
+    /// <inheritdoc />
     public IReadOnlyList<PermissionGroupOutput> GetAllPermissions()
     {
         // Scope is declared per category, so every permission of a group shares it
@@ -532,22 +799,20 @@ internal class RoleManagementService(
         };
 
     /// <summary>
-    /// The rule for a rank set on a custom role: the rank must be valid for a tenant role
-    /// (<see cref="RoleRankRules.IsValidTenantRank"/>, otherwise <c>roles_rank_out_of_range</c>)
+    /// The rule for a rank set on a custom role (<see cref="RoleRankRules.FindViolation(int, int)"/>):
+    /// the rank must be valid for a tenant role (otherwise <c>roles_rank_out_of_range</c>)
     /// and strictly below the caller's rank (otherwise <c>roles_rank_insufficient</c>, the code of
     /// the authority rule the role would then fail), so the caller keeps authority over the role.
     /// Both are validation failures (400) like the rank failure of the authority rule.
     /// </summary>
     /// <returns>The violated rule's error, or <c>null</c> when the caller may set the rank.</returns>
     private static Error? FindRankViolation(UserAuthority caller, int rank)
-    {
-        if (!RoleRankRules.IsValidTenantRank(rank))
+        => RoleRankRules.FindViolation(caller.HierarchyRank, rank) switch
         {
-            return ErrorMessages.Roles.RankOutOfRange;
-        }
-
-        return rank >= caller.HierarchyRank ? ErrorMessages.Roles.RankInsufficient : null;
-    }
+            null => null,
+            RoleRankViolation.OutOfRange => ErrorMessages.Roles.RankOutOfRange,
+            _ => ErrorMessages.Roles.RankInsufficient
+        };
 
     /// <summary>
     /// Whether any user holding the role has no verified email.
@@ -569,6 +834,52 @@ internal class RoleManagementService(
     /// <returns>The metadata JSON to store with the audit event.</returns>
     internal static string BuildUpdateAuditMetadata(string? roleName, string? previousName,
         (int Rank, int PreviousRank)? rankChange)
+        => CreateUpdateAuditMetadata(roleName, previousName, rankChange).ToJsonString();
+
+    /// <summary>
+    /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata of a role moved by
+    /// <see cref="SetRolePositionAsync"/>: the <see cref="BuildUpdateAuditMetadata"/> keys for the
+    /// rank change, then the place under <c>anchorRoleId</c> (<c>null</c> for no authority) and
+    /// <c>placement</c>, and the ids of the roles shifted to make room under <c>respacedRoleIds</c>.
+    /// </summary>
+    /// <param name="roleName">The moved role's name.</param>
+    /// <param name="rankChange">The moved role's new and previous rank.</param>
+    /// <param name="anchorRoleId">The anchor role, or <c>null</c> for no authority.</param>
+    /// <param name="placement">Where the role was placed relative to the anchor.</param>
+    /// <param name="respacedRoleIds">The roles shifted to make room.</param>
+    /// <returns>The metadata JSON to store with the audit event.</returns>
+    internal static string BuildPlacementAuditMetadata(string? roleName, (int Rank, int PreviousRank) rankChange,
+        Guid? anchorRoleId, RolePlacement placement, IEnumerable<Guid> respacedRoleIds)
+    {
+        var metadata = CreateUpdateAuditMetadata(roleName, null, rankChange);
+        metadata["anchorRoleId"] = anchorRoleId;
+        metadata["placement"] = placement.ToString();
+        metadata["respacedRoleIds"] = new JsonArray(respacedRoleIds.Select(id => (JsonNode?)id).ToArray());
+        return metadata.ToJsonString();
+    }
+
+    /// <summary>
+    /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata of a role shifted to make room
+    /// for another role's move: the <see cref="BuildUpdateAuditMetadata"/> keys for the rank change,
+    /// then the moved role's id under <c>respacedFor</c>.
+    /// </summary>
+    /// <param name="roleName">The shifted role's name.</param>
+    /// <param name="rankChange">The shifted role's new and previous rank.</param>
+    /// <param name="respacedFor">The role whose move shifted it.</param>
+    /// <returns>The metadata JSON to store with the audit event.</returns>
+    internal static string BuildRespacedAuditMetadata(string? roleName, (int Rank, int PreviousRank) rankChange,
+        Guid respacedFor)
+    {
+        var metadata = CreateUpdateAuditMetadata(roleName, null, rankChange);
+        metadata["respacedFor"] = respacedFor;
+        return metadata.ToJsonString();
+    }
+
+    /// <summary>
+    /// The <see cref="BuildUpdateAuditMetadata"/> keys as a JSON object, for the builders that add to them.
+    /// </summary>
+    private static JsonObject CreateUpdateAuditMetadata(string? roleName, string? previousName,
+        (int Rank, int PreviousRank)? rankChange)
     {
         var metadata = new JsonObject { ["role"] = roleName };
 
@@ -583,7 +894,7 @@ internal class RoleManagementService(
             metadata["previousRank"] = change.PreviousRank;
         }
 
-        return metadata.ToJsonString();
+        return metadata;
     }
 
     /// <summary>

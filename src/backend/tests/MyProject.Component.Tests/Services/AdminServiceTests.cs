@@ -89,10 +89,8 @@ public class AdminServiceTests : IDisposable
     /// database, where the role authority resolver reads it for rank and escalation checks.
     /// The caller is never looked up through <c>UserManager</c>, so it needs no mock.
     /// </summary>
-    private void SetupCallerAsAdmin(params string[] heldPermissions)
-    {
+    private ApplicationRole SetupCallerAsAdmin(params string[] heldPermissions) =>
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin, heldPermissions);
-    }
 
     /// <summary>
     /// Seeds a rank-0 custom platform-operator role (platform scope, <c>GrantsAllPermissions</c>)
@@ -1326,7 +1324,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task GetUserRoleAssignment_CallerOutranks_ReportsEveryRoleWithItsLock()
     {
-        SetupCallerAsAdmin(AssigningAdminPermissions);
+        var callerRole = SetupCallerAsAdmin(AssigningAdminPermissions);
         SetupTargetAsUser();
         SeedAssignmentCatalog();
 
@@ -1335,6 +1333,7 @@ public class AdminServiceTests : IDisposable
         Assert.Equal(UserHierarchyRelation.CallerOutranks, output.Relation);
         Assert.Equal(200, output.CallerRank);
         Assert.Equal(100, output.TargetRank);
+        Assert.Equal([new RoleReferenceOutput(callerRole.Id, AppRoles.Admin)], output.CallerHighestRoles);
         Assert.Equal(AppRoles.User, Assert.Single(output.TargetHighestRoles).Name);
         Assert.True(output.CanManage);
         Assert.True(output.CanAssignRoles);
@@ -1372,6 +1371,8 @@ public class AdminServiceTests : IDisposable
 
         Assert.Equal(UserHierarchyRelation.Self, output.Relation);
         Assert.Equal(output.CallerRank, output.TargetRank);
+        Assert.Equal(AppRoles.Admin, Assert.Single(output.CallerHighestRoles).Name);
+        Assert.Equal(output.TargetHighestRoles, output.CallerHighestRoles);
         Assert.False(output.CanManage);
         Assert.False(output.CanAssignRoles);
         Assert.True(output.CanViewAuditTrail);
@@ -1415,6 +1416,7 @@ public class AdminServiceTests : IDisposable
         Assert.Equal(UserHierarchyRelation.TargetOutranks, output.Relation);
         Assert.Equal(300, output.TargetRank);
         Assert.Equal(AppRoles.Superuser, Assert.Single(output.TargetHighestRoles).Name);
+        Assert.Equal(AppRoles.Admin, Assert.Single(output.CallerHighestRoles).Name);
         Assert.Equal([AppRoles.Superuser, AppRoles.User], output.CurrentRoles.Select(r => r.Name));
         Assert.All(output.CurrentRoles, r =>
         {
@@ -1439,6 +1441,38 @@ public class AdminServiceTests : IDisposable
 
         Assert.Equal(150, output.TargetRank);
         Assert.Equal(["Mentor", "lead"], output.TargetHighestRoles.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_TiedCallerHighestRoles_AreAllReportedByNameOrdinal()
+    {
+        SetupCallerAsAdmin(AssigningAdminPermissions);
+        foreach (var name in new[] { "ops", "Lead" })
+        {
+            TestRoles.SeedAssigned(_dbContext, _callerId, name).Rank = 200;
+        }
+
+        await _dbContext.SaveChangesAsync();
+        SetupTargetAsUser();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        Assert.Equal(200, output.CallerRank);
+        Assert.Equal([AppRoles.Admin, "Lead", "ops"], output.CallerHighestRoles.Select(r => r.Name));
+    }
+
+    [Fact]
+    public async Task GetUserRoleAssignment_CallerHighestRoles_AreMatchedByIdNeverByName()
+    {
+        // Unassigned roles at the caller's rank, one sharing the held role's name, never show
+        var callerRole = SetupCallerAsAdmin(AssigningAdminPermissions);
+        TestRoles.Seed(_dbContext, AppRoles.Admin);
+        SeedUnassignedRole("Twin", 200);
+        SetupTargetAsUser();
+
+        var output = (await _sut.GetUserRoleAssignmentAsync(_callerId, _targetId)).Value;
+
+        Assert.Equal([new RoleReferenceOutput(callerRole.Id, AppRoles.Admin)], output.CallerHighestRoles);
     }
 
     [Fact]
@@ -1544,6 +1578,7 @@ public class AdminServiceTests : IDisposable
 
         Assert.Equal(UserHierarchyRelation.SameRank, output.Relation);
         Assert.Equal((0, 0), (output.CallerRank, output.TargetRank));
+        Assert.Empty(output.CallerHighestRoles);
         Assert.Empty(output.TargetHighestRoles);
         Assert.Empty(output.CurrentRoles);
         Assert.Empty(output.AssignableRoles);
