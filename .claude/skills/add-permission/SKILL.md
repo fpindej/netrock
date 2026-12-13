@@ -19,7 +19,7 @@ Copy the closest existing class: `AppPermissions.Roles` (Tenant) or `AppPermissi
 ## Frontend
 
 - Add the constant to `permissions.ts`. `hasPermission` is exact-match: it relies on `/users/me` expanding the wildcard, so `*` is never exposed to the client.
-- The role editor (`$lib/components/admin/RolePermissionEditor.svelte`) shows raw permission strings, so no i18n label is needed per permission.
+- The role editor (`$lib/components/admin/RolePermissionEditor.svelte`) shows raw permission strings; there are no per-permission i18n labels yet. If the task asks for labels, add them for every permission in every locale and use them wherever permissions are shown, not just for the new one.
 - For a gated admin page, follow /new-page (`.claude/skills/new-page/SKILL.md`). The coupling that belongs to this skill: the page's `adminRoutes` `scope` must equal the permission class's `[PermissionScope]`. `routes.test.ts` parses `AppPermissions.cs` and fails on a mismatch, so a scope change moves the page to the other section too. The page also needs `ContentHeader.svelte` breadcrumb entries, which are not type-checked.
 
 ## Couplings outside src/
