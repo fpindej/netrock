@@ -79,11 +79,12 @@ flowchart LR
 
 The API waits for PostgreSQL, RustFS and MailPit before it starts. The frontend waits for the API and gets its address through `API_URL`. pgAdmin and MailPit run only in local run mode.
 
-Init picks the base port (default 13000). Every service lives at an offset from it:
+Init picks the base port (default 13000). Every service lives at an offset from it, so the stack uses base to base + 10. The three Aspire ports are set in `src/backend/MyProject.AppHost/Properties/launchSettings.json`; the rest derive from `Ports` in the AppHost `appsettings.json`:
 
 | Offset | Default | Service |
 |---|---|---|
 | +0 | 13000 | Frontend |
+| +1 | 13001 | Aspire Dashboard (`https://localhost:13001`) |
 | +2 | 13002 | API |
 | +3 | 13003 | pgAdmin |
 | +4 | 13004 | PostgreSQL |
@@ -91,6 +92,8 @@ Init picks the base port (default 13000). Every service lives at an offset from 
 | +6 | 13006 | RustFS Console |
 | +7 | 13007 | MailPit SMTP |
 | +8 | 13008 | MailPit web UI |
+| +9 | 13009 | Aspire Dashboard OTLP endpoint |
+| +10 | 13010 | Aspire resource service |
 
 Port conflicts show up when the AppHost starts: see [Port already in use](troubleshooting.md#port-already-in-use).
 

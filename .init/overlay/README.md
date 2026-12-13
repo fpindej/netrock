@@ -25,9 +25,9 @@ Aspire starts PostgreSQL, RustFS and MailPit as containers, then the API and the
 |---|---|
 | Frontend | http://localhost:{INIT_FRONTEND_PORT} |
 | API reference (Scalar) | http://localhost:{INIT_API_PORT}/scalar |
-| Aspire dashboard | https://localhost:17219 |
+| Aspire dashboard | https://localhost:{INIT_DASHBOARD_PORT} |
 
-pgAdmin, RustFS and MailPit use the ports right after the API port and are linked from the dashboard. The full port table is in [docs/troubleshooting.md](docs/troubleshooting.md).
+pgAdmin, RustFS and MailPit use the ports right after the API port and are linked from the dashboard. The full port table is in [docs/development.md](docs/development.md#services-and-ports).
 
 ### Development login
 

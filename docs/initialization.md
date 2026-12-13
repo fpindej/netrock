@@ -94,7 +94,7 @@ At the end, init prints the URLs and the dev login. In an interactive terminal i
 | bash | PowerShell | Default | Meaning |
 |---|---|---|---|
 | `-n`, `--name <Name>` | `-Name`, `-n` | prompted | Project name in PascalCase. Required with `--yes` |
-| `-p`, `--port <port>` | `-Port`, `-p` | `13000` | Base port; the stack uses base to base + 8 |
+| `-p`, `--port <port>` | `-Port`, `-p` | `13000` | Base port; the stack uses base to base + 10 |
 | `-e`, `--email <email>` | `-Email`, `-e` | `superuser@test.com` | Dev superuser email (also the login username) |
 | `--password <pw>` | `-Password` | `Superuser123!` | Dev superuser password. Prefer `NETROCK_INIT_PASSWORD` |
 | `-y`, `--yes` | `-Yes`, `-y` | off | No prompts; flags and defaults only. Never starts the app |
@@ -120,11 +120,11 @@ bash also accepts `--name=Acme`. PowerShell takes no positional arguments: `.\in
 | Input | Rule |
 |---|---|
 | Name | Starts with an uppercase letter, letters and digits only (`Acme`, `InvoiceHub`), at most 32 characters. Rejected: case variants of `MyProject` (such as `Myproject`) and `Program`, `Result`, `Task`, `Guid`, `Options`, `Serilog`, which break the build |
-| Port | Whole number from 1024 to 65527, no leading zeros. Base to base + 8 must be free |
+| Port | Whole number from 1024 to 65525, no leading zeros. Base to base + 10 must be free |
 | Email | `name@example.com` using letters, digits and `. _ + -`, at most 255 characters |
 | Password | 6 to 255 characters, at least one lowercase letter, one uppercase letter and one digit, no control characters |
 
-The slug is the name in kebab-case (`InvoiceHub` gives `invoice-hub`). It names the database, the Docker volumes and the storage bucket. Port offsets are listed in [Troubleshooting](troubleshooting.md#port-already-in-use).
+The slug is the name in kebab-case (`InvoiceHub` gives `invoice-hub`). It names the database, the Docker volumes and the storage bucket. Port offsets are listed in [Development](development.md#services-and-ports).
 
 An invalid value from a flag or environment variable exits 2. An invalid answer at a prompt is re-asked.
 
@@ -274,7 +274,7 @@ Unblock-File .\init.ps1
 
 ### `Ports in use`
 
-**Cause:** Something listens on one of the ports from base to base + 8 (another project, a dev server, a database).
+**Cause:** Something listens on one of the ports from base to base + 10 (another project, a dev server, a database).
 
 **Fix:** Stop it, or use the base port init suggests: `./init.sh --port 14000`. To find the process:
 

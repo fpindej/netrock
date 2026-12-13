@@ -5,6 +5,8 @@ var apiPort = int.TryParse(builder.Configuration["Ports:Api"], out var ap) ? ap 
 
 // Derive infrastructure ports from the base (frontend) port so the entire
 // stack lives in one predictable range - no collisions between projects.
+// The Aspire dashboard (+1), its OTLP endpoint (+9) and resource service (+10)
+// are set by init in Properties/launchSettings.json; keep resources off them.
 var pgAdminPort = frontendPort + 3;
 var postgresPort = frontendPort + 4;
 var storagePort = frontendPort + 5;

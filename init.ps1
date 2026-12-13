@@ -23,7 +23,7 @@
     Project name in PascalCase, e.g. Acme (prompted if omitted). Alias: -n.
 
 .PARAMETER Port
-    Base port 1024-65527 (default 13000); uses base to base+8. Alias: -p.
+    Base port 1024-65525 (default 13000); uses base to base+10. Alias: -p.
 
 .PARAMETER Email
     Dev superuser email (default superuser@test.com). Alias: -e.
@@ -168,7 +168,7 @@ project is rolled back to exactly how it was before.
 
 Options:
   -Name, -n <Name>      Project name in PascalCase, e.g. Acme (prompted if omitted)
-  -Port, -p <port>      Base port 1024-65527 (default 13000); uses base to base+8
+  -Port, -p <port>      Base port 1024-65525 (default 13000); uses base to base+10
   -Email, -e <email>    Dev superuser email (default superuser@test.com)
   -Password <pw>        Dev superuser password (default Superuser123!)
                         Prefer the NETROCK_INIT_PASSWORD environment variable
@@ -512,8 +512,8 @@ function Get-PortError {
     param([string]$Value)
     if (-not ($Value -cmatch '^[1-9][0-9]*\z')) { return 'Base port must be a whole number without leading zeros, e.g. 13000.' }
     $n = [long]0
-    if ($Value.Length -gt 6 -or -not [long]::TryParse($Value, [ref]$n) -or $n -lt 1024 -or $n -gt 65527) {
-        return 'Base port must be between 1024 and 65527 (the stack uses the base port up to base + 8).'
+    if ($Value.Length -gt 6 -or -not [long]::TryParse($Value, [ref]$n) -or $n -lt 1024 -or $n -gt 65525) {
+        return 'Base port must be between 1024 and 65525 (the stack uses the base port up to base + 10).'
     }
     return $null
 }
@@ -1191,7 +1191,7 @@ function Get-BranchText {
 
 function Get-PortSummary {
     $b = $script:BasePort
-    return ('frontend {0}, API {1}, pgAdmin {2}, Postgres {3}, RustFS {4}, RustFS console {5}, MailPit SMTP {6}, MailPit {7}' -f $b, ($b + 2), ($b + 3), ($b + 4), ($b + 5), ($b + 6), ($b + 7), ($b + 8))
+    return ('frontend {0}, Aspire dashboard {1}, API {2}, pgAdmin {3}, Postgres {4}, RustFS {5}, RustFS console {6}, MailPit SMTP {7}, MailPit {8}, Aspire OTLP {9}, Aspire resource service {10}' -f $b, ($b + 1), ($b + 2), ($b + 3), ($b + 4), ($b + 5), ($b + 6), ($b + 7), ($b + 8), ($b + 9), ($b + 10))
 }
 
 function Get-PlaceholderHostState {
@@ -1477,20 +1477,20 @@ function Test-PortBusy {
 
 function Get-StackPort {
     param([int]$Base)
-    return @($Base, ($Base + 2), ($Base + 3), ($Base + 4), ($Base + 5), ($Base + 6), ($Base + 7), ($Base + 8))
+    return @(0..10 | ForEach-Object { $Base + $_ })
 }
 
 function Test-Port {
     $busy = @(Get-StackPort $script:BasePort | Where-Object { Test-PortBusy $_ })
-    $last = $script:BasePort + 8
+    $last = $script:BasePort + 10
     if ($busy.Count -eq 0) {
         Write-Row 'ok' ('Ports {0}-{1} are free' -f $script:BasePort, $last)
         return
     }
     $suggestion = 0
     for ($i = 1; $i -le 20; $i++) {
-        $candidate = $script:BasePort + (10 * $i)
-        if (($candidate + 8) -gt 65535 -or $candidate -gt 65527) { break }
+        $candidate = $script:BasePort + (20 * $i)
+        if ($candidate -gt 65525) { break }
         $candBusy = @(Get-StackPort $candidate | Where-Object { Test-PortBusy $_ })
         if ($candBusy.Count -eq 0) { $suggestion = $candidate; break }
     }
@@ -1668,8 +1668,9 @@ function Write-Plan {
     Write-Heading 'Plan'
     Write-Host ('  Project     {0} (slug {1})' -f $script:ProjectName, $script:Slug)
     Write-Host ('  Folder      {0}' -f $script:RepoRoot)
-    Write-Host ('  Ports       frontend {0}, API {1}, pgAdmin {2}, Postgres {3},' -f $b, ($b + 2), ($b + 3), ($b + 4))
-    Write-Host ('              RustFS {0}, RustFS console {1}, MailPit SMTP {2}, MailPit {3}' -f ($b + 5), ($b + 6), ($b + 7), ($b + 8))
+    Write-Host ('  Ports       frontend {0}, Aspire dashboard {1}, API {2}, pgAdmin {3},' -f $b, ($b + 1), ($b + 2), ($b + 3))
+    Write-Host ('              Postgres {0}, RustFS {1}, RustFS console {2}, MailPit SMTP {3},' -f ($b + 4), ($b + 5), ($b + 6), ($b + 7))
+    Write-Host ('              MailPit {0}, Aspire OTLP {1}, Aspire resource service {2}' -f ($b + 8), ($b + 9), ($b + 10))
     $pw = '(as entered, dev only)'
     if ($script:SuperuserPassword -ceq $script:DefaultPassword) { $pw = '{0} (default, dev only)' -f $script:DefaultPassword }
     elseif ($script:PasswordSource -eq 'env') { $pw = '(from NETROCK_INIT_PASSWORD, dev only)' }
@@ -2214,7 +2215,10 @@ function Invoke-ConfigureStep {
     }
     $pairs = @(
         @('{INIT_FRONTEND_PORT}', [string]$script:BasePort),
+        @('{INIT_DASHBOARD_PORT}', [string]($script:BasePort + 1)),
         @('{INIT_API_PORT}', [string]($script:BasePort + 2)),
+        @('{INIT_OTLP_PORT}', [string]($script:BasePort + 9)),
+        @('{INIT_RESOURCE_SERVICE_PORT}', [string]($script:BasePort + 10)),
         @('{INIT_PROJECT_SLUG}', $script:Slug),
         @('{INIT_JWT_SECRET}', $jwt),
         @('{INIT_ENCRYPTION_KEY}', $enc)
@@ -2487,7 +2491,7 @@ function Write-Summary {
     Write-Host ('  API reference     http://localhost:{0}/scalar' -f ($b + 2))
     Write-Host ('  MailPit           http://localhost:{0}' -f ($b + 8))
     Write-Host ('  pgAdmin           http://localhost:{0}' -f ($b + 3))
-    Write-Host '  Aspire dashboard  https://localhost:17219 (sign-in link is printed in the console)'
+    Write-Host ('  Aspire dashboard  https://localhost:{0} (sign-in link is printed in the console)' -f ($b + 1))
     Write-Host ''
     Write-Host ('Dev-only login (seeded from src/backend/{0}.WebApi/appsettings.Development.json;' -f $n)
     Write-Host 'never use it outside local development)'

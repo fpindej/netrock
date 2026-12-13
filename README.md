@@ -99,7 +99,7 @@ Sign in as the Superuser, the platform operator with full access, using the cred
 
 | Service | URL |
 |---|---|
-| Aspire Dashboard | Shown in the console; links API docs, pgAdmin and RustFS |
+| Aspire Dashboard | `https://localhost:<BASE_PORT + 1>` (sign-in link in the console); links API docs, pgAdmin and RustFS |
 | Frontend | `http://localhost:<BASE_PORT>` (default `http://localhost:13000`) |
 | MailPit (email testing) | `http://localhost:<BASE_PORT + 8>` |
 | Everything else | [Services and ports](docs/development.md#services-and-ports) |
