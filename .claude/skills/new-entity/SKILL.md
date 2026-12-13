@@ -1,52 +1,75 @@
 ---
-description: Create a backend entity with EF Core configuration and migration
+description: Add a persisted domain type - a new table, BaseEntity subclass, EF Core configuration, DbSet in MyProjectDbContext, or an EF migration. Covers the entity skeleton and the template-versus-derived-project migration rule.
 user-invocable: true
 ---
 
-Creates a new backend entity with EF Core configuration and migration.
+No `BaseEntity` subclass exists yet: `src/backend/MyProject.Domain/Entities/` holds only `BaseEntity.cs`, and every persisted model today is an Infrastructure model with a plain `IEntityTypeConfiguration`. Start from the skeleton below. For property mapping only, copy `src/backend/MyProject.Infrastructure/Features/Authentication/Configurations/EmailTokenConfiguration.cs` (enum as string, `IsUsed` -> `Used`) and `RefreshTokenConfiguration.cs`. Those are not `BaseEntityConfiguration` subclasses, and `EmailTokenConfiguration` is missing the enum `HasComment`, so do not copy that part.
 
-Infers entity name, properties, feature name, and enum values from context. Asks only if the entity's purpose or key properties are genuinely ambiguous.
+## Skeleton
 
-## Templates
+```csharp
+// src/backend/MyProject.Domain/Entities/Order.cs - must be public (AccessModifierTests.DomainEntities_ShouldBePublic)
+namespace MyProject.Domain.Entities;
 
-Use these as starting points - fill in the specifics from context:
-- [Entity class template](assets/entity.cs.md)
-- [EF Core configuration template](assets/configuration.cs.md)
+/// <summary>...</summary>
+public class Order : BaseEntity
+{
+    /// <summary>Required by EF Core.</summary>
+    protected Order() { }
 
-## Conventions
+    /// <summary>...</summary>
+    public Order(string name)
+    {
+        Id = Guid.NewGuid();   // Id is protected init on BaseEntity
+        Name = name;
+    }
 
-- **Boolean properties**: Use `Is*` prefix in C# (e.g. `IsUsed`, `IsInvalidated`) per .NET convention, but map to prefix-free DB column names via `HasColumnName` (e.g. `Used`, `Invalidated`) to keep the schema clean.
+    /// <summary>...</summary>
+    public string Name { get; private set; } = string.Empty;   // string? when optional
+    /// <summary>...</summary>
+    public bool IsArchived { get; private set; }               // Is*/Has* in C#
+    /// <summary>...</summary>
+    public OrderStatus Status { get; private set; }            // enum with explicit integer values
+    /// <summary>...</summary>
+    public ICollection<OrderLine> Lines { get; private set; } = [];
+}
 
-## Steps
+// src/backend/MyProject.Infrastructure/Features/Orders/Configurations/OrderConfiguration.cs
+namespace MyProject.Infrastructure.Features.Orders.Configurations;   // base class: MyProject.Infrastructure.Persistence.Configurations
 
-**Domain:**
+/// <summary>...</summary>
+internal class OrderConfiguration : BaseEntityConfiguration<Order>
+{
+    /// <inheritdoc />
+    protected override void ConfigureEntity(EntityTypeBuilder<Order> builder)
+    {
+        builder.Property(x => x.Name).IsRequired().HasMaxLength(200);
+        builder.Property(x => x.IsArchived).HasColumnName("Archived");   // prefix-free column
+        builder.Property(x => x.Status)
+            .HasConversion<string>()
+            .HasMaxLength(50)
+            .HasComment("Values: Draft, Placed, Shipped");
+    }
+}
+```
 
-1. Create `src/backend/MyProject.Domain/Entities/{Entity}.cs`:
-   - Extend `BaseEntity`, private setters, protected parameterless ctor, public ctor with `Id = Guid.NewGuid()`
-2. If enums: create alongside entity with explicit integer values
-3. Add `Error` entries (snake_case code + message) to `src/backend/MyProject.Shared/ErrorMessages.cs`
+`BaseEntityConfiguration<T>` already sets the key, audit columns, the `IsDeleted` index and the soft-delete query filter. `AuditingInterceptor` fills the audit and soft-delete columns. Configurations are picked up by `ApplyConfigurationsFromAssembly`. State changes go through methods on the entity, never public setters.
 
-**Infrastructure:**
+## Couplings
 
-4. Create EF config `Infrastructure/Features/{Feature}/Configurations/{Entity}Configuration.cs`:
-   - Extend `BaseEntityConfiguration<T>`, mark `internal`, `.HasComment()` on enum columns
-   - For boolean properties: map with `.HasColumnName("PrefixFree")` to keep DB schema clean
-5. Add `DbSet<{Entity}>` to `Infrastructure/Persistence/MyProjectDbContext.cs`
-6. Run migration:
-   ```bash
-   dotnet ef migrations add Add{Entity} \
-     --project src/backend/MyProject.Infrastructure \
-     --startup-project src/backend/MyProject.WebApi \
-     --output-dir Persistence/Migrations
-   ```
+- Add `DbSet<T>` to `src/backend/MyProject.Infrastructure/Persistence/MyProjectDbContext.cs`.
+- Use the default `public` schema. Named schemas are only for the existing groups (`auth`, `audit`, `hangfire`).
+- Use `IBaseEntityRepository<T>` (open-generic registration) unless the entity needs a custom repository.
+- Client-facing failures get `Error` entries in `src/backend/MyProject.Shared/ErrorMessages.cs`. The code is `{nested_class}_{field_name}` in snake_case; `ErrorMessagesTests` enforces the format and global uniqueness.
+- The first real subclass unblocks the skipped `src/backend/tests/MyProject.Component.Tests/Persistence/BaseEntityRepositoryTests.cs` (issue #174).
 
-**Dockerfile:**
+## Migration
 
-7. If a new project was added that WebApi references, add its `.csproj` COPY line to the Dockerfile restore layer - otherwise `dotnet restore` fails in Docker builds.
+- **Template** (`init.sh` at the repo root, no `Persistence/Migrations` folder): no migrations are committed. `init.sh` wipes the folder and creates the `Initial` migration for a derived project. Add no migration. List the schema change under Heads-up in the PR body so derived projects add the migration (/create-pr, `.claude/skills/create-pr/SKILL.md`).
+- **Derived project** (`Persistence/Migrations` exists): run `dotnet tool restore` (dotnet-ef is a local tool in `.config/dotnet-tools.json`), then:
+  ```bash
+  dotnet ef migrations add {Name} --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
+  ```
+  In development, the API applies migrations at startup (`InitializeDatabaseAsync`).
 
-**Verify and commit:**
-
-8. `dotnet build src/backend/MyProject.slnx` - fix errors, loop until green
-9. Commit: `feat({feature}): add {Entity} entity and EF configuration`
-
-> This skill stops at Infrastructure. Use `/new-endpoint` to add service, controller, and API surface.
+Service, controller and API surface: /new-endpoint (`.claude/skills/new-endpoint/SKILL.md`).

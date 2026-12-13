@@ -1,0 +1,51 @@
+# MyProject
+
+<!-- Describe MyProject in one or two sentences. -->
+
+A .NET 10 API (Clean Architecture) with a SvelteKit (Svelte 5) frontend, created from the NETrock template.
+
+## Quick Start
+
+### Prerequisites
+
+- Docker, running
+- .NET 10 SDK (the exact version is pinned in `global.json`)
+- Node.js 24 or later, with pnpm enabled through `corepack enable`
+- Git
+
+### Run
+
+```bash
+dotnet run --project src/backend/MyProject.AppHost
+```
+
+Aspire starts PostgreSQL, RustFS and MailPit as containers, then the API and the frontend dev server. The dashboard sign-in link appears in the console.
+
+| Service | URL |
+|---|---|
+| Frontend | http://localhost:{INIT_FRONTEND_PORT} |
+| API reference (Scalar) | http://localhost:{INIT_API_PORT}/scalar |
+| Aspire dashboard | https://localhost:17219 |
+
+pgAdmin, RustFS and MailPit use the ports right after the API port and are linked from the dashboard. The full port table is in [docs/troubleshooting.md](docs/troubleshooting.md).
+
+### Development login
+
+A superuser is seeded for local development from `src/backend/MyProject.WebApi/appsettings.Development.json` (`Seed:Users`). It exists only for local development: never reuse these credentials anywhere else. See [docs/before-you-ship.md](docs/before-you-ship.md).
+
+## Documentation
+
+| Document | Covers |
+|---|---|
+| [docs/development.md](docs/development.md) | Daily workflow, debugging, tests |
+| [docs/architecture.md](docs/architecture.md) | Layers, dependencies, request flow |
+| [docs/features.md](docs/features.md) | What the backend and frontend provide |
+| [docs/security.md](docs/security.md) | Authentication, authorization, PII handling |
+| [docs/before-you-ship.md](docs/before-you-ship.md) | Checklist before any deployment |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | Common problems and fixes |
+| [CLAUDE.md](CLAUDE.md) | Conventions (also used by Claude Code) |
+| [FILEMAP.md](FILEMAP.md) | Which files to update together |
+
+## License
+
+See [LICENSE](LICENSE).

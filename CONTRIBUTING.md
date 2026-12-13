@@ -1,119 +1,87 @@
 # Contributing to NETrock
 
-Thanks for your interest in contributing! NETrock is a production-grade template, so we hold contributions to the same standard as the existing codebase.
+> **Covers:** how to send bugs, ideas and code to the NETrock template repo. **Read this if:** you want to improve NETrock itself, not build your own app from it.
 
-> **Security issues?** Please report them privately - see [SECURITY.md](SECURITY.md).
+**TL;DR**
+- Work in template form: never run init on the branch you open a PR from.
+- Run the backend and frontend checks before every PR.
+- Use Conventional Commits: `type(scope): imperative description`.
+- Open an issue first for new dependencies, architecture, auth/permission or init script changes.
+
+> **Security issues?** Report them privately, see [SECURITY.md](SECURITY.md).
 >
 > All participants are expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Getting Started
 
-1. **Fork the repository** and clone your fork
-2. **Run the init script** - `./init.sh` (macOS/Linux) or `.\init.ps1` (Windows)
-3. **Start Aspire** - `dotnet run --project src/backend/MyProject.AppHost`
-4. **Read the docs** - at minimum, read [`CLAUDE.md`](CLAUDE.md) before making changes
+1. **Fork the repository** and clone your fork. Prerequisites are in the [README Quick Start](README.md#quick-start).
+2. **Do not run init on your PR branch.** Init renames the project, deletes the init scripts and template-only workflows, and commits by default, so the branch can no longer produce a template PR. Init itself is documented in [docs/initialization.md](docs/initialization.md).
+3. **Read the docs.** At minimum, read [`CLAUDE.md`](CLAUDE.md) before making changes.
 
-## How to Contribute
+### Checking a change in the running app
 
-### Reporting Bugs
+The template form cannot run the full stack. For runtime or browser checks, instantiate a throwaway copy, then revert it:
 
-Open a [GitHub issue](https://github.com/fpindej/netrock/issues) with:
-- What you expected to happen
-- What actually happened
-- Steps to reproduce
-- Your environment (OS, .NET version, Node version, Docker version)
+1. Commit your changes (the reset below destroys uncommitted work) and record the commit:
 
-### Suggesting Features
+   ```bash
+   PRE_INIT_SHA=$(git rev-parse HEAD)
+   ```
 
-Open an issue with the `enhancement` label. Explain:
-- The problem you're solving
-- Why it belongs in a template (vs. being project-specific)
-- How it fits with the existing architecture
+2. Instantiate without committing, building or launching Aspire (Windows: `.\init.ps1 -Name VerifyApp -Yes -NoCommit -NoBuild -NoAspire`), then run it:
 
-Not every feature belongs in a template. NETrock provides a solid foundation - features that are highly project-specific or opinionated toward a particular business domain are better added after initialization.
+   ```bash
+   ./init.sh --name VerifyApp --yes --no-commit --no-build --no-aspire
+   dotnet run --project src/backend/VerifyApp.AppHost
+   ```
 
-### Submitting Code
+3. Stop Aspire and revert:
 
-1. **Create a branch** from `master` - never push directly to `master`
-2. **Follow the conventions** documented in [`CLAUDE.md`](CLAUDE.md) and the convention skills in [`.claude/skills/`](.claude/skills/)
-3. **Run all checks** before opening a PR:
+   ```bash
+   git reset --hard "$PRE_INIT_SHA"
+   ```
 
-```bash
-# Backend
-dotnet build src/backend/MyProject.slnx
-dotnet test src/backend/MyProject.slnx -c Release
+4. Delete what the reset leaves behind: untracked files, the gitignored `bin`/`obj` output under `src/backend/VerifyApp.*` and `src/backend/tests/VerifyApp.*`, and the Docker containers and volumes the run created.
 
-# Frontend
-cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
-```
+Apply fixes in the template files, commit, and repeat if needed.
 
-4. **Open a PR** against `master` with a clear description of what changed and why
-5. **Use Conventional Commits**: `type(scope): imperative description`
+## Reporting Bugs and Ideas
+
+Use the **Bug Report** or **Feature Request** form on [GitHub Issues](https://github.com/fpindej/netrock/issues). The forms ask for what is needed.
+
+Not every feature belongs in a template. NETrock provides the foundation; features that are highly project-specific or tied to one business domain are better added after initialization.
+
+## Submitting Code
+
+1. **Create a branch** from `master`. Never push directly to `master`.
+2. **Follow the conventions** in [`CLAUDE.md`](CLAUDE.md) and the path-scoped rules in [`.claude/rules/`](.claude/rules/) (`backend.md`, `frontend.md`, `infra.md`). Use the procedures in [`.claude/skills/`](.claude/skills/) when adding entities, endpoints or pages (type `/` to list them), and check [FILEMAP.md](FILEMAP.md) for change impact ("when you change X, also update Y").
+3. **Keep the init scripts in sync.** `init.sh` and `init.ps1` must behave identically (same steps, messages, flags and exit codes, see [docs/initialization.md](docs/initialization.md)), so change both in the same PR. When you change README.md, SECURITY.md, CONTRIBUTING.md or the issue templates, check whether the project-neutral copies in `.init/overlay/` need the same change.
+4. **Regenerate API types** after a backend API change with the `/gen-types` skill (`bash .claude/skills/gen-types/scripts/generate.sh` from the repo root; no running API needed).
+5. **Run all checks** before opening a PR (the commands in the `CLAUDE.md` Verification section, also listed in [Development: Verify Before a PR](docs/development.md#verify-before-a-pr)). The architecture tests run in `dotnet test` and fail it on dependency violations.
+6. **Open a PR** against `master` and fill in the PR template.
+7. **Use Conventional Commits**: `type(scope): imperative description`
    - `feat(backend): add webhook support`
    - `fix(frontend): prevent double-submit on login`
    - `docs: update deployment guide`
 
 ## Code Standards
 
-These are non-negotiable. PRs that don't follow them will be requested to change.
+The binding rules are the [`CLAUDE.md` Hard Rules](CLAUDE.md#hard-rules), for every change, human or AI-written. They live only there, so they cannot drift. PRs that do not follow them will be asked to change.
 
-### Backend (.NET)
-
-- `Result`/`Result<T>` for all fallible operations - never throw for business logic
-- `TimeProvider` (injected) - never `DateTime.UtcNow` or `DateTimeOffset.UtcNow`
-- C# 13 `extension(T)` syntax for new extension methods
-- Never `null!` - fix the design instead
-- Typed DTOs only - `ProblemDetails` (RFC 9457) for all error responses, never anonymous objects or raw strings
-- `internal` on all Infrastructure service implementations
-- XML docs (`/// <summary>`) on all public and internal API surface
-- `System.Text.Json` only - never `Newtonsoft.Json`
-- NuGet versions in `Directory.Packages.props` only - never in `.csproj` files
-- All tests must pass
-
-### Frontend (SvelteKit)
-
-- Svelte 5 Runes only: `$props`, `$state`, `$derived`, `$effect` - never `export let`
-- `interface Props` + `$props()` - never `$props<{...}>()`
-- Logical CSS only: `ms-*`/`me-*`/`ps-*`/`pe-*` - never `ml-*`/`mr-*`/`pl-*`/`pr-*`
-- No `any` type - define proper interfaces
-- Feature folders in `$lib/components/{feature}/` with barrel `index.ts`
-- Never hand-edit `v1.d.ts` - regenerate with `pnpm run api:generate`
-
-### Cross-Cutting
-
-- Security restrictive by default - deny first, open selectively
-- Don't introduce dependencies without discussion - open an issue first
-- Update documentation if your change affects conventions, file maps, or workflows
+- Conventions and traps per stack: [`.claude/rules/`](.claude/rules/) (`backend.md`, `frontend.md`, `infra.md`).
+- All tests pass, and behaviour changes come with tests.
+- Update the docs when your change affects conventions, file maps or workflows.
 
 ## What Makes a Good Contribution
 
-**Great contributions:**
-- Bug fixes with tests that reproduce the issue
-- Security improvements
-- Performance improvements with benchmarks
-- Documentation improvements
-- Test coverage for untested edge cases
-- Accessibility improvements in the frontend
-
-**Contributions that need discussion first:**
-- New dependencies (NuGet packages, npm packages)
-- Architectural changes
-- New infrastructure services
-- Changes to the auth/permission system
-- Changes to the init script
-
-**Probably doesn't belong in the template:**
-- Business-domain-specific features (e-commerce, CMS, etc.)
-- Alternative database providers
-- Alternative frontend frameworks
-- Features that only apply to specific hosting providers
-
-## Development Tips
-
-- Use `.claude/skills/` procedures when adding entities, endpoints, or pages (type `/` to list available skills)
-- Check [FILEMAP.md](FILEMAP.md) for change impact - "when you change X, also update Y"
-- The architecture tests will catch dependency violations at build time
-- Run `pnpm run api:generate` after any backend API change
+| Welcome | Discuss first (open an issue) | Probably not for the template |
+|---|---|---|
+| Bug fixes with tests that reproduce the issue | New dependencies (NuGet or npm packages, test frameworks) | Business-domain features (e-commerce, CMS, etc.) |
+| Security improvements | Architectural changes | Alternative database providers |
+| Performance improvements with benchmarks | New infrastructure services | Alternative frontend frameworks |
+| Documentation improvements | Changes to the auth/permission system | Features that only apply to specific hosting providers |
+| Test coverage for untested edge cases | Changes to the init script | |
+| Accessibility improvements in the frontend | | |
 
 ## Questions?
 
@@ -123,3 +91,5 @@ These are non-negotiable. PRs that don't follow them will be requested to change
 ## License
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).
+
+Back to the [README](README.md) / [docs index](README.md#documentation).

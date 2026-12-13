@@ -79,13 +79,13 @@ public class ApplicationRoleScopeColumnTests
 
         var sql = ApplicationBuilderExtensions.RolesWithUnknownScope(context).ToQueryString();
 
-        Assert.Equal(
-            """
+        // Normalize both sides: on a CRLF checkout the raw literal itself contains \r\n
+        const string expected = """
             SELECT r."Name"
             FROM auth."Roles" AS r
             WHERE r."Scope" NOT IN ('Tenant', 'Platform')
-            """,
-            sql.ReplaceLineEndings("\n"));
+            """;
+        Assert.Equal(expected.ReplaceLineEndings("\n"), sql.ReplaceLineEndings("\n"));
     }
 
     [Fact]

@@ -1,81 +1,72 @@
 # Features
 
-> Back to [README](../README.md)
+> **Covers:** a catalogue of everything NETrock already ships. **Read this if:** you are evaluating NETrock, or you are about to build something and want to check it does not exist yet (or find an implementation to copy).
 
-## Backend - .NET 10 / C# 13
+**TL;DR**
+- **Backend:** cookie sessions, 2FA, 10 OAuth providers, permissions with role levels, admin API, background jobs, email, file storage and an audit trail.
+- **Frontend:** a SvelteKit reference client with auth pages, an admin UI, a command palette and i18n.
+- **Infrastructure:** one-command local stack with Aspire, production Dockerfiles, CI and Dependabot.
+- Each row links to the code to copy or the doc that explains it.
 
-| Feature | Implementation |
-|---|---|
-| **Clean Architecture** | Domain, Application, Infrastructure, WebApi - with [architecture tests](../src/backend/tests/MyProject.Architecture.Tests) enforcing dependency rules at build time |
-| **Authentication** | JWT in HttpOnly cookies, refresh token rotation with reuse detection (stolen token revokes entire family) and a short reuse grace period for concurrent refreshes, security stamp validation, remember-me persistent sessions |
-| **Two-Factor Authentication** | TOTP-based 2FA with QR code setup, 6-digit verification, 10 single-use recovery codes, challenge token flow (login returns challenge, client submits TOTP code), admin can disable 2FA for locked-out users with automatic session revocation and notification email |
-| **OAuth / External Login** | OAuth 2.0 / OIDC external authentication with 10 providers out of the box - Google, GitHub, Discord, Apple, Microsoft, Facebook, LinkedIn, GitLab, Slack, and Twitch. Manual `HttpClient`-based code exchange (no ASP.NET middleware). Auto-links accounts by verified email. 2FA is bypassed for OAuth logins (provider already verified identity). Provider credentials stored with AES-256-GCM encryption |
-| **OAuth Admin Management** | The platform operator configures OAuth providers entirely from the UI - enable/disable providers, set client ID and secret, configure scopes and endpoints, test connection with a single click. No redeploy required. Credentials encrypted at rest with AES-256-GCM |
-| **Authorization** | Permission-based with custom roles - atomic permissions (`users.view`, `roles.manage`, ...) assigned per role, enforced via `[RequirePermission]` attribute. Roles and permissions are `Tenant` or `Platform` scope: the platform operator role (Superuser, platform-scope with `GrantsAllPermissions`) has implicit full access via a wildcard permission claim, and a tenant role never grants a platform permission |
-| **Role Hierarchy** | Data-driven, gapped ranks (Superuser 300 > Admin 200 > User 100; custom roles default to 0 and can be ranked in between, so a staff role can outrank plain users) - privilege escalation prevention, self-protection rules, system role guards, lockout protection for the last platform operator. Custom roles with any set of tenant permissions, managed only by callers who outrank the role and hold every permission it grants |
-| **Rate Limiting** | Global + per-endpoint policies (registration, auth, sensitive operations, admin mutations), configurable fixed-window with IP and user partitioning |
-| **Validation** | FluentValidation + Data Annotations, flowing constraints into OpenAPI spec and generated TypeScript types |
-| **Caching** | HybridCache (in-process L1) with auto-invalidation via EF Core interceptor, stampede protection, key management |
-| **Database** | PostgreSQL + EF Core with soft delete, full audit trail (created/updated/deleted by + at), global query filters |
-| **Audit Trail** | Append-only audit events table with JSONB metadata, action constants covering auth, account, admin, role, OAuth, and background job operations. Admin per-user view (your own trail, or users you outrank) and user self-activity log |
-| **API Documentation** | OpenAPI spec + Scalar UI, with custom transformers for enums, nullable types, numeric schemas, and camelCase query params |
-| **Error Handling** | Result pattern for business logic, `ProblemDetails` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) on every error response with a stable machine-readable `code` extension alongside the human-readable `detail` |
-| **Logging** | Serilog bridged to OpenTelemetry with structured request logging, correlation, actor tags on request and recurring job logs (`UserId`, `ActorScope`, no PII), and Aspire Dashboard |
-| **Account Management** | Registration with CAPTCHA, login/logout, remember me, email verification, password reset, profile updates with avatar upload, account deletion, connected OAuth accounts management, set password for OAuth-only users |
-| **Admin Panel API** | Tenant administration: user CRUD with search/pagination, role assignment with hierarchy enforcement, custom role management with permission editor, per-role authority for the caller (can manage, lock reason, missing and grantable permissions, allowed rank range) and the caller's own rank, a per-user role-assignment view (rank relation, removable and assignable roles with lock reasons), 2FA management. Platform operation, for the platform operator only: background job management and OAuth provider configuration |
-| **Background Jobs** | Hangfire with PostgreSQL persistence - recurring jobs via `IRecurringJobDefinition`, fire-and-forget, job dashboard in the admin Platform section with trigger/pause/resume/remove/restore (each action audited), persistent pause state |
-| **Email** | MailKit SMTP with configurable enable/disable toggle, Fluid (Liquid) template engine with shared HTML base layout. Resilient delivery: when job scheduling is enabled, sends are queued as Hangfire jobs with automatic retries and exponential backoff (5 attempts, 30s to 1h), failed sends stay in Hangfire storage (visible in the development dashboard) for manual retry. Templates for verification, password reset, admin-initiated reset, invitation, and 2FA disable notification. MailPit integration for local email testing via Aspire |
-| **File Storage** | S3-compatible blob storage via `IFileStorageService` - RustFS locally, any S3 provider in production (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2). Avatar upload with SkiaSharp image processing (resize to 512x512, WebP compression) |
-| **PII Compliance** | `users.view_pii` permission gates personal data visibility. Emails masked to `j***@g***.com`, phone numbers to `***`. Self-view exemption. No PII in logs, URLs, or error responses |
-| **Health Checks** | `/health` (all), `/health/ready` (DB + S3), `/health/live` (liveness) - Docker healthcheck integration |
-| **Search** | User lookup with search and pagination, PostgreSQL trigram similarity function pre-registered for custom use |
-| **Testing** | 4 test projects - unit, component (mocked services), API integration (WebApplicationFactory), architecture enforcement. Comprehensive coverage of auth flows, 2FA, OAuth, permissions, rate limiting, and response contracts |
+## Backend
 
-## Frontend - SvelteKit / Svelte 5
+| Feature | What you get | Where |
+|---|---|---|
+| **Clean Architecture** | Domain, Application, Infrastructure and WebApi layers. Architecture tests fail `dotnet test` on a broken dependency rule. | [Layers](architecture.md#layers) |
+| **Authentication** | JWT in HttpOnly cookies, refresh token rotation with reuse detection, security stamp validation, remember me. | [Sign-in and Sessions](security.md#sign-in-and-sessions) |
+| **Two-Factor Authentication** | TOTP with QR setup, 10 recovery codes, a challenge flow. Admins can disable it for locked-out users. | [Two-Factor Authentication](security.md#two-factor-authentication) |
+| **OAuth / External Login** | 10 providers: Google, GitHub, Discord, Apple, Microsoft, Facebook, LinkedIn, GitLab, Slack, Twitch. Configured in the admin UI, no redeploy. | [External Login (OAuth)](security.md#external-login-oauth) |
+| **Authorization and Role Levels** | Atomic permissions per role via `[RequirePermission]`. Roles ordered in levels, Superuser (the platform operator) on top. Custom roles. | [Authorization](security.md#authorization), [`AppPermissions.cs`](../src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs) |
+| **Rate Limiting** | Global limit plus registration, auth, sensitive and admin-mutation policies, partitioned by user or IP. | [Rate Limits](security.md#rate-limits) |
+| **Validation** | FluentValidation and Data Annotations, flowing into the OpenAPI spec and generated TypeScript types. | Next to request DTOs in [`WebApi/Features`](../src/backend/MyProject.WebApi/Features) |
+| **Caching** | In-process HybridCache with stampede protection; an EF Core interceptor invalidates user entries. | [`Infrastructure/Caching`](../src/backend/MyProject.Infrastructure/Caching) |
+| **Database** | PostgreSQL with EF Core. `BaseEntity` gives entities you add soft delete, audit fields and a query filter. | [`BaseEntity.cs`](../src/backend/MyProject.Domain/Entities/BaseEntity.cs) |
+| **Audit Trail** | Append-only events with JSONB metadata, a per-user admin view and a self activity log. | [Data Protection & Audit](security.md#data-protection--audit), [`AuditActions.cs`](../src/backend/MyProject.Application/Features/Audit/AuditActions.cs) |
+| **API Documentation** | OpenAPI spec and Scalar UI, with schema and camelCase query transformers. | [`Features/OpenApi`](../src/backend/MyProject.WebApi/Features/OpenApi) |
+| **Error Handling** | `Result` for business logic; every error is ProblemDetails ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) with a stable `code`. | [`Result.cs`](../src/backend/MyProject.Shared/Result.cs) |
+| **Logging** | Serilog bridged to OpenTelemetry. Request logs carry `ActorScope` and, for signed-in callers, `UserId`; recurring job logs carry `ActorScope` `system`. | [`Infrastructure/Logging`](../src/backend/MyProject.Infrastructure/Logging) |
+| **Account Management** | Registration with CAPTCHA, email verification, password reset, profile and avatar, account deletion, connected OAuth accounts, password setup for OAuth-only users. | [`Features/Authentication`](../src/backend/MyProject.WebApi/Features/Authentication), [`Features/Users`](../src/backend/MyProject.WebApi/Features/Users) |
+| **Admin Panel API** | Users, role assignment, custom roles, 2FA management. Per-role authority for the caller (can manage, lock reason, missing and grantable permissions, allowed rank range) and the caller's own rank. Per-user role-assignment view (rank relation, removable and assignable roles with lock reasons). Superuser only: background jobs and OAuth providers. | [`WebApi/Features/Admin`](../src/backend/MyProject.WebApi/Features/Admin) |
+| **Background Jobs** | Hangfire on PostgreSQL: recurring (`IRecurringJobDefinition`) and fire-and-forget jobs. Trigger, pause, resume, remove and restore are audited. | [`Features/Jobs`](../src/backend/MyProject.Infrastructure/Features/Jobs) |
+| **Email** | MailKit SMTP and Fluid (Liquid) templates. With jobs enabled, sends retry through Hangfire (up to 5 retries, 30 s to 1 h apart). | [`Email/Templates`](../src/backend/MyProject.Infrastructure/Features/Email/Templates) |
+| **File Storage** | S3-compatible storage behind `IFileStorageService`: RustFS locally, any S3 provider in production. | [`IFileStorageService.cs`](../src/backend/MyProject.Application/Features/FileStorage/IFileStorageService.cs) |
+| **PII Compliance** | `users.view_pii` gates personal data; without it emails and phones are masked server-side. | [PII Compliance](security.md#pii-compliance) |
+| **Health Checks** | `/health`, `/health/ready` and `/health/live` endpoints. | [Monitoring](before-you-ship.md#monitoring) |
+| **Search** | User search with pagination; the PostgreSQL trigram `similarity` function is registered for your queries. | [`StringExtensions.cs`](../src/backend/MyProject.Infrastructure/Persistence/Extensions/StringExtensions.cs) |
+| **Testing** | Unit, Component, API integration and Architecture test projects. | [Testing](architecture.md#testing) |
 
-| Feature | Implementation |
-|---|---|
-| **Svelte 5 Runes** | Modern reactivity with `$state`, `$derived`, `$effect` - no legacy stores or `export let` |
-| **Type-Safe API Client** | Generated from OpenAPI spec via `openapi-typescript` - backend changes break the build, not the user |
-| **shadcn-svelte UI** | Full component library built on bits-ui headless primitives - Button, Card, Dialog, Table, Sidebar, Command, Breadcrumb, InputOTP, Tooltip, and more. CSS variable theming with Tailwind CSS 4 |
-| **Command Palette** | Cmd+K (Mac) / Ctrl+K (Windows/Linux) command palette for quick navigation. Permission-gated - users only see pages they can access, with admin pages grouped into Administration and Platform. Keyboard shortcut help dialog (Shift+?) |
-| **OAuth Login** | "Sign in with" buttons for all configured providers, automatic redirect flow, connected accounts management in user settings, provider-specific icons |
-| **Two-Factor Authentication UI** | QR code TOTP setup wizard, shadcn InputOTP with auto-submit, recovery codes display with copy-to-clipboard, disable confirmation dialog |
-| **Automatic Token Refresh** | 401 interceptor with refresh and retry, transparent to components, thundering-herd protection |
-| **BFF Architecture** | Server-side API proxy handles cookies, CSRF validation, header filtering, and `X-Forwarded-For` propagation |
-| **i18n** | Paraglide JS - type-safe keys, compile-time validation, SSR-compatible, auto-detection via Accept-Language. Per-feature message files, add any locale |
-| **Security Headers** | CSP with nonce mode, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy on every response |
-| **Permission Guards** | Layout-level + page-level route guards, per-permission nav item filtering, component-level conditional rendering |
-| **Dark Mode** | Light/dark/system theme with localStorage persistence, FOUC prevention, CSS variable theming |
-| **Responsive Design** | Mobile-first with sidebar drawer, desktop content header with breadcrumbs, 44px touch targets on all interactive elements, logical CSS properties for RTL readiness, safe-area insets for notched devices |
-| **Loading States** | Skeleton components and loading spinners for async content throughout the admin panel |
-| **Error Handling** | Unified mutation error handler - rate limiting with visible cooldown timers, field-level validation with shake animations, generic errors with toast notifications |
-| **Admin UI** | Sidebar sections for Administration (users, roles) and Platform (jobs, OAuth providers). User table with search/pagination and PII masking, per-user audit trail, role card grid with a scope-aware permission editor (Platform badge, platform permissions hidden on tenant roles), job dashboard with execution history, OAuth provider management with toggle switches and test connection, 2FA management |
-| **Avatar Upload** | Drag-and-drop with client-side crop tool, preview, SkiaSharp server-side compression to WebP, S3 storage |
-| **Auth Pages** | Login with API health indicator, registration with a short-lived, names-only form draft (sessionStorage, 30-minute TTL), forgot/reset password flows, email verification - all with CAPTCHA integration and smooth transitions |
+## Frontend
+
+| Feature | What you get | Where |
+|---|---|---|
+| **Svelte 5 Runes** | `$state`, `$derived` and `$effect`; no legacy stores, no `export let`. | [Frontend rules](../.claude/rules/frontend.md) |
+| **Type-Safe API Client** | Types generated from the OpenAPI spec; a backend contract change breaks the build, not your users. | [`lib/api`](../src/frontend/src/lib/api) |
+| **shadcn-svelte UI** | Components on bits-ui primitives, themed with CSS variables and Tailwind CSS 4. | [`components/ui`](../src/frontend/src/lib/components/ui) |
+| **Command Palette** | Cmd+K / Ctrl+K navigation limited to pages you can access. Shift+? opens shortcut help. | [`CommandPalette.svelte`](../src/frontend/src/lib/components/layout/CommandPalette.svelte) |
+| **OAuth Login** | Buttons for enabled providers, the redirect flow and connected accounts in settings. | [`components/oauth`](../src/frontend/src/lib/components/oauth) |
+| **Two-Factor Authentication UI** | QR setup wizard, auto-submitting code input, copyable recovery codes, confirm before disabling. | [`components/settings`](../src/frontend/src/lib/components/settings) |
+| **Automatic Token Refresh** | On 401 it refreshes and retries; concurrent requests share one refresh. | [`auth/middleware.ts`](../src/frontend/src/lib/auth/middleware.ts) |
+| **BFF Proxy** | Server-side `/api/*` proxy: cookies, origin (CSRF) check, header allowlist, `X-Forwarded-For`. | [`routes/api/[...path]`](<../src/frontend/src/routes/api/[...path]/+server.ts>) |
+| **i18n** | Paraglide JS with type-safe keys, SSR and Accept-Language detection. Per-feature message files. | [Adding a Locale](development.md#adding-a-locale) |
+| **Security Headers** | CSP with nonces, X-Frame-Options, Referrer-Policy, Permissions-Policy; HSTS outside development. | [`svelte.config.js`](../src/frontend/svelte.config.js) (CSP), [`hooks.server.ts`](../src/frontend/src/hooks.server.ts) |
+| **Permission Guards** | Route guards, a permission-filtered nav and conditional rendering. | [`utils/permissions.ts`](../src/frontend/src/lib/utils/permissions.ts) |
+| **UX Polish** | Light, dark and system themes, mobile-first layout, 44px touch targets, skeletons, rate-limit cooldowns, toasts. | [`components/layout`](../src/frontend/src/lib/components/layout), [`components/ui`](../src/frontend/src/lib/components/ui), [`lib/state`](../src/frontend/src/lib/state) |
+| **Admin UI** | Administration (users, roles) and Platform (jobs, OAuth providers) sections, with PII masking and a per-user audit trail. | [`components/admin`](../src/frontend/src/lib/components/admin) |
+| **Avatar Upload** | Drag-and-drop with crop and preview. The server caps the longest side at 512 px and stores WebP in S3. | [`components/profile`](../src/frontend/src/lib/components/profile) |
+| **Auth Pages** | Login with an API health indicator, registration and forgot password with CAPTCHA, reset password and email verification. Registration keeps a names-only draft for 30 minutes. | [`components/auth`](../src/frontend/src/lib/components/auth) |
 
 ## Infrastructure & DevOps
 
-| Feature | Implementation |
-|---|---|
-| **Aspire Local Dev** | One `dotnet run` for the full stack - API, frontend (hot-reload), PostgreSQL, RustFS (S3 storage), MailPit (email testing), OpenTelemetry Dashboard with traces, logs, and metrics |
-| **Production Docker** | Multi-stage Dockerfiles for API (.NET) and frontend (Node), dev config stripping, non-root users, health probe binary. Deploy to any platform - Docker Compose, Coolify, Railway, Kubernetes |
-| **Init Script** | Interactive project bootstrapping - renames solution, configures ports, creates migration, launches Aspire. Works on macOS, Linux, and Windows |
-| **CI Pipeline** | GitHub Actions with smart path filtering - backend-only PRs skip frontend checks and vice versa (a change to `AuditActions.cs` or `AppPermissions.cs` also runs the frontend checks, whose tests require a label for every audit action and check each admin page's scope against its permission's). Coverage reports with ReportGenerator |
-| **Docker Validation** | CI validates image builds on Dockerfile/dependency changes, with layer caching |
-| **Dependabot** | Weekly NuGet, npm, and GitHub Actions updates with grouped minor+patch PRs |
-| **Environment Config** | `appsettings.json` defines all options, `appsettings.Development.json` provides working dev defaults, env vars override for production |
-| **Production Hardening** | Dev config stripping from production images, reverse proxy trust configuration, CORS startup safeguard (crashes on `AllowAllOrigins=true` in production) |
-| **Claude Code Skills** | 20+ native skills for development workflows - feature scaffolding, endpoint creation, PR management, design review, type generation. 13 specialized agents (engineers, reviewers, UX designer, product owner, tech writer), lifecycle hooks, and context files (`CLAUDE.md`, `FILEMAP.md`) for deep codebase understanding |
+| Feature | What you get | Where |
+|---|---|---|
+| **Aspire Local Dev** | One `dotnet run` starts the API, SvelteKit, PostgreSQL, RustFS, MailPit and the Aspire Dashboard. | [Local Development (Aspire)](development.md#local-development-aspire) |
+| **Production Docker** | Multi-stage Dockerfiles for API and frontend, non-root users; the API image includes a HealthProbe binary. | [API Dockerfile](../src/backend/MyProject.WebApi/Dockerfile), [frontend Dockerfile](../src/frontend/Dockerfile) |
+| **Project Initialization** | A one-time init script (macOS, Linux, Windows) renamed the solution, set the ports, generated the dev secrets and seed credentials, and created the initial migration, then removed itself. | Removed after init |
+| **CI Pipeline** | GitHub Actions with path filters, so backend-only PRs skip frontend checks and vice versa. ReportGenerator coverage. | [`ci.yml`](../.github/workflows/ci.yml) |
+| **Docker Validation** | CI builds the API or frontend image, with layer caching, when its Dockerfile or dependencies change. | [`docker.yml`](../.github/workflows/docker.yml) |
+| **Dependabot** | Weekly NuGet, npm and GitHub Actions updates; NuGet and npm minor and patch updates are grouped. | [`dependabot.yml`](../.github/dependabot.yml) |
+| **Environment Config** | `appsettings.json` defines every option, `appsettings.Development.json` holds dev values, env vars override both. | [Configuration](development.md#configuration) |
+| **Production Hardening** | Dev config stripped from images, reverse proxy trust, and a startup failure on `AllowAllOrigins=true` outside Development. | [Must Do](before-you-ship.md#must-do) |
+| **Claude Code** | 19 skills, path-scoped convention rules, 7 agents (an engineer, five reviewers, a tech writer), a `ship-pr` workflow and lifecycle hooks. | [`.claude/README.md`](../.claude/README.md) |
 
-## What Your Users Get
-
-NETrock is not just a developer tool - the included frontend delivers features that end users of your product interact with directly:
-
-- **Sign in with their existing accounts** - Google, GitHub, Discord, Apple, Microsoft, Facebook, LinkedIn, GitLab, Slack, Twitch. The platform operator enables providers from the UI without any redeploy
-- **Two-factor authentication** - TOTP setup with QR code, recovery codes for account recovery. Admins can disable 2FA for locked-out users
-- **Profile management** - Avatar upload with image cropping, profile editing, connected OAuth accounts management, password management
-- **Dark mode and language switching** - Light/dark/system theme, language auto-detection with manual override
-- **Keyboard-driven navigation** - Cmd+K command palette, global keyboard shortcuts, help dialog
-- **Mobile-ready** - Responsive design with touch-friendly targets, safe-area support for notched devices, sidebar drawer on mobile
-- **Security they can trust** - CAPTCHA on registration, visible rate limiting feedback, email verification, password reset flows
+Back to the [README](../README.md) / [docs index](../README.md#documentation).

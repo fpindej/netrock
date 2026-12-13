@@ -1,50 +1,47 @@
 ---
-description: Reviews a pull request for production-readiness. Use when reviewing PRs, checking code changes before merge, or when asked to evaluate a PR.
+description: Convention-aware production-readiness review of a pull request - dispatches the project's reviewer agents in parallel by changed paths, runs the cross-cutting and FILEMAP checks itself, and returns one verdict. Use when asked to review or evaluate a PR or a branch before merge.
 argument-hint: "[PR number or URL]"
 ---
 
-Reviews a pull request for production-readiness before merge. Runs in the main session so the reviewer agents can be dispatched in parallel (per CLAUDE.md delegation patterns).
-
-Argument: PR number or URL. If omitted, reviews the current branch's open PR.
+Runs in the main session, not `context: fork`: a forked Explore agent could not spawn the reviewer agents (2026-08-23). Research only, never modify files. For a generic pass without project reviewers use the built-in `/code-review`.
 
 **Current branch:** !`git branch --show-current`
 **Open PR for this branch:** !`gh pr view --json number,title,url --jq '"#\(.number) \(.title) - \(.url)"' 2>/dev/null || echo "(no open PR)"`
 
 ## Steps
 
-1. Resolve the PR: `gh pr view {number} --json number,title,headRefName,body`
-2. Get the diff and changed files: `gh pr diff {number}`, `gh pr view {number} --json files`
-3. Dispatch reviewer agents **in parallel** (one message, multiple Agent calls), scoped by what changed:
-   - `backend-reviewer` - if `src/backend/` changed
-   - `frontend-reviewer` - if `src/frontend/` changed
-   - `security-reviewer` - always
-   - `ux-designer` - if UI components or pages changed
-   Give each the PR number and the changed-file list for its scope. They preload the convention skills - do not restate conventions in the prompt.
-4. While reviewers run, perform the cross-cutting checks below yourself.
+1. Resolve the PR (argument, else the current branch's): `gh pr view {n} --json number,title,body,baseRefName,headRefName,files`.
+2. Write the diff to the scratchpad: `gh pr diff {n} > <scratchpad>/pr-{n}.diff`.
+3. Pick the review tree. If the PR head is the checked-out branch, use the current tree. Otherwise create a disposable worktree: `git fetch origin pull/{n}/head && git worktree add <scratchpad>/pr-{n} FETCH_HEAD`. Remove it at the end with `git worktree remove --force`.
+4. Dispatch the reviewers in one message, scoped by the changed paths:
 
-## Orchestrator Checks (cross-cutting)
+   | Reviewer | When |
+   |---|---|
+   | `backend-reviewer` | `src/backend/**` |
+   | `frontend-reviewer` | `src/frontend/**` |
+   | `ux-designer` | `src/frontend/src/routes/**`, `src/frontend/src/lib/components/**` (UI-visible changes) |
+   | `devops-reviewer` | `**/Dockerfile*`, `.github/**`, `src/backend/*.AppHost/**`, `src/backend/Directory.*.props`, `init.sh`, `init.ps1`, `.config/dotnet-tools.json`, `global.json` |
+   | `security-reviewer` | every PR |
 
-- **Intent**: does the code do what the PR description says?
-- **Cross-stack consistency**: backend DTO changes -> types regenerated (`v1.d.ts`), frontend consumers updated
-- **i18n**: new keys present in ALL locale directories
-- **Dockerfile**: new `.csproj` referenced by WebApi has a COPY line in the restore layer
-- **Completeness**: new flags/props consumed; no dead code introduced
-- **No em dashes (U+2014), no emojis** anywhere in the diff
-- **Tests**: behavior changes come with test changes
+   Each prompt carries the PR number and intent, the diff path, the review tree path, and that reviewer's slice of the changed files. Do not restate conventions. If the review tree is not the session's root, tell the reviewer to read `<tree>/CLAUDE.md` and the matching `<tree>/.claude/rules/{backend,frontend,infra}.md` first, because path-scoped rules only auto-load for the session's own tree. Mention that `api/auth/*` and `api/users` are unversioned on purpose, so it is not reported.
+5. While they run, do the checks below yourself.
 
-## Verdict Synthesis
+## Orchestrator checks
 
-Merge the reviewer reports and your own checks into one report:
+- **Intent**: the code does what the PR body says, and the body follows `/create-pr` (Heads-up lists contract changes and migrations).
+- **FILEMAP**: for each changed file that has a row in `FILEMAP.md` (Backend, Frontend and Cross-Stack Changes tables), confirm the listed consumers changed too. Use only FILEMAP entries; do not invent dependencies. Report each as `[OK]` or `[MISSING] <consumer>: <what it needs>`.
+- **Cross-stack**: a DTO or endpoint change comes with a regenerated `src/frontend/src/lib/api/v1.d.ts` and updated consumers. `AuditActions.cs` / `AppPermissions.cs` changes come with their frontend counterparts.
+- **i18n**: new keys exist in every locale directory.
+- **Dockerfile**: a new `.csproj` referenced by WebApi has a COPY line in the WebApi Dockerfile restore layer.
+- **Completeness**: new flags and props are consumed, no dead code, behaviour changes come with tests.
+- **Text**: no em dashes (U+2014) anywhere in the diff.
 
-- **PASS** - what looks good (brief, no padding)
-- **FAIL** - issues that MUST be fixed before merge (with file path and line, attributed to the reviewer that found them)
-- **WARN** - suggestions, not blockers
+## Verdict
 
-Final verdict: `REQUEST CHANGES` if any reviewer reported FAIL/CRITICAL/HIGH items or your checks found blockers; `APPROVE WITH SUGGESTIONS` if only WARN items; otherwise `APPROVE`.
+Merge the reviewer reports and your checks into one report, each finding attributed to its reviewer, with file and line:
 
-## Rules
+- **PASS**: what is solid, briefly.
+- **FAIL**: must fix before merge. Includes security CRITICAL/HIGH, devops BLOCKER and `[MISSING]` FILEMAP consumers.
+- **WARN**: suggestions, not blockers.
 
-- Research only - do NOT modify any files
-- Read actual source files when a finding needs context - not just the diff
-- Be thorough but not pedantic - flag real issues, not style nitpicks already handled by linters
-- For a quick generic pass without project reviewers, the built-in `/code-review` is also available; this skill is the convention-aware review
+Final verdict: `REQUEST CHANGES` if anything is in FAIL, `APPROVE WITH SUGGESTIONS` if only WARN, otherwise `APPROVE`. Read the source around a finding before keeping it; drop style nits that linters already cover.

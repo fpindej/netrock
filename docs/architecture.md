@@ -1,98 +1,193 @@
 # Architecture
 
-> Back to [README](../README.md)
+> **Covers:** how the pieces fit: components, layers, where code goes, the request path, where authority lives, tests and folders. **Read this if:** you are about to change code and want the mental model first.
 
-```
-Frontend (SvelteKit :5173)
-    |
-    |  /api/* proxy (catch-all server route)
-    |  Forwards cookies + headers, validates CSRF origin
-    v
-Backend API (.NET :8080)
-    |
-    |  Clean Architecture
-    |  WebApi -> Application <- Infrastructure -> Domain (+Shared)
-    |
-    |-- PostgreSQL           - EF Core, soft delete, audit trails, Hangfire storage
-    |-- RustFS               - S3-compatible blob storage (avatars, file uploads)
-    |-- Hangfire             - Recurring + fire-and-forget background jobs
-    |-- OAuth Providers      - Google, GitHub, Discord, Apple, Microsoft, Facebook, LinkedIn, GitLab, Slack, Twitch
-    |-- SMTP (MailKit)       - Transactional email with Fluid templates, queued via Hangfire with retries
-    +-- OpenTelemetry -------> Aspire Dashboard (local) / OTLP endpoint (production)
+**TL;DR**
+- An API-first .NET 10 monolith, with a SvelteKit frontend that proxies `/api/*` to it (BFF).
+- Clean Architecture layers. Architecture tests check the dependency direction, and a violation fails `dotnet test`.
+- Every error response is ProblemDetails (RFC 9457).
+- Authority is decided by one resolver and one evaluator: `IRoleAuthorityResolver` resolves roles and `PermissionEvaluator` decides permission checks.
+- 4 backend test projects, and `dotnet test` runs without Docker or PostgreSQL.
+
+---
+
+## Components
+
+| Component | What it does | Local (Aspire) | Production |
+|---|---|---|---|
+| SvelteKit frontend | Serves the UI and proxies `/api/*` to the API (BFF) | Base port (13000 by default); 5173 with bare `pnpm dev` | Container on port 3000 |
+| .NET API | The public API: controllers, auth, business logic | Base port + 2 (13002 by default) | Container on port 8080 |
+| PostgreSQL | EF Core data, audit trail, Hangfire job storage, Data Protection keys | Aspire container | Your database |
+| S3 storage | Blob storage for files such as avatars | RustFS container | S3-compatible storage |
+| Hangfire | Recurring and fire-and-forget background jobs | Inside the API process | Inside the API container |
+| SMTP (MailKit) | Transactional email from Fluid templates, queued through Hangfire with retries when job scheduling is on (default) | MailPit | Your SMTP server |
+| OpenTelemetry | Traces, logs and metrics | Aspire Dashboard | Your OTLP endpoint |
+
+The system overview diagram is in the [README](../README.md), the OAuth providers in [Features](features.md#backend), and the full port map in [Development](development.md#services-and-ports).
+
+---
+
+## Layers
+
+Backend project references. Arrows point from the project that references to the project it depends on; AppHost only starts WebApi.
+
+```mermaid
+flowchart TB
+    AppHost["AppHost (Aspire)"]
+    WebApi
+    ServiceDefaults
+    Infrastructure
+    Application
+    Domain
+    Shared
+
+    AppHost -. "starts (AddDotnetProject, no reference)" .-> WebApi
+    WebApi -- references --> Infrastructure
+    WebApi -- references --> ServiceDefaults
+    Infrastructure -- references --> Application
+    Infrastructure -- references --> Domain
+    Application -- references --> Domain
+    Application -- references --> Shared
 ```
 
-The backend follows Clean Architecture with **architecture tests** that enforce dependency direction at build time - Domain and Shared have zero dependencies, Application only references Domain and Shared, Infrastructure never references WebApi. Breaking these rules fails the build.
+- Architecture tests enforce this direction: Shared depends on no other project, Domain not on Application, Infrastructure or WebApi, Application not on Infrastructure or WebApi, and Infrastructure never on WebApi. A violation fails `dotnet test`, not `dotnet build`.
+- A typical feature touches Domain, Application, Infrastructure and WebApi. See [Where Code Goes](#where-code-goes).
+
+---
+
+## Where Code Goes
+
+| Kind of code | Layer | Path |
+|---|---|---|
+| Entities (`BaseEntity` adds audit and soft-delete fields to entities you add) | Domain | `src/backend/MyProject.Domain/` |
+| Service interfaces, DTOs, permissions | Application | `src/backend/MyProject.Application/` |
+| Service implementations (`internal`), EF Core, Identity, caching, jobs, storage, email, OAuth | Infrastructure | `src/backend/MyProject.Infrastructure/` |
+| Result pattern, error types, cross-cutting utilities | Shared | `src/backend/MyProject.Shared/` |
+| Controllers, middleware, validation, authorization | WebApi | `src/backend/MyProject.WebApi/` |
+| Components, one folder per feature with a barrel `index.ts` | Frontend | `src/frontend/src/lib/components/{feature}/` |
+| Authenticated pages (sidebar layout) | Frontend | `src/frontend/src/routes/(app)/` |
+| Public pages (login, register, password reset, email verification, OAuth callback) | Frontend | `src/frontend/src/routes/(public)/` |
+| Translations | Frontend | `src/frontend/src/messages/{locale}/` |
+
+For the steps, see [Adding a Feature](development.md#adding-a-feature).
+
+---
+
+## Request Lifecycle
+
+One request from the browser to a response. Every rejection, from the proxy or the API, comes back as ProblemDetails.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant P as SvelteKit proxy
+    participant API as API pipeline
+    participant C as Controller
+    participant S as Service
+    B->>P: /api/* request with cookies
+    alt Foreign Origin on POST, PUT, PATCH, DELETE
+        P-->>B: 403 ProblemDetails
+    end
+    P->>API: Allowlisted headers and cookies
+    alt Rate limit exceeded
+        API-->>P: 429 ProblemDetails
+    else Not signed in or missing permission
+        API-->>P: 401 or 403 ProblemDetails
+    end
+    API->>C: Routed request
+    C->>S: Call Application interface
+    Note over S: internal Infrastructure<br/>class, may use<br/>MyProjectDbContext
+    S-->>C: Result or Result<T>
+    alt Success
+        C-->>P: 2xx with response DTO
+    else Failure
+        C-->>P: ProblemDetails via<br/>ProblemFactory.Create
+    end
+    P-->>B: Response, server headers stripped
+```
+
+- The browser only talks to the SvelteKit server. The proxy is the catch-all route in `src/frontend/src/routes/api/[...path]/`.
+- In order: the proxy rejects a foreign `Origin` on POST, PUT, PATCH and DELETE (403); the API rate limits (429) and checks authentication and permissions (401 or 403); the controller turns a failed `Result` into ProblemDetails with `ProblemFactory.Create`; the proxy strips server headers from the response.
+- How each protection behaves is in [Security](security.md): [Authorization](security.md#authorization), [Rate Limits](security.md#rate-limits), and [Transport, CORS and CSRF](security.md#transport-cors-and-csrf).
 
 ---
 
 ## Authority and Tenancy
 
-NETrock runs as a single tenant, with seams for a tenancy layer:
+NETrock runs as a single tenant, with seams for a tenancy layer.
 
-- **Role scope** - every role is `Tenant` or `Platform` scope. The seeded `Superuser` is the platform operator: the only platform role, it grants every permission and operates the deployment (background jobs, OAuth providers). `Admin`, `User` and every custom role are tenant roles
-- **One authority resolver** - `IRoleAuthorityResolver` (Infrastructure) turns a user's role assignments into roles, rank and permissions. Tokens, `/users/me`, the hierarchy checks and role management read it, `PermissionEvaluator` (Application) decides every permission check, and the guards (`PermissionEscalationGuard`, `IPlatformOperatorGuard`) and the pure rules (`RoleManageAuthority`, `UserAssignmentAuthority`) enforce the invariants
-- **Tenant scope per unit of work** - `ITenantContext` (Application) exposes it: HTTP requests run in `SingleTenant` and recurring jobs in `System`
+| Type | Layer | Role |
+|---|---|---|
+| `IRoleAuthorityResolver` | Infrastructure | Turns role assignments into roles, rank and permissions. Tokens, `/users/me`, hierarchy checks and role management read it. |
+| `PermissionEvaluator` | Application | Decides every permission check. |
+| `PermissionEscalationGuard`, `IPlatformOperatorGuard` | Infrastructure | Enforce the invariants. |
+| `RoleManageAuthority`, `UserAssignmentAuthority` | Infrastructure | Pure rules for role management and user role assignment. Mutations enforce them; read models report them. |
+| `ITenantContext` | Application | Tenant scope per unit of work: `SingleTenant` for HTTP requests, `System` for recurring jobs. |
 
-The rules are in [Security](security.md#multitenancy-seam); the direction, the upgrade note and the roadmap are in [Multitenancy](multitenancy.md).
+Every role has `Tenant` or `Platform` scope. The seeded Superuser, the platform operator, is the only platform role; `Admin`, `User` and custom roles are tenant roles. The rules are in [Security](security.md#multitenancy-seam); the direction, roadmap and upgrade note are in [Multitenancy](multitenancy.md).
 
 ---
 
 ## Testing
 
-NETrock is thoroughly tested across 4 test projects, covering every layer of the backend:
-
-| Project | What it covers |
+| Project | Covers |
 |---|---|
-| **Unit Tests** | Result pattern, error messages, phone normalization, base entity, roles, permissions |
-| **Component Tests** | Auth service (login, register, refresh, token rotation, 2FA), admin service (hierarchy, role assignment, lock/delete), role management, user service, OAuth external auth |
-| **API Tests** | Full HTTP pipeline (status codes, auth gates, ProblemDetails shape), all validators, response contract testing, permission enforcement, rate limiting, 2FA endpoints, OAuth endpoints |
-| **Architecture Tests** | Layer dependency direction, naming conventions, access modifiers, authority seams (raw role-claim readers, who may enter the system tenant scope, log enrichment reading only the user id), the console-only bootstrap logger used only by `Program` |
+| `MyProject.Unit.Tests` | Result pattern, error messages, phone normalization, base entity, roles, permissions |
+| `MyProject.Component.Tests` | Services with mocked dependencies: auth (login, register, refresh, token rotation, 2FA), admin (hierarchy, role assignment, lock and delete), role management, user service, OAuth external auth |
+| `MyProject.Api.Tests` | The full HTTP pipeline: status codes, auth gates, ProblemDetails shape, validators, response contracts, permission enforcement, 2FA and OAuth endpoints |
+| `MyProject.Architecture.Tests` | Layer direction, naming, access modifiers, the authority seams (raw role-claim readers, who may enter the system tenant scope, log enrichment reading only the user id), and the console-only bootstrap logger used only by `Program` |
 
-All tests run in-process - no Docker or PostgreSQL required:
+Run them all from the repository root:
 
 ```bash
 dotnet test src/backend/MyProject.slnx -c Release
 ```
 
+The tests run in-process, so you need no Docker or PostgreSQL. The Component and API tests use the EF Core InMemory provider.
+
 ---
 
 ## Project Structure
 
+<details>
+<summary>Folder tree</summary>
+
 ```
 src/
-|-- backend/                          # .NET 10 API (Clean Architecture)
-|   |-- YourProject.Shared/           # Result pattern, error types, cross-cutting utilities
-|   |-- YourProject.Domain/           # Entities with audit fields and soft delete
-|   |-- YourProject.Application/      # Interfaces, DTOs, service contracts, permissions
-|   |-- YourProject.Infrastructure/   # EF Core, Identity, HybridCache, Hangfire, S3, email, OAuth
-|   |-- YourProject.WebApi/           # Controllers, middleware, validation, authorization
-|   +-- tests/
-|       |-- YourProject.Unit.Tests/        # Pure logic tests (Result, entities, roles, permissions)
-|       |-- YourProject.Component.Tests/   # Service tests with mocked dependencies
-|       |-- YourProject.Api.Tests/         # HTTP integration tests + validator tests
-|       +-- YourProject.Architecture.Tests/ # Dependency direction + naming enforcement
+|-- backend/
+|   |-- MyProject.AppHost/        # Aspire orchestration for local development
+|   |-- MyProject.ServiceDefaults/ # Shared service defaults (OpenTelemetry)
+|   |-- MyProject.{Shared,Domain,Application,Infrastructure,WebApi}/  # See Where Code Goes
+|   |-- HealthProbe/              # Health probe binary shipped in the API image
+|   +-- tests/                    # Unit, Component, Api, Architecture (see Testing)
 |
-+-- frontend/                         # SvelteKit frontend
-    +-- src/
-        |-- lib/
-        |   |-- api/                  # Type-safe API client + generated OpenAPI types
-        |   |-- components/           # Feature-organized with barrel exports
-        |   |   |-- admin/            # Admin components (tables, cards, editors, OAuth management)
-        |   |   |-- auth/             # Login, register, CAPTCHA, 2FA, password reset
-        |   |   |-- common/           # Shared components (PageHeader, EmptyState, FieldError)
-        |   |   |-- layout/           # Sidebar, header, breadcrumbs, command palette, theme, language
-        |   |   |-- oauth/            # OAuth provider buttons, connected accounts, provider icons
-        |   |   |-- profile/          # Profile editing, avatar management
-        |   |   |-- settings/         # Password change, 2FA setup, account deletion
-        |   |   +-- ui/               # shadcn-svelte (button, card, dialog, table, command, sidebar, ...)
-        |   |-- state/                # Reactive state (.svelte.ts) - theme, shortcuts, health, breadcrumb
-        |   +-- utils/                # Permissions, platform detection, audit labels, class merging
-        |-- routes/
-        |   |-- (app)/                # Authenticated pages with sidebar layout
-        |   |   |-- admin/            # User, role, job, and OAuth provider management
-        |   |   |-- profile/          # User profile
-        |   |   +-- settings/         # Account settings, 2FA, connected accounts
-        |   |-- (public)/             # Login, register, forgot/reset password, email verification, OAuth callback
-        |   +-- api/                  # CSRF-protected API proxy to backend
-        +-- messages/                 # i18n translations (en, cs)
++-- frontend/src/
+    |-- lib/
+    |   |-- api/                  # Type-safe API client + generated OpenAPI types
+    |   |-- auth/                 # Auth helpers and middleware
+    |   |-- components/
+    |   |   |-- admin/            # Tables, cards, editors, OAuth management
+    |   |   |-- auth/             # Login, register, CAPTCHA, 2FA, password reset
+    |   |   |-- common/           # PageHeader, EmptyState, FieldError
+    |   |   |-- dashboard/        # Account status, quick actions, guides
+    |   |   |-- layout/           # Sidebar, header, command palette, theme, language
+    |   |   |-- oauth/            # Provider buttons, connected accounts, icons
+    |   |   |-- profile/          # Profile editing, avatar management
+    |   |   |-- settings/         # Password change, 2FA setup, account deletion
+    |   |   +-- ui/               # shadcn-svelte
+    |   |-- config/               # i18n, routes, server
+    |   |-- hooks/, schemas/, types/
+    |   |-- state/                # Reactive state (.svelte.ts): theme, shortcuts, health, breadcrumb
+    |   +-- utils/                # Permissions, platform detection, audit labels, class merging
+    |-- routes/
+    |   |-- (app)/                # admin, dashboard, profile, settings
+    |   |-- (public)/
+    |   +-- api/                  # API proxy (origin-checked)
+    +-- messages/                 # en, cs
 ```
+
+</details>
+
+---
+
+Back to the [README](../README.md) / [docs index](../README.md#documentation).

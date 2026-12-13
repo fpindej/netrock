@@ -1,8 +1,41 @@
 # Multitenancy
 
-> Back to [README](../README.md) · Related: [Security](security.md#multitenancy-seam) · [Architecture](architecture.md)
+> **Covers:** tenancy status, direction, roadmap, and the upgrade note for the authority changes. **Read this if:** you add entities or permissions, plan multi-tenant work, track epic #590, or upgrade a project made from v1.3.0.
 
-NETrock runs as a single tenant, with an authority model already prepared for multitenancy. This page records the direction, what is in place, how to upgrade an existing project, and what comes next. The rules that hold today are in [Security](security.md#multitenancy-seam).
+**TL;DR**
+- Status: single tenant today.
+- Built: role and permission scopes, the authority resolver and tenant scope seam, the platform operator (Superuser) and its lockout guard.
+- Planned: tenants, memberships and `TenantId` under epic [#590](https://github.com/fpindej/netrock/issues/590) (sub-issues #591 to #602, all open).
+- Upgrading a project made from v1.3.0? See [Upgrading an Existing Project](#upgrading-an-existing-project).
+
+**Building features today:** `TenantId` does not exist yet ([#598](https://github.com/fpindej/netrock/issues/598)), so entities have no tenant column. Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
+
+What is built today and what is planned under epic #590 (dashed = planned).
+
+```mermaid
+flowchart LR
+    subgraph built["Built today (single tenant)"]
+        direction TB
+        B1["Role and permission scopes"]
+        B2["Authority resolver + TenantScope"]
+        B3["Superuser platform operator<br/>+ lockout guard"]
+        B4["Audited platform actions<br/>+ actor tags on logs"]
+        B1 ~~~ B2 ~~~ B3 ~~~ B4
+    end
+    subgraph next["Planned: epic #590, roughly in order"]
+        direction TB
+        P1["#591 to #593: membership,<br/>tenant claim, request scope"]
+        P2["#594 to #597: tenant-scoped admin,<br/>cache keys, role routes by id"]
+        P3["#598: TenantId<br/>+ EF Core query filters"]
+        P4["#599 to #602: job scope, owner guard,<br/>authority split, operator elevation"]
+        P1 -->|then| P2 -->|then| P3 -->|then| P4
+    end
+    built -->|"foundation for"| next
+    classDef planned stroke-dasharray: 5 5
+    class P1,P2,P3,P4 planned
+```
+
+Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The planned order is approximate, not a strict dependency chain.
 
 ## Direction
 
@@ -10,116 +43,155 @@ NETrock runs as a single tenant, with an authority model already prepared for mu
 |---|---|
 | Isolation | One shared database. Tenant-owned rows get a `TenantId` column, filtered by EF Core named query filters |
 | Identity | One global account per person, with a membership in each tenant it belongs to. Roles are assigned on the membership |
-| Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant, and acts inside one only through an explicit, audited elevation |
+| Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant. Acting inside a tenant only through an explicit, audited elevation is planned ([#602](https://github.com/fpindej/netrock/issues/602)) |
 | Everything else | Tenant scope: the `Admin` and `User` roles, every custom role, and the user and role permissions |
-
-Role and permission scopes and the platform operator exist today. Tenants, memberships and `TenantId` do not: until they land, NETrock behaves as a single tenant.
 
 ## What Is in Place
 
-- **Role authority by role id** - access tokens, `/users/me`, the hierarchy checks, the escalation guard and role management read a user's roles, rank and permissions from `IRoleAuthorityResolver`, in a `TenantScope`. It matches role assignments to roles by id, never by name, so a role that shares its name with another, as per-tenant roles will, never contributes permissions the user was not assigned. Requests run in `SingleTenant` and recurring jobs in `System`; any other scope resolves no authority.
-- **Platform operator lockout guard** - `IPlatformOperatorGuard` keeps at least one platform operator. Self-delete, admin delete and role removal check it before and after the change inside one serializable transaction, so two concurrent requests cannot remove the last two operators. The error codes keep their shipped `superuser` names. Seeding, the way to add or restore an operator, now also gives the configured role to an existing account that lacks it, when that account's email is confirmed.
-- **Role and audit-trail authority** - managing a role requires outranking it and holding every permission it grants, and the admin view of a user's audit trail is limited to your own trail and to users you outrank. Role changes are audited with the acting user. The role editor and the audit trail card follow the server's decision.
-- **Audited platform actions** - triggering, pausing, resuming, removing and restoring recurring jobs are audited with the acting user and `authorityScope: "platform"` in the metadata, which OAuth provider changes now carry too.
-- **Role and permission scope** - every role is `Tenant` or `Platform`, and every permission category declares its scope (`jobs.*` and `oauth_providers.*` are platform). Only a platform role that grants all permissions, the Superuser, is the platform operator and receives the wildcard. A tenant role never grants a platform permission: the API rejects it, every reader ignores it, and startup revokes it. The role editor hides platform permissions on tenant roles and badges platform roles.
-- **Admin navigation** - the sidebar and the command palette group admin pages into Administration (users, roles) and Platform (jobs, OAuth providers), from one route registry that gives each page the backend `RoleScope` of the permission that gates it. That scope picks the page's section, and a frontend test checks it against `AppPermissions.cs`. The frontend permission check is an exact match, because `/users/me` never returns the wildcard.
-- **Rankable custom roles** - the built-in ranks are gapped (`User` 100, `Admin` 200, `Superuser` 300), and an admin can give a custom role a rank when creating or editing it, so a staff role such as "Support" can outrank plain users, manage them and read their audit trail without reaching `Admin`. A tenant role's rank stays at least 0 and below the lowest platform role rank: the API rejects anything else, and startup stops while a stored tenant role is outside that range. The rank must be below the caller's own, and a built-in role's rank is fixed by its definition. Rank is read from the database on every request, so changing it signs nobody out.
-- **Actor tags on logs** - request logs carry `ActorScope` (`user` or `anonymous`) and, for an authenticated caller, `UserId`; recurring job logs carry `ActorScope` `system`. No email or username is logged. The tenant id joins these tags once tenants exist.
+The rules that hold across these pieces are in [Security: Multitenancy seam](security.md#multitenancy-seam).
 
-## Upgrading an Existing Project
-
-This section is the upgrade note for these changes, for projects created from v1.3.0 or from a later commit before them; NETrock's [release notes](https://github.com/fpindej/netrock/releases) cover the rest of the release. A project created from v1.2.1 or earlier must first adopt the data-driven role model that v1.3.0 introduced (`RoleDefinition` entries in `AppRoles.Definitions` and the `Rank`, `IsSystem` and `GrantsAllPermissions` role metadata); this note does not cover that step. A project created after these changes needs none of it, because its initial migration already contains the new column.
-
-### Your Own Code
-
-Backend:
-
-- Add `Scope:` to every `RoleDefinition` you added to `AppRoles.Definitions`, usually `RoleScope.Tenant`. A definition that grants all permissions must be a platform-scope system role with the highest rank. Startup validation names any definition that breaks a scope rule.
-- The built-in ranks moved from `Superuser` 3, `Admin` 2 and `User` 1 to 300, 200 and 100. Move the rank of every `RoleDefinition` you added onto the same scale (multiply it by 100), or it falls below `User`. A tenant definition must stay below the lowest platform rank (300). Replace any rank number your own code compares against, such as `rank >= 2`, with the new value.
-- Mark every permission class you added to `AppPermissions` with `[PermissionScope]`, usually `[PermissionScope(RoleScope.Tenant)]`. Without it the API fails to start. Choose `RoleScope.Platform` only for permissions that no tenant role should hold: listing one in a tenant role's `DefaultPermissions` stops startup, the next start revokes it from every tenant role (step 3 below), and the role editor hides it on tenant roles.
-- If your code calls them: `IRoleManagementService` role detail, create, update and delete, `IAdminService.GetRolesAsync` (which now returns the roles ordered by rank, highest first, then by name with ordinal comparison) and the `IJobManagementService` mutations take the caller's user id; `IRoleManagementService` gains `GetCallerAuthorityAsync` and `IAdminService` gains `GetUserRoleAssignmentAsync`, which any implementation of the interfaces, such as a test fake or a decorator, must add; `IUserService.GetUserRolesAsync` is removed; the `RoleDefinition`, `PermissionDefinition`, `AdminRoleOutput`, `RoleDetailOutput`, `PermissionGroupOutput`, `CreateRoleInput` and `UpdateRoleInput` records gained parameters (`CreateRoleInput` and `UpdateRoleInput` take the rank, `null` on update keeps it).
-- If your code references them: `ErrorMessages.User.LastSuperuserCannotDelete` and `ErrorMessages.Admin.LastSuperuserCannotDelete` are renamed to `LastPlatformOperatorCannotDelete`, and `ErrorMessages.Roles.SuperuserPermissionsFixed` to `PlatformOperatorPermissionsFixed`. Their wire codes are unchanged.
-- Target audit events about a user account with `targetEntityType: AuditTargetTypes.User` (`"User"`, which the template has always written). The user audit trail, in the admin view and `/users/me/audit`, now matches targeted events only of that type, so an event written with another type or none, such as `nameof(ApplicationUser)`, `"user"` or a `targetEntityId` alone, no longer appears in the target user's trail. Events already stored with another type or none stay hidden there until their `TargetEntityType` is set to `User`.
-
-Frontend:
-
-- Give every admin page you added to `adminRoutes` in `$lib/config/routes.ts` a `scope`, typed as the generated `RoleScope`: `'Tenant'` lists the page in the Administration section, `'Platform'` in the Platform section. Set it to the scope that the permission gating the page declares with `[PermissionScope]`, which `routes.test.ts` checks (see Tests). Add the page's label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`. `pnpm run check` fails until the page has a `scope` and an `adminPageNav` entry.
-- Remove the admin entries you added by hand to `AppSidebar.svelte` and `CommandPalette.svelte`: both now list admin pages through `getAdminSections` and `adminPageNav`, keyed by `AdminRouteKey`, so a hand-written entry would show twice. `$lib/config` no longer exports the `AdminRoute` type that the earlier versions of both imported.
-- Test fixtures and any code of yours that build role ranks by hand (the template's `roles.test.ts` did, with 3, 2 and 1) need the new values: 300, 200 and 100.
-- `hasPermission` in `$lib/utils/permissions.ts` is an exact match: a literal `*` grants nothing. `/users/me` already lists every permission of the platform operator role, so only `User` objects you build yourself change, such as test fixtures: give a superuser fixture the full permission list, as the template's admin layout test does.
-
-Tests:
-
-- `audit.test.ts` (frontend) reads `AuditActions.cs` and fails for any action without a label in `$lib/utils/audit.ts` and an `audit_action_*` key in the `en` and `cs` `audit.json` (import any locale you added in the test). Add both for the audit actions you added.
-- `routes.test.ts` (frontend) parses `AppPermissions.cs` and fails when an `adminRoutes` page's `scope` differs from the `[PermissionScope]` of the permission that gates it. It also pins the sections a user with every permission sees: add the pages you registered in `adminRoutes` to its expected sections.
-- Both frontend tests above read a backend file, so the template's CI `frontend` paths filter in `.github/workflows/ci.yml` also matches `src/backend/<YourProject>.Application/Features/Audit/AuditActions.cs` and `src/backend/<YourProject>.Application/Identity/Constants/AppPermissions.cs`, and its CLAUDE.md says to run the frontend checks when `AuditActions.cs` or `AppPermissions.cs` changes. Add the same to your workflow and your CLAUDE.md, or a backend-only change to either file skips the frontend tests that read it.
-- `AppPermissionsTests` (Unit) pins the exact list of platform permissions. Add the permissions of any class you marked `Platform`.
-- `AppRolesTests` (Unit) pins `Superuser` as the only platform role definition and the exact set of definition ranks (100, 200, 300). Update it for any definition you mark `Platform`, and add the rank of every definition you added to the expected ranks.
-- `RoleClaimReaderTests` (Architecture) fails on any method that reads stored role claims raw unless the test lists it: a reader must apply `RolePermissionPolicy.Effective` and join `FilteringReaders`, and a method that only replaces, adds or revokes claims must join `Writers`.
-- `BootstrapLoggerTests` (Architecture) fails when any type in Infrastructure or WebApi other than `Program` uses the static Serilog `Log`, the console-only bootstrap logger, as the template's seeder did before these changes. Log through `ILogger<T>` or the DI `Serilog.ILogger` instead; a seeding step you added to `InitializeDatabaseAsync` can take the logger it passes to the built-in steps.
-
-### Database and First Start
-
-Add a migration for the new `auth.Roles.Scope` column and apply it before the new version starts. Development applies migrations at startup; elsewhere, apply it the way you apply your other migrations. Existing rows get `Tenant`. The same migration also adds a comment to the existing `auth.Roles.Rank` column; that part changes no data, and the rank column itself is not new.
-
-```bash
-dotnet ef migrations add AddRoleScope \
-  --project src/backend/<YourProject>.Infrastructure \
-  --startup-project src/backend/<YourProject>.WebApi \
-  --output-dir Persistence/Migrations
-```
-
-No manual SQL is needed. On the first start the seeder:
-
-1. Converges `Superuser`, and any existing role whose definition you marked `Platform`, to `Platform` scope and rotates their holders' security stamps.
-2. Converges the built-in ranks from 3, 2 and 1 to `Superuser` 300, `Admin` 200 and `User` 100. Custom roles keep their stored rank, 0 until an admin sets one. Rank is read from the database on every request and is in no token, so this rotates no security stamps and signs nobody out.
-3. Revokes platform permissions (`jobs.*`, `oauth_providers.*` and those of any class you marked `Platform`) from every tenant role that holds them (`Admin`, `User` or a custom role) and rotates those roles' holders' stamps. For each role it records one `SystemRevokePlatformPermissions` row in the `audit.AuditEvents` table and logs one Warning with the role id and the revoked permissions. The rows have no actor and target a role, so no API endpoint returns them: query the table to see them. The Warning goes through the configured Serilog logger, so it follows `Serilog:MinimumLevel` and is written to the console and exported to OpenTelemetry.
-
-Each user affected by step 1 or 3 has their access token rejected once with a 401 (`auth_not_authenticated`). Refresh tokens keep working, so the client refreshes and the next access token carries the new permissions; the bundled frontend does this silently. Users whose roles did not change notice nothing, and later starts change nothing.
-
-Startup stops with a message naming the roles in three cases, which the steps above never cause and which need a manual fix in the database:
-
-- A role stores a `Scope` other than exactly `Tenant` or `Platform`: set it to `Tenant`, and the seeder converges the built-in roles to their defined scope.
-- A tenant role stores a negative rank, or one at or above the lowest platform role rank (300). Every role in `AppRoles.Definitions`, your own included, is already converged by then, and startup rejects a definition with a negative rank or one at or above a platform rank earlier, so it is a custom role: set its stored rank between 0 and 299.
-- A tenant role has `GrantsAllPermissions` set (the built-in roles are already converged by then, so it is a role outside `AppRoles.Definitions`): clear the flag or delete the role.
-
-### Operations
-
-- `Seed:Users` assigns the configured role to an existing account that lacks it when the account's email is confirmed, on every start. Remove the seed variables once the accounts exist (see [Before You Ship](before-you-ship.md)).
-- Request-completion log events go through the configured Serilog logger: they follow `Serilog:MinimumLevel` (health probe requests included), are exported to OpenTelemetry with `UserId` and `ActorScope`, and keep the query string out of `RequestPath`. The completion event of a request that failed with an unhandled exception also carries the exception, next to the existing error log.
-- Database initialization (migrations in Development, role and user seeding) logs through the configured Serilog logger too, instead of the console-only bootstrap logger. Its events, the revocation Warnings included, follow `Serilog:MinimumLevel` and are exported to OpenTelemetry besides the console. With the shipped levels the same events are logged as before; a `Warning` minimum level now drops its Information events, such as `Seed: created role` and `Seed: created user`. Like every event of the configured logger, the request-completion events above included, each is printed to the console once, in Serilog's format: `Program.cs` clears the default .NET logger providers, so the .NET console logger no longer prints a second copy in its own format, and the .NET debug and EventSource providers no longer receive the events either. Tooling that parsed the .NET console format reads Serilog's lines instead. The Warning for a `Seed:Users` entry with an invalid role names the entry's index and the valid roles, no longer the configured value. When startup stops, as in the three cases under Database and First Start, `Program.cs` still logs the exception that stopped it only to the console.
-
-### API Consumers
-
-- Additive: `scope` (`"Tenant"` or `"Platform"`) on `AdminRoleResponse`, `RoleDetailResponse` and `PermissionGroupResponse`, and `canManage` and `canEditDescription` on `RoleDetailResponse`.
-- Value change: `rank` in `GET /api/v1/admin/roles` and `GET /api/v1/admin/roles/{id}` is now 300, 200 and 100 for `Superuser`, `Admin` and `User` (was 3, 2 and 1). Custom roles stay 0 until an admin sets a rank. Compare ranks with each other, never with fixed numbers.
-- Additive: an optional `rank` on `POST /api/v1/admin/roles` (default 0) and on `PUT /api/v1/admin/roles/{id}` (`null` keeps the rank; a `PUT` with only `rank` is valid). A rank must be at least 0 (`validation_failed` otherwise), below the lowest platform role rank (`roles_rank_out_of_range`, 400) and, unless it is 0 on create, below the caller's own rank (`roles_rank_insufficient`, 400). A built-in role's rank cannot be changed (`roles_system_role_rank_cannot_be_changed`, 400); sending its current rank back is accepted. A rank change is always checked against the role's current rank: the description-only exemption for a role you hold does not cover it. The `AdminUpdateRole` audit event records `rank` and `previousRank` when the rank changed, and `AdminCreateRole` records `rank` when it is not 0.
-- Assigning a custom role with a rank above 0 requires the user's email to be verified (`admin_email_verification_required`), as for the built-in roles. Raising a role's rank above 0 likewise fails while a user holding it has an unverified email (`roles_rank_requires_verified_holders`, 400); lowering a rank is never blocked.
-- Role update, delete and set-permissions can return `roles_rank_insufficient` (400) and `roles_target_permissions_unheld` (403). Set-permissions can also return `roles_platform_permission_not_assignable` (400) and `roles_permissions_update_conflict` (400, nothing changed, retry).
-- `GET /api/v1/admin/users/{id}/audit` returns 404 for an unknown or deleted user and 403 `admin_hierarchy_insufficient` when the caller does not outrank the user, except on their own trail. Both used to be 200.
-- Additive: what the caller may do with each role. `GET /api/v1/admin/roles` items gain `canManage`, `canEditDescription`, `heldByCaller`, `lockReason` and `missingPermissions`; `GET /api/v1/admin/roles/{id}` gains `heldByCaller`, `lockReason`, `missingPermissions`, `rankRange` (`{ min, max, limitedByCeiling }`, `null` when the rank cannot be changed), `hasUnverifiedHolders` (`null` when not evaluated) and `grantablePermissions`. Use these flags instead of re-deriving the authority rules on the client.
-- `lockReason` is `RankAboveCaller`, `RankEqualsCaller`, `PermissionsNotHeld` or `RolesManageNotHeld` (`null` when `canManage`). It is an open set: later versions may add values, so treat a value you do not know as locked. The OpenAPI spec lists the values as a closed enum, so a generated client may need regenerating when one is added.
-- New: `GET /api/v1/admin/roles/authority` (`roles.view`) returns the caller's `rank`, the roles they hold at that rank (`highestRoles`, by id and name), `canManageRoles`, `newRoleRankRange` and `tenantRankCeiling`. The rank combines platform and tenant roles today; a multi-tenant version reports them separately, so do not treat it as a tenant rank.
-- New: `GET /api/v1/admin/users/{id}/role-assignment` (`users.view`, 404 for an unknown user) returns what the caller may do with that user's roles and account: `relation` (`Self`, `CallerOutranks`, `SameRank` or `TargetOutranks`), `callerRank`, `targetRank`, `targetHighestRoles` (by id and name), `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (each with `canRemove` and `lockReason`) and `assignableRoles` (each with `canAssign`, `lockReason` and `missingPermissions`; empty unless the caller holds `users.assign_roles`, and `missingPermissions` stays empty unless the caller also holds `roles.view`). Roles are ordered by rank, highest first, then by name (ordinal comparison). Both ranks combine platform and tenant roles today, like the caller's `rank` above. Use it instead of comparing ranks on the client.
-- The assignment `lockReason` is `AssignRolesNotHeld`, `SelfAssignment`, `TargetNotOutranked`, `RankAboveCaller`, `RankEqualsCaller`, `PermissionsNotHeld` or `EmailNotVerified` (`null` when the role can be assigned or removed; a removal never reports the last two). Like the role `lockReason` and `relation`, it is an open set: treat an unknown reason as locked and an unknown relation as the caller not outranking the user. A removal that would leave no platform operator still fails with `admin_last_role_holder`, which only the removal can tell. The assign and remove endpoints and their error codes are unchanged.
-- Value change: `GET /api/v1/admin/roles` is now ordered by rank, highest first, then by name (ordinal comparison); it used to come in database order.
-- Match roles by `id`, never by name: every new response carries role ids, and role names will be able to repeat across tenants.
-- Role responses, access tokens and `/users/me` list only effective permissions: platform permissions on tenant roles and unknown stored values, a stored `*` included, are left out. `grantsAllPermissions` is `true` only for the platform operator role.
-- Job actions are now audited, as five new actions (`AdminTriggerJob`, `AdminPauseJob`, `AdminResumeJob`, `AdminRemoveJob`, `AdminRestoreJobs`) with `authorityScope: "platform"` in the metadata, which OAuth provider events now carry too. Role events record the acting user, so they show in that user's trail, with the role name under `role` (role creation used `roleName`).
+| Capability | Where | What it does today |
+|---|---|---|
+| Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and every authority check a user's roles, rank and permissions, matched by role id, never by name. Requests run in `SingleTenant`, recurring jobs in `System` |
+| Platform operator lockout guard | `IPlatformOperatorGuard` | Self-delete, admin delete and role removal never remove the last platform operator, even under concurrent requests |
+| Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
+| Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
+| Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*` and `oauth_providers.*` are platform); a tenant role never grants a platform permission |
+| Admin navigation split | `adminRoutes` in `$lib/config/routes.ts` | Administration (users, roles) and Platform (jobs, OAuth providers) sections, by the scope of each page's gating permission |
+| Rankable custom roles | `RoleRankRules`, `RoleManagementService` | An admin can place a custom role below their own level and every platform role, such as a "Support" role above `User` but below `Admin` |
+| Actor tags on logs | Request and recurring job logs | `ActorScope` (`user`, `anonymous` or `system`) and, when authenticated, `UserId`, never an email or username; the tenant id joins them later ([PII Compliance](security.md#pii-compliance)) |
 
 ## Roadmap
 
-Roughly in dependency order:
+Epic [#590](https://github.com/fpindej/netrock/issues/590), roughly in dependency order:
 
-1. **Membership entity** - a user's membership in a tenant, carrying the roles assigned there.
-2. **Tenant claim** - the active tenant, chosen at sign-in or with a tenant switcher, is stored on the refresh token, so a refresh issues a token for the same tenant.
-3. **Request tenant scope** - `ITenantContext` defaults to `Unresolved` instead of `SingleTenant`, and request middleware sets the scope from the token, so code that runs without a scope resolves no authority. `IRoleAuthorityResolver` then filters membership roles by that tenant and stays the only place that resolves authority from them.
-4. **Membership-scoped user administration** - ships with the request tenant scope. Accounts stay global, and a user without a membership in the active tenant resolves no roles there (rank 0), so every tenant admin would outrank them. The user list and every per-user admin action must then require a membership in the active tenant, and audit events need the tenant so the admin audit trail can filter by it. The roles in admin user responses, read straight from role assignments, must leave out the user's roles in other tenants. Account-wide actions (deleting, locking, verifying the email, sending a password reset, disabling 2FA) affect the account in every tenant, so each needs a decision: platform-only, or replaced by a membership-level action such as suspending or removing the membership.
-5. **Tenant-scoped role administration** - each custom role belongs to one tenant, and `Admin` and `User` become templates shared by every tenant. A custom role's rank keeps today's range, below every platform role, and orders it among the tenant's roles and the shared ones. Role list, detail, create, update, delete, set-permissions and the name uniqueness check are limited to the active tenant's roles and the shared ones, and the role authority rule also requires a custom role to belong to the active tenant. The holder counts in the role list and role detail include only the active tenant's holders, so a shared role does not reveal its use in other tenants. Editing the permission sets of the shared roles becomes platform-only, enforcing the classification that [Security](security.md#multitenancy-seam) documents today.
-6. **Per-tenant cache keys** - the cached current user (`user:{id}`) holds roles and permissions, so its key gets the tenant once permissions vary by tenant, and evictions that pass only a user id clear every tenant's entry.
-7. **Id-based role routes** - role assignment and removal address roles by name, which becomes ambiguous once tenants have their own roles.
-8. **`TenantId` and EF Core named query filters** on tenant-owned data. Watch `BaseEntityRepository.RestoreAsync`: its `IgnoreQueryFilters()` would drop the tenant filter along with the soft-delete filter, so it must ignore only the soft-delete filter, by name.
-9. **Hangfire scope propagation** - enqueued (non-recurring) work, such as email delivery, carries the enqueuer's scope into the job, and an unresolved scope denies. Today it runs in the default `SingleTenant` scope, and its logs carry no actor tag.
-10. **Per-tenant owner guard** - every tenant keeps an owner, a policy separate from the platform operator guard. Deleting an account checks the owner guard in every tenant the account belongs to.
-11. **`UserAuthority` split per scope** - separate platform and tenant ranks and permission sets, with the combined values kept for existing consumers.
-12. **Audited operator elevation** - an explicit, audited "acting in tenant X" step before an operator's wildcard, a platform rank, or a tenant-scope permission granted to any other platform role applies inside a tenant.
+| # | Item | Issue | Notes |
+|---|---|---|---|
+| 1 | Membership entity | [#591](https://github.com/fpindej/netrock/issues/591) | A user's membership in a tenant, carrying the roles assigned there |
+| 2 | Tenant claim | [#592](https://github.com/fpindej/netrock/issues/592) | The active tenant (chosen at sign-in or with a switcher) is stored on the refresh token, so a refresh keeps it |
+| 3 | Request tenant scope | [#593](https://github.com/fpindej/netrock/issues/593) | `ITenantContext` defaults to `Unresolved`, not `SingleTenant`; middleware sets the scope from the token, so unscoped code resolves no authority. `IRoleAuthorityResolver` filters membership roles by tenant and stays the only authority source |
+| 4 | Membership-scoped user administration | [#594](https://github.com/fpindej/netrock/issues/594) | Ships with item 3 (notes below) |
+| 5 | Tenant-scoped role administration | [#595](https://github.com/fpindej/netrock/issues/595) | Each custom role belongs to one tenant; `Admin` and `User` become templates shared by every tenant (notes below) |
+| 6 | Per-tenant cache keys | [#596](https://github.com/fpindej/netrock/issues/596) | The cached current user (`user:{id}`) key gets the tenant; evictions by user id alone clear every tenant's entry |
+| 7 | Id-based role routes | [#597](https://github.com/fpindej/netrock/issues/597) | Role assignment and removal use role names, which become ambiguous with per-tenant roles |
+| 8 | `TenantId` and EF Core named query filters | [#598](https://github.com/fpindej/netrock/issues/598) | On tenant-owned data. `BaseEntityRepository.RestoreAsync` calls `IgnoreQueryFilters()`, which would also drop the tenant filter; it must ignore only the soft-delete filter, by name |
+| 9 | Hangfire scope propagation | [#599](https://github.com/fpindej/netrock/issues/599) | Enqueued work (such as email delivery) carries the enqueuer's scope; an unresolved scope denies. Today it runs in `SingleTenant` with no actor tag |
+| 10 | Per-tenant owner guard | [#600](https://github.com/fpindej/netrock/issues/600) | Every tenant keeps an owner, separate from the platform operator guard; deleting an account checks every tenant it belongs to |
+| 11 | `UserAuthority` split per scope | [#601](https://github.com/fpindej/netrock/issues/601) | Separate platform and tenant ranks and permission sets; combined values stay for existing consumers |
+| 12 | Audited operator elevation | [#602](https://github.com/fpindej/netrock/issues/602) | An explicit, audited "acting in tenant X" step before platform authority applies inside a tenant (notes below) |
+
+<details>
+<summary>Design notes for items 4, 5 and 12</summary>
+
+**4.** A user without a membership in the active tenant resolves no roles there, so every tenant admin would outrank them. The user list and every per-user admin action must require a membership; audit events need the tenant so the trail can filter by it; admin user responses must leave out roles in other tenants. Account-wide actions (delete, lock, verify email, password reset, disable 2FA) affect every tenant, so each needs a decision: platform-only, or replaced by a membership-level action such as suspending or removing the membership.
+
+**5.** A custom role's rank keeps today's range and orders it among the tenant's roles and the shared ones. Role list, detail, create, update, delete, set-permissions and the name uniqueness check cover only the active tenant's roles and the shared ones, and the role authority rule requires a custom role to belong to the active tenant. Holder counts include only the active tenant. Editing the shared `Admin` and `User` permission sets becomes platform-only, enforcing what [Security](security.md#multitenancy-seam) documents today.
+
+**12.** The elevation also applies to holders of other platform roles before their rank or tenant-scope permissions apply in a tenant. The wildcard check belongs in `PermissionEvaluator`, the platform rank and permission check in the resolver (which still sees which role grants a permission), never in individual services.
+
+</details>
+
+## Upgrading an Existing Project
+
+Deep reference for projects created from v1.3.0, or a later commit before these changes. Newer projects need none of it: their initial migration already has the new column. Projects older than the data-driven role model (`RoleDefinition` entries in `AppRoles.Definitions`, `Rank`, `IsSystem` and `GrantsAllPermissions` metadata) must adopt that model first.
+
+Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to #579); gapped built-in ranks and custom role ranks in v1.5.0 (#580); single-copy console logging ([Operations](#operations), #629) after v1.5.0. The NETrock template's release notes cover the rest.
+
+### Your Own Code
+
+<details>
+<summary>Backend changes</summary>
+
+- Add `Scope:` (usually `RoleScope.Tenant`) to every `RoleDefinition` you added to `AppRoles.Definitions`. A definition that grants all permissions must be a platform-scope system role with the highest rank; startup validation names any definition that breaks a scope rule.
+- Built-in ranks moved from 3, 2 and 1 to 300, 200 and 100. Multiply your definitions' ranks by 100 or they fall below `User`; a tenant definition must stay below 300. Replace fixed rank comparisons such as `rank >= 2`.
+- Mark every permission class you added to `AppPermissions` with `[PermissionScope]` (usually `RoleScope.Tenant`) or the API fails to start. Use `RoleScope.Platform` only for permissions no tenant role should hold: listing one in a tenant role's `DefaultPermissions` stops startup, the next start revokes it from tenant roles (step 3 below), and the role editor hides it on them.
+- `IRoleManagementService` role detail, create, update and delete, `IAdminService.GetRolesAsync` (now ordered by rank descending, then name ordinal) and the `IJobManagementService` mutations take the caller's user id. `IRoleManagementService` gains `GetCallerAuthorityAsync` and `IAdminService` gains `GetUserRoleAssignmentAsync`; implementations such as test fakes or decorators must add them. `IUserService.GetUserRolesAsync` is removed. `RoleDefinition`, `PermissionDefinition`, `AdminRoleOutput`, `RoleDetailOutput`, `PermissionGroupOutput`, `CreateRoleInput` and `UpdateRoleInput` gained parameters (the inputs take the rank; `null` on update keeps it).
+- `ErrorMessages.User.LastSuperuserCannotDelete` and `ErrorMessages.Admin.LastSuperuserCannotDelete` are now `LastPlatformOperatorCannotDelete`, and `ErrorMessages.Roles.SuperuserPermissionsFixed` is `PlatformOperatorPermissionsFixed`. Wire codes are unchanged.
+- The user audit trail (admin view and `/users/me/audit`) now shows only events targeted with `targetEntityType: AuditTargetTypes.User` (`"User"`, which the template always wrote). Events with another type or none, such as `nameof(ApplicationUser)`, `"user"` or a bare `targetEntityId`, stay hidden there, stored ones included, until their `TargetEntityType` is `User`.
+
+</details>
+
+<details>
+<summary>Frontend changes</summary>
+
+- Give every admin page you added to `adminRoutes` in `$lib/config/routes.ts` a `scope` (generated `RoleScope` type) matching the `[PermissionScope]` of its gating permission: `'Tenant'` lists it under Administration, `'Platform'` under Platform. Add its label and icon to `adminPageNav` in `$lib/components/layout/admin-nav.ts`. `pnpm run check` fails until both exist.
+- Remove admin entries you added by hand to `AppSidebar.svelte` and `CommandPalette.svelte`, or they show twice: both now list admin pages through `getAdminSections` and `adminPageNav`, keyed by `AdminRouteKey`. `$lib/config` no longer exports `AdminRoute`.
+- Hand-built role ranks in fixtures and code (such as the template's `roles.test.ts`) need the new values.
+- `hasPermission` in `$lib/utils/permissions.ts` is an exact match, so a literal `*` grants nothing. `/users/me` already lists every operator permission; give a Superuser test fixture the full permission list.
+
+</details>
+
+### Tests
+
+| Test | Project | Fails when | Update |
+|---|---|---|---|
+| `audit.test.ts` | Frontend | An action in `AuditActions.cs` lacks a label in `$lib/utils/audit.ts` or an `audit_action_*` key in the `en` and `cs` `audit.json` | Add both; import any locale you added |
+| `routes.test.ts` | Frontend | An `adminRoutes` page's `scope` differs from its gating permission's `[PermissionScope]` in `AppPermissions.cs`; also pins the sections a user with every permission sees | Add your pages to its expected sections |
+| `AppPermissionsTests` | Unit | Platform permissions differ from its pinned list | Add permissions of classes you marked `Platform` |
+| `AppRolesTests` | Unit | `Superuser` is not the only platform definition, or ranks differ from (100, 200, 300) | Update for `Platform` definitions; add your ranks |
+| `RoleClaimReaderTests` | Architecture | An unlisted method reads stored role claims raw | Readers apply `RolePermissionPolicy.Effective` and join `FilteringReaders`; methods that only replace, add or revoke claims join `Writers` |
+| `BootstrapLoggerTests` | Architecture | A type in Infrastructure or WebApi other than `Program` uses the static Serilog `Log` (the console-only bootstrap logger) | Use `ILogger<T>` or the DI `Serilog.ILogger`; your `InitializeDatabaseAsync` seeding steps can take the logger passed to the built-in ones |
+
+Because both frontend tests read those backend files, the template's CI `frontend` paths filter (`.github/workflows/ci.yml`) matches `src/backend/MyProject.Application/Features/Audit/AuditActions.cs` and `src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs`, and its CLAUDE.md runs the frontend checks when either changes. Do the same, or a backend-only change to either file skips those tests.
+
+### Database and First Start
+
+Add a migration for the new `auth.Roles.Scope` column (existing rows get `Tenant`) and apply it before the new version starts; Development applies it at startup. It also adds a comment to `auth.Roles.Rank`, changing no data.
+
+```bash
+dotnet ef migrations add AddRoleScope \
+  --project src/backend/MyProject.Infrastructure \
+  --startup-project src/backend/MyProject.WebApi \
+  --output-dir Persistence/Migrations
+```
+
+**First-start steps.** No manual SQL is needed. On the first start the seeder:
+
+1. Converges `Superuser`, and any role whose definition you marked `Platform`, to `Platform` scope and rotates their holders' security stamps.
+2. Converges built-in ranks to 300, 200 and 100. Custom roles keep their stored rank (0 until set). Rank is in no token, so nobody is signed out.
+3. Revokes platform permissions (`jobs.*`, `oauth_providers.*`, your `Platform` classes) from every tenant role and rotates those holders' stamps. Per role it writes one `SystemRevokePlatformPermissions` row to `audit.AuditEvents` (no actor, targets a role, so only a table query shows it) and logs one Warning with the role id and revoked permissions.
+
+Users affected by step 1 or 3 get one 401 (`auth_not_authenticated`); their refresh token still works, so the client refreshes into the new permissions (the bundled frontend does this silently). Nobody else notices, and later starts change nothing.
+
+**Abort cases.** Startup stops with a message naming the roles in three cases, which the first-start steps never cause. Fix each in the database:
+
+| Cause | Fix |
+|---|---|
+| A role stores a `Scope` other than exactly `Tenant` or `Platform` | Set it to `Tenant`; the seeder converges the built-in roles to their defined scope |
+| A custom tenant role stores a negative rank, or one at or above the lowest platform role rank (300) | Set its stored rank between 0 and 299 |
+| A tenant role outside `AppRoles.Definitions` has `GrantsAllPermissions` set | Clear the flag or delete the role |
+
+### Operations
+
+- `Seed:Users` assigns the configured role to an existing account that lacks it when the account's email is confirmed, on every start. Remove the seed variables once the accounts exist (see [Before You Ship](before-you-ship.md)). The Warning for an invalid role names the entry's index and the valid roles, not the configured value.
+- Request-completion events and database initialization (Development migrations, seeding, the revocation Warnings) log through the configured Serilog logger, not the console-only bootstrap logger: they follow `Serilog:MinimumLevel` (health probes included) and go to OpenTelemetry. A `Warning` minimum level drops seeding's Information events such as `Seed: created role`. Request log details: [PII Compliance](security.md#pii-compliance).
+- `Program.cs` clears the default .NET logger providers, so each event is printed to the console once, in Serilog's format, and the .NET debug and EventSource providers get nothing. Tooling that parsed the .NET console format must read Serilog's lines.
+- When startup stops (the abort cases above), the exception is still logged only to the console.
+
+### API Consumers
+
+| Change | Endpoint or field | Kind | Code and status |
+|---|---|---|---|
+| `scope` (`"Tenant"` or `"Platform"`) on all three; `canManage` and `canEditDescription` on `RoleDetailResponse` | `AdminRoleResponse`, `RoleDetailResponse`, `PermissionGroupResponse` | Additive | - |
+| `rank` of `Superuser`, `Admin` and `User` is 300, 200 and 100 (was 3, 2 and 1); custom roles stay 0 until set. Compare ranks with each other, never with fixed numbers | `GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}` | Value change | - |
+| Optional `rank`: default 0 on create; `null` on update keeps it; a `PUT` with only `rank` is valid | `POST /api/v1/admin/roles`, `PUT /api/v1/admin/roles/{id}` | Additive | - |
+| Rank below 0; at or above the lowest platform rank; not below the caller's own (except 0 on create) | same | New errors | `validation_failed`; `roles_rank_out_of_range`, 400; `roles_rank_insufficient`, 400 |
+| Changing a built-in role's rank (resending its current rank is accepted) | `PUT /api/v1/admin/roles/{id}` | New error | `roles_system_role_rank_cannot_be_changed`, 400 |
+| A rank change is always checked against the role's current rank; the description-only exemption for a role you hold does not cover it | `PUT /api/v1/admin/roles/{id}` | Rule | - |
+| Raising a rank above 0 while a holder has an unverified email (lowering is never blocked) | `PUT /api/v1/admin/roles/{id}` | New error | `roles_rank_requires_verified_holders`, 400 |
+| Assigning a custom role ranked above 0 requires a verified email, as for built-in roles | Role assignment | New error | `admin_email_verification_required` |
+| Caller's authority over the role is checked | Role update, delete, set-permissions | New errors | `roles_rank_insufficient`, 400; `roles_target_permissions_unheld`, 403 |
+| More set-permissions errors | Set-permissions | New errors | `roles_platform_permission_not_assignable`, 400; `roles_permissions_update_conflict`, 400 (nothing changed, retry) |
+| Unknown or deleted user: 404; caller who does not outrank the user: 403, except on their own trail. Both were 200 | `GET /api/v1/admin/users/{id}/audit` | Status change | 404; `admin_hierarchy_insufficient`, 403 |
+| What the caller may do with each role: `canManage`, `canEditDescription`, `heldByCaller`, `lockReason`, `missingPermissions` on list items; the detail adds `heldByCaller`, `lockReason`, `missingPermissions`, `rankRange` (`{ min, max, limitedByCeiling }`, `null` when the rank cannot change), `hasUnverifiedHolders` (`null` when not evaluated) and `grantablePermissions`. Use them instead of re-deriving the rules client-side | `GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}` | Additive | - |
+| `lockReason`: `RankAboveCaller`, `RankEqualsCaller`, `PermissionsNotHeld`, `RolesManageNotHeld`, `null` when `canManage`. Open set: treat an unknown value as locked. The spec lists a closed enum, so regenerate clients when one is added | same | Additive | - |
+| New endpoint (`roles.view`): the caller's `rank`, `highestRoles` (id and name), `canManageRoles`, `newRoleRankRange`, `tenantRankCeiling`. The rank combines platform and tenant roles today and will be split per scope, so do not treat it as a tenant rank | `GET /api/v1/admin/roles/authority` | Additive | - |
+| New endpoint (`users.view`, 404 for an unknown user): what the caller may do with the user's roles and account. `relation` (`Self`, `CallerOutranks`, `SameRank`, `TargetOutranks`), `callerRank`, `targetRank`, `targetHighestRoles` (id and name), `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`; empty without `users.assign_roles`, `missingPermissions` empty without `roles.view`). Roles ordered by rank descending, then name (ordinal); both ranks combine platform and tenant roles today. Use it instead of comparing ranks client-side | `GET /api/v1/admin/users/{id}/role-assignment` | Additive | - |
+| Assignment `lockReason`: `AssignRolesNotHeld`, `SelfAssignment`, `TargetNotOutranked`, `RankAboveCaller`, `RankEqualsCaller`, `PermissionsNotHeld`, `EmailNotVerified`, `null` when allowed (a removal never reports the last two). Open set, like `relation`: treat an unknown reason as locked and an unknown relation as not outranking. Removing the last platform operator still fails only on the mutation; the assign and remove endpoints are unchanged | same | Additive | `admin_last_role_holder` (mutation only) |
+| Ordered by rank, highest first, then name (ordinal); was database order | `GET /api/v1/admin/roles` | Value change | - |
+| Match roles by `id`, never by name: role names will be able to repeat across tenants | Role responses | Rule | - |
+| Only effective permissions are listed (no platform permissions on tenant roles, no unknown values or stored `*`); `grantsAllPermissions` is `true` only for the platform operator role | Role responses, access tokens, `/users/me` | Value change | - |
+| Job actions `AdminTriggerJob`, `AdminPauseJob`, `AdminResumeJob`, `AdminRemoveJob`, `AdminRestoreJobs`, with `authorityScope: "platform"` (now on OAuth provider events too). `AdminUpdateRole` records `rank` and `previousRank` on a rank change, `AdminCreateRole` records a non-zero `rank` | Audit events | Additive | - |
+| Role events record the acting user (so they show in that user's trail) and the role name under `role` (creation used `roleName`) | Audit events | Value change | - |
+
+Back to the [README](../README.md) / [docs index](../README.md#documentation).
