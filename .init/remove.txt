@@ -1,0 +1,4 @@
+# Identity files deleted by init (step "Replacing template identity files").
+# One repository-relative path per line.
+.github/FUNDING.yml
+CODE_OF_CONDUCT.md

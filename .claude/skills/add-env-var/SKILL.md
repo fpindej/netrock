@@ -1,29 +1,30 @@
 ---
-description: Add an environment variable to backend or frontend
+description: Add a setting, secret, environment variable or typed options class - a new appsettings section or key, an Options class with validation, an AppHost WithEnvironment wiring, or a frontend server env value in .env.example / server.ts.
 user-invocable: true
 ---
 
-Adds an environment variable (backend or frontend).
+## Backend value
 
-## Backend-consumed variable
+- Keys are `Section:Key` in appsettings and `Section__Key` as env vars (`FileStorage__Endpoint`, `Email__Smtp__Host`).
+- Aspire injects infrastructure connection strings and credentials. Copy the `Authentication__Jwt__Key` wiring in `src/backend/MyProject.AppHost/Program.cs` (an `AddParameter` with a dev default under `Parameters` in the AppHost `appsettings.json`, then `.WithEnvironment(...)` on the api resource).
+- `src/backend/MyProject.WebApi/appsettings.Development.json` holds only behavioral dev config plus standalone defaults, so the API still runs without Aspire.
+- `appsettings.json` defines the full structure. Required secrets get `<UPPER_SNAKE>` placeholders there (for example `<FILE_STORAGE_SECRET_KEY>`).
+- Must-configure production settings go in `docs/before-you-ship.md`.
 
-1. Add to `appsettings.Development.json` if it needs a dev-specific value (Aspire injects infrastructure connection strings automatically - only add behavioral config here)
-2. If it maps to an Options class: use `Section:Key` naming in appsettings (e.g., `Authentication:Jwt:AccessTokenLifetime`)
-3. If it needs Aspire wiring for local dev: add via `.WithEnvironment()` in `MyProject.AppHost/Program.cs`
-4. If it needs an Options class: use `/add-options-class`
+## Typed options class
 
-## Frontend-consumed variable
+Copy `src/backend/MyProject.Infrastructure/Features/Jobs/Options/JobSchedulingOptions.cs` and its registration in `AddJobScheduling` (`Features/Jobs/Extensions/ServiceCollectionExtensions.cs`). For nested sections or cross-field rules, copy `src/backend/MyProject.WebApi/Options/RateLimitingOptions.cs` (`[Required] [ValidateObjectMembers]` on nested objects, `IValidatableObject` for cross-field rules).
 
-1. Add to `src/frontend/.env.example` (documentation with placeholder)
-2. Add to `src/frontend/.env.test` (valid test value for CI)
-3. Add to `src/frontend/src/lib/config/server.ts` (server-only) or `i18n.ts` (client-safe)
-4. Never export server config from the barrel (`$lib/config/index.ts`)
+- Location: `Infrastructure/Features/{Feature}/Options/` (top-level exceptions: `Infrastructure/Caching/Options`, `Infrastructure/Persistence/Options`), or `WebApi/Options/` for WebApi-only config.
+- API tests run in the Testing environment (`CustomWebApplicationFactory` calls `UseEnvironment("Testing")`). A section with `[Required]` values and `ValidateOnStart` needs values in `appsettings.Testing.json` too, or the test host fails to start.
+- `appsettings.Development.json` and `appsettings.Testing.json` are not published (`StripDevConfig` in `MyProject.WebApi.csproj`; `/p:StripDevConfig=false` keeps them). Production values come from `appsettings.json` and env vars only.
+- Each options class has a validation test: `src/backend/tests/MyProject.Component.Tests/Validation/{Name}OptionsValidationTests.cs`, or `MyProject.Api.Tests/Validation/` for WebApi options.
 
-## Frontend `PUBLIC_*` variable (SvelteKit `$env/static/public`)
+## Frontend value
 
-1. Steps 1-2 above
-2. Add `ARG` + `ENV` to `src/frontend/Dockerfile` (before `pnpm run build`)
-3. Add `--build-arg` to `.github/workflows/docker.yml`
-4. Import: `import { PUBLIC_VAR } from '$env/static/public';`
+Copy the `TURNSTILE_SITE_KEY` flow: `src/frontend/src/lib/config/server.ts` (`SERVER_CONFIG`, `$env/dynamic/private`) -> `src/frontend/src/routes/(public)/+layout.server.ts` -> page data.
 
-> For secrets or keys that differ per environment (like Turnstile site keys), prefer runtime configuration via `$env/dynamic/private` with SSR layout data instead of build-time `PUBLIC_*` args.
+- Server-only values go in `SERVER_CONFIG`. Never re-export `server.ts` from the `$lib/config` barrel; `index.ts` is client-safe only.
+- Values the browser needs are read at runtime on the server and passed through SSR layout data, so one image works in every environment. Prefer this to build-time `PUBLIC_*` vars.
+- No `$env/static/public` var exists today. Adding one would need `ARG` + `ENV` in `src/frontend/Dockerfile` before `pnpm run build`, plus a `--build-arg` in `.github/workflows/docker.yml`.
+- Add every var to `src/frontend/.env.example` (documented placeholder) and `src/frontend/.env.test` (a valid value: CI copies `.env.test` to `.env` before the frontend checks).

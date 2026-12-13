@@ -138,9 +138,6 @@ jobs:
       - name: Load test environment
         run: cp .env.test .env
 
-      - name: Generate paraglide messages
-        run: pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
-
       - name: Lint
         run: pnpm run lint
 
