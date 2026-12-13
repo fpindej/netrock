@@ -21,3 +21,4 @@ export { default as JobActionsCard } from './JobActionsCard.svelte';
 export { default as JobExecutionHistory } from './JobExecutionHistory.svelte';
 export { default as AuditTrailCard } from './AuditTrailCard.svelte';
 export { default as OAuthProviderCard } from './OAuthProviderCard.svelte';
+export { default as RolePositionCard } from './RolePositionCard.svelte';

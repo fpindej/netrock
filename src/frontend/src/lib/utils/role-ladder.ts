@@ -1,6 +1,7 @@
 /**
  * Roles page ladder: levels, status labels and marker placement for the roles list. The page
- * shows order, never rank numbers: roles sharing a rank form one level. Every lock comes from the
+ * shows order, never rank numbers: roles sharing a rank form one level. The status pill, its lock
+ * reason and the caller pin are shared with the role detail page. Every lock comes from the
  * server flags on each role (`canManage`, `lockReason`, `heldByCaller`, `missingPermissions`)
  * and the caller's place from the caller authority (`GET /api/v1/admin/roles/authority`);
  * nothing here decides what the caller may change.
@@ -110,6 +111,39 @@ export function getRoleStatusLabel(role: AdminRole): string | undefined {
 		return LOCK_REASON_LABELS[reason](role);
 	}
 	return undefined;
+}
+
+/** The badge variant of each {@link RoleStatus} pill, the same on the roles page and role detail. */
+export const ROLE_STATUS_BADGE_VARIANTS = {
+	canManage: 'successSoft',
+	viewOnly: 'secondary',
+	locked: 'outline'
+} as const satisfies Record<RoleStatus, string>;
+
+/** The role detail status pill and the reason line under it, as on the roles page. */
+export interface RoleDetailStatus {
+	status: RoleStatus;
+	/** The pill text (`getRoleStatusText`). */
+	text: string;
+	/** The muted line explaining the status (`getRoleStatusLabel`), if any. */
+	reason?: string;
+}
+
+/**
+ * The role detail status pill. A caller whose session lacks `roles.manage` only views, whatever
+ * the server flags say, and the reason says so; otherwise the pill and its reason are the ones
+ * the roles page shows for the role.
+ */
+export function getRoleDetailStatus(role: AdminRole, hasRolesManage: boolean): RoleDetailStatus {
+	if (!hasRolesManage) {
+		return {
+			status: 'viewOnly',
+			text: getRoleStatusText('viewOnly'),
+			reason: m.admin_roles_reasonRolesManageNotHeld()
+		};
+	}
+	const status = getRoleStatus(role);
+	return { status, text: getRoleStatusText(status), reason: getRoleStatusLabel(role) };
 }
 
 /** One level of the ladder: the roles sharing a rank, in the server's order (by name). */

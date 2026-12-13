@@ -4,6 +4,8 @@ import type { AdminRole, CallerRoleAuthority, RoleLockReason } from '$lib/types'
 import {
 	canMoveRole,
 	getCallerPinRank,
+	getRoleDetailStatus,
+	ROLE_STATUS_BADGE_VARIANTS,
 	getRoleLadderLevels,
 	getRoleStatus,
 	getRoleStatusLabel,
@@ -344,5 +346,72 @@ describe('showsFixedLevelHint', () => {
 	it('hides on platform and custom roles', () => {
 		expect(showsFixedLevelHint(SUPERUSER)).toBe(false);
 		expect(showsFixedLevelHint(SUPPORT)).toBe(false);
+	});
+});
+
+describe('getRoleDetailStatus', () => {
+	it('is view only without roles.manage in the session, whatever the server flags say', () => {
+		expect(getRoleDetailStatus(USER, false)).toEqual({
+			status: 'viewOnly',
+			text: 'View only',
+			reason: 'Changing roles requires roles.manage'
+		});
+	});
+
+	it('is view only when the server says roles.manage is not held', () => {
+		const role = makeRole('User', 100, { lockReason: 'RolesManageNotHeld' });
+		expect(getRoleDetailStatus(role, true)).toEqual({
+			status: 'viewOnly',
+			text: 'View only',
+			reason: 'Changing roles requires roles.manage'
+		});
+	});
+
+	it('matches the roles page pill and reason for a manageable role', () => {
+		expect(getRoleDetailStatus(SUPPORT, true)).toEqual({
+			status: 'canManage',
+			text: 'Can change',
+			reason: undefined
+		});
+		expect(getRoleDetailStatus(USER, true)).toEqual({
+			status: 'canManage',
+			text: 'Can change',
+			reason: getRoleStatusLabel(USER)
+		});
+	});
+
+	it('shows a locked role as Locked with its reason in levels, never a rank', () => {
+		expect(getRoleDetailStatus(SUPERUSER, true)).toEqual({
+			status: 'locked',
+			text: 'Locked',
+			reason: 'Above you'
+		});
+		expect(getRoleDetailStatus(ADMIN, true).reason).toBe('Your level');
+		const held = makeRole('Admin', 200, {
+			heldByCaller: true,
+			canEditDescription: true,
+			lockReason: 'RankEqualsCaller'
+		});
+		expect(getRoleDetailStatus(held, true).reason).toBe('Your level - description only');
+	});
+
+	it('gives an unknown or missing lock reason no reason line', () => {
+		const newer = makeRole('Newer', 120, { lockReason: 'SomethingNewer' as RoleLockReason });
+		expect(getRoleDetailStatus(newer, true)).toEqual({
+			status: 'locked',
+			text: 'Locked',
+			reason: undefined
+		});
+		expect(getRoleDetailStatus({}, true).text).toBe('Locked');
+	});
+});
+
+describe('ROLE_STATUS_BADGE_VARIANTS', () => {
+	it('styles each status the same way on the roles page and role detail', () => {
+		expect(ROLE_STATUS_BADGE_VARIANTS).toEqual({
+			canManage: 'successSoft',
+			viewOnly: 'secondary',
+			locked: 'outline'
+		});
 	});
 });

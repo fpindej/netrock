@@ -11,8 +11,10 @@
 	import type { Cooldown } from '$lib/state';
 	import type { PermissionGroup, RoleScope } from '$lib/types';
 	import {
+		formatRoleNamesAnd,
 		getAssignablePermissionGroups,
 		getDisplayedRolePermissions,
+		getHiddenPlatformGroupNames,
 		getRolePermissionsToSave
 	} from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
@@ -41,6 +43,11 @@
 		 * saved until a reload succeeds.
 		 */
 		permissionsLoadFailed?: boolean;
+		/**
+		 * The permissions the caller may grant; any other one is locked with a reason. `null` when
+		 * the permissions are read-only, so no row is marked. Required, so every consumer decides.
+		 */
+		grantable: ReadonlySet<string> | null;
 	}
 
 	let {
@@ -52,7 +59,8 @@
 		grantsAllPermissions = false,
 		readOnlyMessage,
 		cooldown,
-		permissionsLoadFailed = false
+		permissionsLoadFailed = false,
+		grantable
 	}: Props = $props();
 
 	// A grants-all role is never editable here, so the all-checked display set cannot reach the
@@ -63,6 +71,7 @@
 	let displayedPermissions = $derived(
 		getDisplayedRolePermissions(selectedPermissions, assignableGroups, grantsAllPermissions)
 	);
+	let hiddenGroups = $derived(getHiddenPlatformGroupNames(permissionGroups, roleScope));
 
 	let isSavingPermissions = $state(false);
 
@@ -108,8 +117,14 @@
 			permissionGroups={assignableGroups}
 			selected={displayedPermissions}
 			disabled={!editable}
+			grantable={editable ? grantable : null}
 			onchange={(perms) => (selectedPermissions = perms)}
 		/>
+		{#if hiddenGroups.length > 0}
+			<p class="text-xs text-muted-foreground">
+				{m.admin_roles_platformGroupsHidden({ groups: formatRoleNamesAnd(hiddenGroups) })}
+			</p>
+		{/if}
 		{#if editable}
 			<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
 				<Button

@@ -125,6 +125,12 @@ export interface RoleEditorInput {
 	grantsAllPermissions: boolean;
 	isSystem: boolean;
 	userCount: number;
+	/**
+	 * Server-authoritative: the role detail's `rankRange` is set, so the server lets the caller
+	 * change the role's position. It is null for a role the caller cannot manage and for a system
+	 * role.
+	 */
+	positionChangeable: boolean;
 }
 
 /** Why the role details card is read-only, in whole or in part. */
@@ -139,11 +145,17 @@ export interface RoleEditorState {
 	canEditName: boolean;
 	canEditDescription: boolean;
 	/**
-	 * Whether the rank field is editable: the caller can manage the role and it is a custom role.
-	 * A system role's rank is fixed by its definition.
+	 * Whether the role detail offers Move: the caller can manage the role, it is a custom role
+	 * (a system role keeps a fixed level) and the server says its position can change. The
+	 * server checks every place again.
 	 */
-	canEditRank: boolean;
+	canMove: boolean;
 	canEditPermissions: boolean;
+	/**
+	 * Whether the delete section shows: a custom role the caller can manage. Its button stays
+	 * disabled unless {@link canDelete}, which the section's description explains.
+	 */
+	showsDelete: boolean;
 	canDelete: boolean;
 	/** Undefined exactly when the caller can manage the role. */
 	detailsNotice: RoleDetailsNotice | undefined;
@@ -172,15 +184,16 @@ export function getRoleEditorState(input: RoleEditorInput): RoleEditorState {
 	return {
 		canEditName: authority.canManage && !input.isSystem,
 		canEditDescription: authority.canEditDescription,
-		canEditRank: authority.canManage && !input.isSystem,
+		canMove: authority.canManage && !input.isSystem && input.positionChangeable,
 		canEditPermissions: authority.canManage && !input.grantsAllPermissions,
+		showsDelete: authority.canManage && !input.isSystem,
 		canDelete: authority.canManage && !input.isSystem && input.userCount === 0,
 		detailsNotice: getRoleDetailsNotice(authority),
 		permissionsNotice: getRolePermissionsNotice(authority, input.grantsAllPermissions)
 	};
 }
 
-/** Notice for the details card (name, description and rank). */
+/** Notice for the details card (name and description). */
 function getRoleDetailsNotice({
 	hasRolesManage,
 	canManage,
@@ -206,29 +219,6 @@ function getRolePermissionsNotice(
 	return canEditDescription ? 'permissionsRank' : 'cannotManage';
 }
 
-/** The largest value the API's 32-bit rank field accepts. */
-const MAX_ROLE_RANK = 2_147_483_647;
-
-/**
- * Parses the rank a user typed into a role rank field. Mirrors the server's input rule only: a
- * whole number of at least 0 that fits the API's 32-bit integer. The upper limits (below the
- * caller's own rank and below every platform role) are left to the server, which answers
- * `roles_rank_insufficient` or `roles_rank_out_of_range`.
- *
- * @returns The rank, or `undefined` when the value is empty or not such a number.
- */
-export function parseRoleRank(value: number | string | null | undefined): number | undefined {
-	if (value === null || value === undefined) return undefined;
-	const text = String(value).trim();
-	if (!/^\d+$/.test(text)) return undefined;
-	const rank = Number(text);
-	return rank <= MAX_ROLE_RANK ? rank : undefined;
-}
-
-/** A role request body, or `rankInvalid` when the typed rank fails {@link parseRoleRank}. */
-export type RoleRequestBody<T> =
-	{ body: T; rankInvalid?: never } | { body?: never; rankInvalid: true };
-
 /** The values of the create role dialog, as typed. */
 export interface CreateRoleFields {
 	name: string;
@@ -244,47 +234,24 @@ export function buildCreateRoleBody({ name, description }: CreateRoleFields): Cr
 	return { name: name.trim(), description: description.trim() || null };
 }
 
-/** The values of the role details card, as typed, and which of them the caller may change. */
+/** The values of the role details card, as typed, and whether the name may be changed. */
 export interface UpdateRoleFields {
 	name: string;
 	description: string;
-	/** A number input's value, so `null` while the field is empty. */
-	rank: number | string | null;
 	canEditName: boolean;
-	canEditRank: boolean;
 }
 
 /**
- * Builds the role update request. The name is sent only when it may be changed, and the rank only
- * when {@link RoleEditorState.canEditRank} allows it: a rank change is never covered by the
- * description-only exemption for a held role, so sending one there (even the current rank, or an
- * empty field) would be refused or rejected. Only an editable rank is validated.
+ * Builds the role update request. The name is sent only when it may be changed. It never carries a
+ * rank, so the server keeps the role's position: a role moves only through Move
+ * (`PUT /api/v1/admin/roles/{id}/position`), which places it relative to other roles.
  */
 export function buildUpdateRoleBody({
 	name,
 	description,
-	rank,
-	canEditName,
-	canEditRank
-}: UpdateRoleFields): RoleRequestBody<UpdateRoleRequest> {
-	const parsedRank = canEditRank ? parseRoleRank(rank) : null;
-	if (parsedRank === undefined) return { rankInvalid: true };
-	return { body: { name: canEditName ? name : null, description, rank: parsedRank } };
-}
-
-/**
- * The built-in tenant roles with their ranks, lowest first (for example `User 100, Admin 200`),
- * for the rank help text, so it shows where a custom role would sit. Taken from the roles list,
- * so it follows the server's definitions. Platform roles are left out: a custom role can never
- * reach their rank.
- */
-export function formatBuiltInTenantRoleRanks(roles: AdminRole[]): string {
-	return roles
-		.filter((role) => role.isSystem && role.name && !isPlatformScope(role.scope))
-		.map((role) => ({ name: role.name ?? '', rank: role.rank ?? 0 }))
-		.sort((a, b) => a.rank - b.rank)
-		.map((role) => `${role.name} ${role.rank}`)
-		.join(', ');
+	canEditName
+}: UpdateRoleFields): UpdateRoleRequest {
+	return { name: canEditName ? name : null, description };
 }
 
 /**
@@ -345,4 +312,32 @@ export function getRolePermissionsToSave(
 			.flatMap((group) => group.permissions ?? [])
 	);
 	return selected.filter((permission) => !platformPermissions.has(permission));
+}
+
+// --- Role detail permissions (#603): hidden platform groups and held-permission locks ---
+
+/**
+ * The names of the permission groups the editor hides for a role: the platform groups, for a
+ * tenant role. Empty for a platform role, which lists every group.
+ */
+export function getHiddenPlatformGroupNames(
+	permissionGroups: PermissionGroup[],
+	roleScope: RoleScope | undefined
+): string[] {
+	if (isPlatformScope(roleScope)) return [];
+	return permissionGroups
+		.filter((group) => isPlatformScope(group.scope))
+		.map((group) => group.category ?? '')
+		.filter((name) => name !== '');
+}
+
+/**
+ * The permissions the editor lets the caller grant, or `null` when the permission list is not
+ * editable, so no row of a read-only editor claims a reason the caller cannot act on.
+ */
+export function getGrantablePermissions(
+	canEditPermissions: boolean,
+	grantablePermissions: string[] | null | undefined
+): ReadonlySet<string> | null {
+	return canEditPermissions ? new Set(grantablePermissions ?? []) : null;
 }

@@ -28,16 +28,19 @@ export async function loadRolePlacements(roleId: string): Promise<RolePlacementO
 
 /** The outcome of a move. */
 export type RolePlacementResult =
-	/** The role is at the place (or already was) and the roles list is reloaded. */
+	/** The role is at the place (or already was) and the page data is reloaded. */
 	| { status: 'moved' }
 	/**
-	 * The move failed because the places were out of date; the roles list is reloaded and
+	 * The move failed because the places were out of date; the page data is reloaded and
 	 * `options` are the fresh places (`null` when they could not be loaded).
 	 */
 	| { status: 'stale'; message: string; options: RolePlacementOption[] | null }
 	/** The move failed; the message says why. */
 	| { status: 'failed'; message: string }
-	/** The role no longer exists; the roles list is reloaded, so it leaves the page. */
+	/**
+	 * The role no longer exists. The page data is reloaded: the roles list drops the role, and role
+	 * detail shows its not-found page.
+	 */
 	| { status: 'gone'; message: string }
 	/** A rate limit or an unavailable backend, already shown by `handleMutationError`. */
 	| { status: 'handled' };
@@ -45,8 +48,9 @@ export type RolePlacementResult =
 /**
  * Moves a role to one of its places through `PUT /api/v1/admin/roles/{id}/position`. Branches on
  * the error code, not the status: `roles_position_conflict` is a retryable 400. After a move the
- * roles list is reloaded; after a stale place the places are loaded again with it, so the next
- * choice is made on what the server has now. A role that no longer exists only reloads the list.
+ * page data is reloaded; after a stale place the places are loaded again with it, so the next
+ * choice is made on what the server has now. A role that no longer exists only reloads the page
+ * data (the roles list drops it; role detail shows its not-found page).
  */
 export async function submitRolePlacement(
 	roleId: string,
