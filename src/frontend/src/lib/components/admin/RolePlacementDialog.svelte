@@ -107,7 +107,7 @@
 
 <Dialog.Root bind:open>
 	<!-- Capped at the viewport height: header and buttons stay, the places and the preview scroll on
-	     their own. On a very short viewport (a phone in landscape) the dialog body scrolls as a last
+	     their own (side by side on a phone in landscape). The dialog body scrolls only as a last
 	     resort, so nothing spills outside the dialog. -->
 	<Dialog.Content class="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-3xl">
 		<Dialog.Header>
@@ -153,11 +153,17 @@
 				</div>
 			{/if}
 
-			<Dialog.Footer class="shrink-0 flex-col-reverse sm:flex-row">
-				<Button variant="outline" type="button" onclick={() => (open = false)}>
+			<Dialog.Footer
+				class="shrink-0 flex-col-reverse sm:flex-row landscape-short:flex-row landscape-short:justify-end"
+			>
+				<Button variant="outline" type="button" class="min-h-11" onclick={() => (open = false)}>
 					{m.common_cancel()}
 				</Button>
-				<Button type="submit" disabled={!chosen?.canPlace || isSaving || cooldown.active}>
+				<Button
+					type="submit"
+					class="min-h-11"
+					disabled={!chosen?.canPlace || isSaving || cooldown.active}
+				>
 					{#if cooldown.active}
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}
 					{:else}
