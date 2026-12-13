@@ -4,18 +4,22 @@
 	import {
 		RoleDetailsCard,
 		RolePermissionsSection,
-		RoleDeleteSection
+		RoleDeleteSection,
+		RolePositionCard
 	} from '$lib/components/admin';
+	import { CircleCheck, Eye, Lock } from '@lucide/svelte';
 	import { createCooldown } from '$lib/state';
 	import { setDynamicLabel, clearDynamicLabel } from '$lib/state/breadcrumb.svelte';
 	import {
-		formatBuiltInTenantRoleRanks,
+		getGrantablePermissions,
+		getRoleDetailStatus,
 		getRoleEditorState,
 		hasPermission,
 		isPlatformScope,
-		Permissions
+		Permissions,
+		ROLE_STATUS_BADGE_VARIANTS
 	} from '$lib/utils';
-	import type { RoleDetailsNotice, RolePermissionsNotice } from '$lib/utils';
+	import type { RoleDetailsNotice, RolePermissionsNotice, RoleStatus } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 	import type { PageData } from './$types';
 
@@ -36,14 +40,16 @@
 	let grantsAllPermissions = $derived(data.role?.grantsAllPermissions ?? false);
 	let isSystem = $derived(data.role?.isSystem ?? false);
 	let isPlatform = $derived(isPlatformScope(data.role?.scope));
+	let hasRolesManage = $derived(hasPermission(data.user, Permissions.Roles.Manage));
 	let editor = $derived(
 		getRoleEditorState({
-			hasRolesManage: hasPermission(data.user, Permissions.Roles.Manage),
+			hasRolesManage,
 			canManage: data.role?.canManage ?? false,
 			canEditDescription: data.role?.canEditDescription ?? false,
 			grantsAllPermissions,
 			isSystem,
-			userCount: data.role?.userCount ?? 0
+			userCount: data.role?.userCount ?? 0,
+			positionChangeable: (data.role?.rankRange ?? null) !== null
 		})
 	);
 	let detailsNotice = $derived(
@@ -53,11 +59,22 @@
 		editor.permissionsNotice ? permissionsNoticeMessages[editor.permissionsNotice]() : undefined
 	);
 
-	let builtInRanks = $derived(formatBuiltInTenantRoleRanks(data.roles));
+	// Only an editable permission list marks the permissions the caller does not hold.
+	let grantable = $derived(
+		getGrantablePermissions(editor.canEditPermissions, data.role?.grantablePermissions)
+	);
+
+	/** The caller's standing on this role: the roles page pill and reason, from the server flags. */
+	let status = $derived(getRoleDetailStatus(data.role ?? {}, hasRolesManage));
+	const statusIcons: Record<RoleStatus, typeof Lock> = {
+		viewOnly: Eye,
+		canManage: CircleCheck,
+		locked: Lock
+	};
+	let StatusIcon = $derived(statusIcons[status.status]);
 
 	let roleName = $state(data.role?.name ?? '');
 	let roleDescription = $state(data.role?.description ?? '');
-	let roleRank = $state<number | null>(data.role?.rank ?? 0);
 	let selectedPermissions = $state<string[]>(data.role?.permissions ?? []);
 
 	const cooldown = createCooldown();
@@ -73,49 +90,85 @@
 </svelte:head>
 
 <div class="space-y-6">
-	<div class="space-y-1">
-		<div class="flex flex-wrap items-center gap-3">
+	<!-- The title and its badges sit together above the rule, as on user detail. A long unbroken
+	     role name wraps instead of overflowing. -->
+	<div class="space-y-2">
+		<h3 class="text-lg font-medium [overflow-wrap:anywhere]">{data.role?.name ?? ''}</h3>
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 			{#if isSystem}
 				<Badge variant="outline">{m.admin_roles_system()}</Badge>
 			{/if}
 			{#if isPlatform}
 				<Badge variant="outline">{m.admin_roles_platform()}</Badge>
 			{/if}
-			<Badge variant="outline">{m.admin_roles_rankBadge({ rank: data.role?.rank ?? 0 })}</Badge>
-			<span class="text-sm text-muted-foreground">
-				{m.admin_roles_userCountLabel({ count: data.role?.userCount ?? 0 })}
-			</span>
+			<Badge variant={ROLE_STATUS_BADGE_VARIANTS[status.status]} class="shrink-0 gap-1">
+				<StatusIcon class="size-3.5" aria-hidden="true" />
+				{status.text}
+			</Badge>
+			{#if status.reason}
+				<span class="min-w-0 text-xs break-words text-muted-foreground">{status.reason}</span>
+			{/if}
 		</div>
 	</div>
 	<Separator />
 
-	<RoleDetailsCard
-		roleId={data.role?.id ?? ''}
-		bind:name={roleName}
-		bind:description={roleDescription}
-		bind:rank={roleRank}
-		{isSystem}
-		canEditName={editor.canEditName}
-		canEditDescription={editor.canEditDescription}
-		canEditRank={editor.canEditRank}
-		{builtInRanks}
-		notice={detailsNotice}
-		{cooldown}
-	/>
+	<!-- One column in DOM order (details, position, permissions, delete), so the role's level and
+	     Move come right after the details on narrow screens. From xl the Position card is a side
+	     column next to details and permissions; the 1fr row takes its extra height, so the details
+	     never get a gap under them. -->
+	<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] xl:grid-rows-[auto_1fr]">
+		<div class="min-w-0 xl:col-start-1 xl:row-start-1">
+			<RoleDetailsCard
+				roleId={data.role?.id ?? ''}
+				bind:name={roleName}
+				bind:description={roleDescription}
+				{isSystem}
+				canEditName={editor.canEditName}
+				canEditDescription={editor.canEditDescription}
+				notice={detailsNotice}
+				{cooldown}
+			/>
+		</div>
 
-	<RolePermissionsSection
-		roleId={data.role?.id ?? ''}
-		roleScope={data.role?.scope}
-		permissionGroups={data.permissionGroups}
-		bind:selectedPermissions
-		canEditPermissions={editor.canEditPermissions}
-		{grantsAllPermissions}
-		readOnlyMessage={permissionsNotice}
-		{cooldown}
-		permissionsLoadFailed={data.permissionsLoadFailed}
-	/>
+		<!-- Without the roles list it still names the user count and API rank; Move then stays
+		     hidden, as its preview names the neighbouring levels from that list. -->
+		<div class="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start">
+			<RolePositionCard
+				role={data.role ?? {}}
+				roles={data.roles}
+				rolesLoadFailed={data.rolesLoadFailed}
+				authority={data.authority}
+				userCount={data.role?.userCount ?? 0}
+				canMove={editor.canMove}
+			/>
+		</div>
 
-	{#if editor.canDelete}
-		<RoleDeleteSection roleId={data.role?.id ?? ''} {cooldown} />
-	{/if}
+		<div class="min-w-0 xl:col-start-1 xl:row-start-2">
+			<RolePermissionsSection
+				roleId={data.role?.id ?? ''}
+				roleScope={data.role?.scope}
+				permissionGroups={data.permissionGroups}
+				bind:selectedPermissions
+				canEditPermissions={editor.canEditPermissions}
+				{grantsAllPermissions}
+				readOnlyMessage={permissionsNotice}
+				{cooldown}
+				permissionsLoadFailed={data.permissionsLoadFailed}
+				{grantable}
+			/>
+		</div>
+
+		<!-- Shown for every custom role the caller can manage; while users still hold the role the
+		     button stays disabled and the section says how many. -->
+		{#if editor.showsDelete}
+			<div class="min-w-0 xl:col-start-1 xl:row-start-3">
+				<RoleDeleteSection
+					roleId={data.role?.id ?? ''}
+					{cooldown}
+					blocked={!editor.canDelete}
+					userCount={data.role?.userCount ?? 0}
+				/>
+			</div>
+		{/if}
+	</div>
 </div>

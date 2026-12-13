@@ -23,6 +23,7 @@
 		groupPermissions,
 		isCallerRankRole,
 		isPlatformScope,
+		ROLE_STATUS_BADGE_VARIANTS,
 		showsFixedLevelHint
 	} from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
@@ -104,14 +105,7 @@
 		<div
 			class="flex flex-col items-start gap-1 @xl:col-start-2 @xl:row-span-2 @xl:row-start-1 @xl:max-w-60 @xl:items-end @xl:justify-self-end"
 		>
-			<Badge
-				variant={status === 'canManage'
-					? 'successSoft'
-					: status === 'viewOnly'
-						? 'secondary'
-						: 'outline'}
-				class="shrink-0 gap-1"
-			>
+			<Badge variant={ROLE_STATUS_BADGE_VARIANTS[status]} class="shrink-0 gap-1">
 				{#if status === 'canManage'}
 					<CircleCheck class="size-3.5" aria-hidden="true" />
 				{:else if status === 'viewOnly'}

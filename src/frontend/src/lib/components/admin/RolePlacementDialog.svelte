@@ -57,8 +57,14 @@
 		if (token === loadToken) showPlaces(loaded);
 	}
 
+	/**
+	 * The id alone restarts the dialog: a derived primitive, so a caller passing a new object for
+	 * the same role (its page data reloaded after a move) does not reset a move in progress.
+	 */
+	let shownRoleId = $derived(role?.id);
+
 	$effect(() => {
-		const roleId = role?.id;
+		const roleId = shownRoleId;
 		if (open && roleId) {
 			session++;
 			errorMessage = undefined;

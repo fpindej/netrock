@@ -6,7 +6,6 @@ import {
 	buildUpdateRoleBody,
 	canManageUser,
 	canViewUserAuditTrail,
-	formatBuiltInTenantRoleRanks,
 	getAssignablePermissionGroups,
 	getAuditTrailRestriction,
 	getDisplayedRolePermissions,
@@ -16,7 +15,8 @@ import {
 	getRoleRank,
 	isAuditTrailLoadFailure,
 	isPlatformScope,
-	parseRoleRank,
+	getHiddenPlatformGroupNames,
+	getGrantablePermissions,
 	type RoleEditorInput
 } from './roles';
 
@@ -286,15 +286,17 @@ describe('getRoleEditorState', () => {
 		canEditDescription: true,
 		grantsAllPermissions: false,
 		isSystem: false,
-		userCount: 0
+		userCount: 0,
+		positionChangeable: true
 	};
 
 	it('allows every change on a manageable custom role without users', () => {
 		expect(getRoleEditorState(manageable)).toEqual({
 			canEditName: true,
 			canEditDescription: true,
-			canEditRank: true,
+			canMove: true,
 			canEditPermissions: true,
+			showsDelete: true,
 			canDelete: true,
 			detailsNotice: undefined,
 			permissionsNotice: undefined
@@ -305,8 +307,9 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, hasRolesManage: false })).toEqual({
 			canEditName: false,
 			canEditDescription: false,
-			canEditRank: false,
+			canMove: false,
 			canEditPermissions: false,
+			showsDelete: false,
 			canDelete: false,
 			detailsNotice: 'readOnly',
 			permissionsNotice: 'readOnly'
@@ -319,8 +322,9 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: false,
-			canEditRank: false,
+			canMove: false,
 			canEditPermissions: false,
+			showsDelete: false,
 			canDelete: false,
 			detailsNotice: 'readOnly',
 			permissionsNotice: 'readOnly'
@@ -331,20 +335,22 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, userCount: 2 })).toEqual({
 			canEditName: true,
 			canEditDescription: true,
-			canEditRank: true,
+			canMove: true,
 			canEditPermissions: true,
+			showsDelete: true,
 			canDelete: false,
 			detailsNotice: undefined,
 			permissionsNotice: undefined
 		});
 	});
 
-	it('locks the name, rank and deletion of a manageable system role', () => {
+	it('locks the name, level and deletion of a manageable system role', () => {
 		expect(getRoleEditorState({ ...manageable, isSystem: true })).toEqual({
 			canEditName: false,
 			canEditDescription: true,
-			canEditRank: false,
+			canMove: false,
 			canEditPermissions: true,
+			showsDelete: false,
 			canDelete: false,
 			detailsNotice: undefined,
 			permissionsNotice: undefined
@@ -355,8 +361,9 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, canManage: false })).toEqual({
 			canEditName: false,
 			canEditDescription: true,
-			canEditRank: false,
+			canMove: false,
 			canEditPermissions: false,
+			showsDelete: false,
 			canDelete: false,
 			detailsNotice: 'descriptionOnly',
 			permissionsNotice: 'permissionsRank'
@@ -375,8 +382,9 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: true,
-			canEditRank: false,
+			canMove: false,
 			canEditPermissions: false,
+			showsDelete: false,
 			canDelete: false,
 			detailsNotice: 'descriptionOnly',
 			permissionsNotice: 'permissionsFixed'
@@ -387,8 +395,9 @@ describe('getRoleEditorState', () => {
 		expect(getRoleEditorState({ ...manageable, grantsAllPermissions: true })).toEqual({
 			canEditName: true,
 			canEditDescription: true,
-			canEditRank: true,
+			canMove: true,
 			canEditPermissions: false,
+			showsDelete: true,
 			canDelete: true,
 			detailsNotice: undefined,
 			permissionsNotice: 'permissionsFixed'
@@ -401,8 +410,9 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: false,
-			canEditRank: false,
+			canMove: false,
 			canEditPermissions: false,
+			showsDelete: false,
 			canDelete: false,
 			detailsNotice: 'cannotManage',
 			permissionsNotice: 'cannotManage'
@@ -422,8 +432,9 @@ describe('getRoleEditorState', () => {
 		).toEqual({
 			canEditName: false,
 			canEditDescription: false,
-			canEditRank: false,
+			canMove: false,
 			canEditPermissions: false,
+			showsDelete: false,
 			canDelete: false,
 			detailsNotice: 'cannotManage',
 			permissionsNotice: 'permissionsFixed'
@@ -453,63 +464,20 @@ describe('getRoleEditorState', () => {
 			expect(state.detailsNotice === undefined, label).toBe(
 				input.hasRolesManage && input.canManage
 			);
-			expect(state.canEditRank, label).toBe(state.canEditName);
+			expect(state.canMove, label).toBe(state.canEditName);
+			expect(state.showsDelete, label).toBe(state.canEditName);
 		}
 	});
-});
 
-describe('parseRoleRank', () => {
-	it('accepts 0 and positive whole numbers from a number input', () => {
-		expect(parseRoleRank(0)).toBe(0);
-		expect(parseRoleRank(150)).toBe(150);
+	it('offers Move only when the server says the position can change', () => {
+		const state = getRoleEditorState({ ...manageable, positionChangeable: false });
+		expect(state.canMove).toBe(false);
+		expect(state.canEditName).toBe(true);
+		expect(state.showsDelete).toBe(true);
 	});
 
-	it('accepts a whole number typed as text', () => {
-		expect(parseRoleRank(' 42 ')).toBe(42);
-	});
-
-	it('rejects an empty field', () => {
-		expect(parseRoleRank(null)).toBeUndefined();
-		expect(parseRoleRank(undefined)).toBeUndefined();
-		expect(parseRoleRank('')).toBeUndefined();
-	});
-
-	it('rejects a negative rank, as the server does', () => {
-		expect(parseRoleRank(-1)).toBeUndefined();
-		expect(parseRoleRank('-5')).toBeUndefined();
-	});
-
-	it('rejects a fractional or non-numeric rank', () => {
-		expect(parseRoleRank(1.5)).toBeUndefined();
-		expect(parseRoleRank('abc')).toBeUndefined();
-		expect(parseRoleRank(Number.NaN)).toBeUndefined();
-	});
-
-	it('accepts the largest 32-bit value and rejects anything above it', () => {
-		expect(parseRoleRank(2_147_483_647)).toBe(2_147_483_647);
-		expect(parseRoleRank(2_147_483_648)).toBeUndefined();
-	});
-
-	it('leaves the upper limits to the server', () => {
-		// The platform ceiling and the caller's own rank are checked server-side only.
-		expect(parseRoleRank(300)).toBe(300);
-	});
-});
-
-describe('formatBuiltInTenantRoleRanks', () => {
-	it('lists the built-in tenant roles lowest first, without platform or custom roles', () => {
-		expect(formatBuiltInTenantRoleRanks(API_ROLES)).toBe('User 100, Admin 200');
-	});
-
-	it('reads a role without a scope as tenant scope', () => {
-		const role = makeRole('Admin', 200, { isSystem: true });
-		delete role.scope;
-		expect(formatBuiltInTenantRoleRanks([role])).toBe('Admin 200');
-	});
-
-	it('is empty when no built-in tenant role is listed', () => {
-		expect(formatBuiltInTenantRoleRanks([])).toBe('');
-		expect(formatBuiltInTenantRoleRanks([makeRole('Support', 150)])).toBe('');
+	it('never offers Move on a system role, even with a position the server calls changeable', () => {
+		expect(getRoleEditorState({ ...manageable, isSystem: true }).canMove).toBe(false);
 	});
 });
 
@@ -646,30 +614,61 @@ describe('buildCreateRoleBody', () => {
 });
 
 describe('buildUpdateRoleBody', () => {
-	const fields = { name: 'Support', description: 'Help desk', rank: 150 };
+	const fields = { name: 'Support', description: 'Help desk' };
 
-	it('sends the name and the parsed rank when both may be changed', () => {
-		expect(buildUpdateRoleBody({ ...fields, canEditName: true, canEditRank: true })).toEqual({
-			body: { name: 'Support', description: 'Help desk', rank: 150 }
-		});
+	it('sends the name when it may be changed, and never a rank', () => {
+		const body = buildUpdateRoleBody({ ...fields, canEditName: true });
+		expect(body).toEqual({ name: 'Support', description: 'Help desk' });
+		// The server keeps the position when the request has no rank; Move changes it.
+		expect(body).not.toHaveProperty('rank');
 	});
 
-	it('sends no rank when it may not be changed, even the current one', () => {
-		// The description-only edit of a held role must not carry a rank, which would be refused
-		expect(buildUpdateRoleBody({ ...fields, canEditName: false, canEditRank: false })).toEqual({
-			body: { name: null, description: 'Help desk', rank: null }
-		});
+	it('sends a null name when it may not be changed, as for a held role', () => {
+		const body = buildUpdateRoleBody({ ...fields, canEditName: false });
+		expect(body).toEqual({ name: null, description: 'Help desk' });
+		expect(body).not.toHaveProperty('rank');
+	});
+});
+
+// --- Role detail permissions (#603) ---
+
+describe('getHiddenPlatformGroupNames', () => {
+	const groups: PermissionGroup[] = [
+		{ category: 'Users', scope: 'Tenant', permissions: ['users.view'] },
+		{ category: 'Jobs', scope: 'Platform', permissions: ['jobs.view'] },
+		{ category: 'OAuth Providers', scope: 'Platform', permissions: ['oauth_providers.view'] }
+	];
+
+	it('names the platform groups hidden from a tenant role', () => {
+		expect(getHiddenPlatformGroupNames(groups, 'Tenant')).toEqual(['Jobs', 'OAuth Providers']);
 	});
 
-	it('ignores an invalid rank that may not be changed', () => {
-		expect(
-			buildUpdateRoleBody({ ...fields, rank: null, canEditName: false, canEditRank: false })
-		).toEqual({ body: { name: null, description: 'Help desk', rank: null } });
+	it('hides nothing from a platform role', () => {
+		expect(getHiddenPlatformGroupNames(groups, 'Platform')).toEqual([]);
+	});
+});
+
+describe('getGrantablePermissions', () => {
+	it('is null when the permissions are not editable, whatever the server lists', () => {
+		expect(getGrantablePermissions(false, ['users.view'])).toBeNull();
 	});
 
-	it.each([null, '', -1, 1.5])('reports an editable rank %s as invalid', (rank) => {
-		expect(buildUpdateRoleBody({ ...fields, rank, canEditName: true, canEditRank: true })).toEqual({
-			rankInvalid: true
+	it('is the grantable set when the permissions are editable', () => {
+		expect(getGrantablePermissions(true, ['users.view'])).toEqual(new Set(['users.view']));
+		expect(getGrantablePermissions(true, undefined)).toEqual(new Set());
+	});
+
+	it('is null for a role the session cannot manage even when the server says it can', () => {
+		const editor = getRoleEditorState({
+			hasRolesManage: false,
+			canManage: true,
+			canEditDescription: true,
+			grantsAllPermissions: false,
+			isSystem: false,
+			userCount: 0,
+			positionChangeable: true
 		});
+
+		expect(getGrantablePermissions(editor.canEditPermissions, ['users.view'])).toBeNull();
 	});
 });

@@ -20,13 +20,13 @@ export interface MovedRole {
 /** How many role names a list in the preview names before it counts the rest. */
 const NAMED_ROLES = 3;
 
-/** Joins names with "and" in the app language. */
-function formatAnd(names: string[]): string {
+/** Joins names (roles, permission groups) with "and" in the app language ("A, B, and C"). */
+export function formatRoleNamesAnd(names: string[]): string {
 	return new Intl.ListFormat(getLocale(), { type: 'conjunction' }).format(names);
 }
 
-/** Joins names with "or" in the app language, naming the first few and counting the rest. */
-function formatOr(names: string[]): string {
+/** Joins role names with "or" in the app language, naming the first few and counting the rest. */
+export function formatRoleNamesOr(names: string[]): string {
 	const named = names.slice(0, NAMED_ROLES);
 	const rest = names.length - named.length;
 	if (rest === 0) return new Intl.ListFormat(getLocale(), { type: 'disjunction' }).format(named);
@@ -109,7 +109,7 @@ export function getPlacementOptionLabel(
 			return m.admin_roles_placementOwnLevel();
 		default:
 			return m.admin_roles_placementJoin({
-				roles: formatAnd(anchorLevelNames(option, roles, moved))
+				roles: formatRoleNamesAnd(anchorLevelNames(option, roles, moved))
 			});
 	}
 }
@@ -124,7 +124,7 @@ export function getPlacementGapContext(
 	moved: MovedRole
 ): string | undefined {
 	if (getPlacementOptionKind(option) !== 'gap') return undefined;
-	const roleNames = formatAnd(anchorLevelNames(option, roles, moved));
+	const roleNames = formatRoleNamesAnd(anchorLevelNames(option, roles, moved));
 	return option.placement === 'Above'
 		? m.admin_roles_placementGapAbove({ roles: roleNames })
 		: m.admin_roles_placementGapBelow({ roles: roleNames });
@@ -241,7 +241,7 @@ export function getPlacementPreview(
 	let outranked: string[] = [];
 
 	if (option.placement === 'SameAs') {
-		position = m.admin_roles_placementPreviewJoin({ role, roles: formatAnd(level) });
+		position = m.admin_roles_placementPreviewJoin({ role, roles: formatRoleNamesAnd(level) });
 		if (rank !== undefined) outranked = namesBelow(roles, moved, rank, false);
 	} else {
 		const above =
@@ -256,12 +256,12 @@ export function getPlacementPreview(
 				: rank === undefined
 					? []
 					: neighbourLevelNames(roles, moved, rank, -1);
-		const belowText = below.length > 0 ? formatAnd(below) : m.admin_roles_noAuthority();
+		const belowText = below.length > 0 ? formatRoleNamesAnd(below) : m.admin_roles_noAuthority();
 		position =
 			above.length > 0
 				? m.admin_roles_placementPreviewBetween({
 						role,
-						above: formatAnd(above),
+						above: formatRoleNamesAnd(above),
 						below: belowText
 					})
 				: m.admin_roles_placementPreviewAbove({ role, below: belowText });
@@ -273,7 +273,7 @@ export function getPlacementPreview(
 		position,
 		outranks:
 			outranked.length > 0
-				? m.admin_roles_placementPreviewOutranks({ roles: formatOr(outranked) })
+				? m.admin_roles_placementPreviewOutranks({ roles: formatRoleNamesOr(outranked) })
 				: undefined,
 		respacing
 	};
