@@ -362,13 +362,16 @@ describe('createRoleDragPointer', () => {
 
 		pointer.move(moveTo(14, 10));
 		expect(drag.start).toHaveBeenCalledWith(AUDITOR);
-		expect(views.at(-1)).toEqual({ pointer: { x: 14, y: 10 }, hovered: 2 });
+		// The place under the pointer when the places appear is not highlighted.
+		expect(views.at(-1)).toEqual({ pointer: { x: 14, y: 10 }, hovered: null });
 	});
 
-	it('drops on the highlighted place', () => {
-		const { pointer, drag } = pointerSetup();
+	it('drops on a place the pointer moved onto', () => {
+		const { pointer, drag, views } = pointerSetup();
 		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(14, 10));
 		pointer.move(moveTo(40, 40));
+		expect(views.at(-1)?.hovered).toBe(2);
 
 		pointer.up({ pointerId: 1, x: 40, y: 40 });
 
@@ -388,19 +391,88 @@ describe('createRoleDragPointer', () => {
 		expect(drag.drop).toHaveBeenCalledWith(null);
 	});
 
-	it('highlights the place under a still pointer on a refresh, and then drops there', () => {
+	it('cancels a nudge on the handle that ends just after the places appear', () => {
+		// The bug this guards: press, move 6px, release. The drag starts at 4px, the places render
+		// with a level under the pointer, and the last 2px must not make it a drop target.
 		const { pointer, drag, views, setPlace } = pointerSetup({ phase: 'loading', role: AUDITOR });
 		pointer.down(AUDITOR, press);
-		pointer.move(moveTo(40, 40));
-		expect(views.at(-1)?.hovered).toBeNull();
+		pointer.move(moveTo(14, 10));
 
 		drag.state = READY;
 		setPlace(3);
 		pointer.refresh();
-		expect(views.at(-1)).toEqual({ pointer: { x: 40, y: 40 }, hovered: 3 });
+		pointer.move(moveTo(15, 10));
+		pointer.move(moveTo(16, 10));
+
+		pointer.up({ pointerId: 1, x: 16, y: 10 });
+
+		expect(views.every((view) => view.hovered === null)).toBe(true);
+		expect(drag.drop).toHaveBeenCalledWith(null);
+	});
+
+	it('arms a place under the pointer when the places appear only after the pointer moves 8px', () => {
+		const { pointer, drag, views, setPlace } = pointerSetup({ phase: 'loading', role: AUDITOR });
+		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(40, 40));
+
+		drag.state = READY;
+		setPlace(3);
+		pointer.refresh();
+		expect(views.at(-1)?.hovered).toBeNull();
+
+		pointer.move(moveTo(45, 40));
+		expect(views.at(-1)?.hovered).toBeNull();
+
+		pointer.move(moveTo(48, 40));
+		expect(views.at(-1)).toEqual({ pointer: { x: 48, y: 40 }, hovered: 3 });
+
+		pointer.up({ pointerId: 1, x: 48, y: 40 });
+		expect(drag.drop).toHaveBeenCalledWith(3);
+	});
+
+	it('also holds off the first move that sees the places, before any refresh', () => {
+		const { pointer, drag, views } = pointerSetup({ phase: 'loading', role: AUDITOR });
+		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(14, 10));
+		drag.state = READY;
+
+		pointer.move(moveTo(16, 10));
+		expect(views.at(-1)?.hovered).toBeNull();
+
+		pointer.up({ pointerId: 1, x: 16, y: 10 });
+		expect(drag.drop).toHaveBeenCalledWith(null);
+	});
+
+	it('keeps a highlight a scroll leaves under the pointer, and never arms one a scroll brings', () => {
+		const { pointer, drag, views, setPlace } = pointerSetup();
+		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(14, 10));
+		pointer.move(moveTo(40, 40));
+		expect(views.at(-1)?.hovered).toBe(2);
+
+		pointer.refresh();
+		expect(views.at(-1)?.hovered).toBe(2);
+
+		setPlace(3);
+		pointer.refresh();
+		expect(views.at(-1)?.hovered).toBeNull();
+
+		pointer.move(moveTo(42, 40));
+		expect(views.at(-1)?.hovered).toBeNull();
+		pointer.up({ pointerId: 1, x: 42, y: 40 });
+		expect(drag.drop).toHaveBeenCalledWith(null);
+	});
+
+	it('cancels a release that is no longer on the highlighted place', () => {
+		const { pointer, drag, setPlace } = pointerSetup();
+		pointer.down(AUDITOR, press);
+		pointer.move(moveTo(14, 10));
+		pointer.move(moveTo(40, 40));
+		setPlace(3);
 
 		pointer.up({ pointerId: 1, x: 40, y: 40 });
-		expect(drag.drop).toHaveBeenCalledWith(3);
+
+		expect(drag.drop).toHaveBeenCalledWith(null);
 	});
 
 	it('drops outside every place as a cancel', () => {

@@ -735,13 +735,19 @@ describe('drag and drop on the ladder', () => {
 		expect(body.match(/<li aria-hidden="true"/g)).toHaveLength(2);
 		// The hovered level is highlighted solid, the other places stay dashed.
 		expect(body).toMatch(/data-role-drop="2" class="[^"]*\boutline-solid\b/);
-		// The whole gap row takes the drop, rail and spacing included.
-		expect(body).toMatch(/<li aria-hidden="true" data-role-drop="0" class="[^"]*\bgrid\b/);
+		// The gap rows have no height, so showing them never shifts the ladder; their drop band
+		// floats over the spacing above, rail included.
 		expect(body).toMatch(
-			/data-role-drop="0"[^>]*>.*?<div class="[^"]*\bborder-dashed\b(?![^"]*border-solid)/s
+			/<li aria-hidden="true" class="[^"]*\bh-0\b[^"]*"><div data-role-drop="0"/
 		);
-		// The level's drop area reaches its offset outline, and its label takes the drop too.
+		expect(body).toMatch(/data-role-drop="0" class="[^"]*\babsolute\b[^"]*\binset-x-0\b/);
+		expect(body).toMatch(
+			/data-role-drop="0"[^>]*>(?:(?!<\/li>).)*?<span class="[^"]*\bborder-dashed\b(?![^"]*border-solid)/s
+		);
+		// The level's drop area reaches its offset outline, and its label takes the drop too, above
+		// the band of the gap that overlaps it.
 		expect(body).toMatch(/data-role-drop="2" class="[^"]*\bbefore:-inset-1\.5\b/);
+		expect(body).toMatch(/class="absolute end-3 -top-3 z-20 [^"]*">Join this level/);
 		expect(body).not.toContain('pointer-events-none');
 	});
 

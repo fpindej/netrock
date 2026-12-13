@@ -125,14 +125,14 @@
 		pointerDrag.cancel();
 	}
 
-	// The places render as gap lines that push the levels down: highlight what is now under the
-	// still pointer, so the drop always lands on the place that is shown.
+	// The places rendered (as overlays, so nothing moved): note where the still pointer is, so only
+	// a deliberate move from there highlights a place (see `createRoleDragPointer`).
 	$effect(() => {
 		void dropTargets;
 		void tick().then(() => pointerDrag.refresh());
 	});
 
-	// No text selection while a role is dragged, and the highlight follows any scrolling.
+	// No text selection while a role is dragged, and a scroll clears a highlight it moved away.
 	$effect(() => {
 		if (!showGhost) return;
 		const refresh = () => pointerDrag.refresh();
