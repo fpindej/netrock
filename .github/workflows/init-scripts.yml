@@ -752,9 +752,15 @@ jobs:
             }
           }
 
-          # Runs one printed manual-rollback command the way the user would.
+          # Runs one printed manual-rollback command the way the user would: from a
+          # session already in the project folder. Windows PowerShell 5.1 cannot take a
+          # startup location whose path holds wildcard characters such as [x] and falls
+          # back to System32, so set the location explicitly with -LiteralPath.
           function Invoke-Printed([string]$Dir, [string]$Command) {
-            if ($script:IsPs) { Invoke-Child 'powershell.exe' @('-NoProfile', '-Command', $Command) $Dir 5 }
+            if ($script:IsPs) {
+              $enter = "Set-Location -LiteralPath '{0}'; " -f $Dir.Replace("'", "''")
+              Invoke-Child 'powershell.exe' @('-NoProfile', '-Command', ($enter + $Command)) $Dir 5
+            }
             else { Invoke-Child 'bash' @('-c', $Command) $Dir 5 }
           }
 
