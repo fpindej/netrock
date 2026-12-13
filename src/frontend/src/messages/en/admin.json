@@ -86,7 +86,70 @@
 	"admin_userDetail_deleteSuccess": "User account deleted",
 	"admin_userDetail_deleteError": "Failed to delete user account",
 	"admin_userDetail_selectRole": "Select a role...",
-	"admin_userDetail_cannotManage": "You do not have sufficient privileges to manage this user.",
+	"admin_userDetail_outrankTitle": "You outrank this user",
+	"admin_userDetail_outrankBody": [
+		{
+			"declarations": [
+				"input callerRoles",
+				"input targetRoles",
+				"input callerTie",
+				"input targetTie"
+			],
+			"selectors": ["callerTie", "targetTie"],
+			"match": {
+				"callerTie=no, targetTie=no": "Your highest role, {callerRoles}, is above their highest role, {targetRoles}.",
+				"callerTie=yes, targetTie=no": "Your highest roles, {callerRoles}, are above their highest role, {targetRoles}.",
+				"callerTie=no, targetTie=yes": "Your highest role, {callerRoles}, is above their highest roles, {targetRoles}.",
+				"callerTie=yes, targetTie=yes": "Your highest roles, {callerRoles}, are above their highest roles, {targetRoles}."
+			}
+		}
+	],
+	"admin_userDetail_outrankBodyNoRoles": "They hold no roles, so they are below your level.",
+	"admin_userDetail_outrankNoPermissions": "You outrank this user but lack the permissions to change their roles or account.",
+	"admin_userDetail_lockedTitle": "You cannot manage this user",
+	"admin_userDetail_lockedSameRank": [
+		{
+			"declarations": ["input targetRoles", "input targetTie"],
+			"selectors": ["targetTie"],
+			"match": {
+				"targetTie=no": "Their highest role, {targetRoles}, is on your level. Only someone above you both can change their roles or account.",
+				"targetTie=yes": "Their highest roles, {targetRoles}, are on your level. Only someone above you both can change their roles or account."
+			}
+		}
+	],
+	"admin_userDetail_lockedSameRankNoRoles": "You are on the same level, so neither of you has authority over the other. Only someone above you both can change their roles or account.",
+	"admin_userDetail_lockedOutranks": [
+		{
+			"declarations": [
+				"input callerRoles",
+				"input targetRoles",
+				"input callerTie",
+				"input targetTie"
+			],
+			"selectors": ["callerTie", "targetTie"],
+			"match": {
+				"callerTie=no, targetTie=no": "Their highest role, {targetRoles}, is above your highest role, {callerRoles}.",
+				"callerTie=yes, targetTie=no": "Their highest role, {targetRoles}, is above your highest roles, {callerRoles}.",
+				"callerTie=no, targetTie=yes": "Their highest roles, {targetRoles}, are above your highest role, {callerRoles}.",
+				"callerTie=yes, targetTie=yes": "Their highest roles, {targetRoles}, are above your highest roles, {callerRoles}."
+			}
+		}
+	],
+	"admin_userDetail_lockedOutranksNoRoles": "This user is above your level.",
+	"admin_userDetail_lockedSelf": "This is your own account. Someone above your level has to change your roles.",
+	"admin_userDetail_removeRoleNamed": "Remove {role}",
+	"admin_userDetail_assignOrdered": "Highest level first. Roles this user already holds are not listed.",
+	"admin_userDetail_belowYourLevel": "Below your level",
+	"admin_userDetail_canAssign": "Can assign",
+	"admin_userDetail_assignmentUnavailable": "Could not load what you can do with this user. Role and account actions are temporarily unavailable.",
+	"admin_userDetail_needsVerifiedEmail": "Needs a verified email",
+	"admin_userDetail_reasonAssignRolesNotHeld": "Changing roles requires users.assign_roles",
+	"admin_userDetail_reasonSelf": "You cannot change your own roles",
+	"admin_userDetail_reasonTargetNotOutranked": "This user is not below your level",
+	"admin_userDetail_noAssignableRoles": "No roles you can assign",
+	"admin_userDetail_verifiedEmailNote": "Assigning a role above No authority requires the user to have a verified email.",
+	"admin_userDetail_roleAssignEscalation": "You cannot assign a role that grants permissions you do not hold.",
+	"admin_userDetail_lastRoleHolder": "This is the last user holding this role, so it cannot be removed.",
 	"admin_userDetail_verifyEmail": "Verify",
 	"admin_userDetail_verifyEmailSuccess": "Email address verified successfully",
 	"admin_userDetail_verifyEmailError": "Failed to verify email address",
@@ -297,7 +360,6 @@
 		}
 	],
 
-	"admin_warning_rolesUnavailable": "Could not load available roles. Role assignment is temporarily unavailable.",
 	"admin_warning_permissionsUnavailable": "Could not load permissions. Permission editing is temporarily unavailable.",
 
 	"serverError_failedToLoadUsers": "Failed to load users",

@@ -1,52 +1,33 @@
 <script lang="ts">
 	import { AccountInfoCard, UserManagementCard } from '$lib/components/admin';
-	import type { AdminUser, AdminRole, User } from '$lib/types';
-	import {
-		buildRoleRankMap,
-		canManageUser,
-		getHighestRank,
-		hasPermission,
-		Permissions
-	} from '$lib/utils';
+	import type { AdminUser, User, UserRoleAssignment } from '$lib/types';
+	import { hasPermission, Permissions } from '$lib/utils';
 	import { createCooldown } from '$lib/state';
 
 	interface Props {
 		user: AdminUser;
-		roles: AdminRole[];
+		/**
+		 * What the caller may do with the user, from the server's role-assignment read model;
+		 * `null` when it failed to load, which locks every role and account action.
+		 */
+		assignment: UserRoleAssignment | null;
 		currentUser: User;
-		rolesLoadFailed?: boolean;
 	}
 
-	let { user, roles, currentUser, rolesLoadFailed = false }: Props = $props();
+	let { user, assignment, currentUser }: Props = $props();
 
 	const cooldown = createCooldown();
 
-	let rankMap = $derived(buildRoleRankMap(roles));
-	let callerRoles = $derived(currentUser.roles ?? []);
-	let targetRoles = $derived(user.roles ?? []);
-	let canManageByHierarchy = $derived(canManageUser(callerRoles, targetRoles, rankMap));
-	let canManage = $derived(
-		canManageByHierarchy && hasPermission(currentUser, Permissions.Users.Manage)
-	);
-	let canAssignRoles = $derived(
-		canManageByHierarchy && hasPermission(currentUser, Permissions.Users.AssignRoles)
-	);
-	let canManageTwoFactor = $derived(
-		canManageByHierarchy && hasPermission(currentUser, Permissions.Users.ManageTwoFactor)
-	);
-	let callerRank = $derived(getHighestRank(callerRoles, rankMap));
 	let piiMasked = $derived(!hasPermission(currentUser, Permissions.Users.ViewPii));
 </script>
 
 <div class="grid gap-6 lg:grid-cols-2">
-	<AccountInfoCard {user} {canManage} {canManageTwoFactor} {piiMasked} {cooldown} />
-	<UserManagementCard
+	<AccountInfoCard
 		{user}
-		{roles}
-		{canManage}
-		{canAssignRoles}
-		{callerRank}
+		canManage={assignment?.canManage ?? false}
+		canManageTwoFactor={assignment?.canManageTwoFactor ?? false}
+		{piiMasked}
 		{cooldown}
-		{rolesLoadFailed}
 	/>
+	<UserManagementCard {user} {assignment} {cooldown} />
 </div>

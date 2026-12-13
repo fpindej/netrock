@@ -1,7 +1,7 @@
 import { createApiClient, getErrorMessage } from '$lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '$lib/config';
-import { hasPermission, Permissions } from '$lib/utils';
+import { hasPermission } from '$lib/utils';
 import * as m from '$lib/paraglide/messages';
 import type { PageServerLoad } from './$types';
 
@@ -13,15 +13,15 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 
 	const client = createApiClient(fetch, url.origin);
 
-	// The roles list needs roles.view; without it the API answers 403, so skip the request
-	// and render the page without role assignment instead of showing a load failure.
-	const canViewRoles = hasPermission(user, Permissions.Roles.View);
-
-	const [userResult, rolesResult] = await Promise.all([
+	// The role-assignment read model needs only users.view, like the user itself, and carries
+	// every flag the page acts on, so the role and account actions follow the server's rules.
+	const [userResult, assignmentResult] = await Promise.all([
 		client.GET('/api/v1/admin/users/{id}', {
 			params: { path: { id: params.id } }
 		}),
-		canViewRoles ? client.GET('/api/v1/admin/roles') : null
+		client.GET('/api/v1/admin/users/{id}/role-assignment', {
+			params: { path: { id: params.id } }
+		})
 	]);
 
 	if (!userResult.response.ok) {
@@ -31,20 +31,18 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		);
 	}
 
-	const rolesLoadFailed = rolesResult !== null && !rolesResult.response.ok;
-	if (rolesLoadFailed) {
+	// A failed assignment request does not fail the page: it renders with role and account
+	// actions locked, and `assignment` is null.
+	const assignment = assignmentResult.response.ok ? (assignmentResult.data ?? null) : null;
+	if (!assignment) {
 		console.warn(
-			`Failed to load roles list (HTTP ${rolesResult.response.status}) - ` +
-				'user detail page will render without role assignment options'
+			`Failed to load the user role assignment (HTTP ${assignmentResult.response.status}) - ` +
+				'user detail page will render with role and account actions locked'
 		);
 	}
 
-	const rolesLoaded = rolesResult !== null && !rolesLoadFailed;
-
 	return {
 		adminUser: userResult.data,
-		roles: rolesLoaded ? (rolesResult.data ?? []) : [],
-		rolesLoaded,
-		rolesLoadFailed
+		assignment
 	};
 };

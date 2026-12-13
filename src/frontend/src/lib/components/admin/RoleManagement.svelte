@@ -1,65 +1,29 @@
 <script lang="ts">
 	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
-	import * as Select from '$lib/components/ui/select';
+	import { ReadOnlyNotice } from '$lib/components/common';
 	import { browserClient, handleMutationError } from '$lib/api';
 	import { toast } from '$lib/components/ui/sonner';
 	import { invalidateAll } from '$app/navigation';
-	import { Plus, X, Loader2 } from '@lucide/svelte';
-	import type { AdminUser, AdminRole } from '$lib/types';
+	import type { AdminUser, UserRoleAssignment } from '$lib/types';
 	import type { Cooldown } from '$lib/state';
+	import { needsAssignRolesNote } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
+	import AssignRoleSelect from './AssignRoleSelect.svelte';
+	import CurrentRoleRow from './CurrentRoleRow.svelte';
 
 	interface Props {
 		user: AdminUser;
-		roles: AdminRole[];
-		canAssignRoles: boolean;
-		callerRank: number;
+		/**
+		 * What the caller may do with the user's roles, from the server; `null` when it failed to
+		 * load, so the roles are listed by name only and nothing can be changed.
+		 */
+		assignment: UserRoleAssignment | null;
 		cooldown: Cooldown;
 	}
 
-	let { user, roles, canAssignRoles, callerRank, cooldown }: Props = $props();
+	let { user, assignment, cooldown }: Props = $props();
 
-	let isAssigningRole = $state(false);
 	let isRemovingRole = $state<string | null>(null);
-	let selectedRole = $state('');
-
-	let targetRoles = $derived(user.roles ?? []);
-
-	let assignableRoles = $derived(
-		roles.flatMap((r) =>
-			r.name && (r.rank ?? 0) < callerRank && !targetRoles.includes(r.name) ? [r.name] : []
-		)
-	);
-
-	function canRemoveRole(role: string): boolean {
-		const rank = roles.find((r) => r.name === role)?.rank ?? 0;
-		return canAssignRoles && rank < callerRank;
-	}
-
-	async function assignRole() {
-		if (!selectedRole) return;
-		isAssigningRole = true;
-		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/roles', {
-			params: { path: { id: user.id ?? '' } },
-			body: { role: selectedRole }
-		});
-		isAssigningRole = false;
-
-		if (response.ok) {
-			toast.success(m.admin_userDetail_roleAssigned());
-			selectedRole = '';
-			await invalidateAll();
-		} else {
-			handleMutationError(response, error, {
-				cooldown,
-				fallback: m.admin_userDetail_roleAssignError(),
-				messagesByCode: {
-					admin_email_verification_required: m.admin_userDetail_emailVerificationRequired
-				}
-			});
-		}
-	}
 
 	async function removeRole(role: string) {
 		isRemovingRole = role;
@@ -77,76 +41,60 @@
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
-				fallback: m.admin_userDetail_roleRemoveError()
+				fallback: m.admin_userDetail_roleRemoveError(),
+				messagesByCode: {
+					admin_last_role_holder: m.admin_userDetail_lastRoleHolder
+				}
 			});
 		}
 	}
 </script>
 
-<!-- Current roles -->
 <div>
-	<p class="mb-2 text-sm font-medium">{m.admin_userDetail_currentRoles()}</p>
-	<div class="flex flex-wrap gap-2">
-		{#each user.roles ?? [] as role (role)}
-			<Badge variant="secondary" class="gap-1 py-1 text-sm">
-				{role}
-				{#if canRemoveRole(role)}
-					<button
-						class="ms-1 inline-flex h-5 w-5 items-center justify-center rounded-full transition-colors hover:bg-muted-foreground/20"
-						aria-label="{m.admin_userDetail_removeRole()} {role}"
-						disabled={isRemovingRole === role}
-						onclick={() => removeRole(role)}
-					>
-						{#if isRemovingRole === role}
-							<Loader2 class="h-3 w-3 animate-spin" />
-						{:else}
-							<X class="h-3 w-3" />
-						{/if}
-					</button>
-				{/if}
-			</Badge>
+	<p id="current-roles-heading" class="mb-2 text-sm font-medium">
+		{m.admin_userDetail_currentRoles()}
+	</p>
+	{#if assignment && needsAssignRolesNote(assignment)}
+		<!-- The rows say Locked under a success banner; this says why, once, above them. -->
+		<div class="mb-2">
+			<ReadOnlyNotice message={m.admin_userDetail_reasonAssignRolesNotHeld()} />
+		</div>
+	{/if}
+	{#if assignment}
+		{#if (assignment.currentRoles ?? []).length > 0}
+			<ul class="space-y-2" aria-labelledby="current-roles-heading">
+				{#each assignment.currentRoles ?? [] as role (role.id)}
+					<CurrentRoleRow
+						{role}
+						removing={isRemovingRole === role.name}
+						disabled={isRemovingRole !== null || cooldown.active}
+						onremove={removeRole}
+					/>
+				{/each}
+			</ul>
 		{:else}
-			<span class="text-sm text-muted-foreground">{m.admin_userDetail_noRoles()}</span>
-		{/each}
-	</div>
+			<p class="text-sm text-muted-foreground">{m.admin_userDetail_noRoles()}</p>
+		{/if}
+	{:else}
+		<!-- Without the role assignment, the user's role names are all that is known. -->
+		<div class="flex flex-wrap gap-2">
+			{#each user.roles ?? [] as role (role)}
+				<Badge variant="secondary" class="py-1 text-sm [overflow-wrap:anywhere]">{role}</Badge>
+			{:else}
+				<span class="text-sm text-muted-foreground">{m.admin_userDetail_noRoles()}</span>
+			{/each}
+		</div>
+	{/if}
 </div>
 
-<!-- Assign role -->
-{#if canAssignRoles && assignableRoles.length > 0}
-	<div class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
-		<div class="flex-1">
-			<label for="role-select" class="mb-1 block text-sm font-medium">
-				{m.admin_userDetail_assignRole()}
-			</label>
-			<Select.Root type="single" bind:value={selectedRole}>
-				<Select.Trigger id="role-select">
-					{#if selectedRole}
-						<span>{selectedRole}</span>
-					{:else}
-						<span class="text-muted-foreground">{m.admin_userDetail_selectRole()}</span>
-					{/if}
-				</Select.Trigger>
-				<Select.Content>
-					{#each assignableRoles as role (role)}
-						<Select.Item value={role}>{role}</Select.Item>
-					{/each}
-				</Select.Content>
-			</Select.Root>
-		</div>
-		<Button
-			class="w-full sm:w-auto sm:shrink-0"
-			disabled={!selectedRole || isAssigningRole || cooldown.active}
-			onclick={assignRole}
-		>
-			{#if cooldown.active}
-				{m.common_waitSeconds({ seconds: cooldown.remaining })}
-			{:else if isAssigningRole}
-				<Loader2 class="me-1 h-4 w-4 animate-spin" />
-				{m.admin_userDetail_assignRole()}
-			{:else}
-				<Plus class="me-1 h-4 w-4" />
-				{m.admin_userDetail_assignRole()}
-			{/if}
-		</Button>
-	</div>
+{#if assignment?.canAssignRoles}
+	<AssignRoleSelect
+		userId={user.id ?? ''}
+		roles={assignment.assignableRoles ?? []}
+		callerRank={assignment.callerRank ?? 0}
+		{cooldown}
+	/>
+	{#if !user.emailConfirmed}
+		<p class="mt-2 text-xs text-muted-foreground">{m.admin_userDetail_verifiedEmailNote()}</p>
+	{/if}
 {/if}

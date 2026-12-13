@@ -26,7 +26,7 @@ src/
 │   ├── config/                    # i18n.ts (client-safe), server.ts (server-only - never export from barrel)
 │   ├── state/                     # .svelte.ts files only (cooldown, health, shake, theme, sidebar, shortcuts)
 │   ├── types/index.ts             # Type aliases from API schemas
-│   └── utils/                     # ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, role-ladder.ts, role-placement.ts, role-position.ts, jobs.ts, form-draft.ts
+│   └── utils/                     # ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, role-ladder.ts, role-placement.ts, role-position.ts, role-assignment.ts, jobs.ts, form-draft.ts
 ├── routes/
 │   ├── (app)/                     # Authenticated (redirect guard)
 │   │   └── admin/                 # Permission-guarded per page

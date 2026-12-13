@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { isRedirect } from '@sveltejs/kit';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { MOCK_USER, createMockLoadEvent } from '../../../../../test-utils';
 
 /** Mock API client - every GET is answered by `mockGet`, keyed on the path. */
@@ -18,7 +18,18 @@ const { load } = await import('./+page.server');
 type LoadEvent = Parameters<typeof load>[0];
 
 const ADMIN_USER = { id: 'target', username: 'target@example.com', roles: ['User'] };
-const ROLES = [{ id: 'role-user', name: 'User', rank: 100 }];
+const ASSIGNMENT = {
+	relation: 'CallerOutranks',
+	callerRank: 200,
+	targetRank: 100,
+	targetHighestRoles: [{ id: 'role-user', name: 'User' }],
+	canManage: false,
+	canAssignRoles: true,
+	canManageTwoFactor: false,
+	canViewAuditTrail: true,
+	currentRoles: [],
+	assignableRoles: []
+};
 
 /** Builds a load event for the user detail page with the given caller permissions. */
 function mockLoadEvent(permissions: string[]) {
@@ -30,22 +41,23 @@ function mockLoadEvent(permissions: string[]) {
 	}) as unknown as LoadEvent;
 }
 
-/** Answers the user detail GET with the target and the roles GET with the given status. */
-function mockApi(rolesStatus = 200) {
+/** Answers the user GET and the role-assignment GET with the given statuses. */
+function mockApi({ userStatus = 200, assignmentStatus = 200 } = {}) {
 	mockGet.mockImplementation((path: string) => {
-		if (path === '/api/v1/admin/users/{id}') {
-			return Promise.resolve({ response: { ok: true, status: 200 }, data: ADMIN_USER });
-		}
-		const ok = rolesStatus >= 200 && rolesStatus < 300;
+		const user = path === '/api/v1/admin/users/{id}';
+		const status = user ? userStatus : assignmentStatus;
+		const ok = status >= 200 && status < 300;
 		return Promise.resolve({
-			response: { ok, status: rolesStatus },
-			data: ok ? ROLES : undefined
+			response: { ok, status },
+			data: ok ? (user ? ADMIN_USER : ASSIGNMENT) : undefined,
+			error: ok ? undefined : { status, detail: 'Failed' }
 		});
 	});
 }
 
 describe('admin user detail page server load', () => {
 	beforeEach(() => {
+		mockGet.mockReset();
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 	});
 
@@ -58,44 +70,49 @@ describe('admin user detail page server load', () => {
 			expect(isRedirect(e)).toBe(true);
 			if (isRedirect(e)) expect(e.location).toBe('/dashboard');
 		}
+		expect(mockGet).not.toHaveBeenCalled();
 	});
 
-	it('skips the roles request when the caller lacks roles.view', async () => {
+	it('loads the user and the role assignment, and never the roles list', async () => {
 		mockApi();
 		const result = await load(mockLoadEvent(['users.view']));
 
-		expect(mockGet).toHaveBeenCalledTimes(1);
+		const params = { params: { path: { id: 'target' } } };
+		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users/{id}', params);
+		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users/{id}/role-assignment', params);
 		expect(mockGet).not.toHaveBeenCalledWith('/api/v1/admin/roles');
 		expect(result).toEqual({
 			adminUser: ADMIN_USER,
-			roles: [],
-			rolesLoaded: false,
-			rolesLoadFailed: false
+			assignment: ASSIGNMENT
 		});
 	});
 
-	it('loads the roles when the caller holds roles.view', async () => {
+	it('loads the assignment for a caller with users.assign_roles but without roles.view', async () => {
 		mockApi();
-		const result = await load(mockLoadEvent(['users.view', 'roles.view']));
+		const result = await load(mockLoadEvent(['users.view', 'users.assign_roles']));
 
-		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/roles');
+		expect(mockGet).toHaveBeenCalledTimes(2);
+		expect(result).toEqual({ adminUser: ADMIN_USER, assignment: ASSIGNMENT });
+	});
+
+	it('flags a failed role-assignment request without failing the page', async () => {
+		mockApi({ assignmentStatus: 500 });
+		const result = await load(mockLoadEvent(['users.view']));
+
 		expect(result).toEqual({
 			adminUser: ADMIN_USER,
-			roles: ROLES,
-			rolesLoaded: true,
-			rolesLoadFailed: false
+			assignment: null
 		});
 	});
 
-	it('flags a failed roles request without failing the page', async () => {
-		mockApi(500);
-		const result = await load(mockLoadEvent(['users.view', 'roles.view']));
-
-		expect(result).toEqual({
-			adminUser: ADMIN_USER,
-			roles: [],
-			rolesLoaded: false,
-			rolesLoadFailed: true
-		});
+	it('fails the page with the user request status', async () => {
+		mockApi({ userStatus: 404 });
+		try {
+			await load(mockLoadEvent(['users.view']));
+			expect.fail('Expected an error to be thrown');
+		} catch (e) {
+			expect(isHttpError(e)).toBe(true);
+			if (isHttpError(e)) expect(e.status).toBe(404);
+		}
 	});
 });
