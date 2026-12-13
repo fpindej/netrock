@@ -77,14 +77,14 @@ Nothing matches? See [Still Stuck?](#still-stuck). The API stops in production? 
 
 The message contains `port is already allocated`, `address already in use` or `EADDRINUSE`.
 
-**Cause:** another process, or another Aspire project, holds one of the ports derived from the base port: `Ports` in `src/backend/MyProject.AppHost/appsettings.json`, set at initialization ([full map](development.md#services-and-ports)). **Fix:** stop the other process or Aspire run:
+**Cause:** another process, or another Aspire project, holds one of the ports derived from the base port (base to base + 10): `Ports` in `src/backend/MyProject.AppHost/appsettings.json` and the Aspire Dashboard, OTLP and resource service ports in `src/backend/MyProject.AppHost/Properties/launchSettings.json`, all set at initialization ([full map](development.md#services-and-ports)). **Fix:** stop the other process or Aspire run:
 
 ```bash
 lsof -i :13000                   # macOS / Linux
 netstat -ano | findstr :13000    # Windows
 ```
 
-To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json`; the frontend and API ports also appear in `README.md`, `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example`, `src/frontend/src/lib/config/server.ts` and the `api:generate` script in `src/frontend/package.json`.
+To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json` and the Aspire ports (base + 1, + 9 and + 10, in both profiles) in the AppHost `Properties/launchSettings.json`; the frontend, API and Aspire dashboard ports also appear in `README.md`, and the frontend and API ports in `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example`, `src/frontend/src/lib/config/server.ts` and the `api:generate` script in `src/frontend/package.json`.
 
 ### First AppHost build is slow or fails with `ASPIRE009`
 

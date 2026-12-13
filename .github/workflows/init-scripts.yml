@@ -465,6 +465,22 @@ jobs:
           $leftover = Find-Files $files { param($t) $t.Contains('{INIT_') }
           Check ($leftover.Count -eq 0) "no {INIT_ placeholders remain$(Format-List $leftover)"
 
+          # The Aspire dashboard (+1), OTLP (+9) and resource service (+10) ports follow
+          # the base port in both launch profiles, so two projects can run at once.
+          $base = [int]$env:INIT_PORT
+          $launch = Read-Json "src/backend/$name.AppHost/Properties/launchSettings.json"
+          foreach ($scheme in 'https', 'http') {
+            # Member access on $null yields $null (no strict mode), so a missing file or
+            # profile fails these checks instead of throwing.
+            $launchProfile = $launch.profiles.$scheme
+            $url = $launchProfile.applicationUrl
+            $otlp = $launchProfile.environmentVariables.DOTNET_DASHBOARD_OTLP_ENDPOINT_URL
+            $resource = $launchProfile.environmentVariables.DOTNET_RESOURCE_SERVICE_ENDPOINT_URL
+            Check ($url -ceq "${scheme}://localhost:$($base + 1)") "$scheme profile dashboard URL is base + 1 (got '$url')"
+            Check ($otlp -ceq "${scheme}://localhost:$($base + 9)") "$scheme profile OTLP endpoint is base + 9 (got '$otlp')"
+            Check ($resource -ceq "${scheme}://localhost:$($base + 10)") "$scheme profile resource service is base + 10 (got '$resource')"
+          }
+
           $links = Find-Files ($files | Where-Object { -not $_.StartsWith('docs/sessions/') }) { param($t) $t.Contains('fpindej/netrock') }
           Check ($links.Count -eq 0) "no fpindej/netrock outside docs/sessions$(Format-List $links)"
 
@@ -810,6 +826,7 @@ jobs:
             @{ Label = 'yes without name';      Expect = '-yes needs -+name';             Bash = @('--yes');                                       Ps = @('-Yes') }
             @{ Label = 'port 080';              Expect = 'Invalid -+port: .*leading zeros'; Bash = @('--name', 'MyProjectApi', '--port', '080', '--yes'); Ps = @('-Name', 'MyProjectApi', '-Port', '080', '-Yes') }
             @{ Label = 'port abc';              Expect = 'Invalid -+port: ';              Bash = @('--name', 'MyProjectApi', '--port', 'abc', '--yes'); Ps = @('-Name', 'MyProjectApi', '-Port', 'abc', '-Yes') }
+            @{ Label = 'port 65526';            Expect = 'Invalid -+port: .*between 1024 and 65525 \(the stack uses the base port up to base \+ 10\)'; Bash = @('--name', 'MyProjectApi', '--port', '65526', '--yes'); Ps = @('-Name', 'MyProjectApi', '-Port', '65526', '-Yes') }
             @{ Label = 'name Myproject';        Expect = 'only by letter case';           Bash = @('--name', 'Myproject', '--yes');                Ps = @('-Name', 'Myproject', '-Yes') }
             @{ Label = 'name Task';             Expect = 'clashes with a type';           Bash = @('--name', 'Task', '--yes');                     Ps = @('-Name', 'Task', '-Yes') }
             @{ Label = 'unknown flag';          Expect = 'Unknown option: --bogus';       Bash = @('--bogus');                                     Ps = @('--bogus') }
@@ -837,6 +854,7 @@ jobs:
           $r = Invoke-Init $dir @('--name', 'MyProjectApi', '--port', '14000', '--dry-run') @('-Name', 'MyProjectApi', '-Port', '14000', '-DryRun')
           Check ($r.Code -eq 0) "dry run exits 0 (got $($r.Code))"
           Check ($r.Output.Contains('Dry run complete. Nothing was changed.')) 'dry run says nothing was changed'
+          Check ($r.Output.Contains('Ports 14000-14010 are free')) 'dry run checks base to base + 10'
           Check ((Get-LogCount) -eq $logs) 'dry run writes no log file'
           Assert-Unchanged $dir $head 'dry run'
 
@@ -850,14 +868,17 @@ jobs:
           [IO.File]::Delete($dirty)
           Assert-Unchanged $dir $head 'dirty tree'
 
-          # base + 4 is Postgres.
-          $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 14004)
-          $listener.Start()
-          try { $r = Invoke-Init $dir $Fast.Bash $Fast.Ps }
-          finally { $listener.Stop() }
+          # base + 1 and base + 10 (the Aspire dashboard and resource service, new
+          # in the 11-port range) and base + 4 (Postgres).
+          $listeners = @(14001, 14004, 14010 | ForEach-Object { New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $_) })
+          try {
+            foreach ($l in $listeners) { $l.Start() }
+            $r = Invoke-Init $dir $Fast.Bash $Fast.Ps
+          }
+          finally { foreach ($l in $listeners) { $l.Stop() } }
           Check ($r.Code -eq 3) "busy port exits 3 (got $($r.Code))"
-          Check ($r.Output.Contains('Ports in use: 14004')) 'busy port is listed'
-          Check ($r.Output -cmatch '(--port|-Port) \d+') 'a free base port is suggested'
+          Check ($r.Output.Contains('Ports in use: 14001, 14004, 14010')) 'busy ports are listed'
+          Check ($r.Output -cmatch '(--port|-Port) 14020\b') 'the next free base port is suggested'
           Assert-Unchanged $dir $head 'busy port'
           Complete-Checks
 

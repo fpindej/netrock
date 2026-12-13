@@ -5,25 +5,25 @@
       "commandName": "Project",
       "dotnetRunMessages": true,
       "launchBrowser": true,
-      "applicationUrl": "https://localhost:17219;http://localhost:15244",
+      "applicationUrl": "https://localhost:{INIT_DASHBOARD_PORT}",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
         "DOTNET_ENVIRONMENT": "Development",
-        "DOTNET_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:21207",
-        "DOTNET_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:22022"
+        "DOTNET_DASHBOARD_OTLP_ENDPOINT_URL": "https://localhost:{INIT_OTLP_PORT}",
+        "DOTNET_RESOURCE_SERVICE_ENDPOINT_URL": "https://localhost:{INIT_RESOURCE_SERVICE_PORT}"
       }
     },
     "http": {
       "commandName": "Project",
       "dotnetRunMessages": true,
       "launchBrowser": true,
-      "applicationUrl": "http://localhost:15244",
+      "applicationUrl": "http://localhost:{INIT_DASHBOARD_PORT}",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
         "DOTNET_ENVIRONMENT": "Development",
         "ASPIRE_ALLOW_UNSECURED_TRANSPORT": "true",
-        "DOTNET_DASHBOARD_OTLP_ENDPOINT_URL": "http://localhost:19207",
-        "DOTNET_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:20022"
+        "DOTNET_DASHBOARD_OTLP_ENDPOINT_URL": "http://localhost:{INIT_OTLP_PORT}",
+        "DOTNET_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:{INIT_RESOURCE_SERVICE_PORT}"
       }
     }
   }

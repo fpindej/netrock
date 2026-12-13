@@ -25,7 +25,6 @@ init_data() {
     MAX_NAME_LENGTH=32
     RESERVED_NAMES=(Program Result Task Guid Options Serilog)
     MIN_NODE_MAJOR=24
-    ASPIRE_DASHBOARD_URL='https://localhost:17219'
 
     UPPER_CHARS='ABCDEFGHIJKLMNOPQRSTUVWXYZ'
     LOWER_CHARS='abcdefghijklmnopqrstuvwxyz'
@@ -385,7 +384,7 @@ print_help() {
         '' \
         'Options:' \
         '  -n, --name <Name>     Project name in PascalCase, e.g. Acme (prompted if omitted)' \
-        '  -p, --port <port>     Base port 1024-65527 (default 13000); uses base to base+8' \
+        '  -p, --port <port>     Base port 1024-65525 (default 13000); uses base to base+10' \
         '  -e, --email <email>   Dev superuser email (default superuser@test.com)' \
         '      --password <pw>   Dev superuser password (default Superuser123!)' \
         '                        Prefer the NETROCK_INIT_PASSWORD environment variable' \
@@ -585,8 +584,8 @@ validate_port() {
         VALID_MSG='Base port must be a whole number without leading zeros, e.g. 13000.'
         return 1
     fi
-    if [ "${#v}" -gt 5 ] || [ "$v" -lt 1024 ] || [ "$v" -gt 65527 ]; then
-        VALID_MSG='Base port must be between 1024 and 65527 (the stack uses the base port up to base + 8).'
+    if [ "${#v}" -gt 5 ] || [ "$v" -lt 1024 ] || [ "$v" -gt 65525 ]; then
+        VALID_MSG='Base port must be between 1024 and 65525 (the stack uses the base port up to base + 10).'
         return 1
     fi
     return 0
@@ -675,11 +674,11 @@ port_busy() {
     return 1
 }
 
-# Sets BUSY_PORTS (comma list) for the 8 ports of a base.
+# Sets BUSY_PORTS (comma list) for the 11 ports of a base (base to base + 10).
 check_ports() {
     local base=$1 off p
     BUSY_PORTS=''
-    for off in 0 2 3 4 5 6 7 8; do
+    for off in 0 1 2 3 4 5 6 7 8 9 10; do
         p=$((base + off))
         if port_busy "$p"; then
             BUSY_PORTS="${BUSY_PORTS:+$BUSY_PORTS, }$p"
@@ -1252,13 +1251,13 @@ check_inputs() {
         fi
     fi
     if check_ports "$PORT"; then
-        row ok "Ports $PORT-$((PORT + 8)) are free"
+        row ok "Ports $PORT-$((PORT + 10)) are free"
     else
         row x "Ports in use: $BUSY_PORTS"
         i=1
         while [ "$i" -le 20 ]; do
-            cand=$((PORT + 10 * i))
-            [ $((cand + 8)) -le 65535 ] && [ "$cand" -le 65527 ] || break
+            cand=$((PORT + 20 * i))
+            [ "$cand" -le 65525 ] || break
             if check_ports "$cand"; then
                 found=$cand
                 break
@@ -1368,8 +1367,9 @@ print_plan() {
     heading 'Plan'
     field 'Project' "$NAME (slug $SLUG)"
     field 'Folder' "$REPO"
-    field 'Ports' "frontend $PORT, API $((PORT + 2)), pgAdmin $((PORT + 3)), Postgres $((PORT + 4)),"
-    out "              RustFS $((PORT + 5)), RustFS console $((PORT + 6)), MailPit SMTP $((PORT + 7)), MailPit $((PORT + 8))"
+    field 'Ports' "frontend $PORT, Aspire dashboard $((PORT + 1)), API $((PORT + 2)), pgAdmin $((PORT + 3)),"
+    out "              Postgres $((PORT + 4)), RustFS $((PORT + 5)), RustFS console $((PORT + 6)), MailPit SMTP $((PORT + 7)),"
+    out "              MailPit $((PORT + 8)), Aspire OTLP $((PORT + 9)), Aspire resource service $((PORT + 10))"
     case $PASSWORD_SOURCE in
         env) field 'Superuser' "$EMAIL / (from NETROCK_INIT_PASSWORD, dev only)" ;;
         *)
@@ -1538,8 +1538,8 @@ create_log() {
         esac
         printf '%s\n' 'options:'
         printf '  name: %s\n  slug: %s\n' "$NAME" "$SLUG"
-        printf '  base port: %s (frontend %s, API %s, pgAdmin %s, Postgres %s, RustFS %s, RustFS console %s, MailPit SMTP %s, MailPit %s)\n' \
-            "$PORT" "$PORT" $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)) $((PORT + 7)) $((PORT + 8))
+        printf '  base port: %s (frontend %s, Aspire dashboard %s, API %s, pgAdmin %s, Postgres %s, RustFS %s, RustFS console %s, MailPit SMTP %s, MailPit %s, Aspire OTLP %s, Aspire resource service %s)\n' \
+            "$PORT" "$PORT" $((PORT + 1)) $((PORT + 2)) $((PORT + 3)) $((PORT + 4)) $((PORT + 5)) $((PORT + 6)) $((PORT + 7)) $((PORT + 8)) $((PORT + 9)) $((PORT + 10))
         printf '%s\n' '  email: (redacted)'
         if [ "$PASSWORD" = "$DEFAULT_PASSWORD" ]; then
             printf '%s\n' '  password: default'
@@ -2156,7 +2156,10 @@ step_configure() {
     script="$PRIV_DIR/configure.sed"
     if ! (umask 077 && printf '%s\n' \
         "s/[{]INIT_FRONTEND_PORT[}]/$PORT/g" \
+        "s/[{]INIT_DASHBOARD_PORT[}]/$((PORT + 1))/g" \
         "s/[{]INIT_API_PORT[}]/$((PORT + 2))/g" \
+        "s/[{]INIT_OTLP_PORT[}]/$((PORT + 9))/g" \
+        "s/[{]INIT_RESOURCE_SERVICE_PORT[}]/$((PORT + 10))/g" \
         "s/[{]INIT_PROJECT_SLUG[}]/$SLUG/g" \
         "s/[{]INIT_JWT_SECRET[}]/$jwt/g" \
         "s/[{]INIT_ENCRYPTION_KEY[}]/$key/g" >"$script") 2>/dev/null; then
@@ -2508,7 +2511,7 @@ print_summary() {
     out "  API reference     http://localhost:$((PORT + 2))/scalar"
     out "  MailPit           http://localhost:$((PORT + 8))"
     out "  pgAdmin           http://localhost:$((PORT + 3))"
-    out "  Aspire dashboard  $ASPIRE_DASHBOARD_URL (sign-in link is printed in the console)"
+    out "  Aspire dashboard  https://localhost:$((PORT + 1)) (sign-in link is printed in the console)"
     out ''
     out "Dev-only login (seeded from src/backend/$NAME.WebApi/appsettings.Development.json;"
     out 'never use it outside local development)'
