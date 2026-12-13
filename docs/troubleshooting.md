@@ -6,7 +6,6 @@
 
 - [Quick Diagnostics](#quick-diagnostics)
 - [Prerequisites & Versions](#prerequisites--versions)
-- [Init Script](#init-script)
 - [Aspire (Local Development)](#aspire-local-development)
 - [Backend Development](#backend-development)
 - [Frontend Development](#frontend-development)
@@ -52,98 +51,6 @@ pnpm --version
 
 ---
 
-## Init Script
-
-### Permission denied running `init.sh`
-
-**Cause:** The script doesn't have execute permission.
-
-**Fix:**
-
-```bash
-chmod +x init.sh
-./init.sh
-```
-
-### PowerShell execution policy blocks `init.ps1` (Windows)
-
-**Cause:** Windows defaults to a `Restricted` execution policy that prevents running `.ps1` scripts.
-
-**Fix:** Run one of:
-
-```powershell
-# Option 1: Bypass for this session only
-Set-ExecutionPolicy -Scope Process Bypass
-.\init.ps1
-
-# Option 2: Bypass inline
-pwsh -ExecutionPolicy Bypass -File init.ps1
-```
-
-### `init.ps1 is not digitally signed` after downloading a ZIP (Windows)
-
-**Cause:** Files extracted from a downloaded ZIP carry the Mark of the Web, so `RemoteSigned` refuses to run them even when the execution policy is otherwise fine. Cloning with git does not set this mark.
-
-**Fix:**
-
-```powershell
-Unblock-File .\init.ps1
-.\init.ps1
-```
-
-### `init.ps1` seems to hang at the options checklist
-
-**Cause:** The checklist needs a real console to read single keypresses. When input is piped or redirected (CI, `echo | .\init.ps1`, some remoting hosts), it cannot be shown.
-
-**Fix:** The script detects this and falls back to the default options. To choose options explicitly in a non-interactive run, pass the flags instead:
-
-```powershell
-.\init.ps1 -Name MyApi -Yes -NoBuild -NoAspire
-```
-
-### Name validation fails (`must be PascalCase`)
-
-**Cause:** The project name must match `^[A-Z][a-zA-Z0-9]*$` - start with an uppercase letter, alphanumeric only. No hyphens, underscores, or spaces.
-
-**Valid:** `MyAwesomeApi`, `TodoApp`, `WebApi`
-**Invalid:** `my-app`, `todo_app`, `123App`
-
-### Port conflict during init (`EADDRINUSE` / `address already in use`)
-
-**Cause:** The base port (default `13000`) or one of its offsets is already in use. The init script allocates ports across the full range:
-
-| Offset | Service |
-|---|---|
-| +0 | Frontend |
-| +2 | API |
-| +3 | pgAdmin |
-| +4 | PostgreSQL |
-| +5 | RustFS (S3 API) |
-| +6 | RustFS Console |
-| +7 | MailPit SMTP |
-| +8 | MailPit HTTP |
-
-**Fix:** Check what's using the port and pick a different base:
-
-```bash
-lsof -i :13000           # macOS / Linux
-netstat -ano | findstr :13000   # Windows
-```
-
-### `dotnet-ef` not found
-
-**Cause:** The EF Core CLI tool isn't installed or restored.
-
-**Fix:**
-
-```bash
-dotnet tool restore
-```
-
-This restores tools declared in `.config/dotnet-tools.json`, including `dotnet-ef`.
-
----
-
 ## Aspire (Local Development)
 
 ### Docker is not running
@@ -158,16 +65,27 @@ docker info    # Must succeed - if not, start Docker Desktop
 
 ### Port already in use
 
-**Cause:** Another process (or another Aspire project) is bound to the same frontend or API port. Ports are configured during `init` (default base port: 13000).
+**Cause:** Another process (or another Aspire project) is bound to one of the stack's ports. The ports come from `Ports` in `src/backend/MyProject.AppHost/appsettings.json`, set at initialization (default base port 13000). `Ports:Frontend` is the base port, `Ports:Api` is base + 2, and the AppHost derives the rest from the base port:
 
-**Fix:**
+| Offset | Service |
+|---|---|
+| +0 | Frontend |
+| +2 | API |
+| +3 | pgAdmin |
+| +4 | PostgreSQL |
+| +5 | RustFS (S3 API) |
+| +6 | RustFS Console |
+| +7 | MailPit SMTP |
+| +8 | MailPit HTTP |
+
+**Fix:** Find the process using the port:
 
 ```bash
 lsof -i :<port>              # macOS / Linux
 netstat -ano | findstr :<port>   # Windows
 ```
 
-Kill the conflicting process, stop the other Aspire run, or re-init with a different base port.
+Kill the conflicting process or stop the other Aspire run. To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json`; the frontend and API ports also appear in `README.md`, `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example`, `src/frontend/src/lib/config/server.ts` and the `api:generate` script in `src/frontend/package.json`.
 
 ### First AppHost build is slow or fails with `ASPIRE009`
 
@@ -345,9 +263,9 @@ This fetches `http://localhost:<API_PORT>/openapi/v1.json` and regenerates the t
    ```
 3. If the port doesn't match, check the `api:generate` script in `src/frontend/package.json` and update the port
 
-### Frontend can't find API when running locally (outside Docker)
+### Frontend can't find API when running `pnpm dev` without Aspire
 
-**Cause:** `src/frontend/.env.local` is created by the init script and is gitignored. If you cloned an already-initialized repo, this file won't exist. It contains `API_URL` and `TURNSTILE_SITE_KEY`.
+**Cause:** Under Aspire, the AppHost injects `API_URL` and Cloudflare's always-pass Turnstile test key (`TURNSTILE_SITE_KEY`) into the frontend, so no env file is needed. When you run `pnpm dev` on its own, those variables come from `src/frontend/.env.local`, which is gitignored and not created for you.
 
 **Fix:**
 
@@ -355,7 +273,7 @@ This fetches `http://localhost:<API_PORT>/openapi/v1.json` and regenerates the t
 cp src/frontend/.env.example src/frontend/.env.local
 ```
 
-Then edit `.env.local` to set the correct API port.
+`.env.example` already points `API_URL` at your API port.
 
 ### Styles not applying (Tailwind / logical CSS)
 
@@ -488,7 +406,7 @@ See `appsettings.json` for the full configuration structure and [Before You Ship
 
 ### Which user should I log in as?
 
-A single Superuser is seeded with credentials you provided during `init.sh` / `init.ps1` (defaults: `superuser@test.com` / `Superuser123!`). Configured in `appsettings.Development.json` under `Seed:Users`. You can add more seed users there if needed.
+A single Superuser is seeded from `Seed:Users` in `appsettings.Development.json` (set at initialization; defaults: `superuser@test.com` / `Superuser123!`). It is for local development only. You can add more seed users there if needed.
 
 Use the Superuser for full access. It is the platform operator: the only role that sees the Platform section of the admin panel (background jobs, OAuth providers), while an Admin sees only Administration (users, roles). The API never assigns the Superuser role, so add another operator through `Seed:Users`. Create additional users with lower roles to test authorization guards.
 
@@ -512,9 +430,8 @@ docker volume rm <volume-name>
 
 If this guide didn't solve your problem:
 
-1. **Search [existing GitHub issues](https://github.com/fpindej/netrock/issues)** - someone may have hit the same problem
-2. **Ask in [Discord](https://discord.gg/5rHquRptSh)** - the community and maintainers are active
-3. **Open a [new issue](https://github.com/fpindej/netrock/issues/new)** - include:
+1. **Search the project's issue tracker** - someone may have hit the same problem
+2. **Open a new issue** - include:
   - Your OS and Docker version
   - The full error message or log output
   - Steps to reproduce

@@ -9,7 +9,7 @@ Thanks for your interest in contributing! NETrock is a production-grade template
 ## Getting Started
 
 1. **Fork the repository** and clone your fork
-2. **Run the init script** - `./init.sh` (macOS/Linux) or `.\init.ps1` (Windows)
+2. **Initialize the template** - `./init.sh` (macOS/Linux) or `.\init.ps1` (Windows); see [docs/initialization.md](docs/initialization.md)
 3. **Start Aspire** - `dotnet run --project src/backend/MyProject.AppHost`
 4. **Read the docs** - at minimum, read [`CLAUDE.md`](CLAUDE.md) before making changes
 
@@ -114,6 +114,7 @@ These are non-negotiable. PRs that don't follow them will be requested to change
 - Check [FILEMAP.md](FILEMAP.md) for change impact - "when you change X, also update Y"
 - The architecture tests will catch dependency violations at build time
 - Run `pnpm run api:generate` after any backend API change
+- `init.sh` and `init.ps1` must behave identically (same steps, messages, flags and exit codes, see [docs/initialization.md](docs/initialization.md)): change both in the same pull request. When you change README.md, SECURITY.md, CONTRIBUTING.md or the issue templates, check whether the project-neutral copies in `.init/overlay/` need the same change
 
 ## Questions?
 
