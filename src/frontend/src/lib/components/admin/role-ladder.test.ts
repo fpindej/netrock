@@ -648,6 +648,11 @@ describe('drag and drop on the ladder', () => {
 		expect(dragging).not.toContain('aria-busy');
 		expect(saving).toContain('aria-busy="true"');
 		expect(other).not.toContain('opacity-40');
+		// Only the content is dimmed, never a whole element around the handle, so the saving
+		// spinner shows at full opacity.
+		expect(saving).not.toMatch(/class="(?:[^"]*\s)?opacity-40[\s"]/);
+		expect(saving).toContain('[&amp;>:not([data-drag-handle])]:opacity-40');
+		expect(saving.match(HANDLE)?.[0]).toContain('data-drag-handle');
 	});
 
 	it('shows a spinner on the handle of the card whose move saves', () => {

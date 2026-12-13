@@ -94,7 +94,7 @@ export function getRoleDropTargets(
 }
 
 /** How close, in pixels, to the top or bottom of the scrolled area a drag scrolls it. */
-export const ROLE_DRAG_SCROLL_EDGE = 48;
+const ROLE_DRAG_SCROLL_EDGE = 48;
 
 /**
  * How far to scroll the page in one frame while a role is dragged at `y`, so a place out of view

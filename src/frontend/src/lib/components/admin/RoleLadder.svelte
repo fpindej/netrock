@@ -6,7 +6,6 @@
 	import { createCooldown, type Cooldown } from '$lib/state';
 	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
 	import {
-		canMoveRole,
 		getCallerPinRank,
 		getRoleDragScrollStep,
 		getRoleDropTargets,
@@ -114,7 +113,7 @@
 	}
 
 	function begin(role: AdminRole, event: PointerEvent) {
-		if (!canMoveRole(role) || !pointerDrag.down(role, pointerOf(event))) return;
+		if (!pointerDrag.down(role, pointerOf(event))) return;
 		// No text selection or native drag from the handle; the capture keeps the release with us.
 		event.preventDefault();
 		(event.currentTarget as HTMLElement | null)?.setPointerCapture(event.pointerId);

@@ -157,7 +157,7 @@ export function createRoleDrag(feedback: RoleDragFeedback) {
 }
 
 /** How far, in pixels, the pointer moves before a press on a handle becomes a drag. */
-export const ROLE_DRAG_THRESHOLD = 4;
+const ROLE_DRAG_THRESHOLD = 4;
 
 /** What the pointer layer needs of a pointer event, so it runs without a DOM. */
 export interface RoleDragPointerEvent {

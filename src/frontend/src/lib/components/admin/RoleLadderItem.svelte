@@ -79,15 +79,22 @@
 		class={cn(
 			'relative grid gap-x-4 gap-y-2 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:border-foreground/25 @xl:grid-cols-[minmax(0,1fr)_auto]',
 			!role.canManage && 'border-dashed bg-muted/40 shadow-none',
-			dragged && 'opacity-40'
+			dragged && '[&>:not(:first-child)]:opacity-40'
 		)}
 	>
-		<div class="flex min-w-0 flex-wrap items-center gap-2 @xl:col-start-1 @xl:row-start-1">
+		<!-- A dragged card dims everything but the handle, so its saving spinner shows in full. -->
+		<div
+			class={cn(
+				'flex min-w-0 flex-wrap items-center gap-2 @xl:col-start-1 @xl:row-start-1',
+				dragged && '[&>:not([data-drag-handle])]:opacity-40'
+			)}
+		>
 			{#if draggable}
 				<!-- Mouse only (see the drag prop). It sits above the card's stretched link. It stays in
 				     place but takes no press while a move runs or a rate limit is waited out. -->
 				<span
 					aria-hidden="true"
+					data-drag-handle
 					title={drag?.waitSeconds
 						? m.common_waitSeconds({ seconds: drag.waitSeconds })
 						: m.admin_roles_dragHandle()}
