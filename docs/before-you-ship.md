@@ -1,45 +1,180 @@
 # Before You Ship
 
-> Back to [README](../README.md)
+> **Covers:** what to configure and run for the first production deploy. **Read this if:** the app works locally and you are deploying the API and frontend containers.
 
-NETrock works out of the box for local development, but there are things you need to configure before going to production. This checklist covers what the template **can't decide for you**.
+**TL;DR**
+- Production config is environment variables on two containers: the API and the frontend. Set them however your platform supports it (env files, UI, secrets manager).
+- Init generated a random JWT key and OAuth encryption key and wrote them into `appsettings.json` (and committed it to git). Replace both with secrets from your secret store.
+- Migrations only auto-apply in Development: apply them yourself before the first deploy.
+- Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
+- The API refuses to start with `AllowAllOrigins=true` outside Development.
 
-> **Environment variables** are the primary configuration mechanism. Set them on your API and frontend containers however your platform supports it (env files, UI, secrets manager, etc.). The checklist below lists what needs configuring.
+The path from a working local setup to a first production deploy, grouped from the checklist below.
+
+```mermaid
+flowchart TB
+    subgraph setup["Configure"]
+        config["Config and secrets<br/>ASPNETCORE_ENVIRONMENT, JWT,<br/>OAuth key, CORS, DB, CAPTCHA"]
+        dpkeys["Data Protection keys<br/>(your decision)"]
+        email["Email<br/>Email__Enabled=true, Email__Smtp__*<br/>Email__FrontendBaseUrl"]
+        storage["File storage<br/>FileStorage__*"]
+    end
+    deploy["Deploy<br/>migrations applied first,<br/>Seed__Users__0__* seeds the Superuser"]
+    verify["Verify<br/>/health/ready<br/>OAuth providers<br/>drop Seed vars"]
+
+    setup --> deploy
+    deploy --> verify
+```
+
+The numbered order is in [First Deploy](#first-deploy).
+
+## Environment Behaviour
+
+Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
+
+| Behaviour | Development | Every other environment |
+|---|---|---|
+| `AllowAllOrigins=true` | Allowed | The API refuses to start |
+| Database migrations | Applied automatically | Apply them yourself |
+| HSTS | Off (HTTP) | On |
+| Hangfire dashboard | On | Off: platform operators use the Jobs page in the admin UI's Platform section or `/api/v1/admin/jobs/*` |
+| Email | On (`Email__Enabled=true`); under Aspire it goes to MailPit | Off until you set `Email__Enabled=true` ([Email](#email)) |
 
 ## Must Do
 
-- [ ] **Email service** - configure a real SMTP provider for production. In development, email is enabled by default and routed to MailPit. If `Email__Enabled` is `false`, a `NoOpEmailService` discards emails and logs only non-PII metadata (subject and body lengths) - recipients and bodies, including verification/reset links, are never logged. When `JobScheduling__Enabled` is `true` (default), emails are queued as Hangfire jobs and retried automatically on SMTP failure; failed deliveries end up as failed jobs in Hangfire storage. Note that the rendered email (recipient, subject, body including verification/reset links) is persisted as the job payload in the `hangfire` schema until the job expires (24h after success by default; failed jobs stay until deleted), so protect database access accordingly. Configure via `Email__Smtp__*` env vars
-- [ ] **CORS origins** - set `Cors__AllowedOrigins__0` to your production domain (add `__1`, `__2` for additional origins). The app **will refuse to start** if `AllowAllOrigins` is `true` outside of Development - this is intentional
-- [ ] **JWT secret** - the init script generates a random 64-char key in `appsettings.json`. For production, set `Authentication__Jwt__Key` as an environment variable (minimum 64 chars, cryptographically random)
-- [ ] **Database** - point `ConnectionStrings__Database` to your production PostgreSQL instance
-- [ ] **CAPTCHA keys** - replace the Cloudflare Turnstile development keys with production keys (`Captcha__SecretKey` backend, `TURNSTILE_SITE_KEY` frontend - runtime-configurable via the `(public)` layout server load)
-- [ ] **Frontend URL in emails** - set `Email__FrontendBaseUrl` to your production domain so email verification and password reset links work
-- [ ] **Bootstrap platform operator** - set `Seed__Users__0__Email`, `Seed__Users__0__Password`, and `Seed__Users__0__Role=Superuser` environment variables to create an initial Superuser, the platform operator, on first deploy. Seeding is the only way to create another operator or to restore one: the API never assigns the Superuser role. Idempotent, but not safe to leave set: while they are set, every startup also assigns the configured role to an existing account with that email if the account lacks it and its email is confirmed (an unconfirmed account is skipped with a warning), so a demotion made while they are set is undone on the next restart. Remove them once the operator accounts exist, and create Admin accounts through the UI
-- [ ] **File storage** - configure `FileStorage__*` env vars for your S3-compatible provider. Local dev uses RustFS (included in Aspire). For production, point to your preferred provider - AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2, or any S3-compatible service. Set `FileStorage__Endpoint`, `FileStorage__AccessKey`, `FileStorage__SecretKey`, `FileStorage__BucketName`, `FileStorage__Region` (if applicable), and `FileStorage__UseSSL=true`. Use `/manage-file-storage` skill for provider-specific configs or to remove file storage entirely. For broad S3-compatible support, the S3 client sends and validates flexible checksums only when an operation requires them (`RequestChecksumCalculation` / `ResponseChecksumValidation` = `WHEN_REQUIRED` in `Infrastructure/Features/FileStorage/Extensions/ServiceCollectionExtensions.cs`). On AWS S3, switch both to `WHEN_SUPPORTED` there to get the SDK's default end-to-end integrity checksums (the values are set in code, so the `AWS_*_CHECKSUM_*` environment variables do not override them)
-- [ ] **OAuth encryption key** - set `Authentication__ExternalProviders__EncryptionKey` to a cryptographically random base64 string (32+ bytes). This key encrypts OAuth provider client secrets at rest with AES-256-GCM. Generate with `openssl rand -base64 32`. Without this, OAuth provider client secrets stay encrypted under the key the init script committed to git
-- [ ] **Data Protection key ring** - password reset, email verification and invitation links are signed with keys stored in the `auth.DataProtectionKeys` table, so they keep working across redeploys and instances. Apply the schema before the first production deploy: migrations run automatically only in Development, and the init script's `Initial` migration already contains the table. A project initialized before the table existed needs `dotnet ef migrations add AddDataProtectionKeys --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations`. Its first deploy starts a new key ring, so password reset, email verification and invitation links issued before it stop working (as they did on every earlier redeploy) and users have to request new ones. The keys are stored unencrypted, so restrict database read access, or encrypt them at rest with a certificate or KMS (see [Security](security.md#data-protection--audit))
-- [ ] **OAuth providers** - after first deploy, sign in as the Superuser and configure OAuth providers in the Platform section of the admin UI. Each provider needs a client ID and secret from the provider's developer console (Google Cloud Console, GitHub Developer Settings, etc.). The platform operator can enable/disable providers, test connections, and update credentials without redeploying
+| Item | Set | Container | Notes |
+|---|---|---|---|
+| Environment | `ASPNETCORE_ENVIRONMENT=Production` | API | [Environment Behaviour](#environment-behaviour) |
+| Database | `ConnectionStrings__Database` | API | Production PostgreSQL |
+| JWT secret | `Authentication__Jwt__Key` | API | 64+ random chars: `openssl rand -base64 64` |
+| OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars: `openssl rand -base64 32`. Otherwise OAuth secrets stay under the committed init key |
+| CORS origins | `Cors__AllowedOrigins__0` (`__1`, ... for more) | API | Your production domain |
+| Frontend origin | `ORIGIN=https://your-domain.com` | Frontend | Correct SvelteKit URLs ([Troubleshooting](troubleshooting.md#sveltekit-csrf-errors-in-production-403-cross-site-post-form-submissions-are-forbidden)) |
+| Links in emails | `Email__FrontendBaseUrl` | API | Your domain, for verification and reset links |
+| Email delivery | `Email__Enabled=true`, `Email__Smtp__*` | API | Off by default outside Development ([Email](#email)) |
+| CAPTCHA | `Captcha__SecretKey` (API), `TURNSTILE_SITE_KEY` (frontend) | Both | Replace the Turnstile dev keys; site key read at runtime |
+| File storage | `FileStorage__*` | API | [File Storage](#file-storage) |
+| Proxy trust | `Hosting__ReverseProxy__Trusted*__0` | API | [Proxy Trust](#proxy-trust) |
+| Platform operator | `Seed__Users__0__*` | API | [Bootstrap the Platform Operator](#bootstrap-the-platform-operator) |
+| OAuth providers | Admin UI | None | After the first deploy ([OAuth Providers](#oauth-providers)) |
+| Data Protection keys | Your decision | Database | [Data Protection Keys](#data-protection-keys) |
+
+### Email
+
+Set `Email__Enabled=true` (it is `false` in `appsettings.json`) and configure a real SMTP provider with `Email__Smtp__*`. The full rendered email, links included, is stored as a job payload in the `hangfire` schema until the job expires, so protect database access and backups.
+
+<details>
+<summary>How delivery works</summary>
+
+- With `JobScheduling__Enabled=true` (default), emails are Hangfire jobs retried on SMTP failure. Successful jobs expire after 24 hours by default; failed jobs stay until deleted.
+- With `Email__Enabled=false`, `NoOpEmailService` discards emails, logging the subject (Information) and body lengths (Debug), never the recipient or body.
+
+</details>
+
+### File Storage
+
+Point the API at any S3-compatible provider (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2) with `FileStorage__Endpoint`, `FileStorage__AccessKey`, `FileStorage__SecretKey`, `FileStorage__BucketName`, `FileStorage__Region` (if needed) and `FileStorage__UseSSL=true`. Use the `/manage-file-storage` skill for provider configs or to remove file storage.
+
+<details>
+<summary>AWS S3 checksums</summary>
+
+`RequestChecksumCalculation` and `ResponseChecksumValidation` are `WHEN_REQUIRED` in `src/backend/MyProject.Infrastructure/Features/FileStorage/Extensions/ServiceCollectionExtensions.cs` for broad compatibility. On AWS S3, switch both to `WHEN_SUPPORTED` for end-to-end integrity checksums. `AWS_*_CHECKSUM_*` env vars do not override them.
+
+</details>
+
+### Proxy Trust
+
+Behind nginx or a load balancer, list trusted proxies so rate limiting sees real client IPs. Both are arrays (`__0`, `__1`, ...):
+
+| Variable | Takes |
+|---|---|
+| `Hosting__ReverseProxy__TrustedNetworks__0` | CIDR blocks |
+| `Hosting__ReverseProxy__TrustedProxies__0` | Single IP addresses |
+
+Browser requests reach the API through the SvelteKit proxy, which sets `X-Forwarded-For` from the address it sees. Trust the frontend container's network on the API. If a reverse proxy sits in front of the frontend, also set `XFF_DEPTH` on the frontend container to the number of proxy hops.
+
+### Data Protection Keys
+
+Reset, verification and invitation links are signed with keys in `auth.DataProtectionKeys` (in the `Initial` migration), so they survive redeploys and work across instances. The keys are stored unencrypted: restrict database read access or encrypt them at rest with a certificate or KMS. See [Security](security.md#data-protection--audit).
+
+<details>
+<summary>Project initialized before the table existed</summary>
+
+```bash
+dotnet ef migrations add AddDataProtectionKeys --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
+```
+
+Its first deploy starts a new key ring, so earlier links stop working and users request new ones.
+
+</details>
+
+### Bootstrap the Platform Operator
+
+Set these on the API container to create the first Superuser:
+
+```env
+Seed__Users__0__Email=...
+Seed__Users__0__Password=...
+Seed__Users__0__Role=Superuser
+```
+
+Seeding is the only way to create or restore an operator; the API never assigns Superuser. Remove the vars once the operators exist: while set, every startup re-grants the role to a confirmed account with that email (unconfirmed accounts are skipped with a warning), undoing demotions. Create Admins through the UI.
+
+### OAuth Providers
+
+After the first deploy, sign in as the Superuser and configure OAuth providers in the admin UI's Platform section, using a client ID and secret from each provider's developer console. Enable, disable, test and update them without redeploying.
+
+## Build the Images
+
+NETrock does not prescribe an orchestrator, pipeline or registry. Both images run as non-root.
+
+| Image | Dockerfile | Port |
+|---|---|---|
+| API | `src/backend/MyProject.WebApi/Dockerfile` | 8080 |
+| Frontend | `src/frontend/Dockerfile` | 3000 |
+
+The API image strips `appsettings.Development.json` and `appsettings.Testing.json` and includes a health probe binary.
+
+## First Deploy
+
+1. Set the [Must Do](#must-do) variables, including `Seed__Users__0__*`.
+2. Apply the migrations to the production database (they only auto-apply in Development).
+3. Deploy the API and frontend containers ([images](#build-the-images)). Startup seeds the Superuser.
+4. Check `/health/ready` ([Monitoring](#monitoring)).
+5. Sign in as the Superuser and configure [OAuth providers](#oauth-providers).
+6. Remove the `Seed__Users__0__*` vars.
 
 ## Should Do
 
-- [ ] **TLS termination** - the containers expose API (8080) and frontend (3000) as plain HTTP. Put a reverse proxy (nginx, Caddy, Traefik) in front to terminate TLS, or use your platform's built-in TLS (Coolify, Railway, etc.). Set `ORIGIN=https://your-domain.com` in the frontend env so SvelteKit generates correct URLs
-- [ ] **Reverse proxy** - if behind nginx/load balancer, configure `Hosting__ReverseProxy__TrustedNetworks` and `TrustedProxies` so rate limiting uses real client IPs
-- [ ] **Logging** - logs flow via OpenTelemetry. Set `OTEL_EXPORTER_OTLP_ENDPOINT` for your production collector (Grafana, Datadog, etc.). Locally, logs are visible in the Aspire Dashboard. Adjust log levels (`Serilog__MinimumLevel__Default=Information`)
-- [ ] **Rate limits** - review the production defaults in `appsettings.json` and adjust for your expected traffic
-- [ ] **Backups** - set up automated PostgreSQL backups. NETrock uses soft delete, but that doesn't replace real backups
-- [ ] **Monitoring** - the health check endpoints (`/health`, `/health/ready`, `/health/live`) are ready for your uptime monitoring
-- [ ] **Resource limits** - configure CPU/memory limits in your deployment platform. Recommended starting points: API 2 CPU / 1G, frontend 1 CPU / 512M, PostgreSQL 1 CPU / 1G. PostgreSQL alone typically wants 25% of available memory for `shared_buffers`
+### TLS Termination
 
-## Frontend
+The containers serve plain HTTP. Terminate TLS in a reverse proxy (nginx, Caddy, Traefik) or your platform, then set up [Proxy Trust](#proxy-trust). `Hosting__ForceHttps` (default `true`) does not enable HTTPS: it makes the API treat every request as HTTPS, for TLS-terminating proxies that connect over plain HTTP.
 
-- [ ] **SEO meta tags** - the root layout includes default Open Graph and Twitter Card meta tags using `app_name` and `meta_description` from i18n. Update these in `src/frontend/src/messages/{locale}/core.json` with your actual product name and description. Add per-page `og:title` and `og:description` overrides in `<svelte:head>` for important public pages
-- [ ] **Open Graph image** - add an `og:image` meta tag pointing to a 1200x630px preview image for social sharing. Place the image in `static/` and reference it with an absolute URL in the root layout
-- [ ] **Sitemap** - the sitemap at `/sitemap.xml` only includes the root URL by default. Add your public routes to `src/frontend/src/routes/sitemap.xml/+server.ts` as you build them
-- [ ] **Webmanifest** - update `name` and `short_name` in `src/frontend/static/site.webmanifest` to match your product name
+### Logging
 
-## Good to Know
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your OpenTelemetry collector (Grafana, Datadog, ...). Locally, logs show in the Aspire Dashboard.
 
-- **Hangfire dashboard** is automatically disabled in production. Use the Jobs page in the Platform section of the admin UI, or the job endpoints (`/api/v1/admin/jobs/*`), as the platform operator instead
-- **HTTPS** is forced in production via `Hosting__ForceHttps=true` (default). Development runs on HTTP
-- **Dev config is stripped** from production Docker images - `appsettings.Development.json` and `appsettings.Testing.json` are removed at build time
-- **CORS startup guard** will crash the app on purpose if you deploy with `AllowAllOrigins=true` - this is a security feature, not a bug
+### Rate Limits
+
+Review the `appsettings.json` defaults for your traffic. See [Security](security.md#rate-limits).
+
+### Backups
+
+Automate PostgreSQL backups.
+
+### Monitoring
+
+Monitor `/health`, `/health/ready` and `/health/live`. `/health/ready` checks PostgreSQL, plus S3 when `FileStorage__Endpoint` is set.
+
+## Frontend SEO and Metadata
+
+- **SEO meta tags:** the root layout sets default Open Graph and Twitter Card tags from `app_name` and `meta_description`; update them in `src/frontend/src/messages/{locale}/core.json`. Add per-page `og:title` and `og:description` in `<svelte:head>` on key public pages.
+- **Open Graph image:** add an `og:image` tag in the root layout with an absolute URL to a 1200x630px image in `static/`.
+- **Sitemap:** add public routes in `src/frontend/src/routes/sitemap.xml/+server.ts` (only the root by default).
+- **Webmanifest:** update `name` and `short_name` in `src/frontend/static/site.webmanifest`.
+
+## Running More Than One API Instance
+
+Signed links work on every instance, but cached security stamps delay permission changes on other instances by up to 5 minutes. See [Security](security.md#what-you-still-own).
+
+Back to the [README](../README.md) / [docs index](../README.md#documentation).
