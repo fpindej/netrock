@@ -1,6 +1,6 @@
 # Features
 
-> **Covers:** a catalogue of everything NETrock already ships. **Read this if:** you are evaluating NETrock, or you are about to build something and want to check it does not exist yet (or find an implementation to copy).
+> **Covers:** a catalogue of everything this codebase already ships. **Read this if:** you are evaluating this codebase, or you are about to build something and want to check it does not exist yet (or find an implementation to copy).
 
 **TL;DR**
 - **Backend:** cookie sessions, 2FA, 10 OAuth providers, permissions with role levels, admin API, background jobs, email, file storage and an audit trail.

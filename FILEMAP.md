@@ -159,7 +159,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **Styles (`tailwind.css`)** | Components using custom Tailwind tokens |
 | **`components.json`** (shadcn config) | Future `pnpm dlx shadcn-svelte@latest add` commands |
 | **`project.inlang/settings.json`** (`modules`: inlang plugins) | `package.json` + `pnpm-lock.yaml` (each plugin is a devDependency loaded from `./node_modules/`, never a URL), `src/inlang-settings.test.ts`, `docs/troubleshooting.md` (`m.xxx is not a function`) |
-| **`.npmrc`** (pnpm settings) | `Dockerfile`, `Dockerfile.local` (both COPY it), CI `--frozen-lockfile` behavior |
+| **`.npmrc`** (pnpm settings) | `Dockerfile` (COPYs it), CI `--frozen-lockfile` behavior |
 | **`src/test-setup.ts`** | All test files (provides global `$app/*` mocks; changes here affect every test) |
 | **`src/test-utils.ts`** (shared test utilities) | All route-level test files that import `MOCK_USER`, `createMockLoadEvent`, `createMockCookies` |
 | **`$lib/utils/jobs.ts`** (job formatting) | `JobTable.svelte`, `JobInfoCard.svelte`, `JobExecutionHistory.svelte` |

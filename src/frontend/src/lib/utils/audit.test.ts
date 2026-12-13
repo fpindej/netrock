@@ -14,8 +14,8 @@ import {
 /**
  * Every action value the backend writes, parsed from `AuditActions.cs` so that a backend action
  * cannot ship without a frontend label: the `frontend` paths filter in `.github/workflows/ci.yml`
- * also matches that file, so a backend-only change to it runs these tests. The init scripts rename
- * the project in this path (and in the filter) along with its directory.
+ * also matches that file, so a backend-only change to it runs these tests. Renaming the project must
+ * rename this path and that filter along with the directory.
  */
 const BACKEND_AUDIT_ACTIONS = [
 	...readFileSync(

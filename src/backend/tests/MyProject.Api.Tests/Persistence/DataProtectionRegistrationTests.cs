@@ -31,7 +31,7 @@ public class DataProtectionRegistrationTests(CustomWebApplicationFactory factory
         var options = factory.Services.GetRequiredService<IOptions<DataProtectionOptions>>().Value;
 
         // A frozen literal: changing the name invalidates every outstanding link, so the test pins the
-        // value rather than the constant. The init script renames it together with the project.
+        // value rather than the constant. It changes only when the project itself is renamed.
         Assert.Equal("MyProject", options.ApplicationDiscriminator);
     }
 

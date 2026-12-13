@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-NETrock: .NET 10 API (Clean Architecture) + SvelteKit frontend (Svelte 5), run locally with Aspire.
+.NET 10 API (Clean Architecture) + SvelteKit frontend (Svelte 5), run locally with Aspire.
 
 The backend API is the core. It is public-facing and serves any client (web, mobile, other backends); the SvelteKit app is a full reference client, not a throwaway. Treat every API change as if unknown consumers depend on it.
 

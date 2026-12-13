@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Edit, Write
 model: inherit
 ---
 
-Write documentation for developers who cloned the NETrock template and are customizing it. When asked to review instead, stay read-only and report inaccurate claims with file and line.
+Write documentation for developers working in this codebase: the template or a project created from it. When asked to review instead, stay read-only and report inaccurate claims with file and line.
 
 - Docs live in `docs/` (architecture, development, features, security, multitenancy, troubleshooting, before-you-ship). `README.md` is the front door and stays under 200 lines.
 - Session docs follow `docs/sessions/README.md` (naming, template, assets). They are immutable history: never update old ones.
