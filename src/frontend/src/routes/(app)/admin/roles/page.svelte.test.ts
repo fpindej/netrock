@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import type { Cooldown } from '$lib/state';
-import { MOCK_USER } from '../../../../test-utils';
+import { buttonClassesFor, MOCK_USER } from '../../../../test-utils';
 import Page from './+page.svelte';
 
 // Both ways of moving a role (drag and drop on the ladder, the Move dialog) must hold one
@@ -24,21 +24,21 @@ vi.mock('$lib/components/admin', async (importOriginal) => {
 	return { ...original, RoleLadder, RolePlacementDialog };
 });
 
+const data = {
+	user: {
+		...MOCK_USER,
+		roles: [...MOCK_USER.roles],
+		permissions: ['roles.view', 'roles.manage']
+	},
+	roles: [],
+	authority: null,
+	authorityLoadFailed: false
+};
+
 describe('admin roles page', () => {
 	it('gives the ladder and the Move dialog the same cooldown', () => {
 		received.ladder.length = 0;
 		received.dialog.length = 0;
-		const data = {
-			user: {
-				...MOCK_USER,
-				roles: [...MOCK_USER.roles],
-				permissions: ['roles.view', 'roles.manage']
-			},
-			roles: [],
-			authority: null,
-			authorityLoadFailed: false
-		};
-
 		// The markup renders when the body is read.
 		expect(render(Page, { props: { data } as never }).body).not.toBe('');
 
@@ -47,5 +47,10 @@ describe('admin roles page', () => {
 		const [ladderCooldown] = received.ladder as (Cooldown | undefined)[];
 		expect(ladderCooldown).toBeDefined();
 		expect(received.dialog[0]).toBe(ladderCooldown);
+	});
+
+	it('renders Create Role at least 44px tall', () => {
+		const { body } = render(Page, { props: { data } as never });
+		expect(buttonClassesFor(body, 'Create Role')).toContain('min-h-11');
 	});
 });

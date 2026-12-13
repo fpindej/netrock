@@ -108,7 +108,11 @@
 		</div>
 		{#if canEditDescription}
 			<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
-				<Button class="w-full sm:w-auto" disabled={isSaving || cooldown.active} onclick={saveRole}>
+				<Button
+					class="min-h-11 w-full sm:w-auto"
+					disabled={isSaving || cooldown.active}
+					onclick={saveRole}
+				>
 					{#if cooldown.active}
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}
 					{:else if isSaving}

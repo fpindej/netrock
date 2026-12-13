@@ -144,8 +144,14 @@ export interface PositionLevel {
 	moreCount: number;
 	/** Whether the described role sits on this level. */
 	isOwn: boolean;
-	/** Whether the caller's level is this one: it holds a role carrying the "You" pin. */
-	hasCaller: boolean;
+	/** Whether the described role sits on this level and carries the "You" pin. */
+	ownPinned: boolean;
+	/**
+	 * Whether the caller's level is this one only through a role that is not named (past the
+	 * named ones): the "You" badge then closes the row instead of sitting beside a role's name.
+	 * Named roles carry their own badge (`isCallerRankRole`), as on the roles page.
+	 */
+	callerUnnamed: boolean;
 }
 
 /** The levels around a role, and whether more levels are left out above or below. */
@@ -169,15 +175,25 @@ export function getRolePositionList(
 	const scoped = sameScope(roles, role);
 	const ownRank = rankOf(role);
 	const ownPinned = isCallerRankRole({ heldByCaller: role.heldByCaller, rank: role.rank }, pinRank);
-	const toLevel = (key: string, noAuthority: boolean, members: AdminRole[], isOwn: boolean) => ({
-		key,
-		noAuthority,
-		roles: members.slice(0, NAMED_ROLES),
-		moreCount: Math.max(0, members.length - NAMED_ROLES),
-		isOwn,
-		// From every member, so a role past the named ones still marks the caller level.
-		hasCaller: (isOwn && ownPinned) || members.some((member) => isCallerRankRole(member, pinRank))
-	});
+	const toLevel = (
+		key: string,
+		noAuthority: boolean,
+		members: AdminRole[],
+		isOwn: boolean
+	): PositionLevel => {
+		const named = members.slice(0, NAMED_ROLES);
+		const pins = (member: AdminRole) => isCallerRankRole(member, pinRank);
+		const namesCaller = (isOwn && ownPinned) || named.some(pins);
+		return {
+			key,
+			noAuthority,
+			roles: named,
+			moreCount: Math.max(0, members.length - NAMED_ROLES),
+			isOwn,
+			ownPinned: isOwn && ownPinned,
+			callerUnnamed: !namesCaller && members.slice(NAMED_ROLES).some(pins)
+		};
+	};
 
 	const ownOnUpper = platform || ownRank > 0;
 	const upperRanks = new Set(scoped.map(rankOf).filter((rank) => platform || rank > 0));

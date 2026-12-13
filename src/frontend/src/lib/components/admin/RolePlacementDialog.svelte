@@ -10,6 +10,7 @@
 	import type { MovedRole } from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 	import {
+		getPlacementDialogLayout,
 		getPlacementDialogUpdate,
 		loadRolePlacements,
 		submitRolePlacement
@@ -36,6 +37,9 @@
 	let value = $state('');
 	let isSaving = $state(false);
 	let errorMessage = $state<string | undefined>(undefined);
+	/** Whether the places and their preview show (else a loading, failed or empty state). */
+	let showsPicker = $derived(role !== null && options !== null && options.length > 0);
+	let layout = $derived(getPlacementDialogLayout({ error: !!errorMessage, picker: showsPicker }));
 
 	/** Bumped on every load, so a slow response for an earlier open or role is dropped. */
 	let loadToken = 0;
@@ -116,23 +120,24 @@
 </script>
 
 <Dialog.Root bind:open>
-	<!-- Capped at the viewport height: header and buttons stay, the places and the preview scroll on
-	     their own (side by side on a phone in landscape). The dialog body scrolls only as a last
-	     resort, so nothing spills outside the dialog. -->
-	<Dialog.Content class="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-3xl">
+	<!-- The layout per state, including the two columns on a short landscape screen, is in
+	     `getPlacementDialogLayout`. -->
+	<Dialog.Content class={layout.content}>
 		<Dialog.Header>
 			<Dialog.Title>{m.admin_roles_moveTitle({ role: roleName })}</Dialog.Title>
-			<Dialog.Description>{m.admin_roles_moveDescription({ role: roleName })}</Dialog.Description>
+			<Dialog.Description class={layout.description}>
+				{m.admin_roles_moveDescription({ role: roleName })}
+			</Dialog.Description>
 		</Dialog.Header>
-		<form class="flex min-h-0 flex-1 flex-col gap-4" onsubmit={handleSubmit}>
+		<form class={layout.form} onsubmit={handleSubmit}>
 			{#if errorMessage}
-				<Alert.Root variant="destructive" class="shrink-0">
+				<Alert.Root variant="destructive" class={layout.alert}>
 					<CircleAlert class="h-4 w-4" />
 					<Alert.Description>{errorMessage}</Alert.Description>
 				</Alert.Root>
 			{/if}
 
-			{#if role && options && options.length > 0}
+			{#if showsPicker && role && options}
 				<RolePlacementPicker
 					{role}
 					{roles}
@@ -163,9 +168,7 @@
 				</div>
 			{/if}
 
-			<Dialog.Footer
-				class="shrink-0 flex-col-reverse sm:flex-row landscape-short:flex-row landscape-short:justify-end"
-			>
+			<Dialog.Footer class={layout.footer}>
 				<Button variant="outline" type="button" class="min-h-11" onclick={() => (open = false)}>
 					{m.common_cancel()}
 				</Button>

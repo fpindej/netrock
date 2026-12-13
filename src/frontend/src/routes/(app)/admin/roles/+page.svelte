@@ -49,7 +49,10 @@
 	<PageHeader title={m.admin_roles_title()} description={m.admin_roles_description()}>
 		{#snippet actions()}
 			{#if canManageRoles}
-				<Button class="w-full shrink-0 sm:w-auto" onclick={() => (createDialogOpen = true)}>
+				<Button
+					class="min-h-11 w-full shrink-0 sm:w-auto"
+					onclick={() => (createDialogOpen = true)}
+				>
 					<Plus class="me-1 h-4 w-4" />
 					{m.admin_roles_createRole()}
 				</Button>

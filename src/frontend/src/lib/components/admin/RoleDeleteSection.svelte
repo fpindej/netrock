@@ -82,11 +82,12 @@
 						</Dialog.Description>
 					</Dialog.Header>
 					<Dialog.Footer class="flex-col-reverse sm:flex-row">
-						<Button variant="outline" onclick={() => (deleteDialogOpen = false)}>
+						<Button variant="outline" class="min-h-11" onclick={() => (deleteDialogOpen = false)}>
 							{m.common_cancel()}
 						</Button>
 						<Button
 							variant="destructive"
+							class="min-h-11"
 							disabled={isDeleting || cooldown.active}
 							onclick={deleteRole}
 						>

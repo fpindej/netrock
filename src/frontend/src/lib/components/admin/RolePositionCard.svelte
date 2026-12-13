@@ -12,6 +12,7 @@
 		getRolePositionImpact,
 		getRolePositionList,
 		getRolePositionSummary,
+		isCallerRankRole,
 		isNoAuthority,
 		type MovedRole,
 		type PositionedRole
@@ -49,7 +50,6 @@
 	let pinRank = $derived(getCallerPinRank(roles, authority));
 	let list = $derived(getRolePositionList(roles, role, pinRank));
 	let impact = $derived(getRolePositionImpact(roles, role));
-
 	let showsMove = $derived(canMove && !rolesLoadFailed);
 	let moveOpen = $state(false);
 	/**
@@ -71,10 +71,14 @@
 	</li>
 {/snippet}
 
-{#snippet youBadge()}
+<!-- The same badge as on the roles page (RoleLadderItem): on a held role it also says so to
+     screen readers; closing a row it marks only the level. -->
+{#snippet youBadge(onHeldRole: boolean)}
 	<Badge class="shrink-0 gap-1">
 		<MapPin class="size-3" aria-hidden="true" />
-		{m.admin_roles_you()}
+		{m.admin_roles_you()}{#if onHeldRole}<span class="sr-only">
+				: {m.admin_roles_youHoldThis()}
+			</span>{/if}
 	</Badge>
 {/snippet}
 
@@ -120,10 +124,12 @@
 					{#if level.noAuthority && list.moreBelow}
 						{@render moreLevels(m.admin_roles_positionMoreBelow())}
 					{/if}
+					<!-- Every row has one border width and a fixed minimum above the 44px links, so rows
+					     with and without links are the same height. -->
 					<li
 						class={cn(
-							'flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-3 py-1.5 text-sm',
-							level.isOwn ? 'border-2 border-foreground' : 'border border-transparent',
+							'flex min-h-12 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 text-sm',
+							level.isOwn ? 'border-foreground bg-muted/40' : 'border-transparent',
 							level.noAuthority && !level.isOwn && 'border-dashed border-border'
 						)}
 						aria-current={level.isOwn ? 'true' : undefined}
@@ -134,9 +140,17 @@
 							</span>
 						{/if}
 						{#if level.isOwn}
-							<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">{roleName}</span>
-							<span class="shrink-0 text-xs text-muted-foreground">
-								{m.admin_roles_thisRole()}
+							<!-- The marker stays with the role's own name, so on a shared level it never reads
+							     as belonging to the level or to a neighbouring role. It has no 44px link to
+							     give it height, so its own padding keeps a wrapped name off the row border. -->
+							<span class="inline-flex min-w-0 flex-wrap items-center gap-1.5 py-1">
+								<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">{roleName}</span>
+								<Badge variant="outline" class="shrink-0 font-medium">
+									{m.admin_roles_thisRole()}
+								</Badge>
+								{#if level.ownPinned}
+									{@render youBadge(true)}
+								{/if}
 							</span>
 						{/if}
 						{#each level.roles as other, index (other.id)}
@@ -144,14 +158,19 @@
 							{#if index > 0 || level.isOwn}
 								<span class="shrink-0 text-muted-foreground" aria-hidden="true">/</span>
 							{/if}
-							<!-- eslint-disable svelte/no-navigation-without-resolve -- href is pre-resolved -->
-							<a
-								href={resolve(`/admin/roles/${other.id}`)}
-								class="inline-flex min-h-11 min-w-0 items-center rounded-md px-1 [overflow-wrap:anywhere] underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							>
-								{other.name}
-							</a>
-							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+							<span class="inline-flex min-w-0 items-center gap-1.5">
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- href is pre-resolved -->
+								<a
+									href={resolve(`/admin/roles/${other.id}`)}
+									class="inline-flex min-h-11 min-w-0 items-center rounded-md px-1 [overflow-wrap:anywhere] underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+								>
+									{other.name}
+								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
+								{#if isCallerRankRole(other, pinRank)}
+									{@render youBadge(true)}
+								{/if}
+							</span>
 						{/each}
 						{#if level.moreCount > 0}
 							<span class="text-xs text-muted-foreground">
@@ -163,8 +182,8 @@
 								{m.admin_roles_noAuthorityStart()}
 							</span>
 						{/if}
-						{#if level.hasCaller}
-							<span class="ms-auto flex shrink-0 items-center">{@render youBadge()}</span>
+						{#if level.callerUnnamed}
+							<span class="ms-auto flex shrink-0 items-center">{@render youBadge(false)}</span>
 						{/if}
 					</li>
 				{/each}
