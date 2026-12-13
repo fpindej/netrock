@@ -162,9 +162,9 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **Backend response shape** | Regenerate types → update frontend components |
 | **Backend auth/cookie behavior** | Frontend `$lib/auth/middleware.ts` (refresh logic), `$lib/auth/auth.ts` |
 | **`appsettings.Development.json`** (add dev config override) | Keep standalone defaults (ConnectionStrings, FileStorage, JWT key) in sync with `MyProject.AppHost/appsettings.json` parameters |
-| **`.env.example`** (frontend) | `src/frontend/.env.test` if new `PUBLIC_*` var added |
+| **`.env.example`** (frontend) | `src/frontend/.env.test` if new `PUBLIC_*` var added; `MyProject.AppHost/Program.cs` if a var is also injected by Aspire (`API_URL`, `TURNSTILE_SITE_KEY` test key in run mode) |
 | **`.env.test`** (frontend) | `ci.yml` loads it via `cp .env.test .env`; keep in sync with `.env.example` vars |
-| **`MyProject.AppHost/Program.cs`** (add env var or parameter) | Verify `appsettings.Development.json` standalone defaults match |
+| **`MyProject.AppHost/Program.cs`** (add env var or parameter) | Verify `appsettings.Development.json` standalone defaults match; frontend env vars (`API_URL`, run-mode `TURNSTILE_SITE_KEY` test key) override `src/frontend/.env*` files, so keep `.env.example` in sync |
 | **CORS config** (`CorsExtensions.cs`) | Frontend dev server origin, `ALLOWED_ORIGINS` env var |
 | **Rate limiting config** | Frontend may need retry/backoff logic |
 | **`appsettings.json`** structure | Options class, `MyProject.AppHost/Program.cs` |

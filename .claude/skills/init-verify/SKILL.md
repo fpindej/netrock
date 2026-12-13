@@ -8,9 +8,9 @@ When polishing UI in the template, run `/polish-ui` step 5 (browser verification
 
 ## The loop
 
-1. **Commit first**: the real (pre-init, template-form) changes must be committed before anything else - the revert below destroys uncommitted work. Capture the SHA: `PRE_INIT_SHA=$(git rev-parse HEAD)`.
+1. **Commit first**: the real (pre-init, template-form) changes must be committed before anything else - the revert below destroys uncommitted work. Capture the SHA: `PRE_INIT_SHA=$(git rev-parse HEAD)`. Init enforces this too: it refuses to run on a tree with uncommitted changes (ignored files are fine).
 2. **Snapshot Docker**: note existing containers/volumes (`docker ps -aq`, `docker volume ls -q`) so cleanup removes only what this run creates.
-3. **Instantiate**: `./init.sh --name VerifyApp --yes --no-commit --no-build --no-aspire`. Do NOT add `--no-migration` - the initial migration is what makes the stack actually run (it builds WebApi even with `--no-build`).
+3. **Instantiate**: `./init.sh --name VerifyApp --yes --no-commit --no-build --no-aspire` (add `--port <base>` when the default range 13000-13008 is busy; init checks the ports and suggests a free base). Do NOT add `--no-migration` - the initial migration is what makes the stack actually run (the build still runs for it even with `--no-build`). If init fails, it rolls the tree back to `PRE_INIT_SHA` by itself and prints the log path. No `src/frontend/.env.local` is created or needed: the AppHost injects `API_URL` and the Turnstile test key.
 4. **Run**: `dotnet run --project src/backend/VerifyApp.AppHost` in the background. The frontend serves at the base port (default `http://localhost:13000`); confirm with a probe, do not assume.
 5. **Verify**: drive the browser (Playwright), capture screenshots at all required breakpoints and both themes. Save screenshots OUTSIDE the repo (scratchpad) - the revert deletes untracked repo files.
 6. **Preview fixes cheaply**: small copy/style fixes can be edited directly in the instantiated tree to preview live before teardown - these edits are throwaway, the real fix is applied pre-init afterwards.

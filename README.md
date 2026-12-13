@@ -68,27 +68,26 @@ cd my-saas
 
 **macOS / Linux:**
 ```bash
-chmod +x init.sh
 ./init.sh
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell 5.1 or 7):**
 ```powershell
 .\init.ps1
 ```
 
-Windows PowerShell 5.1 and PowerShell 7 are both supported. If the execution policy blocks the script, see [troubleshooting](docs/troubleshooting.md#powershell-execution-policy-blocks-initps1-windows).
+Init checks the prerequisites, asks for a project name, base port and dev superuser credentials, and shows the plan before changing anything. It then renames `MyProject`, sets ports and secrets, builds, creates the initial migration, runs the tests and commits the result. If any step fails, it rolls the project back to exactly where it was.
 
-The init script will ask for your project name and base port, then rename everything and optionally create the initial migration.
+Run it unattended with flags, or preview the plan with `--dry-run` (`-DryRun`):
 
-Both scripts take the same options non-interactively (`-Help` / `--help` lists them):
-
-```powershell
-.\init.ps1 -Name MyApi -Port 14000 -Yes      # Windows
-```
 ```bash
-./init.sh --name MyApi --port 14000 --yes    # macOS / Linux
+./init.sh --name Acme --port 14000 --yes     # macOS / Linux
 ```
+```powershell
+.\init.ps1 -Name Acme -Port 14000 -Yes       # Windows
+```
+
+All options, exit codes, rollback and fixes for common problems (execution policy, ports, name rules): [docs/initialization.md](docs/initialization.md).
 
 ### 2. Launch Everything
 
@@ -104,7 +103,7 @@ That's it. Aspire starts all infrastructure (PostgreSQL, RustFS) as containers a
 | **Frontend** | `http://localhost:<BASE_PORT>` (default: `http://localhost:13000`) |
 | **MailPit (Email Testing)** | `http://localhost:<BASE_PORT + 8>` |
 
-A Superuser, the platform operator with full access, is seeded with credentials you provide during `init.sh` / `init.ps1` (defaults: `superuser@test.com` / `Superuser123!`). Configured in `appsettings.Development.json`.
+A Superuser, the platform operator with full access, is seeded for local development only from `Seed:Users` in `appsettings.Development.json`, with the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`). Never reuse them outside local development.
 
 ### 3. Start Building
 

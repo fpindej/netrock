@@ -1,11 +1,21 @@
 name: Init scripts
 
 # Template-only. init.sh / init.ps1 delete this workflow during initialization,
-# together with the scripts it exercises.
+# together with the scripts it exercises and the .init/ folder they read.
 #
-# Why this exists: init.ps1 and init.sh were kept in sync by hand but nothing ever
-# executed init.ps1, so PowerShell-specific defects (case-insensitive operators,
-# -replace substitution templates, terminating errors) shipped untested.
+# What it covers (the init spec, section 13.1):
+# - lint-sh / lint-ps: both scripts are 7-bit ASCII, init.sh is mode 100755 in git,
+#   passes bash -n and shellcheck, init.ps1 parses under PowerShell 7 and Windows
+#   PowerShell 5.1, passes PSScriptAnalyzer and uses no PowerShell 7-only syntax.
+# - smoke: a real, full initialization (build, migration, tests) on every supported
+#   shell: bash 3.2 with BSD tools (macOS), bash 5 with GNU tools (Linux), pwsh on
+#   Linux and Windows, Windows PowerShell 5.1. It runs in a git clone at a path with
+#   spaces and brackets, with hostile credentials and byte fixtures, then asserts on
+#   the result. Two legs rebuild and retest the tree init leaves behind; one also
+#   runs the frontend checks of ci.yml on it.
+# - edge-cases: usage errors, preflight failures, dry run, forced build failure with
+#   rollback, --keep-on-failure, rerun on an initialized tree and the ZIP download
+#   (no repository) path.
 #
 # The trigger deliberately has no top-level `paths:` filter. Path-filtering the
 # whole workflow would stop init-scripts-passed from reporting on unrelated PRs,
@@ -22,9 +32,9 @@ concurrency:
   group: init-scripts-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
-# The smoke jobs execute scripts as checked out from the PR head, so give them the
-# minimum token and do not leave credentials in the workspace git config for that
-# code to read.
+# The smoke and edge-case jobs execute scripts as checked out from the PR head, so
+# give them the minimum token and do not leave credentials in the workspace git
+# config for that code to read.
 permissions:
   contents: read
 
@@ -34,6 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       init: ${{ steps.filter.outputs.init }}
@@ -48,38 +59,167 @@ jobs:
             init:
               - 'init.ps1'
               - 'init.sh'
+              - '.init/**'
+              - '.gitattributes'
+              - 'docs/initialization.md'
+              - 'src/backend/MyProject.AppHost/**'
               - '.github/workflows/init-scripts.yml'
+              # Files the scripts read or delete by path: removing one of the
+              # .init/remove.txt targets fails step 2, and preflight reads the
+              # SDK pin and the dotnet-ef tool manifest.
+              - '.github/FUNDING.yml'
+              - 'CODE_OF_CONDUCT.md'
+              - 'global.json'
+              - '.config/dotnet-tools.json'
+              # Files that carry {INIT_*} placeholders (git grep -l '{INIT_'):
+              # init rewrites them, the seed step edits the superuser entries and
+              # the smoke job asserts on their content. .gitignore decides which
+              # files init scans.
+              - 'src/backend/MyProject.WebApi/appsettings*.json'
+              - 'src/frontend/.env.example'
+              - 'src/frontend/package.json'
+              - 'src/frontend/src/lib/config/server.ts'
+              - '.gitignore'
 
-  lint:
-    name: Lint init.ps1
+  lint-sh:
+    name: Lint init.sh
     needs: changes
     if: needs.changes.outputs.init == 'true'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Parse init.ps1
+      # The scripts build their Unicode glyphs at runtime, so the sources stay
+      # readable in any editor and code page (spec 6.2).
+      - name: Both scripts are 7-bit ASCII
+        run: |
+          set -euo pipefail
+          for f in init.sh init.ps1; do
+            [ -f "$f" ] || { echo "::error file=$f::$f is missing"; exit 1; }
+          done
+          # grep exits 1 for "no match" only; 2 (an error) must fail the step too.
+          rc=0
+          LC_ALL=C grep -nP '[^\x00-\x7F]' init.sh init.ps1 || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::init.sh and init.ps1 must contain only 7-bit ASCII (lines above)"
+            exit 1
+          elif [ "$rc" -ne 1 ]; then
+            echo "::error::grep failed with exit $rc"
+            exit 1
+          fi
+          echo "Both scripts are ASCII."
+
+      # A non-executable init.sh makes ./init.sh fail with "permission denied"
+      # on every macOS and Linux clone.
+      - name: init.sh is executable in git
+        run: |
+          set -euo pipefail
+          mode=$(git ls-files -s init.sh | cut -d' ' -f1)
+          if [ "$mode" != "100755" ]; then
+            echo "::error file=init.sh::init.sh must be mode 100755 in git (got ${mode:-nothing}). Fix: git update-index --chmod=+x init.sh"
+            exit 1
+          fi
+          echo "init.sh is 100755."
+
+      - name: bash -n
+        run: bash -n init.sh
+
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck --severity=warning init.sh
+
+  lint-ps:
+    name: Lint init.ps1
+    needs: changes
+    if: needs.changes.outputs.init == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Parse with PowerShell 7
         shell: pwsh
         run: |
           $errors = $null
           $tokens = $null
           $null = [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path ./init.ps1), [ref]$tokens, [ref]$errors)
+            (Resolve-Path ./init.ps1).Path, [ref]$tokens, [ref]$errors)
           if ($errors) {
             $errors | ForEach-Object {
               Write-Host "::error file=init.ps1,line=$($_.Extent.StartLineNumber)::$($_.Message)"
             }
             exit 1
           }
-          Write-Host "Parsed cleanly."
+          Write-Host "Parsed cleanly with PowerShell $($PSVersionTable.PSVersion)."
+
+      # Windows PowerShell 5.1 is what a stock Windows machine runs, and its parser
+      # rejects syntax that PowerShell 7 accepts.
+      - name: Parse with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) {
+            Write-Host "::error::Expected Windows PowerShell 5.1, got $($PSVersionTable.PSVersion)"
+            exit 1
+          }
+          $errors = $null
+          $tokens = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./init.ps1).Path, [ref]$tokens, [ref]$errors)
+          if ($errors) {
+            $errors | ForEach-Object {
+              Write-Host "::error file=init.ps1,line=$($_.Extent.StartLineNumber)::$($_.Message)"
+            }
+            exit 1
+          }
+          Write-Host "Parsed cleanly with Windows PowerShell $($PSVersionTable.PSVersion)."
+
+      # Belt and braces next to the 5.1 parse: the PowerShell 7 tokenizer already
+      # separates strings and comments from operators, so matching token kinds finds
+      # 7-only syntax without false hits in strings, comments or here-strings.
+      - name: No PowerShell 7-only syntax
+        shell: pwsh
+        run: |
+          $errors = $null
+          $tokens = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./init.ps1).Path, [ref]$tokens, [ref]$errors)
+          $forbidden = @{
+            'QuestionQuestion'       = '?? (null coalescing)'
+            'QuestionQuestionEquals' = '??= (null coalescing assignment)'
+            'QuestionDot'            = '?. (null conditional member access)'
+            'QuestionLBracket'       = '?[ (null conditional index)'
+            'AndAnd'                 = '&& (pipeline chain)'
+            'OrOr'                   = '|| (pipeline chain)'
+            'QuestionMark'           = '? : (ternary operator)'
+            'Clean'                  = 'clean { } block'
+          }
+          $found = @($tokens | Where-Object {
+            $forbidden.ContainsKey($_.Kind.ToString()) -or
+            ($_.Kind.ToString() -eq 'Variable' -and $_.Name -eq 'IsWindows' -and -not $_.VariablePath.IsDriveQualified)
+          })
+          foreach ($t in $found) {
+            $what = if ($t.Kind.ToString() -eq 'Variable') { '$IsWindows (undefined in 5.1)' } else { $forbidden[$t.Kind.ToString()] }
+            Write-Host "::error file=init.ps1,line=$($t.Extent.StartLineNumber)::PowerShell 7-only syntax: $what"
+          }
+          if ($found.Count -gt 0) { exit 1 }
+          Write-Host "No PowerShell 7-only syntax."
 
       - name: PSScriptAnalyzer
         shell: pwsh
         run: |
-          Install-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Force -Scope CurrentUser -ErrorAction Stop
+          # Saved under the runner temp folder and imported by path, so the step
+          # never installs into a user module path, and refuses to run off a runner.
+          if ($env:GITHUB_ACTIONS -ne 'true' -or -not $env:RUNNER_TEMP) { throw 'This step only runs on a GitHub Actions runner' }
+          $modules = [IO.Path]::Combine($env:RUNNER_TEMP, 'ps-modules')
+          [void][IO.Directory]::CreateDirectory($modules)
+          Save-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Path $modules -Force -ErrorAction Stop
+          Import-Module ([IO.Path]::Combine($modules, 'PSScriptAnalyzer', '1.24.0', 'PSScriptAnalyzer.psd1')) -ErrorAction Stop
           $found = Invoke-ScriptAnalyzer -Path ./init.ps1 -Severity Error
           if ($found) {
             $found | ForEach-Object {
@@ -89,36 +229,408 @@ jobs:
           }
           Write-Host "No analyzer errors."
 
-  # Known gap: every leg passes --no-migration/--no-build, so the dotnet restore,
-  # build, test and `ef migrations add` block is not exercised here. The
-  # substitution, rename and cleanup logic (where every bug in this PR lived) runs
-  # in full. macOS covers init.sh's BSD `sed -i ''` branch, which GNU sed on Linux
-  # never reaches.
+  # A full initialization per supported shell. The inputs are deliberately hostile:
+  # the name contains "MyProject" (the double-replace trap), and the email and
+  # password contain the literal MyProject token (rename-before-seed ordering) plus
+  # every metacharacter that has broken a substitution here: $$, $&, $_ (regex
+  # templates), & / \ (sed), " \ (JSON). The values live in env so no shell quotes
+  # them.
   smoke:
-    name: Smoke ${{ matrix.script }} on ${{ matrix.os }}
+    name: Smoke ${{ matrix.leg }}
     needs: changes
     if: needs.changes.outputs.init == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            script: init.ps1
-          - os: ubuntu-latest
-            script: init.ps1
-          - os: ubuntu-latest
-            script: init.sh
-          - os: macos-latest
-            script: init.sh
+          - leg: bash-macos
+            os: macos-latest
+            shell: bash
+          - leg: bash-linux
+            os: ubuntu-latest
+            shell: bash
+            rebuild: true
+            frontend: true
+          - leg: pwsh-linux
+            os: ubuntu-latest
+            shell: pwsh
+          - leg: pwsh-windows
+            os: windows-latest
+            shell: pwsh
+          - leg: winps-windows
+            os: windows-latest
+            shell: powershell
+            rebuild: true
+    env:
+      INIT_NAME: MyProjectApi
+      INIT_PORT: '14000'
+      INIT_EMAIL: 'ci+MyProject.x_y-z@example.com'
+      NETROCK_INIT_PASSWORD: 'P@ss$$w0rd$&$_&/x\y"z-MyProject!'
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      # The scripts only probe for these with Get-Command / command -v, but pin
-      # them anyway so a runner image change cannot quietly alter the result.
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # init's preflight requires the pnpm major that package.json pins, through corepack.
+      - name: Enable pnpm
+        run: corepack enable
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      # Same as ci.yml: init builds the AppHost, which provisions the Aspire CLI bundle
+      # on first use with a 120s cap (ASPIRE009). Provision it up front instead.
+      - name: Read Aspire version
+        id: aspire
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*Include="Aspire\.Hosting\.AppHost" Version="\([^"]*\)".*/\1/p' src/backend/Directory.Packages.props)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Aspire.Hosting.AppHost needs a literal version in Directory.Packages.props (got '${version}')"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.aspire
+          key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
+
+      - name: Provision Aspire CLI bundle
+        shell: bash
+        run: dotnet dnx --yes "aspire.cli@${{ steps.aspire.outputs.version }}" -- setup
+
+      # A git clone (so init takes the clone path, not the ZIP path) at a path with
+      # spaces and brackets. Runners have no git identity, and E4 needs a clean tree,
+      # so the byte fixtures are committed before init runs.
+      - name: Prepare the clone
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-Git {
+            git @args
+            if ($LASTEXITCODE -ne 0) { throw "git $args failed with exit $LASTEXITCODE" }
+          }
+
+          $smoke = [IO.Path]::Combine($env:RUNNER_TEMP, 'smoke dir [x]', 'app')
+          Invoke-Git clone --quiet -- $env:GITHUB_WORKSPACE $smoke
+          Set-Location -LiteralPath $smoke
+          Invoke-Git config user.name 'Init CI'
+          Invoke-Git config user.email 'ci@example.com'
+
+          # Checked in the clone, before anything runs it.
+          $mode = ((git ls-files -s init.sh) -split '\s+')[0]
+          if ($mode -ne '100755') { throw "init.sh must be mode 100755 in git (got '$mode')" }
+
+          # Byte fixtures: one CRLF file, one without a final newline. Both hold a
+          # rename token and a placeholder, so init must rewrite them.
+          $fixtures = [IO.Path]::Combine($smoke, 'init-ci-fixtures')
+          [void][IO.Directory]::CreateDirectory($fixtures)
+          [IO.File]::WriteAllBytes([IO.Path]::Combine($fixtures, 'crlf.txt'),
+            [Text.Encoding]::ASCII.GetBytes("Fixture MyProject`r`nport {INIT_API_PORT}`r`n"))
+          [IO.File]::WriteAllBytes([IO.Path]::Combine($fixtures, 'no-final-newline.txt'),
+            [Text.Encoding]::ASCII.GetBytes("Fixture MyProject port {INIT_API_PORT}"))
+          Invoke-Git add -- init-ci-fixtures
+          Invoke-Git commit --quiet -m 'test: add init byte fixtures'
+          if (git status --porcelain --untracked-files=normal) { throw 'Clone is not clean before init' }
+
+          # Every tracked file, and those that already start with a UTF-8 BOM, so the
+          # assertions can tell "kept a BOM" from "gained a BOM" and skip files init
+          # creates (the EF migration files are written with a BOM).
+          $tracked = @(((git -c core.quotepath=off ls-files -z) -join '') -split "`0" | Where-Object { $_ })
+          $bom = @($tracked | Where-Object {
+            $bytes = [IO.File]::ReadAllBytes([IO.Path]::Combine($smoke, $_))
+            $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+          })
+          $projectDirs = @(
+            foreach ($parent in 'src/backend', 'src/backend/tests') {
+              [IO.Directory]::GetDirectories([IO.Path]::Combine($smoke, $parent), 'MyProject.*') |
+                ForEach-Object { "$parent/$([IO.Path]::GetFileName($_))" }
+            })
+          if ($projectDirs.Count -lt 5) { throw "Expected the MyProject.* project folders, found $($projectDirs.Count)" }
+
+          @{
+            Head        = (git rev-parse HEAD)
+            Files       = $tracked
+            BomFiles    = $bom
+            ProjectDirs = $projectDirs
+          } | ConvertTo-Json | Set-Content -LiteralPath ([IO.Path]::Combine($env:RUNNER_TEMP, 'smoke-pre.json'))
+          "SMOKE_DIR=$smoke" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Clone ready at $smoke ($($bom.Count) files with a BOM, $($projectDirs.Count) project folders)."
+
+      # macOS: put /bin first so `bash` is Apple's 3.2 whatever the shebang says, with
+      # BSD sed and grep, which is what a stock Mac runs.
+      - name: Run init.sh
+        if: matrix.shell == 'bash'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$SMOKE_DIR"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            export PATH="/bin:/usr/bin:$PATH"
+            /bin/bash -n init.sh
+            major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
+            if [ "$major" != "3" ]; then
+              echo "::error::Expected bash 3.2 on macOS, got bash $major"
+              exit 1
+            fi
+          fi
+          bash --version | head -n 1
+          ./init.sh --name "$INIT_NAME" --port "$INIT_PORT" --email "$INIT_EMAIL" --yes --no-aspire
+
+      - name: Run init.ps1 (PowerShell 7)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:SMOKE_DIR
+          Write-Host "PowerShell $($PSVersionTable.PSVersion)"
+          & ./init.ps1 -Name $env:INIT_NAME -Port $env:INIT_PORT -Email $env:INIT_EMAIL -Yes -NoAspire
+          exit $LASTEXITCODE
+
+      - name: Run init.ps1 (Windows PowerShell 5.1)
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) {
+            Write-Host "::error::Expected Windows PowerShell 5.1, got $($PSVersionTable.PSVersion)"
+            exit 1
+          }
+          Set-Location -LiteralPath $env:SMOKE_DIR
+          Write-Host "Windows PowerShell $($PSVersionTable.PSVersion)"
+          & .\init.ps1 -Name $env:INIT_NAME -Port $env:INIT_PORT -Email $env:INIT_EMAIL -Yes -NoAspire
+          exit $LASTEXITCODE
+
+      # Runs before the rebuild and the frontend steps, which create ignored and
+      # untracked files. Reads bytes through .NET with absolute paths: the clone path
+      # holds [x], which Get-Content -Path would treat as a wildcard and match nothing.
+      - name: Verify the initialized tree
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $env:SMOKE_DIR
+          Set-Location -LiteralPath $root
+          $pre = Get-Content -LiteralPath ([IO.Path]::Combine($env:RUNNER_TEMP, 'smoke-pre.json')) -Raw | ConvertFrom-Json
+          $name = $env:INIT_NAME
+          $failed = New-Object System.Collections.Generic.List[string]
+          function Check([bool]$ok, [string]$label) {
+            if ($ok) { Write-Host "  PASS  $label" }
+            else { Write-Host "::error::$label"; $failed.Add($label) }
+          }
+          function Get-Path([string]$rel) { [IO.Path]::Combine($root, $rel) }
+          function Test-Exists([string]$rel) { [IO.File]::Exists((Get-Path $rel)) -or [IO.Directory]::Exists((Get-Path $rel)) }
+          # Latin-1 maps every byte to one char, so ordinal searches for ASCII needles
+          # work on any file, text or binary.
+          $latin1 = [Text.Encoding]::GetEncoding(28591)
+          # A missing file reads as empty, so one missing path fails its own checks
+          # instead of aborting the rest.
+          function Read-Text([string]$rel) {
+            if (-not [IO.File]::Exists((Get-Path $rel))) { return '' }
+            $latin1.GetString([IO.File]::ReadAllBytes((Get-Path $rel)))
+          }
+          function Read-Json([string]$rel) {
+            if (-not [IO.File]::Exists((Get-Path $rel))) { Write-Host "::error::$rel is missing"; return $null }
+            try { [IO.File]::ReadAllText((Get-Path $rel)) | ConvertFrom-Json }
+            catch { Write-Host "::error::$rel is not valid JSON: $($_.Exception.Message)"; $null }
+          }
+          function Find-Files([string[]]$files, [scriptblock]$match) {
+            @($files | Where-Object { & $match (Read-Text $_) $_ })
+          }
+          function Format-List([string[]]$items) { if ($items.Count) { ': ' + ($items -join ', ') } else { '' } }
+
+          # Everything git does not ignore (tracked plus untracked), so bin, obj and
+          # node_modules stay out of the scan.
+          $files = @(((git -c core.quotepath=off ls-files -z --cached --others --exclude-standard) -join '') -split "`0" |
+            Where-Object { $_ -and [IO.File]::Exists((Get-Path $_)) })
+          Check ($files.Count -gt 500) "scan sees the tree ($($files.Count) files)"
+
+          $leftover = Find-Files $files { param($t) $t.Contains('{INIT_') }
+          Check ($leftover.Count -eq 0) "no {INIT_ placeholders remain$(Format-List $leftover)"
+
+          $links = Find-Files ($files | Where-Object { -not $_.StartsWith('docs/sessions/') }) { param($t) $t.Contains('fpindej/netrock') }
+          Check ($links.Count -eq 0) "no fpindej/netrock outside docs/sessions$(Format-List $links)"
+
+          # The double-replace trap: MyProjectApi rewritten again by a later pass.
+          $double = Find-Files $files { param($t) $t.Contains('myprojectapi') -or $t.Contains('MyProjectApiApi') }
+          Check ($double.Count -eq 0) "no double replacement (myprojectapi, MyProjectApiApi)$(Format-List $double)"
+
+          # The seeded email and password contain MyProject on purpose (spec 16.1):
+          # strip their JSON-escaped forms before looking for stale references.
+          $devSettings = "src/backend/$name.WebApi/appsettings.Development.json"
+          $seeded = @($env:INIT_EMAIL, $env:NETROCK_INIT_PASSWORD) | ForEach-Object { $_.Replace('\', '\\').Replace('"', '\"') }
+          $stale = @($files | Where-Object {
+            $t = Read-Text $_
+            if ($_ -ceq $devSettings) { foreach ($s in $seeded) { $t = $t.Replace($s, '') } }
+            $t -cmatch 'MyProject(?!Api)' -or $t.Contains('myproject')
+          })
+          Check ($stale.Count -eq 0) "no stale MyProject references$(Format-List $stale)"
+          $stalePaths = @($files | Where-Object { $_ -cmatch 'MyProject(?!Api)' -or $_.Contains('myproject') })
+          Check ($stalePaths.Count -eq 0) "no stale MyProject in paths$(Format-List $stalePaths)"
+
+          # Credentials must round-trip through JSON exactly. Assert on the parsed
+          # value, not the raw text: \ and " are escaped on disk by design.
+          $dev = Read-Json $devSettings
+          $user = if ($dev) { $dev.Seed.Users[0] } else { $null }
+          Check ($null -ne $user) "$devSettings parses as JSON and seeds a user"
+          Check ($null -ne $user -and $user.Email -ceq $env:INIT_EMAIL) 'superuser email round-trips exactly'
+          Check ($null -ne $user -and $user.Password -ceq $env:NETROCK_INIT_PASSWORD) 'superuser password round-trips exactly'
+
+          $settings = Read-Json "src/backend/$name.WebApi/appsettings.json"
+          $jwt = if ($settings) { [string]$settings.Authentication.Jwt.Key } else { '' }
+          $enc = if ($settings) { [string]$settings.Authentication.ExternalProviders.EncryptionKey } else { '' }
+          Check ($jwt -cmatch '^[A-Za-z0-9]{64}\z') 'JWT key is 64 alphanumeric characters'
+          Check ($enc -cmatch '^[A-Za-z0-9]{64}\z') 'encryption key is 64 alphanumeric characters'
+          Check ($jwt -and $jwt -cne $enc) 'JWT key and encryption key differ'
+
+          $appHost = "src/backend/$name.AppHost/Program.cs"
+          Check ((Test-Exists $appHost) -and (Read-Text $appHost).Contains('"my-project-api-db-data"')) "slug my-project-api in $appHost"
+
+          Check (Test-Exists "src/backend/$name.slnx") "solution renamed to $name.slnx"
+          foreach ($dir in $pre.ProjectDirs) {
+            $renamed = $dir.Replace('MyProject', $name)
+            Check ([IO.Directory]::Exists((Get-Path $renamed))) "$dir renamed to $renamed"
+          }
+          $remaining = @(foreach ($parent in 'src/backend', 'src/backend/tests') {
+            [IO.Directory]::GetDirectories((Get-Path $parent), 'MyProject.*') |
+              Where-Object { [IO.Path]::GetFileName($_) -cmatch '^MyProject\.' }
+          })
+          Check ($remaining.Count -eq 0) "no MyProject.* folder remains$(Format-List $remaining)"
+
+          $migrations = Get-Path "src/backend/$name.Infrastructure/Persistence/Migrations"
+          Check ([IO.Directory]::Exists($migrations) -and @([IO.Directory]::GetFiles($migrations, '*_Initial.cs')).Count -eq 1) 'initial migration created'
+
+          Check ((Read-Text 'README.md').StartsWith("# $name", [StringComparison]::Ordinal)) 'README.md replaced by the overlay'
+
+          $removed = @(
+            'init.sh', 'init.ps1', '.init', 'docs/initialization.md', 'docs/sessions/assets',
+            '.claude/skills/init-verify', '.github/workflows/claude.yml',
+            '.github/workflows/claude-code-review.yml', '.github/workflows/init-scripts.yml',
+            '.github/FUNDING.yml', 'CODE_OF_CONDUCT.md', 'src/frontend/.env.local')
+          foreach ($path in $removed) { Check (-not (Test-Exists $path)) "$path absent" }
+          $sessions = @(if ([IO.Directory]::Exists((Get-Path 'docs/sessions'))) { [IO.Directory]::GetFiles((Get-Path 'docs/sessions'), '2*.md') })
+          Check ($sessions.Count -eq 0) "dated session docs removed ($($sessions.Count) left)"
+          Check (Test-Exists 'docs/sessions/README.md') 'docs/sessions/README.md kept'
+          # Against the working tree, so an uncommitted edit counts too.
+          git diff --quiet $pre.Head -- LICENSE
+          Check ((Test-Exists 'LICENSE') -and $LASTEXITCODE -eq 0) 'LICENSE kept unchanged'
+
+          # Byte fixtures: line endings and the missing final newline survive.
+          $apiPort = [int]$env:INIT_PORT + 2
+          $expected = @{
+            'init-ci-fixtures/crlf.txt'             = "Fixture $name`r`nport $apiPort`r`n"
+            'init-ci-fixtures/no-final-newline.txt' = "Fixture $name port $apiPort"
+          }
+          foreach ($fixture in $expected.Keys) {
+            $actual = Read-Text $fixture
+            Check ($actual -ceq $expected[$fixture]) "$fixture rewritten byte for byte (got $(($actual.Replace("`r", '\r').Replace("`n", '\n'))))"
+          }
+
+          # No pre-existing file gained a BOM. Pre-init paths are mapped through the
+          # rename; files init created (the migration) are not compared.
+          function Rename-Path([string]$p) { $p.Replace('myproject', $name.ToLowerInvariant()).Replace('MyProject', $name) }
+          $hadBom = [System.Collections.Generic.HashSet[string]]::new([string[]]@($pre.BomFiles | ForEach-Object { Rename-Path $_ }))
+          $existed = [System.Collections.Generic.HashSet[string]]::new([string[]]@($pre.Files | ForEach-Object { Rename-Path $_ }))
+          $gained = @($files | Where-Object {
+            $existed.Contains($_) -and -not $hadBom.Contains($_) -and
+            (Read-Text $_).StartsWith([string][char]0xEF + [char]0xBB + [char]0xBF, [StringComparison]::Ordinal)
+          })
+          Check ($gained.Count -eq 0) "no file gained a BOM$(Format-List $gained)"
+
+          Check (-not (git status --porcelain --untracked-files=normal)) 'working tree clean'
+          Check ((git rev-list --count "$($pre.Head)..HEAD") -eq '1') 'exactly one new commit'
+          Check ((git rev-parse 'HEAD^') -eq $pre.Head) 'the init commit sits on the pre-init HEAD'
+          $subject = git log -1 --format=%s
+          Check ($subject -ceq "chore: initialize $name from the NETrock template") "commit message (got '$subject')"
+
+          if ($failed.Count -gt 0) {
+            Write-Host "`n$($failed.Count) check(s) failed."
+            exit 1
+          }
+          Write-Host "`nAll checks passed."
+
+      # The tree init leaves behind must build and pass its tests on its own.
+      - name: Rebuild the initialized tree
+        if: matrix.rebuild
+        shell: pwsh
+        run: |
+          Set-Location -LiteralPath $env:SMOKE_DIR
+          dotnet build "src/backend/$env:INIT_NAME.slnx" -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test "src/backend/$env:INIT_NAME.slnx" -c Release --no-build
+          exit $LASTEXITCODE
+
+      # The frontend steps of ci.yml, on the initialized tree (package.json name,
+      # .env.example and server config carry substituted values).
+      - name: Frontend install
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend load test environment
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: cp .env.test .env
+
+      - name: Frontend generate paraglide messages
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: pnpm exec paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
+
+      - name: Frontend lint
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: pnpm run lint
+
+      - name: Frontend type check
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: pnpm run check
+
+      - name: Frontend test
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: pnpm test
+
+  # Failure paths and modes. One pwsh driver for every leg; it launches ./init.sh
+  # (bash legs) or init.ps1 under powershell.exe (5.1), always as a child process
+  # with stdin closed and a timeout, so a prompt can never hang the job.
+  edge-cases:
+    name: Edge cases ${{ matrix.leg }}
+    needs: changes
+    if: needs.changes.outputs.init == 'true'
+    runs-on: ${{ matrix.os }}
+    # Covers the step budgets below (2 + 10 + 35 + 10) plus setup.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: bash-linux
+            os: ubuntu-latest
+          - leg: bash-macos
+            os: macos-latest
+          - leg: winps-windows
+            os: windows-latest
+    env:
+      LEG: ${{ matrix.leg }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
@@ -130,95 +642,313 @@ jobs:
       - name: Enable pnpm
         run: corepack enable
 
-      # A real initialization in a throwaway clone. The inputs are deliberately
-      # hostile: the name contains "MyProject" (the double-replace trap) and the
-      # credentials contain every metacharacter that has broken a substitution
-      # here: $$, $&, $_, $1 (regex templates), / & \ (sed), " \ (JSON), and the
-      # literal MyProject token that the rename pass would otherwise rewrite.
-      - name: Run ${{ matrix.script }}
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Read Aspire version
+        id: aspire
         shell: bash
         run: |
           set -euo pipefail
-          git clone --quiet . "$RUNNER_TEMP/smoke"
-          cd "$RUNNER_TEMP/smoke"
-          git config user.email ci@example.com
-          git config user.name CI
-          if [ "${{ matrix.script }}" = "init.sh" ]; then
-            chmod +x init.sh
-            ./init.sh --name MyProjectApi --port 14000 \
-              --password 'P@ss$$w0rd$&$_&/x\y"z-MyProject!' --email 'ci$1+my/project@example.com' \
-              --yes --no-migration --no-build --no-aspire
-          else
-            pwsh -NoProfile -File ./init.ps1 -Name MyProjectApi -Port 14000 \
-              -Password 'P@ss$$w0rd$&$_&/x\y"z-MyProject!' -Email 'ci$1+my/project@example.com' \
-              -Yes -NoMigration -NoBuild -NoAspire
+          version=$(sed -n 's/.*Include="Aspire\.Hosting\.AppHost" Version="\([^"]*\)".*/\1/p' src/backend/Directory.Packages.props)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Aspire.Hosting.AppHost needs a literal version in Directory.Packages.props (got '${version}')"
+            exit 1
           fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - name: Verify result
+      - uses: actions/cache@v6
+        with:
+          path: ~/.aspire
+          key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
+
+      - name: Provision Aspire CLI bundle
+        shell: bash
+        run: dotnet dnx --yes "aspire.cli@${{ steps.aspire.outputs.version }}" -- setup
+
+      - name: Write the driver helpers
         shell: pwsh
         run: |
+          Set-Content -LiteralPath ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1')) -Value @'
           $ErrorActionPreference = 'Stop'
-          Set-Location (Join-Path $env:RUNNER_TEMP 'smoke')
-          $failed = @()
-          function Check($ok, $label) {
-            if ($ok) { Write-Host "  PASS  $label" }
-            else { Write-Host "::error::$label"; $script:failed += $label }
+          if (-not $env:RUNNER_TEMP -or -not $env:GITHUB_WORKSPACE) { throw 'RUNNER_TEMP and GITHUB_WORKSPACE must be set' }
+          $script:IsPs = $env:LEG -eq 'winps-windows'
+          $script:CloneRoot = [IO.Path]::Combine($env:RUNNER_TEMP, 'edge dir [x]')
+          $script:Failed = New-Object System.Collections.Generic.List[string]
+
+          # Logs go to a dedicated temp folder so "no log file created" is checkable:
+          # bash reads TMPDIR, .NET GetTempPath reads TMPDIR (Unix) or TMP (Windows).
+          $script:LogDir = [IO.Path]::Combine($env:RUNNER_TEMP, 'init-logs')
+          [void][IO.Directory]::CreateDirectory($script:LogDir)
+          $env:TMPDIR = $script:LogDir
+          $env:TMP = $script:LogDir
+          $env:TEMP = $script:LogDir
+
+          # Apple's bash 3.2 and BSD tools, whatever the shebang says.
+          if ($env:LEG -eq 'bash-macos') { $env:PATH = '/bin:/usr/bin:' + $env:PATH }
+
+          function Check([bool]$Ok, [string]$Label) {
+            if ($Ok) { Write-Host "  PASS  $Label" }
+            else { Write-Host "::error::$Label"; $script:Failed.Add($Label) }
           }
 
-          $text = Get-ChildItem -Recurse -File -Force |
-            Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' }
-
-          # Nothing may be left unsubstituted.
-          $leftover = $text | Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -like '*{INIT_*' }
-          Check ($leftover.Count -eq 0) "no {INIT_ placeholders remain ($($leftover.Count) found)"
-
-          # Credentials must round-trip through JSON exactly. Assert on the parsed
-          # value, not the raw text: \ and " are escaped on disk by design.
-          $expectedPassword = 'P@ss$$w0rd$&$_&/x\y"z-MyProject!'
-          $expectedEmail = 'ci$1+my/project@example.com'
-          $settingsPath = 'src/backend/MyProjectApi.WebApi/appsettings.Development.json'
-          Check (Test-Path $settingsPath) "seeded settings exist at $settingsPath"
-          $seeded = $null
-          if (Test-Path $settingsPath) {
-            try { $seeded = (Get-Content $settingsPath -Raw | ConvertFrom-Json).Seed.Users[0] }
-            catch { Write-Host "::error::appsettings.Development.json is not valid JSON: $($_.Exception.Message)" }
+          function Complete-Checks {
+            if ($script:Failed.Count -gt 0) {
+              Write-Host "`n$($script:Failed.Count) check(s) failed."
+              exit 1
+            }
+            Write-Host "`nAll checks passed."
           }
-          Check ($null -ne $seeded) 'appsettings.Development.json parses as JSON'
-          Check ($seeded -and $seeded.Password -ceq $expectedPassword) 'password round-trips exactly'
-          Check ($seeded -and $seeded.Email -ceq $expectedEmail) 'email round-trips exactly'
 
-          # -NoBuild means ValidateOnStart never runs, so check the key length here.
-          $jwtKey = (Get-Content 'src/backend/MyProjectApi.WebApi/appsettings.json' -Raw | ConvertFrom-Json).Authentication.Jwt.Key
-          Check ($jwtKey.Length -ge 64) "JWT key is at least 64 chars (got $($jwtKey.Length))"
-
-          # The double-replace trap: "MyProjectApi" must not become "myprojectapiApi".
-          $corrupt = $text | Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -cmatch 'myprojectapi' }
-          Check ($corrupt.Count -eq 0) "no case-folding corruption ($($corrupt.Count) files)"
-
-          # The seeded credentials intentionally contain MyProject, so exclude that file.
-          $stale = $text |
-            Where-Object { $_.FullName -notmatch 'appsettings\.Development\.json$' } |
-            Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -cmatch 'MyProject(?!Api)' }
-          Check ($stale.Count -eq 0) "no stale MyProject references ($($stale.Count) files)"
-
-          Check (Test-Path 'src/backend/MyProjectApi.AppHost') 'project directories renamed'
-          Check (-not (Test-Path 'init.ps1')) 'init.ps1 removed'
-          Check (-not (Test-Path 'init.sh')) 'init.sh removed'
-          Check (-not (Test-Path '.claude/skills/init-verify')) 'init-verify skill removed'
-          Check (-not (Test-Path '.github/workflows/init-scripts.yml')) 'this workflow removed'
-          Check (Test-Path 'docs/sessions/README.md') 'session-doc README kept'
-          Check (-not (git status --porcelain)) 'working tree clean after init'
-
-          if ($failed.Count -gt 0) {
-            Write-Host "`n$($failed.Count) check(s) failed."
-            exit 1
+          function Invoke-Git([string]$Dir, [string[]]$Arguments) {
+            $out = & git -C $Dir @Arguments
+            if ($LASTEXITCODE -ne 0) { throw "git $Arguments failed with exit $LASTEXITCODE" }
+            $out
           }
-          Write-Host "`nAll checks passed."
 
+          # Runs a child with stdin closed (EOF, not a terminal) and output captured.
+          # A child that outlives its timeout is killed and reported with Code $null,
+          # so the remaining cases still run.
+          function Invoke-Child([string]$File, [string[]]$Arguments, [string]$Dir, [int]$TimeoutMinutes) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $File
+            foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
+            $psi.WorkingDirectory = $Dir
+            $psi.UseShellExecute = $false
+            $psi.RedirectStandardInput = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $p = [System.Diagnostics.Process]::Start($psi)
+            $p.StandardInput.Close()
+            $stdout = $p.StandardOutput.ReadToEndAsync()
+            $stderr = $p.StandardError.ReadToEndAsync()
+            if (-not $p.WaitForExit($TimeoutMinutes * 60000)) {
+              $p.Kill($true)
+              Write-Host "::error::$File $Arguments did not exit within $TimeoutMinutes minute(s) and was killed"
+              return [pscustomobject]@{ Code = $null; Output = '' }
+            }
+            $p.WaitForExit()
+            $text = $stdout.Result + $stderr.Result
+            Write-Host "::group::$([IO.Path]::GetFileName($File)) $Arguments (exit $($p.ExitCode))"
+            Write-Host $text
+            Write-Host '::endgroup::'
+            [pscustomobject]@{ Code = $p.ExitCode; Output = $text }
+          }
+
+          # Bash and PowerShell spellings of the same invocation.
+          function Invoke-Init([string]$Dir, [string[]]$BashArgs, [string[]]$PsArgs, [int]$TimeoutMinutes = 1) {
+            $file = if ($script:IsPs) { 'init.ps1' } else { 'init.sh' }
+            if (-not [IO.File]::Exists([IO.Path]::Combine($Dir, $file))) {
+              Write-Host "::error::$file is missing in $Dir (an earlier case initialized the clone?)"
+              return [pscustomobject]@{ Code = $null; Output = '' }
+            }
+            if ($script:IsPs) {
+              Invoke-Child 'powershell.exe' (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\init.ps1') + $PsArgs) $Dir $TimeoutMinutes
+            } else {
+              Invoke-Child ([IO.Path]::Combine($Dir, 'init.sh')) $BashArgs $Dir $TimeoutMinutes
+            }
+          }
+
+          # Runs one printed manual-rollback command the way the user would: from a
+          # session already in the project folder. Windows PowerShell 5.1 cannot take a
+          # startup location whose path holds wildcard characters such as [x] and falls
+          # back to System32, so set the location explicitly with -LiteralPath.
+          function Invoke-Printed([string]$Dir, [string]$Command) {
+            if ($script:IsPs) {
+              $enter = "Set-Location -LiteralPath '{0}'; " -f $Dir.Replace("'", "''")
+              Invoke-Child 'powershell.exe' @('-NoProfile', '-Command', ($enter + $Command)) $Dir 5
+            }
+            else { Invoke-Child 'bash' @('-c', $Command) $Dir 5 }
+          }
+
+          function New-Clone([string]$Name) {
+            $dir = [IO.Path]::Combine($script:CloneRoot, $Name)
+            & git clone --quiet -- $env:GITHUB_WORKSPACE $dir
+            if ($LASTEXITCODE -ne 0) { throw "git clone into $dir failed" }
+            Invoke-Git $dir @('config', 'user.name', 'Init CI')
+            Invoke-Git $dir @('config', 'user.email', 'ci@example.com')
+            $dir
+          }
+
+          # The leading comma keeps a one-line status an array: PowerShell unrolls a
+          # returned array, and indexing the bare string would yield its first char.
+          function Get-Status([string]$Dir) { ,@(Invoke-Git $Dir @('status', '--porcelain', '--untracked-files=normal')) }
+
+          function Get-RenamedFolders([string]$Dir) {
+            @(foreach ($parent in 'src/backend', 'src/backend/tests') {
+              [IO.Directory]::GetDirectories([IO.Path]::Combine($Dir, $parent), 'MyProjectApi.*')
+            })
+          }
+
+          function Assert-Unchanged([string]$Dir, [string]$Head, [string]$Label) {
+            Check ((Invoke-Git $Dir @('rev-parse', 'HEAD')) -eq $Head) "$Label`: HEAD unchanged"
+            Check ((Get-Status $Dir).Count -eq 0) "$Label`: working tree clean"
+            Check ((Get-RenamedFolders $Dir).Count -eq 0) "$Label`: no src/backend/MyProjectApi.* folders"
+          }
+
+          function Get-LogCount { @([IO.Directory]::GetFiles($script:LogDir, 'netrock-init-*.log')).Count }
+
+          $script:Fast = @{
+            Bash = @('--name', 'MyProjectApi', '--port', '14000', '--yes', '--no-build', '--no-migration', '--no-aspire')
+            Ps   = @('-Name', 'MyProjectApi', '-Port', '14000', '-Yes', '-NoBuild', '-NoMigration', '-NoAspire')
+          }
+          '@
+
+      - name: Usage errors exit 2
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          . ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1'))
+          $dir = New-Clone 'usage'
+          $head = Invoke-Git $dir @('rev-parse', 'HEAD')
+          # Expect holds a regex for the reason, so a case cannot pass by exiting 2 for
+          # some other usage error.
+          $cases = @(
+            @{ Label = 'yes without name';      Expect = '-yes needs -+name';             Bash = @('--yes');                                       Ps = @('-Yes') }
+            @{ Label = 'port 080';              Expect = 'Invalid -+port: .*leading zeros'; Bash = @('--name', 'MyProjectApi', '--port', '080', '--yes'); Ps = @('-Name', 'MyProjectApi', '-Port', '080', '-Yes') }
+            @{ Label = 'port abc';              Expect = 'Invalid -+port: ';              Bash = @('--name', 'MyProjectApi', '--port', 'abc', '--yes'); Ps = @('-Name', 'MyProjectApi', '-Port', 'abc', '-Yes') }
+            @{ Label = 'name Myproject';        Expect = 'only by letter case';           Bash = @('--name', 'Myproject', '--yes');                Ps = @('-Name', 'Myproject', '-Yes') }
+            @{ Label = 'name Task';             Expect = 'clashes with a type';           Bash = @('--name', 'Task', '--yes');                     Ps = @('-Name', 'Task', '-Yes') }
+            @{ Label = 'unknown flag';          Expect = 'Unknown option: --bogus';       Bash = @('--bogus');                                     Ps = @('--bogus') }
+            @{ Label = 'no terminal, no --yes'; Expect = 'No interactive terminal';       Bash = @('--name', 'MyProjectApi');                      Ps = @('-Name', 'MyProjectApi') }
+            @{ Label = 'password after colon';  Expect = 'Unknown option: --password';    Bash = @('--password:Secret1x');                         Ps = @('--password:Secret1x') }
+          )
+          foreach ($case in $cases) {
+            $r = Invoke-Init $dir $case.Bash $case.Ps
+            Check ($r.Code -eq 2) "$($case.Label) exits 2 (got $($r.Code))"
+            Check ($r.Output -match $case.Expect) "$($case.Label) reports the reason ($($case.Expect))"
+            Check ($r.Output -notmatch 'Secret1x') "$($case.Label) never echoes a flag value"
+          }
+          Assert-Unchanged $dir $head 'usage errors'
+          Complete-Checks
+
+      - name: Dry run, dirty tree and busy port
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          . ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1'))
+          $dir = New-Clone 'preflight'
+          $head = Invoke-Git $dir @('rev-parse', 'HEAD')
+
+          $logs = Get-LogCount
+          $r = Invoke-Init $dir @('--name', 'MyProjectApi', '--port', '14000', '--dry-run') @('-Name', 'MyProjectApi', '-Port', '14000', '-DryRun')
+          Check ($r.Code -eq 0) "dry run exits 0 (got $($r.Code))"
+          Check ($r.Output.Contains('Dry run complete. Nothing was changed.')) 'dry run says nothing was changed'
+          Check ((Get-LogCount) -eq $logs) 'dry run writes no log file'
+          Assert-Unchanged $dir $head 'dry run'
+
+          $dirty = [IO.Path]::Combine($dir, 'dirty.txt')
+          [IO.File]::WriteAllText($dirty, 'uncommitted')
+          $r = Invoke-Init $dir $Fast.Bash $Fast.Ps
+          Check ($r.Code -eq 3) "dirty tree exits 3 (got $($r.Code))"
+          Check ($r.Output.Contains('Working tree has uncommitted changes')) 'dirty tree is reported'
+          $status = Get-Status $dir
+          Check ($status.Count -eq 1 -and $status[0] -eq '?? dirty.txt') 'dirty tree: nothing else changed'
+          [IO.File]::Delete($dirty)
+          Assert-Unchanged $dir $head 'dirty tree'
+
+          # base + 4 is Postgres.
+          $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 14004)
+          $listener.Start()
+          try { $r = Invoke-Init $dir $Fast.Bash $Fast.Ps }
+          finally { $listener.Stop() }
+          Check ($r.Code -eq 3) "busy port exits 3 (got $($r.Code))"
+          Check ($r.Output.Contains('Ports in use: 14004')) 'busy port is listed'
+          Check ($r.Output -cmatch '(--port|-Port) \d+') 'a free base port is suggested'
+          Assert-Unchanged $dir $head 'busy port'
+          Complete-Checks
+
+      # A committed compile error makes the build step fail (exit 7). The automatic
+      # rollback must restore HEAD and the tree; --keep-on-failure must leave the tree
+      # and print commands that restore it.
+      - name: Forced build failure, rollback and keep-on-failure
+        shell: pwsh
+        timeout-minutes: 35
+        run: |
+          . ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1'))
+          $dir = New-Clone 'rollback'
+          [IO.File]::WriteAllText([IO.Path]::Combine($dir, 'src/backend/MyProject.Domain/InitCiForcedFailure.cs'), "#error init-ci-forced-failure`n")
+          Invoke-Git $dir @('add', '-A')
+          Invoke-Git $dir @('commit', '--quiet', '-m', 'test: force a build failure')
+          $head = Invoke-Git $dir @('rev-parse', 'HEAD')
+          $buildBash = @('--name', 'MyProjectApi', '--port', '14000', '--yes', '--no-migration', '--no-aspire')
+          $buildPs = @('-Name', 'MyProjectApi', '-Port', '14000', '-Yes', '-NoMigration', '-NoAspire')
+
+          $r = Invoke-Init $dir $buildBash $buildPs 20
+          Check ($r.Code -eq 7) "build failure exits 7 (got $($r.Code))"
+          Check ($r.Output.Contains('init-ci-forced-failure')) 'the failure tail shows the compile error'
+          Check ($r.Output.Contains('Rolled back: the project is exactly as it was before init')) 'rollback is reported'
+          Assert-Unchanged $dir $head 'automatic rollback'
+
+          $r = Invoke-Init $dir ($buildBash + '--keep-on-failure') ($buildPs + '-KeepOnFailure') 20
+          Check ($r.Code -eq 7) "keep-on-failure exits 7 (got $($r.Code))"
+          Check ((Get-Status $dir).Count -gt 0) 'keep-on-failure leaves the tree dirty'
+          $commands = @($r.Output -split '\r?\n' | Where-Object {
+            $_ -cmatch '^ {4}(git reset --hard [0-9a-f]{40}|git clean -fd|rm -rf .+|Remove-Item .+)$'
+          } | ForEach-Object { $_.Trim() })
+          Check ($commands.Count -eq 3) "three manual rollback commands printed (got $($commands.Count))"
+          foreach ($command in $commands) {
+            $c = Invoke-Printed $dir $command
+            Check ($c.Code -eq 0) "printed command succeeds: $command"
+          }
+          Assert-Unchanged $dir $head 'manual rollback'
+
+          # After the rollback, the same name works once the cause is fixed.
+          Invoke-Git $dir @('revert', '--no-edit', 'HEAD')
+          $fixed = Invoke-Git $dir @('rev-parse', 'HEAD')
+          $saved = [IO.Path]::Combine($env:RUNNER_TEMP, 'saved-init')
+          [void][IO.Directory]::CreateDirectory($saved)
+          foreach ($f in 'init.sh', 'init.ps1') { [IO.File]::Copy([IO.Path]::Combine($dir, $f), [IO.Path]::Combine($saved, $f), $true) }
+          $r = Invoke-Init $dir @('--name', 'MyProjectApi', '--port', '14000', '--yes', '--no-aspire') @('-Name', 'MyProjectApi', '-Port', '14000', '-Yes', '-NoAspire') 25
+          Check ($r.Code -eq 0) "rerun after the fix exits 0 (got $($r.Code))"
+          Check ((Get-Status $dir).Count -eq 0) 'rerun leaves a clean tree'
+          Check ((Invoke-Git $dir @('rev-parse', 'HEAD^')) -eq $fixed) 'rerun adds one commit'
+
+          # An old copy of the script must refuse the initialized tree.
+          $oldScript = if ($IsPs) { 'init.ps1' } else { 'init.sh' }
+          $copy = [IO.Path]::Combine($dir, $oldScript)
+          [IO.File]::Copy([IO.Path]::Combine($saved, $oldScript), $copy)
+          if (-not $IsPs) { & chmod +x $copy }
+          $r = Invoke-Init $dir $Fast.Bash $Fast.Ps
+          Check ($r.Code -eq 3) "rerun on an initialized tree exits 3 (got $($r.Code))"
+          Check ($r.Output.Contains('This project is already initialized')) 'already initialized is reported'
+          [IO.File]::Delete($copy)
+          Complete-Checks
+
+      # A ZIP download has no repository: init creates one with a baseline commit.
+      # There is no repository to hold a local identity, so init's children read one
+      # from a throwaway file in the runner temp folder that GIT_CONFIG_GLOBAL points
+      # at. Never write the real global config: run anywhere but a runner, that would
+      # rewrite the user's ~/.gitconfig.
+      - name: ZIP download (no repository)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          . ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1'))
+          $env:GIT_CONFIG_GLOBAL = [IO.Path]::Combine($env:RUNNER_TEMP, 'zip-gitconfig')
+          [IO.File]::WriteAllText($env:GIT_CONFIG_GLOBAL, "[user]`n`tname = Init CI`n`temail = ci@example.com`n")
+          # Read back the identity git would commit with, from outside any repository.
+          Check ((git -C $env:RUNNER_TEMP var GIT_COMMITTER_IDENT) -clike 'Init CI <ci@example.com> *') 'git identity comes from the temp config file'
+          $dir = New-Clone 'zip'
+          Remove-Item -LiteralPath ([IO.Path]::Combine($dir, '.git')) -Recurse -Force
+          $r = Invoke-Init $dir $Fast.Bash $Fast.Ps
+          Check ($r.Code -eq 0) "ZIP download exits 0 (got $($r.Code))"
+          $subjects = @(Invoke-Git $dir @('log', '--format=%s'))
+          Check ($subjects.Count -eq 2) "exactly two commits (got $($subjects.Count))"
+          Check ($subjects[1] -ceq 'chore: import NETrock template') 'baseline commit first'
+          Check ($subjects[0] -ceq 'chore: initialize MyProjectApi from the NETrock template') 'init commit second'
+          Check ((Get-Status $dir).Count -eq 0) 'working tree clean'
+          Complete-Checks
+
+  # changes must stay in needs: if it fails, every other job is skipped and the gate
+  # would otherwise pass with nothing run.
   init-scripts-passed:
     name: Init scripts passed
     if: always()
-    needs: [changes, lint, smoke]
+    needs: [changes, lint-sh, lint-ps, smoke, edge-cases]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
