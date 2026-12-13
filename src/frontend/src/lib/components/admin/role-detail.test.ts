@@ -5,6 +5,7 @@ import type { AdminRole, CallerRoleAuthority, PermissionGroup } from '$lib/types
 import type { PositionedRole } from '$lib/utils';
 import RolePermissionEditor from './RolePermissionEditor.svelte';
 import RolePositionCard from './RolePositionCard.svelte';
+import RoleLadderItem from './RoleLadderItem.svelte';
 import RoleDeleteSection from './RoleDeleteSection.svelte';
 
 // Server-render contracts for role detail (#603): the held-permission locks and the Position
@@ -237,6 +238,87 @@ describe('RolePositionCard', () => {
 		expect(manager.slice(0, manager.indexOf('</li>'))).toMatch(/lucide-map-pin[\s\S]*?You/);
 		const user = body.slice(body.lastIndexOf('<li', body.indexOf('/admin/roles/user')));
 		expect(user.slice(0, user.indexOf('</li>'))).not.toContain('lucide-map-pin');
+	});
+
+	it('keeps the This role marker on the own entry of a shared level', () => {
+		const peer: AdminRole = {
+			id: 'peer',
+			name: 'Peer',
+			rank: RANKS.reviewer,
+			isSystem: false,
+			scope: 'Tenant'
+		};
+		const body = renderCard('reviewer', { roles: [...ROLES, peer] });
+		const own = body.slice(body.indexOf('aria-current="true"'));
+		const row = own.slice(0, own.indexOf('</li>'));
+		expect(visibleText(row)).toContain('Reviewer This role / Peer');
+		// The name and the marker share one entry, which closes before the slash and the next role.
+		const entry = row.match(
+			/<span class="inline-flex[^"]*"><span[^>]*>Reviewer<\/span>[\s\S]*?<\/span>/
+		);
+		expect(entry?.[0]).toContain('This role');
+		expect(entry?.[0]).not.toContain('/admin/roles/peer');
+	});
+
+	it('pads the text-only own entry so a wrapped name keeps clear of the row border', () => {
+		const body = renderCard('reviewer');
+		const own = body.slice(body.indexOf('aria-current="true"'));
+		const entryClass = own.match(
+			/<span class="(inline-flex[^"]*)"><span[^>]*>Reviewer<\/span>/
+		)?.[1];
+		expect(entryClass).toMatch(/\bpy-1\b/);
+	});
+
+	it('gives every level row the same height and border width', () => {
+		const body = renderCard('reviewer');
+		const list = body.slice(body.indexOf('<ol'), body.indexOf('</ol>'));
+		const rows = [...list.matchAll(/<li class="([^"]*)"/g)]
+			.map((match) => match[1] ?? '')
+			.filter((classes) => classes.includes('rounded-md'));
+		expect(rows.length).toBeGreaterThan(2);
+		for (const classes of rows) {
+			expect(classes).toMatch(/\bmin-h-12\b/);
+			expect(classes).toMatch(/\bborder\b/);
+			expect(classes).not.toMatch(/\bborder-2\b/);
+			expect(classes).not.toMatch(/\bpy-/);
+		}
+	});
+
+	it('shows the You badge as the roles page does, on the held role of the caller level', () => {
+		const ladder = render(RoleLadderItem, {
+			props: { role: { ...ROLES[2], heldByCaller: true }, pinRank: RANKS.manager }
+		}).body;
+		const card = renderCard('reviewer');
+		const badgeClass = (body: string) =>
+			body
+				.slice(body.lastIndexOf('<div class="', body.indexOf('lucide-map-pin')))
+				.match(/^<div class="([^"]*)"/)?.[1];
+		expect(badgeClass(card)).toBeDefined();
+		expect(badgeClass(card)).toBe(badgeClass(ladder));
+
+		// It follows the RoleManager link, inside the same entry, with the same screen reader text.
+		const link = card.indexOf('/admin/roles/role-manager');
+		const entry = card.slice(link, card.indexOf('</span>', card.indexOf('sr-only', link)));
+		expect(visibleText(`<a href="${entry}`)).toContain('RoleManager You : You hold this role');
+	});
+
+	it('closes the caller level with the You badge when its held role is not named', () => {
+		const drafts: AdminRole[] = ['A', 'B', 'C', 'D'].map((name) => ({
+			id: `draft-${name}`,
+			name: `Draft ${name}`,
+			rank: 0,
+			isSystem: false,
+			scope: 'Tenant',
+			heldByCaller: name === 'D'
+		}));
+		const authority: CallerRoleAuthority = { ...AUTHORITY, rank: 0, highestRoles: [] };
+		const roles: AdminRole[] = [...ROLES.map((r) => ({ ...r, heldByCaller: false })), ...drafts];
+		const body = renderCard('user', { roles, authority });
+		const row = body.slice(body.lastIndexOf('<li', body.indexOf('No authority</span>')));
+		const level = row.slice(0, row.indexOf('</li>'));
+		expect(visibleText(level)).toMatch(/\+\d more You$/);
+		expect(level).toContain('ms-auto');
+		expect(level).not.toContain('You hold this role');
 	});
 
 	it('names the impact of the role in words', () => {

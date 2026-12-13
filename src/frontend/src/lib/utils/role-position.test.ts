@@ -146,7 +146,19 @@ describe('getRolePositionList', () => {
 		const floor = list.levels.at(-1);
 		expect(floor?.roles.map((role) => role.name)).toEqual(['Draft', 'Draft A', 'Draft B']);
 		expect(floor?.moreCount).toBe(3);
-		expect(floor?.hasCaller).toBe(true);
+		expect(floor?.callerUnnamed).toBe(true);
+	});
+
+	it('leaves the badge to a named held role when an unnamed one is held too', () => {
+		const drafts = ['A', 'B', 'C'].map((name) => makeRole(`Draft ${name}`, 0));
+		const roles = [
+			...ROLES.map((role) => (role.id === 'Draft' ? { ...role, heldByCaller: true } : role)),
+			...drafts.slice(0, 2),
+			{ ...drafts[2], heldByCaller: true }
+		];
+		const floor = getRolePositionList(roles, AUDITOR, 0).levels.at(-1);
+		expect(floor?.roles.map((role) => role.name)).toEqual(['Draft', 'Draft A', 'Draft B']);
+		expect(floor?.callerUnnamed).toBe(false);
 	});
 
 	it('lists only platform levels for a platform role', () => {
@@ -158,8 +170,18 @@ describe('getRolePositionList', () => {
 			role.id === 'Admin' || role.id === 'User' ? { ...role, heldByCaller: true } : role
 		);
 		const list = getRolePositionList(roles, REVIEWER, 4217);
-		expect(list.levels.map((level) => level.hasCaller)).toEqual([
-			true,
+		// Admin is named, so it carries the badge itself; no row closes with one.
+		expect(list.levels[0]?.roles.map((role) => role.name)).toEqual(['Admin']);
+		expect(list.levels.map((level) => level.callerUnnamed)).toEqual([
+			false,
+			false,
+			false,
+			false,
+			false,
+			false
+		]);
+		expect(list.levels.map((level) => level.ownPinned)).toEqual([
+			false,
 			false,
 			false,
 			false,
@@ -168,10 +190,14 @@ describe('getRolePositionList', () => {
 		]);
 	});
 
-	it('marks the role itself as the caller level when the caller holds it at the pin rank', () => {
+	it('pins the role itself when the caller holds it at the pin rank', () => {
 		const held = { ...REVIEWER, heldByCaller: true };
 		const list = getRolePositionList(ROLES, held, 2551);
-		expect(list.levels.find((level) => level.isOwn)?.hasCaller).toBe(true);
+		expect(list.levels.map((level) => level.ownPinned)).toEqual(
+			list.levels.map((level) => level.isOwn)
+		);
+		expect(list.levels.some((level) => level.ownPinned)).toBe(true);
+		expect(list.levels.some((level) => level.callerUnnamed)).toBe(false);
 	});
 });
 
