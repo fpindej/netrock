@@ -48,11 +48,12 @@
 
 <!-- The places as a radio group (arrow keys move between the open places) beside a plain-words
      preview. The list and the preview scroll on their own, so the dialog itself fits the viewport.
-     They stack on a narrow portrait screen and sit side by side from md up and on a short landscape
-     screen, where stacking would leave the list only a row or two. -->
+     They stack on a narrow portrait screen and sit side by side from md up. On a short landscape
+     screen the wrapper steps aside (`contents`) and both join the Move dialog's form grid, which puts
+     the list over the buttons and gives the preview its own full-height column. -->
 <div
 	class={cn(
-		'flex min-h-0 flex-col gap-4 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] landscape-short:grid landscape-short:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] landscape-short:grid-rows-[minmax(0,1fr)]',
+		'flex min-h-0 flex-col gap-4 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] landscape-short:contents',
 		className
 	)}
 >
@@ -133,7 +134,7 @@
 	</RadioGroup.Root>
 
 	<div
-		class="min-h-16 space-y-3 overflow-y-auto text-sm md:min-h-0 landscape-short:min-h-16"
+		class="min-h-16 space-y-3 overflow-y-auto text-sm md:min-h-0 landscape-short:col-start-2 landscape-short:row-span-2 landscape-short:min-h-16 landscape-short:space-y-2"
 		aria-live="polite"
 	>
 		<h3 class="font-semibold">{m.admin_roles_placementPreviewTitle()}</h3>
