@@ -153,6 +153,26 @@ export function getYouAreHerePlacement(
 		: { section: 'tenant', index: countAtOrAbove(sections.tenant, callerRank) };
 }
 
+/**
+ * The rank whose held roles carry the "Your rank" pin on the ladder rail: the caller authority
+ * rank, or the highest rank among the held roles when the authority did not load. `undefined`
+ * when neither is known, so no role is pinned. Only places the marker; it never decides what
+ * the caller may change.
+ */
+export function getCallerPinRank(
+	roles: AdminRole[],
+	authority: CallerRoleAuthority | null | undefined
+): number | undefined {
+	if (authority) return authority.rank ?? 0;
+	const heldRanks = roles.filter((role) => role.heldByCaller).map((role) => role.rank ?? 0);
+	return heldRanks.length > 0 ? Math.max(...heldRanks) : undefined;
+}
+
+/** Whether a role gets the "Your rank" pin: a held role at the caller pin rank. */
+export function isCallerRankRole(role: AdminRole, pinRank: number | undefined): boolean {
+	return role.heldByCaller === true && pinRank !== undefined && (role.rank ?? 0) === pinRank;
+}
+
 /** The banner's "You can manage {count} of the {total} roles below" numbers. */
 export interface ManageCount {
 	/** Roles the server says the caller can manage. */

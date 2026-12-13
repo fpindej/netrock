@@ -18,6 +18,8 @@
 		markerAuthority?: CallerRoleAuthority;
 		/** The index of `roles` the marker is inserted before (`roles.length` for last). */
 		markerIndex?: number;
+		/** The rank whose held roles get the "Your rank" pin (see `getCallerPinRank`). */
+		pinRank?: number;
 		/** Rows after the roles, such as the rank 0 slot. */
 		footer?: Snippet;
 	}
@@ -30,6 +32,7 @@
 		showRankLabel = false,
 		markerAuthority,
 		markerIndex = 0,
+		pinRank,
 		footer
 	}: Props = $props();
 </script>
@@ -54,7 +57,7 @@
 			{#if markerAuthority && index === markerIndex}
 				<YouAreHereMarker authority={markerAuthority} />
 			{/if}
-			<RoleLadderItem {role} />
+			<RoleLadderItem {role} {pinRank} />
 		{/each}
 		{#if markerAuthority && markerIndex >= roles.length}
 			<YouAreHereMarker authority={markerAuthority} />

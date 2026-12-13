@@ -2,7 +2,12 @@
 	import { EmptyState } from '$lib/components/common';
 	import { Shield } from '@lucide/svelte';
 	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
-	import { getHighestCustomRank, getYouAreHerePlacement, splitRolesByScope } from '$lib/utils';
+	import {
+		getCallerPinRank,
+		getHighestCustomRank,
+		getYouAreHerePlacement,
+		splitRolesByScope
+	} from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
 	import RankZeroSlot from './RankZeroSlot.svelte';
 	import RoleLadderSection from './RoleLadderSection.svelte';
@@ -11,7 +16,10 @@
 	interface Props {
 		/** The roles list, in the server's order (rank descending, then name). */
 		roles: AdminRole[];
-		/** The caller authority, or null when it did not load: then there is no marker. */
+		/**
+		 * The caller authority, or null when it did not load: then there is no marker and only
+		 * the highest held roles get the "Your rank" pin.
+		 */
 		authority: CallerRoleAuthority | null;
 	}
 
@@ -21,6 +29,7 @@
 	let placement = $derived(
 		authority ? getYouAreHerePlacement(sections, authority.rank ?? 0) : undefined
 	);
+	let pinRank = $derived(getCallerPinRank(roles, authority));
 	let highestCustomRank = $derived(getHighestCustomRank(authority?.tenantRankCeiling));
 	let hasPlatform = $derived(sections.platform.length > 0);
 </script>
@@ -38,6 +47,7 @@
 				showRankLabel
 				markerAuthority={placement?.section === 'platform' ? (authority ?? undefined) : undefined}
 				markerIndex={placement?.index}
+				{pinRank}
 			/>
 			<RoleScopeBoundary />
 		{/if}
@@ -51,6 +61,7 @@
 			showRankLabel={!hasPlatform}
 			markerAuthority={placement?.section === 'tenant' ? (authority ?? undefined) : undefined}
 			markerIndex={placement?.index}
+			{pinRank}
 		>
 			{#snippet footer()}
 				<RankZeroSlot />

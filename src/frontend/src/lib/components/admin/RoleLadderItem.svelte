@@ -9,6 +9,7 @@
 		getRoleStatusLabel,
 		getRoleStatusText,
 		groupPermissions,
+		isCallerRankRole,
 		isPlatformScope
 	} from '$lib/utils';
 	import * as m from '$lib/paraglide/messages';
@@ -16,9 +17,16 @@
 
 	interface Props {
 		role: AdminRole;
+		/**
+		 * The rank whose held roles get the "Your rank" pin on the rail (see `getCallerPinRank`).
+		 * Other held roles keep the "You hold this role" badge but show their status node.
+		 */
+		pinRank?: number;
 	}
 
-	let { role }: Props = $props();
+	let { role, pinRank }: Props = $props();
+
+	let pinned = $derived(isCallerRankRole(role, pinRank));
 
 	let status = $derived(getRoleStatus(role));
 	let statusText = $derived(getRoleStatusText(status));
@@ -41,7 +49,7 @@
 		</span>
 	{/snippet}
 	{#snippet node()}
-		{#if role.heldByCaller}
+		{#if pinned}
 			<span
 				class="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground ring-4 ring-background"
 			>

@@ -3,6 +3,7 @@ import { getLocale, overwriteGetLocale } from '$lib/paraglide/runtime';
 import type { AdminRole, CallerRoleAuthority, RoleLockReason } from '$lib/types';
 import {
 	formatBuiltInRoleRanks,
+	getCallerPinRank,
 	getHighestCustomRank,
 	getManageCount,
 	getNewRoleRankLimit,
@@ -11,6 +12,7 @@ import {
 	getRoleStatusText,
 	getYouAreHerePlacement,
 	groupPermissions,
+	isCallerRankRole,
 	isRankWithinLimit,
 	splitRolesByScope
 } from './role-ladder';
@@ -241,6 +243,45 @@ describe('getYouAreHerePlacement', () => {
 	it('uses the tenant section when there are no platform roles', () => {
 		const tenantOnly = splitRolesByScope([ADMIN, USER]);
 		expect(getYouAreHerePlacement(tenantOnly, 200)).toEqual({ section: 'tenant', index: 1 });
+	});
+});
+
+describe('getCallerPinRank', () => {
+	const heldAdmin = { ...ADMIN, heldByCaller: true };
+	const heldUser = { ...USER, heldByCaller: true };
+
+	it('uses the caller authority rank when it loaded', () => {
+		expect(getCallerPinRank([heldAdmin, heldUser], makeAuthority({ rank: 150 }))).toBe(150);
+	});
+
+	it('reads a missing authority rank as 0', () => {
+		expect(getCallerPinRank([heldUser], makeAuthority({ rank: undefined }))).toBe(0);
+	});
+
+	it('falls back to the highest held rank when the authority did not load', () => {
+		expect(getCallerPinRank([SUPERUSER, heldAdmin, SUPPORT, heldUser], null)).toBe(200);
+	});
+
+	it('pins nothing without the authority and without held roles', () => {
+		expect(getCallerPinRank(ROLES, null)).toBeUndefined();
+	});
+});
+
+describe('isCallerRankRole', () => {
+	it('pins a held role at the pin rank', () => {
+		expect(isCallerRankRole({ ...ADMIN, heldByCaller: true }, 200)).toBe(true);
+	});
+
+	it('does not pin a held role below the pin rank', () => {
+		expect(isCallerRankRole({ ...USER, heldByCaller: true }, 200)).toBe(false);
+	});
+
+	it('does not pin a role at the pin rank the caller does not hold', () => {
+		expect(isCallerRankRole(ADMIN, 200)).toBe(false);
+	});
+
+	it('pins nothing without a pin rank', () => {
+		expect(isCallerRankRole({ ...ADMIN, heldByCaller: true }, undefined)).toBe(false);
 	});
 });
 

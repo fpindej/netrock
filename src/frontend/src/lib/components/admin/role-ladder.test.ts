@@ -57,6 +57,39 @@ const VIEW_ONLY_ADMIN: CallerRoleAuthority = {
 	tenantRankCeiling: 300
 };
 
+/** The rail node of a held role at the caller rank ("Your rank"). */
+const PIN_NODE = /<span class="[^"]*\bring-4\b[^"]*">\s*<svg[^>]*lucide-map-pin/;
+/** The rail node of a role the caller can manage. */
+const CAN_MANAGE_NODE =
+	/<span class="[^"]*rounded-full bg-background text-success\b[^"]*">\s*<svg[^>]*lucide-circle-check/;
+
+/** A custom role manager at rank 150 who also holds the built-in User role. */
+const ROLE_MANAGER = makeRole('RoleManager', 150, {
+	heldByCaller: true,
+	lockReason: 'RankEqualsCaller'
+});
+const HELD_USER = makeRole('User', 100, {
+	isSystem: true,
+	heldByCaller: true,
+	canManage: true,
+	canEditDescription: true,
+	lockReason: null
+});
+/** The ladder a RoleManager caller sees: Admin ranks above and is not held. */
+const ROLE_MANAGER_ROLES = [
+	SUPERUSER,
+	makeRole('Admin', 200, { isSystem: true, permissions: ['users.view', 'roles.view'] }),
+	ROLE_MANAGER,
+	HELD_USER
+];
+const ROLE_MANAGER_AUTHORITY: CallerRoleAuthority = {
+	rank: 150,
+	highestRoles: [{ id: 'id-RoleManager', name: 'RoleManager' }],
+	canManageRoles: true,
+	newRoleRankRange: { min: 0, max: 149, limitedByCeiling: false },
+	tenantRankCeiling: 300
+};
+
 /** Asserts that every needle occurs in the markup, each after the one before it. */
 function expectInOrder(body: string, ...needles: string[]): void {
 	let previous = -1;
@@ -118,6 +151,28 @@ describe('RoleLadderItem', () => {
 		expect(body).toMatch(/users<\/span>\s*<span[^>]*>view<\/span>/);
 	});
 
+	it('pins a held role at the caller rank on the rail', () => {
+		const { body } = render(RoleLadderItem, { props: { role: ROLE_MANAGER, pinRank: 150 } });
+
+		expect(body).toMatch(PIN_NODE);
+		expect(body).toContain('You hold this role');
+	});
+
+	it('shows the status node, not the pin, for a held role below the caller rank', () => {
+		const { body } = render(RoleLadderItem, { props: { role: HELD_USER, pinRank: 150 } });
+
+		expect(body).not.toMatch(PIN_NODE);
+		expect(body).toMatch(CAN_MANAGE_NODE);
+		expect(body).toContain('You hold this role');
+	});
+
+	it('does not pin a held role without a pin rank', () => {
+		const { body } = render(RoleLadderItem, { props: { role: ROLE_MANAGER } });
+
+		expect(body).not.toMatch(PIN_NODE);
+		expect(body).toContain('You hold this role');
+	});
+
 	it('prefixes the rank number with a screen reader label', () => {
 		const { body } = render(RoleLadderItem, { props: { role: SUPPORT } });
 
@@ -160,6 +215,52 @@ describe('RoleLadder', () => {
 		expect(body).toContain('id-Support');
 		expect(body).not.toContain('role="note"');
 		expect(body).toContain('Built-in tenant roles and every custom role.');
+	});
+
+	it('pins only the held roles at the caller rank', () => {
+		const { body } = render(RoleLadder, {
+			props: { roles: ROLE_MANAGER_ROLES, authority: ROLE_MANAGER_AUTHORITY }
+		});
+
+		expect(body.match(new RegExp(PIN_NODE, 'g'))).toHaveLength(1);
+		// The rail node renders before the card, so the pin sits between Admin and RoleManager.
+		expectInOrder(
+			body,
+			'id-Admin',
+			'ring-4',
+			'id-RoleManager',
+			'You are here - rank 150',
+			'id-User'
+		);
+		expect(body.match(/You hold this role/g)).toHaveLength(2);
+	});
+
+	it('pins a held platform role at the caller rank in the platform section', () => {
+		const heldSuperuser = makeRole('Superuser', 300, {
+			isSystem: true,
+			scope: 'Platform',
+			heldByCaller: true,
+			lockReason: 'RankEqualsCaller'
+		});
+		const { body } = render(RoleLadder, {
+			props: {
+				roles: [heldSuperuser, ADMIN, SUPPORT, USER],
+				authority: { ...VIEW_ONLY_ADMIN, rank: 300 }
+			}
+		});
+
+		expect(body.match(new RegExp(PIN_NODE, 'g'))).toHaveLength(1);
+		expectInOrder(body, 'ring-4', 'id-Superuser', 'Platform and tenant boundary');
+	});
+
+	it('pins only the highest held role when the authority did not load', () => {
+		const { body } = render(RoleLadder, {
+			props: { roles: ROLE_MANAGER_ROLES, authority: null }
+		});
+
+		expect(body.match(new RegExp(PIN_NODE, 'g'))).toHaveLength(1);
+		expectInOrder(body, 'id-Admin', 'ring-4', 'id-RoleManager', 'id-User');
+		expect(body.match(/You hold this role/g)).toHaveLength(2);
 	});
 
 	it('leaves out the platform section and boundary without platform roles', () => {
