@@ -202,7 +202,6 @@ public class AssignRoleReRankRaceTests : IDisposable
             CreateUserManager(context), roleManager ?? CreateRoleManager(context), context,
             Substitute.For<HybridCache>(), timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(context, timeProvider, authOptions), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(new RoleAuthorityResolver(context), new TenantContext()),
             new RoleAuthorityResolver(context), new TenantContext(),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(), authOptions,

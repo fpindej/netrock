@@ -95,6 +95,41 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
+    /// Gets what the caller may do with a user's roles and account: how their ranks compare
+    /// (<c>relation</c>), the roles the user holds with whether the caller may remove each
+    /// (<c>currentRoles</c>), the roles the caller may assign with why not (<c>assignableRoles</c>, only
+    /// for callers holding users.assign_roles) and the account flags (<c>canManage</c>,
+    /// <c>canAssignRoles</c>, <c>canManageTwoFactor</c>, <c>canViewAuditTrail</c>). Computed by the same
+    /// rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name
+    /// (ordinal). Not cached: it reflects role changes on the next request.
+    /// </summary>
+    /// <param name="id">The user ID</param>
+    /// <returns>The caller's authority over the user's roles</returns>
+    /// <response code="200">Returns the role assignment</response>
+    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="403">If the user does not have the required permission</response>
+    /// <response code="404">If the user was not found</response>
+    [HttpGet("users/{id:guid}/role-assignment")]
+    [RequirePermission(AppPermissions.Users.View)]
+    [ProducesResponseType(typeof(UserRoleAssignmentResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserRoleAssignmentResponse>> GetUserRoleAssignment(Guid id,
+        CancellationToken cancellationToken)
+    {
+        var callerUserId = userContext.AuthenticatedUserId;
+        var result = await adminService.GetUserRoleAssignmentAsync(callerUserId, id, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
+        return Ok(result.Value.ToResponse());
+    }
+
+    /// <summary>
     /// Assigns a role to a user. The caller must outrank the target user
     /// and can only assign roles below their own rank.
     /// </summary>

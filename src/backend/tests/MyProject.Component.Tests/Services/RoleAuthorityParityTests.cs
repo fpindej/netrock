@@ -32,12 +32,15 @@ namespace MyProject.Component.Tests.Services;
 /// <summary>
 /// Parity matrix pinning the single-tenant authority outcomes of these consumers of the role
 /// authority seam: access token claims, the <c>/users/me</c> permission list, role hierarchy
-/// allow/deny decisions and the permission escalation guard. Expected values are literals so
+/// allow/deny decisions and the permission escalation guard behind role set-permissions (the
+/// role-assignment escalation is pinned by the user role-assignment rows). Expected values are literals so
 /// any behaviour drift in the resolver or these consumers fails here. Role management
 /// authority (<see cref="RoleManagementService"/>: rank, held permissions and held role ids)
 /// is pinned in <see cref="RoleManagementServiceTests"/>; the read-model rows below pin that
 /// what the role list and detail report (lock reason, grantable permissions, rank ranges)
-/// matches what the role mutations then accept or refuse, over real Identity role storage.
+/// matches what the role mutations then accept or refuse, over real Identity role storage, and the
+/// user role-assignment rows pin the same for <c>canAssign</c>/<c>canRemove</c> against role
+/// assignment and removal.
 /// <para>
 /// Role membership exists only as <c>UserRoles</c> rows pointing at the seeded roles, so every
 /// outcome is computed through <see cref="RoleAuthorityResolver"/>; nothing role-related is
@@ -352,7 +355,7 @@ public class RoleAuthorityParityTests : IDisposable
         var caller = CreateUser(callerSet);
         var sut = CreateEscalationGuard();
 
-        var result = await sut.EnsureCallerHoldsAllAsync(caller.Id, [required], ErrorMessages.Admin.RoleAssignEscalation);
+        var result = await sut.EnsureCallerHoldsAllAsync(caller.Id, [required], ErrorMessages.Roles.CannotGrantUnheldPermission);
 
         Assert.Equal(allowed, result.IsSuccess);
     }
@@ -648,6 +651,165 @@ public class RoleAuthorityParityTests : IDisposable
 
     #endregion
 
+    #region User role assignment read model
+
+    /// <summary>Callers of the assignment rows: with users.assign_roles at every rank, and without it.</summary>
+    private static readonly string[] AssignmentCallers =
+        ["Superuser", "Admin", "AdminCustom", "AdminSteward", "Steward", "User", "None"];
+
+    /// <summary>Targets of the assignment rows; <c>Self</c> is the caller.</summary>
+    private static readonly string[] AssignmentTargets =
+        ["Self", "User", "Custom", "Admin", "AdminCustom", "PlatformOperator", "None"];
+
+    public static TheoryData<string, string, bool> AssignmentCases()
+    {
+        var data = new TheoryData<string, string, bool>();
+        foreach (var caller in AssignmentCallers)
+        {
+            foreach (var target in AssignmentTargets)
+            {
+                data.Add(caller, target, true);
+                data.Add(caller, target, false);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(AssignmentCases))]
+    public async Task RoleAssignmentReadModel_AssignOutcomeMatches(string callerSet, string targetSet,
+        bool targetEmailConfirmed)
+    {
+        var (caller, target) = CreateCallerAndTarget(callerSet, targetSet);
+        target.EmailConfirmed = targetEmailConfirmed;
+        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+        var sut = CreateAdminService();
+
+        var view = (await sut.GetUserRoleAssignmentAsync(caller.Id, target.Id)).Value;
+
+        if (!StoredPermissionsOf(callerSet).Contains(AppPermissions.Users.AssignRoles) && callerSet != "Superuser")
+        {
+            // An endpoint-level lock: nothing is listed to assign
+            Assert.Empty(view.AssignableRoles);
+            return;
+        }
+
+        var callerHoldsWildcard = callerSet == "Superuser";
+        foreach (var role in view.AssignableRoles)
+        {
+            var stored = _roles.Values.Single(r => r.Id == role.Id);
+            if (RoleAuthorityRules.IsPlatformOperatorRole(stored.Scope, stored.GrantsAllPermissions)
+                && (!callerHoldsWildcard || stored.Name == AppRoles.Superuser))
+            {
+                // An operator role is never assignable without the wildcard, and the seeded operator
+                // role sits at the top rank, which nobody is above
+                Assert.False(role.CanAssign, $"{role.Name} must not be assignable by {callerSet}");
+            }
+
+            var result = await sut.AssignRoleAsync(caller.Id, target.Id, new AssignRoleInput(role.Name));
+            var context = $"{callerSet} -> {targetSet}, {role.Name}: {role.LockReason}";
+
+            Assert.Equal(role.CanAssign, role.LockReason is null);
+            switch (role.LockReason)
+            {
+                case null:
+                    Assert.True(result.IsSuccess, $"{context} was refused with {result.Error?.Code}");
+                    break;
+                case RoleAssignmentLockReason.SelfAssignment or RoleAssignmentLockReason.TargetNotOutranked:
+                    Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+                    break;
+                case RoleAssignmentLockReason.RankAboveCaller or RoleAssignmentLockReason.RankEqualsCaller:
+                    Assert.Equal(ErrorMessages.Admin.RoleAssignAboveRank, result.Error);
+                    break;
+                case RoleAssignmentLockReason.PermissionsNotHeld:
+                    Assert.Equal(ErrorMessages.Admin.RoleAssignEscalation, result.Error);
+                    Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+                    break;
+                case RoleAssignmentLockReason.EmailNotVerified:
+                    Assert.Equal(ErrorMessages.Admin.EmailVerificationRequired, result.Error);
+                    break;
+                default:
+                    Assert.Fail($"Unexpected lock reason in {context}");
+                    break;
+            }
+        }
+    }
+
+    public static TheoryData<string, string> RemovalCases()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var caller in AssignmentCallers)
+        {
+            foreach (var target in AssignmentTargets)
+            {
+                data.Add(caller, target);
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(RemovalCases))]
+    public async Task RoleAssignmentReadModel_RemoveOutcomeMatches(string callerSet, string targetSet)
+    {
+        var (caller, target) = CreateCallerAndTarget(callerSet, targetSet);
+        _userManager.IsInRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(true);
+        _userManager.RemoveFromRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+        var sut = CreateAdminService();
+
+        var view = (await sut.GetUserRoleAssignmentAsync(caller.Id, target.Id)).Value;
+
+        // Matched by id against the resolved authority
+        Assert.Equal(RoleSets[targetSet == "Self" ? callerSet : targetSet].Order(StringComparer.Ordinal),
+            view.CurrentRoles.Select(r => r.Name).Order(StringComparer.Ordinal));
+
+        foreach (var role in view.CurrentRoles)
+        {
+            var context = $"{callerSet} -> {targetSet}, {role.Name}: {role.LockReason}";
+            Assert.Equal(role.CanRemove, role.LockReason is null);
+
+            if (role.LockReason == RoleAssignmentLockReason.AssignRolesNotHeld)
+            {
+                // An endpoint-level lock: the removal endpoint refuses the caller (AdminControllerTests)
+                Assert.DoesNotContain(AppPermissions.Users.AssignRoles, StoredPermissionsOf(callerSet));
+                continue;
+            }
+
+            var result = await sut.RemoveRoleAsync(caller.Id, target.Id, role.Name);
+
+            switch (role.LockReason)
+            {
+                case null:
+                    // The last-operator guard is mutation-only: a pre-check would race it
+                    Assert.True(result.IsSuccess || result.Error == ErrorMessages.Admin.LastRoleHolder,
+                        $"{context} was refused with {result.Error?.Code}");
+                    break;
+                case RoleAssignmentLockReason.SelfAssignment:
+                    Assert.Equal(ErrorMessages.Admin.RoleSelfRemove, result.Error);
+                    break;
+                case RoleAssignmentLockReason.TargetNotOutranked:
+                    Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+                    break;
+                case RoleAssignmentLockReason.RankAboveCaller or RoleAssignmentLockReason.RankEqualsCaller:
+                    Assert.Equal(ErrorMessages.Admin.RoleRemoveAboveRank, result.Error);
+                    break;
+                default:
+                    Assert.Fail($"Unexpected lock reason in {context}");
+                    break;
+            }
+        }
+    }
+
+    private (ApplicationUser Caller, ApplicationUser Target) CreateCallerAndTarget(string callerSet, string targetSet)
+    {
+        var caller = CreateUser(callerSet);
+        return (caller, targetSet == "Self" ? caller : CreateUser(targetSet));
+    }
+
+    #endregion
+
     #region Fixture
 
     private ApplicationRole SeedRole(string name, string[]? permissions = null, bool grantsAll = false,
@@ -733,7 +895,7 @@ public class RoleAuthorityParityTests : IDisposable
         new(_userManager, CreateRoleManager(), _dbContext,
             Substitute.For<HybridCache>(), _timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(_dbContext, _timeProvider, _authOptions), Substitute.For<IAuditService>(),
-            CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new RoleAuthorityResolver(_dbContext), new TenantContext(),
             new PlatformOperatorGuard(_dbContext), Substitute.For<IFileStorageService>(), _authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),
             Substitute.For<ILogger<AdminService>>());

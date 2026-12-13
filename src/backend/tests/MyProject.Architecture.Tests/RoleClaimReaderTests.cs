@@ -23,7 +23,7 @@ public class RoleClaimReaderTests
     private static readonly string[] FilteringReaders =
     [
         "MyProject.Infrastructure.Features.Admin.Extensions.RoleManagerExtensions.GetGrantedPermissionsAsync",
-        "MyProject.Infrastructure.Features.Admin.Services.AdminService.GetRolesAsync",
+        "MyProject.Infrastructure.Features.Admin.Services.RoleCatalogReader.LoadAsync",
         "MyProject.Infrastructure.Identity.Services.RoleAuthorityResolver.ResolveAsync"
     ];
 

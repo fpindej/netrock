@@ -11,7 +11,8 @@ namespace MyProject.Application.Identity;
 /// <para>
 /// Callers: <see cref="HasPermission"/> backs the <c>[RequirePermission]</c> authorization handler
 /// and <see cref="IUserContext.HasPermission"/>; <see cref="HoldsAll"/> backs the permission
-/// escalation guard and the role management authority rule. The permissions a user holds are
+/// escalation guard, the role management authority rule, the user assignment rule and the user
+/// role-assignment read model. The permissions a user holds are
 /// resolved from their roles per tenant scope by <c>IRoleAuthorityResolver</c> (Infrastructure):
 /// the access token carries that set for <see cref="HasPermission"/>, and the callers of
 /// <see cref="HoldsAll"/> pass it in directly.

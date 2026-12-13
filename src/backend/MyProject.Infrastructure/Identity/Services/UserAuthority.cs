@@ -6,8 +6,8 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <summary>
 /// The effective authority a user holds in one tenant scope, produced by
 /// <see cref="IRoleAuthorityResolver"/>. Every authority decision derived from roles (token
-/// claims, the current-user permission list, hierarchy checks, the escalation guard and role
-/// management authority, which reads the rank, the held permissions and the held role ids)
+/// claims, the current-user permission list, hierarchy checks, the escalation guard, the user
+/// assignment rule and role management authority, which reads the rank, the held permissions and the held role ids)
 /// reads from this record rather than querying roles directly.
 /// <para>
 /// Multitenancy seam: today this is a single combined view over platform-scope and tenant-scope

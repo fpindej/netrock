@@ -42,6 +42,20 @@ public interface IAdminService
     Task<Result<AdminUserOutput>> GetUserByIdAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gets what the caller may do with a user's roles and account: how their ranks compare, the
+    /// roles the user holds (each with whether the caller may remove it and why not) and the roles
+    /// the caller may assign (each with whether and why not). Computed by the same rules
+    /// <see cref="AssignRoleAsync"/> and <see cref="RemoveRoleAsync"/> enforce, over the caller's
+    /// and the user's authority in the current tenant scope.
+    /// </summary>
+    /// <param name="callerUserId">The ID of the user viewing the assignment.</param>
+    /// <param name="userId">The target user ID.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The role assignment, or a not-found failure when the user does not exist.</returns>
+    Task<Result<UserRoleAssignmentOutput>> GetUserRoleAssignmentAsync(Guid callerUserId, Guid userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Assigns a role to a user. The caller must have a strictly higher role rank than the target user,
     /// and can only assign roles below their own rank. The caller must also hold every permission the
     /// role effectively grants, for every role including system roles (whose permission sets can change

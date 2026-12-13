@@ -6,15 +6,17 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <summary>
 /// Decides which stored permission claims of a role are effective. Every reader of raw role claims
 /// that feeds authority or the API applies <see cref="Effective"/>: <see cref="RoleAuthorityResolver"/>,
-/// <c>RoleManagerExtensions</c> (role detail and role authority, the assign escalation guard) and the
-/// <c>AdminService</c> role list. Writers (the seeder and set-permissions) are the only other raw
-/// readers; <c>RoleClaimReaderTests</c> pins that list.
+/// <c>RoleManagerExtensions</c> (role detail and role authority, the assign escalation check) and
+/// <c>RoleCatalogReader</c> (the role list and the user role-assignment read model). Writers (the
+/// seeder and set-permissions) are the only other raw readers; <c>RoleClaimReaderTests</c> pins that
+/// list.
 /// <para>
 /// <see cref="EffectiveForAuthority"/> is the set an authority decision requires of a caller: the
-/// wildcard for a platform-operator role, otherwise <see cref="Effective"/>. The role list and detail
-/// (<c>AdminService.GetRolesAsync</c>, <c>RoleManagementService.GetRoleDetailAsync</c>, through
-/// <see cref="RoleManageAuthority"/>) and <c>RoleManagerExtensions.GetEffectivePermissionsAsync</c>
-/// (the mutations and the assign escalation guard) all use it, so the read models and the mutations
+/// wildcard for a platform-operator role, otherwise <see cref="Effective"/>. The read models
+/// (<c>RoleCatalogReader</c> for the role list and the user role assignment,
+/// <c>RoleManagementService.GetRoleDetailAsync</c>, through <see cref="RoleManageAuthority"/> and
+/// <c>UserAssignmentAuthority</c>) and <c>RoleManagerExtensions.GetEffectivePermissionsAsync</c> (the
+/// mutations and the assign escalation check) all use it, so the read models and the mutations
 /// agree on what managing or assigning a role requires.
 /// </para>
 /// <para>

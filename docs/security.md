@@ -118,7 +118,7 @@ NETrock runs the OAuth 2.0 authorization code flow itself over `HttpClient`, not
 
 Every endpoint that needs authority declares `[RequirePermission]` with an atomic permission such as `users.view`, `users.manage` or `roles.manage`.
 
-- **One check.** `PermissionEvaluator` (Application layer) alone decides whether held permissions cover a required one; the policy handler, `IUserContext.HasPermission`, the escalation guard and role management delegate to it.
+- **One check.** `PermissionEvaluator` (Application layer) alone decides whether held permissions cover a required one; the policy handler, `IUserContext.HasPermission`, the escalation guard, the user assignment rule and role management delegate to it.
 - **The server decides.** The frontend uses the same claims for route guards, navigation and conditional rendering only.
 
 ### Admin Actions on Users and Roles
@@ -149,7 +149,7 @@ flowchart TD
 - You cannot lock or delete yourself, or remove your own roles.
 - No operation may leave the system without a Superuser, the platform operator.
 
-Full rules and codes: [Role management rules](#role-management-rules) and [Authorization error codes](#authorization-error-codes).
+Full rules and codes: [Role management rules](#role-management-rules), [User role-assignment read model](#user-role-assignment-read-model) and [Authorization error codes](#authorization-error-codes).
 
 ### Role Levels
 
@@ -355,6 +355,17 @@ On top of the [error code table](#authorization-error-codes):
 - **Read model bounds.** `rankRange` and the caller's `newRoleRankRange` are the bounds `roles_rank_insufficient` and `roles_rank_out_of_range` enforce; `hasUnverifiedHolders` is `true` exactly when raising the rank would fail with `roles_rank_requires_verified_holders`; `grantablePermissions` is exactly what set-permissions accepts. `missingPermissions` is listed only for a permissions lock and never contains `*` (a role that grants everything shows the reason and an empty list).
 - **No operator flag, no logging on reads.** No response says whether the caller is the operator (`limitedByCeiling` only says which bound applies). Read models are uncached and never log a refusal.
 
+### User role-assignment read model
+
+`GET /api/v1/admin/users/{id}/role-assignment` (`users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
+
+- **Same rule as the mutations.** Flags come from `UserAssignmentAuthority`, which the assign and remove endpoints enforce (`RoleAuthorityParityTests`).
+- **Caller's authority, server-side.** Every permission it reflects is the caller's, resolved in the current tenant scope, never read from token claims. An unresolved tenant scope fails closed: no roles, rank 0, everything locked.
+- **Catalog visibility.** `users.assign_roles` implies seeing the catalog's ids, names, ranks, scopes and system flags in `assignableRoles` (empty without it). `missingPermissions` names a role's permissions, so it is filled only for callers who also hold `roles.view`; otherwise only the reason is reported.
+- **No PII.** No name, email or phone in the response.
+- **Lockout stays mutation-only.** `admin_last_role_holder` is never pre-checked, because a pre-check would race the serializable lockout guard.
+- **Uncached, never logs.**
+
 ### Actors in logs
 
 - **Request events.** Once a request reaches authentication, its completion event and every event in the request's async flow carry `ActorScope` (`user` or `anonymous`) and, when authenticated, `UserId`. Recurring job events carry `ActorScope` `system`. Email and username are never added; an architecture test pins this.
@@ -370,8 +381,8 @@ NETrock runs as a single tenant, but a tenancy layer can scope authority at a fe
 |---|---|
 | `IRoleAuthorityResolver` | A user's roles, rank and permissions in a `TenantScope`, joining assignments to roles by id, never by name. Read by tokens, `/users/me`, hierarchy checks, the escalation guard and role management. Scopes other than single-tenant or system resolve no authority. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |
-| Escalation guards | `PermissionEscalationGuard` (grant or assign only what you hold), the user hierarchy check in `AdminService`, the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
-| Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`) and the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`). Read-only projections of `RoleManageAuthority` and `RoleRankRules` over the resolver's authority in the current scope, never a separate rule. |
+| Escalation guards | `PermissionEscalationGuard` (grant only what you hold); the user assignment rule in `UserAssignmentAuthority` (act only on users you outrank, assign only roles below you whose permissions you hold), which `AdminService` enforces on every user mutation; the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
+| Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`), the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`) and what the caller may do with one user's roles and account (`GET /api/v1/admin/users/{id}/role-assignment`). Read-only projections of `RoleManageAuthority`, `UserAssignmentAuthority` and `RoleRankRules` over the resolver's authority (the caller's and the user's) in the current scope, never a separate rule. The role catalog they list comes from one loader, `RoleCatalogReader`, the one place its tenant filter goes; role detail and the role and user mutations load roles themselves ([roadmap](multitenancy.md#roadmap) step 5). |
 | `IPlatformOperatorGuard` | The lockout invariant, checked before and after the change in one serializable transaction (self-delete, admin delete, role removal). |
 | `PermissionEvaluator` | Whether held claims cover a required permission, honoring the wildcard. |
 

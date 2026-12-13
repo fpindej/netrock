@@ -14,6 +14,7 @@ using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
+using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Admin.Extensions;
@@ -53,7 +54,6 @@ internal class AdminService(
     ITemplatedEmailSender templatedEmailSender,
     EmailTokenService emailTokenService,
     IAuditService auditService,
-    PermissionEscalationGuard escalationGuard,
     IRoleAuthorityResolver roleAuthorityResolver,
     ITenantContext tenantContext,
     IPlatformOperatorGuard platformOperatorGuard,
@@ -121,7 +121,8 @@ internal class AdminService(
             return hierarchyResult;
         }
 
-        if (role.Rank >= hierarchyResult.Value)
+        var caller = hierarchyResult.Value;
+        if (UserAssignmentAuthority.EvaluateRoleRank(caller, role.Rank) is not null)
         {
             return Result.Failure(ErrorMessages.Admin.RoleAssignAboveRank);
         }
@@ -129,7 +130,7 @@ internal class AdminService(
         // Every assignment is escalation-checked: any role's permission set can be expanded at
         // runtime, so system roles are not exempt. Callers holding the target's
         // permissions (or the wildcard) pass; roles granting nothing pass unconditionally.
-        var escalationResult = await EnforceRolePermissionEscalationAsync(role, callerUserId, cancellationToken);
+        var escalationResult = await EnforceRolePermissionEscalationAsync(role, caller);
         if (!escalationResult.IsSuccess)
         {
             return escalationResult;
@@ -208,7 +209,7 @@ internal class AdminService(
             return hierarchyResult;
         }
 
-        if (roleEntity.Rank >= hierarchyResult.Value)
+        if (UserAssignmentAuthority.EvaluateRoleRank(hierarchyResult.Value, roleEntity.Rank) is not null)
         {
             return Result.Failure(ErrorMessages.Admin.RoleRemoveAboveRank);
         }
@@ -524,40 +525,23 @@ internal class AdminService(
         CancellationToken cancellationToken = default)
     {
         var caller = await roleAuthorityResolver.ResolveAsync(callerUserId, tenantContext.Current, cancellationToken);
-
-        var roles = await roleManager.Roles
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-
-        var roleCounts = await dbContext.UserRoles
-            .GroupBy(ur => ur.RoleId)
-            .Select(g => new { RoleId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.RoleId, x => x.Count, cancellationToken);
-
-        var roleClaims = (await dbContext.RoleClaims
-                .Where(rc => rc.ClaimType == AppPermissions.ClaimType)
-                .Select(rc => new { rc.RoleId, rc.ClaimValue })
-                .ToListAsync(cancellationToken))
-            .ToLookup(rc => rc.RoleId, rc => rc.ClaimValue);
+        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
 
         // Reported like every other reader: only the permissions each role effectively grants. The
         // flags come from the same pure rule as the role detail, so the two always agree.
-        return roles
-            .OrderByDescending(role => role.Rank)
-            .ThenBy(role => role.Name, StringComparer.Ordinal)
-            .Select(role =>
+        return catalog
+            .Select(entry =>
             {
-                var permissions = RolePermissionPolicy.Effective(role.Scope, roleClaims[role.Id]);
-                var decision = RoleManageAuthority.Evaluate(caller, role,
-                    RolePermissionPolicy.EffectiveForAuthority(role.Scope, role.GrantsAllPermissions, permissions));
+                var role = entry.Role;
+                var decision = RoleManageAuthority.Evaluate(caller, role, entry.AuthorityPermissions);
 
                 return new AdminRoleOutput(
                     role.Id,
                     role.Name ?? string.Empty,
                     role.Description,
                     role.IsSystem,
-                    roleCounts.GetValueOrDefault(role.Id),
-                    permissions,
+                    entry.UserCount,
+                    entry.Permissions,
                     role.Rank,
                     role.Scope,
                     RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions),
@@ -568,6 +552,80 @@ internal class AdminService(
                     decision.MissingPermissions);
             })
             .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<UserRoleAssignmentOutput>> GetUserRoleAssignmentAsync(Guid callerUserId, Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return Result<UserRoleAssignmentOutput>.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+        }
+
+        // Both authorities come from the resolver in the current tenant scope, the same inputs the
+        // mutations read, so every flag below is what the matching mutation then decides. A scope the
+        // resolver does not resolve yields empty authorities: no roles shown, everything locked.
+        var scope = tenantContext.Current;
+        var caller = await roleAuthorityResolver.ResolveAsync(callerUserId, scope, cancellationToken);
+        var target = await roleAuthorityResolver.ResolveAsync(userId, scope, cancellationToken);
+        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
+
+        var isSelf = callerUserId == userId;
+        var relation = UserAssignmentAuthority.Relate(isSelf, caller, target);
+        var outranks = relation == UserHierarchyRelation.CallerOutranks;
+        var canAssignRoles = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.AssignRoles]);
+        // Missing permissions name the role's permissions, which only roles.view holders may list
+        var canViewRoles = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.View]);
+
+        // Matched by role id against the resolved authority, never by name, so a role that shares a
+        // name with a held one is never reported as held
+        var heldRoleIds = target.RoleIds.ToHashSet();
+
+        var targetHighestRoles = catalog
+            .Where(entry => heldRoleIds.Contains(entry.Role.Id) && entry.Role.Rank == target.HierarchyRank)
+            .Select(entry => new RoleReferenceOutput(entry.Role.Id, entry.Role.Name ?? string.Empty))
+            .OrderBy(role => role.Name, StringComparer.Ordinal)
+            .ToList();
+
+        var currentRoles = catalog
+            .Where(entry => heldRoleIds.Contains(entry.Role.Id))
+            .Select(entry =>
+            {
+                var role = entry.Role;
+                var decision = UserAssignmentAuthority.EvaluateRemove(caller, target, isSelf, role.Rank);
+                return new AssignedRoleOutput(role.Id, role.Name ?? string.Empty, role.Rank, role.Scope,
+                    role.IsSystem, decision.Allowed, decision.LockReason);
+            })
+            .ToList();
+
+        IReadOnlyList<AssignableRoleOutput> assignableRoles = canAssignRoles
+            ? catalog
+                .Where(entry => !heldRoleIds.Contains(entry.Role.Id))
+                .Select(entry =>
+                {
+                    var role = entry.Role;
+                    var decision = UserAssignmentAuthority.EvaluateAssign(caller, target, isSelf, role.Rank,
+                        entry.AuthorityPermissions, user.EmailConfirmed, canViewRoles);
+                    return new AssignableRoleOutput(role.Id, role.Name ?? string.Empty, role.Rank, role.Scope,
+                        role.IsSystem, decision.Allowed, decision.LockReason, decision.MissingPermissions);
+                })
+                .ToList()
+            : [];
+
+        return Result<UserRoleAssignmentOutput>.Success(new UserRoleAssignmentOutput(
+            relation,
+            caller.HierarchyRank,
+            target.HierarchyRank,
+            targetHighestRoles,
+            outranks && PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.Manage]),
+            outranks && canAssignRoles,
+            outranks && PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.ManageTwoFactor]),
+            // The rule GetUserAuditTrailAsync applies
+            isSelf || outranks,
+            currentRoles,
+            assignableRoles));
     }
 
     /// <inheritdoc />
@@ -804,41 +862,43 @@ internal class AdminService(
     }
 
     /// <summary>
-    /// Verifies that the caller has a strictly higher role rank than the target user. Both
-    /// ranks come from <see cref="IRoleAuthorityResolver"/> in the current tenant scope, so
-    /// roles are matched by id and never by name. On success the result carries the caller's
-    /// effective rank so rank gates at the call sites do not have to resolve it again.
+    /// Verifies that the caller has a strictly higher role rank than the target user
+    /// (<see cref="UserAssignmentAuthority.EvaluateHierarchy"/>). Both authorities come from
+    /// <see cref="IRoleAuthorityResolver"/> in the current tenant scope, so roles are matched by id
+    /// and never by name. On success the result carries the caller's authority so the rank and
+    /// escalation gates at the call sites do not have to resolve it again.
     /// </summary>
-    private async Task<Result<int>> EnforceHierarchyAsync(Guid callerUserId, ApplicationUser targetUser,
+    private async Task<Result<UserAuthority>> EnforceHierarchyAsync(Guid callerUserId, ApplicationUser targetUser,
         CancellationToken cancellationToken)
     {
         var scope = tenantContext.Current;
         var callerAuthority = await roleAuthorityResolver.ResolveAsync(callerUserId, scope, cancellationToken);
         var targetAuthority = await roleAuthorityResolver.ResolveAsync(targetUser.Id, scope, cancellationToken);
 
-        if (callerAuthority.HierarchyRank <= targetAuthority.HierarchyRank)
+        if (UserAssignmentAuthority.EvaluateHierarchy(callerAuthority, targetAuthority) is not null)
         {
-            return Result<int>.Failure(ErrorMessages.Admin.HierarchyInsufficient);
+            return Result<UserAuthority>.Failure(ErrorMessages.Admin.HierarchyInsufficient);
         }
 
-        return Result<int>.Success(callerAuthority.HierarchyRank);
+        return Result<UserAuthority>.Success(callerAuthority);
     }
 
     /// <summary>
-    /// Verifies that the caller holds everything the target role grants. A platform-operator role
+    /// Verifies that the caller holds everything the target role grants
+    /// (<see cref="UserAssignmentAuthority.EvaluateEscalation"/>). A platform-operator role
     /// carries no stored permission claims, so assigning it hands out wildcard access; the
     /// caller must therefore hold the wildcard themselves. For other roles the permissions their
     /// stored claims effectively grant are required (platform-scope permissions on a tenant-scope
     /// role and unknown values grant nothing, so they are not required); roles granting nothing
     /// are allowed unconditionally.
     /// </summary>
-    private async Task<Result> EnforceRolePermissionEscalationAsync(ApplicationRole targetRole,
-        Guid callerUserId, CancellationToken cancellationToken)
+    private async Task<Result> EnforceRolePermissionEscalationAsync(ApplicationRole targetRole, UserAuthority caller)
     {
         var requiredPermissions = await roleManager.GetEffectivePermissionsAsync(targetRole);
 
-        return await escalationGuard.EnsureCallerHoldsAllAsync(callerUserId, requiredPermissions,
-            ErrorMessages.Admin.RoleAssignEscalation, cancellationToken);
+        return UserAssignmentAuthority.EvaluateEscalation(caller, requiredPermissions) is null
+            ? Result.Success()
+            : Result.Failure(ErrorMessages.Admin.RoleAssignEscalation, ErrorType.Forbidden);
     }
 
     /// <summary>

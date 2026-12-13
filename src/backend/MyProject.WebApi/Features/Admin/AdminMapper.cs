@@ -150,6 +150,52 @@ internal static class AdminMapper
     };
 
     /// <summary>
+    /// Maps a <see cref="UserRoleAssignmentOutput"/> to a <see cref="UserRoleAssignmentResponse"/>.
+    /// </summary>
+    public static UserRoleAssignmentResponse ToResponse(this UserRoleAssignmentOutput output) => new()
+    {
+        Relation = output.Relation,
+        CallerRank = output.CallerRank,
+        TargetRank = output.TargetRank,
+        TargetHighestRoles = output.TargetHighestRoles.Select(r => r.ToResponse()).ToList(),
+        CanManage = output.CanManage,
+        CanAssignRoles = output.CanAssignRoles,
+        CanManageTwoFactor = output.CanManageTwoFactor,
+        CanViewAuditTrail = output.CanViewAuditTrail,
+        CurrentRoles = output.CurrentRoles.Select(r => r.ToResponse()).ToList(),
+        AssignableRoles = output.AssignableRoles.Select(r => r.ToResponse()).ToList()
+    };
+
+    /// <summary>
+    /// Maps an <see cref="AssignedRoleOutput"/> to an <see cref="AssignedRoleResponse"/>.
+    /// </summary>
+    public static AssignedRoleResponse ToResponse(this AssignedRoleOutput output) => new()
+    {
+        Id = output.Id,
+        Name = output.Name,
+        Rank = output.Rank,
+        Scope = output.Scope,
+        IsSystem = output.IsSystem,
+        CanRemove = output.CanRemove,
+        LockReason = output.LockReason
+    };
+
+    /// <summary>
+    /// Maps an <see cref="AssignableRoleOutput"/> to an <see cref="AssignableRoleResponse"/>.
+    /// </summary>
+    public static AssignableRoleResponse ToResponse(this AssignableRoleOutput output) => new()
+    {
+        Id = output.Id,
+        Name = output.Name,
+        Rank = output.Rank,
+        Scope = output.Scope,
+        IsSystem = output.IsSystem,
+        CanAssign = output.CanAssign,
+        LockReason = output.LockReason,
+        MissingPermissions = output.MissingPermissions
+    };
+
+    /// <summary>
     /// Maps a <see cref="PermissionGroupOutput"/> to a <see cref="PermissionGroupResponse"/>.
     /// </summary>
     public static PermissionGroupResponse ToResponse(this PermissionGroupOutput output) => new()

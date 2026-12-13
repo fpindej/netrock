@@ -121,6 +121,7 @@ NETrock runs as a single tenant, with seams for a tenancy layer.
 | `IRoleAuthorityResolver` | Infrastructure | Turns role assignments into roles, rank and permissions. Tokens, `/users/me`, hierarchy checks and role management read it. |
 | `PermissionEvaluator` | Application | Decides every permission check. |
 | `PermissionEscalationGuard`, `IPlatformOperatorGuard` | Infrastructure | Enforce the invariants. |
+| `RoleManageAuthority`, `UserAssignmentAuthority` | Infrastructure | Pure rules for role management and user role assignment. Mutations enforce them; read models report them. |
 | `ITenantContext` | Application | Tenant scope per unit of work: `SingleTenant` for HTTP requests, `System` for recurring jobs. |
 
 Every role has `Tenant` or `Platform` scope. The seeded Superuser, the platform operator, is the only platform role; `Admin`, `User` and custom roles are tenant roles. The rules are in [Security](security.md#multitenancy-seam); the direction, roadmap and upgrade note are in [Multitenancy](multitenancy.md).

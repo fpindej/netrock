@@ -1861,6 +1861,80 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/users/{id}/role-assignment': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Gets what the caller may do with a user's roles and account: how their ranks compare
+		 *     (`relation`), the roles the user holds with whether the caller may remove each
+		 *     (`currentRoles`), the roles the caller may assign with why not (`assignableRoles`, only
+		 *     for callers holding users.assign_roles) and the account flags (`canManage`,
+		 *     `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`). Computed by the same
+		 *     rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name
+		 *     (ordinal). Not cached: it reflects role changes on the next request.
+		 */
+		get: {
+			parameters: {
+				query?: never;
+				header?: never;
+				path: {
+					/** @description The user ID */
+					id: string;
+				};
+				cookie?: never;
+			};
+			requestBody?: never;
+			responses: {
+				/** @description Returns the role assignment */
+				200: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['UserRoleAssignmentResponse'];
+					};
+				};
+				/** @description If the user is not authenticated */
+				401: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the user does not have the required permission */
+				403: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+				/** @description If the user was not found */
+				404: {
+					headers: {
+						[name: string]: unknown;
+					};
+					content: {
+						'application/json': components['schemas']['ProblemDetails'];
+					};
+				};
+			};
+		};
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users/{id}/roles': {
 		parameters: {
 			query?: never;
@@ -3879,6 +3953,78 @@ export interface components {
 			/** @description The name of the role to assign. */
 			role: string;
 		};
+		/** @description A role the user does not hold, with whether the caller may assign it to them. */
+		AssignableRoleResponse: {
+			/**
+			 * Format: uuid
+			 * @description The unique identifier of the role.
+			 */
+			id?: string;
+			/** @description The name of the role. */
+			name?: string;
+			/**
+			 * Format: int32
+			 * @description The hierarchy rank of the role.
+			 */
+			rank?: number;
+			/** @description The authority scope of the role: Tenant or Platform. */
+			scope?: components['schemas']['RoleScope'];
+			/** @description Whether this is a system-defined role. */
+			isSystem?: boolean;
+			/** @description Whether the caller may assign this role to the user. Server-authoritative. */
+			canAssign?: boolean;
+			/**
+			 * @description Why the caller cannot assign this role, or null when canAssign is true. Checked in order:
+			 *     SelfAssignment (the user is the caller), TargetNotOutranked (the caller's rank is not strictly
+			 *     above the user's), RankAboveCaller and RankEqualsCaller (the role ranks at or above the
+			 *     caller), PermissionsNotHeld (the role grants a permission the caller does not hold),
+			 *     EmailNotVerified (the role is ranked above 0 and the user's email is not verified). An open
+			 *     set: later versions may add values, so treat a value you do not know as locked.
+			 */
+			lockReason?: null | components['schemas']['RoleAssignmentLockReason'];
+			/**
+			 * @description The permissions this role grants that the caller does not hold. Empty unless lockReason is
+			 *     PermissionsNotHeld and the caller holds roles.view; empty with that reason otherwise, or when
+			 *     the role grants all permissions.
+			 */
+			missingPermissions?: string[];
+		};
+		/**
+		 * @description A role the user holds, with whether the caller may remove it. Removal has no
+		 *     permission-escalation check, so unlike an assignable role it has no missingPermissions.
+		 */
+		AssignedRoleResponse: {
+			/**
+			 * Format: uuid
+			 * @description The unique identifier of the role.
+			 */
+			id?: string;
+			/** @description The name of the role. */
+			name?: string;
+			/**
+			 * Format: int32
+			 * @description The hierarchy rank of the role.
+			 */
+			rank?: number;
+			/** @description The authority scope of the role: Tenant or Platform. */
+			scope?: components['schemas']['RoleScope'];
+			/** @description Whether this is a system-defined role. */
+			isSystem?: boolean;
+			/**
+			 * @description Whether the caller may remove this role from the user. Server-authoritative. A removal can
+			 *     still fail with admin_last_role_holder when it would leave no platform operator, which only
+			 *     the removal itself can tell.
+			 */
+			canRemove?: boolean;
+			/**
+			 * @description Why the caller cannot remove this role, or null when canRemove is true. Checked in order:
+			 *     AssignRolesNotHeld (the caller lacks the users.assign_roles permission), SelfAssignment (the
+			 *     user is the caller), TargetNotOutranked (the caller's rank is not strictly above the user's),
+			 *     RankAboveCaller and RankEqualsCaller (the role ranks at or above the caller). An open set:
+			 *     later versions may add values, so treat a value you do not know as locked.
+			 */
+			lockReason?: null | components['schemas']['RoleAssignmentLockReason'];
+		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {
 			/**
@@ -4310,6 +4456,15 @@ export interface components {
 			/** @description The new password to set. */
 			newPassword: string;
 		};
+		/** @enum {string} */
+		RoleAssignmentLockReason:
+			| 'AssignRolesNotHeld'
+			| 'SelfAssignment'
+			| 'TargetNotOutranked'
+			| 'RankAboveCaller'
+			| 'RankEqualsCaller'
+			| 'PermissionsNotHeld'
+			| 'EmailNotVerified';
 		/** @description Detailed role response including permissions and user count. */
 		RoleDetailResponse: {
 			/**
@@ -4500,6 +4655,8 @@ export interface components {
 			/** @description A short biography or description of the user. */
 			bio?: null | string;
 		};
+		/** @enum {string} */
+		UserHierarchyRelation: 'Self' | 'CallerOutranks' | 'SameRank' | 'TargetOutranks';
 		/** @description Represents the current user's information. */
 		UserResponse: {
 			/**
@@ -4533,6 +4690,53 @@ export interface components {
 			linkedProviders?: string[];
 			/** @description Whether the user has a password set (false for OAuth-only accounts). */
 			hasPassword?: boolean;
+		};
+		/**
+		 * @description What the caller may do with one user's roles and account, computed by the same rules the user
+		 *     endpoints enforce. Server-authoritative: use these flags instead of re-deriving the rules.
+		 */
+		UserRoleAssignmentResponse: {
+			/**
+			 * @description How the caller's rank compares with the user's: Self (the user is the caller), CallerOutranks,
+			 *     SameRank or TargetOutranks. An open set: later versions may add values,
+			 *     so treat a value you do not know as the caller not outranking the user.
+			 */
+			relation?: components['schemas']['UserHierarchyRelation'];
+			/**
+			 * Format: int32
+			 * @description The caller's hierarchy rank. Today this combines platform and tenant roles; a later
+			 *     multi-tenant version reports them separately.
+			 */
+			callerRank?: number;
+			/**
+			 * Format: int32
+			 * @description The user's hierarchy rank: the highest rank among the roles they hold, or 0 without roles.
+			 *     Combined the same way as callerRank.
+			 */
+			targetRank?: number;
+			/**
+			 * @description The roles the user holds at targetRank, sorted by name. Several when roles tie, empty when the
+			 *     user holds no roles.
+			 */
+			targetHighestRoles?: components['schemas']['RoleReferenceResponse'][];
+			/**
+			 * @description Whether the caller outranks the user and holds users.manage (lock, unlock, delete, verify
+			 *     email, send a password reset).
+			 */
+			canManage?: boolean;
+			/** @description Whether the caller outranks the user and holds users.assign_roles. */
+			canAssignRoles?: boolean;
+			/** @description Whether the caller outranks the user and holds users.manage_2fa. */
+			canManageTwoFactor?: boolean;
+			/** @description Whether the caller may read the user's audit trail: their own, or that of a user they outrank. */
+			canViewAuditTrail?: boolean;
+			/** @description The roles the user holds, ordered by rank, highest first, then by name (ordinal). */
+			currentRoles?: components['schemas']['AssignedRoleResponse'][];
+			/**
+			 * @description Every role the user does not hold, in the same order. Empty unless the caller holds
+			 *     users.assign_roles.
+			 */
+			assignableRoles?: components['schemas']['AssignableRoleResponse'][];
 		};
 		/** @description Represents a request to verify an email address using an opaque email token. */
 		VerifyEmailRequest: {
