@@ -329,6 +329,19 @@ public class UsersControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("pageNumber=0&pageSize=10")]
+    [InlineData("pageNumber=1&pageSize=0")]
+    [InlineData("pageNumber=1&pageSize=101")]
+    public async Task GetMyAuditLog_InvalidPagination_Returns400ValidationFailed(string query)
+    {
+        var response = await _client.SendAsync(Get($"/api/users/me/audit?{query}", TestAuth.User()));
+
+        await ProblemDetailsAssert.HasCodeAsync(response, 400, "validation_failed");
+        await _factory.AuditService.DidNotReceiveWithAnyArgs()
+            .GetUserAuditEventsAsync(default, default, default, default);
+    }
+
     [Fact]
     public async Task GetMyAuditLog_WithEvents_ReturnsItems()
     {
