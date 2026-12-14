@@ -19,7 +19,7 @@
 		...LANGUAGE_METADATA[code]
 	}));
 
-	const fallbackFlag = LANGUAGE_METADATA[baseLocale as AvailableLanguageTag]?.flag ?? 'gb';
+	const fallbackFlag = LANGUAGE_METADATA[baseLocale].flag;
 </script>
 
 <DropdownMenu.Root>

@@ -31,7 +31,7 @@ export default defineConfig(
 		}
 	},
 	{
-		files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
+		files: ['**/*.ts', '**/*.svelte', '**/*.svelte.js'],
 
 		languageOptions: {
 			parserOptions: {
@@ -40,6 +40,14 @@ export default defineConfig(
 				parser: ts.parser,
 				svelteConfig
 			}
+		}
+	},
+	{
+		files: ['**/*.ts', '**/*.svelte'],
+		ignores: ['src/lib/components/ui/**'],
+
+		rules: {
+			'@typescript-eslint/no-unnecessary-condition': 'error'
 		}
 	}
 );

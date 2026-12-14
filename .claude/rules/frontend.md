@@ -51,6 +51,7 @@ Mobile-first: base styles at 320px, then `sm:`/`md:`/`lg:`/`xl:`. Verify at 320,
 
 - Reactive state only in `.svelte.ts` files under `$lib/state/`; pure helpers stay in `.ts`.
 - `noUncheckedIndexedAccess` is on: guard index access.
+- ESLint runs type-aware on every `.ts` and `.svelte` file with `@typescript-eslint/no-unnecessary-condition` as an error (shadcn `ui/` excluded): drop `?.`/`??` on values the types say are present; guard globals the DOM types declare but SSR or restricted browsers lack with an explicit `typeof` check.
 
 ## Tests
 
