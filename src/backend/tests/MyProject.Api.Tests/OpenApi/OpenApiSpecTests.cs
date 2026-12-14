@@ -67,6 +67,56 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
         Assert.NotNull(spec?["paths"]?[path]?[method]?["responses"]?[status]);
     }
 
+    [Fact]
+    public async Task EveryOperation_HasAUniqueOperationId()
+    {
+        var operations = await GetOperationsAsync();
+
+        var missing = operations
+            .Where(operation => string.IsNullOrEmpty(operation.OperationId))
+            .Select(operation => operation.Location)
+            .ToList();
+        var duplicates = operations
+            .Where(operation => !string.IsNullOrEmpty(operation.OperationId))
+            .GroupBy(operation => operation.OperationId, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => $"{group.Key}: {string.Join(", ", group.Select(operation => operation.Location))}")
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(missing.Count == 0, $"Operations without an operationId: {string.Join("; ", missing)}");
+        Assert.True(duplicates.Count == 0, $"Duplicate operationIds: {string.Join("; ", duplicates)}");
+    }
+
+    [Theory]
+    [InlineData("/api/auth/login", "post", "Auth_Login")]
+    [InlineData("/api/auth/two-factor/login", "post", "TwoFactor_Login")]
+    public async Task OperationId_IsControllerAndActionName(string path, string method, string expectedId)
+    {
+        using var client = factory.CreateClient();
+        var spec = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+
+        Assert.Equal(expectedId, spec?["paths"]?[path]?[method]?["operationId"]?.GetValue<string>());
+    }
+
+    private async Task<List<(string Location, string? OperationId)>> GetOperationsAsync()
+    {
+        string[] httpMethods = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+
+        using var client = factory.CreateClient();
+        var spec = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        var paths = spec?["paths"]?.AsObject();
+        Assert.NotNull(paths);
+
+        return paths
+            .SelectMany(path => path.Value!.AsObject()
+                .Where(entry => httpMethods.Contains(entry.Key))
+                .Select(entry => (
+                    Location: $"{entry.Key.ToUpperInvariant()} {path.Key}",
+                    OperationId: entry.Value?["operationId"]?.GetValue<string>())))
+            .ToList();
+    }
+
     private async Task<JsonNode> GetSchemaAsync(string schemaName)
     {
         using var client = factory.CreateClient();
