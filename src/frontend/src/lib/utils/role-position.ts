@@ -174,7 +174,10 @@ export function getRolePositionList(
 	const platform = isPlatformScope(role.scope);
 	const scoped = sameScope(roles, role);
 	const ownRank = rankOf(role);
-	const ownPinned = isCallerRankRole({ heldByCaller: role.heldByCaller, rank: role.rank }, pinRank);
+	const ownPinned = isCallerRankRole(
+		{ heldByCaller: role.heldByCaller === true, rank: ownRank },
+		pinRank
+	);
 	const toLevel = (
 		key: string,
 		noAuthority: boolean,

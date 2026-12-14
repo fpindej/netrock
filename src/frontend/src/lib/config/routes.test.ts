@@ -10,7 +10,12 @@ function makeUser(permissions: string[]): User {
 		id: '00000000-0000-0000-0000-000000000001',
 		username: 'test@example.com',
 		email: 'test@example.com',
+		hasAvatar: false,
 		roles: [],
+		emailConfirmed: true,
+		twoFactorEnabled: false,
+		linkedProviders: [],
+		hasPassword: true,
 		permissions
 	};
 }

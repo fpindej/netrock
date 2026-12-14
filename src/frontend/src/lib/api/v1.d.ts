@@ -1008,50 +1008,50 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the role.
 			 */
-			id?: string;
+			id: string;
 			/** @description The name of the role. */
-			name?: string;
+			name: string;
 			/** @description An optional description of the role's purpose. */
 			description?: null | string;
 			/** @description Whether this is a system-defined role that cannot be deleted or renamed. */
-			isSystem?: boolean;
+			isSystem: boolean;
 			/**
 			 * Format: int32
 			 * @description The number of users assigned to this role.
 			 */
-			userCount?: number;
+			userCount: number;
 			/**
 			 * @description The permissions this role effectively grants. Platform permissions stored on a tenant role
 			 *     and unknown values are left out.
 			 */
-			permissions?: string[];
+			permissions: string[];
 			/**
 			 * Format: int32
 			 * @description The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
 			 */
-			rank?: number;
+			rank: number;
 			/**
 			 * @description The authority scope of the role: Tenant for tenant administration (Admin, User and every
 			 *     custom role) or Platform for platform operation (built-in system roles only).
 			 */
-			scope?: components['schemas']['RoleScope'];
+			scope: components['schemas']['RoleScope'];
 			/**
 			 * @description Whether the role implicitly grants every permission. Only a Platform role can; always false
 			 *     for a Tenant role.
 			 */
-			grantsAllPermissions?: boolean;
+			grantsAllPermissions: boolean;
 			/**
 			 * @description Whether the caller may rename, re-rank, delete or change the permissions of this role. The
 			 *     same value as canManage on the role detail. Server-authoritative.
 			 */
-			canManage?: boolean;
+			canManage: boolean;
 			/**
 			 * @description Whether the caller may edit this role's description. The same value as canEditDescription on
 			 *     the role detail. Server-authoritative.
 			 */
-			canEditDescription?: boolean;
+			canEditDescription: boolean;
 			/** @description Whether the caller holds this role. */
-			heldByCaller?: boolean;
+			heldByCaller: boolean;
 			/**
 			 * @description Why the caller cannot manage this role, or null when canManage is true. Checked in order:
 			 *     RankAboveCaller (the role ranks above the caller), RankEqualsCaller (the same rank; managing
@@ -1064,7 +1064,7 @@ export interface components {
 			 * @description The permissions this role grants that the caller does not hold. Empty unless lockReason is
 			 *     PermissionsNotHeld; empty with that reason means the role grants all permissions.
 			 */
-			missingPermissions?: string[];
+			missingPermissions: string[];
 		};
 		/** @description Represents a user's full profile and account details for admin views. */
 		AdminUserResponse: {
@@ -1072,11 +1072,11 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the user.
 			 */
-			id?: string;
+			id: string;
 			/** @description The username of the user (same as email). */
-			username?: string;
+			username: string;
 			/** @description The email address of the user. */
-			email?: string;
+			email: string;
 			/** @description The first name of the user. */
 			firstName?: null | string;
 			/** @description The last name of the user. */
@@ -1086,13 +1086,13 @@ export interface components {
 			/** @description A short biography or description of the user. */
 			bio?: null | string;
 			/** @description Whether the user has an uploaded avatar image. */
-			hasAvatar?: boolean;
+			hasAvatar: boolean;
 			/** @description The roles assigned to the user. */
-			roles?: string[];
+			roles: string[];
 			/** @description Whether the user's email address has been confirmed. */
-			emailConfirmed?: boolean;
+			emailConfirmed: boolean;
 			/** @description Whether lockout is enabled for this user. */
-			lockoutEnabled?: boolean;
+			lockoutEnabled: boolean;
 			/**
 			 * Format: date-time
 			 * @description When the lockout ends, or null if the user is not locked out.
@@ -1102,11 +1102,11 @@ export interface components {
 			 * Format: int32
 			 * @description The number of consecutive failed login attempts.
 			 */
-			accessFailedCount?: number;
+			accessFailedCount: number;
 			/** @description Whether the user is currently locked out. */
-			isLockedOut?: boolean;
+			isLockedOut: boolean;
 			/** @description Whether the user has two-factor authentication enabled. */
-			twoFactorEnabled?: boolean;
+			twoFactorEnabled: boolean;
 		};
 		/** @description A role the user does not hold, with whether the caller may assign it to them. */
 		AssignableRoleResponse: {
@@ -1114,20 +1114,20 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the role.
 			 */
-			id?: string;
+			id: string;
 			/** @description The name of the role. */
-			name?: string;
+			name: string;
 			/**
 			 * Format: int32
 			 * @description The hierarchy rank of the role.
 			 */
-			rank?: number;
+			rank: number;
 			/** @description The authority scope of the role: Tenant or Platform. */
-			scope?: components['schemas']['RoleScope'];
+			scope: components['schemas']['RoleScope'];
 			/** @description Whether this is a system-defined role. */
-			isSystem?: boolean;
+			isSystem: boolean;
 			/** @description Whether the caller may assign this role to the user. Server-authoritative. */
-			canAssign?: boolean;
+			canAssign: boolean;
 			/**
 			 * @description Why the caller cannot assign this role, or null when canAssign is true. Checked in order:
 			 *     SelfAssignment (the user is the caller), TargetNotOutranked (the caller's rank is not strictly
@@ -1142,7 +1142,7 @@ export interface components {
 			 *     PermissionsNotHeld and the caller holds roles.view; empty with that reason otherwise, or when
 			 *     the role grants all permissions.
 			 */
-			missingPermissions?: string[];
+			missingPermissions: string[];
 		};
 		/**
 		 * @description A role the user holds, with whether the caller may remove it. Removal has no
@@ -1153,24 +1153,24 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the role.
 			 */
-			id?: string;
+			id: string;
 			/** @description The name of the role. */
-			name?: string;
+			name: string;
 			/**
 			 * Format: int32
 			 * @description The hierarchy rank of the role.
 			 */
-			rank?: number;
+			rank: number;
 			/** @description The authority scope of the role: Tenant or Platform. */
-			scope?: components['schemas']['RoleScope'];
+			scope: components['schemas']['RoleScope'];
 			/** @description Whether this is a system-defined role. */
-			isSystem?: boolean;
+			isSystem: boolean;
 			/**
 			 * @description Whether the caller may remove this role from the user. Server-authoritative. A removal can
 			 *     still fail with admin_last_role_holder when it would leave no platform operator, which only
 			 *     the removal itself can tell.
 			 */
-			canRemove?: boolean;
+			canRemove: boolean;
 			/**
 			 * @description Why the caller cannot remove this role, or null when canRemove is true. Checked in order:
 			 *     AssignRolesNotHeld (the caller lacks the users.assign_roles permission), SelfAssignment (the
@@ -1191,14 +1191,14 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the audit event.
 			 */
-			id?: string;
+			id: string;
 			/**
 			 * Format: uuid
 			 * @description The user who performed the action, or null for anonymous events.
 			 */
 			userId?: null | string;
 			/** @description The action that was performed. */
-			action?: string;
+			action: string;
 			/** @description The type of entity targeted by the action. */
 			targetEntityType?: null | string;
 			/**
@@ -1212,7 +1212,7 @@ export interface components {
 			 * Format: date-time
 			 * @description The UTC timestamp when the event occurred.
 			 */
-			createdAt?: string;
+			createdAt: string;
 		};
 		/**
 		 * @description Response containing authentication tokens for API clients.
@@ -1225,20 +1225,20 @@ export interface components {
 			 *     Include this in the Authorization header as "Bearer {accessToken}" for subsequent API requests.
 			 *     An empty string when `requiresTwoFactor` is true.
 			 */
-			accessToken?: string;
+			accessToken: string;
 			/**
 			 * @description The refresh token for obtaining new access tokens.
 			 *     Use this with the /api/auth/refresh endpoint when the access token expires.
 			 *     An empty string when `requiresTwoFactor` is true.
 			 */
-			refreshToken?: string;
+			refreshToken: string;
 			/**
 			 * @description Whether two-factor authentication is required to complete the login. Only POST /api/auth/login
 			 *     returns true. When true, `accessToken` and `refreshToken` are empty strings,
 			 *     no authentication cookies are set even when useCookies is true, and the `challengeToken`
 			 *     completes the login with POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery.
 			 */
-			requiresTwoFactor?: boolean;
+			requiresTwoFactor: boolean;
 			/**
 			 * @description The opaque challenge token for completing the 2FA login step.
 			 *     Null when `requiresTwoFactor` is false.
@@ -1253,14 +1253,14 @@ export interface components {
 			 *     Today this combines platform and tenant roles; a later multi-tenant version reports them
 			 *     separately.
 			 */
-			rank?: number;
+			rank: number;
 			/**
 			 * @description The roles the caller holds at their rank, sorted by name. Several when roles tie, empty when
 			 *     the caller holds no roles.
 			 */
-			highestRoles?: components['schemas']['RoleReferenceResponse'][];
+			highestRoles: components['schemas']['RoleReferenceResponse'][];
 			/** @description Whether the caller holds the roles.manage permission, which every role mutation requires. */
-			canManageRoles?: boolean;
+			canManageRoles: boolean;
 			/**
 			 * @description The ranks the caller may give a new custom role, or null when only rank 0 is possible because
 			 *     the caller's rank, or the tenant rank ceiling, is 0. Creating a role still requires canManageRoles.
@@ -1286,7 +1286,7 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the created resource.
 			 */
-			id?: string;
+			id: string;
 		};
 		/** @description Request to create a new custom role. */
 		CreateRoleRequest: {
@@ -1335,11 +1335,11 @@ export interface components {
 			/** @description The refresh token, or null if this was a link-only operation. */
 			refreshToken?: null | string;
 			/** @description Whether a new user account was created during this flow. */
-			isNewUser?: boolean;
+			isNewUser: boolean;
 			/** @description The provider name that was used. */
-			provider?: string;
+			provider: string;
 			/** @description Whether this was an account-linking operation (user was already logged in). */
-			isLinkOnly?: boolean;
+			isLinkOnly: boolean;
 		};
 		/** @description Request to initiate an external OAuth2 authorization flow. */
 		ExternalChallengeRequest: {
@@ -1354,14 +1354,14 @@ export interface components {
 		/** @description Response containing the OAuth2 authorization URL to redirect the user to. */
 		ExternalChallengeResponse: {
 			/** @description The provider's authorization URL that the client should navigate to. */
-			authorizationUrl?: string;
+			authorizationUrl: string;
 		};
 		/** @description Represents an available external authentication provider. */
 		ExternalProviderResponse: {
 			/** @description The provider identifier (e.g. "Google", "GitHub"). */
-			name?: string;
+			name: string;
 			/** @description The human-readable display name. */
-			displayName?: string;
+			displayName: string;
 		};
 		/** @description Request to unlink an external provider from the current user's account. */
 		ExternalUnlinkRequest: {
@@ -1380,9 +1380,9 @@ export interface components {
 		/** @description Represents a single job execution history entry. */
 		JobExecutionResponse: {
 			/** @description The background job identifier for this execution. */
-			jobId?: string;
+			jobId: string;
 			/** @description The execution status (e.g. "Succeeded", "Failed", "Processing"). */
-			status?: string;
+			status: string;
 			/**
 			 * Format: date-time
 			 * @description When the execution started.
@@ -1396,60 +1396,60 @@ export interface components {
 		/** @description Paginated response containing a list of audit events. */
 		ListAuditEventsResponse: {
 			/** @description The audit events for the current page. */
-			items?: components['schemas']['AuditEventResponse'][];
+			items: components['schemas']['AuditEventResponse'][];
 			/**
 			 * Format: int32
 			 * @description The total number of items (across all pages).
 			 */
-			totalCount?: number;
+			totalCount: number;
 			/**
 			 * Format: int32
 			 * @description The current page number.
 			 */
-			pageNumber?: number;
+			pageNumber: number;
 			/**
 			 * Format: int32
 			 * @description The number of items per page.
 			 */
-			pageSize?: number;
+			pageSize: number;
 			/**
 			 * Format: int32
 			 * @description The total number of pages.
 			 */
-			totalPages?: number;
+			totalPages: number;
 			/** @description Indicates if there is a previous page. */
-			hasPreviousPage?: boolean;
+			hasPreviousPage: boolean;
 			/** @description Indicates if there is a next page. */
-			hasNextPage?: boolean;
+			hasNextPage: boolean;
 		};
 		/** @description Paginated response containing a list of admin user records. */
 		ListUsersResponse: {
 			/** @description The users for the current page. */
-			items?: components['schemas']['AdminUserResponse'][];
+			items: components['schemas']['AdminUserResponse'][];
 			/**
 			 * Format: int32
 			 * @description The total number of items (across all pages).
 			 */
-			totalCount?: number;
+			totalCount: number;
 			/**
 			 * Format: int32
 			 * @description The current page number.
 			 */
-			pageNumber?: number;
+			pageNumber: number;
 			/**
 			 * Format: int32
 			 * @description The number of items per page.
 			 */
-			pageSize?: number;
+			pageSize: number;
 			/**
 			 * Format: int32
 			 * @description The total number of pages.
 			 */
-			totalPages?: number;
+			totalPages: number;
 			/** @description Indicates if there is a previous page. */
-			hasPreviousPage?: boolean;
+			hasPreviousPage: boolean;
 			/** @description Indicates if there is a next page. */
-			hasNextPage?: boolean;
+			hasNextPage: boolean;
 		};
 		/** @description Represents a user login request with credentials. */
 		LoginRequest: {
@@ -1466,17 +1466,17 @@ export interface components {
 		/** @description Represents an OAuth provider's configuration state for admin display. */
 		OAuthProviderConfigResponse: {
 			/** @description The provider identifier (e.g. "Google", "GitHub"). */
-			provider?: string;
+			provider: string;
 			/** @description The human-readable display name. */
-			displayName?: string;
+			displayName: string;
 			/** @description Whether the provider is currently enabled for login. */
-			isEnabled?: boolean;
+			isEnabled: boolean;
 			/** @description The OAuth client ID, or null if not configured. */
 			clientId?: null | string;
 			/** @description Whether a client secret is stored. */
-			hasClientSecret?: boolean;
+			hasClientSecret: boolean;
 			/** @description Where the configuration comes from: "database" or "unconfigured". */
-			source?: string;
+			source: string;
 			/**
 			 * Format: date-time
 			 * @description When the DB record was last updated, or null.
@@ -1491,14 +1491,14 @@ export interface components {
 		/** @description A group of permissions belonging to the same category. */
 		PermissionGroupResponse: {
 			/** @description The category name (e.g. "Users", "Roles"). */
-			category?: string;
+			category: string;
 			/**
 			 * @description The scope shared by every permission in this category. Platform permissions can only be
 			 *     granted to a Platform role.
 			 */
-			scope?: components['schemas']['RoleScope'];
+			scope: components['schemas']['RoleScope'];
 			/** @description The permission values in this category. */
-			permissions?: string[];
+			permissions: string[];
 		};
 		ProblemDetails: {
 			type?: null | string;
@@ -1519,24 +1519,24 @@ export interface components {
 			 * Format: int32
 			 * @description The lowest allowed rank, always 0.
 			 */
-			min?: number;
+			min: number;
 			/**
 			 * Format: int32
 			 * @description The highest allowed rank.
 			 */
-			max?: number;
+			max: number;
 			/**
 			 * @description Whether max comes from the lowest platform role rank (the tenant rank ceiling) rather than
 			 *     from the caller's own rank.
 			 */
-			limitedByCeiling?: boolean;
+			limitedByCeiling: boolean;
 		};
 		/** @description Detailed recurring job response including execution history. */
 		RecurringJobDetailResponse: {
 			/** @description The unique job identifier. */
-			id?: string;
+			id: string;
 			/** @description The cron expression for the job schedule. */
-			cron?: string;
+			cron: string;
 			/**
 			 * Format: date-time
 			 * @description The next scheduled execution time, or null if paused.
@@ -1550,21 +1550,21 @@ export interface components {
 			/** @description The status of the most recent execution. */
 			lastStatus?: null | string;
 			/** @description Whether the job is currently paused. */
-			isPaused?: boolean;
+			isPaused: boolean;
 			/**
 			 * Format: date-time
 			 * @description When the job was registered.
 			 */
 			createdAt?: null | string;
 			/** @description Recent execution history entries. */
-			executionHistory?: components['schemas']['JobExecutionResponse'][];
+			executionHistory: components['schemas']['JobExecutionResponse'][];
 		};
 		/** @description Represents a recurring job summary for list views. */
 		RecurringJobResponse: {
 			/** @description The unique job identifier. */
-			id?: string;
+			id: string;
 			/** @description The cron expression for the job schedule. */
-			cron?: string;
+			cron: string;
 			/**
 			 * Format: date-time
 			 * @description The next scheduled execution time, or null if paused.
@@ -1578,7 +1578,7 @@ export interface components {
 			/** @description The status of the most recent execution. */
 			lastStatus?: null | string;
 			/** @description Whether the job is currently paused. */
-			isPaused?: boolean;
+			isPaused: boolean;
 			/**
 			 * Format: date-time
 			 * @description When the job was registered.
@@ -1618,7 +1618,7 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the newly created user.
 			 */
-			id?: string;
+			id: string;
 		};
 		/** @description Represents a request to reset a password using an opaque email token. */
 		ResetPasswordRequest: {
@@ -1642,39 +1642,39 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the role.
 			 */
-			id?: string;
+			id: string;
 			/** @description The name of the role. */
-			name?: string;
+			name: string;
 			/** @description An optional description of the role's purpose. */
 			description?: null | string;
 			/** @description Whether this is a system-defined role that cannot be deleted or renamed. */
-			isSystem?: boolean;
+			isSystem: boolean;
 			/**
 			 * @description The permissions this role effectively grants. Platform permissions stored on a tenant role
 			 *     and unknown values are left out, so saving this list back removes them.
 			 */
-			permissions?: string[];
+			permissions: string[];
 			/**
 			 * Format: int32
 			 * @description The number of users assigned to this role.
 			 */
-			userCount?: number;
+			userCount: number;
 			/**
 			 * Format: int32
 			 * @description The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
 			 */
-			rank?: number;
+			rank: number;
 			/**
 			 * @description The authority scope of the role: Tenant for tenant administration (Admin, User and every
 			 *     custom role) or Platform for platform operation (built-in system roles only). Permissions of
 			 *     a Platform permission group can only be granted to a Platform role.
 			 */
-			scope?: components['schemas']['RoleScope'];
+			scope: components['schemas']['RoleScope'];
 			/**
 			 * @description Whether the role implicitly grants every permission. Only a Platform role can; always false
 			 *     for a Tenant role.
 			 */
-			grantsAllPermissions?: boolean;
+			grantsAllPermissions: boolean;
 			/**
 			 * @description Whether the caller may rename, re-rank, delete or change the permissions of this role: they
 			 *     hold the roles.manage permission, their hierarchy rank is strictly above the role's rank, and
@@ -1683,14 +1683,14 @@ export interface components {
 			 *     strictly below the caller's rank, and a role with assigned users cannot be deleted (see
 			 *     userCount). Server-authoritative.
 			 */
-			canManage?: boolean;
+			canManage: boolean;
 			/**
 			 * @description Whether the caller may edit this role's description. Requires the roles.manage permission, and
 			 *     then either canManage or the caller holding the role themselves. Server-authoritative.
 			 */
-			canEditDescription?: boolean;
+			canEditDescription: boolean;
 			/** @description Whether the caller holds this role. */
-			heldByCaller?: boolean;
+			heldByCaller: boolean;
 			/**
 			 * @description Why the caller cannot manage this role, or null when canManage is true. Checked in order:
 			 *     RankAboveCaller (the role ranks above the caller), RankEqualsCaller (the same rank; managing
@@ -1703,7 +1703,7 @@ export interface components {
 			 * @description The permissions this role grants that the caller does not hold. Empty unless lockReason is
 			 *     PermissionsNotHeld; empty with that reason means the role grants all permissions.
 			 */
-			missingPermissions?: string[];
+			missingPermissions: string[];
 			/**
 			 * @description The ranks the caller may give this role, or null when its rank cannot be changed: the caller
 			 *     cannot manage the role, or it is a system role. A rank outside the range fails with
@@ -1721,7 +1721,7 @@ export interface components {
 			 *     holds. Empty unless canManage is true and the role is not the platform operator role, whose
 			 *     permissions are fixed. Saving any other permission fails.
 			 */
-			grantablePermissions?: string[];
+			grantablePermissions: string[];
 		};
 		/** @enum {string} */
 		RoleLockReason:
@@ -1752,9 +1752,9 @@ export interface components {
 			/** @description The anchor role's name, or null when there is no anchor. */
 			anchorRoleName?: null | string;
 			/** @description Where the place is relative to the anchor: Above, SameAs, Below or NoAuthority. */
-			placement?: components['schemas']['RolePlacement'];
+			placement: components['schemas']['RolePlacement'];
 			/** @description Whether the caller may move the role here. Server-authoritative. */
-			canPlace?: boolean;
+			canPlace: boolean;
 			/**
 			 * @description Why the caller cannot move the role here, or null when canPlace is true. Checked in order:
 			 *     RolesManageNotHeld (the caller lacks roles.manage), SystemRoleFixed (a system or platform role
@@ -1768,13 +1768,13 @@ export interface components {
 			 */
 			lockReason?: null | components['schemas']['RolePlacementLockReason'];
 			/** @description Whether the role is already here. */
-			isCurrent?: boolean;
+			isCurrent: boolean;
 			/**
 			 * Format: int32
 			 * @description How many other roles the move would shift to make room (their order never changes); 0 unless
 			 *     canPlace is true.
 			 */
-			respacedRoleCount?: number;
+			respacedRoleCount: number;
 		};
 		/** @description The places the caller could move a role to, top to bottom. */
 		RolePlacementsResponse: {
@@ -1782,19 +1782,19 @@ export interface components {
 			 * Format: uuid
 			 * @description The role the places are for.
 			 */
-			roleId?: string;
+			roleId: string;
 			/**
 			 * Format: int32
 			 * @description The role's current rank.
 			 */
-			currentRank?: number;
+			currentRank: number;
 			/**
 			 * @description The places, highest first: Above the top level, then SameAs and Below each level, then
 			 *     NoAuthority. Rank 0 is offered only as NoAuthority. The role's current place is listed once,
 			 *     with isCurrent true: as SameAs another role of its level, as SameAs with a null anchor when the
 			 *     role is alone on its level, or as NoAuthority at rank 0. Empty for a platform role.
 			 */
-			options?: components['schemas']['RolePlacementOptionResponse'][];
+			options: components['schemas']['RolePlacementOptionResponse'][];
 		};
 		/** @description The outcome of moving a role. */
 		RolePositionResponse: {
@@ -1804,12 +1804,12 @@ export interface components {
 			 *     the place (respacedRoleIds is then empty), or when making room only shifted other roles, such as
 			 *     lowering a tied partner to put the role on a new level above it.
 			 */
-			rank?: number;
+			rank: number;
 			/**
 			 * @description The other roles whose rank was shifted to make room, ordered by id. Their order relative to
 			 *     each other and to every other role is unchanged.
 			 */
-			respacedRoleIds?: string[];
+			respacedRoleIds: string[];
 		};
 		/**
 		 * @description A reference to a role by id, with its display name. Match roles by id: names can repeat across
@@ -1820,9 +1820,9 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the role.
 			 */
-			id?: string;
+			id: string;
 			/** @description The name of the role. */
-			name?: string;
+			name: string;
 		};
 		/** @enum {string} */
 		RoleScope: 'Tenant' | 'Platform';
@@ -1878,9 +1878,9 @@ export interface components {
 		/** @description Response containing the shared key and authenticator URI for 2FA setup. */
 		TwoFactorSetupResponse: {
 			/** @description The base32-encoded shared secret for manual entry into an authenticator app. */
-			sharedKey?: string;
+			sharedKey: string;
 			/** @description The otpauth:// URI for QR code scanning by authenticator apps. */
-			authenticatorUri?: string;
+			authenticatorUri: string;
 		};
 		/** @description Request to verify a TOTP code and complete 2FA setup. */
 		TwoFactorVerifySetupRequest: {
@@ -1890,7 +1890,7 @@ export interface components {
 		/** @description Response containing recovery codes after enabling 2FA or regenerating codes. */
 		TwoFactorVerifySetupResponse: {
 			/** @description The one-time recovery codes. Each code can only be used once. Store them securely. */
-			recoveryCodes?: string[];
+			recoveryCodes: string[];
 		};
 		/** @description Request body for creating or updating an OAuth provider's configuration. */
 		UpdateOAuthProviderRequest: {
@@ -1934,11 +1934,11 @@ export interface components {
 			 * Format: uuid
 			 * @description The unique identifier of the user.
 			 */
-			id?: string;
+			id: string;
 			/** @description The username of the user (same as email). */
-			username?: string;
+			username: string;
 			/** @description The email address of the user (same as username). */
-			email?: string;
+			email: string;
 			/** @description The first name of the user. */
 			firstName?: null | string;
 			/** @description The last name of the user. */
@@ -1948,19 +1948,19 @@ export interface components {
 			/** @description A short biography or description of the user. */
 			bio?: null | string;
 			/** @description Whether the user has an uploaded avatar image. */
-			hasAvatar?: boolean;
+			hasAvatar: boolean;
 			/** @description The roles assigned to the user. */
-			roles?: string[];
+			roles: string[];
 			/** @description The atomic permissions granted to the user through their roles. */
-			permissions?: string[];
+			permissions: string[];
 			/** @description Whether the user's email address has been confirmed. */
-			emailConfirmed?: boolean;
+			emailConfirmed: boolean;
 			/** @description Whether the user has two-factor authentication enabled. */
-			twoFactorEnabled?: boolean;
+			twoFactorEnabled: boolean;
 			/** @description External OAuth2 providers linked to this account. */
-			linkedProviders?: string[];
+			linkedProviders: string[];
 			/** @description Whether the user has a password set (false for OAuth-only accounts). */
-			hasPassword?: boolean;
+			hasPassword: boolean;
 		};
 		/**
 		 * @description What the caller may do with one user's roles and account, computed by the same rules the user
@@ -1972,47 +1972,47 @@ export interface components {
 			 *     SameRank or TargetOutranks. An open set: later versions may add values,
 			 *     so treat a value you do not know as the caller not outranking the user.
 			 */
-			relation?: components['schemas']['UserHierarchyRelation'];
+			relation: components['schemas']['UserHierarchyRelation'];
 			/**
 			 * Format: int32
 			 * @description The caller's hierarchy rank. Today this combines platform and tenant roles; a later
 			 *     multi-tenant version reports them separately.
 			 */
-			callerRank?: number;
+			callerRank: number;
 			/**
 			 * Format: int32
 			 * @description The user's hierarchy rank: the highest rank among the roles they hold, or 0 without roles.
 			 *     Combined the same way as callerRank.
 			 */
-			targetRank?: number;
+			targetRank: number;
 			/**
 			 * @description The roles the caller holds at callerRank, sorted by name. Several when roles tie, empty when
 			 *     the caller holds no roles.
 			 */
-			callerHighestRoles?: components['schemas']['RoleReferenceResponse'][];
+			callerHighestRoles: components['schemas']['RoleReferenceResponse'][];
 			/**
 			 * @description The roles the user holds at targetRank, sorted by name. Several when roles tie, empty when the
 			 *     user holds no roles.
 			 */
-			targetHighestRoles?: components['schemas']['RoleReferenceResponse'][];
+			targetHighestRoles: components['schemas']['RoleReferenceResponse'][];
 			/**
 			 * @description Whether the caller outranks the user and holds users.manage (lock, unlock, delete, verify
 			 *     email, send a password reset).
 			 */
-			canManage?: boolean;
+			canManage: boolean;
 			/** @description Whether the caller outranks the user and holds users.assign_roles. */
-			canAssignRoles?: boolean;
+			canAssignRoles: boolean;
 			/** @description Whether the caller outranks the user and holds users.manage_2fa. */
-			canManageTwoFactor?: boolean;
+			canManageTwoFactor: boolean;
 			/** @description Whether the caller may read the user's audit trail: their own, or that of a user they outrank. */
-			canViewAuditTrail?: boolean;
+			canViewAuditTrail: boolean;
 			/** @description The roles the user holds, ordered by rank, highest first, then by name (ordinal). */
-			currentRoles?: components['schemas']['AssignedRoleResponse'][];
+			currentRoles: components['schemas']['AssignedRoleResponse'][];
 			/**
 			 * @description Every role the user does not hold, in the same order. Empty unless the caller holds
 			 *     users.assign_roles.
 			 */
-			assignableRoles?: components['schemas']['AssignableRoleResponse'][];
+			assignableRoles: components['schemas']['AssignableRoleResponse'][];
 		};
 		/** @description Represents a request to verify an email address using an opaque email token. */
 		VerifyEmailRequest: {

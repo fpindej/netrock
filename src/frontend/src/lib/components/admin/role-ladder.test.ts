@@ -24,6 +24,7 @@ function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}
 		scope: 'Tenant',
 		userCount: 2,
 		permissions: [],
+		grantsAllPermissions: false,
 		canManage: false,
 		canEditDescription: false,
 		heldByCaller: false,

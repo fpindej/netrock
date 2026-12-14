@@ -26,6 +26,7 @@ internal static class WebApplicationBuilderExtensions
             opt.AddSchemaTransformer<EnumSchemaTransformer>();
             opt.AddSchemaTransformer<NumericSchemaTransformer>();
             opt.AddSchemaTransformer<ProblemDetailsSchemaTransformer>();
+            opt.AddSchemaTransformer<ResponsePropertiesRequiredSchemaTransformer>();
         });
 
         return builder;

@@ -101,28 +101,38 @@ describe('RolePermissionEditor', () => {
 /** Ranks no other number on the page could match, so a leaked rank is easy to spot. */
 const RANKS = { superuser: 9000, admin: 4217, manager: 3109, reviewer: 2551, user: 1733 };
 
-/** A caller holding RoleManager and User, with RoleManager as their highest role. */
-const ROLES: AdminRole[] = [
-	{ id: 'superuser', name: 'Superuser', rank: RANKS.superuser, isSystem: true, scope: 'Platform' },
-	{ id: 'admin', name: 'Admin', rank: RANKS.admin, isSystem: true, scope: 'Tenant' },
-	{
-		id: 'role-manager',
-		name: 'RoleManager',
-		rank: RANKS.manager,
+/** Creates a role as the roles list returns it: a custom tenant role unless overridden. */
+function makeRole(
+	id: string,
+	name: string,
+	rank: number,
+	overrides: Partial<AdminRole> = {}
+): AdminRole {
+	return {
+		id,
+		name,
+		rank,
 		isSystem: false,
 		scope: 'Tenant',
-		heldByCaller: true
-	},
-	{ id: 'reviewer', name: 'Reviewer', rank: RANKS.reviewer, isSystem: false, scope: 'Tenant' },
-	{
-		id: 'user',
-		name: 'User',
-		rank: RANKS.user,
-		isSystem: true,
-		scope: 'Tenant',
-		heldByCaller: true
-	},
-	{ id: 'draft', name: 'Draft', rank: 0, isSystem: false, scope: 'Tenant' }
+		userCount: 0,
+		permissions: [],
+		grantsAllPermissions: false,
+		canManage: false,
+		canEditDescription: false,
+		heldByCaller: false,
+		missingPermissions: [],
+		...overrides
+	};
+}
+
+/** A caller holding RoleManager and User, with RoleManager as their highest role. */
+const ROLES: AdminRole[] = [
+	makeRole('superuser', 'Superuser', RANKS.superuser, { isSystem: true, scope: 'Platform' }),
+	makeRole('admin', 'Admin', RANKS.admin, { isSystem: true }),
+	makeRole('role-manager', 'RoleManager', RANKS.manager, { heldByCaller: true }),
+	makeRole('reviewer', 'Reviewer', RANKS.reviewer),
+	makeRole('user', 'User', RANKS.user, { isSystem: true, heldByCaller: true }),
+	makeRole('draft', 'Draft', 0)
 ];
 
 const AUTHORITY: CallerRoleAuthority = {
@@ -214,13 +224,7 @@ describe('RolePositionCard', () => {
 	});
 
 	it('separates the roles of one level and marks them as links without hover', () => {
-		const support: AdminRole = {
-			id: 'support',
-			name: 'Support Desk',
-			rank: RANKS.user,
-			isSystem: false,
-			scope: 'Tenant'
-		};
+		const support = makeRole('support', 'Support Desk', RANKS.user);
 		const body = renderCard('reviewer', { roles: [...ROLES, support] });
 		expect(visibleText(body)).toContain('User / Support Desk');
 		expect(body).toMatch(/<span[^>]*aria-hidden="true"[^>]*>\/<\/span>/);
@@ -241,13 +245,7 @@ describe('RolePositionCard', () => {
 	});
 
 	it('keeps the This role marker on the own entry of a shared level', () => {
-		const peer: AdminRole = {
-			id: 'peer',
-			name: 'Peer',
-			rank: RANKS.reviewer,
-			isSystem: false,
-			scope: 'Tenant'
-		};
+		const peer = makeRole('peer', 'Peer', RANKS.reviewer);
 		const body = renderCard('reviewer', { roles: [...ROLES, peer] });
 		const own = body.slice(body.indexOf('aria-current="true"'));
 		const row = own.slice(0, own.indexOf('</li>'));
@@ -286,7 +284,10 @@ describe('RolePositionCard', () => {
 
 	it('shows the You badge as the roles page does, on the held role of the caller level', () => {
 		const ladder = render(RoleLadderItem, {
-			props: { role: { ...ROLES[2], heldByCaller: true }, pinRank: RANKS.manager }
+			props: {
+				role: makeRole('role-manager', 'RoleManager', RANKS.manager, { heldByCaller: true }),
+				pinRank: RANKS.manager
+			}
 		}).body;
 		const card = renderCard('reviewer');
 		const badgeClass = (body: string) =>
@@ -303,14 +304,9 @@ describe('RolePositionCard', () => {
 	});
 
 	it('closes the caller level with the You badge when its held role is not named', () => {
-		const drafts: AdminRole[] = ['A', 'B', 'C', 'D'].map((name) => ({
-			id: `draft-${name}`,
-			name: `Draft ${name}`,
-			rank: 0,
-			isSystem: false,
-			scope: 'Tenant',
-			heldByCaller: name === 'D'
-		}));
+		const drafts = ['A', 'B', 'C', 'D'].map((name) =>
+			makeRole(`draft-${name}`, `Draft ${name}`, 0, { heldByCaller: name === 'D' })
+		);
 		const authority: CallerRoleAuthority = { ...AUTHORITY, rank: 0, highestRoles: [] };
 		const roles: AdminRole[] = [...ROLES.map((r) => ({ ...r, heldByCaller: false })), ...drafts];
 		const body = renderCard('user', { roles, authority });
@@ -337,13 +333,9 @@ describe('RolePositionCard', () => {
 	});
 
 	it('names the first few roles of a crowded level and counts the rest', () => {
-		const drafts: AdminRole[] = ['A', 'B', 'C', 'D', 'E'].map((name) => ({
-			id: `draft-${name}`,
-			name: `Draft ${name}`,
-			rank: 0,
-			isSystem: false,
-			scope: 'Tenant'
-		}));
+		const drafts = ['A', 'B', 'C', 'D', 'E'].map((name) =>
+			makeRole(`draft-${name}`, `Draft ${name}`, 0)
+		);
 		const text = visibleText(renderCard('user', { roles: [...ROLES, ...drafts] }));
 		expect(text).toContain('No authority Draft / Draft A / Draft B +3 more');
 		expect(text).not.toContain('Draft E');

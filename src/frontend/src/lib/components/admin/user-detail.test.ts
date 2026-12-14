@@ -17,7 +17,13 @@ import UserManagementCard from './UserManagementCard.svelte';
 const USER: AdminUser = {
 	id: 'target',
 	username: 'target@example.com',
+	email: 'target@example.com',
+	hasAvatar: false,
 	emailConfirmed: true,
+	lockoutEnabled: false,
+	accessFailedCount: 0,
+	isLockedOut: false,
+	twoFactorEnabled: false,
 	roles: ['Compliance Reviewer', 'User']
 };
 
@@ -564,8 +570,14 @@ describe('UserDetailCards', () => {
 	const CALLER = {
 		id: 'caller',
 		username: 'caller@example.com',
+		email: 'caller@example.com',
+		hasAvatar: false,
 		roles: ['Admin'],
-		permissions: ['users.view', 'users.view_pii']
+		permissions: ['users.view', 'users.view_pii'],
+		emailConfirmed: true,
+		twoFactorEnabled: false,
+		linkedProviders: [],
+		hasPassword: true
 	};
 	const TWO_FACTOR_USER: AdminUser = { ...USER, twoFactorEnabled: true };
 

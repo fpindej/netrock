@@ -250,9 +250,9 @@ describe('getRoleEditorState', () => {
 
 describe('getDisplayedRolePermissions', () => {
 	const groups: PermissionGroup[] = [
-		{ category: 'Users', permissions: ['users.view', 'users.manage'] },
-		{ category: 'Roles', permissions: ['roles.view'] },
-		{ category: 'Empty' }
+		{ category: 'Users', scope: 'Tenant', permissions: ['users.view', 'users.manage'] },
+		{ category: 'Roles', scope: 'Tenant', permissions: ['roles.view'] },
+		{ category: 'Empty', scope: 'Tenant', permissions: [] }
 	];
 
 	it('shows the stored selection for a regular role', () => {

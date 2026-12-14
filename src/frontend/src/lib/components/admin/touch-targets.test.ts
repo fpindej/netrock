@@ -12,7 +12,13 @@ import RolePermissionsSection from './RolePermissionsSection.svelte';
 const USER: AdminUser = {
 	id: 'target',
 	username: 'target@example.com',
+	email: 'target@example.com',
+	hasAvatar: false,
 	emailConfirmed: true,
+	lockoutEnabled: false,
+	accessFailedCount: 0,
+	isLockedOut: false,
+	twoFactorEnabled: false,
 	roles: ['User']
 };
 

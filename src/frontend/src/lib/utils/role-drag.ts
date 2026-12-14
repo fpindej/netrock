@@ -78,7 +78,11 @@ export function getRoleDropTargets(
 				let gap: number | undefined;
 				if (anchorLevel !== undefined) {
 					gap = option.placement === 'Above' ? anchorLevel : anchorLevel + 1;
-				} else if (option.placement === 'Above' && noAuthorityIds.has(anchorId)) {
+				} else if (
+					option.placement === 'Above' &&
+					anchorId !== undefined &&
+					noAuthorityIds.has(anchorId)
+				) {
 					// Above a role at rank 0: the line just above No authority. Nothing sits below it.
 					gap = tenant.length;
 				}

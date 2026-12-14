@@ -13,7 +13,21 @@ import {
 
 /** Creates a tenant role as the roles list returns it. */
 function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
-	return { id: `id-${name}`, name, rank, isSystem: false, scope: 'Tenant', ...overrides };
+	return {
+		id: `id-${name}`,
+		name,
+		rank,
+		isSystem: false,
+		scope: 'Tenant',
+		userCount: 0,
+		permissions: [],
+		grantsAllPermissions: false,
+		canManage: false,
+		canEditDescription: false,
+		heldByCaller: false,
+		missingPermissions: [],
+		...overrides
+	};
 }
 
 // The mock's catalog, in the server's order (rank descending, then name), seen by RoleManager
