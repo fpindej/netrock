@@ -19,6 +19,9 @@ public class EmailVerificationController(
     /// <summary>
     /// Verifies a user's email address using a confirmation token received via email.
     /// </summary>
+    /// <response code="200">Email verified, with no body</response>
+    /// <response code="400">If validation fails (validation_failed), the token is unknown, used or expired, its user no longer exists or Identity rejects it (auth_email_verification_failed), or the email is already verified (auth_email_already_verified)</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("verify")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -40,6 +43,10 @@ public class EmailVerificationController(
     /// Resends a verification email to the current authenticated user.
     /// Fails if the user's email is already verified.
     /// </summary>
+    /// <response code="200">Verification email sent, with no body</response>
+    /// <response code="400">If the account no longer exists (auth_user_not_found) or the email is already verified (auth_email_already_verified)</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [Authorize]
     [HttpPost("resend-verification")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
