@@ -47,9 +47,14 @@ interface StoredDraft {
 	values: Record<string, unknown>;
 }
 
-function getSessionStorage(): Storage | null {
+/**
+ * Returns the named Web Storage, or `null` where it is not defined (SSR) or
+ * where reading it throws (blocked storage).
+ */
+function getStorage(name: 'localStorage' | 'sessionStorage'): Storage | null {
 	try {
-		return globalThis.sessionStorage ?? null;
+		// The DOM types declare both storages as always present; they are not during SSR.
+		return typeof globalThis[name] === 'undefined' ? null : globalThis[name];
 	} catch {
 		return null;
 	}
@@ -74,7 +79,7 @@ function isStoredDraft(value: unknown): value is StoredDraft {
 export function removeLegacyFormDrafts(keys: readonly string[]): void {
 	for (const key of keys) {
 		try {
-			globalThis.localStorage?.removeItem(key);
+			getStorage('localStorage')?.removeItem(key);
 		} catch {
 			/* localStorage may be unavailable */
 		}
@@ -116,7 +121,7 @@ export function createFormDraft<K extends string>(options: FormDraftOptions<K>):
 		clearTimeout(expiryTimer);
 		expiryTimer = undefined;
 		try {
-			getSessionStorage()?.removeItem(key);
+			getStorage('sessionStorage')?.removeItem(key);
 		} catch {
 			/* sessionStorage may be unavailable */
 		}
@@ -124,7 +129,7 @@ export function createFormDraft<K extends string>(options: FormDraftOptions<K>):
 
 	function load(): Partial<Record<K, string>> | null {
 		try {
-			const raw = getSessionStorage()?.getItem(key);
+			const raw = getStorage('sessionStorage')?.getItem(key);
 			if (!raw) return null;
 			const parsed: unknown = JSON.parse(raw);
 			if (!isStoredDraft(parsed)) {
@@ -156,7 +161,7 @@ export function createFormDraft<K extends string>(options: FormDraftOptions<K>):
 			return;
 		}
 		try {
-			const storage = getSessionStorage();
+			const storage = getStorage('sessionStorage');
 			if (!storage) return;
 			const existing = load();
 			if (existing && sameValues(existing, picked)) return;

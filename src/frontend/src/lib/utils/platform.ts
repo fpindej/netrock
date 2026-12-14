@@ -1,24 +1,32 @@
 import { browser } from '$app/environment';
 
+/** navigator.platform is deprecated and typed as always present, but browsers may drop it. */
+function getLegacyPlatform(): string {
+	return typeof navigator.platform === 'string' ? navigator.platform : '';
+}
+
+/** Prefers navigator.userAgentData.platform (modern Chromium), else the legacy platform. */
+function getPlatform(legacyPlatform: string): string {
+	if ('userAgentData' in navigator && navigator.userAgentData) {
+		return (navigator.userAgentData as { platform?: string }).platform ?? '';
+	}
+	return legacyPlatform;
+}
+
 /**
  * Detect if the user is on a Mac/iOS device.
  * Uses navigator.userAgentData.platform when available (modern browsers),
  * with navigator.platform fallback (deprecated but more widely supported).
  */
-function getPlatform(): string {
-	if (!browser) return '';
-	// Modern Chromium browsers expose userAgentData
-	if ('userAgentData' in navigator && navigator.userAgentData) {
-		return (navigator.userAgentData as { platform?: string }).platform ?? '';
-	}
-	return navigator.platform ?? '';
+function detectMac(): boolean {
+	if (!browser) return false;
+	const legacyPlatform = getLegacyPlatform();
+	return (
+		/mac/i.test(getPlatform(legacyPlatform)) ||
+		/iPhone|iPad|iPod/.test(legacyPlatform) ||
+		// Fallback for iPad with desktop mode (reports MacIntel but has touch)
+		(legacyPlatform === 'MacIntel' && navigator.maxTouchPoints > 1)
+	);
 }
 
-const platform = getPlatform();
-
-export const IS_MAC = browser
-	? /mac/i.test(platform) ||
-		/iPhone|iPad|iPod/.test(navigator.platform) ||
-		// Fallback for iPad with desktop mode (reports MacIntel but has touch)
-		(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-	: false;
+export const IS_MAC = detectMac();

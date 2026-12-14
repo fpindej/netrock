@@ -17,7 +17,7 @@ vi.stubGlobal('document', {
 const { healthState, initHealthCheck } = await import('./health.svelte');
 
 describe('health state', () => {
-	let cleanup: () => void;
+	let cleanup: (() => void) | undefined;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -33,6 +33,7 @@ describe('health state', () => {
 
 	afterEach(() => {
 		cleanup?.();
+		cleanup = undefined;
 		vi.useRealTimers();
 		vi.unstubAllGlobals();
 	});

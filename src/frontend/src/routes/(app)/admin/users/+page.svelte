@@ -14,7 +14,7 @@
 
 	let { data }: { data: PageData } = $props();
 
-	let searchInput = $state(data.search ?? '');
+	let searchInput = $state(data.search);
 	let searchTimeout: ReturnType<typeof setTimeout>;
 	let inviteDialogOpen = $state(false);
 

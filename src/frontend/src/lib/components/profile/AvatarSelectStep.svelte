@@ -41,7 +41,7 @@
 		const file = input.files?.[0];
 		if (file) onfileselect(file);
 		// Reset so re-selecting the same file triggers change
-		if (input) input.value = '';
+		input.value = '';
 	}
 
 	function handleDrop(e: DragEvent) {
