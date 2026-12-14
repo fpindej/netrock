@@ -15,7 +15,7 @@
 	"oauth_callback_backToLogin": "Back to login",
 	"oauth_callback_providerDenied": "Access was denied. Please try again or use another sign-in method.",
 	"oauth_callback_alreadyLinked": "This external account is already linked to another user.",
-	"oauth_callback_emailNotVerified": "Your email must be verified before linking an external account. Please verify your email first.",
+	"oauth_callback_emailNotVerified": "We could not sign you in with this provider automatically. Sign in or create an account another way, verify your email if prompted, then connect this provider in Settings under Connected Accounts.",
 	"oauth_callback_stateExpired": "The sign-in session has expired. Please try again.",
 	"oauth_callback_invalidState": "The sign-in request is invalid or was already used. Please try again.",
 	"oauth_callback_providerError": "The sign-in provider returned an error. Please try again later.",

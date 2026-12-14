@@ -167,7 +167,7 @@ internal class ExternalAuthService(
         var user = await userManager.FindByIdAsync(userId.Value.ToString());
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.NotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         var logins = await userManager.GetLoginsAsync(user);
@@ -235,7 +235,7 @@ internal class ExternalAuthService(
         var user = await userManager.FindByIdAsync(userId.Value.ToString());
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.NotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         if (await userManager.HasPasswordAsync(user))
@@ -355,7 +355,7 @@ internal class ExternalAuthService(
         if (user is null)
         {
             return Result<ExternalCallbackOutput>.Failure(
-                ErrorMessages.Auth.UserNotFound, ErrorType.NotFound);
+                ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         var addResult = await userManager.AddLoginAsync(user,
@@ -380,6 +380,19 @@ internal class ExternalAuthService(
         string provider, ExternalUserInfo externalUser,
         bool useCookies, CancellationToken cancellationToken)
     {
+        // Rejected before the email lookup, so the answer is the same whether or not an account exists, and
+        // an unverified email can never create (squat) an account. An already linked login never gets here:
+        // it signs in by provider key in HandleExistingLinkAsync.
+        if (!externalUser.EmailVerified)
+        {
+            await auditService.LogAsync(AuditActions.ExternalLoginFailure,
+                metadata: JsonSerializer.Serialize(new { provider, reason = "provider_email_not_verified" }),
+                ct: cancellationToken);
+
+            return Result<ExternalCallbackOutput>.Failure(
+                ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation);
+        }
+
         var existingUser = await userManager.FindByEmailAsync(externalUser.Email);
 
         if (existingUser is not null)
@@ -388,16 +401,6 @@ internal class ExternalAuthService(
             {
                 await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: existingUser.Id,
                     metadata: JsonSerializer.Serialize(new { provider, reason = "email_not_verified" }),
-                    ct: cancellationToken);
-
-                return Result<ExternalCallbackOutput>.Failure(
-                    ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation);
-            }
-
-            if (!externalUser.EmailVerified)
-            {
-                await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: existingUser.Id,
-                    metadata: JsonSerializer.Serialize(new { provider, reason = "provider_email_not_verified" }),
                     ct: cancellationToken);
 
                 return Result<ExternalCallbackOutput>.Failure(
@@ -449,7 +452,8 @@ internal class ExternalAuthService(
         {
             UserName = externalUser.Email,
             Email = externalUser.Email,
-            EmailConfirmed = externalUser.EmailVerified,
+            // HandleUnauthenticatedAsync admits only a provider-verified email
+            EmailConfirmed = true,
             FirstName = externalUser.FirstName,
             LastName = externalUser.LastName
         };

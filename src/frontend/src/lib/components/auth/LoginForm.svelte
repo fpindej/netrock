@@ -70,8 +70,7 @@
 						onRateLimited: () => shake.trigger(),
 						onError() {
 							const errorMessage = getErrorMessage(apiError, m.auth_login_error(), {
-								auth_login_invalid_credentials: m.auth_login_invalidCredentials,
-								auth_login_account_locked: m.auth_login_accountLocked
+								auth_login_invalid_credentials: m.auth_login_invalidCredentials
 							});
 							toast.error(m.auth_login_failed(), { description: errorMessage });
 							shake.trigger();

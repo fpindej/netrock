@@ -12,7 +12,9 @@ namespace MyProject.Infrastructure.Features.Authentication.Services.ExternalProv
 /// Facebook OAuth2 authentication provider.
 /// Exchanges authorization codes via the Graph API token endpoint, then calls the
 /// <c>/me</c> endpoint with the access token to retrieve user identity.
-/// Facebook only returns verified emails, so <c>email_verified</c> is always <c>true</c>.
+/// The Graph API exposes no per-response verification signal for the email, so it is always
+/// reported as unverified: it never auto-links by email and never creates an account, so it
+/// signs in only through a login linked in Settings.
 /// </summary>
 internal sealed class FacebookAuthProvider(
     IHttpClientFactory httpClientFactory,
@@ -117,7 +119,7 @@ internal sealed class FacebookAuthProvider(
 
     /// <summary>
     /// Calls the Facebook Graph API /me endpoint to retrieve user identity.
-    /// Facebook only provides verified emails, so email_verified is always true.
+    /// The email is reported as unverified because Facebook gives no proof that the user owns it.
     /// </summary>
     private async Task<ExternalUserInfo> GetUserInfoAsync(
         HttpClient httpClient, string accessToken, CancellationToken cancellationToken)
@@ -141,7 +143,7 @@ internal sealed class FacebookAuthProvider(
         return new ExternalUserInfo(
             userInfo.Id ?? throw new InvalidOperationException("Facebook userinfo missing 'id' field."),
             userInfo.Email ?? throw new InvalidOperationException("Facebook userinfo missing 'email' field."),
-            true,
+            false,
             userInfo.FirstName,
             userInfo.LastName);
     }

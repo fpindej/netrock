@@ -25,9 +25,9 @@ public static class ErrorMessages
     /// </summary>
     public static class Auth
     {
-        public static readonly Error LoginInvalidCredentials = new("auth_login_invalid_credentials", "Invalid username or password.");
+        public static readonly Error LoginInvalidCredentials = new("auth_login_invalid_credentials", "Invalid username or password. Repeated failures temporarily lock the account and email its owner.");
         public static readonly Error LoginAccountLocked = new("auth_login_account_locked", "Account is temporarily locked. Please try again later or contact an administrator.");
-        public static readonly Error RegisterRoleAssignFailed = new("auth_register_role_assign_failed", "Account was created but role assignment failed. Please contact an administrator.");
+        public static readonly Error RegisterRoleAssignFailed = new("auth_register_role_assign_failed", "Registration could not be completed. Please try again.");
         public static readonly Error TokenMissing = new("auth_token_missing", "Refresh token is missing.");
         public static readonly Error TokenNotFound = new("auth_token_not_found", "Refresh token not found.");
         public static readonly Error TokenInvalidated = new("auth_token_invalidated", "Refresh token has been invalidated.");
@@ -233,7 +233,7 @@ public static class ErrorMessages
         public static readonly Error ProviderNotConfigured = new("external_auth_provider_not_configured", "The requested authentication provider is not configured.");
         public static readonly Error InvalidState = new("external_auth_invalid_state", "Invalid or missing OAuth state token.");
         public static readonly Error StateExpired = new("external_auth_state_expired", "OAuth state token has expired. Please try again.");
-        public static readonly Error EmailNotVerified = new("external_auth_email_not_verified", "Your email address must be verified before linking an external account. Please verify your email first.");
+        public static readonly Error EmailNotVerified = new("external_auth_email_not_verified", "This sign-in could not be linked automatically. Sign in another way, verify your email if prompted, then connect this provider from your account settings.");
         public static readonly Error AlreadyLinkedToOtherUser = new("external_auth_already_linked_to_other_user", "This external account is already linked to another user.");
         public static readonly Error ProviderNotLinked = new("external_auth_provider_not_linked", "This provider is not linked to your account.");
         public static readonly Error CannotUnlinkLastMethod = new("external_auth_cannot_unlink_last_method", "Cannot unlink this provider because it is your only sign-in method. Set a password first.");

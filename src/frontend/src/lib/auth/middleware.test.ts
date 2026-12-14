@@ -114,7 +114,10 @@ describe('createAuthMiddleware', () => {
 		['two_factor_invalid_code', 'http://localhost/api/auth/login/2fa', 'POST'],
 		['auth_token_missing', 'http://localhost/api/auth/other', 'POST'],
 		['auth_login_invalid_credentials', 'http://localhost/api/users', 'GET'],
-		['user_not_authenticated', 'http://localhost/api/users/me', 'PATCH']
+		['user_not_authenticated', 'http://localhost/api/users/me', 'PATCH'],
+		['auth_user_not_found', 'http://localhost/api/auth/password/change', 'POST'],
+		['auth_user_not_found', 'http://localhost/api/auth/email/resend-verification', 'POST'],
+		['auth_user_not_found', 'http://localhost/api/auth/two-factor/login', 'POST']
 	])('business 401 (%s) on %s - no refresh, no retry', async (code, url, method) => {
 		const fetchFn = vi.fn<typeof fetch>();
 		const onAuthFailure = vi.fn();

@@ -356,6 +356,42 @@ public class FluidEmailTemplateRendererTests
 
     #endregion
 
+    #region AccountLocked
+
+    [Fact]
+    public void AccountLocked_RendersSubjectDurationAndForgotPasswordUrl()
+    {
+        var model = new AccountLockedModel("5 minutes", "https://example.com/forgot-password");
+
+        var result = _sut.Render("account-locked", model);
+
+        Assert.Equal("Your Account Is Temporarily Locked", result.Subject);
+        Assert.Contains("unlocks automatically in 5 minutes", result.HtmlBody);
+        Assert.Contains("href=\"https://example.com/forgot-password\"", result.HtmlBody);
+        Assert.NotNull(result.PlainTextBody);
+        Assert.Contains("unlocks automatically in 5 minutes", result.PlainTextBody);
+        Assert.Contains("https://example.com/forgot-password", result.PlainTextBody);
+    }
+
+    #endregion
+
+    #region AdminLockAccount
+
+    [Fact]
+    public void AdminLockAccount_RendersSubjectAndContactAdministratorText()
+    {
+        var result = _sut.Render("admin-lock-account", new AdminLockAccountModel());
+
+        Assert.Equal("Your Account Has Been Locked", result.Subject);
+        Assert.Contains("An administrator has locked your account", result.HtmlBody);
+        Assert.Contains("contact your administrator", result.HtmlBody);
+        Assert.NotNull(result.PlainTextBody);
+        Assert.Contains("An administrator has locked your account", result.PlainTextBody);
+        Assert.Contains("contact your administrator", result.PlainTextBody);
+    }
+
+    #endregion
+
     #region EndToEnd
 
     [Fact]

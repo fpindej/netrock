@@ -10,7 +10,7 @@ Copy the `AdminMutations` policy end to end:
 - `src/backend/MyProject.WebApi/Shared/RateLimitPolicies.cs`: the constant (kebab-case name).
 - `src/backend/MyProject.WebApi/Options/RateLimitingOptions.cs`: a nested `{Name}LimitOptions : FixedWindowPolicyOptions` with ctor defaults, plus a `[Required] [ValidateObjectMembers]` property.
 - `src/backend/MyProject.WebApi/Extensions/RateLimiterExtensions.cs`: register with `AddIpPolicy` (anonymous endpoints, partitioned by IP) or `AddUserPolicy` (authenticated, partitioned by user).
-- The endpoint, as in `src/backend/MyProject.WebApi/Features/Admin/JobsController.cs`: `[EnableRateLimiting(RateLimitPolicies.X)]`, `[ProducesResponseType(StatusCodes.Status429TooManyRequests)]` without `typeof`, and a `/// <response code="429">` doc line.
+- The endpoint, as in `src/backend/MyProject.WebApi/Features/Admin/JobsController.cs`: `[EnableRateLimiting(RateLimitPolicies.X)]` only. No `[ProducesResponseType]` or `/// <response code="429">`: `PipelineResponsesOperationTransformer` (`Features/OpenApi/Transformers`) declares 429 on every operation without `[DisableRateLimiting]`, since the global limiter covers them all.
 
 ## Traps
 

@@ -4,15 +4,18 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MyProject.Api.Tests.Fixtures;
+using MyProject.Shared;
+using MyProject.WebApi.Shared;
 
 namespace MyProject.Api.Tests.OpenApi;
 
-public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixture<CustomWebApplicationFactory>
+public partial class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixture<CustomWebApplicationFactory>
 {
     [Theory]
     [InlineData("AdminRoleResponse", "lockReason", "treat a value you do not know as locked")]
@@ -116,6 +119,40 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
         Assert.True(duplicates.Count == 0, $"Duplicate operationIds: {string.Join("; ", duplicates)}");
     }
 
+    [Fact]
+    public async Task EveryOperation_HasAOneLineSummary()
+    {
+        // Scalar titles each operation by its summary and v1.d.ts opens its JSDoc with it, so the summary is one
+        // short sentence; the details go in /// <remarks>, which the generator maps to the operation description
+        const int maxLength = 80;
+        var operations = await GetOperationsAsync();
+
+        var invalid = operations
+            .Select(operation => (operation.Location, Summary: operation.Node?["summary"]?.GetValue<string>() ?? string.Empty))
+            .Where(operation => string.IsNullOrWhiteSpace(operation.Summary)
+                                || operation.Summary.Length > maxLength
+                                || operation.Summary.Contains('\n')
+                                || SentenceBreak().IsMatch(operation.Summary))
+            .Select(operation => $"{operation.Location} ({operation.Summary.Length} chars): {operation.Summary}")
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(invalid.Count == 0,
+            $"Operation summaries that are missing, over {maxLength} chars, wrapped or more than one sentence " +
+            $"(move the details into /// <remarks>): {string.Join("; ", invalid)}");
+    }
+
+    [Theory]
+    [InlineData("/api/v1/admin/users/{id}/roles", "post", "The caller must outrank the target user")]
+    [InlineData("/api/auth/password/forgot", "post", "to prevent user enumeration")]
+    [InlineData("/api/v1/admin/roles/{id}/placements", "get", "`canPlace`")]
+    public async Task OperationRemarks_AreTheOperationDescription(string path, string method, string expectedText)
+    {
+        var spec = await GetSpecAsync();
+
+        Assert.Contains(expectedText, spec?["paths"]?[path]?[method]?["description"]?.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("/api/auth/login", "post", "Auth_Login")]
     [InlineData("/api/auth/two-factor/login", "post", "TwoFactor_Login")]
@@ -155,9 +192,14 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
 
     [Theory]
     [InlineData("post", "/api/auth/external/callback", "401")]
-    [InlineData("post", "/api/auth/external/callback", "404")]
-    [InlineData("post", "/api/auth/external/unlink", "404")]
-    [InlineData("post", "/api/auth/external/set-password", "404")]
+    [InlineData("post", "/api/auth/external/unlink", "401")]
+    [InlineData("post", "/api/auth/external/set-password", "401")]
+    [InlineData("post", "/api/auth/password/change", "401")]
+    [InlineData("post", "/api/auth/email/resend-verification", "401")]
+    [InlineData("post", "/api/auth/password/forgot", "204")]
+    [InlineData("post", "/api/auth/password/reset", "204")]
+    [InlineData("post", "/api/auth/email/verify", "204")]
+    [InlineData("post", "/api/auth/email/resend-verification", "204")]
     [InlineData("post", "/api/auth/logout", "429")]
     [InlineData("get", "/api/auth/external/providers", "429")]
     public async Task Auth_DeclaresReachableStatus(string method, string path, string status)
@@ -165,6 +207,183 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
         var spec = await GetSpecAsync();
 
         Assert.NotNull(spec?["paths"]?[path]?[method]?["responses"]?[status]);
+    }
+
+    [Theory]
+    [InlineData("post", "/api/auth/external/callback", "404")]
+    [InlineData("post", "/api/auth/external/unlink", "404")]
+    [InlineData("post", "/api/auth/external/set-password", "404")]
+    [InlineData("post", "/api/auth/password/forgot", "200")]
+    [InlineData("post", "/api/auth/password/reset", "200")]
+    [InlineData("post", "/api/auth/email/verify", "200")]
+    [InlineData("post", "/api/auth/email/resend-verification", "200")]
+    public async Task Auth_DoesNotDeclareUnreachableStatus(string method, string path, string status)
+    {
+        var spec = await GetSpecAsync();
+
+        Assert.NotNull(spec?["paths"]?[path]?[method]);
+        Assert.Null(spec?["paths"]?[path]?[method]?["responses"]?[status]);
+    }
+
+    [Fact]
+    public async Task EveryOperation_DeclaresTooManyRequests()
+    {
+        // The global limiter covers every endpoint and PipelineResponsesOperationTransformer declares the 429, so
+        // no action repeats it. [DisableRateLimiting] is only on the health checks, which are not in the spec
+        var operations = await GetOperationsAsync();
+
+        var missing = operations
+            .Where(operation =>
+            {
+                var response = operation.Node?["responses"]?["429"];
+                var description = response?["description"]?.GetValue<string>() ?? string.Empty;
+                return !description.Contains("server_too_many_requests", StringComparison.Ordinal)
+                       || !description.Contains("Retry-After", StringComparison.Ordinal)
+                       || response?["content"]?["application/json"]?["schema"]?["$ref"]?.GetValue<string>()
+                       != "#/components/schemas/ProblemDetails";
+            })
+            .Select(operation => operation.Location)
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(missing.Count == 0,
+            $"Operations without a 429 server_too_many_requests ProblemDetails response: {string.Join("; ", missing)}");
+    }
+
+    [Fact]
+    public async Task EveryUnsafeOperation_DeclaresCrossOriginForbidden()
+    {
+        // OriginValidationMiddleware rejects a POST, PUT, PATCH or DELETE from an origin that is not allowed
+        string[] unsafeMethods = ["POST", "PUT", "PATCH", "DELETE"];
+        var operations = await GetOperationsAsync();
+        var unsafeOperations = operations
+            .Where(operation => unsafeMethods.Any(method => operation.Location.StartsWith($"{method} ", StringComparison.Ordinal)))
+            .ToList();
+
+        var missing = unsafeOperations
+            .Where(operation => (operation.Node?["responses"]?["403"]?["description"]?.GetValue<string>() ?? string.Empty)
+                .Split("security_cross_origin_request_blocked").Length != 2)
+            .Select(operation => operation.Location)
+            .ToList();
+
+        Assert.NotEmpty(unsafeOperations);
+        Assert.True(missing.Count == 0,
+            $"Unsafe operations whose 403 does not name security_cross_origin_request_blocked exactly once: " +
+            $"{string.Join("; ", missing)}");
+    }
+
+    [Fact]
+    public async Task SafeOperations_DoNotDeclareCrossOriginForbidden()
+    {
+        var operations = await GetOperationsAsync();
+
+        var flagged = operations
+            .Where(operation => operation.Location.StartsWith("GET ", StringComparison.Ordinal))
+            .Where(operation => (operation.Node?["responses"]?["403"]?["description"]?.GetValue<string>() ?? string.Empty)
+                .Contains("security_cross_origin_request_blocked", StringComparison.Ordinal))
+            .Select(operation => operation.Location)
+            .ToList();
+
+        Assert.True(flagged.Count == 0, $"Safe operations declaring the cross-origin 403: {string.Join("; ", flagged)}");
+    }
+
+    [Theory]
+    [InlineData("put", "/api/v1/admin/roles/{id}",
+        "If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld); or if the request carries an Origin header")]
+    [InlineData("post", "/api/v1/admin/jobs/restore",
+        "If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header")]
+    public async Task CrossOriginForbidden_KeepsTheHandWrittenDescription(string method, string path, string expectedStart)
+    {
+        var spec = await GetSpecAsync();
+
+        var description = spec?["paths"]?[path]?[method]?["responses"]?["403"]?["description"]?.GetValue<string>();
+        Assert.StartsWith(expectedStart, description);
+    }
+
+    [Fact]
+    public async Task Responses_AreInStatusOrder()
+    {
+        var operations = await GetOperationsAsync();
+
+        var unordered = operations
+            .Where(operation =>
+            {
+                var statuses = (operation.Node?["responses"]?.AsObject() ?? []).Select(response => response.Key).ToList();
+                return !statuses.SequenceEqual(statuses.Order(StringComparer.Ordinal));
+            })
+            .Select(operation => operation.Location)
+            .ToList();
+
+        Assert.True(unordered.Count == 0, $"Operations with responses out of status order: {string.Join("; ", unordered)}");
+    }
+
+    [Fact]
+    public async Task EveryErrorResponse_ListsKnownErrorCodes()
+    {
+        // Each 4xx <response> tag names the code values the action returns, traced through the service
+        var knownCodes = typeof(ErrorMessages).GetNestedTypes(BindingFlags.Public | BindingFlags.Static)
+            .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static))
+            .Where(field => field.FieldType == typeof(Error))
+            .Select(field => ((Error)field.GetValue(null)!).Code)
+            .Append(ProblemFactory.ValidationFailedCode)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var operations = await GetOperationsAsync();
+        var errorResponses = operations
+            .SelectMany(operation => (operation.Node?["responses"]?.AsObject() ?? [])
+                .Where(response => response.Key.StartsWith('4'))
+                .Select(response => (
+                    Location: $"{operation.Location} {response.Key}",
+                    Codes: SnakeCaseWord().Matches(response.Value?["description"]?.GetValue<string>() ?? string.Empty)
+                        .Select(match => match.Value)
+                        .ToList())))
+            .ToList();
+
+        var withoutCodes = errorResponses.Where(response => response.Codes.Count == 0)
+            .Select(response => response.Location)
+            .ToList();
+        var unknown = errorResponses
+            .SelectMany(response => response.Codes.Where(code => !knownCodes.Contains(code))
+                .Select(code => $"{response.Location}: {code}"))
+            .ToList();
+
+        Assert.NotEmpty(errorResponses);
+        Assert.True(withoutCodes.Count == 0, $"Error responses that list no code: {string.Join("; ", withoutCodes)}");
+        Assert.True(unknown.Count == 0, $"Error responses naming a code ErrorMessages does not define: {string.Join("; ", unknown)}");
+    }
+
+    [Fact]
+    public async Task EverySuccessWithoutABody_Is204()
+    {
+        // A success with no body is 204 No Content; a 2xx other than 201 and 204 must declare its content
+        var operations = await GetOperationsAsync();
+
+        var bodiless = operations
+            .SelectMany(operation => (operation.Node?["responses"]?.AsObject() ?? [])
+                .Where(response => response.Key.StartsWith('2') && response.Key is not "201" and not "204"
+                                   && (response.Value?["content"]?.AsObject().Count ?? 0) == 0)
+                .Select(response => $"{operation.Location} {response.Key}"))
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(bodiless.Count == 0,
+            $"Success responses without content (return NoContent() and declare 204): {string.Join("; ", bodiless)}");
+    }
+
+    [Fact]
+    public async Task NoContentResponses_DeclareNoContent()
+    {
+        // A 204 never carries a body, so declaring content would make generated clients type one that never arrives
+        var operations = await GetOperationsAsync();
+
+        var withContent = operations
+            .Where(operation => (operation.Node?["responses"]?["204"]?["content"]?.AsObject().Count ?? 0) > 0)
+            .Select(operation => operation.Location)
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(withContent.Count == 0,
+            $"204 responses that declare content: {string.Join("; ", withContent)}");
     }
 
     [Fact]
@@ -460,4 +679,16 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
         Assert.NotNull(property);
         return property;
     }
+
+    /// <summary>
+    /// A snake_case word with at least one underscore, the shape of every error code.
+    /// </summary>
+    [GeneratedRegex(@"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")]
+    private static partial Regex SnakeCaseWord();
+
+    /// <summary>
+    /// Sentence-ending punctuation followed by whitespace, so a dotted name such as <c>roles.manage</c> does not match.
+    /// </summary>
+    [GeneratedRegex(@"[.!?]\s")]
+    private static partial Regex SentenceBreak();
 }

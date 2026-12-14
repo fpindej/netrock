@@ -76,11 +76,31 @@ internal class AuthenticationService(
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            // A locked account (failed attempts or an admin lock) answers exactly like a wrong password, or
+            // repeated guesses would prove that a password account exists. The real password is never checked,
+            // so a correct guess learns nothing and the failed-access count does not grow; the dummy
+            // verification keeps the timing of the wrong-password path. The owner was emailed when the lock began.
+            BurnDummyPasswordVerification(password);
+
+            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
+                metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: cancellationToken);
+            return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
+        }
+
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
         if (signInResult.IsLockedOut)
         {
-            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id, ct: cancellationToken);
-            return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginAccountLocked, ErrorType.Unauthorized);
+            // The account was not locked before this attempt, so this failure tripped the lockout:
+            // the one transition that notifies the owner, never each later attempt
+            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
+                metadata: JsonSerializer.Serialize(new { reason = "lockout_triggered" }), ct: cancellationToken);
+
+            // Not cancellable: the lockout is committed, so a client abort must not suppress the owner's notice
+            await SendAccountLockedEmailAsync(user, CancellationToken.None);
+
+            return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
         if (!signInResult.Succeeded)
@@ -203,42 +223,100 @@ internal class AuthenticationService(
     {
         var normalizedPhone = PhoneNumberHelper.Normalize(input.PhoneNumber);
 
-        if (normalizedPhone is not null && await IsPhoneNumberTakenAsync(normalizedPhone, excludeUserId: null))
+        if (normalizedPhone is not null && await IsPhoneNumberTakenAsync(normalizedPhone))
         {
-            return Result<Guid>.Failure(ErrorMessages.User.PhoneNumberTaken);
-        }
-
-        var user = new ApplicationUser
-        {
-            UserName = input.Email,
-            Email = input.Email,
-            FirstName = input.FirstName,
-            LastName = input.LastName,
-            PhoneNumber = normalizedPhone
-        };
-
-        var result = await userManager.CreateAsync(user, input.Password);
-
-        if (!result.Succeeded)
-        {
-            // Static client message prevents email enumeration; details stay server-side (codes only, no PII)
-            logger.LogWarning("Registration rejected by Identity: {ErrorCodes}",
-                string.Join(", ", result.Errors.Select(e => e.Code)));
+            // Same generic failure as a taken email, so the endpoint cannot be asked who owns a phone number.
+            // The dummy verification stands in for the password hashing a real creation attempt does.
+            BurnDummyPasswordVerification(input.Password);
+            logger.LogWarning("Registration rejected: {Reason}", ErrorMessages.User.PhoneNumberTaken.Code);
             return Result<Guid>.Failure(ErrorMessages.Auth.RegistrationInvalid);
         }
 
-        var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-
-        if (!roleResult.Succeeded)
+        // Identity saves the user and the role assignment separately, so both run in one transaction:
+        // a role step that fails or throws rolls the user back, leaving no role-less account that
+        // blocks registering again with the same email. EnableRetryOnFailure requires a user-started
+        // transaction to run inside the execution strategy; each attempt starts from a clean change
+        // tracker and a new user, because Identity sets the id and stamps on the instance it saves.
+        Guid? committingUserId = null;
+        Result<ApplicationUser> creation;
+        try
         {
-            return Result<Guid>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
+            creation = await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
+
+                // A commit can succeed and still report a transient failure (the connection drops
+                // before the acknowledgement arrives). The retry would then fail on the duplicate
+                // email, so first check whether the previous attempt's user exists. User and role
+                // commit together, so an existing row is a complete registration.
+                if (committingUserId is { } previousUserId
+                    && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
+                {
+                    return Result<ApplicationUser>.Success(committedUser);
+                }
+
+                var user = new ApplicationUser
+                {
+                    UserName = input.Email,
+                    Email = input.Email,
+                    FirstName = input.FirstName,
+                    LastName = input.LastName,
+                    PhoneNumber = normalizedPhone
+                };
+
+                // Default isolation suffices; the InMemory test provider ignores the transaction
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+                var result = await userManager.CreateAsync(user, input.Password);
+
+                if (!result.Succeeded)
+                {
+                    // Static client message prevents email enumeration; details stay server-side (codes only, no PII)
+                    logger.LogWarning("Registration rejected by Identity: {ErrorCodes}",
+                        string.Join(", ", result.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegistrationInvalid);
+                }
+
+                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
+
+                if (!roleResult.Succeeded)
+                {
+                    logger.LogError("Default role assignment failed during registration, rolling back: {ErrorCodes}",
+                        string.Join(", ", roleResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
+                }
+
+                committingUserId = user.Id;
+                // Not cancellable: a cancellation during the commit could leave the registration
+                // committed without its verification email and audit entry
+                await transaction.CommitAsync(CancellationToken.None);
+
+                return Result<ApplicationUser>.Success(user);
+            });
+        }
+        catch
+        {
+            // Nothing a rolled-back attempt tracked may reach a later save on the shared context
+            dbContext.ChangeTracker.Clear();
+            throw;
         }
 
-        await SendVerificationEmailAsync(user, cancellationToken);
+        if (creation.IsFailure)
+        {
+            dbContext.ChangeTracker.Clear();
+            return Result<Guid>.Failure(creation.Error ?? ErrorMessages.Auth.RegistrationInvalid,
+                creation.ErrorType ?? ErrorType.Validation);
+        }
 
-        await auditService.LogAsync(AuditActions.Register, userId: user.Id, ct: cancellationToken);
+        // Side effects run once, after the commit, so a retried attempt can never send a second email.
+        // Not cancellable either: the account is committed, so a client abort must not skip them
+        var registeredUser = creation.Value;
 
-        return Result<Guid>.Success(user.Id);
+        await SendVerificationEmailAsync(registeredUser, CancellationToken.None);
+
+        await auditService.LogAsync(AuditActions.Register, userId: registeredUser.Id, ct: CancellationToken.None);
+
+        return Result<Guid>.Success(registeredUser.Id);
     }
 
     /// <inheritdoc />
@@ -275,7 +353,7 @@ internal class AuthenticationService(
 
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         var passwordValid = await userManager.CheckPasswordAsync(user, input.CurrentPassword);
@@ -434,7 +512,7 @@ internal class AuthenticationService(
 
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         if (user.EmailConfirmed)
@@ -479,8 +557,9 @@ internal class AuthenticationService(
     }
 
     /// <summary>
-    /// Verifies the candidate password against a throwaway hash so that login response timing
-    /// does not reveal whether the account exists or has a password set. Uses the password
+    /// Verifies the candidate password against a throwaway hash so that the response timing of an
+    /// anonymous auth endpoint matches a real password hash and does not reveal account state
+    /// (login: unknown, passwordless or locked account; register: taken phone number). Uses the password
     /// hasher configured in DI (via <see cref="UserManager{TUser}.PasswordHasher"/>) so the
     /// dummy verification always matches the real work factor.
     /// </summary>
@@ -523,14 +602,28 @@ internal class AuthenticationService(
     }
 
     /// <summary>
+    /// Sends the one-time "account temporarily locked" email after a failed sign-in trips the lockout.
+    /// </summary>
+    private async Task SendAccountLockedEmailAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(user.Email))
+        {
+            logger.LogWarning("Cannot send account locked email: user {TargetUserId} has no email address", user.Id);
+            return;
+        }
+
+        var forgotPasswordUrl = $"{_emailOptions.FrontendBaseUrl.TrimEnd('/')}/forgot-password";
+        var model = new AccountLockedModel(
+            userManager.Options.Lockout.DefaultLockoutTimeSpan.ToHumanReadable(), forgotPasswordUrl);
+        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AccountLocked, model, user.Email, cancellationToken);
+    }
+
+    /// <summary>
     /// Checks whether any existing user already has the given normalized phone number.
     /// </summary>
-    private async Task<bool> IsPhoneNumberTakenAsync(string normalizedPhone, Guid? excludeUserId)
+    private async Task<bool> IsPhoneNumberTakenAsync(string normalizedPhone)
     {
         return await userManager.Users
-            .AnyAsync(u =>
-                u.PhoneNumber != null
-                && u.PhoneNumber == normalizedPhone
-                && (!excludeUserId.HasValue || u.Id != excludeUserId.Value));
+            .AnyAsync(u => u.PhoneNumber != null && u.PhoneNumber == normalizedPhone);
     }
 }

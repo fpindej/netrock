@@ -124,6 +124,9 @@ Seeding is the only way to create or restore an operator; the API never assigns 
 
 After the first deploy, sign in as the Superuser and configure OAuth providers in the admin UI's Platform section, using a client ID and secret from each provider's developer console. Enable, disable, test and update them without redeploying.
 
+- **Microsoft.** In the Entra app registration, open Token configuration and add the optional claims `email` and `xms_edov` to the ID token. Without them, Microsoft users still sign in to accounts already linked to them, but are never auto-linked to an existing account by email and cannot create a new account (they sign up another way and link Microsoft in Settings). A tenant admin can set a user's mail to any address, so only `xms_edov` proves the email. Auto-link still needs `xms_edov` to be true in each token, and Microsoft may not issue it for personal Microsoft accounts (such as @outlook.com), so those users may never auto-link or sign up with Microsoft even with both claims configured.
+- **Facebook** reports no proof that the user owns the email, so it never auto-links by email and never creates an account. Users sign up another way, link Facebook in Settings while signed in, and from then on sign in with it.
+
 ## Build the Images
 
 The project does not prescribe an orchestrator, pipeline or registry. Both images run as non-root.
