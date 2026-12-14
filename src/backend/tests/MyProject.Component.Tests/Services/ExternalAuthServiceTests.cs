@@ -11,6 +11,7 @@ using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
+using MyProject.Component.Tests.Services.ExternalProviders;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
@@ -31,6 +32,8 @@ public class ExternalAuthServiceTests : IDisposable
     private readonly MyProjectDbContext _dbContext;
     private readonly IExternalAuthProvider _googleProvider;
     private readonly IProviderConfigService _providerConfigService;
+    private readonly ITokenSessionService _tokenSessionService;
+    private readonly IOptions<ExternalAuthOptions> _externalOptions;
     private readonly ExternalAuthService _sut;
 
     private static readonly DateTimeOffset FixedTime = new(2025, 6, 15, 12, 0, 0, TimeSpan.Zero);
@@ -52,31 +55,33 @@ public class ExternalAuthServiceTests : IDisposable
         _providerConfigService.GetCredentialsAsync("Google", Arg.Any<CancellationToken>())
             .Returns(new ProviderCredentialsOutput("google-client-id", "google-client-secret"));
 
-        var externalOptions = Options.Create(new ExternalAuthOptions
+        _externalOptions = Options.Create(new ExternalAuthOptions
         {
             AllowedRedirectUris = ["https://example.com/oauth/callback"],
             StateLifetime = TimeSpan.FromMinutes(10)
         });
 
-        var tokenSessionService = Substitute.For<ITokenSessionService>();
-        tokenSessionService
+        _tokenSessionService = Substitute.For<ITokenSessionService>();
+        _tokenSessionService
             .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(),
                 Arg.Any<CancellationToken>())
             .Returns(new AuthenticationOutput("test-access-token", "test-refresh-token"));
 
-        _sut = new ExternalAuthService(
-            _userManager,
-            _timeProvider,
-            _userContext,
-            _auditService,
-            _hybridCache,
-            tokenSessionService,
-            externalOptions,
-            [_googleProvider],
-            _providerConfigService,
-            Substitute.For<ILogger<ExternalAuthService>>(),
-            _dbContext);
+        _sut = CreateSut(_googleProvider);
     }
+
+    private ExternalAuthService CreateSut(IExternalAuthProvider provider) => new(
+        _userManager,
+        _timeProvider,
+        _userContext,
+        _auditService,
+        _hybridCache,
+        _tokenSessionService,
+        _externalOptions,
+        [provider],
+        _providerConfigService,
+        Substitute.For<ILogger<ExternalAuthService>>(),
+        _dbContext);
 
     public void Dispose()
     {
@@ -275,6 +280,25 @@ public class ExternalAuthServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task HandleCallback_ExistingLink_ProviderEmailUnverified_LogsInByProviderKey()
+    {
+        var user = CreateTestUser();
+        SeedUserLogin(user, "Google", "google-123");
+        var stateToken = await SeedStateAsync();
+        SetupProviderExchange("google-123", email: "changed@example.com", emailVerified: false);
+
+        _userContext.UserId.Returns((Guid?)null);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, false, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value.Tokens);
+        await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+    }
+
+    [Fact]
     public async Task HandleCallback_ExistingLink_SameUser_ReturnsLinkOnly()
     {
         var user = CreateTestUser();
@@ -419,6 +443,34 @@ public class ExternalAuthServiceTests : IDisposable
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
+    }
+
+    [Fact]
+    public async Task HandleCallback_Unauthenticated_MicrosoftMailWithoutEdov_DoesNotSignInOrLink()
+    {
+        var victim = CreateTestUser(email: "victim@example.com", emailConfirmed: true);
+        var handler = new MockHttpMessageHandler()
+            .WithJsonResponse(new
+            {
+                access_token = "attacker-access-token",
+                id_token = MicrosoftAuthProviderTests.CreateIdToken(
+                    new { oid = "attacker-oid", email = victim.Email })
+            })
+            .WithJsonResponse(new { id = "attacker-oid", mail = victim.Email });
+        var sut = CreateMicrosoftSut(handler);
+        var stateToken = await SeedStateAsync(provider: "Microsoft");
+
+        _userContext.UserId.Returns((Guid?)null);
+        _userManager.FindByEmailAsync(victim.Email!).Returns(victim);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await sut.HandleCallbackAsync(input, false, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
+        await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
+        await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -748,6 +800,17 @@ public class ExternalAuthServiceTests : IDisposable
         _googleProvider.ExchangeCodeAsync(
                 Arg.Any<ProviderCredentials>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new ExternalUserInfo(providerKey, email, emailVerified, "Test", "User"));
+    }
+
+    private ExternalAuthService CreateMicrosoftSut(MockHttpMessageHandler handler)
+    {
+        _providerConfigService.GetCredentialsAsync("Microsoft", Arg.Any<CancellationToken>())
+            .Returns(new ProviderCredentialsOutput("microsoft-client-id", "microsoft-client-secret"));
+
+        var microsoftProvider = new MicrosoftAuthProvider(
+            new MockHttpClientFactory(handler), Substitute.For<ILogger<MicrosoftAuthProvider>>());
+
+        return CreateSut(microsoftProvider);
     }
 
     private void SetupNewUserCreation()

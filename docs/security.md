@@ -282,7 +282,8 @@ sequenceDiagram
 ```
 
 - **State** is random, stored only as a SHA-256 hash, valid for 10 minutes and usable once.
-- **Auto-link** requires a verified local email and a provider-verified email; otherwise the sign-in is rejected and no duplicate account is created.
+- **Auto-link** requires a verified local email and a provider-verified email; otherwise the sign-in is rejected and no duplicate account is created. An already linked login signs in by its provider key alone and never looks at the email.
+- **Provider-verified** means a per-response signal from the provider, such as an `email_verified` claim. Microsoft counts only when the ID token carries the optional claims `email` and `xms_edov` (email domain owner verified) and `xms_edov` is true, because any Entra tenant admin can set a user's mail to someone else's address (the "nOAuth" pattern); add both claims under Token configuration in the app registration. Microsoft may not issue `xms_edov` for personal Microsoft accounts, so those may never auto-link. Facebook gives no such signal and never auto-links. A new account created from an unverified provider email starts unconfirmed.
 - **Linking while signed in.** The provider is linked to your account and no new tokens are issued. If that provider login is already linked to a different user, it is rejected.
 - **Credentials** are encrypted with AES-256-GCM using a configurable key and cached decrypted in memory for 5 minutes per provider. Only the enabled flag, client ID and secret are editable; scopes and endpoints are fixed in code.
 - **Test connection** lets the platform operator check credentials without a real login: it sends a dummy authorization code to the provider's token endpoint and expects invalid-grant rather than a credentials error.
