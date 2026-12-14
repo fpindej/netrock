@@ -34,7 +34,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>A paginated list of users with admin-level details</returns>
     /// <response code="200">Returns the paginated user list</response>
     /// <response code="400">If the pagination parameters are invalid</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpGet("users")]
     [RequirePermission(AppPermissions.Users.View)]
@@ -67,7 +67,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <param name="id">The user ID</param>
     /// <returns>The user's admin-level details</returns>
     /// <response code="200">Returns the user details</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
     [HttpGet("users/{id:guid}")]
@@ -107,7 +107,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <param name="id">The user ID</param>
     /// <returns>The caller's authority over the user's roles</returns>
     /// <response code="200">Returns the role assignment</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
     [HttpGet("users/{id:guid}/role-assignment")]
@@ -139,9 +139,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">Role assigned successfully</response>
     /// <response code="400">If the role is invalid, the user already has it, or hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("users/{id:guid}/roles")]
     [RequirePermission(AppPermissions.Users.AssignRoles)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -176,9 +177,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">Role removed successfully</response>
     /// <response code="400">If the role is invalid, the user doesn't have it, or hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpDelete("users/{id:guid}/roles/{role:roleName}")]
     [RequirePermission(AppPermissions.Users.AssignRoles)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -209,9 +211,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">User locked successfully</response>
     /// <response code="400">If the lock operation failed or hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("users/{id:guid}/lock")]
     [RequirePermission(AppPermissions.Users.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -241,9 +244,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">User unlocked successfully</response>
     /// <response code="400">If the unlock operation failed or hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("users/{id:guid}/unlock")]
     [RequirePermission(AppPermissions.Users.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -274,9 +278,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">User deleted successfully</response>
     /// <response code="400">If the delete operation failed or hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpDelete("users/{id:guid}")]
     [RequirePermission(AppPermissions.Users.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -306,9 +311,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">Email verified successfully</response>
     /// <response code="400">If the email is already verified or hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("users/{id:guid}/verify-email")]
     [RequirePermission(AppPermissions.Users.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -339,9 +345,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">Password reset email sent successfully</response>
     /// <response code="400">If the hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("users/{id:guid}/send-password-reset")]
     [RequirePermission(AppPermissions.Users.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -373,9 +380,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">2FA disabled successfully</response>
     /// <response code="400">If the operation failed, 2FA is not enabled, or hierarchy check fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the user was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("users/{id:guid}/disable-2fa")]
     [RequirePermission(AppPermissions.Users.ManageTwoFactor)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -408,8 +416,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>The created user's ID</returns>
     /// <response code="201">User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs users.view</response>
     /// <response code="400">If the email is already taken or validation fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("users")]
     [RequirePermission(AppPermissions.Users.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -441,7 +450,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <returns>A list of roles with the number of users in each</returns>
     /// <response code="200">Returns the list of roles</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpGet("roles")]
     [RequirePermission(AppPermissions.Roles.View)]
@@ -464,7 +473,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <returns>The caller's role authority</returns>
     /// <response code="200">Returns the caller's role authority</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpGet("roles/authority")]
     [RequirePermission(AppPermissions.Roles.View)]
@@ -490,7 +499,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <param name="id">The role ID</param>
     /// <returns>The role details with permissions</returns>
     /// <response code="200">Returns the role details</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the role was not found</response>
     [HttpGet("roles/{id:guid}")]
@@ -522,7 +531,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <param name="id">The role ID</param>
     /// <returns>The places the role could be moved to</returns>
     /// <response code="200">Returns the places</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the role was not found</response>
     [HttpGet("roles/{id:guid}/placements")]
@@ -557,9 +566,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>The role's new rank and the roles shifted to make room</returns>
     /// <response code="200">Role moved (or already at the place)</response>
     /// <response code="400">If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another tenant role (roles_position_anchor_not_found), the role is a system role, the role or the place is at or above the caller's rank, the place is outside the tenant rank range (roles_rank_out_of_range, never reached while every stored tenant rank is valid), the move raises the role while a holder has no verified email, there is no room at the place (roles_position_no_room), or the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried)</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission or does not hold every permission the role grants</response>
     /// <response code="404">If the role was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPut("roles/{id:guid}/position")]
     [RequirePermission(AppPermissions.Roles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -602,8 +612,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>The created role's ID</returns>
     /// <response code="201">Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs roles.view</response>
     /// <response code="400">If the role name is taken, the rank is not allowed, or validation fails</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("roles")]
     [RequirePermission(AppPermissions.Roles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -638,9 +649,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">Role updated successfully</response>
     /// <response code="400">If the update is invalid (system role rename or re-rank, name taken, role or new rank at or above the caller's rank, rank out of range, a raised rank while a user holding the role has no verified email, etc.)</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission or does not hold every permission the role grants</response>
     /// <response code="404">If the role was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPut("roles/{id:guid}")]
     [RequirePermission(AppPermissions.Roles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -674,9 +686,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">Role deleted successfully</response>
     /// <response code="400">If the role is a system role, has users assigned, or is at or above the caller's rank</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission or does not hold every permission the role grants</response>
     /// <response code="404">If the role was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpDelete("roles/{id:guid}")]
     [RequirePermission(AppPermissions.Roles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -710,9 +723,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <returns>No content on success</returns>
     /// <response code="204">Permissions updated successfully</response>
     /// <response code="400">If the permissions are invalid, a platform permission is requested for a Tenant role, Superuser is targeted, the role is at or above the caller's rank, or the role's users kept changing while the permissions were saved (nothing was changed and the request can be retried)</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission, or does not hold the role's current or requested permissions</response>
     /// <response code="404">If the role was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPut("roles/{id:guid}/permissions")]
     [RequirePermission(AppPermissions.Roles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -744,7 +758,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <returns>Permission groups</returns>
     /// <response code="200">Returns the permission groups</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpGet("permissions")]
     [RequirePermission(AppPermissions.Roles.View)]
@@ -765,7 +779,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <param name="request">Pagination parameters</param>
     /// <returns>A paginated list of audit events for the user</returns>
     /// <response code="200">Returns the audit events</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission or does not outrank the target user</response>
     /// <response code="404">If the user was not found</response>
     [HttpGet("users/{id:guid}/audit")]

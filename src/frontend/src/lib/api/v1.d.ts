@@ -92,7 +92,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled.
-		 *     Tokens are always returned in the response body. When useCookies is true, tokens are also set as HttpOnly cookies.
+		 *     The tokens are returned in the response body and, when useCookies is true, also set as HttpOnly cookies, except on a 2FA challenge (see the 200 response).
 		 */
 		post: operations['Auth_Login'];
 		delete?: never;
@@ -1216,29 +1216,32 @@ export interface components {
 		};
 		/**
 		 * @description Response containing authentication tokens for API clients.
-		 *     Web clients can ignore this response body as tokens are also set in HttpOnly cookies.
+		 *     Web clients that use cookies can ignore the tokens, which are also set in HttpOnly cookies,
+		 *     but must read requiresTwoFactor and challengeToken.
 		 */
 		AuthenticationResponse: {
 			/**
 			 * @description The JWT access token for Bearer authentication.
 			 *     Include this in the Authorization header as "Bearer {accessToken}" for subsequent API requests.
-			 *     Empty when bool AuthenticationResponse.RequiresTwoFactor is true.
+			 *     An empty string when `requiresTwoFactor` is true.
 			 */
 			accessToken?: string;
 			/**
 			 * @description The refresh token for obtaining new access tokens.
 			 *     Use this with the /api/auth/refresh endpoint when the access token expires.
-			 *     Empty when bool AuthenticationResponse.RequiresTwoFactor is true.
+			 *     An empty string when `requiresTwoFactor` is true.
 			 */
 			refreshToken?: string;
 			/**
-			 * @description Whether two-factor authentication is required to complete the login.
-			 *     When true, use the string? AuthenticationResponse.ChallengeToken with POST /api/auth/two-factor/login.
+			 * @description Whether two-factor authentication is required to complete the login. Only POST /api/auth/login
+			 *     returns true. When true, `accessToken` and `refreshToken` are empty strings,
+			 *     no authentication cookies are set even when useCookies is true, and the `challengeToken`
+			 *     completes the login with POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery.
 			 */
 			requiresTwoFactor?: boolean;
 			/**
 			 * @description The opaque challenge token for completing the 2FA login step.
-			 *     Null when bool AuthenticationResponse.RequiresTwoFactor is false.
+			 *     Null when `requiresTwoFactor` is false.
 			 */
 			challengeToken?: null | string;
 		};
@@ -2043,7 +2046,7 @@ export interface operations {
 					'application/json': components['schemas']['UserResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2084,7 +2087,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2093,7 +2096,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2136,7 +2139,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2181,7 +2184,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2210,7 +2213,7 @@ export interface operations {
 					'application/json': components['schemas']['UserResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2240,7 +2243,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2283,7 +2286,7 @@ export interface operations {
 					'application/json': components['schemas']['ListAuditEventsResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2309,7 +2312,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. If the account has two-factor authentication enabled, requiresTwoFactor is true instead, accessToken and refreshToken are empty strings, challengeToken carries the token for POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery, and no authentication cookies are set */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -2318,7 +2321,7 @@ export interface operations {
 					'application/json': components['schemas']['AuthenticationResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2327,7 +2330,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the username or password is wrong (auth_login_invalid_credentials) or the account is locked out (auth_login_account_locked) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2336,7 +2339,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2362,7 +2365,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Returns a new access and refresh token pair, also set as HttpOnly cookies when useCookies is true; the presented refresh token is used up, but presenting it again within the short reuse grace period (a concurrent refresh, such as from two tabs) also returns a new pair */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -2371,7 +2374,7 @@ export interface operations {
 					'application/json': components['schemas']['AuthenticationResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2380,7 +2383,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If no refresh token was sent in the body or the cookie (auth_token_missing), the refresh token is unknown (auth_token_not_found), revoked (auth_token_invalidated) or expired (auth_token_expired), a used refresh token was presented again after the reuse grace period or too many times within it, which revokes every session of the user (auth_token_reused), or its user no longer exists (auth_token_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2389,7 +2392,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2409,15 +2412,24 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description No Content */
+			/** @description Signed out: every refresh token of the user is revoked and the authentication cookies are cleared */
 			204: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2440,7 +2452,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Created */
+			/** @description Account created: the body carries the new user's ID. No Location header is sent, because the account has no anonymously readable endpoint: sign in and use GET /api/users/me */
 			201: {
 				headers: {
 					[name: string]: unknown;
@@ -2449,7 +2461,7 @@ export interface operations {
 					'application/json': components['schemas']['RegisterResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the phone number is already in use (user_phone_number_taken), the account cannot be created, also when the email is taken (auth_registration_invalid), or the account was created but the default role could not be assigned (auth_register_role_assign_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2458,7 +2470,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2482,14 +2494,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Email verified, with no body */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the token is unknown, used or expired, its user no longer exists or Identity rejects it (auth_email_verification_failed), or the email is already verified (auth_email_already_verified) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2498,7 +2510,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2518,14 +2530,14 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description OK */
+			/** @description Verification email sent, with no body */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If the account no longer exists (auth_user_not_found) or the email is already verified (auth_email_already_verified) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2534,7 +2546,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2543,7 +2555,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2563,13 +2575,22 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description OK */
+			/** @description Returns the enabled providers (empty when none is enabled) */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
 					'application/json': components['schemas']['ExternalProviderResponse'][];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
 		};
@@ -2587,7 +2608,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Returns the provider's authorization URL to send the user to */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -2596,7 +2617,7 @@ export interface operations {
 					'application/json': components['schemas']['ExternalChallengeResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the redirect URI is not allowed (external_auth_invalid_redirect_uri), or the provider is unknown or not configured (external_auth_provider_not_configured) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2605,7 +2626,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2631,7 +2652,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Signed in, signed up (isNewUser true) or linked. A sign-in or sign-up carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. When the caller was signed in at the challenge or is signed in at the callback, the provider is linked to their account instead (isLinkOnly true): accessToken and refreshToken are null and no authentication cookies are set */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -2640,7 +2661,7 @@ export interface operations {
 					'application/json': components['schemas']['ExternalCallbackResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the state token is unknown or used (external_auth_invalid_state) or expired (external_auth_state_expired), the provider is not configured (external_auth_provider_not_configured), the code exchange with the provider fails (external_auth_code_exchange_failed), the external account is linked to another user (external_auth_already_linked_to_other_user), an account with the same email exists but the email is not verified on the account or at the provider (external_auth_email_not_verified), or linking or creating the account fails (external_auth_provider_error) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2649,7 +2670,25 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the account is locked out (auth_login_account_locked) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the signed-in user linking the provider no longer exists (auth_user_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2673,14 +2712,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description No Content */
+			/** @description Provider unlinked */
 			204: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the provider is not linked to the account (external_auth_provider_not_linked), it is the last sign-in method of an account without a password (external_auth_cannot_unlink_last_method), or the link could not be removed (external_auth_provider_error) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2689,7 +2728,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2698,7 +2737,16 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the account no longer exists (auth_user_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2722,14 +2770,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description No Content */
+			/** @description Password set */
 			204: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the account already has a password (external_auth_password_already_set), or the password is rejected (external_auth_password_set_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2738,7 +2786,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2747,7 +2795,16 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the account no longer exists (auth_user_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2771,14 +2828,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Request accepted, with no body, whether or not the email belongs to an account; a reset link is emailed when it does */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed) or the CAPTCHA token is rejected (auth_captcha_invalid) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2787,7 +2844,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2811,14 +2868,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Password reset, with no body; every refresh token of the user is revoked */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the reset token is unknown, used or expired or its user no longer exists (auth_reset_password_failed), the reset token is rejected by Identity (auth_reset_password_token_invalid), or the new password breaks the password policy (auth_password_policy_violation) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2827,7 +2884,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2851,14 +2908,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description No Content */
+			/** @description Password changed; every refresh token of the user is revoked */
 			204: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), the account no longer exists (auth_user_not_found), the current password is wrong (auth_password_incorrect), or the new password breaks the password policy (auth_password_policy_violation) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2867,7 +2924,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2876,7 +2933,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2902,7 +2959,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -2911,7 +2968,7 @@ export interface operations {
 					'application/json': components['schemas']['AuthenticationResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2920,7 +2977,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the challenge token is unknown, used or expired (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt (two_factor_invalid_code), or the user no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2929,7 +2986,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -2955,7 +3012,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here. The recovery code is used up */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -2964,7 +3021,7 @@ export interface operations {
 					'application/json': components['schemas']['AuthenticationResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2973,7 +3030,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the challenge token is unknown, used or expired (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2982,7 +3039,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3002,7 +3059,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description OK */
+			/** @description Returns the authenticator key and otpauth URI; every call replaces the key of an unfinished setup */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -3011,7 +3068,7 @@ export interface operations {
 					'application/json': components['schemas']['TwoFactorSetupResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If two-factor authentication is already enabled (two_factor_already_enabled) or no key could be generated (two_factor_setup_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3020,7 +3077,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3029,7 +3086,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3053,7 +3110,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Two-factor authentication enabled: returns the recovery codes */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -3062,7 +3119,7 @@ export interface operations {
 					'application/json': components['schemas']['TwoFactorVerifySetupResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), two-factor authentication is already enabled (two_factor_already_enabled), the code is wrong (two_factor_verification_failed), or it could not be enabled (two_factor_setup_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3071,7 +3128,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3080,7 +3137,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3104,14 +3161,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description No Content */
+			/** @description Two-factor authentication disabled */
 			204: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), the password is wrong (auth_password_incorrect), or it could not be disabled (two_factor_disable_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3120,7 +3177,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3129,7 +3186,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3153,7 +3210,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description OK */
+			/** @description Returns the new recovery codes; the previous ones no longer work */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -3162,7 +3219,7 @@ export interface operations {
 					'application/json': components['schemas']['TwoFactorVerifySetupResponse'];
 				};
 			};
-			/** @description Bad Request */
+			/** @description If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), or the password is wrong (auth_password_incorrect) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3171,7 +3228,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Unauthorized */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3180,7 +3237,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3228,7 +3285,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3280,7 +3337,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3298,7 +3355,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3330,7 +3387,7 @@ export interface operations {
 					'application/json': components['schemas']['AdminUserResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3387,7 +3444,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3414,7 +3471,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3446,7 +3503,7 @@ export interface operations {
 					'application/json': components['schemas']['UserRoleAssignmentResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3508,7 +3565,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3535,7 +3592,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3576,7 +3633,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3603,7 +3660,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3642,7 +3699,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3669,7 +3726,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3708,7 +3765,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3735,7 +3792,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3774,7 +3831,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3801,7 +3858,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3840,7 +3897,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3867,7 +3924,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3911,7 +3968,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3938,7 +3995,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -3967,7 +4024,7 @@ export interface operations {
 					'application/json': components['schemas']['AdminRoleResponse'][];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4019,7 +4076,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4037,7 +4094,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4066,7 +4123,7 @@ export interface operations {
 					'application/json': components['schemas']['CallerRoleAuthorityResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4107,7 +4164,7 @@ export interface operations {
 					'application/json': components['schemas']['RoleDetailResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4169,7 +4226,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4196,7 +4253,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4235,7 +4292,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4262,7 +4319,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4294,7 +4351,7 @@ export interface operations {
 					'application/json': components['schemas']['RolePlacementsResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4358,7 +4415,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4385,7 +4442,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4429,7 +4486,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4456,7 +4513,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4485,7 +4542,7 @@ export interface operations {
 					'application/json': components['schemas']['PermissionGroupResponse'][];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4531,7 +4588,7 @@ export interface operations {
 					'application/json': components['schemas']['ListAuditEventsResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4578,7 +4635,7 @@ export interface operations {
 					'application/json': components['schemas']['RecurringJobResponse'][];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4619,7 +4676,7 @@ export interface operations {
 					'application/json': components['schemas']['RecurringJobDetailResponse'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4667,7 +4724,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4694,7 +4751,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If too many requests have been made */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4730,7 +4787,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4748,7 +4805,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4787,7 +4844,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4814,7 +4871,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Too Many Requests */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4844,7 +4901,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4871,7 +4928,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If too many requests have been made */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4901,7 +4958,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -4928,7 +4985,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If too many requests have been made */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -4957,7 +5014,7 @@ export interface operations {
 					'application/json': components['schemas']['OAuthProviderConfigResponse'][];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -5010,7 +5067,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -5028,7 +5085,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If too many requests have been made */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;
@@ -5067,7 +5124,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated */
+			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -5085,7 +5142,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If too many requests have been made */
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
 					[name: string]: unknown;

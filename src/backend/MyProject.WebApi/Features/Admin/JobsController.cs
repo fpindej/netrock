@@ -26,7 +26,7 @@ public class JobsController(
     /// </summary>
     /// <returns>A list of recurring job summaries</returns>
     /// <response code="200">Returns the list of recurring jobs</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpGet("jobs")]
     [RequirePermission(AppPermissions.Jobs.View)]
@@ -45,7 +45,7 @@ public class JobsController(
     /// <param name="jobId">The recurring job identifier</param>
     /// <returns>The job details with execution history</returns>
     /// <response code="200">Returns the job details</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the job was not found</response>
     [HttpGet("jobs/{jobId:jobId}")]
@@ -73,8 +73,9 @@ public class JobsController(
     /// <returns>No content on success</returns>
     /// <response code="204">Jobs restored successfully</response>
     /// <response code="400">If the restore operation failed</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("jobs/restore")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -102,9 +103,10 @@ public class JobsController(
     /// <returns>No content on success</returns>
     /// <response code="204">Job triggered successfully</response>
     /// <response code="400">If the trigger operation failed</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the job was not found</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("jobs/{jobId:jobId}/trigger")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -132,10 +134,10 @@ public class JobsController(
     /// <param name="jobId">The recurring job identifier</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Job removed successfully</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the job was not found</response>
-    /// <response code="429">If too many requests have been made</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpDelete("jobs/{jobId:jobId}")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -162,10 +164,10 @@ public class JobsController(
     /// <param name="jobId">The recurring job identifier</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Job paused successfully</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the job was not found</response>
-    /// <response code="429">If too many requests have been made</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("jobs/{jobId:jobId}/pause")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -192,10 +194,10 @@ public class JobsController(
     /// <param name="jobId">The recurring job identifier</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Job resumed successfully</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     /// <response code="404">If the job was not found</response>
-    /// <response code="429">If too many requests have been made</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("jobs/{jobId:jobId}/resume")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.WebUtilities;
 using MyProject.Api.Tests.Fixtures;
 
 namespace MyProject.Api.Tests.OpenApi;
@@ -121,7 +122,49 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
         Assert.Equal(expectedId, spec?["paths"]?[path]?[method]?["operationId"]?.GetValue<string>());
     }
 
-    private async Task<List<(string Location, string? OperationId)>> GetOperationsAsync()
+    [Fact]
+    public async Task EveryResponse_HasADocumentedDescription()
+    {
+        // An undocumented status gets the reason phrase ("Bad Request") from the generator: a
+        // /// <response code="N"> tag per [ProducesResponseType] status replaces it
+        var reasonPhrases = Enumerable.Range(100, 500)
+            .Select(ReasonPhrases.GetReasonPhrase)
+            .Where(phrase => !string.IsNullOrEmpty(phrase))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var operations = await GetOperationsAsync();
+
+        var undocumented = operations
+            .SelectMany(operation => (operation.Node?["responses"]?.AsObject() ?? [])
+                .Where(response =>
+                {
+                    var description = response.Value?["description"]?.GetValue<string>();
+                    return string.IsNullOrWhiteSpace(description) || reasonPhrases.Contains(description.Trim());
+                })
+                .Select(response => $"{operation.Location} {response.Key}"))
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(undocumented.Count == 0,
+            $"Responses without a <response> description: {string.Join("; ", undocumented)}");
+    }
+
+    [Theory]
+    [InlineData("post", "/api/auth/external/callback", "401")]
+    [InlineData("post", "/api/auth/external/callback", "404")]
+    [InlineData("post", "/api/auth/external/unlink", "404")]
+    [InlineData("post", "/api/auth/external/set-password", "404")]
+    [InlineData("post", "/api/auth/logout", "429")]
+    [InlineData("get", "/api/auth/external/providers", "429")]
+    public async Task Auth_DeclaresReachableStatus(string method, string path, string status)
+    {
+        using var client = factory.CreateClient();
+        var spec = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+
+        Assert.NotNull(spec?["paths"]?[path]?[method]?["responses"]?[status]);
+    }
+
+    private async Task<List<(string Location, string? OperationId, JsonNode? Node)>> GetOperationsAsync()
     {
         string[] httpMethods = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
 
@@ -135,7 +178,8 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
                 .Where(entry => httpMethods.Contains(entry.Key))
                 .Select(entry => (
                     Location: $"{entry.Key.ToUpperInvariant()} {path.Key}",
-                    OperationId: entry.Value?["operationId"]?.GetValue<string>())))
+                    OperationId: entry.Value?["operationId"]?.GetValue<string>(),
+                    Node: entry.Value)))
             .ToList();
     }
 

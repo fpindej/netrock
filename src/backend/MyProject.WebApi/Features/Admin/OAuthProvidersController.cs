@@ -24,7 +24,7 @@ public class OAuthProvidersController(
     /// </summary>
     /// <returns>A list of provider configurations</returns>
     /// <response code="200">Returns the list of provider configurations</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpGet("oauth-providers")]
     [RequirePermission(AppPermissions.OAuthProviders.View)]
@@ -47,9 +47,9 @@ public class OAuthProvidersController(
     /// <returns>No content on success</returns>
     /// <response code="204">Provider configuration updated successfully</response>
     /// <response code="400">If the request is invalid or the provider is unknown</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="429">If too many requests have been made</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPut("oauth-providers/{provider:providerName}")]
     [RequirePermission(AppPermissions.OAuthProviders.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -97,9 +97,9 @@ public class OAuthProvidersController(
     /// <returns>No content on success</returns>
     /// <response code="204">Credentials are valid</response>
     /// <response code="400">If the credentials are invalid or the provider is not configured</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="429">If too many requests have been made</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("oauth-providers/{provider:providerName}/test")]
     [RequirePermission(AppPermissions.OAuthProviders.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]

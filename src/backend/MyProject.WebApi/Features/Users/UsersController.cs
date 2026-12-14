@@ -26,7 +26,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// </summary>
     /// <returns>User information if authenticated</returns>
     /// <response code="200">Returns user information</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [HttpGet("me")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -49,7 +49,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <returns>Updated user information</returns>
     /// <response code="200">Returns updated user information</response>
     /// <response code="400">If the request is invalid</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [HttpPatch("me")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -76,7 +76,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <returns>Updated user information</returns>
     /// <response code="200">Avatar uploaded successfully</response>
     /// <response code="400">If the file is invalid (too large, wrong format, corrupt)</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [HttpPut("me/avatar")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(5 * 1024 * 1024)]
@@ -105,7 +105,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// Removes the current user's avatar image.
     /// </summary>
     /// <response code="200">Avatar removed successfully</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [HttpDelete("me/avatar")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -128,7 +128,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <returns>The avatar image file</returns>
     /// <response code="200">Returns the avatar image</response>
     /// <response code="404">If the user has no avatar</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [HttpGet("{userId:guid}/avatar")]
     [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(StatusCodes.Status200OK)]
@@ -153,7 +153,8 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <param name="request">The account deletion request containing the user's password</param>
     /// <response code="204">Account successfully deleted</response>
     /// <response code="400">If the password is incorrect or the request is invalid</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
+    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpDelete("me")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -180,7 +181,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <param name="request">Pagination parameters</param>
     /// <returns>A paginated list of the current user's audit events</returns>
     /// <response code="200">Returns the audit events</response>
-    /// <response code="401">If the user is not authenticated</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [HttpGet("me/audit")]
     [ProducesResponseType(typeof(ListAuditEventsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
