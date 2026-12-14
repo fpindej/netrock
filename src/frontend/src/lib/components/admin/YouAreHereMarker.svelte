@@ -13,7 +13,7 @@
 	let { authority, last = false }: Props = $props();
 
 	let body = $derived.by(() => {
-		if ((authority.rank ?? 0) <= 0) return m.admin_roles_youAreHereBodyNoAuthority();
+		if (authority.rank <= 0) return m.admin_roles_youAreHereBodyNoAuthority();
 		return authority.canManageRoles
 			? m.admin_roles_youAreHereBody()
 			: m.admin_roles_youAreHereBodyViewOnly();

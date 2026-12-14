@@ -9,7 +9,7 @@ import {
 } from './role-placement';
 
 /** The role being dragged: what the ladder and the messages need of it. */
-export type DraggedRole = Pick<AdminRole, 'id' | 'name'> & { id: string };
+export type DraggedRole = Pick<AdminRole, 'id' | 'name'>;
 
 /** Where a drag on the roles page is. */
 export type RoleDragState =
@@ -82,7 +82,7 @@ export function createRoleDrag(feedback: RoleDragFeedback) {
 	/** Ends a drag that is loading or over its places; a saving move cannot be cancelled. */
 	function cancel(): void {
 		if (state.phase !== 'loading' && state.phase !== 'ready') return;
-		const name = state.role.name ?? '';
+		const name = state.role.name;
 		token++;
 		set(IDLE_ROLE_DRAG);
 		feedback.announce(m.admin_roles_dragCancelled({ role: name }));
@@ -112,7 +112,7 @@ export function createRoleDrag(feedback: RoleDragFeedback) {
 			if (!available()) return false;
 			const current = ++token;
 			set({ phase: 'loading', role });
-			feedback.announce(m.admin_roles_dragStarted({ role: role.name ?? '' }));
+			feedback.announce(m.admin_roles_dragStarted({ role: role.name }));
 			const options = await loadRolePlacements(role.id);
 			if (current !== token) return true;
 			if (options === null) {
@@ -147,7 +147,7 @@ export function createRoleDrag(feedback: RoleDragFeedback) {
 			token++;
 			set({ phase: 'saving', role });
 			const result = await submitRolePlacement(role.id, option, feedback.cooldown);
-			const outcome = getRoleDropFeedback(result, role.name ?? '');
+			const outcome = getRoleDropFeedback(result, role.name);
 			if (outcome.toast?.kind === 'success') toast.success(outcome.toast.message);
 			if (outcome.toast?.kind === 'error') toast.error(outcome.toast.message);
 			feedback.announce(outcome.announcement);
@@ -308,12 +308,12 @@ export function createRoleDragPointer(options: RoleDragPointerOptions) {
 
 		/**
 		 * A press on a role's handle. Returns true when it is taken (the caller then keeps the
-		 * pointer); a touch, pen, other button, role without an id, or a press while a drag runs,
+		 * pointer); a touch, pen, other button, or a press while a drag runs,
 		 * saves or waits for a rate limit is ignored.
 		 */
-		down(role: Pick<AdminRole, 'id' | 'name'>, event: RoleDragPointerEvent): boolean {
+		down(role: DraggedRole, event: RoleDragPointerEvent): boolean {
 			if (event.pointerType !== 'mouse' || event.button !== 0) return false;
-			if (press || !role.id || !drag.available) return false;
+			if (press || !drag.available) return false;
 			const { x, y, pointerId } = event;
 			press = { role: { id: role.id, name: role.name }, pointerId, x, y, started: false };
 			return true;

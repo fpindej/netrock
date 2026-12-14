@@ -38,8 +38,11 @@ function mockLoadEvent(permissions: string[]) {
 	}) as unknown as LoadEvent;
 }
 
-/** Answers each GET with its data, or with the given failure status for the listed paths. */
-function mockApi(failures: Record<string, number> = {}) {
+/**
+ * Answers each GET with its data, or with the given failure status for the listed paths; the
+ * `empty` paths answer 200 without a body.
+ */
+function mockApi(failures: Record<string, number> = {}, empty: string[] = []) {
 	const data: Record<string, unknown> = {
 		'/api/v1/admin/roles/{id}': ROLE,
 		'/api/v1/admin/permissions': PERMISSION_GROUPS,
@@ -51,7 +54,7 @@ function mockApi(failures: Record<string, number> = {}) {
 		const ok = status >= 200 && status < 300;
 		return Promise.resolve({
 			response: { ok, status },
-			data: ok ? data[path] : undefined,
+			data: ok && !empty.includes(path) ? data[path] : undefined,
 			error: ok ? undefined : { title: 'Failed' }
 		});
 	});
@@ -129,6 +132,17 @@ describe('admin role detail page server load', () => {
 		} catch (e) {
 			expect(isHttpError(e)).toBe(true);
 			if (isHttpError(e)) expect(e.status).toBe(404);
+		}
+	});
+
+	it('fails the page when the role answers without a body', async () => {
+		mockApi({}, ['/api/v1/admin/roles/{id}']);
+		try {
+			await load(mockLoadEvent(['roles.view']));
+			expect.fail('Expected an error to be thrown');
+		} catch (e) {
+			expect(isHttpError(e)).toBe(true);
+			if (isHttpError(e)) expect(e.status).toBe(500);
 		}
 	});
 });

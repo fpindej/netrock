@@ -3,7 +3,6 @@
 
 	"meta_adminJobs_title": "Scheduled Jobs",
 	"meta_adminJobs_description": "Manage scheduled background jobs.",
-	"meta_adminJobDetail_title": "Job Detail",
 	"meta_adminJobDetail_description": "View and manage job details and execution history.",
 
 	"nav_adminJobs": "Jobs",

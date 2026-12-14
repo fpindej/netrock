@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PermissionGroup } from '$lib/types';
+import type { PermissionGroup, RoleScope } from '$lib/types';
 import {
 	buildCreateRoleBody,
 	buildUpdateRoleBody,
@@ -291,20 +291,14 @@ describe('isPlatformScope', () => {
 		expect(isPlatformScope('Tenant')).toBe(false);
 	});
 
-	it('reads a missing scope as tenant scope', () => {
-		expect(isPlatformScope(undefined)).toBe(false);
+	it('reads an unknown scope as tenant scope', () => {
+		expect(isPlatformScope('SomethingNewer' as RoleScope)).toBe(false);
 	});
 });
 
 describe('getAssignablePermissionGroups', () => {
 	it('hides the platform groups for a tenant role', () => {
 		const groups = getAssignablePermissionGroups(SCOPED_GROUPS, 'Tenant');
-
-		expect(groups.map((group) => group.category)).toEqual(['Users', 'Roles']);
-	});
-
-	it('hides the platform groups for a role without a scope', () => {
-		const groups = getAssignablePermissionGroups(SCOPED_GROUPS, undefined);
 
 		expect(groups.map((group) => group.category)).toEqual(['Users', 'Roles']);
 	});
@@ -337,12 +331,6 @@ describe('getRolePermissionsToSave', () => {
 			'users.view',
 			'roles.manage'
 		]);
-	});
-
-	it('never sends a platform permission for a role without a scope', () => {
-		expect(
-			getRolePermissionsToSave(['users.view', 'jobs.manage'], SCOPED_GROUPS, undefined)
-		).toEqual(['users.view']);
 	});
 
 	it('sends a tenant role selection without platform permissions unchanged', () => {
@@ -422,7 +410,6 @@ describe('getGrantablePermissions', () => {
 
 	it('is the grantable set when the permissions are editable', () => {
 		expect(getGrantablePermissions(true, ['users.view'])).toEqual(new Set(['users.view']));
-		expect(getGrantablePermissions(true, undefined)).toEqual(new Set());
 	});
 
 	it('is null for a role the session cannot manage even when the server says it can', () => {

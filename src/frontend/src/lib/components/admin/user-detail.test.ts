@@ -288,7 +288,7 @@ describe('AssignRoleSelect', () => {
 		const { body } = render(AssignRoleSelect, {
 			props: {
 				userId: 'target',
-				roles: makeAssignment().assignableRoles ?? [],
+				roles: makeAssignment().assignableRoles,
 				callerRank: 200,
 				cooldown: createCooldown()
 			}

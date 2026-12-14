@@ -17,7 +17,7 @@
 
 	let { role, removing, disabled, onremove }: Props = $props();
 
-	let name = $derived(role.name ?? '');
+	let name = $derived(role.name);
 	let lockText = $derived(getCurrentRoleLockText(role));
 </script>
 

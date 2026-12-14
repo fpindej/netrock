@@ -10,8 +10,8 @@
 
 	let { user }: Props = $props();
 
-	let profileComplete = $derived(!!(user?.firstName && user?.lastName));
-	let hasRoles = $derived(!!user?.roles?.length);
+	let profileComplete = $derived(!!(user?.firstName && user.lastName));
+	let hasRoles = $derived(!!user?.roles.length);
 </script>
 
 <section>
@@ -78,7 +78,7 @@
 					<div class="min-w-0">
 						<p class="text-sm font-medium">{m.dashboard_status_roles()}</p>
 						<p class="truncate text-xs text-muted-foreground">
-							{hasRoles ? user?.roles?.join(', ') : m.profile_account_noRoles()}
+							{hasRoles ? user?.roles.join(', ') : m.profile_account_noRoles()}
 						</p>
 					</div>
 				</div>

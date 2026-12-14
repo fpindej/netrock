@@ -76,11 +76,9 @@
 			/>
 		</div>
 		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-			{#if data.users?.totalCount != null}
-				<p class="text-sm text-muted-foreground">
-					{m.admin_users_totalUsers({ count: data.users.totalCount })}
-				</p>
-			{/if}
+			<p class="text-sm text-muted-foreground">
+				{m.admin_users_totalUsers({ count: data.users.totalCount })}
+			</p>
 			{#if canManageUsers}
 				<Button class="min-h-11 w-full sm:w-auto" onclick={() => (inviteDialogOpen = true)}>
 					<UserPlus class="me-2 h-4 w-4" />
@@ -92,13 +90,13 @@
 
 	<Card.Root>
 		<Card.Content class="p-0">
-			<UserTable users={data.users?.items ?? []} {piiMasked} />
+			<UserTable users={data.users.items} {piiMasked} />
 		</Card.Content>
 	</Card.Root>
 
 	<Pagination
-		pageNumber={data.users?.pageNumber ?? 1}
-		totalPages={data.users?.totalPages ?? 1}
+		pageNumber={data.users.pageNumber}
+		totalPages={data.users.totalPages}
 		onPageChange={handlePageChange}
 	/>
 </div>

@@ -20,11 +20,10 @@
 		if (user.firstName || user.lastName) {
 			return [user.firstName, user.lastName].filter(Boolean).join(' ');
 		}
-		return user.username ?? '';
+		return user.username;
 	}
 
-	function navigateToUser(userId: string | undefined): void {
-		if (!userId) return;
+	function navigateToUser(userId: string): void {
 		goto(resolve(`/admin/users/${userId}`));
 	}
 </script>
@@ -52,9 +51,9 @@
 					<p class="mt-0.5 truncate text-xs text-muted-foreground" class:italic={piiMasked}>
 						{user.email}
 					</p>
-					{#if (user.roles ?? []).length > 0}
+					{#if user.roles.length > 0}
 						<div class="mt-1.5 flex flex-wrap gap-1">
-							{#each user.roles ?? [] as role (role)}
+							{#each user.roles as role (role)}
 								<Badge variant="secondary" class="text-xs">{role}</Badge>
 							{/each}
 						</div>
@@ -124,7 +123,7 @@
 						</Table.Cell>
 						<Table.Cell class="px-4 py-3">
 							<div class="flex flex-wrap gap-1">
-								{#each user.roles ?? [] as role (role)}
+								{#each user.roles as role (role)}
 									<Badge variant="secondary" class="text-xs">{role}</Badge>
 								{:else}
 									<span class="text-xs text-muted-foreground">&mdash;</span>

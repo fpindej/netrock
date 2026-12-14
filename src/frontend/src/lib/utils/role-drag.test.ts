@@ -85,7 +85,6 @@ describe('isRoleDropPlace', () => {
 		expect(isRoleDropPlace(place('SameAs', 'User', { canPlace: true, isCurrent: true }))).toBe(
 			false
 		);
-		expect(isRoleDropPlace(place('SameAs', 'User', { canPlace: undefined }))).toBe(false);
 	});
 });
 

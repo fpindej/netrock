@@ -31,6 +31,8 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 			getErrorMessage(roleResult.error, m.serverError_failedToLoadRole())
 		);
 	}
+	// An ok response without a body leaves nothing to render.
+	if (!roleResult.data) throw error(500, m.serverError_failedToLoadRole());
 
 	const permissionsLoadFailed = !permissionsResult.response.ok;
 	if (permissionsLoadFailed) {

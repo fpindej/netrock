@@ -13,7 +13,7 @@
 
 	let user = $derived(data.user);
 	let greeting = $derived(
-		user?.firstName ? m.dashboard_welcome({ name: user.firstName }) : m.dashboard_welcomeGeneric()
+		user.firstName ? m.dashboard_welcome({ name: user.firstName }) : m.dashboard_welcomeGeneric()
 	);
 </script>
 

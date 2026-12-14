@@ -13,9 +13,7 @@
 
 	let { authority, roles, offersDrag = false }: Props = $props();
 
-	let roleNames = $derived(
-		(authority.highestRoles ?? []).map((role) => role.name ?? '').filter(Boolean)
-	);
+	let roleNames = $derived(authority.highestRoles.map((role) => role.name));
 	let title = $derived(
 		roleNames.length > 0
 			? m.admin_roles_signedInAs({

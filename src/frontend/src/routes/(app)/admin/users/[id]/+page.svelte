@@ -15,9 +15,9 @@
 	let canViewAuditTrail = $derived(data.assignment?.canViewAuditTrail ?? true);
 
 	let displayName = $derived(
-		data.adminUser?.firstName || data.adminUser?.lastName
-			? [data.adminUser?.firstName, data.adminUser?.lastName].filter(Boolean).join(' ')
-			: (data.adminUser?.username ?? '')
+		data.adminUser.firstName || data.adminUser.lastName
+			? [data.adminUser.firstName, data.adminUser.lastName].filter(Boolean).join(' ')
+			: data.adminUser.username
 	);
 
 	$effect(() => {
@@ -39,16 +39,12 @@
 				{m.admin_pii_emailMasked()}
 			</p>
 		{:else}
-			<p class="text-sm text-muted-foreground">{data.adminUser?.email}</p>
+			<p class="text-sm text-muted-foreground">{data.adminUser.email}</p>
 		{/if}
 	</div>
 	<Separator />
 
-	{#if data.adminUser && data.user}
-		<UserDetailCards user={data.adminUser} assignment={data.assignment} currentUser={data.user} />
-	{/if}
+	<UserDetailCards user={data.adminUser} assignment={data.assignment} currentUser={data.user} />
 
-	{#if data.adminUser}
-		<AuditTrailCard userId={data.adminUser.id ?? ''} canView={canViewAuditTrail} />
-	{/if}
+	<AuditTrailCard userId={data.adminUser.id} canView={canViewAuditTrail} />
 </div>

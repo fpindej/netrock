@@ -21,7 +21,7 @@
 
 	let { provider, canManage }: Props = $props();
 
-	let isEnabled = $state(provider.isEnabled ?? false);
+	let isEnabled = $state(provider.isEnabled);
 	let clientId = $state(provider.clientId ?? '');
 	let clientSecret = $state('');
 	let isSaving = $state(false);
@@ -31,7 +31,7 @@
 	const fieldShakes = createFieldShakes();
 
 	let isDirty = $derived(
-		isEnabled !== (provider.isEnabled ?? false) ||
+		isEnabled !== provider.isEnabled ||
 			clientId !== (provider.clientId ?? '') ||
 			clientSecret !== ''
 	);
@@ -42,7 +42,7 @@
 		const { response, error } = await browserClient.PUT(
 			'/api/v1/admin/oauth-providers/{provider}',
 			{
-				params: { path: { provider: provider.provider ?? '' } },
+				params: { path: { provider: provider.provider } },
 				body: {
 					isEnabled,
 					clientId,
@@ -75,7 +75,7 @@
 		const { response, error } = await browserClient.POST(
 			'/api/v1/admin/oauth-providers/{provider}/test',
 			{
-				params: { path: { provider: provider.provider ?? '' } }
+				params: { path: { provider: provider.provider } }
 			}
 		);
 		isTesting = false;
@@ -95,7 +95,7 @@
 	<Card.Header>
 		<div class="flex items-center justify-between">
 			<div class="flex min-w-0 items-center gap-2">
-				<ProviderIcon provider={provider.provider ?? ''} class="h-5 w-5 shrink-0" />
+				<ProviderIcon provider={provider.provider} class="h-5 w-5 shrink-0" />
 				<Card.Title class="truncate">{provider.displayName}</Card.Title>
 			</div>
 			<Switch

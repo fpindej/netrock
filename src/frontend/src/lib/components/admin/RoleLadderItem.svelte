@@ -60,9 +60,9 @@
 	let status = $derived(getRoleStatus(role));
 	let statusText = $derived(getRoleStatusText(status));
 	let reason = $derived(getRoleStatusLabel(role));
-	let groups = $derived(groupPermissions(role.permissions ?? []));
+	let groups = $derived(groupPermissions(role.permissions));
 	let linkName = $derived.by(() => {
-		const name = role.name ?? '';
+		const name = role.name;
 		const fullStatus = reason ? `${statusText}, ${reason}` : statusText;
 		return role.canManage
 			? m.admin_roles_openRoleNamed({ name, status: fullStatus })
@@ -196,14 +196,14 @@
 		>
 			<span class="flex w-full items-center gap-1 text-xs text-muted-foreground @sm:w-auto">
 				<Users class="size-3.5 shrink-0" aria-hidden="true" />
-				{m.admin_roles_userCountLabel({ count: role.userCount ?? 0 })}
+				{m.admin_roles_userCountLabel({ count: role.userCount })}
 			</span>
 			<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
 				{#if movable}
 					<Button
 						variant="outline"
 						class="relative z-10 min-h-11 gap-1.5"
-						aria-label={m.admin_roles_moveRoleNamed({ name: role.name ?? '' })}
+						aria-label={m.admin_roles_moveRoleNamed({ name: role.name })}
 						onclick={() => onMove?.(role)}
 					>
 						<ArrowUpDown class="size-4" aria-hidden="true" />

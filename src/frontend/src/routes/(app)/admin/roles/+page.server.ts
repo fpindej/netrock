@@ -25,6 +25,8 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 			getErrorMessage(rolesResult.error, m.serverError_failedToLoadRoles())
 		);
 	}
+	// An ok response without a body leaves nothing to render.
+	if (!rolesResult.data) throw error(500, m.serverError_failedToLoadRoles());
 
 	// The caller's authority is secondary: without it the ladder still renders from the per-role
 	// server flags, just without the banner and the "You are here" marker.
@@ -37,7 +39,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	}
 
 	return {
-		roles: rolesResult.data ?? [],
+		roles: rolesResult.data,
 		authority: authorityLoadFailed ? null : (authorityResult.data ?? null),
 		authorityLoadFailed
 	};

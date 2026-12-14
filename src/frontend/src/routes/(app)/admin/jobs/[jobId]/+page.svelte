@@ -11,30 +11,28 @@
 	let canManageJobs = $derived(hasPermission(data.user, Permissions.Jobs.Manage));
 
 	$effect(() => {
-		setDynamicLabel(data.job?.id ?? '');
+		setDynamicLabel(data.job.id);
 		return () => clearDynamicLabel();
 	});
 </script>
 
 <svelte:head>
-	<title>{m.meta_titleTemplate({ title: data.job?.id ?? m.meta_adminJobDetail_title() })}</title>
+	<title>{m.meta_titleTemplate({ title: data.job.id })}</title>
 	<meta name="description" content={m.meta_adminJobDetail_description()} />
 </svelte:head>
 
 <div class="space-y-6">
 	<div class="space-y-1">
-		<p class="font-mono text-sm text-muted-foreground">{data.job?.cron}</p>
+		<p class="font-mono text-sm text-muted-foreground">{data.job.cron}</p>
 	</div>
 	<Separator />
 
-	{#if data.job}
-		<div class="grid gap-6 lg:grid-cols-2">
-			<JobInfoCard job={data.job} />
-			{#if canManageJobs}
-				<JobActionsCard jobId={data.job.id ?? ''} isPaused={data.job.isPaused ?? false} />
-			{/if}
-		</div>
+	<div class="grid gap-6 lg:grid-cols-2">
+		<JobInfoCard job={data.job} />
+		{#if canManageJobs}
+			<JobActionsCard jobId={data.job.id} isPaused={data.job.isPaused} />
+		{/if}
+	</div>
 
-		<JobExecutionHistory executions={data.job.executionHistory ?? []} />
-	{/if}
+	<JobExecutionHistory executions={data.job.executionHistory} />
 </div>

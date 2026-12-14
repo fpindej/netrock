@@ -12,10 +12,7 @@ import type { AdminRole, RolePlacementLockReason, RolePlacementOption } from '$l
 import { isPlatformScope } from './roles';
 
 /** The role being moved: its id (left out of every level) and its name for the copy. */
-export interface MovedRole {
-	id?: string;
-	name?: string | null;
-}
+export type MovedRole = Pick<AdminRole, 'id' | 'name'>;
 
 /** How many role names a list in the preview names before it counts the rest. */
 const NAMED_ROLES = 3;
@@ -48,15 +45,12 @@ function anchorLevelNames(
 	const others = otherTenantRoles(roles, moved);
 	const anchor = others.find((role) => role.id === option.anchorRoleId);
 	if (!anchor) return option.anchorRoleName ? [option.anchorRoleName] : [];
-	return others
-		.filter((role) => (role.rank ?? 0) === (anchor.rank ?? 0))
-		.map((role) => role.name ?? '')
-		.filter(Boolean);
+	return others.filter((role) => role.rank === anchor.rank).map((role) => role.name);
 }
 
 /** The rank of the anchor in the roles list, or `undefined` when the list does not have it. */
 function anchorRank(option: RolePlacementOption, roles: AdminRole[]): number | undefined {
-	return roles.find((role) => role.id === option.anchorRoleId)?.rank ?? undefined;
+	return roles.find((role) => role.id === option.anchorRoleId)?.rank;
 }
 
 /** The names on the nearest level above (`direction` 1) or below (-1) a rank, above rank 0. */
@@ -67,14 +61,13 @@ function neighbourLevelNames(
 	direction: 1 | -1
 ): string[] {
 	const ranks = otherTenantRoles(roles, moved)
-		.map((role) => role.rank ?? 0)
+		.map((role) => role.rank)
 		.filter((other) => other > 0 && (direction === 1 ? other > rank : other < rank));
 	if (ranks.length === 0) return [];
 	const nearest = direction === 1 ? Math.min(...ranks) : Math.max(...ranks);
 	return otherTenantRoles(roles, moved)
-		.filter((role) => (role.rank ?? 0) === nearest)
-		.map((role) => role.name ?? '')
-		.filter(Boolean);
+		.filter((role) => role.rank === nearest)
+		.map((role) => role.name);
 }
 
 /** What kind of row an option is in the Move dialog. */
@@ -212,9 +205,8 @@ export interface PlacementPreview {
 /** The roles on levels below a rank, rank 0 included, by list order. */
 function namesBelow(roles: AdminRole[], moved: MovedRole, rank: number, inclusive: boolean) {
 	return otherTenantRoles(roles, moved)
-		.filter((role) => (inclusive ? (role.rank ?? 0) <= rank : (role.rank ?? 0) < rank))
-		.map((role) => role.name ?? '')
-		.filter(Boolean);
+		.filter((role) => (inclusive ? role.rank <= rank : role.rank < rank))
+		.map((role) => role.name);
 }
 
 /**
@@ -226,8 +218,8 @@ export function getPlacementPreview(
 	roles: AdminRole[],
 	moved: MovedRole
 ): PlacementPreview {
-	const role = moved.name ?? '';
-	const respacedCount = option.respacedRoleCount ?? 0;
+	const role = moved.name;
+	const respacedCount = option.respacedRoleCount;
 	const respacing =
 		respacedCount > 0 ? m.admin_roles_placementRespacing({ count: respacedCount }) : undefined;
 

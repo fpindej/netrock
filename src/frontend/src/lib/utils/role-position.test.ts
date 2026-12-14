@@ -112,7 +112,7 @@ describe('getRolePositionList', () => {
 	function names(list: ReturnType<typeof getRolePositionList>): string[][] {
 		return list.levels.map((level) => [
 			...(level.isOwn ? ['*'] : []),
-			...level.roles.map((role) => role.name ?? '')
+			...level.roles.map((role) => role.name)
 		]);
 	}
 

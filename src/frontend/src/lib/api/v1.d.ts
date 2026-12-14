@@ -1108,6 +1108,11 @@ export interface components {
 			/** @description Whether the user has two-factor authentication enabled. */
 			twoFactorEnabled: boolean;
 		};
+		/** @description Request to assign a role to a user. */
+		AssignRoleRequest: {
+			/** @description The name of the role to assign. */
+			role: string;
+		};
 		/** @description A role the user does not hold, with whether the caller may assign it to them. */
 		AssignableRoleResponse: {
 			/**
@@ -1179,11 +1184,6 @@ export interface components {
 			 *     later versions may add values, so treat a value you do not know as locked.
 			 */
 			lockReason?: null | components['schemas']['RoleAssignmentLockReason'];
-		};
-		/** @description Request to assign a role to a user. */
-		AssignRoleRequest: {
-			/** @description The name of the role to assign. */
-			role: string;
 		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {
@@ -1280,14 +1280,6 @@ export interface components {
 			/** @description The new password to set for the account. */
 			newPassword: string;
 		};
-		/** @description The body of a 201 Created response: the identifier of the resource that was created. */
-		CreatedResponse: {
-			/**
-			 * Format: uuid
-			 * @description The unique identifier of the created resource.
-			 */
-			id: string;
-		};
 		/** @description Request to create a new custom role. */
 		CreateRoleRequest: {
 			/** @description The name of the new role. */
@@ -1310,6 +1302,14 @@ export interface components {
 			firstName?: null | string;
 			/** @description An optional last name for the new user. */
 			lastName?: null | string;
+		};
+		/** @description The body of a 201 Created response: the identifier of the resource that was created. */
+		CreatedResponse: {
+			/**
+			 * Format: uuid
+			 * @description The unique identifier of the created resource.
+			 */
+			id: string;
 		};
 		/** @description Represents a request to permanently delete the current user's account. */
 		DeleteAccountRequest: {

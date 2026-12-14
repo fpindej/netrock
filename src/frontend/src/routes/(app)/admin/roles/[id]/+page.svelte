@@ -37,19 +37,19 @@
 		cannotManage: m.admin_roles_cannotManageNotice
 	};
 
-	let grantsAllPermissions = $derived(data.role?.grantsAllPermissions ?? false);
-	let isSystem = $derived(data.role?.isSystem ?? false);
-	let isPlatform = $derived(isPlatformScope(data.role?.scope));
+	let grantsAllPermissions = $derived(data.role.grantsAllPermissions);
+	let isSystem = $derived(data.role.isSystem);
+	let isPlatform = $derived(isPlatformScope(data.role.scope));
 	let hasRolesManage = $derived(hasPermission(data.user, Permissions.Roles.Manage));
 	let editor = $derived(
 		getRoleEditorState({
 			hasRolesManage,
-			canManage: data.role?.canManage ?? false,
-			canEditDescription: data.role?.canEditDescription ?? false,
+			canManage: data.role.canManage,
+			canEditDescription: data.role.canEditDescription,
 			grantsAllPermissions,
 			isSystem,
-			userCount: data.role?.userCount ?? 0,
-			positionChangeable: (data.role?.rankRange ?? null) !== null
+			userCount: data.role.userCount,
+			positionChangeable: (data.role.rankRange ?? null) !== null
 		})
 	);
 	let detailsNotice = $derived(
@@ -61,7 +61,7 @@
 
 	// Only an editable permission list marks the permissions the caller does not hold.
 	let grantable = $derived(
-		getGrantablePermissions(editor.canEditPermissions, data.role?.grantablePermissions)
+		getGrantablePermissions(editor.canEditPermissions, data.role.grantablePermissions)
 	);
 
 	/** The caller's standing on this role: the roles page pill and reason, from the server flags. */
@@ -73,27 +73,27 @@
 	};
 	let StatusIcon = $derived(statusIcons[status.status]);
 
-	let roleName = $state(data.role?.name ?? '');
-	let roleDescription = $state(data.role?.description ?? '');
-	let selectedPermissions = $state<string[]>(data.role?.permissions ?? []);
+	let roleName = $state(data.role.name);
+	let roleDescription = $state(data.role.description ?? '');
+	let selectedPermissions = $state<string[]>(data.role.permissions);
 
 	const cooldown = createCooldown();
 
 	$effect(() => {
-		setDynamicLabel(data.role?.name ?? '');
+		setDynamicLabel(data.role.name);
 		return () => clearDynamicLabel();
 	});
 </script>
 
 <svelte:head>
-	<title>{m.meta_titleTemplate({ title: data.role?.name ?? m.meta_adminRoles_title() })}</title>
+	<title>{m.meta_titleTemplate({ title: data.role.name })}</title>
 </svelte:head>
 
 <div class="space-y-6">
 	<!-- The title and its badges sit together above the rule, as on user detail. A long unbroken
 	     role name wraps instead of overflowing. -->
 	<div class="space-y-2">
-		<h3 class="text-lg font-medium [overflow-wrap:anywhere]">{data.role?.name ?? ''}</h3>
+		<h3 class="text-lg font-medium [overflow-wrap:anywhere]">{data.role.name}</h3>
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 			{#if isSystem}
 				<Badge variant="outline">{m.admin_roles_system()}</Badge>
@@ -119,7 +119,7 @@
 	<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] xl:grid-rows-[auto_1fr]">
 		<div class="min-w-0 xl:col-start-1 xl:row-start-1">
 			<RoleDetailsCard
-				roleId={data.role?.id ?? ''}
+				roleId={data.role.id}
 				bind:name={roleName}
 				bind:description={roleDescription}
 				{isSystem}
@@ -134,19 +134,19 @@
 		     hidden, as its preview names the neighbouring levels from that list. -->
 		<div class="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start">
 			<RolePositionCard
-				role={data.role ?? {}}
+				role={data.role}
 				roles={data.roles}
 				rolesLoadFailed={data.rolesLoadFailed}
 				authority={data.authority}
-				userCount={data.role?.userCount ?? 0}
+				userCount={data.role.userCount}
 				canMove={editor.canMove}
 			/>
 		</div>
 
 		<div class="min-w-0 xl:col-start-1 xl:row-start-2">
 			<RolePermissionsSection
-				roleId={data.role?.id ?? ''}
-				roleScope={data.role?.scope}
+				roleId={data.role.id}
+				roleScope={data.role.scope}
 				permissionGroups={data.permissionGroups}
 				bind:selectedPermissions
 				canEditPermissions={editor.canEditPermissions}
@@ -163,10 +163,10 @@
 		{#if editor.showsDelete}
 			<div class="min-w-0 xl:col-start-1 xl:row-start-3">
 				<RoleDeleteSection
-					roleId={data.role?.id ?? ''}
+					roleId={data.role.id}
 					{cooldown}
 					blocked={!editor.canDelete}
-					userCount={data.role?.userCount ?? 0}
+					userCount={data.role.userCount}
 				/>
 			</div>
 		{/if}

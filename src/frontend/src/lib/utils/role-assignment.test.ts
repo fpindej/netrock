@@ -83,7 +83,6 @@ describe('isCallerOutranking', () => {
 		expect(isCallerOutranking('SameRank')).toBe(false);
 		expect(isCallerOutranking('TargetOutranks')).toBe(false);
 		expect(isCallerOutranking('Self')).toBe(false);
-		expect(isCallerOutranking(undefined)).toBe(false);
 	});
 
 	it('reads an unknown relation as not outranking', () => {
@@ -138,24 +137,12 @@ describe('getRankRelationCopy', () => {
 		);
 	});
 
-	it('skips caller roles the server sent without a name', () => {
-		const copy = getRankRelationCopy(
-			makeAssignment({ callerHighestRoles: [{ id: 'id-X', name: '' }, ...TIED] })
-		);
-
-		expect(copy.body).toBe(
-			'Your highest roles, Admin and Ops, are above their highest role, Compliance Reviewer.'
-		);
-	});
-
 	it('shows only the title when the caller outranks the user but no caller role is named', () => {
-		for (const callerHighestRoles of [[], undefined]) {
-			const copy = getRankRelationCopy(makeAssignment({ callerHighestRoles }));
+		const copy = getRankRelationCopy(makeAssignment({ callerHighestRoles: [] }));
 
-			expect(copy.tone).toBe('outranks');
-			expect(copy.title).toBe('You outrank this user');
-			expect(copy.body).toBeUndefined();
-		}
+		expect(copy.tone).toBe('outranks');
+		expect(copy.title).toBe('You outrank this user');
+		expect(copy.body).toBeUndefined();
 	});
 
 	it('covers an outranked user without roles', () => {
@@ -262,20 +249,18 @@ describe('getRankRelationCopy', () => {
 	});
 
 	it('says only that the user is above the caller when no caller role is named (fail-closed)', () => {
-		for (const callerHighestRoles of [[], undefined]) {
-			const copy = getRankRelationCopy(
-				makeAssignment({
-					relation: 'TargetOutranks',
-					callerRank: 0,
-					targetRank: 300,
-					callerHighestRoles,
-					targetHighestRoles: [{ id: 'id-Superuser', name: 'Superuser' }]
-				})
-			);
+		const copy = getRankRelationCopy(
+			makeAssignment({
+				relation: 'TargetOutranks',
+				callerRank: 0,
+				targetRank: 300,
+				callerHighestRoles: [],
+				targetHighestRoles: [{ id: 'id-Superuser', name: 'Superuser' }]
+			})
+		);
 
-			expect(copy.tone).toBe('locked');
-			expect(copy.body).toBe('This user is above your level.');
-		}
+		expect(copy.tone).toBe('locked');
+		expect(copy.body).toBe('This user is above your level.');
 	});
 
 	it('words a user above the caller with no highest roles reported', () => {

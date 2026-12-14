@@ -34,6 +34,8 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	if (!response.ok) {
 		throw error(response.status, getErrorMessage(apiError, m.serverError_failedToLoadUsers()));
 	}
+	// An ok response without a body leaves nothing to render.
+	if (!data) throw error(500, m.serverError_failedToLoadUsers());
 
 	return {
 		users: data,

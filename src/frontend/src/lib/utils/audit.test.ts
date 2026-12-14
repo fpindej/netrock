@@ -46,9 +46,8 @@ describe('audit action labels', () => {
 		expect(csAudit).toHaveProperty(key);
 	});
 
-	it('falls back to the raw action for an unknown action and a dash for none', () => {
+	it('falls back to the raw action for an unknown action', () => {
 		expect(getAuditActionLabel('SomeFutureAction')).toBe('SomeFutureAction');
-		expect(getAuditActionLabel(undefined)).toBe('-');
 	});
 });
 
@@ -160,11 +159,6 @@ describe('audit date formatting', () => {
 
 	afterEach(() => {
 		overwriteGetLocale(originalGetLocale);
-	});
-
-	it('returns a dash for a missing date', () => {
-		expect(formatAuditDate(null)).toBe('-');
-		expect(formatAuditDateFull(undefined)).toBe('-');
 	});
 
 	it('formats in the app language, not the runtime default', () => {

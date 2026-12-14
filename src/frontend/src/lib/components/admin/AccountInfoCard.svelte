@@ -45,7 +45,7 @@
 	async function verifyEmail() {
 		isVerifying = true;
 		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/verify-email', {
-			params: { path: { id: user.id ?? '' } }
+			params: { path: { id: user.id } }
 		});
 		isVerifying = false;
 
@@ -63,7 +63,7 @@
 	async function disableTwoFactor() {
 		isDisabling2fa = true;
 		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/disable-2fa', {
-			params: { path: { id: user.id ?? '' } },
+			params: { path: { id: user.id } },
 			body: { reason: disable2faReason.trim() || null }
 		});
 		isDisabling2fa = false;
@@ -246,7 +246,7 @@
 		</InfoItem>
 
 		<InfoItem icon={Shield} label={m.admin_userDetail_accessFailedCount()}>
-			<span class="tabular-nums">{user.accessFailedCount ?? 0}</span>
+			<span class="tabular-nums">{user.accessFailedCount}</span>
 		</InfoItem>
 	</Card.Content>
 </Card.Root>

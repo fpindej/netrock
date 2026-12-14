@@ -7,19 +7,13 @@
 
 import * as m from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
-import type { AdminRole, RoleScope } from '$lib/types';
+import type { AdminRole } from '$lib/types';
 import { formatRoleNamesAnd, formatRoleNamesOr } from './role-placement';
 import { isCallerRankRole } from './role-ladder';
 import { isPlatformScope } from './roles';
 
 /** The role a position is described for, as the role detail returns it. */
-export interface PositionedRole {
-	id?: string;
-	name?: string | null;
-	rank?: number;
-	scope?: RoleScope;
-	heldByCaller?: boolean;
-}
+export type PositionedRole = Pick<AdminRole, 'id' | 'name' | 'rank' | 'scope' | 'heldByCaller'>;
 
 /** How many levels the position list shows on either side of the role's own level. */
 const NEARBY_LEVELS = 2;
@@ -40,14 +34,9 @@ function formatCappedNames(names: string[]): string {
 	return `${list} ${m.admin_roles_moreCount({ count: names.length - NAMED_ROLES })}`;
 }
 
-/** The rank of a role, 0 when missing. */
-function rankOf(role: { rank?: number }): number {
-	return role.rank ?? 0;
-}
-
 /** Whether a role sits on the tenant No authority level (rank 0). */
 export function isNoAuthority(role: PositionedRole): boolean {
-	return !isPlatformScope(role.scope) && rankOf(role) <= 0;
+	return !isPlatformScope(role.scope) && role.rank <= 0;
 }
 
 /** Every role but the described one, in the server's order. */
@@ -61,20 +50,20 @@ function sameScope(roles: AdminRole[], role: PositionedRole): AdminRole[] {
 	return otherRoles(roles, role).filter((other) => isPlatformScope(other.scope) === platform);
 }
 
-/** The names of roles, skipping unnamed ones. */
+/** The names of roles. */
 function namesOf(roles: AdminRole[]): string[] {
-	return roles.map((role) => role.name ?? '').filter(Boolean);
+	return roles.map((role) => role.name);
 }
 
 /** The roles at exactly `rank`. */
 function rolesAt(roles: AdminRole[], rank: number): AdminRole[] {
-	return roles.filter((role) => rankOf(role) === rank);
+	return roles.filter((role) => role.rank === rank);
 }
 
 /** The nearest rank of `roles` above (`direction` 1) or below (-1) `rank`, if any. */
 function nearestRank(roles: AdminRole[], rank: number, direction: 1 | -1): number | undefined {
 	const ranks = roles
-		.map(rankOf)
+		.map((role) => role.rank)
 		.filter((other) => (direction === 1 ? other > rank : other < rank));
 	if (ranks.length === 0) return undefined;
 	return direction === 1 ? Math.min(...ranks) : Math.max(...ranks);
@@ -89,7 +78,7 @@ function nearestRank(roles: AdminRole[], rank: number, direction: 1 | -1): numbe
  * "Above No authority".
  */
 export function getRolePositionSummary(roles: AdminRole[], role: PositionedRole): string[] {
-	const rank = rankOf(role);
+	const rank = role.rank;
 	const scoped = sameScope(roles, role);
 	if (isNoAuthority(role)) return [m.admin_roles_noAuthority()];
 
@@ -113,7 +102,7 @@ export function getRolePositionSummary(roles: AdminRole[], role: PositionedRole)
 	}
 
 	// A tenant role's levels end at No authority, which the summary names instead of its roles.
-	const lower = platform ? scoped : scoped.filter((other) => rankOf(other) > 0);
+	const lower = platform ? scoped : scoped.filter((other) => other.rank > 0);
 	const belowRank = nearestRank(lower, rank, -1);
 	if (belowRank !== undefined) {
 		parts.push(
@@ -173,11 +162,8 @@ export function getRolePositionList(
 ): RolePositionList {
 	const platform = isPlatformScope(role.scope);
 	const scoped = sameScope(roles, role);
-	const ownRank = rankOf(role);
-	const ownPinned = isCallerRankRole(
-		{ heldByCaller: role.heldByCaller === true, rank: ownRank },
-		pinRank
-	);
+	const ownRank = role.rank;
+	const ownPinned = isCallerRankRole(role, pinRank);
 	const toLevel = (
 		key: string,
 		noAuthority: boolean,
@@ -199,7 +185,9 @@ export function getRolePositionList(
 	};
 
 	const ownOnUpper = platform || ownRank > 0;
-	const upperRanks = new Set(scoped.map(rankOf).filter((rank) => platform || rank > 0));
+	const upperRanks = new Set(
+		scoped.map((other) => other.rank).filter((rank) => platform || rank > 0)
+	);
 	if (ownOnUpper) upperRanks.add(ownRank);
 	const upper = [...upperRanks]
 		.sort((a, b) => b - a)
@@ -214,7 +202,7 @@ export function getRolePositionList(
 	const levels = upper.slice(start, end);
 
 	if (!platform) {
-		const members = scoped.filter((other) => rankOf(other) <= 0);
+		const members = scoped.filter((other) => other.rank <= 0);
 		levels.push(toLevel('no-authority', true, members, !ownOnUpper));
 	}
 	return { levels, moreAbove: start > 0, moreBelow: end < upper.length };
@@ -238,11 +226,11 @@ export function getRolePositionImpact(
 	roles: AdminRole[],
 	role: PositionedRole
 ): RolePositionImpact {
-	const name = role.name ?? '';
-	const rank = rankOf(role);
+	const name = role.name;
+	const rank = role.rank;
 	const others = otherRoles(roles, role);
 	const below = namesOf(
-		others.filter((other) => rankOf(other) < rank).sort((a, b) => rankOf(b) - rankOf(a))
+		others.filter((other) => other.rank < rank).sort((a, b) => b.rank - a.rank)
 	);
 
 	let outranks: string;

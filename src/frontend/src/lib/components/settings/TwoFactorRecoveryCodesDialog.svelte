@@ -54,7 +54,7 @@
 			});
 
 			if (response.ok && data) {
-				recoveryCodes = data.recoveryCodes ?? [];
+				recoveryCodes = data.recoveryCodes;
 				step = 'codes';
 			} else {
 				handleMutationError(response, apiError, {
