@@ -167,7 +167,7 @@ internal class ExternalAuthService(
         var user = await userManager.FindByIdAsync(userId.Value.ToString());
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.NotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         var logins = await userManager.GetLoginsAsync(user);
@@ -235,7 +235,7 @@ internal class ExternalAuthService(
         var user = await userManager.FindByIdAsync(userId.Value.ToString());
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.NotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         if (await userManager.HasPasswordAsync(user))
@@ -355,7 +355,7 @@ internal class ExternalAuthService(
         if (user is null)
         {
             return Result<ExternalCallbackOutput>.Failure(
-                ErrorMessages.Auth.UserNotFound, ErrorType.NotFound);
+                ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         var addResult = await userManager.AddLoginAsync(user,

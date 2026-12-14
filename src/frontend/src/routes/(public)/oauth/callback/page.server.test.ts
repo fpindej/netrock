@@ -8,7 +8,7 @@ type LoadEvent = Parameters<typeof load>[0];
 function mockLoadEvent(
 	overrides: {
 		searchParams?: Record<string, string>;
-		fetchResponse?: { ok: boolean; json?: unknown };
+		fetchResponse?: { ok: boolean; status?: number; json?: unknown };
 	} = {}
 ) {
 	const { searchParams = {}, fetchResponse } = overrides;
@@ -21,6 +21,7 @@ function mockLoadEvent(
 	const fetchFn = fetchResponse
 		? vi.fn().mockResolvedValue({
 				ok: fetchResponse.ok,
+				status: fetchResponse.status,
 				json: vi.fn().mockResolvedValue(fetchResponse.json ?? {})
 			})
 		: vi.fn().mockRejectedValue(new Error('Network error'));
@@ -125,6 +126,20 @@ describe('OAuth callback page server load', () => {
 			})
 		);
 		expect(result).toEqual({ error: 'external_auth_invalid_state' });
+	});
+
+	it('API returns 401 auth_user_not_found while linking - returns the code', async () => {
+		const result = await load(
+			mockLoadEvent({
+				searchParams: { code: 'auth-code', state: 'state-token' },
+				fetchResponse: {
+					ok: false,
+					status: 401,
+					json: { status: 401, code: 'auth_user_not_found' }
+				}
+			})
+		);
+		expect(result).toEqual({ error: 'auth_user_not_found' });
 	});
 
 	it('API returns error without code - returns unknown_error', async () => {

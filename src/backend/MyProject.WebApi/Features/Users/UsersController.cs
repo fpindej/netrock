@@ -131,7 +131,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [HttpGet("{userId:guid}/avatar")]
     [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Stream), StatusCodes.Status200OK, "image/webp")]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult> GetAvatar(Guid userId, CancellationToken cancellationToken)

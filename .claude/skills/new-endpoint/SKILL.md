@@ -16,6 +16,8 @@ Copy CreateRole end to end:
 
 CreateRole returns `Created(Url.Action(nameof(GetRole), new { id }), new CreatedResponse { Id = id })`: a root-relative Location to the read endpoint and the shared `CreatedResponse` body (`WebApi/Shared/`). A create without a read endpoint returns 201 with no Location, like `AuthController.Register`. Never `CreatedAtAction` or `Created(string.Empty, ...)`.
 
+A success without a body returns `NoContent()` and declares 204, never a bodiless `Ok()` (`OpenApiSpecTests` fails on it).
+
 ## Couplings
 
 - Product endpoints extend `ApiController` (`[Authorize]`, `api/v1/...`). `api/auth/*` and `api/users` stay unversioned on purpose; do not move them.
