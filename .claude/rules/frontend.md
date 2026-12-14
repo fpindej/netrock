@@ -45,6 +45,7 @@ Mobile-first: base styles at 320px, then `sm:`/`md:`/`lg:`/`xl:`. Verify at 320,
 - Minimum font `text-xs`. Animations `motion-safe:`. Safe areas always with a fallback: `env(safe-area-inset-top, 0px)`, bottom-fixed `pb-[max(...,env(safe-area-inset-bottom,0px))]`.
 - Logical CSS covers `start-*`/`end-*`, `text-start`/`text-end`, `border-s`/`border-e` and `gap-*` instead of `space-x-*`, including in generated shadcn components.
 - Dense desktop lists may be compact for a fine pointer if they reach 44px on touch via `pointer-coarse:min-h-11`. `ui/sidebar` does this (32px rows with a mouse, 44px on a coarse pointer and in the mobile sheet, wider icon rail); keep those commented divergences when regenerating the shadcn sidebar (`sidebar.test.ts` pins them).
+- The `ui/dialog` and `ui/sheet` close buttons are 44px, re-anchored so the icon stays put, and `ui/command/command-dialog.svelte` fits that button into its search row; keep those commented divergences when regenerating (`dialog.test.ts`, `sheet.test.ts`, `command.test.ts`).
 
 ## Code
 
