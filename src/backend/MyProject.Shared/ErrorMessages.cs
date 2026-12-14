@@ -233,7 +233,7 @@ public static class ErrorMessages
         public static readonly Error ProviderNotConfigured = new("external_auth_provider_not_configured", "The requested authentication provider is not configured.");
         public static readonly Error InvalidState = new("external_auth_invalid_state", "Invalid or missing OAuth state token.");
         public static readonly Error StateExpired = new("external_auth_state_expired", "OAuth state token has expired. Please try again.");
-        public static readonly Error EmailNotVerified = new("external_auth_email_not_verified", "Your email address must be verified before linking an external account. Please verify your email first.");
+        public static readonly Error EmailNotVerified = new("external_auth_email_not_verified", "This sign-in could not be linked automatically. Sign in another way, verify your email if prompted, then connect this provider from your account settings.");
         public static readonly Error AlreadyLinkedToOtherUser = new("external_auth_already_linked_to_other_user", "This external account is already linked to another user.");
         public static readonly Error ProviderNotLinked = new("external_auth_provider_not_linked", "This provider is not linked to your account.");
         public static readonly Error CannotUnlinkLastMethod = new("external_auth_cannot_unlink_last_method", "Cannot unlink this provider because it is your only sign-in method. Set a password first.");

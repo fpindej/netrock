@@ -1,6 +1,8 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Web;
 using Microsoft.Extensions.Logging;
@@ -13,6 +15,13 @@ namespace MyProject.Infrastructure.Features.Authentication.Services.ExternalProv
 /// Exchanges authorization codes via the Azure AD v2.0 token endpoint, then calls the
 /// Microsoft Graph <c>/me</c> endpoint with the access token to retrieve user identity.
 /// </summary>
+/// <remarks>
+/// The <c>/common</c> endpoint admits any Entra tenant, and a tenant admin can set a user's
+/// <c>mail</c> to any address without proving ownership (the "nOAuth" pattern). The email is
+/// therefore reported as verified only when the ID token carries an <c>email</c> claim together
+/// with the <c>xms_edov</c> (email domain owner verified) optional claim set to <c>true</c>.
+/// Both are optional claims the app registration must add to the ID token.
+/// </remarks>
 internal sealed class MicrosoftAuthProvider(
     IHttpClientFactory httpClientFactory,
     ILogger<MicrosoftAuthProvider> logger) : IExternalAuthProvider
@@ -80,7 +89,9 @@ internal sealed class MicrosoftAuthProvider(
             throw new InvalidOperationException("Microsoft token response did not contain an access_token.");
         }
 
-        return await GetUserInfoAsync(httpClient, tokenResult.AccessToken, cancellationToken);
+        var idTokenEmail = ReadIdTokenEmail(tokenResult.IdToken);
+
+        return await GetUserInfoAsync(httpClient, tokenResult.AccessToken, idTokenEmail, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -123,11 +134,12 @@ internal sealed class MicrosoftAuthProvider(
     }
 
     /// <summary>
-    /// Calls the Microsoft Graph /me endpoint to retrieve user identity claims.
-    /// Falls back to <c>userPrincipalName</c> when <c>mail</c> is null (common for personal accounts).
+    /// Calls the Microsoft Graph /me endpoint for the provider key and names. The email is the ID token
+    /// <c>email</c> claim when present, otherwise Graph <c>mail</c>, then <c>userPrincipalName</c>
+    /// (common for personal accounts). Only an ID token email with <c>xms_edov</c> true is verified.
     /// </summary>
     private async Task<ExternalUserInfo> GetUserInfoAsync(
-        HttpClient httpClient, string accessToken, CancellationToken cancellationToken)
+        HttpClient httpClient, string accessToken, IdTokenEmail? idTokenEmail, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, UserInfoEndpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
@@ -145,21 +157,93 @@ internal sealed class MicrosoftAuthProvider(
         var userInfo = await response.Content.ReadFromJsonAsync<MicrosoftUserInfo>(cancellationToken)
             ?? throw new InvalidOperationException("Microsoft returned an empty userinfo response.");
 
+        var providerKey = userInfo.Id
+            ?? throw new InvalidOperationException("Microsoft userinfo missing 'id' field.");
+
+        if (idTokenEmail is not null)
+        {
+            return new ExternalUserInfo(
+                providerKey, idTokenEmail.Email, idTokenEmail.Verified, userInfo.GivenName, userInfo.Surname);
+        }
+
         var email = userInfo.Mail ?? userInfo.UserPrincipalName
             ?? throw new InvalidOperationException("Microsoft userinfo missing both 'mail' and 'userPrincipalName'.");
 
-        return new ExternalUserInfo(
-            userInfo.Id ?? throw new InvalidOperationException("Microsoft userinfo missing 'id' field."),
-            email,
-            true,
-            userInfo.GivenName,
-            userInfo.Surname);
+        return new ExternalUserInfo(providerKey, email, false, userInfo.GivenName, userInfo.Surname);
     }
+
+    /// <summary>
+    /// Reads the ID token's <c>email</c> claim, verified only when <c>xms_edov</c> is <c>true</c>.
+    /// Returns <c>null</c> for a missing or malformed ID token or a missing or empty <c>email</c> claim.
+    /// </summary>
+    /// <remarks>
+    /// The signature is not validated: the token comes straight from Microsoft's token endpoint over
+    /// TLS in the back-channel code exchange, so per OIDC Core 3.1.3.7 the TLS server validation
+    /// may be used in place of checking the token signature. The <c>aud</c>, <c>iss</c> and
+    /// <c>exp</c> claims are not checked either: the token is the direct response to this client's
+    /// own code exchange at a fixed HTTPS endpoint, so it cannot belong to another client or a stale
+    /// sign-in.
+    /// </remarks>
+    private static IdTokenEmail? ReadIdTokenEmail(string? idToken)
+    {
+        if (string.IsNullOrEmpty(idToken))
+        {
+            return null;
+        }
+
+        var parts = idToken.Split('.');
+        if (parts.Length != 3)
+        {
+            return null;
+        }
+
+        try
+        {
+            var claims = JsonSerializer.Deserialize<MicrosoftIdTokenClaims>(Base64Url.DecodeFromChars(parts[1]));
+            if (claims is null || string.IsNullOrWhiteSpace(claims.Email))
+            {
+                return null;
+            }
+
+            return new IdTokenEmail(claims.Email, IsTrue(claims.EmailDomainOwnerVerified));
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads a boolean claim that may arrive as a JSON boolean or the string <c>"true"</c>.
+    /// </summary>
+    private static bool IsTrue(JsonElement? value) => value?.ValueKind switch
+    {
+        JsonValueKind.True => true,
+        JsonValueKind.String => string.Equals(value.Value.GetString(), "true", StringComparison.OrdinalIgnoreCase),
+        _ => false
+    };
 
     private sealed class MicrosoftTokenResponse
     {
         [JsonPropertyName("access_token")]
         public string? AccessToken { get; init; }
+
+        [JsonPropertyName("id_token")]
+        public string? IdToken { get; init; }
+    }
+
+    /// <summary>
+    /// The ID token <c>email</c> claim and whether <c>xms_edov</c> proves it.
+    /// </summary>
+    private sealed record IdTokenEmail(string Email, bool Verified);
+
+    private sealed class MicrosoftIdTokenClaims
+    {
+        [JsonPropertyName("email")]
+        public string? Email { get; init; }
+
+        [JsonPropertyName("xms_edov")]
+        public JsonElement? EmailDomainOwnerVerified { get; init; }
     }
 
     private sealed class TokenErrorResponse
