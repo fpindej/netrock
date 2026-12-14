@@ -62,7 +62,7 @@
 	<RadioGroup.Root
 		bind:value
 		{disabled}
-		aria-label={m.admin_roles_placementListLabel({ role: role.name ?? '' })}
+		aria-label={m.admin_roles_placementListLabel({ role: role.name })}
 		class="relative min-h-24 flex-1 content-start gap-1 overflow-y-auto rounded-lg border p-1 md:min-h-0 landscape-short:min-h-24"
 	>
 		{#each rows as row (row.kind === 'option' ? row.index : 'above-you')}

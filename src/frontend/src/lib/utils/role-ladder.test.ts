@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getLocale, overwriteGetLocale } from '$lib/paraglide/runtime';
-import type { AdminRole, CallerRoleAuthority, RoleLockReason } from '$lib/types';
+import type { AdminRole, CallerRoleAuthority, RoleLockReason, RoleScope } from '$lib/types';
 import {
 	canMoveRole,
 	getCallerPinRank,
@@ -215,11 +215,6 @@ describe('groupRolesIntoLevels', () => {
 	it('orders the levels by rank even when the list is not', () => {
 		expect(groupRolesIntoLevels([USER, ADMIN])).toEqual([[ADMIN], [USER]]);
 	});
-
-	it('reads a missing rank as 0', () => {
-		const role = makeRole('Legacy', 0, { rank: undefined });
-		expect(groupRolesIntoLevels([role, DRAFT])).toEqual([[role, DRAFT]]);
-	});
 });
 
 describe('getRoleLadderLevels', () => {
@@ -231,8 +226,8 @@ describe('getRoleLadderLevels', () => {
 		});
 	});
 
-	it('reads a missing scope as tenant', () => {
-		const role = makeRole('Legacy', 10, { scope: undefined });
+	it('reads an unknown scope as tenant', () => {
+		const role = makeRole('Legacy', 10, { scope: 'SomethingNewer' as RoleScope });
 		expect(getRoleLadderLevels([role])).toEqual({
 			platform: [],
 			tenant: [[role]],
@@ -282,10 +277,6 @@ describe('getCallerPinRank', () => {
 
 	it('uses the caller authority rank when it loaded', () => {
 		expect(getCallerPinRank([heldAdmin, heldUser], makeAuthority({ rank: 150 }))).toBe(150);
-	});
-
-	it('reads a missing authority rank as 0', () => {
-		expect(getCallerPinRank([heldUser], makeAuthority({ rank: undefined }))).toBe(0);
 	});
 
 	it('falls back to the highest held rank when the authority did not load', () => {
@@ -399,11 +390,6 @@ describe('getRoleDetailStatus', () => {
 	it('gives an unknown or missing lock reason no reason line', () => {
 		const newer = makeRole('Newer', 120, { lockReason: 'SomethingNewer' as RoleLockReason });
 		expect(getRoleDetailStatus(newer, true)).toEqual({
-			status: 'locked',
-			text: 'Locked',
-			reason: undefined
-		});
-		expect(getRoleDetailStatus(undefined, true)).toEqual({
 			status: 'locked',
 			text: 'Locked',
 			reason: undefined

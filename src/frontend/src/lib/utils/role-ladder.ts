@@ -89,7 +89,7 @@ const LOCK_REASON_LABELS: Record<RoleLockReason, (role: AdminRole) => string> = 
 	RankAboveCaller: () => m.admin_roles_reasonRankAbove(),
 	RankEqualsCaller: () => m.admin_roles_reasonRankEqual(),
 	PermissionsNotHeld: (role) => {
-		const missing = role.missingPermissions ?? [];
+		const missing = role.missingPermissions;
 		// An empty list with this reason means the role grants every permission.
 		return missing.length > 0
 			? m.admin_roles_reasonPermissionsNotHeld({ permissions: formatMissingPermissions(missing) })
@@ -136,12 +136,9 @@ export interface RoleDetailStatus {
 /**
  * The role detail status pill. A caller whose session lacks `roles.manage` only views, whatever
  * the server flags say, and the reason says so; otherwise the pill and its reason are the ones
- * the roles page shows for the role, and Locked without a reason when there is no role.
+ * the roles page shows for the role.
  */
-export function getRoleDetailStatus(
-	role: AdminRole | undefined,
-	hasRolesManage: boolean
-): RoleDetailStatus {
+export function getRoleDetailStatus(role: AdminRole, hasRolesManage: boolean): RoleDetailStatus {
 	if (!hasRolesManage) {
 		return {
 			status: 'viewOnly',
@@ -149,7 +146,6 @@ export function getRoleDetailStatus(
 			reason: m.admin_roles_reasonRolesManageNotHeld()
 		};
 	}
-	if (!role) return { status: 'locked', text: getRoleStatusText('locked') };
 	const status = getRoleStatus(role);
 	return { status, text: getRoleStatusText(status), reason: getRoleStatusLabel(role) };
 }
@@ -174,10 +170,9 @@ export interface RoleLadderLevels {
 export function groupRolesIntoLevels(roles: AdminRole[]): RoleLevel[] {
 	const levels = new Map<number, AdminRole[]>();
 	for (const role of roles) {
-		const rank = role.rank ?? 0;
-		const level = levels.get(rank) ?? [];
+		const level = levels.get(role.rank) ?? [];
 		level.push(role);
-		levels.set(rank, level);
+		levels.set(role.rank, level);
 	}
 	return [...levels].sort(([a], [b]) => b - a).map(([, level]) => level);
 }
@@ -188,8 +183,8 @@ export function getRoleLadderLevels(roles: AdminRole[]): RoleLadderLevels {
 	const tenant = roles.filter((role) => !isPlatformScope(role.scope));
 	return {
 		platform: groupRolesIntoLevels(platform),
-		tenant: groupRolesIntoLevels(tenant.filter((role) => (role.rank ?? 0) > 0)),
-		noAuthority: tenant.filter((role) => (role.rank ?? 0) <= 0)
+		tenant: groupRolesIntoLevels(tenant.filter((role) => role.rank > 0)),
+		noAuthority: tenant.filter((role) => role.rank <= 0)
 	};
 }
 
@@ -236,8 +231,8 @@ export function getCallerPinRank(
 	roles: AdminRole[],
 	authority: CallerRoleAuthority | null | undefined
 ): number | undefined {
-	if (authority) return authority.rank ?? 0;
-	const heldRanks = roles.filter((role) => role.heldByCaller).map((role) => role.rank ?? 0);
+	if (authority) return authority.rank;
+	const heldRanks = roles.filter((role) => role.heldByCaller).map((role) => role.rank);
 	return heldRanks.length > 0 ? Math.max(...heldRanks) : undefined;
 }
 
@@ -246,7 +241,7 @@ export function isCallerRankRole(
 	role: Pick<AdminRole, 'heldByCaller' | 'rank'>,
 	pinRank: number | undefined
 ): boolean {
-	return role.heldByCaller === true && pinRank !== undefined && (role.rank ?? 0) === pinRank;
+	return role.heldByCaller && pinRank !== undefined && role.rank === pinRank;
 }
 
 /**
@@ -254,7 +249,7 @@ export function isCallerRankRole(
  * can manage. System and platform roles keep a fixed level. The server checks every place again.
  */
 export function canMoveRole(role: AdminRole): boolean {
-	return role.canManage === true && !role.isSystem && !isPlatformScope(role.scope);
+	return role.canManage && !role.isSystem && !isPlatformScope(role.scope);
 }
 
 /**
@@ -265,7 +260,7 @@ export function canMoveRole(role: AdminRole): boolean {
  */
 export function showsFixedLevelHint(role: AdminRole): boolean {
 	return (
-		role.isSystem === true &&
+		role.isSystem &&
 		!isPlatformScope(role.scope) &&
 		role.lockReason !== 'RankAboveCaller' &&
 		role.lockReason !== 'RankEqualsCaller'

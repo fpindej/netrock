@@ -31,7 +31,7 @@
 	async function lockUser() {
 		isLocking = true;
 		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/lock', {
-			params: { path: { id: user.id ?? '' } }
+			params: { path: { id: user.id } }
 		});
 		isLocking = false;
 
@@ -49,7 +49,7 @@
 	async function unlockUser() {
 		isUnlocking = true;
 		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/unlock', {
-			params: { path: { id: user.id ?? '' } }
+			params: { path: { id: user.id } }
 		});
 		isUnlocking = false;
 
@@ -67,7 +67,7 @@
 	async function deleteUser() {
 		isDeleting = true;
 		const { response, error } = await browserClient.DELETE('/api/v1/admin/users/{id}', {
-			params: { path: { id: user.id ?? '' } }
+			params: { path: { id: user.id } }
 		});
 		isDeleting = false;
 		deleteDialogOpen = false;
@@ -88,7 +88,7 @@
 		const { response, error } = await browserClient.POST(
 			'/api/v1/admin/users/{id}/send-password-reset',
 			{
-				params: { path: { id: user.id ?? '' } }
+				params: { path: { id: user.id } }
 			}
 		);
 		isSendingReset = false;

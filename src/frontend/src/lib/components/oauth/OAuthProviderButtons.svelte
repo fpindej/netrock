@@ -45,11 +45,10 @@
 		</div>
 		<div class="grid gap-2">
 			{#each providers as provider (provider.name)}
-				{@const name = provider.name ?? ''}
-				{@const displayName = provider.displayName ?? name}
+				{@const name = provider.name}
 				<OAuthProviderButton
 					provider={name}
-					{displayName}
+					displayName={provider.displayName}
 					loading={loadingProvider === name}
 					disabled={loadingProvider !== null}
 					onclick={() => handleChallenge(name)}

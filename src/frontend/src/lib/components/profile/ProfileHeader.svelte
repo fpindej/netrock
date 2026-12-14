@@ -27,7 +27,7 @@
 
 	// Avatar URL with cache-busting (version bumps after upload/remove via invalidateAll)
 	const avatarUrl = $derived(
-		user?.hasAvatar && user?.id ? `/api/users/${user.id}/avatar?v=${avatarVersion}` : null
+		user?.hasAvatar ? `/api/users/${user.id}/avatar?v=${avatarVersion}` : null
 	);
 
 	// Bump version when the dialog closes (avatar may have changed)
@@ -47,7 +47,7 @@
 		if (first) {
 			return first.substring(0, 2).toUpperCase();
 		}
-		return user?.username?.substring(0, 2).toUpperCase() ?? 'ME';
+		return user?.username.substring(0, 2).toUpperCase() ?? 'ME';
 	});
 </script>
 

@@ -30,6 +30,8 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 			getErrorMessage(userResult.error, m.serverError_failedToLoadUserDetails())
 		);
 	}
+	// An ok response without a body leaves nothing to render.
+	if (!userResult.data) throw error(500, m.serverError_failedToLoadUserDetails());
 
 	// A failed assignment request does not fail the page: it renders with role and account
 	// actions locked, and `assignment` is null.

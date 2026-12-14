@@ -41,15 +41,18 @@ function mockLoadEvent(permissions: string[]) {
 	}) as unknown as LoadEvent;
 }
 
-/** Answers the user GET and the role-assignment GET with the given statuses. */
-function mockApi({ userStatus = 200, assignmentStatus = 200 } = {}) {
+/**
+ * Answers the user GET and the role-assignment GET with the given statuses; `userEmpty` answers
+ * the user GET without a body.
+ */
+function mockApi({ userStatus = 200, assignmentStatus = 200, userEmpty = false } = {}) {
 	mockGet.mockImplementation((path: string) => {
 		const user = path === '/api/v1/admin/users/{id}';
 		const status = user ? userStatus : assignmentStatus;
 		const ok = status >= 200 && status < 300;
 		return Promise.resolve({
 			response: { ok, status },
-			data: ok ? (user ? ADMIN_USER : ASSIGNMENT) : undefined,
+			data: ok && !(user && userEmpty) ? (user ? ADMIN_USER : ASSIGNMENT) : undefined,
 			error: ok ? undefined : { status, detail: 'Failed' }
 		});
 	});
@@ -113,6 +116,17 @@ describe('admin user detail page server load', () => {
 		} catch (e) {
 			expect(isHttpError(e)).toBe(true);
 			if (isHttpError(e)) expect(e.status).toBe(404);
+		}
+	});
+
+	it('fails the page when the user answers without a body', async () => {
+		mockApi({ userEmpty: true });
+		try {
+			await load(mockLoadEvent(['users.view']));
+			expect.fail('Expected an error to be thrown');
+		} catch (e) {
+			expect(isHttpError(e)).toBe(true);
+			if (isHttpError(e)) expect(e.status).toBe(500);
 		}
 	});
 });

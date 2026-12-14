@@ -43,7 +43,7 @@
 
 	let { role, roles, rolesLoadFailed, authority, userCount, canMove }: Props = $props();
 
-	let roleName = $derived(role.name ?? '');
+	let roleName = $derived(role.name);
 	let summary = $derived(getRolePositionSummary(roles, role).join(' · '));
 	let onNoAuthority = $derived(isNoAuthority(role));
 	// From the full list, so this role counts towards the caller's highest held level.
@@ -209,7 +209,7 @@
 				{m.admin_roles_userCountLabel({ count: userCount })}
 			</p>
 			<!-- The only rank number in the UI: the integer API consumers see on every role. -->
-			<p class="text-xs text-muted-foreground">{m.admin_roles_apiRank({ rank: role.rank ?? 0 })}</p>
+			<p class="text-xs text-muted-foreground">{m.admin_roles_apiRank({ rank: role.rank })}</p>
 		</div>
 	</Card.Content>
 </Card.Root>

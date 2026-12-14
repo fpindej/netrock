@@ -52,9 +52,7 @@
 	let { roles, authority, onMove, cooldown = createCooldown() }: Props = $props();
 
 	let levels = $derived(getRoleLadderLevels(roles));
-	let placement = $derived(
-		authority ? getYouAreHerePlacement(levels, authority.rank ?? 0) : undefined
-	);
+	let placement = $derived(authority ? getYouAreHerePlacement(levels, authority.rank) : undefined);
 	let pinRank = $derived(getCallerPinRank(roles, authority));
 	let hasPlatform = $derived(levels.platform.length > 0);
 	let markerAfterNoAuthority = $derived(placement?.section === 'noAuthority');

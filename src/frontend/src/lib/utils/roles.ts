@@ -186,18 +186,16 @@ export function getDisplayedRolePermissions(
 	permissionGroups: PermissionGroup[],
 	grantsAllPermissions: boolean
 ): string[] {
-	return grantsAllPermissions
-		? permissionGroups.flatMap((group) => group.permissions ?? [])
-		: selected;
+	return grantsAllPermissions ? permissionGroups.flatMap((group) => group.permissions) : selected;
 }
 
 /**
  * Whether a role or permission group has platform scope: decides the "Platform" badge and which
- * permission groups a role can be granted. Only the exact `Platform` value counts; any other value,
- * including a missing one, reads as tenant scope, as on the server, so a role of unexpected scope is
- * never offered platform permissions.
+ * permission groups a role can be granted. Only the exact `Platform` value counts; any other value
+ * reads as tenant scope, as on the server, so a role of unexpected scope is never offered platform
+ * permissions.
  */
-export function isPlatformScope(scope: RoleScope | undefined): boolean {
+export function isPlatformScope(scope: RoleScope): boolean {
 	return scope === 'Platform';
 }
 
@@ -208,7 +206,7 @@ export function isPlatformScope(scope: RoleScope | undefined): boolean {
  */
 export function getAssignablePermissionGroups(
 	permissionGroups: PermissionGroup[],
-	roleScope: RoleScope | undefined
+	roleScope: RoleScope
 ): PermissionGroup[] {
 	return isPlatformScope(roleScope)
 		? permissionGroups
@@ -224,14 +222,14 @@ export function getAssignablePermissionGroups(
 export function getRolePermissionsToSave(
 	selected: string[],
 	permissionGroups: PermissionGroup[],
-	roleScope: RoleScope | undefined
+	roleScope: RoleScope
 ): string[] {
 	if (isPlatformScope(roleScope)) return selected;
 
 	const platformPermissions = new Set(
 		permissionGroups
 			.filter((group) => isPlatformScope(group.scope))
-			.flatMap((group) => group.permissions ?? [])
+			.flatMap((group) => group.permissions)
 	);
 	return selected.filter((permission) => !platformPermissions.has(permission));
 }
@@ -244,13 +242,12 @@ export function getRolePermissionsToSave(
  */
 export function getHiddenPlatformGroupNames(
 	permissionGroups: PermissionGroup[],
-	roleScope: RoleScope | undefined
+	roleScope: RoleScope
 ): string[] {
 	if (isPlatformScope(roleScope)) return [];
 	return permissionGroups
 		.filter((group) => isPlatformScope(group.scope))
-		.map((group) => group.category ?? '')
-		.filter((name) => name !== '');
+		.map((group) => group.category);
 }
 
 /**
@@ -259,7 +256,7 @@ export function getHiddenPlatformGroupNames(
  */
 export function getGrantablePermissions(
 	canEditPermissions: boolean,
-	grantablePermissions: string[] | null | undefined
+	grantablePermissions: string[]
 ): ReadonlySet<string> | null {
-	return canEditPermissions ? new Set(grantablePermissions ?? []) : null;
+	return canEditPermissions ? new Set(grantablePermissions) : null;
 }

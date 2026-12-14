@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { createCooldown } from '$lib/state';
 import type { AdminRole, CallerRoleAuthority, PermissionGroup } from '$lib/types';
-import type { PositionedRole } from '$lib/utils';
 import RolePermissionEditor from './RolePermissionEditor.svelte';
 import RolePositionCard from './RolePositionCard.svelte';
 import RoleLadderItem from './RoleLadderItem.svelte';
@@ -161,10 +160,11 @@ function renderCard(
 		authority?: CallerRoleAuthority | null;
 	} = {}
 ): string {
-	const role: PositionedRole | undefined = ROLES.find((r) => r.id === roleId);
+	const role = ROLES.find((r) => r.id === roleId);
+	if (!role) throw new Error(`No role ${roleId} in ROLES`);
 	return render(RolePositionCard, {
 		props: {
-			role: role ?? {},
+			role,
 			roles: overrides.roles ?? ROLES,
 			rolesLoadFailed: overrides.rolesLoadFailed ?? false,
 			authority: overrides.authority === undefined ? AUTHORITY : overrides.authority,

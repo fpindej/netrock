@@ -24,7 +24,7 @@ export async function loadRolePlacements(roleId: string): Promise<RolePlacementO
 	const { response, data } = await browserClient.GET('/api/v1/admin/roles/{id}/placements', {
 		params: { path: { id: roleId } }
 	});
-	return response.ok ? (data?.options ?? []) : null;
+	return response.ok && data ? data.options : null;
 }
 
 /** The outcome of a move. */
@@ -62,7 +62,7 @@ export async function submitRolePlacement(
 		params: { path: { id: roleId } },
 		body: {
 			anchorRoleId: option.placement === 'NoAuthority' ? null : (option.anchorRoleId ?? null),
-			placement: option.placement ?? 'NoAuthority'
+			placement: option.placement
 		}
 	});
 	if (response.ok) {

@@ -30,7 +30,7 @@
 		const { response, error } = await browserClient.DELETE(
 			'/api/v1/admin/users/{id}/roles/{role}',
 			{
-				params: { path: { id: user.id ?? '', role } }
+				params: { path: { id: user.id, role } }
 			}
 		);
 		isRemovingRole = null;
@@ -61,9 +61,9 @@
 		</div>
 	{/if}
 	{#if assignment}
-		{#if (assignment.currentRoles ?? []).length > 0}
+		{#if assignment.currentRoles.length > 0}
 			<ul class="space-y-2" aria-labelledby="current-roles-heading">
-				{#each assignment.currentRoles ?? [] as role (role.id)}
+				{#each assignment.currentRoles as role (role.id)}
 					<CurrentRoleRow
 						{role}
 						removing={isRemovingRole === role.name}
@@ -78,7 +78,7 @@
 	{:else}
 		<!-- Without the role assignment, the user's role names are all that is known. -->
 		<div class="flex flex-wrap gap-2">
-			{#each user.roles ?? [] as role (role)}
+			{#each user.roles as role (role)}
 				<Badge variant="secondary" class="py-1 text-sm [overflow-wrap:anywhere]">{role}</Badge>
 			{:else}
 				<span class="text-sm text-muted-foreground">{m.admin_userDetail_noRoles()}</span>
@@ -89,9 +89,9 @@
 
 {#if assignment?.canAssignRoles}
 	<AssignRoleSelect
-		userId={user.id ?? ''}
-		roles={assignment.assignableRoles ?? []}
-		callerRank={assignment.callerRank ?? 0}
+		userId={user.id}
+		roles={assignment.assignableRoles}
+		callerRank={assignment.callerRank}
 		{cooldown}
 	/>
 	{#if !user.emailConfirmed}

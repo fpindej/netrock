@@ -24,9 +24,9 @@
 		roleId: string;
 		/**
 		 * The role's scope: a tenant role lists no platform permission group and never saves a
-		 * platform permission. Required, so every consumer passes it explicitly.
+		 * platform permission.
 		 */
-		roleScope: RoleScope | undefined;
+		roleScope: RoleScope;
 		permissionGroups: PermissionGroup[];
 		selectedPermissions: string[];
 		canEditPermissions: boolean;

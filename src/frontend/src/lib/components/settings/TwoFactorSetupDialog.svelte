@@ -54,8 +54,8 @@
 			} = await browserClient.POST('/api/auth/two-factor/setup');
 
 			if (response.ok && data) {
-				sharedKey = data.sharedKey ?? '';
-				authenticatorUri = data.authenticatorUri ?? '';
+				sharedKey = data.sharedKey;
+				authenticatorUri = data.authenticatorUri;
 				qrDataUrl = await QRCode.toDataURL(authenticatorUri, {
 					width: 192,
 					margin: 2,
@@ -97,7 +97,7 @@
 			});
 
 			if (response.ok && data) {
-				recoveryCodes = data.recoveryCodes ?? [];
+				recoveryCodes = data.recoveryCodes;
 				step = 'recovery';
 				onEnabled();
 			} else {

@@ -9,7 +9,7 @@ type TimelineVariant = 'default' | 'success' | 'destructive' | 'warning';
  */
 const HIDDEN_METADATA_KEYS: ReadonlySet<string> = new Set(['authorityScope']);
 
-export function getAuditActionLabel(action: string | undefined): string {
+export function getAuditActionLabel(action: string): string {
 	switch (action) {
 		case 'LoginSuccess':
 			return m.audit_action_loginSuccess();
@@ -104,7 +104,7 @@ export function getAuditActionLabel(action: string | undefined): string {
 		case 'PasswordSet':
 			return m.audit_action_passwordSet();
 		default:
-			return action ?? '-';
+			return action;
 	}
 }
 
@@ -113,9 +113,7 @@ export function getAuditActionLabel(action: string | undefined): string {
  * (an OAuth provider test; a job restore, which is recorded even when it fails part-way) are
  * `warning` whatever the outcome, so a failed attempt never shows as a success.
  */
-export function getAuditActionVariant(action: string | undefined): TimelineVariant {
-	if (!action) return 'default';
-
+export function getAuditActionVariant(action: string): TimelineVariant {
 	switch (action) {
 		case 'LoginSuccess':
 		case 'Register':
@@ -165,9 +163,8 @@ export function getAuditActionVariant(action: string | undefined): TimelineVaria
 	}
 }
 
-/** Short audit timestamp (month, day and time) in the app language, or `-` when absent. */
-export function formatAuditDate(date: string | null | undefined): string {
-	if (!date) return '-';
+/** Short audit timestamp (month, day and time) in the app language. */
+export function formatAuditDate(date: string): string {
 	return new Date(date).toLocaleString(getLocale(), {
 		month: 'short',
 		day: 'numeric',
@@ -176,14 +173,13 @@ export function formatAuditDate(date: string | null | undefined): string {
 	});
 }
 
-/** Full audit date and time in the app language, or `-` when absent. */
-export function formatAuditDateFull(date: string | null | undefined): string {
-	if (!date) return '-';
+/** Full audit date and time in the app language. */
+export function formatAuditDateFull(date: string): string {
 	return new Date(date).toLocaleString(getLocale());
 }
 
 export function getAuditDescription(
-	_action: string | undefined,
+	_action: string,
 	metadata: string | null | undefined
 ): string | undefined {
 	if (!metadata) return undefined;

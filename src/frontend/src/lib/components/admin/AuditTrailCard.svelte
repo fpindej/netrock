@@ -91,14 +91,14 @@
 		loadFailed = !append && isAuditTrailLoadFailure(response.status);
 
 		if (data) {
-			const newEvents = (data.items as AuditEvent[]) ?? [];
+			const newEvents = data.items;
 			if (append) {
 				events = [...events, ...newEvents];
 			} else {
 				events = newEvents;
 			}
-			pageNumber = data.pageNumber ?? 1;
-			hasMore = data.hasNextPage ?? false;
+			pageNumber = data.pageNumber;
+			hasMore = data.hasNextPage;
 		}
 
 		loading = false;

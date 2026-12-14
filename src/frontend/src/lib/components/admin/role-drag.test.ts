@@ -336,13 +336,12 @@ describe('createRoleDragPointer', () => {
 	/** A move with the main button held. */
 	const moveTo = (x: number, y: number, pointerId = 1) => ({ pointerId, buttons: 1, x, y });
 
-	it('takes only a main-button mouse press on a role with an id while no drag runs', () => {
+	it('takes only a main-button mouse press while no drag runs', () => {
 		const { pointer, drag } = pointerSetup();
 
 		expect(pointer.down(AUDITOR, { ...press, pointerType: 'touch' })).toBe(false);
 		expect(pointer.down(AUDITOR, { ...press, pointerType: 'pen' })).toBe(false);
 		expect(pointer.down(AUDITOR, { ...press, button: 2 })).toBe(false);
-		expect(pointer.down({ id: '', name: 'No id' }, press)).toBe(false);
 		drag.available = false;
 		expect(pointer.down(AUDITOR, press)).toBe(false);
 		expect(pointer.pressed).toBe(false);

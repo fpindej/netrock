@@ -38,8 +38,8 @@
 		}
 	});
 
-	function isLinked(providerName: string | undefined): boolean {
-		return !!providerName && linkedProviders.includes(providerName);
+	function isLinked(providerName: string): boolean {
+		return linkedProviders.includes(providerName);
 	}
 
 	async function handleConnect(provider: string) {
@@ -58,8 +58,9 @@
 	}
 
 	function handleDisconnected() {
-		if (disconnectProvider?.name) {
-			linkedProviders = linkedProviders.filter((p) => p !== disconnectProvider!.name);
+		const provider = disconnectProvider;
+		if (provider) {
+			linkedProviders = linkedProviders.filter((p) => p !== provider.name);
 		}
 	}
 </script>
@@ -77,9 +78,9 @@
 						class="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
 					>
 						<div class="flex items-center gap-3">
-							<ProviderIcon provider={provider.name ?? ''} class="h-5 w-5 shrink-0" />
+							<ProviderIcon provider={provider.name} class="h-5 w-5 shrink-0" />
 							<div>
-								<p class="text-sm font-medium">{provider.displayName ?? provider.name}</p>
+								<p class="text-sm font-medium">{provider.displayName}</p>
 								{#if isLinked(provider.name)}
 									<Badge variant="default" class="mt-1">
 										{m.settings_oauth_connected()}
@@ -102,7 +103,7 @@
 									variant="outline"
 									class="w-full sm:w-auto"
 									disabled={loadingProvider !== null}
-									onclick={() => handleConnect(provider.name ?? '')}
+									onclick={() => handleConnect(provider.name)}
 								>
 									{#if loadingProvider === provider.name}
 										<Loader2 class="me-2 h-4 w-4 animate-spin" />
@@ -126,8 +127,8 @@
 {#if disconnectProvider}
 	<DisconnectDialog
 		bind:open={disconnectDialogOpen}
-		provider={disconnectProvider.name ?? ''}
-		displayName={disconnectProvider.displayName ?? disconnectProvider.name ?? ''}
+		provider={disconnectProvider.name}
+		displayName={disconnectProvider.displayName}
 		onDisconnected={handleDisconnected}
 	/>
 {/if}

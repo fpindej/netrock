@@ -37,7 +37,7 @@ export const NO_ROLE_DROP_TARGETS: RoleDropTargets = { gaps: new Map(), levels: 
 
 /** Whether a place takes a drop: open to the caller and not where the role already is. */
 export function isRoleDropPlace(option: RolePlacementOption): boolean {
-	return option.canPlace === true && option.isCurrent !== true;
+	return option.canPlace && !option.isCurrent;
 }
 
 /**
@@ -54,7 +54,7 @@ export function getRoleDropTargets(
 	const { tenant, noAuthority } = getRoleLadderLevels(roles);
 	const levelIndexById = new Map<string, number>();
 	tenant.forEach((level, index) => {
-		for (const role of level) if (role.id) levelIndexById.set(role.id, index);
+		for (const role of level) levelIndexById.set(role.id, index);
 	});
 	const noAuthorityIds = new Set(noAuthority.map((role) => role.id));
 

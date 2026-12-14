@@ -21,8 +21,10 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 			getErrorMessage(apiError, m.serverError_failedToLoadOAuthProviders())
 		);
 	}
+	// An ok response without a body leaves nothing to render.
+	if (!data) throw error(500, m.serverError_failedToLoadOAuthProviders());
 
 	return {
-		providers: data ?? []
+		providers: data
 	};
 };

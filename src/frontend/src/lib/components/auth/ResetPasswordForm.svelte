@@ -104,10 +104,10 @@
 				<p class="text-sm text-balance text-muted-foreground">
 					{invited
 						? m.auth_resetPassword_alreadySignedInInvitedDescription({
-								email: user.email ?? ''
+								email: user.email
 							})
 						: m.auth_resetPassword_alreadySignedInDescription({
-								email: user.email ?? ''
+								email: user.email
 							})}
 				</p>
 			</div>

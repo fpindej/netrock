@@ -29,15 +29,15 @@ function mockLoadEvent(permissions: string[]) {
 	}) as unknown as LoadEvent;
 }
 
-/** Answers the roles and authority GETs with the given statuses. */
-function mockApi(rolesStatus = 200, authorityStatus = 200) {
+/** Answers the roles and authority GETs with the given statuses; `rolesEmpty` drops the roles body. */
+function mockApi(rolesStatus = 200, authorityStatus = 200, rolesEmpty = false) {
 	mockGet.mockImplementation((path: string) => {
 		const isAuthority = path === '/api/v1/admin/roles/authority';
 		const status = isAuthority ? authorityStatus : rolesStatus;
 		const ok = status >= 200 && status < 300;
 		return Promise.resolve({
 			response: { ok, status },
-			data: ok ? (isAuthority ? AUTHORITY : ROLES) : undefined,
+			data: ok ? (isAuthority ? AUTHORITY : rolesEmpty ? undefined : ROLES) : undefined,
 			error: ok ? undefined : { detail: 'Failed' }
 		});
 	});
@@ -84,6 +84,17 @@ describe('admin roles page server load', () => {
 		} catch (e) {
 			expect(isHttpError(e)).toBe(true);
 			if (isHttpError(e)) expect(e.status).toBe(503);
+		}
+	});
+
+	it('fails the page when the roles list answers without a body', async () => {
+		mockApi(200, 200, true);
+		try {
+			await load(mockLoadEvent(['roles.view']));
+			expect.fail('Expected an error to be thrown');
+		} catch (e) {
+			expect(isHttpError(e)).toBe(true);
+			if (isHttpError(e)) expect(e.status).toBe(500);
 		}
 	});
 });

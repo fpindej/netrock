@@ -36,7 +36,7 @@ export interface RankRelationCopy {
  * Whether the caller outranks the user. Only `CallerOutranks` counts: the relation is an open
  * set, so a value this client does not know reads as the caller not outranking the user.
  */
-export function isCallerOutranking(relation: UserHierarchyRelation | undefined): boolean {
+export function isCallerOutranking(relation: UserHierarchyRelation): boolean {
 	return relation === 'CallerOutranks';
 }
 
@@ -63,9 +63,9 @@ function tie(names: string[]): 'yes' | 'no' {
 	return names.length > 1 ? 'yes' : 'no';
 }
 
-/** The names of a list of highest roles, skipping any the server sent without a name. */
+/** The names of a list of highest roles. */
 function getRoleNames(roles: UserRoleAssignment['targetHighestRoles']): string[] {
-	return (roles ?? []).map((role) => role.name ?? '').filter((name) => name !== '');
+	return roles.map((role) => role.name);
 }
 
 /**
@@ -116,7 +116,7 @@ function getOutrankBody(caller: string[], target: string[]): string | undefined 
 
 /** The locked notice body for a relation; `undefined` for a relation this client does not know. */
 function getLockedBody(
-	relation: UserHierarchyRelation | undefined,
+	relation: UserHierarchyRelation,
 	caller: string[],
 	target: string[]
 ): string | undefined {
@@ -200,9 +200,7 @@ export function getCurrentRoleLockText(role: AssignedRole): string | undefined {
  */
 export function getAssignableRoleText(role: AssignableRole): string {
 	if (role.canAssign) return m.admin_userDetail_canAssign();
-	return (
-		getLockReasonText(role.lockReason, role.missingPermissions ?? []) ?? m.admin_roles_locked()
-	);
+	return getLockReasonText(role.lockReason, role.missingPermissions) ?? m.admin_roles_locked();
 }
 
 /** The assign list split at the caller's level, each part in the server's order. */
@@ -222,8 +220,8 @@ export function splitAssignableRoles(
 	callerRank: number
 ): AssignableRoleGroups {
 	return {
-		atOrAbove: roles.filter((role) => (role.rank ?? 0) >= callerRank),
-		below: roles.filter((role) => (role.rank ?? 0) < callerRank)
+		atOrAbove: roles.filter((role) => role.rank >= callerRank),
+		below: roles.filter((role) => role.rank < callerRank)
 	};
 }
 

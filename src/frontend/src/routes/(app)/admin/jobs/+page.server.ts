@@ -18,8 +18,10 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	if (!response.ok) {
 		throw error(response.status, getErrorMessage(apiError, m.serverError_failedToLoadJobs()));
 	}
+	// An ok response without a body leaves nothing to render.
+	if (!data) throw error(500, m.serverError_failedToLoadJobs());
 
 	return {
-		jobs: data ?? []
+		jobs: data
 	};
 };
