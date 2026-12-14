@@ -113,7 +113,7 @@ public class AuthController(
     /// Registers a new user account.
     /// </summary>
     /// <response code="201">Account created: the body carries the new user's ID. No Location header is sent, because the account has no anonymously readable endpoint: sign in and use GET /api/users/me</response>
-    /// <response code="400">If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the phone number is already in use (user_phone_number_taken), the account cannot be created, also when the email is taken (auth_registration_invalid), or the account was created but the default role could not be assigned (auth_register_role_assign_failed)</response>
+    /// <response code="400">If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the phone number is already in use (user_phone_number_taken), the account cannot be created, also when the email is taken (auth_registration_invalid), or the default role could not be assigned, in which case no account is created (auth_register_role_assign_failed)</response>
     /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitPolicies.Registration)]

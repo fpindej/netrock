@@ -496,12 +496,63 @@ public class AuthenticationServiceTests : IDisposable
                 return IdentityResult.Success;
             });
         _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Failed(new IdentityError { Description = "Role error." }));
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "RoleError", Description = "Role error." }));
 
         var result = await _sut.Register(input);
 
+        // The user row is rolled back with the transaction; the InMemory provider ignores transactions,
+        // so AuthenticationServiceRegisterPostgresTests asserts the rollback on a real database
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Auth.RegisterRoleAssignFailed, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        await AssertNoRegistrationSideEffectsAsync();
+    }
+
+    [Fact]
+    public async Task Register_RoleAssignThrows_PropagatesWithoutSideEffects()
+    {
+        var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
+            .Returns(callInfo =>
+            {
+                callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
+                return IdentityResult.Success;
+            });
+        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
+            .Returns<IdentityResult>(_ => throw new InvalidOperationException("Role USER does not exist."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.Register(input));
+
+        await AssertNoRegistrationSideEffectsAsync();
+    }
+
+    [Fact]
+    public async Task Register_CreateFails_DoesNotAssignRole()
+    {
+        var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "DuplicateEmail" }));
+
+        var result = await _sut.Register(input);
+
+        Assert.Equal(ErrorMessages.Auth.RegistrationInvalid, result.Error);
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await AssertNoRegistrationSideEffectsAsync();
+    }
+
+    /// <summary>Asserts that a failed registration sent no verification email and wrote no audit entry.</summary>
+    private async Task AssertNoRegistrationSideEffectsAsync()
+    {
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
+            Arg.Any<string>(), Arg.Any<VerifyEmailModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _auditService.DidNotReceive().LogAsync(
+            AuditActions.Register,
+            userId: Arg.Any<Guid?>(),
+            targetEntityType: Arg.Any<string?>(),
+            targetEntityId: Arg.Any<Guid?>(),
+            metadata: Arg.Any<string?>(),
+            ct: Arg.Any<CancellationToken>());
+        Assert.Empty(_dbContext.EmailTokens);
     }
 
     #endregion

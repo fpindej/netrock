@@ -2461,7 +2461,7 @@ export interface operations {
 					'application/json': components['schemas']['RegisterResponse'];
 				};
 			};
-			/** @description If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the phone number is already in use (user_phone_number_taken), the account cannot be created, also when the email is taken (auth_registration_invalid), or the account was created but the default role could not be assigned (auth_register_role_assign_failed) */
+			/** @description If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the phone number is already in use (user_phone_number_taken), the account cannot be created, also when the email is taken (auth_registration_invalid), or the default role could not be assigned, in which case no account is created (auth_register_role_assign_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
