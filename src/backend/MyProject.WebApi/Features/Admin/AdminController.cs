@@ -406,14 +406,14 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <param name="request">The user creation request containing email and optional name fields</param>
     /// <returns>The created user's ID</returns>
-    /// <response code="201">User created successfully</response>
+    /// <response code="201">User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs users.view</response>
     /// <response code="400">If the email is already taken or validation fails</response>
     /// <response code="401">If the user is not authenticated</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpPost("users")]
     [RequirePermission(AppPermissions.Users.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
-    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(CreatedResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -430,7 +430,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
             return ProblemFactory.Create(result.Error, result.ErrorType);
         }
 
-        return Created(string.Empty, new { id = result.Value });
+        return Created(Url.Action(nameof(GetUser), new { id = result.Value }), new CreatedResponse { Id = result.Value });
     }
 
     /// <summary>
@@ -600,14 +600,14 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <param name="request">The role name, optional description and optional rank</param>
     /// <returns>The created role's ID</returns>
-    /// <response code="201">Role created successfully</response>
+    /// <response code="201">Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs roles.view</response>
     /// <response code="400">If the role name is taken, the rank is not allowed, or validation fails</response>
     /// <response code="401">If the user is not authenticated</response>
     /// <response code="403">If the user does not have the required permission</response>
     [HttpPost("roles")]
     [RequirePermission(AppPermissions.Roles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
-    [ProducesResponseType(StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(CreatedResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -624,7 +624,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
             return ProblemFactory.Create(result.Error, result.ErrorType);
         }
 
-        return Created(string.Empty, new { id = result.Value });
+        return Created(Url.Action(nameof(GetRole), new { id = result.Value }), new CreatedResponse { Id = result.Value });
     }
 
     /// <summary>

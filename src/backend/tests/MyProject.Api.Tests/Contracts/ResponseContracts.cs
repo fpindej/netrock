@@ -1,10 +1,12 @@
 namespace MyProject.Api.Tests.Contracts;
 
+// Shared
+internal record CreatedContract(Guid Id);
+
 // Auth
 internal record AuthTokensResponse(string AccessToken, string RefreshToken, bool RequiresTwoFactor, string? ChallengeToken);
 internal record TwoFactorSetupContract(string SharedKey, string AuthenticatorUri);
 internal record TwoFactorVerifySetupContract(List<string> RecoveryCodes);
-internal record RegisterUserResponse(Guid Id);
 internal record ExternalChallengeContract(string AuthorizationUrl);
 internal record ExternalCallbackContract(string? AccessToken, string? RefreshToken, bool IsNewUser, string Provider, bool IsLinkOnly);
 internal record ExternalProviderContract(string Name, string DisplayName);
@@ -34,7 +36,6 @@ internal record RankRangeResponse(int Min, int Max, bool LimitedByCeiling);
 internal record RoleReferenceResponse(Guid Id, string Name);
 internal record CallerRoleAuthorityResponse(int Rank, List<RoleReferenceResponse> HighestRoles, bool CanManageRoles,
     RankRangeResponse? NewRoleRankRange, int? TenantRankCeiling);
-internal record CreateRoleResponse(Guid Id);
 internal record RolePlacementsResponse(Guid RoleId, int CurrentRank, List<RolePlacementOptionResponse> Options);
 internal record RolePlacementOptionResponse(Guid? AnchorRoleId, string? AnchorRoleName, string Placement, bool CanPlace,
     string? LockReason, bool IsCurrent, int RespacedRoleCount);

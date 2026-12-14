@@ -120,6 +120,6 @@ public class AuthController(
         }
 
         var response = new RegisterResponse { Id = result.Value };
-        return Created(string.Empty, response);
+        return StatusCode(StatusCodes.Status201Created, response);
     }
 }

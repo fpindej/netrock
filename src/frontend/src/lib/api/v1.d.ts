@@ -1277,6 +1277,14 @@ export interface components {
 			/** @description The new password to set for the account. */
 			newPassword: string;
 		};
+		/** @description The body of a 201 Created response: the identifier of the resource that was created. */
+		CreatedResponse: {
+			/**
+			 * Format: uuid
+			 * @description The unique identifier of the created resource.
+			 */
+			id?: string;
+		};
 		/** @description Request to create a new custom role. */
 		CreateRoleRequest: {
 			/** @description The name of the new role. */
@@ -3254,12 +3262,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description User created successfully */
+			/** @description User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs users.view */
 			201: {
 				headers: {
 					[name: string]: unknown;
 				};
-				content?: never;
+				content: {
+					'application/json': components['schemas']['CreatedResponse'];
+				};
 			};
 			/** @description If the email is already taken or validation fails */
 			400: {
@@ -3991,12 +4001,14 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Role created successfully */
+			/** @description Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs roles.view */
 			201: {
 				headers: {
 					[name: string]: unknown;
 				};
-				content?: never;
+				content: {
+					'application/json': components['schemas']['CreatedResponse'];
+				};
 			};
 			/** @description If the role name is taken, the rank is not allowed, or validation fails */
 			400: {

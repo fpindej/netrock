@@ -67,6 +67,28 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
         Assert.NotNull(spec?["paths"]?[path]?[method]?["responses"]?[status]);
     }
 
+    [Theory]
+    [InlineData("/api/v1/admin/users")]
+    [InlineData("/api/v1/admin/roles")]
+    public async Task AdminCreate_201_ReferencesCreatedResponse(string path)
+    {
+        using var client = factory.CreateClient();
+        var spec = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+
+        var schema = spec?["paths"]?[path]?["post"]?["responses"]?["201"]?["content"]?["application/json"]?["schema"];
+        Assert.Equal("#/components/schemas/CreatedResponse", schema?["$ref"]?.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Register_201_StillReferencesRegisterResponse()
+    {
+        using var client = factory.CreateClient();
+        var spec = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"));
+
+        var schema = spec?["paths"]?["/api/auth/register"]?["post"]?["responses"]?["201"]?["content"]?["application/json"]?["schema"];
+        Assert.Equal("#/components/schemas/RegisterResponse", schema?["$ref"]?.GetValue<string>());
+    }
+
     [Fact]
     public async Task EveryOperation_HasAUniqueOperationId()
     {
