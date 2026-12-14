@@ -447,7 +447,7 @@ public class ExternalAuthServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleCallback_Unauthenticated_ProviderEmailNotVerified_ReturnsError()
+    public async Task HandleCallback_Unauthenticated_ProviderEmailNotVerified_ExistingUser_ReturnsErrorBeforeLookup()
     {
         var user = CreateTestUser(emailConfirmed: true);
         var stateToken = await SeedStateAsync();
@@ -461,6 +461,78 @@ public class ExternalAuthServiceTests : IDisposable
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+        await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
+        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
+        await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleCallback_Unauthenticated_ProviderEmailNotVerified_NoExistingUser_ReturnsSameErrorAndCreatesNoUser()
+    {
+        var stateToken = await SeedStateAsync();
+        SetupProviderExchange(email: "new@example.com", emailVerified: false);
+        SetupNewUserCreation();
+
+        _userContext.UserId.Returns((Guid?)null);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, false, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
+        await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
+        await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await _auditService.Received(1).LogAsync(
+            AuditActions.ExternalLoginFailure,
+            userId: null,
+            targetEntityType: Arg.Any<string?>(),
+            targetEntityId: Arg.Any<Guid?>(),
+            metadata: Arg.Is<string?>(m => m != null && m.Contains("provider_email_not_verified")),
+            ct: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleCallback_Facebook_NoExistingUser_CreatesNoUser()
+    {
+        var sut = CreateFacebookSut(FacebookExchange("fb-user-123", "new@example.com"));
+        var stateToken = await SeedStateAsync(provider: "Facebook");
+        SetupNewUserCreation();
+
+        _userContext.UserId.Returns((Guid?)null);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await sut.HandleCallbackAsync(input, false, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
+        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
+    }
+
+    [Fact]
+    public async Task HandleCallback_Facebook_ExistingLink_SignsInDespiteUnverifiedEmail()
+    {
+        var user = CreateTestUser();
+        SeedUserLogin(user, "Facebook", "fb-user-123");
+        var sut = CreateFacebookSut(FacebookExchange("fb-user-123", user.Email!));
+        var stateToken = await SeedStateAsync(provider: "Facebook");
+
+        _userContext.UserId.Returns((Guid?)null);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await sut.HandleCallbackAsync(input, false, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value.Tokens);
+        Assert.False(result.Value.IsNewUser);
+        Assert.False(result.Value.IsLinkOnly);
+        await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
     }
 
     [Fact]
@@ -560,6 +632,7 @@ public class ExternalAuthServiceTests : IDisposable
         Assert.True(result.IsSuccess);
         Assert.True(result.Value.IsNewUser);
         Assert.NotNull(result.Value.Tokens);
+        await _userManager.Received(1).CreateAsync(Arg.Is<ApplicationUser>(u => u.EmailConfirmed));
         await _auditService.Received(1).LogAsync(
             AuditActions.ExternalAccountCreated,
             Arg.Any<Guid?>(),
@@ -858,6 +931,25 @@ public class ExternalAuthServiceTests : IDisposable
 
         return CreateSut(microsoftProvider);
     }
+
+    private ExternalAuthService CreateFacebookSut(MockHttpMessageHandler handler)
+    {
+        _providerConfigService.GetCredentialsAsync("Facebook", Arg.Any<CancellationToken>())
+            .Returns(new ProviderCredentialsOutput("facebook-client-id", "facebook-client-secret"));
+
+        var facebookProvider = new FacebookAuthProvider(
+            new MockHttpClientFactory(handler), Substitute.For<ILogger<FacebookAuthProvider>>());
+
+        return CreateSut(facebookProvider);
+    }
+
+    /// <summary>
+    /// A Facebook token and profile response. Facebook gives no verification signal, so the provider
+    /// always reports the email unverified.
+    /// </summary>
+    private static MockHttpMessageHandler FacebookExchange(string id, string email) => new MockHttpMessageHandler()
+        .WithJsonResponse(new { access_token = "facebook-access-token" })
+        .WithJsonResponse(new { id, email, first_name = "Test", last_name = "User" });
 
     private void SetupNewUserCreation()
     {

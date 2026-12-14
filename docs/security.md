@@ -65,6 +65,8 @@ sequenceDiagram
 - **Lifetime.** "Remember me" keeps the refresh token 7 days by default; without it, the session lasts 24 hours and its cookies clear when the browser closes. Refreshing never extends the original absolute expiry.
 - **Reuse grace period.** `Authentication:Jwt:RefreshToken:ReuseGracePeriod` (default 30 seconds, 0 to 2 minutes, `0` disables) absorbs concurrent refreshes from several tabs or SSR, with at most 5 sibling tokens per used token. Every successor and sibling has its own window and cap. Reuse outside that window or past the cap, logout, password change or reset, admin lock and admin 2FA disable revoke every session and rotate the security stamp.
 - **Role and permission changes** rotate the security stamp but keep refresh tokens, so the client refreshes silently into the new permissions.
+- **Lockout.** 5 wrong passwords lock a password account for 5 minutes. The attempt that trips the lock emails the owner once ("account temporarily locked", with a reset-password link); later attempts send nothing, so the email cannot be used to spam the owner. An admin lock emails the owner at the moment it is applied.
+- **No account-existence signal on login.** A locked account, an unknown email and a passwordless account all get the same 401 `auth_login_invalid_credentials` as a wrong password. While locked, the real password is never checked (a correct guess learns nothing), a dummy hash keeps the timing of a wrong password, the failed count does not grow, and no 2FA challenge is issued. Lockout never blocks refresh. Registration answers a taken email or phone with the same 400 `auth_registration_invalid`. One caveat, shared with forgot-password: the attempt that trips the lockout sends an email, so with email enabled but job scheduling off (SMTP sent inline) that one response waits for the mail server and is measurably slower. Keep job scheduling on in production so the email is queued.
 
 Details: [Security stamp validation](#security-stamp-validation) and [Refresh token concurrency](#refresh-token-concurrency).
 
@@ -269,21 +271,24 @@ sequenceDiagram
     else signed in
         A->>DB: link provider
         A-->>F: linked (no new tokens)
-    else email matches, verified on both sides
+    else provider email unverified
+        A-->>F: rejected (before any email lookup)
+    else email matches, verified locally
         A->>DB: auto-link provider
         A-->>F: tokens (sign in, unless locked)
-    else email matches, unverified on either side
+    else email matches, unverified locally
         A-->>F: rejected
     else no user with that email
-        A->>DB: create user, link provider
+        A->>DB: create user (email confirmed), link provider
         A-->>F: tokens (sign in)
     end
     F-->>B: redirect to dashboard or settings
 ```
 
 - **State** is random, stored only as a SHA-256 hash, valid for 10 minutes and usable once.
-- **Auto-link** requires a verified local email and a provider-verified email; otherwise the sign-in is rejected and no duplicate account is created. An already linked login signs in by its provider key alone and never looks at the email.
-- **Provider-verified** means a per-response signal from the provider, such as an `email_verified` claim. Microsoft counts only when the ID token carries the optional claims `email` and `xms_edov` (email domain owner verified) and `xms_edov` is true, because any Entra tenant admin can set a user's mail to someone else's address (the "nOAuth" pattern); add both claims under Token configuration in the app registration. Microsoft may not issue `xms_edov` for personal Microsoft accounts, so those may never auto-link. Facebook gives no such signal and never auto-links. A new account created from an unverified provider email starts unconfirmed.
+- **Unverified provider email** is rejected with `external_auth_email_not_verified` before the account lookup, so the answer is the same whether or not an account exists, and it never creates an account (nobody can claim an email they have not proven). An already linked login signs in by its provider key alone and never looks at the email, so it keeps working when the provider reports the email unverified.
+- **Auto-link** also requires a verified local email; otherwise the sign-in is rejected and no duplicate account is created.
+- **Provider-verified** means a per-response signal from the provider, such as an `email_verified` claim. Microsoft counts only when the ID token carries the optional claims `email` and `xms_edov` (email domain owner verified) and `xms_edov` is true, because any Entra tenant admin can set a user's mail to someone else's address (the "nOAuth" pattern); add both claims under Token configuration in the app registration. Microsoft may not issue `xms_edov` for personal Microsoft accounts, so those may never auto-link or create an account. Facebook gives no such signal, so it never auto-links or creates an account: link it in Settings while signed in, then it signs in by provider key. A new account is created only from a provider-verified email and starts confirmed.
 - **Linking while signed in.** The provider is linked to your account and no new tokens are issued. If that provider login is already linked to a different user, it is rejected.
 - **Credentials** are encrypted with AES-256-GCM using a configurable key and cached decrypted in memory for 5 minutes per provider. Only the enabled flag, client ID and secret are editable; scopes and endpoints are fixed in code.
 - **Test connection** lets the platform operator check credentials without a real login: it sends a dummy authorization code to the provider's token endpoint and expects invalid-grant rather than a credentials error.

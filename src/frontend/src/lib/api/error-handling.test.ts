@@ -223,13 +223,15 @@ describe('getErrorCode', () => {
 
 describe('getErrorMessage with messagesByCode', () => {
 	const messages = {
-		auth_login_account_locked: () => 'translated locked',
 		auth_login_invalid_credentials: () => 'translated invalid'
 	};
 
 	it('code matches a message - returns translated message over detail', () => {
-		const error = { detail: 'Account is temporarily locked.', code: 'auth_login_account_locked' };
-		expect(getErrorMessage(error, 'fallback', messages)).toBe('translated locked');
+		const error = {
+			detail: 'Invalid username or password.',
+			code: 'auth_login_invalid_credentials'
+		};
+		expect(getErrorMessage(error, 'fallback', messages)).toBe('translated invalid');
 	});
 
 	it('code without a matching message - falls back to detail', () => {

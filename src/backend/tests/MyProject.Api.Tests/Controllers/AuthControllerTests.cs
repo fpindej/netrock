@@ -120,18 +120,21 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
-    public async Task Register_ServiceFailure_Returns400WithProblemDetails()
+    public async Task Register_EmailOrPhoneTaken_Returns400RegistrationInvalid()
     {
         _factory.CaptchaService.ValidateTokenAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(true);
         _factory.AuthenticationService.Register(Arg.Any<RegisterInput>(), Arg.Any<CancellationToken>())
-            .Returns(Result<Guid>.Failure(ErrorMessages.Admin.EmailAlreadyRegistered));
+            .Returns(Result<Guid>.Failure(ErrorMessages.Auth.RegistrationInvalid));
 
         var response = await _client.SendAsync(
-            Post("/api/auth/register", JsonContent.Create(new { Email = "dup@example.com", Password = "Password1!", CaptchaToken = "valid-token" })));
+            Post("/api/auth/register", JsonContent.Create(new
+            {
+                Email = "dup@example.com", Password = "Password1!", PhoneNumber = "+420123456789", CaptchaToken = "valid-token"
+            })));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Admin.EmailAlreadyRegistered);
+        await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Auth.RegistrationInvalid);
     }
 
     [Fact]

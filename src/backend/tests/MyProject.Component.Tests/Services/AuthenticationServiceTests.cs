@@ -38,11 +38,12 @@ public class AuthenticationServiceTests : IDisposable
     private readonly MyProjectDbContext _dbContext;
     private readonly ITokenSessionService _tokenSessionService;
     private readonly FailNextEmailTokenSaveInterceptor _emailTokenSaveFailure = new();
+    private readonly CountingPasswordHasher _passwordHasher = new();
     private readonly AuthenticationService _sut;
 
     public AuthenticationServiceTests()
     {
-        _userManager = IdentityMockHelpers.CreateMockUserManager();
+        _userManager = IdentityMockHelpers.CreateMockUserManager(_passwordHasher);
         _signInManager = IdentityMockHelpers.CreateMockSignInManager(_userManager);
         _tokenProvider = Substitute.For<ITokenProvider>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
@@ -300,21 +301,102 @@ public class AuthenticationServiceTests : IDisposable
             targetEntityId: Arg.Any<Guid?>(),
             metadata: Arg.Any<string?>(),
             ct: Arg.Any<CancellationToken>());
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
+            EmailTemplateNames.AccountLocked, Arg.Any<AccountLockedModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("wrong-password")]
+    [InlineData("password123")]
+    public async Task Login_AlreadyLockedOut_ReturnsInvalidCredentialsWithoutCheckingPassword(string password)
+    {
+        var user = CreateTestUser();
+        user.Email = user.UserName;
+        _userManager.FindByNameAsync(user.UserName!).Returns(user);
+        _userManager.IsLockedOutAsync(user).Returns(true);
+
+        var result = await _sut.Login(user.UserName!, password);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        // A dummy hash is burned for timing parity, never the user's real one
+        var verifiedHash = Assert.Single(_passwordHasher.VerifiedHashes);
+        Assert.NotEqual(user.PasswordHash, verifiedHash);
+        await _signInManager.DidNotReceive().CheckPasswordSignInAsync(
+            Arg.Any<ApplicationUser>(), Arg.Any<string>(), Arg.Any<bool>());
+        await _userManager.DidNotReceive().AccessFailedAsync(Arg.Any<ApplicationUser>());
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
+            Arg.Any<string>(), Arg.Any<AccountLockedModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _auditService.Received(1).LogAsync(
+            AuditActions.LoginFailure,
+            userId: user.Id,
+            targetEntityType: Arg.Any<string?>(),
+            targetEntityId: Arg.Any<Guid?>(),
+            metadata: Arg.Is<string?>(m => m != null && m.Contains("account_locked")),
+            ct: Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task Login_LockedOut_ReturnsLockedMessage()
+    public async Task Login_AlreadyLockedOut_TwoFactorEnabled_IssuesNoChallenge()
     {
         var user = CreateTestUser();
-        _userManager.FindByNameAsync("test@example.com").Returns(user);
-        _signInManager.CheckPasswordSignInAsync(user, "password123", true)
-            .Returns(SignInResult.LockedOut);
+        user.TwoFactorEnabled = true;
+        _userManager.FindByNameAsync(user.UserName!).Returns(user);
+        _userManager.IsLockedOutAsync(user).Returns(true);
 
-        var result = await _sut.Login("test@example.com", "password123");
+        var result = await _sut.Login(user.UserName!, "password123");
 
         Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.Auth.LoginAccountLocked, result.Error);
+        Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, result.Error);
+        Assert.Empty(_dbContext.TwoFactorChallenges);
+    }
+
+    [Fact]
+    public async Task Login_AttemptTripsLockout_ReturnsInvalidCredentialsAndSendsLockedEmailOnce()
+    {
+        var user = CreateTestUser();
+        user.Email = user.UserName;
+        _userManager.FindByNameAsync(user.UserName!).Returns(user);
+        _signInManager.CheckPasswordSignInAsync(user, "wrong-password", true)
+            .Returns(SignInResult.LockedOut);
+
+        var result = await _sut.Login(user.UserName!, "wrong-password");
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, result.Error);
         Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        await _templatedEmailSender.Received(1).SendSafeAsync(
+            EmailTemplateNames.AccountLocked,
+            Arg.Is<AccountLockedModel>(m =>
+                m.LockoutDuration == "5 minutes"
+                && m.ForgotPasswordUrl == "https://test.example.com/forgot-password"),
+            "test@example.com",
+            CancellationToken.None);
+        await _auditService.Received(1).LogAsync(
+            AuditActions.LoginFailure,
+            userId: user.Id,
+            targetEntityType: Arg.Any<string?>(),
+            targetEntityId: Arg.Any<Guid?>(),
+            metadata: Arg.Is<string?>(m => m != null && m.Contains("lockout_triggered")),
+            ct: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Login_AttemptTripsLockout_ClientCancels_StillSendsLockedEmail()
+    {
+        var user = CreateTestUser();
+        user.Email = user.UserName;
+        _userManager.FindByNameAsync(user.UserName!).Returns(user);
+        _signInManager.CheckPasswordSignInAsync(user, "wrong-password", true)
+            .Returns(SignInResult.LockedOut);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await _sut.Login(user.UserName!, "wrong-password", cancellationToken: cts.Token);
+
+        await _templatedEmailSender.Received(1).SendSafeAsync(
+            EmailTemplateNames.AccountLocked, Arg.Any<AccountLockedModel>(), "test@example.com", CancellationToken.None);
     }
 
     [Fact]
@@ -442,7 +524,7 @@ public class AuthenticationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Register_DuplicatePhone_ReturnsFailure()
+    public async Task Register_DuplicatePhone_ReturnsGenericRegistrationInvalid()
     {
         _dbContext.Users.Add(new ApplicationUser
         {
@@ -459,7 +541,13 @@ public class AuthenticationServiceTests : IDisposable
         var result = await _sut.Register(input);
 
         Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.User.PhoneNumberTaken, result.Error);
+        Assert.Equal(ErrorMessages.Auth.RegistrationInvalid, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        // A dummy hash stands in for the password hashing of a real creation attempt
+        Assert.Single(_passwordHasher.VerifiedHashes);
+        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
+            Arg.Any<string>(), Arg.Any<VerifyEmailModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -346,11 +346,19 @@ internal class AdminService(
 
         try
         {
-            await RevokeUserSessionsAsync(userId);
+            try
+            {
+                await RevokeUserSessionsAsync(userId);
+            }
+            finally
+            {
+                await InvalidateUserCacheAsync(userId);
+            }
         }
         finally
         {
-            await InvalidateUserCacheAsync(userId);
+            // The lock is committed, so the owner is notified even if revocation or cache eviction throws
+            await SendAdminLockEmailAsync(user);
         }
 
         return Result.Success();
@@ -921,6 +929,24 @@ internal class AdminService(
     {
         await userManager.UpdateSecurityStampAsync(user);
         await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), cancellationToken);
+    }
+
+    /// <summary>
+    /// Emails the owner that an administrator locked the account. Sign-in answers a locked account like a wrong
+    /// password, so this email is the owner's only signal. Never throws, and is not cancellable: the lock is already
+    /// committed, so a client abort must not suppress the notice. Skipped with a warning if the user has no email.
+    /// </summary>
+    /// <param name="user">The locked user.</param>
+    private async Task SendAdminLockEmailAsync(ApplicationUser user)
+    {
+        if (string.IsNullOrWhiteSpace(user.Email))
+        {
+            logger.LogWarning("Cannot send admin lock email: user '{TargetUserId}' has no email address", user.Id);
+            return;
+        }
+
+        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminLockAccount, new AdminLockAccountModel(),
+            user.Email, CancellationToken.None);
     }
 
     /// <summary>
