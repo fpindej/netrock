@@ -79,15 +79,24 @@ export function createMockLoadEvent(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * The classes of the `<button>` around `label` in server-rendered markup, for touch target
- * checks (the shadcn Button default is 36px, `h-9`, so a 44px button adds `min-h-11`).
+ * The markup of the `<button>` around `label` in server-rendered markup, from its opening tag up
+ * to the label. Fails the test when the label or an enclosing `<button` is missing, so a negative
+ * assertion on the result never passes on an empty string.
  */
-export function buttonClassesFor(body: string, label: string): string[] {
+export function buttonMarkupFor(body: string, label: string): string {
 	const labelIndex = body.indexOf(label);
 	expect(labelIndex, label).toBeGreaterThan(-1);
 	const start = body.lastIndexOf('<button', labelIndex);
 	expect(start, `button around ${label}`).toBeGreaterThan(-1);
-	const match = /class="([^"]*)"/.exec(body.slice(start, labelIndex));
+	return body.slice(start, labelIndex);
+}
+
+/**
+ * The classes of the `<button>` around `label` in server-rendered markup, for touch target
+ * checks (the shadcn Button default is 36px, `h-9`, so a 44px button adds `min-h-11`).
+ */
+export function buttonClassesFor(body: string, label: string): string[] {
+	const match = /class="([^"]*)"/.exec(buttonMarkupFor(body, label));
 	expect(match, `class of button around ${label}`).not.toBeNull();
-	return match?.[1]?.split(' ') ?? [];
+	return match?.[1]?.split(/\s+/).filter(Boolean) ?? [];
 }

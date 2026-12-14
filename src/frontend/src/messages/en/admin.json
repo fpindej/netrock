@@ -81,6 +81,8 @@
 	"admin_userDetail_lockError": "Failed to lock user account",
 	"admin_userDetail_unlockSuccess": "User account unlocked",
 	"admin_userDetail_unlockError": "Failed to unlock user account",
+	"admin_userDetail_lockConfirmTitle": "Lock User Account",
+	"admin_userDetail_lockConfirmDescription": "Locking this account signs the user out of all sessions. They cannot sign in again until the account is unlocked.",
 	"admin_userDetail_deleteConfirmTitle": "Delete User Account",
 	"admin_userDetail_deleteConfirmDescription": "Are you sure you want to permanently delete this user account? This action cannot be undone.",
 	"admin_userDetail_deleteSuccess": "User account deleted",

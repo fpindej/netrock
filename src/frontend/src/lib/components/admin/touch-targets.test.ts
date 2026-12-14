@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { createCooldown } from '$lib/state';
-import { buttonClassesFor } from '../../../test-utils';
-import type { AdminUser, PermissionGroup } from '$lib/types';
+import { buttonClassesFor, buttonMarkupFor } from '../../../test-utils';
+import type { AdminUser, AuditEvent, PermissionGroup } from '$lib/types';
+import { AuditLoadMoreButton } from '$lib/components/common';
 import AccountActions from './AccountActions.svelte';
+import AuditEventButton from './AuditEventButton.svelte';
 import RoleDetailsCard from './RoleDetailsCard.svelte';
 import RolePermissionsSection from './RolePermissionsSection.svelte';
 
-// Touch targets: every action button on the user and role detail pages reaches 44px.
+// Touch targets: the action buttons on the user and role detail pages, the audit timeline
+// rows and the shared audit Load more button reach 44px.
 
 const USER: AdminUser = {
 	id: 'target',
@@ -34,6 +37,60 @@ describe('AccountActions', () => {
 		});
 
 		expect(buttonClassesFor(body, label)).toContain('min-h-11');
+	});
+
+	it('asks for confirmation before locking: Lock Account only opens a dialog', () => {
+		const { body } = render(AccountActions, {
+			props: { user: USER, canManage: true, cooldown: createCooldown() }
+		});
+
+		// An alert dialog trigger, like Delete Account; the lock request only runs from its action
+		expect(buttonMarkupFor(body, 'Lock Account')).toContain('data-slot="alert-dialog-trigger"');
+		expect(buttonMarkupFor(body, 'Delete Account')).toContain('data-slot="alert-dialog-trigger"');
+	});
+
+	it('unlocks in one click: unlocking is the safe direction', () => {
+		const { body } = render(AccountActions, {
+			props: { user: { ...USER, isLockedOut: true }, canManage: true, cooldown: createCooldown() }
+		});
+
+		expect(buttonMarkupFor(body, 'Unlock Account')).not.toContain('dialog-trigger');
+	});
+});
+
+describe('AuditEventButton', () => {
+	const EVENT: AuditEvent = {
+		id: 'event',
+		action: 'LoginSuccess',
+		createdAt: '2026-01-01T00:00:00Z'
+	};
+
+	it('renders an audit trail row at least 44px tall, even without a description', () => {
+		const { body } = render(AuditEventButton, { props: { event: EVENT, onclick: () => {} } });
+
+		expect(buttonClassesFor(body, 'Signed in')).toContain('min-h-11');
+	});
+
+	it('keeps the row content top-aligned with the timeline dot', () => {
+		const { body } = render(AuditEventButton, { props: { event: EVENT, onclick: () => {} } });
+
+		expect(buttonClassesFor(body, 'Signed in')).toEqual(
+			expect.arrayContaining(['flex', 'flex-col', 'justify-start', 'text-start'])
+		);
+	});
+});
+
+describe('AuditLoadMoreButton', () => {
+	it.each([
+		['Show older events', false],
+		['Loading...', true]
+	])('renders %s at the default size and at least 44px tall', (label, loading) => {
+		const { body } = render(AuditLoadMoreButton, { props: { loading, onclick: () => {} } });
+		const classes = buttonClassesFor(body, label);
+
+		expect(classes).toContain('min-h-11');
+		expect(classes).toContain('h-9');
+		expect(classes).not.toContain('h-8');
 	});
 });
 

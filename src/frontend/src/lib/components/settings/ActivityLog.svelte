@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { EmptyState, LoadingSpinner } from '$lib/components/common';
+	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '$lib/components/common';
 	import * as Card from '$lib/components/ui/card';
-	import { Button } from '$lib/components/ui/button';
 	import { Timeline, TimelineItem, TimelineContent } from '$lib/components/ui/timeline';
 	import { browserClient } from '$lib/api/client';
 	import { History } from '@lucide/svelte';
@@ -86,11 +85,7 @@
 			</Timeline>
 
 			{#if hasMore}
-				<div class="mt-4 flex justify-center">
-					<Button variant="outline" size="sm" onclick={loadMore} disabled={loadingMore}>
-						{loadingMore ? m.audit_timeline_loading() : m.audit_timeline_loadMore()}
-					</Button>
-				</div>
+				<AuditLoadMoreButton loading={loadingMore} onclick={loadMore} />
 			{/if}
 		{/if}
 	</Card.Content>

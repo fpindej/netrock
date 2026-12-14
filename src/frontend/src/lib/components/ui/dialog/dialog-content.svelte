@@ -35,8 +35,11 @@
 	>
 		{@render children?.()}
 		{#if showCloseButton}
+			<!-- Project divergence from shadcn: a 44px touch target (size-11), anchored 6px in
+			     (end-1.5 top-1.5) so the icon centre stays where the 32px button put it.
+			     dialog.test.ts pins it; re-apply after regenerating. -->
 			<DialogPrimitive.Close
-				class="absolute end-3 top-3 flex h-8 w-8 items-center justify-center rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+				class="absolute end-1.5 top-1.5 flex size-11 items-center justify-center rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
 			>
 				<XIcon />
 				<span class="sr-only">{m.common_close()}</span>
