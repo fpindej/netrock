@@ -22,6 +22,7 @@ internal static class WebApplicationBuilderExtensions
             opt.AddDocumentTransformer<NullableReferenceDescriptionTransformer>();
             opt.AddOperationTransformer<BearerSecurityOperationTransformer>();
             opt.AddOperationTransformer<CamelCaseQueryParameterTransformer>();
+            opt.AddOperationTransformer<OperationIdOperationTransformer>();
             opt.AddSchemaTransformer<EnumSchemaTransformer>();
             opt.AddSchemaTransformer<NumericSchemaTransformer>();
             opt.AddSchemaTransformer<ProblemDetailsSchemaTransformer>();
@@ -42,7 +43,6 @@ internal static class WebApplicationBuilderExtensions
             opt.WithTitle("MyProject API");
             opt.WithTheme(ScalarTheme.Mars);
             opt.WithDefaultHttpClient(ScalarTarget.CSharp, ScalarClient.HttpClient);
-            opt.WithOperationTitleSource(OperationTitleSource.Path);
             opt.SortTagsAlphabetically();
             opt.WithSearchHotKey("k");
             opt.DisableAgent();
