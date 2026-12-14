@@ -21,6 +21,7 @@
 
 	let { user, canManage, cooldown }: Props = $props();
 
+	let lockDialogOpen = $state(false);
 	let deleteDialogOpen = $state(false);
 	let resetDialogOpen = $state(false);
 	let isLocking = $state(false);
@@ -36,6 +37,8 @@
 		isLocking = false;
 
 		if (response.ok) {
+			// Close before the reload: a locked user swaps this button (and its dialog) for Unlock.
+			lockDialogOpen = false;
 			toast.success(m.admin_userDetail_lockSuccess());
 			await invalidateAll();
 		} else {
@@ -127,22 +130,46 @@
 				{/if}
 			</Button>
 		{:else}
-			<Button
-				variant="outline"
-				class="min-h-11 w-full sm:w-auto"
-				disabled={isLocking || cooldown.active}
-				onclick={lockUser}
-			>
-				{#if cooldown.active}
-					{m.common_waitSeconds({ seconds: cooldown.remaining })}
-				{:else if isLocking}
-					<Loader2 class="me-2 h-4 w-4 animate-spin" />
-					{m.admin_userDetail_lockAccount()}
-				{:else}
-					<Lock class="me-2 h-4 w-4" />
-					{m.admin_userDetail_lockAccount()}
-				{/if}
-			</Button>
+			<!-- Locking signs the user out everywhere, so it asks first; unlocking stays one click. -->
+			<AlertDialog.Root bind:open={lockDialogOpen}>
+				<AlertDialog.Trigger>
+					{#snippet child({ props })}
+						<Button variant="outline" class="min-h-11 w-full sm:w-auto" {...props}>
+							<Lock class="me-2 h-4 w-4" />
+							{m.admin_userDetail_lockAccount()}
+						</Button>
+					{/snippet}
+				</AlertDialog.Trigger>
+				<AlertDialog.Content>
+					<AlertDialog.Header>
+						<AlertDialog.Title>{m.admin_userDetail_lockConfirmTitle()}</AlertDialog.Title>
+						<AlertDialog.Description>
+							{m.admin_userDetail_lockConfirmDescription()}
+						</AlertDialog.Description>
+					</AlertDialog.Header>
+					<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
+						<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
+						<AlertDialog.Action
+							class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+							disabled={isLocking || cooldown.active}
+							onclick={(e: MouseEvent) => {
+								// Stay open until the request resolves; lockUser closes it on success only.
+								e.preventDefault();
+								lockUser();
+							}}
+						>
+							{#if cooldown.active}
+								{m.common_waitSeconds({ seconds: cooldown.remaining })}
+							{:else}
+								{#if isLocking}
+									<Loader2 class="me-2 h-4 w-4 animate-spin" />
+								{/if}
+								{m.admin_userDetail_lockAccount()}
+							{/if}
+						</AlertDialog.Action>
+					</AlertDialog.Footer>
+				</AlertDialog.Content>
+			</AlertDialog.Root>
 		{/if}
 
 		<Dialog.Root bind:open={resetDialogOpen}>

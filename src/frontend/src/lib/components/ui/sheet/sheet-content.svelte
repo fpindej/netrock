@@ -52,8 +52,11 @@
 		{...restProps}
 	>
 		{@render children?.()}
+		<!-- Project divergence from shadcn: a 44px touch target (size-11, icon centred), anchored
+		     2px in (end-0.5 top-0.5) so the icon centre stays where the bare 16px icon put it.
+		     sheet.test.ts pins it; re-apply after regenerating. -->
 		<SheetPrimitive.Close
-			class="absolute end-4 top-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none"
+			class="absolute end-0.5 top-0.5 flex size-11 items-center justify-center rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none"
 		>
 			<XIcon class="size-4" />
 			<span class="sr-only">Close</span>

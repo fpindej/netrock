@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { EmptyState, LoadingSpinner } from '$lib/components/common';
+	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '$lib/components/common';
 	import * as Card from '$lib/components/ui/card';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
-	import { Timeline, TimelineItem, TimelineContent } from '$lib/components/ui/timeline';
+	import { Timeline, TimelineItem } from '$lib/components/ui/timeline';
 	import { browserClient, getErrorCode } from '$lib/api';
 	import { History, Lock, TriangleAlert, UserX } from '@lucide/svelte';
 	import * as m from '$lib/paraglide/messages';
@@ -12,15 +11,14 @@
 	import {
 		getAuditActionLabel,
 		getAuditActionVariant,
-		formatAuditDate,
-		formatAuditDateFull,
-		getAuditDescription
+		formatAuditDateFull
 	} from '$lib/utils/audit';
 	import {
 		getAuditTrailRestriction,
 		isAuditTrailLoadFailure,
 		type AuditTrailRestriction
 	} from '$lib/utils/roles';
+	import AuditEventButton from './AuditEventButton.svelte';
 
 	interface Props {
 		userId: string;
@@ -153,27 +151,13 @@
 						variant={getAuditActionVariant(event.action)}
 						isLast={i === events.length - 1 && !hasMore}
 					>
-						<button
-							type="button"
-							class="w-full rounded-md px-2 py-1 text-start transition-colors hover:bg-muted/50"
-							onclick={() => openDetail(event)}
-						>
-							<TimelineContent
-								title={getAuditActionLabel(event.action)}
-								timestamp={formatAuditDate(event.createdAt)}
-								description={getAuditDescription(event.action, event.metadata)}
-							/>
-						</button>
+						<AuditEventButton {event} onclick={() => openDetail(event)} />
 					</TimelineItem>
 				{/each}
 			</Timeline>
 
 			{#if hasMore}
-				<div class="mt-4 flex justify-center">
-					<Button variant="outline" size="sm" onclick={loadMore} disabled={loadingMore}>
-						{loadingMore ? m.audit_timeline_loading() : m.audit_timeline_loadMore()}
-					</Button>
-				</div>
+				<AuditLoadMoreButton loading={loadingMore} onclick={loadMore} />
 			{/if}
 		{/if}
 	</Card.Content>
