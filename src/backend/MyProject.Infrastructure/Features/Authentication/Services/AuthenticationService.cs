@@ -208,37 +208,91 @@ internal class AuthenticationService(
             return Result<Guid>.Failure(ErrorMessages.User.PhoneNumberTaken);
         }
 
-        var user = new ApplicationUser
+        // Identity saves the user and the role assignment separately, so both run in one transaction:
+        // a role step that fails or throws rolls the user back, leaving no role-less account that
+        // blocks registering again with the same email. EnableRetryOnFailure requires a user-started
+        // transaction to run inside the execution strategy; each attempt starts from a clean change
+        // tracker and a new user, because Identity sets the id and stamps on the instance it saves.
+        Guid? committingUserId = null;
+        Result<ApplicationUser> creation;
+        try
         {
-            UserName = input.Email,
-            Email = input.Email,
-            FirstName = input.FirstName,
-            LastName = input.LastName,
-            PhoneNumber = normalizedPhone
-        };
+            creation = await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
 
-        var result = await userManager.CreateAsync(user, input.Password);
+                // A commit can succeed and still report a transient failure (the connection drops
+                // before the acknowledgement arrives). The retry would then fail on the duplicate
+                // email, so first check whether the previous attempt's user exists. User and role
+                // commit together, so an existing row is a complete registration.
+                if (committingUserId is { } previousUserId
+                    && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
+                {
+                    return Result<ApplicationUser>.Success(committedUser);
+                }
 
-        if (!result.Succeeded)
+                var user = new ApplicationUser
+                {
+                    UserName = input.Email,
+                    Email = input.Email,
+                    FirstName = input.FirstName,
+                    LastName = input.LastName,
+                    PhoneNumber = normalizedPhone
+                };
+
+                // Default isolation suffices; the InMemory test provider ignores the transaction
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+                var result = await userManager.CreateAsync(user, input.Password);
+
+                if (!result.Succeeded)
+                {
+                    // Static client message prevents email enumeration; details stay server-side (codes only, no PII)
+                    logger.LogWarning("Registration rejected by Identity: {ErrorCodes}",
+                        string.Join(", ", result.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegistrationInvalid);
+                }
+
+                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
+
+                if (!roleResult.Succeeded)
+                {
+                    logger.LogError("Default role assignment failed during registration, rolling back: {ErrorCodes}",
+                        string.Join(", ", roleResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
+                }
+
+                committingUserId = user.Id;
+                // Not cancellable: a cancellation during the commit could leave the registration
+                // committed without its verification email and audit entry
+                await transaction.CommitAsync(CancellationToken.None);
+
+                return Result<ApplicationUser>.Success(user);
+            });
+        }
+        catch
         {
-            // Static client message prevents email enumeration; details stay server-side (codes only, no PII)
-            logger.LogWarning("Registration rejected by Identity: {ErrorCodes}",
-                string.Join(", ", result.Errors.Select(e => e.Code)));
-            return Result<Guid>.Failure(ErrorMessages.Auth.RegistrationInvalid);
+            // Nothing a rolled-back attempt tracked may reach a later save on the shared context
+            dbContext.ChangeTracker.Clear();
+            throw;
         }
 
-        var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-
-        if (!roleResult.Succeeded)
+        if (creation.IsFailure)
         {
-            return Result<Guid>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
+            dbContext.ChangeTracker.Clear();
+            return Result<Guid>.Failure(creation.Error ?? ErrorMessages.Auth.RegistrationInvalid,
+                creation.ErrorType ?? ErrorType.Validation);
         }
 
-        await SendVerificationEmailAsync(user, cancellationToken);
+        // Side effects run once, after the commit, so a retried attempt can never send a second email.
+        // Not cancellable either: the account is committed, so a client abort must not skip them
+        var registeredUser = creation.Value;
 
-        await auditService.LogAsync(AuditActions.Register, userId: user.Id, ct: cancellationToken);
+        await SendVerificationEmailAsync(registeredUser, CancellationToken.None);
 
-        return Result<Guid>.Success(user.Id);
+        await auditService.LogAsync(AuditActions.Register, userId: registeredUser.Id, ct: CancellationToken.None);
+
+        return Result<Guid>.Success(registeredUser.Id);
     }
 
     /// <inheritdoc />

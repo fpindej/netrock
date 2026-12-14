@@ -27,7 +27,7 @@ public static class ErrorMessages
     {
         public static readonly Error LoginInvalidCredentials = new("auth_login_invalid_credentials", "Invalid username or password.");
         public static readonly Error LoginAccountLocked = new("auth_login_account_locked", "Account is temporarily locked. Please try again later or contact an administrator.");
-        public static readonly Error RegisterRoleAssignFailed = new("auth_register_role_assign_failed", "Account was created but role assignment failed. Please contact an administrator.");
+        public static readonly Error RegisterRoleAssignFailed = new("auth_register_role_assign_failed", "Registration could not be completed. Please try again.");
         public static readonly Error TokenMissing = new("auth_token_missing", "Refresh token is missing.");
         public static readonly Error TokenNotFound = new("auth_token_not_found", "Refresh token not found.");
         public static readonly Error TokenInvalidated = new("auth_token_invalidated", "Refresh token has been invalidated.");
