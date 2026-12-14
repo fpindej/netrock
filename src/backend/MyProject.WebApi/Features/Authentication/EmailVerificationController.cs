@@ -39,8 +39,10 @@ public class EmailVerificationController(
 
     /// <summary>
     /// Resends a verification email to the current authenticated user.
-    /// Fails if the user's email is already verified.
     /// </summary>
+    /// <remarks>
+    /// Fails if the user's email is already verified.
+    /// </remarks>
     /// <response code="204">Verification email sent</response>
     /// <response code="400">If the email is already verified (auth_email_already_verified)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>

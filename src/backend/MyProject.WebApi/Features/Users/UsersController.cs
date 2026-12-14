@@ -22,7 +22,7 @@ namespace MyProject.WebApi.Features.Users;
 public class UsersController(IUserService userService, IAuditService auditService, IUserContext userContext) : ControllerBase
 {
     /// <summary>
-    /// Gets the current authenticated user's information
+    /// Gets the current authenticated user's information.
     /// </summary>
     /// <returns>User information if authenticated</returns>
     /// <response code="200">Returns user information</response>
@@ -45,7 +45,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     }
 
     /// <summary>
-    /// Updates the current authenticated user's profile information
+    /// Updates the current authenticated user's profile information.
     /// </summary>
     /// <param name="request">The profile update request</param>
     /// <returns>Updated user information</returns>
@@ -72,8 +72,10 @@ public class UsersController(IUserService userService, IAuditService auditServic
 
     /// <summary>
     /// Uploads or replaces the current user's avatar image.
-    /// The image is validated, resized to 512x512 max, and stored as WebP.
     /// </summary>
+    /// <remarks>
+    /// The image is validated, resized to 512x512 max, and stored as WebP.
+    /// </remarks>
     /// <param name="request">The avatar upload request containing the image file</param>
     /// <returns>Updated user information</returns>
     /// <response code="200">Avatar uploaded successfully</response>
@@ -154,8 +156,10 @@ public class UsersController(IUserService userService, IAuditService auditServic
 
     /// <summary>
     /// Permanently deletes the current authenticated user's account.
-    /// Requires password confirmation. Revokes all tokens and clears auth cookies.
     /// </summary>
+    /// <remarks>
+    /// Requires password confirmation. Revokes all tokens and clears auth cookies.
+    /// </remarks>
     /// <param name="request">The account deletion request containing the user's password</param>
     /// <response code="204">Account successfully deleted</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), or the deletion failed (user_delete_failed)</response>

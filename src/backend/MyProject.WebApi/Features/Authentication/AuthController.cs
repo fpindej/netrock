@@ -23,9 +23,13 @@ public class AuthController(
     ICaptchaService captchaService) : ControllerBase
 {
     /// <summary>
-    /// Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled.
-    /// The tokens are returned in the response body and, when useCookies is true, also set as HttpOnly cookies, except on a 2FA challenge (see the 200 response).
+    /// Authenticates a user and returns JWT tokens or a 2FA challenge.
     /// </summary>
+    /// <remarks>
+    /// Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled. The tokens
+    /// are returned in the response body and, when useCookies is true, also set as HttpOnly cookies, except
+    /// on a 2FA challenge (see the 200 response).
+    /// </remarks>
     /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. If the account has two-factor authentication enabled, requiresTwoFactor is true instead, accessToken and refreshToken are empty strings, challengeToken carries the token for POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery, and no authentication cookies are set</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the username or password is wrong or the account is locked out (auth_login_invalid_credentials). A locked account gets the same response whether the password is right or wrong, and repeated failures lock it temporarily and email its owner</response>
@@ -51,9 +55,11 @@ public class AuthController(
 
     /// <summary>
     /// Refreshes the authentication tokens using a refresh token.
-    /// For web clients, the refresh token is read from cookies. For mobile/API clients, pass it in the request body.
-    /// When useCookies is true, new tokens are also set as HttpOnly cookies.
     /// </summary>
+    /// <remarks>
+    /// For web clients, the refresh token is read from cookies. For mobile/API clients, pass it in the
+    /// request body. When useCookies is true, new tokens are also set as HttpOnly cookies.
+    /// </remarks>
     /// <response code="200">Returns a new access and refresh token pair, also set as HttpOnly cookies when useCookies is true; the presented refresh token is used up, but presenting it again within the short reuse grace period (a concurrent refresh, such as from two tabs) also returns a new pair</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If no refresh token was sent in the body or the cookie (auth_token_missing), the refresh token is unknown (auth_token_not_found), revoked (auth_token_invalidated) or expired (auth_token_expired), a used refresh token was presented again after the reuse grace period or too many times within it, which revokes every session of the user (auth_token_reused), or its user no longer exists (auth_token_user_not_found)</response>
@@ -89,8 +95,11 @@ public class AuthController(
     }
 
     /// <summary>
-    /// Logs out the current user by revoking refresh tokens and clearing authentication cookies.
+    /// Logs out the current user.
     /// </summary>
+    /// <remarks>
+    /// Logs out the current user by revoking refresh tokens and clearing authentication cookies.
+    /// </remarks>
     /// <response code="204">Signed out: every refresh token of the user is revoked and the authentication cookies are cleared</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     [Authorize]

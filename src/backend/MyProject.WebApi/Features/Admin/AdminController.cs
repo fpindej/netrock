@@ -96,14 +96,17 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
+    /// Gets what the caller may do with a user's roles and account.
+    /// </summary>
+    /// <remarks>
     /// Gets what the caller may do with a user's roles and account: how their ranks compare
     /// (<c>relation</c>), the roles the user holds with whether the caller may remove each
     /// (<c>currentRoles</c>), the roles the caller may assign with why not (<c>assignableRoles</c>, only
     /// for callers holding users.assign_roles) and the account flags (<c>canManage</c>,
     /// <c>canAssignRoles</c>, <c>canManageTwoFactor</c>, <c>canViewAuditTrail</c>). Computed by the same
-    /// rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name
-    /// (ordinal). Not cached: it reflects role changes on the next request.
-    /// </summary>
+    /// rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name (ordinal).
+    /// Not cached: it reflects role changes on the next request.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>The caller's authority over the user's roles</returns>
     /// <response code="200">Returns the role assignment</response>
@@ -131,9 +134,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Assigns a role to a user. The caller must outrank the target user
-    /// and can only assign roles below their own rank.
+    /// Assigns a role to a user.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user and can only assign roles below their own rank.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <param name="request">The role to assign</param>
     /// <returns>No content on success</returns>
@@ -167,9 +172,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Removes a role from a user. The caller must outrank the target user
-    /// and cannot remove roles at or above their own rank.
+    /// Removes a role from a user.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user and cannot remove roles at or above their own rank.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <param name="role">The role name to remove</param>
     /// <returns>No content on success</returns>
@@ -200,9 +207,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Locks a user account, preventing login. The caller must outrank the target user
-    /// and cannot lock themselves.
+    /// Locks a user account, preventing login.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user and cannot lock themselves.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">User locked successfully</response>
@@ -232,8 +241,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Unlocks a user account, allowing login. The caller must outrank the target user.
+    /// Unlocks a user account, allowing login.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">User unlocked successfully</response>
@@ -263,9 +275,12 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Permanently deletes a user account. The caller must outrank the target user
-    /// and cannot delete themselves or the last user with an administrative role.
+    /// Permanently deletes a user account.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user and cannot delete themselves or the last user with an
+    /// administrative role.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">User deleted successfully</response>
@@ -295,8 +310,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Manually verifies a user's email address. The caller must outrank the target user.
+    /// Manually verifies a user's email address.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Email verified successfully</response>
@@ -327,8 +345,10 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
 
     /// <summary>
     /// Sends a password reset email to a user on behalf of an admin.
-    /// The caller must outrank the target user.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Password reset email sent successfully</response>
@@ -358,9 +378,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Disables two-factor authentication for a user. The caller must outrank the target user
-    /// and cannot disable their own 2FA from the admin panel.
+    /// Disables two-factor authentication for a user.
     /// </summary>
+    /// <remarks>
+    /// The caller must outrank the target user and cannot disable their own 2FA from the admin panel.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <param name="request">Optional reason for disabling 2FA</param>
     /// <returns>No content on success</returns>
@@ -394,8 +416,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Creates a new user account and sends an invitation email with a password reset link.
+    /// Creates a new user account and sends an invitation email.
     /// </summary>
+    /// <remarks>
+    /// Creates a new user account and sends an invitation email with a password reset link.
+    /// </remarks>
     /// <param name="request">The user creation request containing email and optional name fields</param>
     /// <returns>The created user's ID</returns>
     /// <response code="201">User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs users.view</response>
@@ -425,11 +450,14 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Gets all roles with user counts, scope, the permissions each role effectively grants and what
-    /// the caller may do with each (<c>canManage</c>, <c>canEditDescription</c>, <c>heldByCaller</c>,
-    /// <c>lockReason</c>, <c>missingPermissions</c>, the same values as the role detail). Ordered by
-    /// rank, highest first, then by name (ordinal).
+    /// Gets all roles with their permissions and what the caller may do with each.
     /// </summary>
+    /// <remarks>
+    /// Gets all roles with user counts, scope, the permissions each role effectively grants and what the
+    /// caller may do with each (<c>canManage</c>, <c>canEditDescription</c>, <c>heldByCaller</c>,
+    /// <c>lockReason</c>, <c>missingPermissions</c>, the same values as the role detail). Ordered by rank,
+    /// highest first, then by name (ordinal).
+    /// </remarks>
     /// <returns>A list of roles with the number of users in each</returns>
     /// <response code="200">Returns the list of roles</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
@@ -449,10 +477,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Gets the caller's own authority over roles: their rank, the roles they hold at that rank,
-    /// whether they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling.
-    /// Not cached: it reflects role changes on the next request.
+    /// Gets the caller's own authority over roles.
     /// </summary>
+    /// <remarks>
+    /// Gets the caller's own authority over roles: their rank, the roles they hold at that rank, whether
+    /// they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
+    /// it reflects role changes on the next request.
+    /// </remarks>
     /// <returns>The caller's role authority</returns>
     /// <response code="200">Returns the caller's role authority</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
@@ -472,12 +503,14 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Gets detailed information about a single role, including its permissions, user count, whether
-    /// the caller may manage it (<c>canManage</c>, <c>canEditDescription</c>) and why not
-    /// (<c>lockReason</c>, <c>missingPermissions</c>), the ranks the caller may set
-    /// (<c>rankRange</c>, <c>hasUnverifiedHolders</c>) and the permissions they may grant
-    /// (<c>grantablePermissions</c>).
+    /// Gets a single role with its permissions and what the caller may do with it.
     /// </summary>
+    /// <remarks>
+    /// Gets detailed information about a single role, including its permissions, user count, whether the
+    /// caller may manage it (<c>canManage</c>, <c>canEditDescription</c>) and why not (<c>lockReason</c>,
+    /// <c>missingPermissions</c>), the ranks the caller may set (<c>rankRange</c>,
+    /// <c>hasUnverifiedHolders</c>) and the permissions they may grant (<c>grantablePermissions</c>).
+    /// </remarks>
     /// <param name="id">The role ID</param>
     /// <returns>The role details with permissions</returns>
     /// <response code="200">Returns the role details</response>
@@ -504,12 +537,15 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Lists the places the caller could move a role to, highest first, relative to the other roles
-    /// (Above the top level, SameAs and Below each level, NoAuthority last), each with
-    /// <c>canPlace</c>, the first <c>lockReason</c>, <c>isCurrent</c> and how many other roles the move
-    /// would shift to make room (<c>respacedRoleCount</c>). The move endpoint applies the same rule, so
-    /// a place with <c>canPlace</c> true is accepted. Not cached. Empty for a platform role.
+    /// Lists the places the caller could move a role to.
     /// </summary>
+    /// <remarks>
+    /// Lists the places the caller could move a role to, highest first, relative to the other roles (Above
+    /// the top level, SameAs and Below each level, NoAuthority last), each with <c>canPlace</c>, the first
+    /// <c>lockReason</c>, <c>isCurrent</c> and how many other roles the move would shift to make room
+    /// (<c>respacedRoleCount</c>). The move endpoint applies the same rule, so a place with <c>canPlace</c>
+    /// true is accepted. Not cached. Empty for a platform role.
+    /// </remarks>
     /// <param name="id">The role ID</param>
     /// <returns>The places the role could be moved to</returns>
     /// <response code="200">Returns the places</response>
@@ -537,12 +573,15 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Moves a custom role relative to another role: onto the anchor's level (SameAs), onto a new
-    /// level directly above or below it, or to rank 0 (NoAuthority). The server picks the rank and,
-    /// when no rank is free there, shifts other roles the caller manages just enough to make room
-    /// without changing their order. A place where the role already is changes nothing (200 with the
-    /// current rank). The same rules as a rank update apply.
+    /// Moves a custom role relative to another role.
     /// </summary>
+    /// <remarks>
+    /// Moves a custom role relative to another role: onto the anchor's level (SameAs), onto a new level
+    /// directly above or below it, or to rank 0 (NoAuthority). The server picks the rank and, when no rank
+    /// is free there, shifts other roles the caller manages just enough to make room without changing their
+    /// order. A place where the role already is changes nothing (200 with the current rank). The same rules
+    /// as a rank update apply.
+    /// </remarks>
     /// <param name="id">The role ID</param>
     /// <param name="request">The anchor role and the placement</param>
     /// <returns>The role's new rank and the roles shifted to make room</returns>
@@ -585,9 +624,11 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Creates a new custom role, optionally ranked. A rank above 0 must be strictly below the
-    /// caller's rank and below every platform role's rank.
+    /// Creates a new custom role, optionally ranked.
     /// </summary>
+    /// <remarks>
+    /// A rank above 0 must be strictly below the caller's rank and below every platform role's rank.
+    /// </remarks>
     /// <param name="request">The role name, optional description and optional rank</param>
     /// <returns>The created role's ID</returns>
     /// <response code="201">Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs roles.view</response>
@@ -617,11 +658,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Updates an existing role's name, description and/or rank. System roles cannot be renamed or
-    /// re-ranked. The caller must rank strictly above the role and hold every permission it grants,
-    /// except for description-only edits of a role the caller holds; a new rank must also be
-    /// strictly below the caller's rank and below every platform role's rank.
+    /// Updates an existing role's name, description and/or rank.
     /// </summary>
+    /// <remarks>
+    /// System roles cannot be renamed or re-ranked. The caller must rank strictly above the role and hold
+    /// every permission it grants, except for description-only edits of a role the caller holds; a new rank
+    /// must also be strictly below the caller's rank and below every platform role's rank.
+    /// </remarks>
     /// <param name="id">The role ID</param>
     /// <param name="request">The fields to update</param>
     /// <returns>No content on success</returns>
@@ -655,9 +698,12 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Deletes a custom role. System roles and roles with assigned users cannot be deleted.
-    /// The caller must rank strictly above the role and hold every permission it grants.
+    /// Deletes a custom role.
     /// </summary>
+    /// <remarks>
+    /// System roles and roles with assigned users cannot be deleted. The caller must rank strictly above
+    /// the role and hold every permission it grants.
+    /// </remarks>
     /// <param name="id">The role ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Role deleted successfully</response>
@@ -687,11 +733,14 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Replaces all permissions on a role. Rotates security stamps for affected users.
-    /// Superuser permissions cannot be modified, and platform permissions (the Platform permission
-    /// groups) cannot be granted to a Tenant role. The caller must rank strictly above the role,
-    /// hold every permission it currently grants, and hold every permission being granted.
+    /// Replaces all permissions on a role.
     /// </summary>
+    /// <remarks>
+    /// Rotates security stamps for affected users. Superuser permissions cannot be modified, and platform
+    /// permissions (the Platform permission groups) cannot be granted to a Tenant role. The caller must
+    /// rank strictly above the role, hold every permission it currently grants, and hold every permission
+    /// being granted.
+    /// </remarks>
     /// <param name="id">The role ID</param>
     /// <param name="request">The new set of permissions</param>
     /// <returns>No content on success</returns>
@@ -725,9 +774,12 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Returns all available permissions grouped by category, with the scope of each category.
-    /// Permissions of a Platform category can only be granted to a Platform role.
+    /// Returns all available permissions grouped by category.
     /// </summary>
+    /// <remarks>
+    /// Returns all available permissions grouped by category, with the scope of each category. Permissions
+    /// of a Platform category can only be granted to a Platform role.
+    /// </remarks>
     /// <returns>Permission groups</returns>
     /// <response code="200">Returns the permission groups</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
@@ -744,9 +796,12 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
-    /// Gets a paginated audit trail for a specific user. Callers may read their own trail; for
-    /// other users the caller must have a strictly higher role rank than the target.
+    /// Gets a paginated audit trail for a specific user.
     /// </summary>
+    /// <remarks>
+    /// Callers may read their own trail; for other users the caller must have a strictly higher role rank
+    /// than the target.
+    /// </remarks>
     /// <param name="id">The user ID</param>
     /// <param name="request">Pagination parameters</param>
     /// <returns>A paginated list of audit events for the user</returns>

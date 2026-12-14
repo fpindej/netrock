@@ -119,6 +119,40 @@ public partial class OpenApiSpecTests(CustomWebApplicationFactory factory) : ICl
         Assert.True(duplicates.Count == 0, $"Duplicate operationIds: {string.Join("; ", duplicates)}");
     }
 
+    [Fact]
+    public async Task EveryOperation_HasAOneLineSummary()
+    {
+        // Scalar titles each operation by its summary and v1.d.ts opens its JSDoc with it, so the summary is one
+        // short sentence; the details go in /// <remarks>, which the generator maps to the operation description
+        const int maxLength = 80;
+        var operations = await GetOperationsAsync();
+
+        var invalid = operations
+            .Select(operation => (operation.Location, Summary: operation.Node?["summary"]?.GetValue<string>() ?? string.Empty))
+            .Where(operation => string.IsNullOrWhiteSpace(operation.Summary)
+                                || operation.Summary.Length > maxLength
+                                || operation.Summary.Contains('\n')
+                                || SentenceBreak().IsMatch(operation.Summary))
+            .Select(operation => $"{operation.Location} ({operation.Summary.Length} chars): {operation.Summary}")
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(invalid.Count == 0,
+            $"Operation summaries that are missing, over {maxLength} chars, wrapped or more than one sentence " +
+            $"(move the details into /// <remarks>): {string.Join("; ", invalid)}");
+    }
+
+    [Theory]
+    [InlineData("/api/v1/admin/users/{id}/roles", "post", "The caller must outrank the target user")]
+    [InlineData("/api/auth/password/forgot", "post", "to prevent user enumeration")]
+    [InlineData("/api/v1/admin/roles/{id}/placements", "get", "`canPlace`")]
+    public async Task OperationRemarks_AreTheOperationDescription(string path, string method, string expectedText)
+    {
+        var spec = await GetSpecAsync();
+
+        Assert.Contains(expectedText, spec?["paths"]?[path]?[method]?["description"]?.GetValue<string>());
+    }
+
     [Theory]
     [InlineData("/api/auth/login", "post", "Auth_Login")]
     [InlineData("/api/auth/two-factor/login", "post", "TwoFactor_Login")]
@@ -651,4 +685,10 @@ public partial class OpenApiSpecTests(CustomWebApplicationFactory factory) : ICl
     /// </summary>
     [GeneratedRegex(@"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")]
     private static partial Regex SnakeCaseWord();
+
+    /// <summary>
+    /// Sentence-ending punctuation followed by whitespace, so a dotted name such as <c>roles.manage</c> does not match.
+    /// </summary>
+    [GeneratedRegex(@"[.!?]\s")]
+    private static partial Regex SentenceBreak();
 }
