@@ -5,7 +5,7 @@ paths:
 
 # Backend rules
 
-Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminController.CreateRole`, `Dtos/CreateRole/`, `RoleManagementService`), except its anonymous `new { id }` 201 body: return a typed response as `AuthController` does.
+Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminController.CreateRole`, `Dtos/CreateRole/`, `RoleManagementService`).
 
 ## Couplings outside src/backend
 
@@ -18,7 +18,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 ## Controllers and OpenAPI
 
 - Product endpoints extend `ApiController` (`[Authorize]`, `api/v1/[controller]`). `api/auth/*` and `api/users` are platform routes and stay unversioned on purpose - never move them under `/api/v1` or report them as inconsistent. Public endpoints use `ControllerBase`.
-- Success: `Ok(response)` or `Created(string.Empty, response)`, never `CreatedAtAction`. Failures: `ProblemFactory.Create(result.Error, result.ErrorType)`, never `NotFound()`/`BadRequest()`.
+- Success: `Ok(response)`; a create returns `Created(Url.Action(nameof(GetX), new { id }), new CreatedResponse { Id = id })` (root-relative) when the resource has a read endpoint, otherwise 201 with no Location (`StatusCode(StatusCodes.Status201Created, response)`). Never `CreatedAtAction` (its absolute URL leaks the internal host behind the proxy). Never `Created(string.Empty, ...)` (sends an empty Location). Failures: `ProblemFactory.Create(result.Error, result.ErrorType)`, never `NotFound()`/`BadRequest()`.
 - `operationId` is `{ControllerName}_{ActionName}` (`OperationIdOperationTransformer`), a public contract for generated clients: renaming a controller or action changes it, so keep the old id with `[EndpointName]`. Every action needs a `/// <summary>` (Scalar titles operations by it), and ids must stay unique (`OpenApiSpecTests`).
 - `NullableReferenceDescriptionTransformer` lifts a nullable enum or class property's description (`oneOf: [null, $ref]`) onto the property, where client generators read it.
 - `[ProducesResponseType]` per status code; error codes (400/401/403/404/429) without `typeof(...)`. `CancellationToken` last, and never `/// <param name="cancellationToken">` (it leaks into `requestBody.description`).

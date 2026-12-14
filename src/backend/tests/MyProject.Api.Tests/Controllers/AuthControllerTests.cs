@@ -81,20 +81,24 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     #region Register
 
     [Fact]
-    public async Task Register_ValidInput_Returns201()
+    public async Task Register_ValidInput_Returns201WithIdAndNoLocation()
     {
+        var userId = Guid.NewGuid();
         _factory.CaptchaService.ValidateTokenAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(true);
         _factory.AuthenticationService.Register(Arg.Any<RegisterInput>(), Arg.Any<CancellationToken>())
-            .Returns(Result<Guid>.Success(Guid.NewGuid()));
+            .Returns(Result<Guid>.Success(userId));
 
         var response = await _client.SendAsync(
             Post("/api/auth/register", JsonContent.Create(new { Email = "new@example.com", Password = "Password1!", CaptchaToken = "valid-token" })));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<RegisterUserResponse>();
+        // The new user cannot read themselves until they sign in, so there is nothing to point Location at
+        Assert.Null(response.Headers.Location);
+        Assert.False(response.Headers.Contains("Location"));
+        var body = await response.Content.ReadFromJsonAsync<CreatedContract>();
         Assert.NotNull(body);
-        Assert.NotEqual(Guid.Empty, body.Id);
+        Assert.Equal(userId, body.Id);
     }
 
     [Fact]

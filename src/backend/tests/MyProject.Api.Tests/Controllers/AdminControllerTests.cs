@@ -55,6 +55,25 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         return request;
     }
 
+    /// <summary>
+    /// Asserts a 201 body of exactly <c>{"id": expectedId}</c> matching the frozen <see cref="CreatedContract"/>,
+    /// and a root-relative Location to the read endpoint, never an absolute URL built from the internal API host.
+    /// </summary>
+    private static async Task AssertCreatedAsync(HttpResponseMessage response, Guid expectedId, string expectedLocation)
+    {
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var property = Assert.Single(body.EnumerateObject());
+        Assert.Equal("id", property.Name);
+        var contract = body.Deserialize<CreatedContract>(JsonSerializerOptions.Web);
+        Assert.NotNull(contract);
+        Assert.Equal(expectedId, contract.Id);
+
+        var location = response.Headers.Location;
+        Assert.NotNull(location);
+        Assert.False(location.IsAbsoluteUri);
+        Assert.Equal(expectedLocation, location.OriginalString);
+    }
+
 
     #region ListUsers
 
@@ -800,10 +819,11 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     #region CreateUser
 
     [Fact]
-    public async Task CreateUser_WithPermission_Returns201()
+    public async Task CreateUser_WithPermission_Returns201WithIdAndLocation()
     {
+        var userId = Guid.NewGuid();
         _factory.AdminService.CreateUserAsync(Arg.Any<Guid>(), Arg.Any<CreateUserInput>(), Arg.Any<CancellationToken>())
-            .Returns(Result<Guid>.Success(Guid.NewGuid()));
+            .Returns(Result<Guid>.Success(userId));
 
         var response = await _client.SendAsync(
             Post("/api/v1/admin/users",
@@ -811,8 +831,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                 JsonContent.Create(new { Email = "new@test.com", FirstName = "John", LastName = "Doe" })));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.NotEqual(Guid.Empty, body.GetProperty("id").GetGuid());
+        await AssertCreatedAsync(response, userId, $"/api/v1/admin/users/{userId}");
     }
 
     [Fact]
@@ -1094,12 +1113,13 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     }
 
     [Fact]
-    public async Task CreateRole_WithPermission_Returns201()
+    public async Task CreateRole_WithPermission_Returns201WithIdAndLocation()
     {
         // The caller id is the audit actor, so it must reach the service unchanged
         var callerId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
         _factory.RoleManagementService.CreateRoleAsync(Arg.Any<CreateRoleInput>(), callerId, Arg.Any<CancellationToken>())
-            .Returns(Result<Guid>.Success(Guid.NewGuid()));
+            .Returns(Result<Guid>.Success(roleId));
 
         var response = await _client.SendAsync(
             Post("/api/v1/admin/roles",
@@ -1107,9 +1127,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                 JsonContent.Create(new { Name = "CustomRole", Description = "A custom role" })));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<CreateRoleResponse>();
-        Assert.NotNull(body);
-        Assert.NotEqual(Guid.Empty, body.Id);
+        await AssertCreatedAsync(response, roleId, $"/api/v1/admin/roles/{roleId}");
     }
 
     [Fact]
