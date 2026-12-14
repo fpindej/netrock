@@ -14,7 +14,7 @@ Copy CreateRole end to end:
 | Action | `AdminController.CreateRole` in `src/backend/MyProject.WebApi/Features/Admin/AdminController.cs` |
 | Tests | `CreateRole_*` in `src/backend/tests/MyProject.Api.Tests/Controllers/AdminControllerTests.cs`, `src/backend/tests/MyProject.Component.Tests/Services/RoleManagementServiceTests.cs`; validator tests go in `src/backend/tests/MyProject.Api.Tests/Validators/` (copy `LoginRequestValidatorTests.cs`) |
 
-CreateRole returns an anonymous `new { id = ... }` body. Do not copy that: return a typed response like `Created(string.Empty, response)` in `AuthController.cs`.
+CreateRole returns `Created(Url.Action(nameof(GetRole), new { id }), new CreatedResponse { Id = id })`: a root-relative Location to the read endpoint and the shared `CreatedResponse` body (`WebApi/Shared/`). A create without a read endpoint returns 201 with no Location, like `AuthController.Register`. Never `CreatedAtAction` or `Created(string.Empty, ...)`.
 
 ## Couplings
 

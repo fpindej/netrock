@@ -215,7 +215,7 @@ src/backend/MyProject.{Layer}/
                    Authorization/RequirePermissionAttribute.cs (+ handler, provider, requirement)
                    Authorization/ProblemDetailsAuthorizationHandler.cs
                    Routing/{Name}RouteConstraint.cs
-                   Shared/RateLimitPolicies.cs, ProblemFactory.cs
+                   Shared/RateLimitPolicies.cs, ProblemFactory.cs, CreatedResponse.cs
                    Features/OpenApi/Transformers/{Name}SchemaTransformer.cs
                    Program.cs
 ```
