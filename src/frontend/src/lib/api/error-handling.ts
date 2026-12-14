@@ -40,7 +40,7 @@ export interface ValidationProblemDetails extends ProblemDetails {
  * @example
  * ```ts
  * const messages: ErrorMessagesByCode = {
- *   auth_login_account_locked: m.auth_login_accountLocked
+ *   auth_login_invalid_credentials: m.auth_login_invalidCredentials
  * };
  * ```
  */

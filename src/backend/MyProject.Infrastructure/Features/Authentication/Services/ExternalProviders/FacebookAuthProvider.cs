@@ -13,7 +13,8 @@ namespace MyProject.Infrastructure.Features.Authentication.Services.ExternalProv
 /// Exchanges authorization codes via the Graph API token endpoint, then calls the
 /// <c>/me</c> endpoint with the access token to retrieve user identity.
 /// The Graph API exposes no per-response verification signal for the email, so it is always
-/// reported as unverified and never auto-links to an existing account by email.
+/// reported as unverified: it never auto-links by email and never creates an account, so it
+/// signs in only through a login linked in Settings.
 /// </summary>
 internal sealed class FacebookAuthProvider(
     IHttpClientFactory httpClientFactory,

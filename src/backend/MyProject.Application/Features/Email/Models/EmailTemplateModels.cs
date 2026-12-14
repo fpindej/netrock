@@ -33,3 +33,17 @@ public record InvitationModel(string SetPasswordUrl, string Expiration);
 /// <param name="UserName">The display name or email of the affected user.</param>
 /// <param name="Reason">Optional admin-provided reason for disabling 2FA.</param>
 public record AdminDisableTwoFactorModel(string UserName, string? Reason);
+
+/// <summary>
+/// Model for the account-locked template, sent once when repeated failed sign-ins lock the account.
+/// Exposed as <c>lockout_duration</c> and <c>forgot_password_url</c> in Liquid.
+/// </summary>
+/// <param name="LockoutDuration">Human-readable lockout duration (e.g. "5 minutes").</param>
+/// <param name="ForgotPasswordUrl">The URL of the forgot-password page.</param>
+public record AccountLockedModel(string LockoutDuration, string ForgotPasswordUrl);
+
+/// <summary>
+/// Model for the admin-lock-account template, sent when an administrator locks the account.
+/// The template needs no values beyond <c>app_name</c>, so the model exposes none.
+/// </summary>
+public record AdminLockAccountModel;

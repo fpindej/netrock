@@ -9,12 +9,13 @@ namespace MyProject.Component.Tests.Fixtures;
 
 internal static class IdentityMockHelpers
 {
-    public static UserManager<ApplicationUser> CreateMockUserManager()
+    public static UserManager<ApplicationUser> CreateMockUserManager(
+        IPasswordHasher<ApplicationUser>? passwordHasher = null)
     {
         var store = Substitute.For<IUserStore<ApplicationUser>>();
-        // Real password hasher: UserManager.PasswordHasher is non-virtual and services
+        // Real password hasher by default: UserManager.PasswordHasher is non-virtual and services
         // use it directly (e.g. dummy password verification in AuthenticationService)
-        var passwordHasher = new PasswordHasher<ApplicationUser>();
+        passwordHasher ??= new PasswordHasher<ApplicationUser>();
         return Substitute.For<UserManager<ApplicationUser>>(
             store, null, passwordHasher, null, null, null, null, null, null);
     }

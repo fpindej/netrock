@@ -216,6 +216,22 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
     }
 
     [Fact]
+    public async Task ExternalCallback_ProviderEmailNotVerified_Returns400()
+    {
+        _factory.ExternalAuthService.HandleCallbackAsync(
+                Arg.Any<ExternalCallbackInput>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<ExternalCallbackOutput>.Failure(
+                ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/external/callback",
+                JsonContent.Create(new { Code = "auth-code", State = "state-token" })));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.ExternalAuth.EmailNotVerified);
+    }
+
+    [Fact]
     public async Task ExternalCallback_LinkingUserNotFound_Returns401()
     {
         _factory.ExternalAuthService.HandleCallbackAsync(
