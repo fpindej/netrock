@@ -23,6 +23,7 @@ CreateRole returns `Created(Url.Action(nameof(GetRole), new { id }), new Created
 - Validators sit next to the request DTO and are discovered from the WebApi assembly.
 - A string path parameter that needs format validation gets an `IRouteConstraint` in `src/backend/MyProject.WebApi/Routing/`, registered in the `options.ConstraintMap` block of `Program.cs` (example: `{jobId:jobId}` in `JobsController.cs`).
 - A new service interface used by a controller gets a Substitute property on `src/backend/tests/MyProject.Api.Tests/Fixtures/CustomWebApplicationFactory.cs`, is swapped in its service registration, and is cleared in `ResetMocks()`.
+- Every `[ProducesResponseType]` status gets a one-line `/// <response code="N">`; error tags list the `code` values the action can return, traced through the service (copy `ExternalAuthController.Unlink`, and the fixed pipeline wording from `.claude/rules/backend.md`). `OpenApiSpecTests` fails on an undocumented status.
 - A new 200/201 response DTO gets a frozen record in `src/backend/tests/MyProject.Api.Tests/Contracts/ResponseContracts.cs`.
 - Mutating admin endpoints use `[EnableRateLimiting(RateLimitPolicies.AdminMutations)]` and document 429 (/add-rate-limit, `.claude/skills/add-rate-limit/SKILL.md`).
 - A permission-gated endpoint with a new permission: /add-permission (`.claude/skills/add-permission/SKILL.md`).
