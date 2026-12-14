@@ -27,7 +27,7 @@ public class JobsController(
     /// <returns>A list of recurring job summaries</returns>
     /// <response code="200">Returns the list of recurring jobs</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     [HttpGet("jobs")]
     [RequirePermission(AppPermissions.Jobs.View)]
     [ProducesResponseType(typeof(IReadOnlyList<RecurringJobResponse>), StatusCodes.Status200OK)]
@@ -40,14 +40,17 @@ public class JobsController(
     }
 
     /// <summary>
-    /// Gets detailed information about a recurring job, including recent execution history.
+    /// Gets detailed information about a recurring job.
     /// </summary>
+    /// <remarks>
+    /// Gets detailed information about a recurring job, including recent execution history.
+    /// </remarks>
     /// <param name="jobId">The recurring job identifier</param>
     /// <returns>The job details with execution history</returns>
     /// <response code="200">Returns the job details</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="404">If the job was not found</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
     [HttpGet("jobs/{jobId:jobId}")]
     [RequirePermission(AppPermissions.Jobs.View)]
     [ProducesResponseType(typeof(RecurringJobDetailResponse), StatusCodes.Status200OK)]
@@ -67,15 +70,17 @@ public class JobsController(
     }
 
     /// <summary>
-    /// Re-registers all recurring job definitions, restoring any jobs deleted from the dashboard.
-    /// Paused jobs are re-registered with a disabled schedule to preserve their pause state.
+    /// Re-registers all recurring job definitions.
     /// </summary>
+    /// <remarks>
+    /// Re-registers all recurring job definitions, restoring any jobs deleted from the dashboard. Paused
+    /// jobs are re-registered with a disabled schedule to preserve their pause state.
+    /// </remarks>
     /// <returns>No content on success</returns>
     /// <response code="204">Jobs restored successfully</response>
-    /// <response code="400">If the restore operation failed</response>
+    /// <response code="400">If re-registering the job definitions failed (jobs_restore_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     [HttpPost("jobs/restore")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -83,7 +88,6 @@ public class JobsController(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> RestoreJobs()
     {
         var result = await jobManagementService.RestoreJobsAsync(userContext.AuthenticatedUserId);
@@ -102,11 +106,10 @@ public class JobsController(
     /// <param name="jobId">The recurring job identifier</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Job triggered successfully</response>
-    /// <response code="400">If the trigger operation failed</response>
+    /// <response code="400">If the job could not be enqueued (jobs_trigger_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="404">If the job was not found</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
     [HttpPost("jobs/{jobId:jobId}/trigger")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -115,7 +118,6 @@ public class JobsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> TriggerJob(string jobId)
     {
         var result = await jobManagementService.TriggerJobAsync(userContext.AuthenticatedUserId, jobId);
@@ -135,9 +137,8 @@ public class JobsController(
     /// <returns>No content on success</returns>
     /// <response code="204">Job removed successfully</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="404">If the job was not found</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
     [HttpDelete("jobs/{jobId:jobId}")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -145,7 +146,6 @@ public class JobsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> RemoveJob(string jobId)
     {
         var result = await jobManagementService.RemoveJobAsync(userContext.AuthenticatedUserId, jobId);
@@ -165,9 +165,8 @@ public class JobsController(
     /// <returns>No content on success</returns>
     /// <response code="204">Job paused successfully</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="404">If the job was not found</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
     [HttpPost("jobs/{jobId:jobId}/pause")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -175,7 +174,6 @@ public class JobsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> PauseJob(string jobId)
     {
         var result = await jobManagementService.PauseJobAsync(userContext.AuthenticatedUserId, jobId);
@@ -195,9 +193,8 @@ public class JobsController(
     /// <returns>No content on success</returns>
     /// <response code="204">Job resumed successfully</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="404">If the job was not found</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
     [HttpPost("jobs/{jobId:jobId}/resume")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -205,7 +202,6 @@ public class JobsController(
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> ResumeJob(string jobId)
     {
         var result = await jobManagementService.ResumeJobAsync(userContext.AuthenticatedUserId, jobId);

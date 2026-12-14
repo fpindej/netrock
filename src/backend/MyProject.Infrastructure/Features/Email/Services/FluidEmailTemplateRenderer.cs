@@ -32,7 +32,9 @@ internal class FluidEmailTemplateRenderer : IEmailTemplateRenderer
         typeof(ResetPasswordModel),
         typeof(AdminResetPasswordModel),
         typeof(InvitationModel),
-        typeof(AdminDisableTwoFactorModel)
+        typeof(AdminDisableTwoFactorModel),
+        typeof(AccountLockedModel),
+        typeof(AdminLockAccountModel)
     ];
 
     private readonly ConcurrentDictionary<string, Lazy<IFluidTemplate>> _cache = new();

@@ -74,13 +74,13 @@ public class FacebookAuthProviderTests
 
         Assert.Equal("fb-user-123", result.ProviderKey);
         Assert.Equal("user@example.com", result.Email);
-        Assert.True(result.EmailVerified);
+        Assert.False(result.EmailVerified);
         Assert.Equal("John", result.FirstName);
         Assert.Equal("Doe", result.LastName);
     }
 
     [Fact]
-    public async Task ExchangeCodeAsync_AlwaysSetsEmailVerifiedTrue()
+    public async Task ExchangeCodeAsync_NoVerificationSignal_ReportsEmailUnverified()
     {
         var handler = new MockHttpMessageHandler()
             .WithJsonResponse(new { access_token = "token" })
@@ -94,7 +94,7 @@ public class FacebookAuthProviderTests
 
         var result = await sut.ExchangeCodeAsync(Credentials, "code", RedirectUri, CancellationToken.None);
 
-        Assert.True(result.EmailVerified);
+        Assert.False(result.EmailVerified);
     }
 
     [Fact]

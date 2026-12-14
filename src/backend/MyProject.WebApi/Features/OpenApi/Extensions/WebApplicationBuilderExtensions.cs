@@ -23,6 +23,7 @@ internal static class WebApplicationBuilderExtensions
             opt.AddOperationTransformer<BearerSecurityOperationTransformer>();
             opt.AddOperationTransformer<CamelCaseQueryParameterTransformer>();
             opt.AddOperationTransformer<OperationIdOperationTransformer>();
+            opt.AddOperationTransformer<PipelineResponsesOperationTransformer>();
             opt.AddSchemaTransformer<EnumSchemaTransformer>();
             opt.AddSchemaTransformer<NumericSchemaTransformer>();
             opt.AddSchemaTransformer<ProblemDetailsSchemaTransformer>();

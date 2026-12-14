@@ -25,7 +25,7 @@ public class OAuthProvidersController(
     /// <returns>A list of provider configurations</returns>
     /// <response code="200">Returns the list of provider configurations</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     [HttpGet("oauth-providers")]
     [RequirePermission(AppPermissions.OAuthProviders.View)]
     [ProducesResponseType(typeof(IReadOnlyList<OAuthProviderConfigResponse>), StatusCodes.Status200OK)]
@@ -43,13 +43,11 @@ public class OAuthProvidersController(
     /// </summary>
     /// <param name="provider">The provider identifier (e.g. "Google", "GitHub")</param>
     /// <param name="request">The provider configuration to apply</param>
-    /// <param name="cancellationToken">A cancellation token</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Provider configuration updated successfully</response>
-    /// <response code="400">If the request is invalid or the provider is unknown</response>
+    /// <response code="400">If validation fails (validation_failed), the provider is not a known provider (external_auth_unknown_provider), or the provider is being enabled without a client secret while none is stored (external_auth_client_secret_required)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     [HttpPut("oauth-providers/{provider:providerName}")]
     [RequirePermission(AppPermissions.OAuthProviders.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -57,7 +55,6 @@ public class OAuthProvidersController(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> UpdateProvider(
         string provider,
         [FromBody] UpdateOAuthProviderRequest request,
@@ -93,13 +90,11 @@ public class OAuthProvidersController(
     /// Tests whether the stored credentials for a provider are valid.
     /// </summary>
     /// <param name="provider">The provider identifier (e.g. "Google", "GitHub")</param>
-    /// <param name="cancellationToken">A cancellation token</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Credentials are valid</response>
-    /// <response code="400">If the credentials are invalid or the provider is not configured</response>
+    /// <response code="400">If the provider is not a known provider (external_auth_unknown_provider), no client ID and secret are stored for it (external_auth_test_connection_not_configured), the provider rejected the stored credentials (external_auth_test_connection_invalid_credentials), or the provider could not be reached (external_auth_test_connection_provider_unreachable)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     [HttpPost("oauth-providers/{provider:providerName}/test")]
     [RequirePermission(AppPermissions.OAuthProviders.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -107,7 +102,6 @@ public class OAuthProvidersController(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> TestConnection(
         string provider,
         CancellationToken cancellationToken)

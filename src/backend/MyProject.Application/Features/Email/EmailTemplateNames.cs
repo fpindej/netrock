@@ -19,4 +19,10 @@ public static class EmailTemplateNames
 
     /// <summary>Notification that an admin disabled two-factor authentication.</summary>
     public const string AdminDisableTwoFactor = "admin-disable-2fa";
+
+    /// <summary>Notification that repeated failed sign-ins temporarily locked the account.</summary>
+    public const string AccountLocked = "account-locked";
+
+    /// <summary>Notification that an administrator locked the account.</summary>
+    public const string AdminLockAccount = "admin-lock-account";
 }

@@ -3,7 +3,8 @@ namespace MyProject.Component.Tests.Fixtures;
 /// <summary>
 /// A test that needs a real PostgreSQL database. It runs only when the <see cref="ConnectionStringVariable"/>
 /// environment variable holds a connection string to a disposable database, and is skipped otherwise, so the
-/// default test run needs no database.
+/// default test run needs no database. Some of these tests create and drop their own databases next to the
+/// configured one, so the connection's role needs <c>CREATEDB</c>.
 /// </summary>
 internal sealed class PostgresFactAttribute : FactAttribute
 {
@@ -15,7 +16,7 @@ internal sealed class PostgresFactAttribute : FactAttribute
     {
         if (ConnectionString is null)
         {
-            Skip = $"Set {ConnectionStringVariable} to a disposable PostgreSQL database to run this test.";
+            Skip = $"Set {ConnectionStringVariable} to a disposable PostgreSQL database (role with CREATEDB) to run this test.";
         }
     }
 

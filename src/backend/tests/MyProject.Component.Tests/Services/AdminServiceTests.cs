@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Caching.Hybrid;
+using MyProject.Application.Caching.Constants;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Audit.Dtos;
@@ -710,6 +711,85 @@ public class AdminServiceTests : IDisposable
 
         var token = Assert.Single(_dbContext.RefreshTokens);
         Assert.True(token.IsInvalidated);
+    }
+
+    [Fact]
+    public async Task LockUser_Valid_EmailsTheOwner()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        target.Email = "user@test.com";
+        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
+            .Returns(IdentityResult.Success);
+
+        await _sut.LockUserAsync(_callerId, _targetId);
+
+        await _templatedEmailSender.Received(1).SendSafeAsync(
+            EmailTemplateNames.AdminLockAccount,
+            Arg.Any<AdminLockAccountModel>(),
+            "user@test.com",
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task LockUser_ClientCancelsAfterLock_StillEmailsTheOwner()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        target.Email = "user@test.com";
+        using var cts = new CancellationTokenSource();
+        // The client aborts once the lock is committed
+        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                return IdentityResult.Success;
+            });
+
+        await _sut.LockUserAsync(_callerId, _targetId, cts.Token);
+
+        await _templatedEmailSender.Received(1).SendSafeAsync(
+            EmailTemplateNames.AdminLockAccount,
+            Arg.Any<AdminLockAccountModel>(),
+            "user@test.com",
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LockUser_RevocationThrowsAfterLock_StillEmailsTheOwner()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        target.Email = "user@test.com";
+        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
+            .Returns(IdentityResult.Success);
+        // Session revocation fails once the lock is committed
+        _hybridCache.RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>())
+            .Returns(_ => throw new InvalidOperationException("simulated revocation failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.LockUserAsync(_callerId, _targetId));
+
+        await _templatedEmailSender.Received(1).SendSafeAsync(
+            EmailTemplateNames.AdminLockAccount,
+            Arg.Any<AdminLockAccountModel>(),
+            "user@test.com",
+            CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LockUser_LockFails_SendsNoEmail()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        target.Email = "user@test.com";
+        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "LockoutFailed" }));
+
+        var result = await _sut.LockUserAsync(_callerId, _targetId);
+
+        Assert.True(result.IsFailure);
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
+            Arg.Any<string>(), Arg.Any<AdminLockAccountModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

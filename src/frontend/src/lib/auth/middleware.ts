@@ -14,9 +14,14 @@ const REFRESH_PATHNAME = '/api/auth/refresh' satisfies keyof paths;
  * Deny by default: only these 401s trigger a refresh and replay. Business 401s
  * (wrong password, wrong 2FA code, refresh token missing/expired, locked
  * account) carry other codes and pass through untouched, so attempts are never
- * double-counted. The wire string is pinned by the backend `ErrorMessagesTests`
- * contract test; adding a new backend 401 code that means "re-authenticate"
- * requires updating this set.
+ * double-counted. `auth_user_not_found` (the caller's account or 2FA challenge
+ * user no longer exists) is deliberately NOT in this set and passes through
+ * like the business 401s: the endpoint has already run, the anonymous 2FA login
+ * emits it too, and a refresh cannot succeed for a deleted user anyway.
+ *
+ * The wire string is pinned by the backend `ErrorMessagesTests` contract test;
+ * adding a new backend 401 code that means "re-authenticate" requires updating
+ * this set.
  */
 const AUTH_CHALLENGE_CODES: ReadonlySet<string> = new Set(['auth_not_authenticated']);
 
