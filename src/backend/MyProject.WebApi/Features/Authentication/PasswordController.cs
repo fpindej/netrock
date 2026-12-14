@@ -27,12 +27,10 @@ public class PasswordController(
     /// </summary>
     /// <response code="204">Request accepted whether or not the email belongs to an account; a reset link is emailed when it does</response>
     /// <response code="400">If validation fails (validation_failed) or the CAPTCHA token is rejected (auth_captcha_invalid)</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("forgot")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> Forgot([FromBody] ForgotPasswordRequest request, CancellationToken cancellationToken)
     {
         if (!await captchaService.ValidateTokenAsync(request.CaptchaToken, cancellationToken))
@@ -50,12 +48,10 @@ public class PasswordController(
     /// </summary>
     /// <response code="204">Password reset; every refresh token of the user is revoked</response>
     /// <response code="400">If validation fails (validation_failed), the reset token is unknown, used or expired or its user no longer exists (auth_reset_password_failed), the reset token is rejected by Identity (auth_reset_password_token_invalid), or the new password breaks the password policy (auth_password_policy_violation)</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [HttpPost("reset")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> Reset([FromBody] ResetPasswordRequest request, CancellationToken cancellationToken)
     {
         var result = await authenticationService.ResetPasswordAsync(request.ToResetPasswordInput(), cancellationToken);
@@ -75,14 +71,12 @@ public class PasswordController(
     /// <response code="204">Password changed; every refresh token of the user is revoked</response>
     /// <response code="400">If validation fails (validation_failed), the current password is wrong (auth_password_incorrect), or the new password breaks the password policy (auth_password_policy_violation)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
-    /// <response code="429">If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait</response>
     [Authorize]
     [HttpPost("change")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult> Change([FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)
     {
         var result = await authenticationService.ChangePasswordAsync(request.ToChangePasswordInput(), cancellationToken);

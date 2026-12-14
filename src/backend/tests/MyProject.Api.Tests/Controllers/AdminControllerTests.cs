@@ -1792,6 +1792,20 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Equal(10, body.PageSize);
     }
 
+    [Theory]
+    [InlineData("pageNumber=0&pageSize=10")]
+    [InlineData("pageNumber=1&pageSize=0")]
+    [InlineData("pageNumber=1&pageSize=101")]
+    public async Task GetUserAuditTrail_InvalidPagination_Returns400ValidationFailed(string query)
+    {
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users/{Guid.NewGuid()}/audit?{query}", TestAuth.WithPermissions(AppPermissions.Users.View)));
+
+        await ProblemDetailsAssert.HasCodeAsync(response, 400, "validation_failed");
+        await _factory.AdminService.DidNotReceiveWithAnyArgs()
+            .GetUserAuditTrailAsync(default, default, default, default, default);
+    }
+
     [Fact]
     public async Task GetUserAuditTrail_WithoutPermission_Returns403()
     {

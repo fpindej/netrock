@@ -2048,8 +2048,26 @@ export interface operations {
 					'application/json': components['schemas']['UserResponse'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the account no longer exists (user_not_found) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2080,7 +2098,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the password is incorrect or the request is invalid */
+			/** @description If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), or the deletion failed (user_delete_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2089,8 +2107,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2132,7 +2159,7 @@ export interface operations {
 					'application/json': components['schemas']['UserResponse'];
 				};
 			};
-			/** @description If the request is invalid */
+			/** @description If validation fails (validation_failed), the account no longer exists (user_not_found), the phone number is used by another account (user_phone_number_taken), or the update failed (user_update_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2141,8 +2168,26 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2177,7 +2222,7 @@ export interface operations {
 					'application/json': components['schemas']['UserResponse'];
 				};
 			};
-			/** @description If the file is invalid (too large, wrong format, corrupt) */
+			/** @description If validation fails (validation_failed), the account no longer exists (user_not_found), the image is too large (avatar_file_too_large), its format is not supported (avatar_unsupported_format), it could not be processed or saved (avatar_processing_failed), or the upload to storage failed (file_storage_upload_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2186,8 +2231,26 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2215,8 +2278,35 @@ export interface operations {
 					'application/json': components['schemas']['UserResponse'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the account no longer exists (user_not_found), or the account could not be updated (avatar_processing_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2247,6 +2337,15 @@ export interface operations {
 					'image/webp': components['schemas']['Stream'];
 				};
 			};
+			/** @description If the image could not be read from storage (file_storage_download_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
@@ -2256,8 +2355,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user has no avatar */
+			/** @description If no user has this ID or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2290,8 +2398,26 @@ export interface operations {
 					'application/json': components['schemas']['ListAuditEventsResponse'];
 				};
 			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2336,6 +2462,15 @@ export interface operations {
 			};
 			/** @description If the username or password is wrong or the account is locked out (auth_login_invalid_credentials). A locked account gets the same response whether the password is right or wrong, and repeated failures lock it temporarily and email its owner */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2396,6 +2531,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -2425,6 +2569,15 @@ export interface operations {
 			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2474,6 +2627,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -2507,6 +2669,15 @@ export interface operations {
 			};
 			/** @description If validation fails (validation_failed), the token is unknown, used or expired, its user no longer exists or Identity rejects it (auth_email_verification_failed), or the email is already verified (auth_email_already_verified) */
 			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2552,6 +2723,15 @@ export interface operations {
 			};
 			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2630,6 +2810,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -2676,6 +2865,15 @@ export interface operations {
 			};
 			/** @description If the account is locked out (auth_login_account_locked), or the signed-in user linking the provider no longer exists (auth_user_not_found) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2732,6 +2930,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -2781,6 +2988,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -2821,6 +3037,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -2854,6 +3079,15 @@ export interface operations {
 			};
 			/** @description If validation fails (validation_failed), the reset token is unknown, used or expired or its user no longer exists (auth_reset_password_failed), the reset token is rejected by Identity (auth_reset_password_token_invalid), or the new password breaks the password policy (auth_password_policy_violation) */
 			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2903,6 +3137,15 @@ export interface operations {
 			};
 			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2963,6 +3206,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -3016,6 +3268,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -3056,6 +3317,15 @@ export interface operations {
 			};
 			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3114,6 +3384,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -3156,6 +3435,15 @@ export interface operations {
 			};
 			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3214,6 +3502,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -3253,7 +3550,7 @@ export interface operations {
 					'application/json': components['schemas']['ListUsersResponse'];
 				};
 			};
-			/** @description If the pagination parameters are invalid */
+			/** @description If validation fails (validation_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3271,8 +3568,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3305,7 +3611,7 @@ export interface operations {
 					'application/json': components['schemas']['CreatedResponse'];
 				};
 			};
-			/** @description If the email is already taken or validation fails */
+			/** @description If validation fails (validation_failed), a user with this email already exists (admin_email_already_registered), or the account could not be created (admin_create_user_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3323,7 +3629,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3373,7 +3679,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3382,8 +3688,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3412,7 +3727,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the delete operation failed or hierarchy check fails */
+			/** @description If the user is the caller (admin_delete_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), deleting the user would leave no platform operator (admin_last_superuser_cannot_delete), or the deletion failed (admin_delete_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3430,7 +3745,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3439,7 +3754,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -3489,7 +3804,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3498,8 +3813,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3533,7 +3857,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the role is invalid, the user already has it, or hierarchy check fails */
+			/** @description If validation fails (validation_failed), no role has this name (admin_role_not_found), the caller does not outrank the user (admin_hierarchy_insufficient), the role is at or above the caller's rank (admin_role_assign_above_rank), the user already has the role (admin_role_already_assigned), the role has a rank above 0 and the user has no verified email (admin_email_verification_required), or the assignment failed, also when the role changed concurrently (admin_role_assign_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3551,7 +3875,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (admin_role_assign_escalation); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3560,7 +3884,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -3601,7 +3925,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the role is invalid, the user doesn't have it, or hierarchy check fails */
+			/** @description If no role has this name (admin_role_not_found), the user is the caller (admin_role_self_remove), the caller does not outrank the user (admin_hierarchy_insufficient), the role is at or above the caller's rank (admin_role_remove_above_rank), the user does not have the role (admin_role_not_assigned), removing it would leave no platform operator (admin_last_role_holder), or the removal failed (admin_role_remove_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3619,7 +3943,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3628,7 +3952,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -3667,7 +3991,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the lock operation failed or hierarchy check fails */
+			/** @description If the user is the caller (admin_lock_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), or the lock failed (admin_lock_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3685,7 +4009,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3694,7 +4018,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -3733,7 +4057,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the unlock operation failed or hierarchy check fails */
+			/** @description If the caller does not outrank the user (admin_hierarchy_insufficient), or the unlock failed (admin_unlock_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3751,7 +4075,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3760,7 +4084,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -3799,7 +4123,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the email is already verified or hierarchy check fails */
+			/** @description If the caller does not outrank the user (admin_hierarchy_insufficient), the email is already verified (auth_email_already_verified), or the verification failed (admin_email_verification_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3817,7 +4141,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3826,7 +4150,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -3865,7 +4189,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the hierarchy check fails */
+			/** @description If the caller does not outrank the user (admin_hierarchy_insufficient) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3883,7 +4207,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3892,7 +4216,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -3936,7 +4260,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the operation failed, 2FA is not enabled, or hierarchy check fails */
+			/** @description If validation fails (validation_failed), the user is the caller (admin_disable_two_factor_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), the user has no two-factor authentication enabled (admin_two_factor_not_enabled), or disabling it failed (admin_disable_two_factor_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3954,7 +4278,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -3963,7 +4287,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4010,8 +4334,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4044,7 +4377,7 @@ export interface operations {
 					'application/json': components['schemas']['CreatedResponse'];
 				};
 			};
-			/** @description If the role name is taken, the rank is not allowed, or validation fails */
+			/** @description If validation fails (validation_failed), the name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), the rank is outside the tenant rank range (roles_rank_out_of_range) or not below the caller's rank (roles_rank_insufficient), or the role could not be created (roles_create_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4062,7 +4395,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4109,8 +4442,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4150,7 +4492,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4159,8 +4501,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the role was not found */
+			/** @description If no role has this ID (roles_role_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4194,7 +4545,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the update is invalid (system role rename or re-rank, name taken, role or new rank at or above the caller's rank, rank out of range, a raised rank while a user holding the role has no verified email, etc.) */
+			/** @description If validation fails (validation_failed), a system role would be renamed (roles_system_role_cannot_be_renamed) or re-ranked (roles_system_role_rank_cannot_be_changed), the role or the new rank is at or above the caller's rank (roles_rank_insufficient), the new rank is outside the tenant rank range (roles_rank_out_of_range), the rank would be raised while a user holding the role has no verified email (roles_rank_requires_verified_holders), the new name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), or the update failed, also when the role changed concurrently (roles_update_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4212,7 +4563,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission or does not hold every permission the role grants */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4221,7 +4572,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the role was not found */
+			/** @description If no role has this ID (roles_role_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4260,7 +4611,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the role is a system role, has users assigned, or is at or above the caller's rank */
+			/** @description If the role is a system role (roles_system_role_cannot_be_deleted), the role is at or above the caller's rank (roles_rank_insufficient), users are assigned to it (roles_role_has_users), or the deletion failed (roles_delete_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4278,7 +4629,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission or does not hold every permission the role grants */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4287,7 +4638,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the role was not found */
+			/** @description If no role has this ID (roles_role_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4337,7 +4688,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4346,8 +4697,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the role was not found */
+			/** @description If no role has this ID (roles_role_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4383,7 +4743,7 @@ export interface operations {
 					'application/json': components['schemas']['RolePositionResponse'];
 				};
 			};
-			/** @description If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another tenant role (roles_position_anchor_not_found), the role is a system role, the role or the place is at or above the caller's rank, the place is outside the tenant rank range (roles_rank_out_of_range, never reached while every stored tenant rank is valid), the move raises the role while a holder has no verified email, there is no room at the place (roles_position_no_room), or the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried) */
+			/** @description If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another tenant role (roles_position_anchor_not_found), the role is a system role (roles_system_role_rank_cannot_be_changed), the role or the place is at or above the caller's rank (roles_rank_insufficient), the place is outside the tenant rank range (roles_rank_out_of_range, never reached while every stored tenant rank is valid), the move raises the role while a holder has no verified email (roles_rank_requires_verified_holders), there is no room at the place (roles_position_no_room), the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried), or the move was refused because it would reorder other roles (roles_update_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4401,7 +4761,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission or does not hold every permission the role grants */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4410,7 +4770,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the role was not found */
+			/** @description If no role has this ID (roles_role_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4454,7 +4814,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the permissions are invalid, a platform permission is requested for a Tenant role, Superuser is targeted, the role is at or above the caller's rank, or the role's users kept changing while the permissions were saved (nothing was changed and the request can be retried) */
+			/** @description If validation fails (validation_failed), the role is a platform operator role, whose permissions are fixed (roles_superuser_permissions_fixed), the role is at or above the caller's rank (roles_rank_insufficient), a permission is unknown (roles_invalid_permission), a platform permission is requested for a Tenant role (roles_platform_permission_not_assignable), or the role's users kept changing while the permissions were saved (roles_permissions_update_conflict: nothing was changed and the request can be retried) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4472,7 +4832,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission, or does not hold the role's current or requested permissions */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions), does not hold every permission the role currently grants (roles_target_permissions_unheld), or does not hold every requested permission (roles_cannot_grant_unheld_permission); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4481,7 +4841,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the role was not found */
+			/** @description If no role has this ID (roles_role_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4528,8 +4888,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4565,6 +4934,15 @@ export interface operations {
 					'application/json': components['schemas']['ListAuditEventsResponse'];
 				};
 			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
@@ -4574,7 +4952,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission or does not outrank the target user */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) or does not outrank the user, unless the user is the caller (admin_hierarchy_insufficient) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4583,8 +4961,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user was not found */
+			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4621,8 +5008,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4662,7 +5058,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4671,8 +5067,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the job was not found */
+			/** @description If no recurring job has this ID (jobs_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -4710,7 +5115,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4719,7 +5124,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the job was not found */
+			/** @description If no recurring job has this ID (jobs_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4755,7 +5160,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the restore operation failed */
+			/** @description If re-registering the job definitions failed (jobs_restore_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4773,7 +5178,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4812,7 +5217,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the trigger operation failed */
+			/** @description If the job could not be enqueued (jobs_trigger_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4830,7 +5235,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4839,7 +5244,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the job was not found */
+			/** @description If no recurring job has this ID (jobs_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4887,7 +5292,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4896,7 +5301,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the job was not found */
+			/** @description If no recurring job has this ID (jobs_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -4944,7 +5349,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -4953,7 +5358,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the job was not found */
+			/** @description If no recurring job has this ID (jobs_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -5000,8 +5405,17 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -5021,7 +5435,7 @@ export interface operations {
 			};
 			cookie?: never;
 		};
-		/** @description A cancellation token */
+		/** @description The provider configuration to apply */
 		requestBody: {
 			content: {
 				'application/json': components['schemas']['UpdateOAuthProviderRequest'];
@@ -5035,7 +5449,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the request is invalid or the provider is unknown */
+			/** @description If validation fails (validation_failed), the provider is not a known provider (external_auth_unknown_provider), or the provider is being enabled without a client secret while none is stored (external_auth_client_secret_required) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -5053,7 +5467,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -5092,7 +5506,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the credentials are invalid or the provider is not configured */
+			/** @description If the provider is not a known provider (external_auth_unknown_provider), no client ID and secret are stored for it (external_auth_test_connection_not_configured), the provider rejected the stored credentials (external_auth_test_connection_invalid_credentials), or the provider could not be reached (external_auth_test_connection_provider_unreachable) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -5110,7 +5524,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission */
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
