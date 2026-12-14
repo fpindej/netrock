@@ -386,6 +386,24 @@ public class ExternalAuthServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task HandleCallback_Authenticated_UserNotFound_ReturnsUnauthorized()
+    {
+        var userId = Guid.NewGuid();
+        var stateToken = await SeedStateAsync(userId: userId);
+        SetupProviderExchange();
+
+        _userManager.FindByIdAsync(userId.ToString()).Returns((ApplicationUser?)null);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, false, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
+    }
+
+    [Fact]
     public async Task HandleCallback_Authenticated_LinksProvider_InvalidatesCacheAsync()
     {
         var user = CreateTestUser();
@@ -652,6 +670,20 @@ public class ExternalAuthServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Unlink_UserNotFound_ReturnsUnauthorized()
+    {
+        var userId = Guid.NewGuid();
+        _userContext.UserId.Returns(userId);
+        _userManager.FindByIdAsync(userId.ToString()).Returns((ApplicationUser?)null);
+
+        var result = await _sut.UnlinkProviderAsync("Google", CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+    }
+
+    [Fact]
     public async Task Unlink_NotAuthenticated_ReturnsError()
     {
         _userContext.UserId.Returns((Guid?)null);
@@ -704,6 +736,20 @@ public class ExternalAuthServiceTests : IDisposable
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorMessages.ExternalAuth.PasswordAlreadySet, result.Error);
+    }
+
+    [Fact]
+    public async Task SetPassword_UserNotFound_ReturnsUnauthorized()
+    {
+        var userId = Guid.NewGuid();
+        _userContext.UserId.Returns(userId);
+        _userManager.FindByIdAsync(userId.ToString()).Returns((ApplicationUser?)null);
+
+        var result = await _sut.SetPasswordAsync(new SetPasswordInput("NewPassword1!"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
     }
 
     [Fact]

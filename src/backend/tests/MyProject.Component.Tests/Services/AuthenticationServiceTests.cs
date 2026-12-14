@@ -955,7 +955,7 @@ public class AuthenticationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ChangePassword_UserNotFound_ReturnsFailure()
+    public async Task ChangePassword_UserNotFound_ReturnsUnauthorized()
     {
         var userId = Guid.NewGuid();
         _userContext.UserId.Returns(userId);
@@ -965,6 +965,7 @@ public class AuthenticationServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
     }
 
     [Fact]
@@ -1505,7 +1506,7 @@ public class AuthenticationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ResendVerification_UserNotFound_ReturnsFailure()
+    public async Task ResendVerification_UserNotFound_ReturnsUnauthorized()
     {
         var userId = Guid.NewGuid();
         _userContext.UserId.Returns(userId);
@@ -1515,6 +1516,7 @@ public class AuthenticationServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
     }
 
     #endregion

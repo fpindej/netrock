@@ -155,9 +155,14 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
 
     [Theory]
     [InlineData("post", "/api/auth/external/callback", "401")]
-    [InlineData("post", "/api/auth/external/callback", "404")]
-    [InlineData("post", "/api/auth/external/unlink", "404")]
-    [InlineData("post", "/api/auth/external/set-password", "404")]
+    [InlineData("post", "/api/auth/external/unlink", "401")]
+    [InlineData("post", "/api/auth/external/set-password", "401")]
+    [InlineData("post", "/api/auth/password/change", "401")]
+    [InlineData("post", "/api/auth/email/resend-verification", "401")]
+    [InlineData("post", "/api/auth/password/forgot", "204")]
+    [InlineData("post", "/api/auth/password/reset", "204")]
+    [InlineData("post", "/api/auth/email/verify", "204")]
+    [InlineData("post", "/api/auth/email/resend-verification", "204")]
     [InlineData("post", "/api/auth/logout", "429")]
     [InlineData("get", "/api/auth/external/providers", "429")]
     public async Task Auth_DeclaresReachableStatus(string method, string path, string status)
@@ -165,6 +170,56 @@ public class OpenApiSpecTests(CustomWebApplicationFactory factory) : IClassFixtu
         var spec = await GetSpecAsync();
 
         Assert.NotNull(spec?["paths"]?[path]?[method]?["responses"]?[status]);
+    }
+
+    [Theory]
+    [InlineData("post", "/api/auth/external/callback", "404")]
+    [InlineData("post", "/api/auth/external/unlink", "404")]
+    [InlineData("post", "/api/auth/external/set-password", "404")]
+    [InlineData("post", "/api/auth/password/forgot", "200")]
+    [InlineData("post", "/api/auth/password/reset", "200")]
+    [InlineData("post", "/api/auth/email/verify", "200")]
+    [InlineData("post", "/api/auth/email/resend-verification", "200")]
+    public async Task Auth_DoesNotDeclareUnreachableStatus(string method, string path, string status)
+    {
+        var spec = await GetSpecAsync();
+
+        Assert.NotNull(spec?["paths"]?[path]?[method]);
+        Assert.Null(spec?["paths"]?[path]?[method]?["responses"]?[status]);
+    }
+
+    [Fact]
+    public async Task EverySuccessWithoutABody_Is204()
+    {
+        // A success with no body is 204 No Content; a 2xx other than 201 and 204 must declare its content
+        var operations = await GetOperationsAsync();
+
+        var bodiless = operations
+            .SelectMany(operation => (operation.Node?["responses"]?.AsObject() ?? [])
+                .Where(response => response.Key.StartsWith('2') && response.Key is not "201" and not "204"
+                                   && (response.Value?["content"]?.AsObject().Count ?? 0) == 0)
+                .Select(response => $"{operation.Location} {response.Key}"))
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(bodiless.Count == 0,
+            $"Success responses without content (return NoContent() and declare 204): {string.Join("; ", bodiless)}");
+    }
+
+    [Fact]
+    public async Task NoContentResponses_DeclareNoContent()
+    {
+        // A 204 never carries a body, so declaring content would make generated clients type one that never arrives
+        var operations = await GetOperationsAsync();
+
+        var withContent = operations
+            .Where(operation => (operation.Node?["responses"]?["204"]?["content"]?.AsObject().Count ?? 0) > 0)
+            .Select(operation => operation.Location)
+            .ToList();
+
+        Assert.NotEmpty(operations);
+        Assert.True(withContent.Count == 0,
+            $"204 responses that declare content: {string.Join("; ", withContent)}");
     }
 
     [Fact]

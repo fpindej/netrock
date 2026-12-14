@@ -320,12 +320,28 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Auth.PasswordIncorrect);
     }
 
+    [Fact]
+    public async Task ChangePassword_UserNotFound_Returns401WithProblemDetails()
+    {
+        _factory.AuthenticationService.ChangePasswordAsync(
+                Arg.Any<ChangePasswordInput>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/password/change",
+                JsonContent.Create(new { CurrentPassword = "OldPass1!", NewPassword = "NewPass1!" }),
+                TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
+    }
+
     #endregion
 
     #region ForgotPassword
 
     [Fact]
-    public async Task ForgotPassword_ValidEmail_Returns200()
+    public async Task ForgotPassword_ValidEmail_Returns204()
     {
         _factory.CaptchaService.ValidateTokenAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(true);
@@ -336,7 +352,8 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         var response = await _client.SendAsync(
             Post("/api/auth/password/forgot", JsonContent.Create(new { Email = "test@example.com", CaptchaToken = "valid-token" })));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]
@@ -384,7 +401,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     #region ResetPassword
 
     [Fact]
-    public async Task ResetPassword_ValidInput_Returns200()
+    public async Task ResetPassword_ValidInput_Returns204()
     {
         _factory.AuthenticationService.ResetPasswordAsync(
                 Arg.Any<ResetPasswordInput>(), Arg.Any<CancellationToken>())
@@ -397,7 +414,8 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
                 NewPassword = "NewPassword1!"
             })));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]
@@ -448,7 +466,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     #region VerifyEmail
 
     [Fact]
-    public async Task VerifyEmail_ValidInput_Returns200()
+    public async Task VerifyEmail_ValidInput_Returns204()
     {
         _factory.AuthenticationService.VerifyEmailAsync(
                 Arg.Any<VerifyEmailInput>(), Arg.Any<CancellationToken>())
@@ -460,7 +478,8 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
                 Token = "valid-token"
             })));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]
@@ -494,7 +513,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     #region ResendVerification
 
     [Fact]
-    public async Task ResendVerification_Authenticated_Returns200()
+    public async Task ResendVerification_Authenticated_Returns204()
     {
         _factory.AuthenticationService.ResendVerificationEmailAsync(Arg.Any<CancellationToken>())
             .Returns(Result.Success());
@@ -502,7 +521,8 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         var response = await _client.SendAsync(
             Post("/api/auth/email/resend-verification", auth: TestAuth.User()));
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]
@@ -512,6 +532,19 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
             Post("/api/auth/email/resend-verification"));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ResendVerification_UserNotFound_Returns401WithProblemDetails()
+    {
+        _factory.AuthenticationService.ResendVerificationEmailAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/email/resend-verification", auth: TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
     }
 
     [Fact]
@@ -590,6 +623,20 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
+    public async Task TwoFactorLogin_UserNotFound_Returns401()
+    {
+        _factory.AuthenticationService.CompleteTwoFactorLoginAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/login", JsonContent.Create(new { ChallengeToken = "challenge-token", Code = "123456" })));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
+    }
+
+    [Fact]
     public async Task TwoFactorLogin_MissingCode_Returns400()
     {
         var response = await _client.SendAsync(
@@ -644,6 +691,20 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
+    public async Task TwoFactorRecoveryLogin_UserNotFound_Returns401()
+    {
+        _factory.AuthenticationService.CompleteTwoFactorRecoveryLoginAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/login/recovery", JsonContent.Create(new { ChallengeToken = "challenge-token", RecoveryCode = "RECOV-12345" })));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
+    }
+
+    [Fact]
     public async Task TwoFactorRecoveryLogin_MissingRecoveryCode_Returns400()
     {
         var response = await _client.SendAsync(
@@ -671,6 +732,19 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.NotNull(body);
         Assert.Equal("SHARED-KEY", body.SharedKey);
         Assert.Equal("otpauth://totp/app:user?secret=SHARED-KEY", body.AuthenticatorUri);
+    }
+
+    [Fact]
+    public async Task TwoFactorSetup_UserNotFound_Returns401()
+    {
+        _factory.TwoFactorService.SetupAsync(Arg.Any<CancellationToken>())
+            .Returns(Result<TwoFactorSetupOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/setup", auth: TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
     }
 
     [Fact]
@@ -722,6 +796,21 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
+    public async Task TwoFactorVerifySetup_UserNotFound_Returns401()
+    {
+        _factory.TwoFactorService.VerifySetupAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/verify-setup",
+                JsonContent.Create(new { Code = "123456" }),
+                TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
+    }
+
+    [Fact]
     public async Task TwoFactorVerifySetup_Unauthenticated_Returns401()
     {
         var response = await _client.SendAsync(
@@ -759,6 +848,21 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.NotAuthenticated);
+    }
+
+    [Fact]
+    public async Task TwoFactorDisable_UserNotFound_Returns401()
+    {
+        _factory.TwoFactorService.DisableAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/disable",
+                JsonContent.Create(new { Password = "Password1!" }),
+                TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
     }
 
     [Fact]
@@ -807,6 +911,21 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.NotAuthenticated);
+    }
+
+    [Fact]
+    public async Task TwoFactorRegenerateCodes_UserNotFound_Returns401()
+    {
+        _factory.TwoFactorService.RegenerateRecoveryCodesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/recovery-codes",
+                JsonContent.Create(new { Password = "Password1!" }),
+                TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
     }
 
     [Fact]

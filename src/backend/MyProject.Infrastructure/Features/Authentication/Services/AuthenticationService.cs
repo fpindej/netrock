@@ -329,7 +329,7 @@ internal class AuthenticationService(
 
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         var passwordValid = await userManager.CheckPasswordAsync(user, input.CurrentPassword);
@@ -488,7 +488,7 @@ internal class AuthenticationService(
 
         if (user is null)
         {
-            return Result.Failure(ErrorMessages.Auth.UserNotFound);
+            return Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         if (user.EmailConfirmed)

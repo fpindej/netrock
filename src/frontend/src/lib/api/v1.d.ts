@@ -304,7 +304,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Initiates a password reset flow by sending a reset link to the provided email address.
-		 *     Always returns 200 regardless of whether the email exists to prevent user enumeration.
+		 *     Always returns 204 regardless of whether the email exists to prevent user enumeration.
 		 */
 		post: operations['Password_Forgot'];
 		delete?: never;
@@ -1851,6 +1851,8 @@ export interface components {
 			 */
 			placement: components['schemas']['RolePlacement'];
 		};
+		/** Format: binary */
+		Stream: string;
 		/** @description Request to disable two-factor authentication for the current user. */
 		TwoFactorDisableRequest: {
 			/** @description The user's current password for confirmation. */
@@ -2241,7 +2243,9 @@ export interface operations {
 				headers: {
 					[name: string]: unknown;
 				};
-				content?: never;
+				content: {
+					'image/webp': components['schemas']['Stream'];
+				};
 			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
@@ -2494,8 +2498,8 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Email verified, with no body */
-			200: {
+			/** @description Email verified */
+			204: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2530,14 +2534,14 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Verification email sent, with no body */
-			200: {
+			/** @description Verification email sent */
+			204: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content?: never;
 			};
-			/** @description If the account no longer exists (auth_user_not_found) or the email is already verified (auth_email_already_verified) */
+			/** @description If the email is already verified (auth_email_already_verified) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2546,7 +2550,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -2670,17 +2674,8 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the account is locked out (auth_login_account_locked) */
+			/** @description If the account is locked out (auth_login_account_locked), or the signed-in user linking the provider no longer exists (auth_user_not_found) */
 			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ProblemDetails'];
-				};
-			};
-			/** @description If the signed-in user linking the provider no longer exists (auth_user_not_found) */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2728,17 +2723,8 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ProblemDetails'];
-				};
-			};
-			/** @description If the account no longer exists (auth_user_not_found) */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2786,17 +2772,8 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ProblemDetails'];
-				};
-			};
-			/** @description If the account no longer exists (auth_user_not_found) */
-			404: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2828,8 +2805,8 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Request accepted, with no body, whether or not the email belongs to an account; a reset link is emailed when it does */
-			200: {
+			/** @description Request accepted whether or not the email belongs to an account; a reset link is emailed when it does */
+			204: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2868,8 +2845,8 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Password reset, with no body; every refresh token of the user is revoked */
-			200: {
+			/** @description Password reset; every refresh token of the user is revoked */
+			204: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -2915,7 +2892,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If validation fails (validation_failed), the account no longer exists (auth_user_not_found), the current password is wrong (auth_password_incorrect), or the new password breaks the password policy (auth_password_policy_violation) */
+			/** @description If validation fails (validation_failed), the current password is wrong (auth_password_incorrect), or the new password breaks the password policy (auth_password_policy_violation) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -2924,7 +2901,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;

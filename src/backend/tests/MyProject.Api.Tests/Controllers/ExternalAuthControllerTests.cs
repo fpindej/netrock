@@ -216,6 +216,22 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
     }
 
     [Fact]
+    public async Task ExternalCallback_LinkingUserNotFound_Returns401()
+    {
+        _factory.ExternalAuthService.HandleCallbackAsync(
+                Arg.Any<ExternalCallbackInput>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<ExternalCallbackOutput>.Failure(
+                ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/external/callback",
+                JsonContent.Create(new { Code = "auth-code", State = "state-token" })));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
+    }
+
+    [Fact]
     public async Task ExternalCallback_MissingCode_Returns400()
     {
         var response = await _client.SendAsync(
@@ -262,6 +278,22 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
     }
 
     [Fact]
+    public async Task ExternalUnlink_UserNotFound_Returns401()
+    {
+        _factory.ExternalAuthService.UnlinkProviderAsync(
+                Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/external/unlink",
+                JsonContent.Create(new { Provider = "Google" }),
+                TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
+    }
+
+    [Fact]
     public async Task ExternalUnlink_Unauthenticated_Returns401()
     {
         var response = await _client.SendAsync(
@@ -305,6 +337,22 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.ExternalAuth.PasswordAlreadySet);
+    }
+
+    [Fact]
+    public async Task SetPassword_UserNotFound_Returns401()
+    {
+        _factory.ExternalAuthService.SetPasswordAsync(
+                Arg.Any<SetPasswordInput>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/external/set-password",
+                JsonContent.Create(new { NewPassword = "Password1!" }),
+                TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.UserNotFound);
     }
 
     [Fact]
