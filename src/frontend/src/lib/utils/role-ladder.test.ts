@@ -27,6 +27,7 @@ function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}
 		scope: 'Tenant',
 		userCount: 0,
 		permissions: [],
+		grantsAllPermissions: false,
 		canManage: false,
 		canEditDescription: false,
 		heldByCaller: false,
@@ -402,7 +403,11 @@ describe('getRoleDetailStatus', () => {
 			text: 'Locked',
 			reason: undefined
 		});
-		expect(getRoleDetailStatus({}, true).text).toBe('Locked');
+		expect(getRoleDetailStatus(undefined, true)).toEqual({
+			status: 'locked',
+			text: 'Locked',
+			reason: undefined
+		});
 	});
 });
 

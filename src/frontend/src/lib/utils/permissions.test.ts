@@ -8,7 +8,12 @@ function makeUser(overrides: Partial<User> = {}): User {
 		id: '00000000-0000-0000-0000-000000000001',
 		username: 'test@example.com',
 		email: 'test@example.com',
+		hasAvatar: false,
 		roles: [],
+		emailConfirmed: true,
+		twoFactorEnabled: false,
+		linkedProviders: [],
+		hasPassword: true,
 		permissions: [],
 		...overrides
 	};
@@ -58,7 +63,7 @@ describe('hasPermission', () => {
 
 	it('returns false when permissions property is undefined', () => {
 		const user = makeUser();
-		delete user.permissions;
+		Reflect.deleteProperty(user, 'permissions');
 		expect(hasPermission(user, Permissions.Users.View)).toBe(false);
 	});
 

@@ -342,7 +342,7 @@ describe('createRoleDragPointer', () => {
 		expect(pointer.down(AUDITOR, { ...press, pointerType: 'touch' })).toBe(false);
 		expect(pointer.down(AUDITOR, { ...press, pointerType: 'pen' })).toBe(false);
 		expect(pointer.down(AUDITOR, { ...press, button: 2 })).toBe(false);
-		expect(pointer.down({ name: 'No id' }, press)).toBe(false);
+		expect(pointer.down({ id: '', name: 'No id' }, press)).toBe(false);
 		drag.available = false;
 		expect(pointer.down(AUDITOR, press)).toBe(false);
 		expect(pointer.pressed).toBe(false);

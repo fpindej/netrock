@@ -136,9 +136,12 @@ export interface RoleDetailStatus {
 /**
  * The role detail status pill. A caller whose session lacks `roles.manage` only views, whatever
  * the server flags say, and the reason says so; otherwise the pill and its reason are the ones
- * the roles page shows for the role.
+ * the roles page shows for the role, and Locked without a reason when there is no role.
  */
-export function getRoleDetailStatus(role: AdminRole, hasRolesManage: boolean): RoleDetailStatus {
+export function getRoleDetailStatus(
+	role: AdminRole | undefined,
+	hasRolesManage: boolean
+): RoleDetailStatus {
 	if (!hasRolesManage) {
 		return {
 			status: 'viewOnly',
@@ -146,6 +149,7 @@ export function getRoleDetailStatus(role: AdminRole, hasRolesManage: boolean): R
 			reason: m.admin_roles_reasonRolesManageNotHeld()
 		};
 	}
+	if (!role) return { status: 'locked', text: getRoleStatusText('locked') };
 	const status = getRoleStatus(role);
 	return { status, text: getRoleStatusText(status), reason: getRoleStatusLabel(role) };
 }
@@ -238,7 +242,10 @@ export function getCallerPinRank(
 }
 
 /** Whether a role gets the "You" pin: a held role at the caller pin rank. */
-export function isCallerRankRole(role: AdminRole, pinRank: number | undefined): boolean {
+export function isCallerRankRole(
+	role: Pick<AdminRole, 'heldByCaller' | 'rank'>,
+	pinRank: number | undefined
+): boolean {
 	return role.heldByCaller === true && pinRank !== undefined && (role.rank ?? 0) === pinRank;
 }
 

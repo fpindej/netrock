@@ -65,7 +65,7 @@
 	);
 
 	/** The caller's standing on this role: the roles page pill and reason, from the server flags. */
-	let status = $derived(getRoleDetailStatus(data.role ?? {}, hasRolesManage));
+	let status = $derived(getRoleDetailStatus(data.role, hasRolesManage));
 	const statusIcons: Record<RoleStatus, typeof Lock> = {
 		viewOnly: Eye,
 		canManage: CircleCheck,

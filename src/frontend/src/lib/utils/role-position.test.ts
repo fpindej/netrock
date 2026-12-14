@@ -9,7 +9,21 @@ import {
 
 /** A tenant custom role as the roles list returns it. */
 function makeRole(id: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
-	return { id, name: id, rank, isSystem: false, scope: 'Tenant', ...overrides };
+	return {
+		id,
+		name: id,
+		rank,
+		isSystem: false,
+		scope: 'Tenant',
+		userCount: 0,
+		permissions: [],
+		grantsAllPermissions: false,
+		canManage: false,
+		canEditDescription: false,
+		heldByCaller: false,
+		missingPermissions: [],
+		...overrides
+	};
 }
 
 const SUPERUSER = makeRole('Superuser', 9000, { isSystem: true, scope: 'Platform' });
@@ -140,9 +154,9 @@ describe('getRolePositionList', () => {
 	});
 
 	it('names the first three roles of a level and counts the rest, still marking the caller', () => {
-		const drafts = ['A', 'B', 'C', 'D', 'E'].map((name) => makeRole(`Draft ${name}`, 0));
-		const held = { ...drafts[4], heldByCaller: true };
-		const list = getRolePositionList([...ROLES, ...drafts.slice(0, 4), held], AUDITOR, 0);
+		const drafts = ['A', 'B', 'C', 'D'].map((name) => makeRole(`Draft ${name}`, 0));
+		const held = makeRole('Draft E', 0, { heldByCaller: true });
+		const list = getRolePositionList([...ROLES, ...drafts, held], AUDITOR, 0);
 		const floor = list.levels.at(-1);
 		expect(floor?.roles.map((role) => role.name)).toEqual(['Draft', 'Draft A', 'Draft B']);
 		expect(floor?.moreCount).toBe(3);
@@ -150,11 +164,11 @@ describe('getRolePositionList', () => {
 	});
 
 	it('leaves the badge to a named held role when an unnamed one is held too', () => {
-		const drafts = ['A', 'B', 'C'].map((name) => makeRole(`Draft ${name}`, 0));
+		const drafts = ['A', 'B'].map((name) => makeRole(`Draft ${name}`, 0));
 		const roles = [
 			...ROLES.map((role) => (role.id === 'Draft' ? { ...role, heldByCaller: true } : role)),
-			...drafts.slice(0, 2),
-			{ ...drafts[2], heldByCaller: true }
+			...drafts,
+			makeRole('Draft C', 0, { heldByCaller: true })
 		];
 		const floor = getRolePositionList(roles, AUDITOR, 0).levels.at(-1);
 		expect(floor?.roles.map((role) => role.name)).toEqual(['Draft', 'Draft A', 'Draft B']);

@@ -24,6 +24,7 @@ const SAME_RANK: UserRoleAssignment = {
 	relation: 'SameRank',
 	callerRank: 100,
 	targetRank: 100,
+	callerHighestRoles: [{ id: 'id-User', name: 'User' }],
 	targetHighestRoles: [{ id: 'id-User', name: 'User' }],
 	canManage: false,
 	canAssignRoles: false,
