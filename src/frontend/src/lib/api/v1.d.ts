@@ -11,18 +11,18 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets the current authenticated user's information */
+		/** Gets the current authenticated user's information. */
 		get: operations['Users_GetCurrentUser'];
 		put?: never;
 		post?: never;
 		/**
 		 * Permanently deletes the current authenticated user's account.
-		 *     Requires password confirmation. Revokes all tokens and clears auth cookies.
+		 * @description Requires password confirmation. Revokes all tokens and clears auth cookies.
 		 */
 		delete: operations['Users_DeleteAccount'];
 		options?: never;
 		head?: never;
-		/** Updates the current authenticated user's profile information */
+		/** Updates the current authenticated user's profile information. */
 		patch: operations['Users_UpdateCurrentUser'];
 		trace?: never;
 	};
@@ -36,7 +36,7 @@ export interface paths {
 		get?: never;
 		/**
 		 * Uploads or replaces the current user's avatar image.
-		 *     The image is validated, resized to 512x512 max, and stored as WebP.
+		 * @description The image is validated, resized to 512x512 max, and stored as WebP.
 		 */
 		put: operations['Users_UploadAvatar'];
 		post?: never;
@@ -91,8 +91,10 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled.
-		 *     The tokens are returned in the response body and, when useCookies is true, also set as HttpOnly cookies, except on a 2FA challenge (see the 200 response).
+		 * Authenticates a user and returns JWT tokens or a 2FA challenge.
+		 * @description Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled. The tokens
+		 *     are returned in the response body and, when useCookies is true, also set as HttpOnly cookies, except
+		 *     on a 2FA challenge (see the 200 response).
 		 */
 		post: operations['Auth_Login'];
 		delete?: never;
@@ -112,8 +114,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Refreshes the authentication tokens using a refresh token.
-		 *     For web clients, the refresh token is read from cookies. For mobile/API clients, pass it in the request body.
-		 *     When useCookies is true, new tokens are also set as HttpOnly cookies.
+		 * @description For web clients, the refresh token is read from cookies. For mobile/API clients, pass it in the
+		 *     request body. When useCookies is true, new tokens are also set as HttpOnly cookies.
 		 */
 		post: operations['Auth_Refresh'];
 		delete?: never;
@@ -131,7 +133,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Logs out the current user by revoking refresh tokens and clearing authentication cookies. */
+		/**
+		 * Logs out the current user.
+		 * @description Logs out the current user by revoking refresh tokens and clearing authentication cookies.
+		 */
 		post: operations['Auth_Logout'];
 		delete?: never;
 		options?: never;
@@ -184,7 +189,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Resends a verification email to the current authenticated user.
-		 *     Fails if the user's email is already verified.
+		 * @description Fails if the user's email is already verified.
 		 */
 		post: operations['EmailVerification_ResendVerification'];
 		delete?: never;
@@ -202,7 +207,7 @@ export interface paths {
 		};
 		/**
 		 * Returns the list of enabled external authentication providers.
-		 *     Clients should call this on startup to determine which OAuth buttons to render.
+		 * @description Clients should call this on startup to determine which OAuth buttons to render.
 		 */
 		get: operations['ExternalAuth_GetProviders'];
 		put?: never;
@@ -223,8 +228,9 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Initiates an external OAuth2 authorization flow by creating a state token
-		 *     and returning the provider's authorization URL.
+		 * Initiates an external OAuth2 authorization flow.
+		 * @description Initiates an external OAuth2 authorization flow by creating a state token and returning the
+		 *     provider's authorization URL.
 		 */
 		post: operations['ExternalAuth_Challenge'];
 		delete?: never;
@@ -244,7 +250,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Handles the OAuth2 callback after provider authorization.
-		 *     Validates state, exchanges the code, and performs login/linking/creation.
+		 * @description Validates state, exchanges the code, and performs login/linking/creation.
 		 */
 		post: operations['ExternalAuth_Callback'];
 		delete?: never;
@@ -264,7 +270,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Unlinks an external provider from the current user's account.
-		 *     Fails if this is the user's only authentication method.
+		 * @description Fails if this is the user's only authentication method.
 		 */
 		post: operations['ExternalAuth_Unlink'];
 		delete?: never;
@@ -284,7 +290,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Sets an initial password for a passwordless OAuth-created account.
-		 *     Only available when the user has no password set.
+		 * @description Only available when the user has no password set.
 		 */
 		post: operations['ExternalAuth_SetPassword'];
 		delete?: never;
@@ -303,8 +309,9 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Initiates a password reset flow by sending a reset link to the provided email address.
-		 *     Always returns 204 regardless of whether the email exists to prevent user enumeration.
+		 * Initiates a password reset flow.
+		 * @description Initiates a password reset flow by sending a reset link to the provided email address. Always
+		 *     returns 204 regardless of whether the email exists to prevent user enumeration.
 		 */
 		post: operations['Password_Forgot'];
 		delete?: never;
@@ -324,7 +331,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Resets a user's password using a token received via email.
-		 *     Revokes all existing refresh tokens to force re-authentication on other devices.
+		 * @description Revokes all existing refresh tokens to force re-authentication on other devices.
 		 */
 		post: operations['Password_Reset'];
 		delete?: never;
@@ -344,7 +351,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Changes the current authenticated user's password.
-		 *     Revokes all existing refresh tokens to force re-authentication on other devices.
+		 * @description Revokes all existing refresh tokens to force re-authentication on other devices.
 		 */
 		post: operations['Password_Change'];
 		delete?: never;
@@ -430,7 +437,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Disables two-factor authentication for the current user. Requires password confirmation. */
+		/**
+		 * Disables two-factor authentication for the current user.
+		 * @description Requires password confirmation.
+		 */
 		post: operations['TwoFactor_Disable'];
 		delete?: never;
 		options?: never;
@@ -447,7 +457,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Regenerates two-factor recovery codes. Requires password confirmation. */
+		/**
+		 * Regenerates two-factor recovery codes.
+		 * @description Requires password confirmation.
+		 */
 		post: operations['TwoFactor_RegenerateCodes'];
 		delete?: never;
 		options?: never;
@@ -465,7 +478,10 @@ export interface paths {
 		/** Gets a paginated list of all users, optionally filtered by a search term. */
 		get: operations['Admin_ListUsers'];
 		put?: never;
-		/** Creates a new user account and sends an invitation email with a password reset link. */
+		/**
+		 * Creates a new user account and sends an invitation email.
+		 * @description Creates a new user account and sends an invitation email with a password reset link.
+		 */
 		post: operations['Admin_CreateUser'];
 		delete?: never;
 		options?: never;
@@ -485,8 +501,9 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Permanently deletes a user account. The caller must outrank the target user
-		 *     and cannot delete themselves or the last user with an administrative role.
+		 * Permanently deletes a user account.
+		 * @description The caller must outrank the target user and cannot delete themselves or the last user with an
+		 *     administrative role.
 		 */
 		delete: operations['Admin_DeleteUser'];
 		options?: never;
@@ -502,13 +519,14 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Gets what the caller may do with a user's roles and account: how their ranks compare
+		 * Gets what the caller may do with a user's roles and account.
+		 * @description Gets what the caller may do with a user's roles and account: how their ranks compare
 		 *     (`relation`), the roles the user holds with whether the caller may remove each
 		 *     (`currentRoles`), the roles the caller may assign with why not (`assignableRoles`, only
 		 *     for callers holding users.assign_roles) and the account flags (`canManage`,
 		 *     `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`). Computed by the same
-		 *     rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name
-		 *     (ordinal). Not cached: it reflects role changes on the next request.
+		 *     rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name (ordinal).
+		 *     Not cached: it reflects role changes on the next request.
 		 */
 		get: operations['Admin_GetUserRoleAssignment'];
 		put?: never;
@@ -529,8 +547,8 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Assigns a role to a user. The caller must outrank the target user
-		 *     and can only assign roles below their own rank.
+		 * Assigns a role to a user.
+		 * @description The caller must outrank the target user and can only assign roles below their own rank.
 		 */
 		post: operations['Admin_AssignRole'];
 		delete?: never;
@@ -550,8 +568,8 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Removes a role from a user. The caller must outrank the target user
-		 *     and cannot remove roles at or above their own rank.
+		 * Removes a role from a user.
+		 * @description The caller must outrank the target user and cannot remove roles at or above their own rank.
 		 */
 		delete: operations['Admin_RemoveRole'];
 		options?: never;
@@ -569,8 +587,8 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Locks a user account, preventing login. The caller must outrank the target user
-		 *     and cannot lock themselves.
+		 * Locks a user account, preventing login.
+		 * @description The caller must outrank the target user and cannot lock themselves.
 		 */
 		post: operations['Admin_LockUser'];
 		delete?: never;
@@ -588,7 +606,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Unlocks a user account, allowing login. The caller must outrank the target user. */
+		/**
+		 * Unlocks a user account, allowing login.
+		 * @description The caller must outrank the target user.
+		 */
 		post: operations['Admin_UnlockUser'];
 		delete?: never;
 		options?: never;
@@ -605,7 +626,10 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Manually verifies a user's email address. The caller must outrank the target user. */
+		/**
+		 * Manually verifies a user's email address.
+		 * @description The caller must outrank the target user.
+		 */
 		post: operations['Admin_VerifyEmail'];
 		delete?: never;
 		options?: never;
@@ -624,7 +648,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Sends a password reset email to a user on behalf of an admin.
-		 *     The caller must outrank the target user.
+		 * @description The caller must outrank the target user.
 		 */
 		post: operations['Admin_SendPasswordReset'];
 		delete?: never;
@@ -643,8 +667,8 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Disables two-factor authentication for a user. The caller must outrank the target user
-		 *     and cannot disable their own 2FA from the admin panel.
+		 * Disables two-factor authentication for a user.
+		 * @description The caller must outrank the target user and cannot disable their own 2FA from the admin panel.
 		 */
 		post: operations['Admin_DisableTwoFactor'];
 		delete?: never;
@@ -661,16 +685,17 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Gets all roles with user counts, scope, the permissions each role effectively grants and what
-		 *     the caller may do with each (`canManage`, `canEditDescription`, `heldByCaller`,
-		 *     `lockReason`, `missingPermissions`, the same values as the role detail). Ordered by
-		 *     rank, highest first, then by name (ordinal).
+		 * Gets all roles with their permissions and what the caller may do with each.
+		 * @description Gets all roles with user counts, scope, the permissions each role effectively grants and what the
+		 *     caller may do with each (`canManage`, `canEditDescription`, `heldByCaller`,
+		 *     `lockReason`, `missingPermissions`, the same values as the role detail). Ordered by rank,
+		 *     highest first, then by name (ordinal).
 		 */
 		get: operations['Admin_ListRoles'];
 		put?: never;
 		/**
-		 * Creates a new custom role, optionally ranked. A rank above 0 must be strictly below the
-		 *     caller's rank and below every platform role's rank.
+		 * Creates a new custom role, optionally ranked.
+		 * @description A rank above 0 must be strictly below the caller's rank and below every platform role's rank.
 		 */
 		post: operations['Admin_CreateRole'];
 		delete?: never;
@@ -687,9 +712,10 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Gets the caller's own authority over roles: their rank, the roles they hold at that rank,
-		 *     whether they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling.
-		 *     Not cached: it reflects role changes on the next request.
+		 * Gets the caller's own authority over roles.
+		 * @description Gets the caller's own authority over roles: their rank, the roles they hold at that rank, whether
+		 *     they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
+		 *     it reflects role changes on the next request.
 		 */
 		get: operations['Admin_GetRoleAuthority'];
 		put?: never;
@@ -708,24 +734,25 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Gets detailed information about a single role, including its permissions, user count, whether
-		 *     the caller may manage it (`canManage`, `canEditDescription`) and why not
-		 *     (`lockReason`, `missingPermissions`), the ranks the caller may set
-		 *     (`rankRange`, `hasUnverifiedHolders`) and the permissions they may grant
-		 *     (`grantablePermissions`).
+		 * Gets a single role with its permissions and what the caller may do with it.
+		 * @description Gets detailed information about a single role, including its permissions, user count, whether the
+		 *     caller may manage it (`canManage`, `canEditDescription`) and why not (`lockReason`,
+		 *     `missingPermissions`), the ranks the caller may set (`rankRange`,
+		 *     `hasUnverifiedHolders`) and the permissions they may grant (`grantablePermissions`).
 		 */
 		get: operations['Admin_GetRole'];
 		/**
-		 * Updates an existing role's name, description and/or rank. System roles cannot be renamed or
-		 *     re-ranked. The caller must rank strictly above the role and hold every permission it grants,
-		 *     except for description-only edits of a role the caller holds; a new rank must also be
-		 *     strictly below the caller's rank and below every platform role's rank.
+		 * Updates an existing role's name, description and/or rank.
+		 * @description System roles cannot be renamed or re-ranked. The caller must rank strictly above the role and hold
+		 *     every permission it grants, except for description-only edits of a role the caller holds; a new rank
+		 *     must also be strictly below the caller's rank and below every platform role's rank.
 		 */
 		put: operations['Admin_UpdateRole'];
 		post?: never;
 		/**
-		 * Deletes a custom role. System roles and roles with assigned users cannot be deleted.
-		 *     The caller must rank strictly above the role and hold every permission it grants.
+		 * Deletes a custom role.
+		 * @description System roles and roles with assigned users cannot be deleted. The caller must rank strictly above
+		 *     the role and hold every permission it grants.
 		 */
 		delete: operations['Admin_DeleteRole'];
 		options?: never;
@@ -741,11 +768,12 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Lists the places the caller could move a role to, highest first, relative to the other roles
-		 *     (Above the top level, SameAs and Below each level, NoAuthority last), each with
-		 *     `canPlace`, the first `lockReason`, `isCurrent` and how many other roles the move
-		 *     would shift to make room (`respacedRoleCount`). The move endpoint applies the same rule, so
-		 *     a place with `canPlace` true is accepted. Not cached. Empty for a platform role.
+		 * Lists the places the caller could move a role to.
+		 * @description Lists the places the caller could move a role to, highest first, relative to the other roles (Above
+		 *     the top level, SameAs and Below each level, NoAuthority last), each with `canPlace`, the first
+		 *     `lockReason`, `isCurrent` and how many other roles the move would shift to make room
+		 *     (`respacedRoleCount`). The move endpoint applies the same rule, so a place with `canPlace`
+		 *     true is accepted. Not cached. Empty for a platform role.
 		 */
 		get: operations['Admin_GetRolePlacements'];
 		put?: never;
@@ -765,11 +793,12 @@ export interface paths {
 		};
 		get?: never;
 		/**
-		 * Moves a custom role relative to another role: onto the anchor's level (SameAs), onto a new
-		 *     level directly above or below it, or to rank 0 (NoAuthority). The server picks the rank and,
-		 *     when no rank is free there, shifts other roles the caller manages just enough to make room
-		 *     without changing their order. A place where the role already is changes nothing (200 with the
-		 *     current rank). The same rules as a rank update apply.
+		 * Moves a custom role relative to another role.
+		 * @description Moves a custom role relative to another role: onto the anchor's level (SameAs), onto a new level
+		 *     directly above or below it, or to rank 0 (NoAuthority). The server picks the rank and, when no rank
+		 *     is free there, shifts other roles the caller manages just enough to make room without changing their
+		 *     order. A place where the role already is changes nothing (200 with the current rank). The same rules
+		 *     as a rank update apply.
 		 */
 		put: operations['Admin_SetRolePosition'];
 		post?: never;
@@ -788,10 +817,11 @@ export interface paths {
 		};
 		get?: never;
 		/**
-		 * Replaces all permissions on a role. Rotates security stamps for affected users.
-		 *     Superuser permissions cannot be modified, and platform permissions (the Platform permission
-		 *     groups) cannot be granted to a Tenant role. The caller must rank strictly above the role,
-		 *     hold every permission it currently grants, and hold every permission being granted.
+		 * Replaces all permissions on a role.
+		 * @description Rotates security stamps for affected users. Superuser permissions cannot be modified, and platform
+		 *     permissions (the Platform permission groups) cannot be granted to a Tenant role. The caller must
+		 *     rank strictly above the role, hold every permission it currently grants, and hold every permission
+		 *     being granted.
 		 */
 		put: operations['Admin_SetRolePermissions'];
 		post?: never;
@@ -809,8 +839,9 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Returns all available permissions grouped by category, with the scope of each category.
-		 *     Permissions of a Platform category can only be granted to a Platform role.
+		 * Returns all available permissions grouped by category.
+		 * @description Returns all available permissions grouped by category, with the scope of each category. Permissions
+		 *     of a Platform category can only be granted to a Platform role.
 		 */
 		get: operations['Admin_GetAllPermissions'];
 		put?: never;
@@ -829,8 +860,9 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Gets a paginated audit trail for a specific user. Callers may read their own trail; for
-		 *     other users the caller must have a strictly higher role rank than the target.
+		 * Gets a paginated audit trail for a specific user.
+		 * @description Callers may read their own trail; for other users the caller must have a strictly higher role rank
+		 *     than the target.
 		 */
 		get: operations['Admin_GetUserAuditTrail'];
 		put?: never;
@@ -865,7 +897,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets detailed information about a recurring job, including recent execution history. */
+		/**
+		 * Gets detailed information about a recurring job.
+		 * @description Gets detailed information about a recurring job, including recent execution history.
+		 */
 		get: operations['Jobs_GetJob'];
 		put?: never;
 		post?: never;
@@ -886,8 +921,9 @@ export interface paths {
 		get?: never;
 		put?: never;
 		/**
-		 * Re-registers all recurring job definitions, restoring any jobs deleted from the dashboard.
-		 *     Paused jobs are re-registered with a disabled schedule to preserve their pause state.
+		 * Re-registers all recurring job definitions.
+		 * @description Re-registers all recurring job definitions, restoring any jobs deleted from the dashboard. Paused
+		 *     jobs are re-registered with a disabled schedule to preserve their pause state.
 		 */
 		post: operations['Jobs_RestoreJobs'];
 		delete?: never;

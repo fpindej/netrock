@@ -123,8 +123,11 @@ public class TwoFactorController(
     }
 
     /// <summary>
-    /// Disables two-factor authentication for the current user. Requires password confirmation.
+    /// Disables two-factor authentication for the current user.
     /// </summary>
+    /// <remarks>
+    /// Requires password confirmation.
+    /// </remarks>
     /// <response code="204">Two-factor authentication disabled</response>
     /// <response code="400">If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), the password is wrong (auth_password_incorrect), or it could not be disabled (two_factor_disable_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
@@ -149,8 +152,11 @@ public class TwoFactorController(
     }
 
     /// <summary>
-    /// Regenerates two-factor recovery codes. Requires password confirmation.
+    /// Regenerates two-factor recovery codes.
     /// </summary>
+    /// <remarks>
+    /// Requires password confirmation.
+    /// </remarks>
     /// <response code="200">Returns the new recovery codes; the previous ones no longer work</response>
     /// <response code="400">If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), or the password is wrong (auth_password_incorrect)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>

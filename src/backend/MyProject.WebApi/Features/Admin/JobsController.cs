@@ -40,8 +40,11 @@ public class JobsController(
     }
 
     /// <summary>
-    /// Gets detailed information about a recurring job, including recent execution history.
+    /// Gets detailed information about a recurring job.
     /// </summary>
+    /// <remarks>
+    /// Gets detailed information about a recurring job, including recent execution history.
+    /// </remarks>
     /// <param name="jobId">The recurring job identifier</param>
     /// <returns>The job details with execution history</returns>
     /// <response code="200">Returns the job details</response>
@@ -67,9 +70,12 @@ public class JobsController(
     }
 
     /// <summary>
-    /// Re-registers all recurring job definitions, restoring any jobs deleted from the dashboard.
-    /// Paused jobs are re-registered with a disabled schedule to preserve their pause state.
+    /// Re-registers all recurring job definitions.
     /// </summary>
+    /// <remarks>
+    /// Re-registers all recurring job definitions, restoring any jobs deleted from the dashboard. Paused
+    /// jobs are re-registered with a disabled schedule to preserve their pause state.
+    /// </remarks>
     /// <returns>No content on success</returns>
     /// <response code="204">Jobs restored successfully</response>
     /// <response code="400">If re-registering the job definitions failed (jobs_restore_failed)</response>
