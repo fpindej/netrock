@@ -55,6 +55,7 @@ Mobile-first: base styles at 320px, then `sm:`/`md:`/`lg:`/`xl:`. Verify at 320,
 - Reactive state only in `.svelte.ts` files under `#lib/state/`; pure helpers stay in `.ts`.
 - `noUncheckedIndexedAccess` is on: guard index access.
 - ESLint runs type-aware on every `.ts` and `.svelte` file with `@typescript-eslint/no-unnecessary-condition` as an error (shadcn `ui/` excluded): drop `?.`/`??` on values the types say are present; guard globals the DOM types declare but SSR or restricted browsers lack with an explicit `typeof` check.
+- Two TypeScripts: `pnpm run check` type-checks with TypeScript 7 (`@typescript/native`, via `svelte-check --tsgo` and the `contentMappers` entry in `tsconfig.json`), while `typescript` stays on 6 for the tools that need its classic `ts.*` compiler API (typescript-eslint, openapi-typescript) and for editors (`tsserver` is 6). `pnpm run check` is authoritative when the editor and CI disagree. TypeScript 7 mode does not infer types for route exports, so annotate every `load`, `actions`, `handle` and `GET`-style export with its `./$types` type (all current ones are). Do not move `typescript` to 7 or drop `contentMappers`.
 
 ## Tests
 
