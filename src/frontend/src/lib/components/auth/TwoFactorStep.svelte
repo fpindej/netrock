@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
-	import { cn } from '#lib/utils/index.ts';
-	import { createShake, createCooldown } from '#lib/state/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
-	import { Label } from '#lib/components/ui/label/index.ts';
-	import * as InputOTP from '#lib/components/ui/input-otp/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
+	import { cn } from '#lib/utils';
+	import { createShake, createCooldown } from '#lib/state';
+	import { Button } from '#lib/components/ui/button';
+	import { Input } from '#lib/components/ui/input';
+	import { Label } from '#lib/components/ui/label';
+	import * as InputOTP from '#lib/components/ui/input-otp';
+	import * as m from '#lib/paraglide/messages';
 	import { Loader2, ArrowLeft } from '@lucide/svelte';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { toast } from '#lib/components/ui/sonner';
 
 	interface Props {
 		challengeToken: string;

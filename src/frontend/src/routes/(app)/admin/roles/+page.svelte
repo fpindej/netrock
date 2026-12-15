@@ -1,25 +1,20 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/components/common/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { PageHeader } from '#lib/components/common';
+	import { Button } from '#lib/components/ui/button';
+	import * as Alert from '#lib/components/ui/alert';
 	import {
 		CreateRoleDialog,
 		RankRulesPanel,
 		RoleAuthorityBanner,
 		RoleLadder,
 		RolePlacementDialog
-	} from '#lib/components/admin/index.ts';
-	import { createCooldown } from '#lib/state/index.ts';
-	import {
-		canMoveRole,
-		hasPermission,
-		Permissions,
-		ROLE_DRAG_POINTER_QUERY
-	} from '#lib/utils/index.ts';
+	} from '#lib/components/admin';
+	import { createCooldown } from '#lib/state';
+	import { canMoveRole, hasPermission, Permissions, ROLE_DRAG_POINTER_QUERY } from '#lib/utils';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Plus, TriangleAlert } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import type { AdminRole } from '#lib/types/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import type { AdminRole } from '#lib/types';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

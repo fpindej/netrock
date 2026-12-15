@@ -1,8 +1,8 @@
-import { createApiClient, getErrorMessage } from '#lib/api/index.ts';
+import { createApiClient, getErrorMessage } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
-import { adminRoutes, routes } from '#lib/config/index.ts';
-import { hasPermission } from '#lib/utils/index.ts';
-import * as m from '#lib/paraglide/messages.js';
+import { adminRoutes, routes } from '#lib/config';
+import { hasPermission } from '#lib/utils';
+import * as m from '#lib/paraglide/messages';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ fetch, url, parent }) => {

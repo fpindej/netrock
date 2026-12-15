@@ -1,4 +1,4 @@
-import { setLocale, locales, baseLocale } from '#lib/paraglide/runtime.js';
+import { setLocale, locales, baseLocale } from '#lib/paraglide/runtime';
 import type { LayoutLoad } from './$types';
 
 export const load: LayoutLoad = async ({ data }) => {

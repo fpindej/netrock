@@ -1,8 +1,8 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as Card from '#lib/components/ui/card';
+	import { Button } from '#lib/components/ui/button';
+	import * as m from '#lib/paraglide/messages';
+	import { Badge } from '#lib/components/ui/badge';
 	import { ShieldCheck, ShieldOff } from '@lucide/svelte';
 	import TwoFactorSetupDialog from './TwoFactorSetupDialog.svelte';
 	import TwoFactorDisableDialog from './TwoFactorDisableDialog.svelte';

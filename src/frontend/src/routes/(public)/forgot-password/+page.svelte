@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { ForgotPasswordForm } from '#lib/components/auth/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { ForgotPasswordForm } from '#lib/components/auth';
+	import * as m from '#lib/paraglide/messages';
 
 	let { data } = $props();
 </script>

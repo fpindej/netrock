@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet, Component } from 'svelte';
-	import { cn } from '#lib/utils/index.ts';
+	import { cn } from '#lib/utils';
 
 	type Status = 'online' | 'offline' | 'warning';
 

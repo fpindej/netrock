@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { routes } from '#lib/config/index.ts';
+import { routes } from '#lib/config';
 
 /**
  * Opens the login page with `email` prefilled, as after registering. The email travels in

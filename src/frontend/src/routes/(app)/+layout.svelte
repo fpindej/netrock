@@ -1,15 +1,10 @@
 <script lang="ts">
-	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
-	import {
-		AppSidebar,
-		Header,
-		ContentHeader,
-		CommandPalette
-	} from '#lib/components/layout/index.ts';
-	import { EmailVerificationBanner } from '#lib/components/auth/index.ts';
+	import * as Sidebar from '#lib/components/ui/sidebar';
+	import { AppSidebar, Header, ContentHeader, CommandPalette } from '#lib/components/layout';
+	import { EmailVerificationBanner } from '#lib/components/auth';
 	import { page } from '$app/state';
 	import { refreshAll } from '$app/navigation';
-	import { healthState } from '#lib/state/index.ts';
+	import { healthState } from '#lib/state';
 
 	let { children, data } = $props();
 

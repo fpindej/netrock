@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { TimelineContent } from '#lib/components/ui/timeline/index.ts';
-	import type { AuditEvent } from '#lib/types/index.ts';
+	import { TimelineContent } from '#lib/components/ui/timeline';
+	import type { AuditEvent } from '#lib/types';
 	import { formatAuditDate, getAuditActionLabel, getAuditDescription } from '#lib/utils/audit.ts';
 
 	interface Props {

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Button } from '#lib/components/ui/button';
 	import { Loader2 } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
+	import * as m from '#lib/paraglide/messages';
 	import ProviderIcon from './ProviderIcon.svelte';
 
 	interface Props {

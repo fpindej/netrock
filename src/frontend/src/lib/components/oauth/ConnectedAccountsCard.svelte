@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import type { components } from '#lib/api/v1.js';
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import { browserClient } from '#lib/api/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { components } from '#lib/api/v1';
+	import * as Card from '#lib/components/ui/card';
+	import { Button } from '#lib/components/ui/button';
+	import { Badge } from '#lib/components/ui/badge';
+	import { browserClient } from '#lib/api';
+	import * as m from '#lib/paraglide/messages';
 	import { startOAuthChallenge } from '#lib/utils/oauth.ts';
 	import { Loader2 } from '@lucide/svelte';
 	import ProviderIcon from './ProviderIcon.svelte';

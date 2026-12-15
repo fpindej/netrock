@@ -1,10 +1,10 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as Card from '#lib/components/ui/card';
+	import { Badge } from '#lib/components/ui/badge';
 	import { User as UserIcon, Shield } from '@lucide/svelte';
-	import { InfoItem } from '#lib/components/profile/index.ts';
-	import type { User } from '#lib/types/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { InfoItem } from '#lib/components/profile';
+	import type { User } from '#lib/types';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		user: User | null | undefined;

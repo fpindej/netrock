@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { SidebarTrigger } from '#lib/components/ui/sidebar/index.ts';
-	import { Separator } from '#lib/components/ui/separator/index.ts';
-	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.ts';
+	import { SidebarTrigger } from '#lib/components/ui/sidebar';
+	import { Separator } from '#lib/components/ui/separator';
+	import * as Breadcrumb from '#lib/components/ui/breadcrumb';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { breadcrumbState } from '#lib/state/breadcrumb.svelte.ts';
-	import { adminRoutes, routes } from '#lib/config/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { adminRoutes, routes } from '#lib/config';
+	import * as m from '#lib/paraglide/messages';
 
 	const segmentLabels: Record<string, () => string> = {
 		dashboard: m.nav_dashboard,

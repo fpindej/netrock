@@ -1,5 +1,5 @@
 <script lang="ts">
-	import * as PaginationUI from '#lib/components/ui/pagination/index.ts';
+	import * as PaginationUI from '#lib/components/ui/pagination';
 
 	interface Props {
 		pageNumber: number;

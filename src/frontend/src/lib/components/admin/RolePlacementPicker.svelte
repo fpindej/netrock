@@ -1,8 +1,8 @@
 <script lang="ts">
-	import * as RadioGroup from '#lib/components/ui/radio-group/index.ts';
-	import { Label } from '#lib/components/ui/label/index.ts';
+	import * as RadioGroup from '#lib/components/ui/radio-group';
+	import { Label } from '#lib/components/ui/label';
 	import { Lock, MailWarning } from '@lucide/svelte';
-	import type { AdminRole, RolePlacementOption } from '#lib/types/index.ts';
+	import type { AdminRole, RolePlacementOption } from '#lib/types';
 	import {
 		cn,
 		getPlacementGapContext,
@@ -12,8 +12,8 @@
 		getPlacementRows,
 		needsVerifiedHoldersHint,
 		type MovedRole
-	} from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	} from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		/** The role being moved. */

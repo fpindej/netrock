@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/components/common/index.ts';
+	import { PageHeader } from '#lib/components/common';
 	import {
 		WelcomeGuide,
 		DeveloperGuide,
 		QuickActions,
 		AccountStatus
-	} from '#lib/components/dashboard/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	} from '#lib/components/dashboard';
+	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

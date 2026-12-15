@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Sun, Moon } from '@lucide/svelte';
-	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Button } from '#lib/components/ui/button';
 	import { toggleTheme, getTheme } from '#lib/state/theme.svelte.ts';
-	import * as m from '#lib/paraglide/messages.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import * as Tooltip from '#lib/components/ui/tooltip';
 
 	interface Props {
 		collapsed?: boolean;

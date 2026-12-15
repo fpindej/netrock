@@ -1,5 +1,5 @@
 import type { Middleware } from 'openapi-fetch';
-import type { paths } from '#lib/api/v1.js';
+import type { paths } from '#lib/api/v1';
 import { getErrorCode } from '#lib/api/error-handling.ts';
 
 /** The pathname used for cookie-based token refresh, tied to the generated OpenAPI spec. */

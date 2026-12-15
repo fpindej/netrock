@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
-	import { Label } from '#lib/components/ui/label/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox';
+	import { Label } from '#lib/components/ui/label';
 	import { Lock } from '@lucide/svelte';
-	import type { PermissionGroup } from '#lib/types/index.ts';
-	import { cn } from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { PermissionGroup } from '#lib/types';
+	import { cn } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		permissionGroups: PermissionGroup[];

@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
-	import { Separator } from '#lib/components/ui/separator/index.ts';
-	import { browserClient, handleMutationError } from '#lib/api/index.ts';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { Button } from '#lib/components/ui/button';
+	import * as Dialog from '#lib/components/ui/dialog';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog';
+	import { Separator } from '#lib/components/ui/separator';
+	import { browserClient, handleMutationError } from '#lib/api';
+	import { toast } from '#lib/components/ui/sonner';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { adminRoutes } from '#lib/config/index.ts';
+	import { adminRoutes } from '#lib/config';
 	import { Loader2, Lock, Unlock, Trash2, KeyRound } from '@lucide/svelte';
-	import type { AdminUser } from '#lib/types/index.ts';
-	import type { Cooldown } from '#lib/state/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { AdminUser } from '#lib/types';
+	import type { Cooldown } from '#lib/state';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		user: AdminUser;

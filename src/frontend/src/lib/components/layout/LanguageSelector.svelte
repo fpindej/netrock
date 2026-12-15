@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
-	import { getLocale, setLocale, locales, baseLocale } from '#lib/paraglide/runtime.js';
+	import { Button } from '#lib/components/ui/button';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu';
+	import { getLocale, setLocale, locales, baseLocale } from '#lib/paraglide/runtime';
 	import { Check } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import { LANGUAGE_METADATA } from '#lib/config/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import { LANGUAGE_METADATA } from '#lib/config';
 
 	type AvailableLanguageTag = (typeof locales)[number];
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Select as SelectPrimitive } from 'bits-ui';
-	import { cn } from '#lib/utils/index.ts';
+	import { cn } from '#lib/utils';
 
 	let {
 		class: className,

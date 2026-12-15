@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cn, type WithElementRef, type WithoutChildrenOrChild } from '#lib/utils/index.ts';
+	import { cn, type WithElementRef, type WithoutChildrenOrChild } from '#lib/utils';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	let {

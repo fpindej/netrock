@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/components/common/index.ts';
+	import { PageHeader } from '#lib/components/common';
 	import {
 		ChangePasswordForm,
 		SetPasswordForm,
 		DeleteAccountDialog,
 		ActivityLog,
 		TwoFactorCard
-	} from '#lib/components/settings/index.ts';
-	import { ConnectedAccountsCard } from '#lib/components/oauth/index.ts';
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	} from '#lib/components/settings';
+	import { ConnectedAccountsCard } from '#lib/components/oauth';
+	import * as Card from '#lib/components/ui/card';
+	import { Button } from '#lib/components/ui/button';
+	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

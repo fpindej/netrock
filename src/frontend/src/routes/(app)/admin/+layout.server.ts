@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { adminRoutes, routes } from '#lib/config/index.ts';
-import { hasAnyPermission } from '#lib/utils/index.ts';
+import { adminRoutes, routes } from '#lib/config';
+import { hasAnyPermission } from '#lib/utils';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ parent }) => {

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { browserClient } from '#lib/api/index.ts';
-	import type { components } from '#lib/api/v1.js';
-	import { Separator } from '#lib/components/ui/separator/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { browserClient } from '#lib/api';
+	import type { components } from '#lib/api/v1';
+	import { Separator } from '#lib/components/ui/separator';
+	import * as m from '#lib/paraglide/messages';
 	import { startOAuthChallenge } from '#lib/utils/oauth.ts';
 	import OAuthProviderButton from './OAuthProviderButton.svelte';
 

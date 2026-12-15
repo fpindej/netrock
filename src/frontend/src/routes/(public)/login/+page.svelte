@@ -3,10 +3,10 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { routes } from '#lib/config/index.ts';
-	import { LoginForm } from '#lib/components/auth/index.ts';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { routes } from '#lib/config';
+	import { LoginForm } from '#lib/components/auth';
+	import { toast } from '#lib/components/ui/sonner';
+	import * as m from '#lib/paraglide/messages';
 
 	let { data } = $props();
 

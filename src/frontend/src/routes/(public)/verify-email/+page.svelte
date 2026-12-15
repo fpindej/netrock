@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage } from '#lib/api/index.ts';
+	import { browserClient, getErrorMessage } from '#lib/api';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '#lib/config/index.ts';
+	import { routes } from '#lib/config';
 	import { onMount } from 'svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { AuthShell } from '#lib/components/auth/index.ts';
-	import { IconCircle } from '#lib/components/common/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import { Button } from '#lib/components/ui/button';
+	import { AuthShell } from '#lib/components/auth';
+	import { IconCircle } from '#lib/components/common';
 	import { fly } from 'svelte/transition';
 	import { Check, CircleAlert, LoaderCircle } from '@lucide/svelte';
 

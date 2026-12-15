@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
-import type {
-	AdminRole,
-	CallerRoleAuthority,
-	RoleLockReason,
-	RoleScope
-} from '#lib/types/index.ts';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
+import type { AdminRole, CallerRoleAuthority, RoleLockReason, RoleScope } from '#lib/types';
 import {
 	canMoveRole,
 	getCallerPinRank,

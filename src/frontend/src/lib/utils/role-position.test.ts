@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
-import type { AdminRole } from '#lib/types/index.ts';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
+import type { AdminRole } from '#lib/types';
 import {
 	getRolePositionImpact,
 	getRolePositionList,

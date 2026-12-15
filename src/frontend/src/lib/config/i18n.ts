@@ -1,4 +1,4 @@
-import type { locales } from '#lib/paraglide/runtime.js';
+import type { locales } from '#lib/paraglide/runtime';
 
 type AvailableLanguageTag = (typeof locales)[number];
 

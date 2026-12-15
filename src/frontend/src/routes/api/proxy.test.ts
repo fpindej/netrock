@@ -19,7 +19,7 @@ vi.mock('#lib/config/server.ts', () => ({
 	}
 }));
 
-vi.mock('#lib/api/index.ts', () => ({
+vi.mock('#lib/api', () => ({
 	isFetchErrorWithCode: (error: unknown, code: string): boolean => {
 		if (typeof error !== 'object' || error === null) return false;
 		const cause = (error as { cause?: { code?: string } }).cause;

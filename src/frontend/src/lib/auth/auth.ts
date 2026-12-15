@@ -1,8 +1,8 @@
 import { goto, refreshAll } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { routes } from '#lib/config/index.ts';
-import { browserClient, createApiClient } from '#lib/api/index.ts';
-import type { User } from '#lib/types/index.ts';
+import { routes } from '#lib/config';
+import { browserClient, createApiClient } from '#lib/api';
+import type { User } from '#lib/types';
 import { createAuthMiddleware } from './middleware';
 
 /**

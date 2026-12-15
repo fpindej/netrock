@@ -1,6 +1,6 @@
 import { isRedirect, redirect } from '@sveltejs/kit';
-import { getErrorCode } from '#lib/api/index.ts';
-import { routes } from '#lib/config/index.ts';
+import { getErrorCode } from '#lib/api';
+import { routes } from '#lib/config';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url, fetch }) => {

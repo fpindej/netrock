@@ -1,13 +1,13 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
-	import { Label } from '#lib/components/ui/label/index.ts';
-	import { FieldError } from '#lib/components/common/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
-	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
-	import { createFieldShakes, createCooldown } from '#lib/state/index.ts';
+	import * as Card from '#lib/components/ui/card';
+	import { Button } from '#lib/components/ui/button';
+	import { Input } from '#lib/components/ui/input';
+	import { Label } from '#lib/components/ui/label';
+	import { FieldError } from '#lib/components/common';
+	import * as m from '#lib/paraglide/messages';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
+	import { toast } from '#lib/components/ui/sonner';
+	import { createFieldShakes, createCooldown } from '#lib/state';
 
 	interface Props {
 		onPasswordSet: () => void;

@@ -7,8 +7,8 @@
  * @remarks Pattern documented in .claude/rules/frontend.md.
  */
 
-import { toast } from '#lib/components/ui/sonner/index.ts';
-import * as m from '#lib/paraglide/messages.js';
+import { toast } from '#lib/components/ui/sonner';
+import * as m from '#lib/paraglide/messages';
 import {
 	isRateLimited,
 	getRetryAfterSeconds,

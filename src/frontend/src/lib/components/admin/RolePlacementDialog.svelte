@@ -1,14 +1,14 @@
 <script lang="ts">
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import * as Alert from '#lib/components/ui/alert/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Skeleton } from '#lib/components/ui/skeleton/index.ts';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog';
+	import * as Alert from '#lib/components/ui/alert';
+	import { Button } from '#lib/components/ui/button';
+	import { Skeleton } from '#lib/components/ui/skeleton';
+	import { toast } from '#lib/components/ui/sonner';
 	import { CircleAlert, Loader2 } from '@lucide/svelte';
-	import { createCooldown, type Cooldown } from '#lib/state/index.ts';
-	import type { AdminRole, RolePlacementOption } from '#lib/types/index.ts';
-	import type { MovedRole } from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { createCooldown, type Cooldown } from '#lib/state';
+	import type { AdminRole, RolePlacementOption } from '#lib/types';
+	import type { MovedRole } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 	import {
 		getPlacementDialogLayout,
 		getPlacementDialogUpdate,

@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { routes } from '#lib/config/index.ts';
+import { routes } from '#lib/config';
 import type { PageServerLoad } from './$types';
 
 /** Reason values that the login page recognizes and shows toasts for. */

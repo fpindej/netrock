@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Lock } from '@lucide/svelte';
-	import { cn } from '#lib/utils/index.ts';
+	import { cn } from '#lib/utils';
 
 	interface Props {
 		message?: string;

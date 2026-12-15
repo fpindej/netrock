@@ -1,18 +1,18 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
-	import { cn } from '#lib/utils/index.ts';
-	import { createFieldShakes, createCooldown } from '#lib/state/index.ts';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
+	import { cn } from '#lib/utils';
+	import { createFieldShakes, createCooldown } from '#lib/state';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '#lib/config/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
-	import { FieldError, IconCircle } from '#lib/components/common/index.ts';
-	import { Label } from '#lib/components/ui/label/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { routes } from '#lib/config';
+	import { Button } from '#lib/components/ui/button';
+	import { Input } from '#lib/components/ui/input';
+	import { FieldError, IconCircle } from '#lib/components/common';
+	import { Label } from '#lib/components/ui/label';
+	import * as m from '#lib/paraglide/messages';
 	import { Check, CircleAlert, TriangleAlert } from '@lucide/svelte';
-	import { AuthShell } from '#lib/components/auth/index.ts';
-	import type { User } from '#lib/types/index.ts';
+	import { AuthShell } from '#lib/components/auth';
+	import type { User } from '#lib/types';
 
 	interface Props {
 		token: string;

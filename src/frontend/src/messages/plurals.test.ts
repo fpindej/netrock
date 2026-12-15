@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as m from '#lib/paraglide/messages.js';
+import * as m from '#lib/paraglide/messages';
 
 describe('admin_roles_userCountLabel plural forms', () => {
 	it('uses one and other in English', () => {

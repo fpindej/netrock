@@ -1,10 +1,10 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as Card from '#lib/components/ui/card';
+	import { Badge } from '#lib/components/ui/badge';
 	import { Clock, Calendar, History, Code } from '@lucide/svelte';
-	import { InfoItem } from '#lib/components/profile/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
-	import type { JobDetail } from '#lib/types/index.ts';
+	import { InfoItem } from '#lib/components/profile';
+	import * as m from '#lib/paraglide/messages';
+	import type { JobDetail } from '#lib/types';
 	import { formatJobDate, getJobStatusLabel } from '#lib/utils/jobs.ts';
 
 	interface Props {

@@ -1,13 +1,8 @@
 import { refreshAll } from '$app/navigation';
-import {
-	browserClient,
-	getErrorCode,
-	getErrorMessage,
-	handleMutationError
-} from '#lib/api/index.ts';
-import type { RolePlacementOption } from '#lib/types/index.ts';
-import { cn } from '#lib/utils/index.ts';
-import * as m from '#lib/paraglide/messages.js';
+import { browserClient, getErrorCode, getErrorMessage, handleMutationError } from '#lib/api';
+import type { RolePlacementOption } from '#lib/types';
+import { cn } from '#lib/utils';
+import * as m from '#lib/paraglide/messages';
 import { rolePlacementErrorMessages } from './role-errors';
 
 /**

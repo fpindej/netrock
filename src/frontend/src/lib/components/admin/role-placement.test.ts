@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { refreshAll } from '$app/navigation';
-import type { RolePlacementOption } from '#lib/types/index.ts';
+import type { RolePlacementOption } from '#lib/types';
 
 const { GET, PUT, toastError } = vi.hoisted(() => ({
 	GET: vi.fn(),
@@ -9,7 +9,7 @@ const { GET, PUT, toastError } = vi.hoisted(() => ({
 }));
 
 vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET, PUT } }));
-vi.mock('#lib/components/ui/sonner/index.ts', () => ({
+vi.mock('#lib/components/ui/sonner', () => ({
 	toast: { error: toastError, success: vi.fn() }
 }));
 

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Card from '#lib/components/ui/card';
 	import { Sparkles, UserPen, Shield, ShieldCheck } from '@lucide/svelte';
-	import { getAdminSections } from '#lib/config/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
-	import type { User } from '#lib/types/index.ts';
+	import { getAdminSections } from '#lib/config';
+	import * as m from '#lib/paraglide/messages';
+	import type { User } from '#lib/types';
 
 	interface Props {
 		user: User | null | undefined;

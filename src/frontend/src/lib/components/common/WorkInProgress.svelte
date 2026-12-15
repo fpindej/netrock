@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Construction } from '@lucide/svelte';
-	import * as Alert from '#lib/components/ui/alert/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import * as Alert from '#lib/components/ui/alert';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		title: string;

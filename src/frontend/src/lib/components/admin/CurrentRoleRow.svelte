@@ -1,14 +1,10 @@
 <script lang="ts">
-	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Badge } from '#lib/components/ui/badge';
+	import { Button } from '#lib/components/ui/button';
 	import { Loader2, Lock, X } from '@lucide/svelte';
-	import type { AssignedRole } from '#lib/types/index.ts';
-	import {
-		getCurrentRoleLockText,
-		isPlatformScope,
-		ROLE_STATUS_BADGE_VARIANTS
-	} from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { AssignedRole } from '#lib/types';
+	import { getCurrentRoleLockText, isPlatformScope, ROLE_STATUS_BADGE_VARIANTS } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		role: AssignedRole;
