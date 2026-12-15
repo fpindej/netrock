@@ -94,7 +94,8 @@
 		"#lib/state": "./src/lib/state/index.ts",
 		"#lib/types": "./src/lib/types/index.ts",
 		"#lib/utils": "./src/lib/utils/index.ts",
-		"#lib/components/*.js": "./src/lib/components/*.js",
+		"#lib/components/noop.js": "./src/lib/components/noop.js",
+		"#lib/components/ui/noop.js": "./src/lib/components/ui/noop.js",
 		"#lib/components/*": "./src/lib/components/*/index.ts",
 		"#lib/*": "./src/lib/*"
 	}
