@@ -1,8 +1,8 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
+	import * as Card from '#lib/components/ui/card/index.ts';
 	import { CircleCheck, CircleDashed } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import type { User } from '$lib/types';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { User } from '#lib/types/index.ts';
 
 	interface Props {
 		user: User | null | undefined;

@@ -1,14 +1,18 @@
 <script lang="ts">
-	import * as Sidebar from '$lib/components/ui/sidebar';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, getAdminSections, routes } from '$lib/config';
+	import { adminRoutes, getAdminSections, routes } from '#lib/config/index.ts';
 	import { LayoutDashboard, Package2, CircleHelp, Search, type LucideIcon } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import { ThemeToggle, LanguageSelector, UserNav } from '$lib/components/layout';
+	import * as m from '#lib/paraglide/messages.js';
+	import { ThemeToggle, LanguageSelector, UserNav } from '#lib/components/layout/index.ts';
 	import { adminPageNav } from './admin-nav';
-	import { shortcutsState, ShortcutAction, getShortcutSymbol } from '$lib/state/shortcuts.svelte';
-	import type { RoleScope, User } from '$lib/types';
+	import {
+		shortcutsState,
+		ShortcutAction,
+		getShortcutSymbol
+	} from '#lib/state/shortcuts.svelte.ts';
+	import type { RoleScope, User } from '#lib/types/index.ts';
 
 	interface Props {
 		user: User | null | undefined;

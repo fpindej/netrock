@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { CropArea } from 'svelte-easy-crop';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import * as m from '$lib/paraglide/messages';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
-	import { createCooldown } from '$lib/state';
-	import { browserClient, getErrorMessage } from '$lib/api';
-	import { getCroppedBlob } from '$lib/utils';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
+	import { createCooldown } from '#lib/state/index.ts';
+	import { browserClient, getErrorMessage } from '#lib/api/index.ts';
+	import { getCroppedBlob } from '#lib/utils/index.ts';
 	import AvatarSelectStep from './AvatarSelectStep.svelte';
 	import AvatarCropStep from './AvatarCropStep.svelte';
 
@@ -117,7 +117,7 @@
 				previewUrl = null;
 				toast.success(m.profile_avatar_updateSuccess());
 				open = false;
-				await invalidateAll();
+				await refreshAll();
 			} else {
 				const msg = getErrorMessage(error, '');
 				toast.error(m.profile_avatar_updateError(), msg ? { description: msg } : undefined);
@@ -138,7 +138,7 @@
 			if (response.ok) {
 				toast.success(m.profile_avatar_removeSuccess());
 				open = false;
-				await invalidateAll();
+				await refreshAll();
 			} else {
 				const msg = getErrorMessage(error, '');
 				toast.error(m.profile_avatar_removeError(), msg ? { description: msg } : undefined);

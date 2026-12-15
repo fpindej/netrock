@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { invalidateAll } from '$app/navigation';
-import type { RolePlacementOption } from '$lib/types';
+import { refreshAll } from '$app/navigation';
+import type { RolePlacementOption } from '#lib/types/index.ts';
 
 const { GET, PUT, toastError } = vi.hoisted(() => ({
 	GET: vi.fn(),
@@ -8,8 +8,10 @@ const { GET, PUT, toastError } = vi.hoisted(() => ({
 	toastError: vi.fn()
 }));
 
-vi.mock('$lib/api/client', () => ({ browserClient: { GET, PUT } }));
-vi.mock('$lib/components/ui/sonner', () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET, PUT } }));
+vi.mock('#lib/components/ui/sonner/index.ts', () => ({
+	toast: { error: toastError, success: vi.fn() }
+}));
 
 const { getPlacementDialogUpdate, loadRolePlacements, submitRolePlacement } =
 	await import('./role-placement');
@@ -82,7 +84,7 @@ describe('submitRolePlacement', () => {
 			params: { path: { id: ROLE_ID } },
 			body: { anchorRoleId: 'role-support', placement: 'SameAs' }
 		});
-		expect(invalidateAll).toHaveBeenCalledOnce();
+		expect(refreshAll).toHaveBeenCalledOnce();
 		expect(GET).not.toHaveBeenCalled();
 	});
 
@@ -112,7 +114,7 @@ describe('submitRolePlacement', () => {
 		expect(GET).toHaveBeenCalledWith('/api/v1/admin/roles/{id}/placements', {
 			params: { path: { id: ROLE_ID } }
 		});
-		expect(invalidateAll).toHaveBeenCalledOnce();
+		expect(refreshAll).toHaveBeenCalledOnce();
 		expect(toastError).not.toHaveBeenCalled();
 	});
 
@@ -141,7 +143,7 @@ describe('submitRolePlacement', () => {
 			options: []
 		});
 		expect(GET).toHaveBeenCalledOnce();
-		expect(invalidateAll).toHaveBeenCalledOnce();
+		expect(refreshAll).toHaveBeenCalledOnce();
 	});
 
 	it('reloads only the roles list when the role no longer exists, as its places would 404 too', async () => {
@@ -152,7 +154,7 @@ describe('submitRolePlacement', () => {
 			message: 'This role no longer exists.'
 		});
 		expect(GET).not.toHaveBeenCalled();
-		expect(invalidateAll).toHaveBeenCalledOnce();
+		expect(refreshAll).toHaveBeenCalledOnce();
 	});
 
 	it.each([
@@ -186,7 +188,7 @@ describe('submitRolePlacement', () => {
 			message
 		});
 		expect(GET).not.toHaveBeenCalled();
-		expect(invalidateAll).not.toHaveBeenCalled();
+		expect(refreshAll).not.toHaveBeenCalled();
 	});
 
 	it('falls back to the server detail for a code it does not know', async () => {

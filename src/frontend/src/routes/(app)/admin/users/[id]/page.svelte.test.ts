@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import type { UserRoleAssignment } from '$lib/types';
+import type { UserRoleAssignment } from '#lib/types/index.ts';
 import { MOCK_USER } from '../../../../../test-utils';
 import Page from './+page.svelte';
 

@@ -1,15 +1,15 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import { Loader2, Trash2 } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { adminRoutes } from '$lib/config';
-	import type { Cooldown } from '$lib/state';
-	import * as m from '$lib/paraglide/messages';
+	import { adminRoutes } from '#lib/config/index.ts';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {

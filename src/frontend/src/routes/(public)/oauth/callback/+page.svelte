@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { Button } from '$lib/components/ui/button';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import { resolve } from '$app/paths';
-	import { routes } from '$lib/config';
-	import * as m from '$lib/paraglide/messages';
+	import { routes } from '#lib/config/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2, CircleAlert } from '@lucide/svelte';
-	import { IconCircle } from '$lib/components/common';
-	import { AuthShell } from '$lib/components/auth';
-	import type { ErrorMessagesByCode } from '$lib/api';
+	import { IconCircle } from '#lib/components/common/index.ts';
+	import { AuthShell } from '#lib/components/auth/index.ts';
+	import type { ErrorMessagesByCode } from '#lib/api/index.ts';
 
 	let { data } = $props();
 

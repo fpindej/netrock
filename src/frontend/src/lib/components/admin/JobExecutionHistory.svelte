@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { EmptyState } from '$lib/components/common';
-	import * as Card from '$lib/components/ui/card';
-	import { Badge } from '$lib/components/ui/badge';
-	import * as Table from '$lib/components/ui/table';
+	import { EmptyState } from '#lib/components/common/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as Table from '#lib/components/ui/table/index.ts';
 	import { History } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import type { JobExecution } from '$lib/types';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { JobExecution } from '#lib/types/index.ts';
 	import {
 		formatJobDate,
 		formatJobDuration,
 		getJobStatusLabel,
 		getJobStatusVariant
-	} from '$lib/utils/jobs';
+	} from '#lib/utils/jobs.ts';
 
 	interface Props {
 		executions: JobExecution[];

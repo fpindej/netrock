@@ -147,6 +147,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Build
+        run: pnpm run build
+
   # changes must stay in needs: if it fails, every area job is skipped and the
   # gate would otherwise pass with nothing run.
   ci-passed:

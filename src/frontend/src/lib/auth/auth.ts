@@ -1,8 +1,8 @@
-import { goto, invalidateAll } from '$app/navigation';
+import { goto, refreshAll } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { routes } from '$lib/config';
-import { browserClient, createApiClient } from '$lib/api';
-import type { User } from '$lib/types';
+import { routes } from '#lib/config/index.ts';
+import { browserClient, createApiClient } from '#lib/api/index.ts';
+import type { User } from '#lib/types/index.ts';
 import { createAuthMiddleware } from './middleware';
 
 /**
@@ -70,6 +70,6 @@ export async function logout() {
 		// the user is effectively logged out already. Proceed to redirect.
 		console.warn('Logout request failed:', e);
 	}
-	await invalidateAll();
+	await refreshAll();
 	await goto(resolve(routes.login));
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
-	import type { RoleLevel } from '$lib/utils';
+	import type { AdminRole, CallerRoleAuthority } from '#lib/types/index.ts';
+	import type { RoleLevel } from '#lib/utils/index.ts';
 	import type { RoleLadderDrag } from './role-drag';
 	import RoleDropGap from './RoleDropGap.svelte';
 	import RoleLadderLevel from './RoleLadderLevel.svelte';

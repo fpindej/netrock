@@ -59,7 +59,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
 | Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*` and `oauth_providers.*` are platform); a tenant role never grants a platform permission |
-| Admin navigation split | `adminRoutes` in `$lib/config/routes.ts` | Administration (users, roles) and Platform (jobs, OAuth providers) sections, by the scope of each page's gating permission |
+| Admin navigation split | `adminRoutes` in `#lib/config/routes.ts` | Administration (users, roles) and Platform (jobs, OAuth providers) sections, by the scope of each page's gating permission |
 | Rankable custom roles | `RoleRankRules`, `RoleManagementService` | An admin can place a custom role below their own level and every platform role, such as a "Support" role above `User` but below `Admin` |
 | Actor tags on logs | Request and recurring job logs | `ActorScope` (`user`, `anonymous` or `system`) and, when authenticated, `UserId`, never an email or username; the tenant id joins them later ([PII Compliance](security.md#pii-compliance)) |
 
@@ -127,7 +127,7 @@ Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to 
 
 | Test | Project | Fails when | Update |
 |---|---|---|---|
-| `audit.test.ts` | Frontend | An action in `AuditActions.cs` lacks a label in `$lib/utils/audit.ts` or an `audit_action_*` key in the `en` and `cs` `audit.json` | Add both; import any locale you added |
+| `audit.test.ts` | Frontend | An action in `AuditActions.cs` lacks a label in `#lib/utils/audit.ts` or an `audit_action_*` key in the `en` and `cs` `audit.json` | Add both; import any locale you added |
 | `routes.test.ts` | Frontend | An `adminRoutes` page's `scope` differs from its gating permission's `[PermissionScope]` in `AppPermissions.cs`; also pins the sections a user with every permission sees | Add your pages to its expected sections |
 | `AppPermissionsTests` | Unit | Platform permissions differ from its pinned list | Add permissions of classes you marked `Platform` |
 | `AppRolesTests` | Unit | `Superuser` is not the only platform definition, or ranks differ from (100, 200, 300) | Update for `Platform` definitions; add your ranks |

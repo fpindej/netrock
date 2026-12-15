@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import {
 		Anchor,
 		ArrowUpDown,
@@ -15,7 +15,7 @@
 		Users
 	} from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import type { AdminRole } from '$lib/types';
+	import type { AdminRole } from '#lib/types/index.ts';
 	import {
 		canMoveRole,
 		cn,
@@ -27,8 +27,8 @@
 		isPlatformScope,
 		ROLE_STATUS_BADGE_VARIANTS,
 		showsFixedLevelHint
-	} from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	} from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import type { RoleLadderDrag } from './role-drag';
 
 	interface Props {
@@ -212,7 +212,7 @@
 				{/if}
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- href is pre-resolved -->
 				<a
-					href={resolve(`/admin/roles/${role.id}`)}
+					href={resolve(`admin/roles/${role.id}`)}
 					aria-label={linkName}
 					class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
 				>

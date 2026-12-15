@@ -1,9 +1,9 @@
 <script lang="ts">
-	import * as Dialog from '$lib/components/ui/dialog';
-	import * as Avatar from '$lib/components/ui/avatar';
-	import { Button } from '$lib/components/ui/button';
-	import { FieldError } from '$lib/components/common';
-	import * as m from '$lib/paraglide/messages';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import * as Avatar from '#lib/components/ui/avatar/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { FieldError } from '#lib/components/common/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { Upload } from '@lucide/svelte';
 
 	interface Props {

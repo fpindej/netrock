@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { EmptyState } from '$lib/components/common';
-	import { Badge } from '$lib/components/ui/badge';
-	import * as Table from '$lib/components/ui/table';
-	import * as Tooltip from '$lib/components/ui/tooltip';
+	import { EmptyState } from '#lib/components/common/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as Table from '#lib/components/ui/table/index.ts';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
 	import { Users, ChevronRight, EyeOff } from '@lucide/svelte';
-	import type { AdminUser } from '$lib/types';
-	import * as m from '$lib/paraglide/messages';
+	import type { AdminUser } from '#lib/types/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		users: AdminUser[];
@@ -24,7 +24,7 @@
 	}
 
 	function navigateToUser(userId: string): void {
-		goto(resolve(`/admin/users/${userId}`));
+		goto(resolve(`admin/users/${userId}`));
 	}
 </script>
 
@@ -36,7 +36,7 @@
 	<div class="divide-y md:hidden">
 		{#each users as user (user.id)}
 			<a
-				href={resolve(`/admin/users/${user.id}`)}
+				href={resolve(`admin/users/${user.id}`)}
 				class="flex items-center gap-3 p-4 transition-colors hover:bg-muted/50"
 			>
 				<div class="min-w-0 flex-1">

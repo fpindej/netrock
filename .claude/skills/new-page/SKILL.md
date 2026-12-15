@@ -19,14 +19,14 @@ Route groups: `(app)` is authenticated (the default), `(public)` is unauthentica
 
 ## Admin page
 
-- Add an entry to `adminRoutes` in `src/frontend/src/lib/config/routes.ts`: `path`, `permission`, and `scope` equal to the `[PermissionScope]` of the permission's class in `AppPermissions.cs`. `'Tenant'` lists the page under Administration, `'Platform'` under Platform. `routes.test.ts` parses `AppPermissions.cs` and fails on a mismatch. A new permission: /add-permission (`.claude/skills/add-permission/SKILL.md`).
+- Add an entry to `adminRoutes` in `src/frontend/src/lib/config/routes.ts`: `path` (a Kit `Path` without a leading slash, e.g. `'admin/jobs'`), `permission`, and `scope` equal to the `[PermissionScope]` of the permission's class in `AppPermissions.cs`. `'Tenant'` lists the page under Administration, `'Platform'` under Platform. `routes.test.ts` parses `AppPermissions.cs` and fails on a mismatch. A new permission: /add-permission (`.claude/skills/add-permission/SKILL.md`).
 - Add its label and icon to `adminPageNav` in `src/frontend/src/lib/components/layout/admin-nav.ts`. `pnpm run check` fails until the page has both entries.
-- Guard the load: `if (!hasPermission(user, adminRoutes.X.permission)) throw redirect(303, routes.dashboard);`
+- Guard the load: `` if (!hasPermission(user, adminRoutes.X.permission)) throw redirect(303, `/${routes.dashboard}`); ``
 - Do not hand-add the page anywhere else. The sidebar, command palette and dashboard section cards list it through `getAdminSections` / `getAdminSectionLanding`, filtered per permission.
 
 ## Non-admin page
 
-- Add the path to `routes` in `src/frontend/src/lib/config/routes.ts`.
+- Add the path (no leading slash) to `routes` in `src/frontend/src/lib/config/routes.ts`.
 - Add navigation by hand: a `NavItem` in `items` of `src/frontend/src/lib/components/layout/AppSidebar.svelte` if it belongs in the sidebar, and an entry in `navItems` of `CommandPalette.svelte`. Nothing derives these from `routes`.
 - Public page: add it to `publicRoutes` in `src/frontend/src/routes/sitemap.xml/+server.ts`.
 

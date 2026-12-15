@@ -1,16 +1,16 @@
 <script lang="ts">
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
-	import { FieldError } from '$lib/components/common';
-	import * as m from '$lib/paraglide/messages';
-	import { browserClient, getErrorMessage, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { FieldError } from '#lib/components/common/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
 	import { goto } from '$app/navigation';
-	import { routes } from '$lib/config';
+	import { routes } from '#lib/config/index.ts';
 	import { resolve } from '$app/paths';
-	import { createFieldShakes, createCooldown } from '$lib/state';
+	import { createFieldShakes, createCooldown } from '#lib/state/index.ts';
 
 	interface Props {
 		open: boolean;

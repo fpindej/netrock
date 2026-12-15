@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import { createCooldown } from '$lib/state';
+import { createCooldown } from '#lib/state/index.ts';
 import { buttonClassesFor, buttonMarkupFor } from '../../../test-utils';
-import type { AdminUser, AuditEvent, PermissionGroup } from '$lib/types';
-import { AuditLoadMoreButton } from '$lib/components/common';
+import type { AdminUser, AuditEvent, PermissionGroup } from '#lib/types/index.ts';
+import { AuditLoadMoreButton } from '#lib/components/common/index.ts';
 import AccountActions from './AccountActions.svelte';
 import AuditEventButton from './AuditEventButton.svelte';
 import RoleDetailsCard from './RoleDetailsCard.svelte';

@@ -184,7 +184,7 @@ pnpm install
 
 ### Paraglide messages module not found
 
-`Cannot find module '$lib/paraglide/messages' or its corresponding type declarations.`
+`Cannot find module '#lib/paraglide/messages.js' or its corresponding type declarations.`
 
 **Cause:** Paraglide generates `src/lib/paraglide/` (gitignored), so a fresh clone does not have it. `pnpm run dev`, `pnpm run build` and `pnpm run test` generate it through the Vite plugin, and `pnpm run check` compiles it before `svelte-check`. The error appears when `svelte-check` or an editor runs before any of these. **Fix:** run the check script, which must finish with 0 errors:
 
@@ -291,13 +291,13 @@ The message starts with `AllowAllOrigins is enabled in a non-development environ
 
 ### SvelteKit CSRF errors in production (`403 Cross-site POST form submissions are forbidden`)
 
-**Cause:** behind a TLS-terminating reverse proxy, SvelteKit needs `ORIGIN`, or it rejects form submissions. **Fix:** set `ORIGIN=https://your-domain.com` on the frontend container.
+**Cause:** for POST, PUT, PATCH and DELETE requests that are form-encoded, multipart, `text/plain` or have no body (no `Content-Type`), SvelteKit compares the `Origin` header with the origin it serves and rejects a mismatch or a missing `Origin` (avatar uploads are multipart; logout and the silent token refresh have no body). Without `ORIGIN`, adapter-node builds the origin it serves as `https://<Host header>`, so a proxy that rewrites `Host` (for example `proxy_pass http://frontend:3000`) or plain-http access (a local `docker run` on `http://localhost:3000`) does not match the browser's `Origin`. A browser on a second hostname (for example `www` when `ORIGIN` is the apex) is rejected too. **Fix:** set `ORIGIN=https://your-domain.com` on the frontend container (read at runtime by adapter-node 6.0.2 and later; this template pins `^6.0.7`). If one container serves several hostnames, set `PROTOCOL_HEADER=x-forwarded-proto` and `HOST_HEADER=x-forwarded-host` instead, and only behind a proxy that overwrites those headers. Otherwise redirect the extra hostnames to the one in `ORIGIN`. `ALLOWED_ORIGINS` does not help here: SvelteKit runs this check before the `/api` proxy sees the request. Do not set `paths.origin` in `vite.config.ts`: it is baked into the build and overrides `ORIGIN`. Do not set `csrf.trustedOrigins` to `['*']` either: it is the CSRF protection for cookie-authenticated requests.
 
 ### API proxy rejects cross-origin requests
 
 A `403` ProblemDetails with `Cross-origin requests are not allowed`.
 
-**Cause:** the SvelteKit `/api` proxy rejects state-changing requests whose `Origin` is neither the app's own nor in `ALLOWED_ORIGINS`. **Fix:** add the extra origins (for example `www` next to the apex domain) to `ALLOWED_ORIGINS` on the frontend container, comma-separated. It does not affect SvelteKit's form CSRF check.
+**Cause:** the SvelteKit `/api` proxy rejects state-changing requests whose `Origin` is neither the app's own nor in `ALLOWED_ORIGINS`. **Fix:** add the extra origins to `ALLOWED_ORIGINS` on the frontend container, comma-separated. This covers only requests with a JSON body: form, multipart, `text/plain` and bodiless requests (logout, token refresh) from another origin are rejected earlier by SvelteKit's CSRF check, which `ALLOWED_ORIGINS` does not relax. To serve the app on several hostnames (for example `www` next to the apex domain), redirect them to one canonical host or use `PROTOCOL_HEADER`/`HOST_HEADER` ([CSRF errors](#sveltekit-csrf-errors-in-production-403-cross-site-post-form-submissions-are-forbidden)).
 
 ---
 

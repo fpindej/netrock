@@ -1,11 +1,15 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import * as Alert from '$lib/components/ui/alert';
-	import { RoleManagement, AccountActions, RankRelationBanner } from '$lib/components/admin';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import {
+		RoleManagement,
+		AccountActions,
+		RankRelationBanner
+	} from '#lib/components/admin/index.ts';
 	import { TriangleAlert } from '@lucide/svelte';
-	import type { AdminUser, UserRoleAssignment } from '$lib/types';
-	import type { Cooldown } from '$lib/state';
-	import * as m from '$lib/paraglide/messages';
+	import type { AdminUser, UserRoleAssignment } from '#lib/types/index.ts';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		user: AdminUser;

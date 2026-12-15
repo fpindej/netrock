@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getLocale, overwriteGetLocale } from '$lib/paraglide/runtime';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import type {
 	AssignableRole,
 	AssignedRole,
 	RoleAssignmentLockReason,
 	UserHierarchyRelation,
 	UserRoleAssignment
-} from '$lib/types';
+} from '#lib/types/index.ts';
 import {
 	getAssignableRoleText,
 	getCurrentRoleLockText,

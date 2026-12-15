@@ -2,21 +2,21 @@
 	import '../styles/index.css';
 	import 'flag-icons/css/flag-icons.min.css';
 	import { onMount } from 'svelte';
-	import { initTheme } from '$lib/state/theme.svelte';
-	import * as m from '$lib/paraglide/messages';
-	import { Toaster, toast } from '$lib/components/ui/sonner';
-	import * as Tooltip from '$lib/components/ui/tooltip';
-	import { globalShortcuts } from '$lib/state/shortcuts.svelte';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { initTheme } from '#lib/state/theme.svelte.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import { Toaster, toast } from '#lib/components/ui/sonner/index.ts';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
+	import { globalShortcuts } from '#lib/state/shortcuts.svelte.ts';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '$lib/config';
-	import { logout, createAuthMiddleware } from '$lib/auth';
-	import { initBrowserAuth } from '$lib/api';
-	import { initBackendMonitor } from '$lib/api/backend-monitor';
-	import { ShortcutsHelp } from '$lib/components/layout';
-	import { registerFormDraft } from '$lib/components/auth';
-	import { initHealthCheck } from '$lib/state';
-	import { removeLegacyFormDrafts } from '$lib/utils';
+	import { routes } from '#lib/config/index.ts';
+	import { logout, createAuthMiddleware } from '#lib/auth/index.ts';
+	import { initBrowserAuth } from '#lib/api/index.ts';
+	import { initBackendMonitor } from '#lib/api/backend-monitor.ts';
+	import { ShortcutsHelp } from '#lib/components/layout/index.ts';
+	import { registerFormDraft } from '#lib/components/auth/index.ts';
+	import { initHealthCheck } from '#lib/state/index.ts';
+	import { removeLegacyFormDrafts } from '#lib/utils/index.ts';
 	import { page } from '$app/state';
 
 	let { children } = $props();
@@ -36,7 +36,7 @@
 				toast.error(m.auth_sessionExpired_title(), {
 					description: m.auth_sessionExpired_description()
 				});
-				await invalidateAll();
+				await refreshAll();
 				await goto(resolve(routes.login));
 			})
 		);

@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { Check } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import { cn } from '$lib/utils';
+	import * as m from '#lib/paraglide/messages.js';
+	import { cn } from '#lib/utils/index.ts';
 	import {
 		COUNTRY_CODES,
 		DEFAULT_COUNTRY,

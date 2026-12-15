@@ -1,14 +1,14 @@
 <script lang="ts">
-	import * as Avatar from '$lib/components/ui/avatar';
-	import { Button } from '$lib/components/ui/button';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import * as Avatar from '#lib/components/ui/avatar/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '$lib/config';
-	import * as m from '$lib/paraglide/messages';
-	import type { User } from '$lib/types';
-	import { getShortcutSymbol, ShortcutAction } from '$lib/state/shortcuts.svelte';
-	import { logout } from '$lib/auth';
+	import { routes } from '#lib/config/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { User } from '#lib/types/index.ts';
+	import { getShortcutSymbol, ShortcutAction } from '#lib/state/shortcuts.svelte.ts';
+	import { logout } from '#lib/auth/index.ts';
 
 	interface Props {
 		user: User | null | undefined;
@@ -16,7 +16,7 @@
 
 	let { user }: Props = $props();
 
-	// Avatar URL - stable until user object changes via invalidateAll
+	// Avatar URL - stable until user object changes via refreshAll
 	const avatarUrl = $derived(user?.hasAvatar ? `/api/users/${user.id}/avatar` : null);
 
 	function getInitials(name: string) {

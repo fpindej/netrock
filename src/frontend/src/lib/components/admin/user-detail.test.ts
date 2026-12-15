@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import type { AdminUser, AssignableRole, AssignedRole, UserRoleAssignment } from '$lib/types';
-import { createCooldown } from '$lib/state';
+import type {
+	AdminUser,
+	AssignableRole,
+	AssignedRole,
+	UserRoleAssignment
+} from '#lib/types/index.ts';
+import { createCooldown } from '#lib/state/index.ts';
 import AssignRoleSelect from './AssignRoleSelect.svelte';
 import OpenAssignRoleOptions from './test-fixtures/OpenAssignRoleOptions.svelte';
 import CurrentRoleRow from './CurrentRoleRow.svelte';

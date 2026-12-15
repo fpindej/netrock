@@ -1,19 +1,25 @@
-import type { RoleScope, User } from '$lib/types';
-import { hasPermission, Permissions } from '$lib/utils/permissions';
+import type { Path } from '$app/types';
+import type { RoleScope, User } from '#lib/types/index.ts';
+import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
 
 /**
  * Centralized route path constants.
  * Use these instead of hardcoding path strings to keep navigation targets
  * in sync and make route changes a single-point edit.
+ *
+ * Values are SvelteKit `Path`s (no leading slash), type-checked against the real routes. In
+ * components pass them to `resolve()` from `$app/paths`; server `redirect()` locations prefix
+ * the slash themselves (`/${routes.dashboard}`), since `resolve()` returns relative paths while
+ * a request is being rendered.
  */
 export const routes = {
-	dashboard: '/dashboard',
-	login: '/login',
-	register: '/register',
-	forgotPassword: '/forgot-password',
-	profile: '/profile',
-	settings: '/settings'
-} as const;
+	dashboard: 'dashboard',
+	login: 'login',
+	register: 'register',
+	forgotPassword: 'forgot-password',
+	profile: 'profile',
+	settings: 'settings'
+} as const satisfies Record<string, Path>;
 
 /**
  * Union of all permission string literals from the Permissions object.
@@ -37,18 +43,18 @@ const adminScopes: readonly RoleScope[] = ['Tenant', 'Platform'];
  * command palette, dashboard, and breadcrumbs so that path-permission pairs are never duplicated.
  */
 interface AdminRoute {
-	path: string;
+	path: Path;
 	permission: PermissionValue;
 	scope: RoleScope;
 }
 
 /** Every admin page. Registry order is the order pages are listed in within their section. */
 export const adminRoutes = {
-	users: { path: '/admin/users', permission: Permissions.Users.View, scope: 'Tenant' },
-	roles: { path: '/admin/roles', permission: Permissions.Roles.View, scope: 'Tenant' },
-	jobs: { path: '/admin/jobs', permission: Permissions.Jobs.View, scope: 'Platform' },
+	users: { path: 'admin/users', permission: Permissions.Users.View, scope: 'Tenant' },
+	roles: { path: 'admin/roles', permission: Permissions.Roles.View, scope: 'Tenant' },
+	jobs: { path: 'admin/jobs', permission: Permissions.Jobs.View, scope: 'Platform' },
 	oauthProviders: {
-		path: '/admin/oauth-providers',
+		path: 'admin/oauth-providers',
 		permission: Permissions.OAuthProviders.View,
 		scope: 'Platform'
 	}

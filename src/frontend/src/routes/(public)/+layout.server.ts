@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
-import * as m from '$lib/paraglide/messages';
+import * as m from '#lib/paraglide/messages.js';
 import type { LayoutServerLoad } from './$types';
-import { SERVER_CONFIG } from '$lib/config/server';
+import { SERVER_CONFIG } from '#lib/config/server.ts';
 
 export const load: LayoutServerLoad = async ({ parent }) => {
 	const { backendError } = await parent();

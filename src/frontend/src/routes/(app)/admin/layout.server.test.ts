@@ -74,7 +74,8 @@ const EVENT_DEFAULTS = {
 		getAll: vi.fn(() => []),
 		set: vi.fn(),
 		delete: vi.fn(),
-		serialize: vi.fn()
+		serialize: vi.fn(),
+		parse: vi.fn()
 	},
 	fetch: vi.fn() as typeof fetch,
 	getClientAddress: () => '127.0.0.1',

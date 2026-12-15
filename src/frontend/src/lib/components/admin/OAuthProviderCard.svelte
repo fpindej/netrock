@@ -1,18 +1,18 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
-	import { FieldError } from '$lib/components/common';
-	import { Switch } from '$lib/components/ui/switch';
-	import { ProviderIcon } from '$lib/components/oauth';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
-	import { createCooldown, createFieldShakes } from '$lib/state';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { FieldError } from '#lib/components/common/index.ts';
+	import { Switch } from '#lib/components/ui/switch/index.ts';
+	import { ProviderIcon } from '#lib/components/oauth/index.ts';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
+	import { createCooldown, createFieldShakes } from '#lib/state/index.ts';
 	import { Loader2 } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import type { OAuthProviderConfig } from '$lib/types';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { OAuthProviderConfig } from '#lib/types/index.ts';
 
 	interface Props {
 		provider: OAuthProviderConfig;
@@ -55,7 +55,7 @@
 		if (response.ok) {
 			clientSecret = '';
 			toast.success(m.admin_oauthProviders_saveSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

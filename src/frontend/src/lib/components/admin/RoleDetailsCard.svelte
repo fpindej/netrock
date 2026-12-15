@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { FieldError, ReadOnlyNotice } from '$lib/components/common';
-	import * as Card from '$lib/components/ui/card';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
+	import { FieldError, ReadOnlyNotice } from '#lib/components/common/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
 	import { Loader2, Save } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
-	import { createFieldShakes } from '$lib/state';
-	import type { Cooldown } from '$lib/state';
-	import { buildUpdateRoleBody } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
+	import { createFieldShakes } from '#lib/state/index.ts';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import { buildUpdateRoleBody } from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
@@ -52,7 +52,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_roles_updateSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

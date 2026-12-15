@@ -2,7 +2,7 @@
  * Browser-side middleware that detects backend unavailability from API responses.
  *
  * When any `browserClient` request returns 502 or 503, marks the health state
- * as offline and triggers `invalidateAll()` immediately. The (app) layout's
+ * as offline and triggers `refreshAll()` immediately. The (app) layout's
  * server load throws 503, showing the error page with auto-recovery - instead
  * of letting each component show a confusing generic error toast.
  *
@@ -12,8 +12,8 @@
  * Client-only - never import in `.server.ts` files (pulls in health state
  * which is a client-only singleton).
  */
-import { invalidateAll } from '$app/navigation';
-import { healthState } from '$lib/state/health.svelte';
+import { refreshAll } from '$app/navigation';
+import { healthState } from '#lib/state/health.svelte.ts';
 import { browserClient } from './client';
 
 let initialized = false;
@@ -31,7 +31,7 @@ export function initBackendMonitor(): void {
 			if (response.status === 502 || response.status === 503) {
 				healthState.online = false;
 				healthState.checked = true;
-				invalidateAll();
+				refreshAll();
 			}
 			return undefined;
 		}

@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { PageHeader } from '$lib/components/common';
-	import { ProfileForm, AccountDetails } from '$lib/components/profile';
+	import { PageHeader } from '#lib/components/common/index.ts';
+	import { ProfileForm, AccountDetails } from '#lib/components/profile/index.ts';
 	import type { PageData } from './$types';
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 
 	let { data }: { data: PageData } = $props();
 </script>

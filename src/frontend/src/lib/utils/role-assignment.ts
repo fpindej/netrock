@@ -5,14 +5,14 @@
  * nothing here decides what the caller may do.
  */
 
-import * as m from '$lib/paraglide/messages';
+import * as m from '#lib/paraglide/messages.js';
 import type {
 	AssignableRole,
 	AssignedRole,
 	RoleAssignmentLockReason,
 	UserHierarchyRelation,
 	UserRoleAssignment
-} from '$lib/types';
+} from '#lib/types/index.ts';
 import { formatMissingPermissions } from './role-ladder';
 import { formatRoleNamesAnd } from './role-placement';
 

@@ -1,10 +1,10 @@
 <script lang="ts">
 	import Cropper from 'svelte-easy-crop';
 	import type { CropArea } from 'svelte-easy-crop';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Slider } from '$lib/components/ui/slider';
-	import * as m from '$lib/paraglide/messages';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Slider } from '#lib/components/ui/slider/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		previewUrl: string;

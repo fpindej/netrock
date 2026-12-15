@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { Separator } from '$lib/components/ui/separator';
-	import { UserDetailCards, AuditTrailCard } from '$lib/components/admin';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
+	import { UserDetailCards, AuditTrailCard } from '#lib/components/admin/index.ts';
 	import { EyeOff } from '@lucide/svelte';
-	import { hasPermission, Permissions } from '$lib/utils';
-	import { setDynamicLabel, clearDynamicLabel } from '$lib/state/breadcrumb.svelte';
-	import * as m from '$lib/paraglide/messages';
+	import { hasPermission, Permissions } from '#lib/utils/index.ts';
+	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

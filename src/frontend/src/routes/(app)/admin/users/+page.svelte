@@ -2,14 +2,14 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { PageHeader } from '$lib/components/common';
-	import * as Card from '$lib/components/ui/card';
-	import { Input } from '$lib/components/ui/input';
-	import { Button } from '$lib/components/ui/button';
-	import { UserTable, Pagination, CreateUserDialog } from '$lib/components/admin';
+	import { PageHeader } from '#lib/components/common/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { UserTable, Pagination, CreateUserDialog } from '#lib/components/admin/index.ts';
 	import { Search, UserPlus } from '@lucide/svelte';
-	import { hasPermission, Permissions } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	import { hasPermission, Permissions } from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -28,7 +28,7 @@
 	function handleSearch(value: string) {
 		clearTimeout(searchTimeout);
 		searchTimeout = setTimeout(() => {
-			const params = new SvelteURLSearchParams(page.url.searchParams);
+			const params = new SvelteURLSearchParams(page.url.search);
 			if (value) {
 				params.set('search', value);
 			} else {
@@ -36,19 +36,20 @@
 			}
 			params.delete('page');
 			const query = params.toString();
+			// reset: false keeps focus in the search box (and the scroll position) while typing
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- page.url.pathname is already resolved
 			goto(`${page.url.pathname}${query ? `?${query}` : ''}`, {
-				replaceState: true,
-				keepFocus: true
+				replace: true,
+				reset: false
 			});
 		}, 300);
 	}
 
 	function handlePageChange(newPage: number) {
-		const params = new SvelteURLSearchParams(page.url.searchParams);
+		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('page', String(newPage));
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- page.url.pathname is already resolved
-		goto(`${page.url.pathname}?${params.toString()}`, { replaceState: true });
+		goto(`${page.url.pathname}?${params.toString()}`, { replace: true });
 	}
 </script>
 

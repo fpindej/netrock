@@ -1,10 +1,15 @@
 <script lang="ts">
-	import * as Sidebar from '$lib/components/ui/sidebar';
-	import { AppSidebar, Header, ContentHeader, CommandPalette } from '$lib/components/layout';
-	import { EmailVerificationBanner } from '$lib/components/auth';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+	import {
+		AppSidebar,
+		Header,
+		ContentHeader,
+		CommandPalette
+	} from '#lib/components/layout/index.ts';
+	import { EmailVerificationBanner } from '#lib/components/auth/index.ts';
 	import { page } from '$app/state';
-	import { invalidateAll } from '$app/navigation';
-	import { healthState } from '$lib/state';
+	import { refreshAll } from '$app/navigation';
+	import { healthState } from '#lib/state/index.ts';
 
 	let { children, data } = $props();
 
@@ -14,7 +19,7 @@
 	let wasOnline = false;
 	$effect(() => {
 		if (healthState.checked && wasOnline && !healthState.online) {
-			invalidateAll();
+			refreshAll();
 		}
 		if (healthState.checked) wasOnline = healthState.online;
 	});

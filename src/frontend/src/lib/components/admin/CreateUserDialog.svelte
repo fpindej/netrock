@@ -1,15 +1,15 @@
 <script lang="ts">
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import { Label } from '$lib/components/ui/label';
-	import { FieldError } from '$lib/components/common';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import { FieldError } from '#lib/components/common/index.ts';
 	import { Loader2 } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
-	import { createCooldown, createFieldShakes } from '$lib/state';
-	import * as m from '$lib/paraglide/messages';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
+	import { createCooldown, createFieldShakes } from '#lib/state/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		open: boolean;
@@ -52,7 +52,7 @@
 			toast.success(m.admin_users_inviteSuccess());
 			resetForm();
 			open = false;
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

@@ -6,7 +6,7 @@
  * is never guessed.
  */
 
-import type { AdminRole, RolePlacementOption } from '$lib/types';
+import type { AdminRole, RolePlacementOption } from '#lib/types/index.ts';
 import { getRoleLadderLevels } from './role-ladder';
 import { getPlacementOptionKind } from './role-placement';
 

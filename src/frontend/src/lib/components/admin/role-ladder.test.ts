@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import type { AdminRole, CallerRoleAuthority, RolePlacementOption } from '$lib/types';
+import type { AdminRole, CallerRoleAuthority, RolePlacementOption } from '#lib/types/index.ts';
 import RoleLadder from './RoleLadder.svelte';
 import RoleLadderItem from './RoleLadderItem.svelte';
 import RoleAuthorityBanner from './RoleAuthorityBanner.svelte';
@@ -8,7 +8,7 @@ import RankRulesPanel from './RankRulesPanel.svelte';
 import RolePlacementPicker from './RolePlacementPicker.svelte';
 import RoleLadderSection from './RoleLadderSection.svelte';
 import NoAuthorityLevel from './NoAuthorityLevel.svelte';
-import { NO_ROLE_DROP_TARGETS } from '$lib/utils';
+import { NO_ROLE_DROP_TARGETS } from '#lib/utils/index.ts';
 import type { RoleLadderDrag } from './role-drag';
 
 // Server-rendered markup contracts for the roles page ladder and the Move dialog body: they guard

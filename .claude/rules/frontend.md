@@ -5,30 +5,30 @@ paths:
 
 # Frontend rules
 
-Extends the CLAUDE.md hard rules. Copy the nearest existing feature (forms: `$lib/components/settings/ChangePasswordForm.svelte`; detail page with secondary data: `routes/(app)/admin/roles/[id]/`). Page wiring and nav: `/new-page` (`.claude/skills/new-page/SKILL.md`).
+Extends the CLAUDE.md hard rules. Copy the nearest existing feature (forms: `#lib/components/settings/ChangePasswordForm.svelte`; detail page with secondary data: `routes/(app)/admin/roles/[id]/`). Page wiring and nav: `/new-page` (`.claude/skills/new-page/SKILL.md`).
 
 ## API and errors
 
 - API-first: if the backend lacks data you need, propose the endpoint; do not work around it.
-- Types come from `$lib/api/v1.d.ts` (generated: `/gen-types`, `.claude/skills/gen-types/SKILL.md`) aliased in `$lib/types`. Server loads use `createApiClient(fetch, url.origin)`; client code uses `browserClient`.
-- File uploads use native `fetch()` + `FormData`, not `browserClient` (openapi-fetch breaks multipart); `invalidateAll()` after success.
+- Types come from `#lib/api/v1.d.ts` (generated: `/gen-types`, `.claude/skills/gen-types/SKILL.md`) aliased in `#lib/types/index.ts`. Server loads use `createApiClient(fetch, url.origin)`; client code uses `browserClient`.
+- File uploads use native `fetch()` + `FormData`, not `browserClient` (openapi-fetch breaks multipart); `refreshAll()` after success.
 - Branch on the ProblemDetails `code`, never on `detail` text: `getErrorMessage(error, fallback, messagesByCode)` / `getErrorCode()`; unknown codes fall back to `detail`, `title`, then the fallback. Forms with validation and rate limits use `handleMutationError()` with `createCooldown()`/`createFieldShakes()`.
-- Auth middleware (`$lib/auth/middleware.ts`) refreshes only on a 401 with code `auth_not_authenticated` (or a body-less 401 on `HEAD`), deduplicates the refresh, and replays once from a pristine clone captured in `onRequest` (safe for all methods: the challenge fires before the endpoint runs). Business 401s (wrong password, 2FA code) are never refreshed. Never retry with the already-sent `Request`: SvelteKit's server `fetch` mutates it with the stale cookie.
+- Auth middleware (`#lib/auth/middleware.ts`) refreshes only on a 401 with code `auth_not_authenticated` (or a body-less 401 on `HEAD`), deduplicates the refresh, and replays once from a pristine clone captured in `onRequest` (safe for all methods: the challenge fires before the endpoint runs). Business 401s (wrong password, 2FA code) are never refreshed. Never retry with the already-sent `Request`: SvelteKit's server `fetch` mutates it with the stale cookie.
 - Secondary fetch failures return `[]` plus a `*LoadFailed` flag that the component must show as an `Alert`; only the primary entity failure throws.
-- `$lib/config/server.ts` (`$env/dynamic/private`) is server-only; never export it from the `$lib/config` barrel.
+- Server env vars are declared in `src/env.ts` (`defineEnvVars`, dynamic and private, so read at runtime) and read through `#lib/config/server.ts` (`$app/env/private`), which is server-only; never export it from the `#lib/config/index.ts` barrel.
 
 ## Admin pages and navigation
 
-- `adminRoutes` in `$lib/config/routes.ts` pairs each admin path with its permission and `scope` (`'Tenant'` = Administration, `'Platform'` = Platform); the scope must equal the backend `[PermissionScope]` of the permission's class (`routes.test.ts` parses `AppPermissions.cs`).
-- Labels and icons come from `adminPageNav` in `$lib/components/layout/admin-nav.ts`. Sidebar, command palette and dashboard list pages through `getAdminSections(user)`; section links open `getAdminSectionLanding(user, scope)` and hide when it is `undefined`.
+- `adminRoutes` in `#lib/config/routes.ts` pairs each admin path with its permission and `scope` (`'Tenant'` = Administration, `'Platform'` = Platform); the scope must equal the backend `[PermissionScope]` of the permission's class (`routes.test.ts` parses `AppPermissions.cs`).
+- Labels and icons come from `adminPageNav` in `#lib/components/layout/admin-nav.ts`. Sidebar, command palette and dashboard list pages through `getAdminSections(user)`; section links open `getAdminSectionLanding(user, scope)` and hide when it is `undefined`.
 - Breadcrumbs: every new page needs `segmentLabels` and `segmentHrefs` entries in `ContentHeader.svelte` (not type-checked).
-- Page guards: `if (!hasPermission(user, adminRoutes.X.permission)) throw redirect(303, routes.dashboard)`. Frontend guards are UX only; the backend is authoritative.
+- Page guards: `` if (!hasPermission(user, adminRoutes.X.permission)) throw redirect(303, `/${routes.dashboard}`) ``. Frontend guards are UX only; the backend is authoritative.
 - Roles admin UI target (#603 decision; the current rank fields and `admin_roles_rank*` strings are not migrated yet): new roles UI work shows role order as levels, never rank numbers, sliders or number fields. Ties are one shared level, rank 0 is "No authority" (where new roles start), roles move by relative placement through the server (clients never do rank arithmetic). The only number is a read-only "API rank: N" line on role detail. The backend keeps integer `rank` in every response.
 
 ## i18n
 
-- Keys `{domain}_{feature}_{element}`, in the matching feature file under every locale dir in `src/messages/` (en, cs). Nav labels are `nav_*`. `import * as m from '$lib/paraglide/messages'`.
-- Counts need plural variants (`declarations`/`selectors`/`match`; en `one`/`other`, cs `one`/`few`/`many`/`other`); copy `admin_roles_userCountLabel` (`plurals.test.ts` guards). Format dates and numbers with `getLocale()` from `$lib/paraglide/runtime`, never a bare `toLocaleString()`.
+- Keys `{domain}_{feature}_{element}`, in the matching feature file under every locale dir in `src/messages/` (en, cs). Nav labels are `nav_*`. `import * as m from '#lib/paraglide/messages.js'`.
+- Counts need plural variants (`declarations`/`selectors`/`match`; en `one`/`other`, cs `one`/`few`/`many`/`other`); copy `admin_roles_userCountLabel` (`plurals.test.ts` guards). Format dates and numbers with `getLocale()` from `#lib/paraglide/runtime.js`, never a bare `toLocaleString()`.
 - Locales live in `project.inlang/settings.json`; its plugins load from `./node_modules/` (pinned devDependencies), never a CDN URL (`src/inlang-settings.test.ts`).
 - `pnpm run check` compiles Paraglide first and must report 0 errors.
 
@@ -49,12 +49,14 @@ Mobile-first: base styles at 320px, then `sm:`/`md:`/`lg:`/`xl:`. Verify at 320,
 
 ## Code
 
-- Reactive state only in `.svelte.ts` files under `$lib/state/`; pure helpers stay in `.ts`.
+- SvelteKit 3: the Kit config (adapter, CSP) lives in the `sveltekit({...})` plugin in `vite.config.ts` (there is no `svelte.config.js`). Imports use the `#lib/*` subpath import from `package.json` with the file extension: `#lib/utils/index.ts`, `#lib/components/ui/button/index.ts`, `.svelte` for components, `.js` for Paraglide output and `#lib/api/v1.js` for the generated types. Use `$app/env` (not `$app/environment`), `$app/state` (not `$app/stores`) and `refreshAll` (not `invalidateAll`).
+- `routes` and `adminRoutes[*].path` in `#lib/config/routes.ts` are Kit `Path` values without a leading slash: components use `resolve(routes.x)`, server `redirect()` uses `` `/${routes.x}` `` (never `resolve()` on the server: it returns relative paths during a request). `goto()` only takes internal routes; external navigation uses `window.location.href`. `redirect()` to another origin needs Kit's `external` opt-in; none exists today, keep it that way unless a flow truly requires it.
+- Reactive state only in `.svelte.ts` files under `#lib/state/`; pure helpers stay in `.ts`.
 - `noUncheckedIndexedAccess` is on: guard index access.
 - ESLint runs type-aware on every `.ts` and `.svelte` file with `@typescript-eslint/no-unnecessary-condition` as an error (shadcn `ui/` excluded): drop `?.`/`??` on values the types say are present; guard globals the DOM types declare but SSR or restricted browsers lack with an explicit `typeof` check.
 
 ## Tests
 
-- Vitest, co-located `foo.test.ts`, explicit `import { describe, it, expect, vi } from 'vitest'`. Environment is `node` with `restoreMocks: true`; `src/test-setup.ts` mocks `$app/navigation`, `$app/paths`, `$app/environment` and `$app/state` globally; mock `$env/*` per test.
+- Vitest, co-located `foo.test.ts`, explicit `import { describe, it, expect, vi } from 'vitest'`. Environment is `node` with `restoreMocks: true`; `src/test-setup.ts` mocks `$app/navigation`, `$app/paths` (`resolve` mirrors Kit), `$app/env` and `$app/state` globally; mock `#lib/config/server.ts` per test. `vi.mock` paths use the same `#lib/...` specifier, extension included, as the import.
 - No DOM environment is installed. Component tests render with `render()` from `svelte/server` and assert on the HTML (copy `lib/components/ui/sidebar/sidebar.test.ts`). Load functions are tested directly (`page.server.test.ts` / `layout.server.test.ts` next to the route).
 - No conditional tests, no `any` in tests, no new test frameworks or packages without asking.

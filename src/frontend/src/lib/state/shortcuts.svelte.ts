@@ -1,5 +1,5 @@
-import { IS_MAC } from '$lib/utils/platform';
-import * as m from '$lib/paraglide/messages';
+import { IS_MAC } from '#lib/utils/platform.ts';
+import * as m from '#lib/paraglide/messages.js';
 
 // --- State ---
 

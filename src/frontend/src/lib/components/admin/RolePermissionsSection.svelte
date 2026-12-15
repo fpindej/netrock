@@ -1,23 +1,23 @@
 <script lang="ts">
-	import { ReadOnlyNotice } from '$lib/components/common';
-	import * as Card from '$lib/components/ui/card';
-	import * as Alert from '$lib/components/ui/alert';
-	import { Button } from '$lib/components/ui/button';
-	import { RolePermissionEditor } from '$lib/components/admin';
+	import { ReadOnlyNotice } from '#lib/components/common/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { RolePermissionEditor } from '#lib/components/admin/index.ts';
 	import { Loader2, Save, TriangleAlert } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
-	import type { Cooldown } from '$lib/state';
-	import type { PermissionGroup, RoleScope } from '$lib/types';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import type { PermissionGroup, RoleScope } from '#lib/types/index.ts';
 	import {
 		formatRoleNamesAnd,
 		getAssignablePermissionGroups,
 		getDisplayedRolePermissions,
 		getHiddenPlatformGroupNames,
 		getRolePermissionsToSave
-	} from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	} from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
@@ -87,7 +87,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_roles_permissionsSaved());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

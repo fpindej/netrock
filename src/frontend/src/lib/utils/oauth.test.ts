@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api/index.ts', () => ({
 	browserClient: {
 		POST: vi.fn()
 	}
 }));
 
-vi.mock('$lib/components/ui/sonner', () => ({
+vi.mock('#lib/components/ui/sonner/index.ts', () => ({
 	toast: {
 		error: vi.fn()
 	}
 }));
 
-vi.mock('$lib/paraglide/messages', () => ({
+vi.mock('#lib/paraglide/messages.js', () => ({
 	oauth_challengeError: vi.fn(() => 'Challenge error')
 }));
 
-import { browserClient } from '$lib/api';
-import { toast } from '$lib/components/ui/sonner';
+import { browserClient } from '#lib/api/index.ts';
+import { toast } from '#lib/components/ui/sonner/index.ts';
 import { startOAuthChallenge } from './oauth';
 
 const mockPost = vi.mocked(browserClient.POST);

@@ -1,22 +1,22 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage, handleMutationError } from '$lib/api';
-	import { cn } from '$lib/utils';
-	import { createShake, createCooldown } from '$lib/state';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
+	import { cn } from '#lib/utils/index.ts';
+	import { createShake, createCooldown } from '#lib/state/index.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '$lib/config';
+	import { routes } from '#lib/config/index.ts';
 	import { onMount } from 'svelte';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import * as Form from '$lib/components/ui/form';
-	import { PhoneInput } from '$lib/components/ui/phone-input';
-	import { AuthShell, TurnstileWidget } from '$lib/components/auth';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import * as Form from '#lib/components/ui/form/index.ts';
+	import { PhoneInput } from '#lib/components/ui/phone-input/index.ts';
+	import { AuthShell, TurnstileWidget } from '#lib/components/auth/index.ts';
 	import { registerFormDraft } from './register-draft';
-	import { OAuthProviderButtons } from '$lib/components/oauth';
-	import * as m from '$lib/paraglide/messages';
-	import { toast } from '$lib/components/ui/sonner';
+	import { OAuthProviderButtons } from '#lib/components/oauth/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
 	import { Loader2 } from '@lucide/svelte';
-	import { registerSchema } from '$lib/schemas/auth';
+	import { registerSchema } from '#lib/schemas/auth.ts';
 	import { superForm, defaults, setError } from 'sveltekit-superforms';
 	import { zod } from 'sveltekit-superforms/adapters/zod4';
 

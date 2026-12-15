@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
-import type { paths } from '$lib/api/v1';
-import { SERVER_CONFIG } from '$lib/config/server';
-import { isFetchErrorWithCode } from '$lib/api';
+import type { paths } from '#lib/api/v1.js';
+import { SERVER_CONFIG } from '#lib/config/server.ts';
+import { isFetchErrorWithCode } from '#lib/api/index.ts';
 
 /**
  * Strips the `/api/` prefix from a generated API path to produce the proxy
@@ -80,7 +80,11 @@ function isOriginAllowed(request: Request, url: URL): boolean {
 	// Browsers always send Origin on cross-origin requests and on same-origin
 	// POST/PUT/PATCH/DELETE. A missing Origin on an unsafe method means either
 	// a same-origin request from an older browser or a non-browser client,
-	// both are safe to allow through.
+	// both are safe to allow through. SvelteKit's own CSRF check runs first and
+	// rejects form, multipart, text/plain and bodiless unsafe requests whose
+	// Origin is missing or differs from the served origin (ALLOWED_ORIGINS does
+	// not relax it), so this function only decides requests with other content
+	// types such as JSON.
 	if (!origin) {
 		return true;
 	}
@@ -104,8 +108,9 @@ function filterRequestHeaders(source: Headers, clientAddress: string): Headers {
 
 	// Pass the real client IP so the backend can partition rate limits per user.
 	// SvelteKit resolves this from the connecting socket by default. When behind
-	// a reverse proxy (nginx, Caddy), set the XFF_DEPTH env var to the number of
-	// trusted proxy hops so getClientAddress() reads the real IP from X-Forwarded-For.
+	// a reverse proxy (nginx, Caddy), set ADDRESS_HEADER=x-forwarded-for (and
+	// XFF_DEPTH to the number of trusted proxy hops if more than one) so
+	// getClientAddress() reads the real IP from X-Forwarded-For.
 	// See: https://svelte.dev/docs/kit/adapter-node#environment-variables-xff-depth
 	filtered.set('x-forwarded-for', clientAddress);
 

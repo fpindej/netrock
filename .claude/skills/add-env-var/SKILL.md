@@ -22,9 +22,10 @@ Copy `src/backend/MyProject.Infrastructure/Features/Jobs/Options/JobSchedulingOp
 
 ## Frontend value
 
-Copy the `TURNSTILE_SITE_KEY` flow: `src/frontend/src/lib/config/server.ts` (`SERVER_CONFIG`, `$env/dynamic/private`) -> `src/frontend/src/routes/(public)/+layout.server.ts` -> page data.
+Copy the `TURNSTILE_SITE_KEY` flow: declare the variable in `src/frontend/src/env.ts` (`defineEnvVars`; a `schema` function that passes `undefined` through (`(input) => input`, as in `src/env.ts`) makes it optional; without a schema it must be set) -> `src/frontend/src/lib/config/server.ts` (`SERVER_CONFIG`, imports it from `$app/env/private`) -> `src/frontend/src/routes/(public)/+layout.server.ts` -> page data.
 
-- Server-only values go in `SERVER_CONFIG`. Never re-export `server.ts` from the `$lib/config` barrel; `index.ts` is client-safe only.
+- Server-only values go in `SERVER_CONFIG`. Never re-export `server.ts` from the `#lib/config/index.ts` barrel; `index.ts` is client-safe only.
 - Values the browser needs are read at runtime on the server and passed through SSR layout data, so one image works in every environment. Prefer this to build-time `PUBLIC_*` vars.
-- No `$env/static/public` var exists today. Adding one would need `ARG` + `ENV` in `src/frontend/Dockerfile` before `pnpm run build`, plus a `--build-arg` in `.github/workflows/docker.yml`.
+- Variables are dynamic and private by default, so they are read when the server starts. No `static: true` or `public: true` var exists today. A `static` one is inlined at build time and would need `ARG` + `ENV` in `src/frontend/Dockerfile` before `pnpm run build`, plus a `--build-arg` in `.github/workflows/docker.yml`.
+- adapter-node settings (`ORIGIN`, `PROTOCOL_HEADER`, `HOST_HEADER`, `ADDRESS_HEADER`, `XFF_DEPTH`, `BODY_SIZE_LIMIT`) are read by the adapter itself; do not declare them in `src/env.ts`.
 - Add every var to `src/frontend/.env.example` (documented placeholder) and `src/frontend/.env.test` (a valid value: CI copies `.env.test` to `.env` before the frontend checks).

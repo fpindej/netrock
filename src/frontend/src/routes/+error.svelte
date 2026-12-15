@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '$lib/config';
-	import { Button } from '$lib/components/ui/button';
-	import * as Card from '$lib/components/ui/card';
+	import { routes } from '#lib/config/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
 	import {
 		Ghost,
 		Ban,
@@ -16,8 +16,8 @@
 		LoaderCircle,
 		type LucideIcon
 	} from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import { healthState } from '$lib/state';
+	import * as m from '#lib/paraglide/messages.js';
+	import { healthState } from '#lib/state/index.ts';
 
 	function getErrorContent(status: number): {
 		title: () => string;
@@ -78,14 +78,14 @@
 	let is503 = $derived(status === 503);
 
 	// Auto-recover: when health polling detects the backend is back, reload.
-	// invalidateAll re-runs server loads - if they succeed, SvelteKit exits the
+	// refreshAll re-runs server loads - if they succeed, SvelteKit exits the
 	// error boundary automatically. The hard reload is only a fallback for when
 	// the boundary doesn't clear (e.g. stale client state).
 	let recovering = $state(false);
 	$effect(() => {
 		if (is503 && healthState.online && !recovering) {
 			recovering = true;
-			invalidateAll().then(() => {
+			refreshAll().then(() => {
 				if (page.status === 503) window.location.reload();
 			});
 		}

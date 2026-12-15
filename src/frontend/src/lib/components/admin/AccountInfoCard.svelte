@@ -1,10 +1,10 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import * as AlertDialog from '$lib/components/ui/alert-dialog';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
-	import { Textarea } from '$lib/components/ui/textarea';
-	import { Label } from '$lib/components/ui/label';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Textarea } from '#lib/components/ui/textarea/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
 	import {
 		Hash,
 		User as UserIcon,
@@ -19,13 +19,13 @@
 		Loader2,
 		EyeOff
 	} from '@lucide/svelte';
-	import { InfoItem } from '$lib/components/profile';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
-	import type { AdminUser } from '$lib/types';
-	import type { Cooldown } from '$lib/state';
-	import * as m from '$lib/paraglide/messages';
+	import { InfoItem } from '#lib/components/profile/index.ts';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
+	import type { AdminUser } from '#lib/types/index.ts';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		user: AdminUser;
@@ -51,7 +51,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_userDetail_verifyEmailSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
@@ -72,7 +72,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_userDetail_disable2faSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

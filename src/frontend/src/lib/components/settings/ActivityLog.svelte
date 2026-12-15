@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '$lib/components/common';
-	import * as Card from '$lib/components/ui/card';
-	import { Timeline, TimelineItem, TimelineContent } from '$lib/components/ui/timeline';
-	import { browserClient } from '$lib/api/client';
+	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '#lib/components/common/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Timeline, TimelineItem, TimelineContent } from '#lib/components/ui/timeline/index.ts';
+	import { browserClient } from '#lib/api/client.ts';
 	import { History } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import type { AuditEvent } from '$lib/types';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { AuditEvent } from '#lib/types/index.ts';
 	import {
 		getAuditActionLabel,
 		getAuditActionVariant,
 		formatAuditDate,
 		getAuditDescription
-	} from '$lib/utils/audit';
+	} from '#lib/utils/audit.ts';
 
 	let events = $state<AuditEvent[]>([]);
 	let loading = $state(true);

@@ -1,8 +1,13 @@
-import { invalidateAll } from '$app/navigation';
-import { browserClient, getErrorCode, getErrorMessage, handleMutationError } from '$lib/api';
-import type { RolePlacementOption } from '$lib/types';
-import { cn } from '$lib/utils';
-import * as m from '$lib/paraglide/messages';
+import { refreshAll } from '$app/navigation';
+import {
+	browserClient,
+	getErrorCode,
+	getErrorMessage,
+	handleMutationError
+} from '#lib/api/index.ts';
+import type { RolePlacementOption } from '#lib/types/index.ts';
+import { cn } from '#lib/utils/index.ts';
+import * as m from '#lib/paraglide/messages.js';
 import { rolePlacementErrorMessages } from './role-errors';
 
 /**
@@ -66,7 +71,7 @@ export async function submitRolePlacement(
 		}
 	});
 	if (response.ok) {
-		await invalidateAll();
+		await refreshAll();
 		return { status: 'moved' };
 	}
 
@@ -81,11 +86,11 @@ export async function submitRolePlacement(
 	if (message === undefined) return { status: 'handled' };
 	const code = getErrorCode(error);
 	if (code === ROLE_GONE_CODE) {
-		await invalidateAll();
+		await refreshAll();
 		return { status: 'gone', message };
 	}
 	if (code === null || !STALE_PLACEMENT_CODES.has(code)) return { status: 'failed', message };
-	const [options] = await Promise.all([loadRolePlacements(roleId), invalidateAll()]);
+	const [options] = await Promise.all([loadRolePlacements(roleId), refreshAll()]);
 	return { status: 'stale', message, options };
 }
 

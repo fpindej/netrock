@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { invalidateAll } from '$app/navigation';
-import type { RolePlacementOption } from '$lib/types';
+import { refreshAll } from '$app/navigation';
+import type { RolePlacementOption } from '#lib/types/index.ts';
 import type { RolePlacementResult } from './role-placement';
 import type { RoleDragPointerView, RoleDragState } from './role-drag';
 
@@ -11,8 +11,8 @@ const { GET, PUT, toastError, toastSuccess } = vi.hoisted(() => ({
 	toastSuccess: vi.fn()
 }));
 
-vi.mock('$lib/api/client', () => ({ browserClient: { GET, PUT } }));
-vi.mock('$lib/components/ui/sonner', () => ({
+vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET, PUT } }));
+vi.mock('#lib/components/ui/sonner/index.ts', () => ({
 	toast: { error: toastError, success: toastSuccess }
 }));
 
@@ -121,7 +121,7 @@ describe('createRoleDrag', () => {
 			params: { path: { id: AUDITOR.id } },
 			body: { anchorRoleId: 'role-user', placement: 'SameAs' }
 		});
-		expect(invalidateAll).toHaveBeenCalled();
+		expect(refreshAll).toHaveBeenCalled();
 		expect(toastSuccess).toHaveBeenCalledWith('Auditor moved');
 		expect(states).toEqual(['loading', 'ready', 'saving', 'idle']);
 		expect(announced.at(-1)).toBe('Auditor moved');
@@ -155,7 +155,7 @@ describe('createRoleDrag', () => {
 		await drag.drop(2);
 
 		const message = 'Roles changed while you were editing. Choose the place again.';
-		expect(invalidateAll).toHaveBeenCalled();
+		expect(refreshAll).toHaveBeenCalled();
 		expect(GET).toHaveBeenCalledTimes(2);
 		expect(toastError).toHaveBeenCalledWith(message);
 		expect(announced.at(-1)).toBe(message);
@@ -173,7 +173,7 @@ describe('createRoleDrag', () => {
 		expect(toastError).toHaveBeenCalledWith(
 			'There is no room at that place. Choose another place.'
 		);
-		expect(invalidateAll).not.toHaveBeenCalled();
+		expect(refreshAll).not.toHaveBeenCalled();
 	});
 
 	it('reloads the roles list when the role no longer exists', async () => {
@@ -184,7 +184,7 @@ describe('createRoleDrag', () => {
 
 		await drag.drop(2);
 
-		expect(invalidateAll).toHaveBeenCalled();
+		expect(refreshAll).toHaveBeenCalled();
 		expect(toastError).toHaveBeenCalledWith('This role no longer exists.');
 		expect(drag.state).toBe(IDLE_ROLE_DRAG);
 	});

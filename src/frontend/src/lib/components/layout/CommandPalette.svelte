@@ -1,16 +1,20 @@
 <script lang="ts">
-	import * as Command from '$lib/components/ui/command';
+	import * as Command from '#lib/components/ui/command/index.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, getAdminSections, routes } from '$lib/config';
-	import { shortcutsState, ShortcutAction, getShortcutSymbol } from '$lib/state/shortcuts.svelte';
-	import { toggleTheme } from '$lib/state/theme.svelte';
-	import { logout } from '$lib/auth';
-	import * as m from '$lib/paraglide/messages';
+	import { adminRoutes, getAdminSections, routes } from '#lib/config/index.ts';
+	import {
+		shortcutsState,
+		ShortcutAction,
+		getShortcutSymbol
+	} from '#lib/state/shortcuts.svelte.ts';
+	import { toggleTheme } from '#lib/state/theme.svelte.ts';
+	import { logout } from '#lib/auth/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { LayoutDashboard, User, Settings, Sun, LogOut } from '@lucide/svelte';
 	import { adminPageNav } from './admin-nav';
 	import type { LucideIcon } from '@lucide/svelte';
-	import type { RoleScope, User as UserType } from '$lib/types';
+	import type { RoleScope, User as UserType } from '#lib/types/index.ts';
 
 	interface Props {
 		user: UserType | null | undefined;

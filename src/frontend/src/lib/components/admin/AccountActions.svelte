@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { Button } from '$lib/components/ui/button';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import * as AlertDialog from '$lib/components/ui/alert-dialog';
-	import { Separator } from '$lib/components/ui/separator';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.ts';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { adminRoutes } from '$lib/config';
+	import { adminRoutes } from '#lib/config/index.ts';
 	import { Loader2, Lock, Unlock, Trash2, KeyRound } from '@lucide/svelte';
-	import type { AdminUser } from '$lib/types';
-	import type { Cooldown } from '$lib/state';
-	import * as m from '$lib/paraglide/messages';
+	import type { AdminUser } from '#lib/types/index.ts';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		user: AdminUser;
@@ -40,7 +40,7 @@
 			// Close before the reload: a locked user swaps this button (and its dialog) for Unlock.
 			lockDialogOpen = false;
 			toast.success(m.admin_userDetail_lockSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
@@ -58,7 +58,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_userDetail_unlockSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

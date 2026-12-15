@@ -3,7 +3,7 @@
  * Mirrors backend AppPermissions constants.
  */
 
-import type { User } from '$lib/types';
+import type { User } from '#lib/types/index.ts';
 
 export const Permissions = {
 	Users: {
