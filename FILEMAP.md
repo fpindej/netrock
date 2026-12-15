@@ -165,7 +165,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **Route `+layout.server.ts`** | All child routes that depend on parent data |
 | **Styles (`themes.css`)** | `tailwind.css` mappings, components using the variables |
 | **Styles (`tailwind.css`)** | Components using custom Tailwind tokens |
-| **`components.json`** (shadcn config) | Future `pnpm dlx shadcn-svelte@latest add` commands |
+| **`components.json`** (shadcn config; the CLI requires every alias, `hooks` and `lib` included) | Future `pnpm dlx shadcn-svelte@latest add` commands and their post-add fix-up in `.claude/rules/frontend.md` (Layout and styling) |
 | **`project.inlang/settings.json`** (`modules`: inlang plugins) | `package.json` + `pnpm-lock.yaml` (each plugin is a devDependency loaded from `./node_modules/`, never a URL), `src/inlang-settings.test.ts`, `docs/troubleshooting.md` (`m.xxx is not a function`) |
 | **`.npmrc`** (pnpm settings) | `Dockerfile` (COPYs it), CI `--frozen-lockfile` behavior |
 | **`src/test-setup.ts`** | All test files (provides global `$app/*` mocks; changes here affect every test) |
