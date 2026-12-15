@@ -44,6 +44,7 @@ function mockProxyEvent(
 		fetchResponse?: Response;
 		fetchError?: Error;
 		clientAddress?: string;
+		serverOrigin?: string;
 	} = {}
 ) {
 	const {
@@ -58,10 +59,11 @@ function mockProxyEvent(
 			headers: { 'Content-Type': 'application/json' }
 		}),
 		fetchError,
-		clientAddress = '192.168.1.100'
+		clientAddress = '192.168.1.100',
+		serverOrigin = 'http://localhost:5173'
 	} = overrides;
 
-	const url = new URL(`http://localhost:5173/api/${path}${search}`);
+	const url = new URL(`${serverOrigin}/api/${path}${search}`);
 	const requestHeaders = new Headers(headers);
 	if (origin) {
 		requestHeaders.set('origin', origin);
@@ -362,9 +364,18 @@ describe('API proxy - request header filtering', () => {
 		expect(getProxiedRequest(event).headers.get('x-forwarded-for')).toBe('10.0.0.42');
 	});
 
-	it('forwards x-forwarded-proto when present', async () => {
+	it('sets x-forwarded-proto from the request URL when the client sends none', async () => {
+		const event = mockProxyEvent({ serverOrigin: 'https://app.example.com' });
+
+		await fallback(event);
+
+		expect(getProxiedRequest(event).headers.get('x-forwarded-proto')).toBe('https');
+	});
+
+	it('replaces a client-sent x-forwarded-proto of http on an https request', async () => {
 		const event = mockProxyEvent({
-			headers: { 'x-forwarded-proto': 'https' }
+			serverOrigin: 'https://app.example.com',
+			headers: { 'x-forwarded-proto': 'http' }
 		});
 
 		await fallback(event);
@@ -372,12 +383,43 @@ describe('API proxy - request header filtering', () => {
 		expect(getProxiedRequest(event).headers.get('x-forwarded-proto')).toBe('https');
 	});
 
-	it('omits x-forwarded-proto when not in original request', async () => {
-		const event = mockProxyEvent();
+	it('replaces a client-sent x-forwarded-proto of https on an http request', async () => {
+		const event = mockProxyEvent({
+			serverOrigin: 'http://localhost:5173',
+			headers: { 'x-forwarded-proto': 'https' }
+		});
 
 		await fallback(event);
 
-		expect(getProxiedRequest(event).headers.has('x-forwarded-proto')).toBe(false);
+		expect(getProxiedRequest(event).headers.get('x-forwarded-proto')).toBe('http');
+	});
+
+	it('never forwards client-sent x-forwarded-host, forwarded or x-real-ip', async () => {
+		const event = mockProxyEvent({
+			headers: {
+				'x-forwarded-host': 'evil.example.com',
+				forwarded: 'for=1.2.3.4;proto=http;host=evil.example.com',
+				'x-real-ip': '1.2.3.4'
+			}
+		});
+
+		await fallback(event);
+
+		const proxiedHeaders = getProxiedRequest(event).headers;
+		expect(proxiedHeaders.has('x-forwarded-host')).toBe(false);
+		expect(proxiedHeaders.has('forwarded')).toBe(false);
+		expect(proxiedHeaders.has('x-real-ip')).toBe(false);
+	});
+
+	it('replaces a client-sent x-forwarded-for with getClientAddress()', async () => {
+		const event = mockProxyEvent({
+			clientAddress: '10.0.0.42',
+			headers: { 'x-forwarded-for': '1.2.3.4' }
+		});
+
+		await fallback(event);
+
+		expect(getProxiedRequest(event).headers.get('x-forwarded-for')).toBe('10.0.0.42');
 	});
 });
 

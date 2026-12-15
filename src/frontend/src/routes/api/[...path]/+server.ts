@@ -96,8 +96,14 @@ function isOriginAllowed(request: Request, url: URL): boolean {
 	return SERVER_CONFIG.ALLOWED_ORIGINS.includes(origin);
 }
 
-/** Build a filtered copy of request headers using the allowlist. */
-function filterRequestHeaders(source: Headers, clientAddress: string): Headers {
+/**
+ * Build a filtered copy of request headers using the allowlist, then set the
+ * forwarding headers from what this server determined itself. Client-sent
+ * `X-Forwarded-*` and `Forwarded` headers are never passed through: the API
+ * trusts the proxy's forwarding headers, so a passed-through value would let a
+ * client choose the scheme or address the API sees.
+ */
+function filterRequestHeaders(source: Headers, clientAddress: string, url: URL): Headers {
 	const filtered = new Headers();
 	for (const name of FORWARDED_REQUEST_HEADERS) {
 		const value = source.get(name);
@@ -114,10 +120,11 @@ function filterRequestHeaders(source: Headers, clientAddress: string): Headers {
 	// See: https://svelte.dev/docs/kit/adapter-node#environment-variables-xff-depth
 	filtered.set('x-forwarded-for', clientAddress);
 
-	const proto = source.get('x-forwarded-proto');
-	if (proto) {
-		filtered.set('x-forwarded-proto', proto);
-	}
+	// The scheme of the request as SvelteKit sees it. adapter-node derives
+	// url.protocol from ORIGIN, or from PROTOCOL_HEADER when that is set (only
+	// behind a proxy that overwrites it), and defaults to https; the dev server
+	// uses its own scheme.
+	filtered.set('x-forwarded-proto', url.protocol.replace(/:$/, ''));
 
 	return filtered;
 }
@@ -177,7 +184,7 @@ export const fallback: RequestHandler = async ({
 
 	const newRequest = new Request(targetUrl, {
 		method: request.method,
-		headers: filterRequestHeaders(request.headers, getClientAddress()),
+		headers: filterRequestHeaders(request.headers, getClientAddress(), url),
 		body
 	});
 
