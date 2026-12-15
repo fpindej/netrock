@@ -18,7 +18,5 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 		? (raw as LoginReason)
 		: null;
 
-	const prefillEmail = url.searchParams.get('email') ?? undefined;
-
-	return { reason, prefillEmail };
+	return { reason };
 };

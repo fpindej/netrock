@@ -7,12 +7,14 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { ThemeToggle, LanguageSelector, UserNav } from '#lib/components/layout/index.ts';
 	import { adminPageNav } from './admin-nav';
+	import { isNavPathActive } from './nav-active';
 	import {
 		shortcutsState,
 		ShortcutAction,
 		getShortcutSymbol
 	} from '#lib/state/shortcuts.svelte.ts';
 	import type { RoleScope, User } from '#lib/types/index.ts';
+	import type { Path } from '$app/types';
 
 	interface Props {
 		user: User | null | undefined;
@@ -23,14 +25,16 @@
 	const sidebar = Sidebar.useSidebar();
 	let collapsed = $derived(sidebar.state === 'collapsed');
 
-	type NavItem = { title: () => string; href: string; icon: LucideIcon };
+	/** `exact` entries are active only on their own path, others also on the pages below it. */
+	type NavItem = { title: () => string; path: Path; icon: LucideIcon; exact?: boolean };
 	type NavSection = { scope: RoleScope; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
 		{
 			title: m.nav_dashboard,
-			href: resolve(routes.dashboard),
-			icon: LayoutDashboard
+			path: routes.dashboard,
+			icon: LayoutDashboard,
+			exact: true
 		}
 	];
 
@@ -45,18 +49,14 @@
 			label: sectionLabels[section.scope],
 			items: section.pages.map((key) => ({
 				title: adminPageNav[key].label,
-				href: resolve(adminRoutes[key].path),
+				path: adminRoutes[key].path,
 				icon: adminPageNav[key].icon
 			}))
 		}))
 	);
 
-	function isActive(href: string): boolean {
-		const pathname = page.url.pathname;
-		if (href === resolve(routes.dashboard)) {
-			return pathname === href;
-		}
-		return pathname.startsWith(href);
+	function isActive(item: NavItem): boolean {
+		return isNavPathActive(page.url.pathname, item.path, item.exact);
 	}
 
 	function handleNavigate() {
@@ -66,7 +66,6 @@
 	}
 </script>
 
-<!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are pre-resolved using resolve() in items and adminSections -->
 <Sidebar.Root collapsible="icon">
 	<Sidebar.Header>
 		<Sidebar.Menu>
@@ -114,14 +113,14 @@
 		<Sidebar.Group>
 			<Sidebar.GroupContent>
 				<Sidebar.Menu>
-					{#each items as item (item.href)}
+					{#each items as item (item.path)}
 						<Sidebar.MenuItem>
-							<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item.href)}>
+							<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item)}>
 								{#snippet child({ props })}
 									<a
-										href={item.href}
+										href={resolve(item.path)}
 										onclick={handleNavigate}
-										aria-current={isActive(item.href) ? 'page' : undefined}
+										aria-current={isActive(item) ? 'page' : undefined}
 										{...props}
 									>
 										<item.icon />
@@ -139,14 +138,14 @@
 				<Sidebar.GroupLabel>{section.label()}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
-						{#each section.items as item (item.href)}
+						{#each section.items as item (item.path)}
 							<Sidebar.MenuItem>
-								<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item.href)}>
+								<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item)}>
 									{#snippet child({ props })}
 										<a
-											href={item.href}
+											href={resolve(item.path)}
 											onclick={handleNavigate}
-											aria-current={isActive(item.href) ? 'page' : undefined}
+											aria-current={isActive(item) ? 'page' : undefined}
 											{...props}
 										>
 											<item.icon />

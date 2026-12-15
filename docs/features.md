@@ -46,7 +46,7 @@
 | **OAuth Login** | Buttons for enabled providers, the redirect flow and connected accounts in settings. | [`components/oauth`](../src/frontend/src/lib/components/oauth) |
 | **Two-Factor Authentication UI** | QR setup wizard, auto-submitting code input, copyable recovery codes, confirm before disabling. | [`components/settings`](../src/frontend/src/lib/components/settings) |
 | **Automatic Token Refresh** | On 401 it refreshes and retries; concurrent requests share one refresh. | [`auth/middleware.ts`](../src/frontend/src/lib/auth/middleware.ts) |
-| **BFF Proxy** | Server-side `/api/*` proxy: cookies, origin (CSRF) check, header allowlist, `X-Forwarded-For`. | [`routes/api/[...path]`](<../src/frontend/src/routes/api/[...path]/+server.ts>) |
+| **BFF Proxy** | Server-side `/api/*` proxy: cookies, origin (CSRF) check, header allowlist, `X-Forwarded-For` and `X-Forwarded-Proto` set by the proxy (client values dropped). | [`routes/api/[...path]`](<../src/frontend/src/routes/api/[...path]/+server.ts>) |
 | **i18n** | Paraglide JS with type-safe keys, SSR and Accept-Language detection. Per-feature message files. | [Adding a Locale](development.md#adding-a-locale) |
 | **Security Headers** | CSP with nonces, X-Frame-Options, Referrer-Policy, Permissions-Policy; HSTS outside development. | [`vite.config.ts`](../src/frontend/vite.config.ts) (CSP), [`hooks.server.ts`](../src/frontend/src/hooks.server.ts) |
 | **Permission Guards** | Route guards, a permission-filtered nav and conditional rendering. | [`utils/permissions.ts`](../src/frontend/src/lib/utils/permissions.ts) |

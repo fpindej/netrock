@@ -149,6 +149,8 @@ Check [shadcn-svelte](https://shadcn-svelte.com/) before creating custom compone
 pnpm dlx shadcn-svelte@latest add <component-name>
 ```
 
+The CLI output needs a fix-up before committing (`.js` import specifiers, physical padding and margin classes, the `nova` style and a `tailwind-variants` downgrade in `package.json`). Follow the shadcn bullet under Layout and styling in [`.claude/rules/frontend.md`](../../.claude/rules/frontend.md).
+
 ### Import Conventions
 
 ```typescript
