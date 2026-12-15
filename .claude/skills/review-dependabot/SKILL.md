@@ -37,7 +37,8 @@ This skill builds and tests PR code locally, which executes it (MSBuild targets,
 - **LTS .NET only.** STS releases (.NET 11) are skipped; the next TFM move is .NET 12 (#637). Framework-aligned packages (`Microsoft.AspNetCore.*`, `Microsoft.EntityFrameworkCore.*`, `Microsoft.Extensions.*` incl. Caching.Hybrid, `Microsoft.Bcl.Cryptography`, `Npgsql.EntityFrameworkCore.PostgreSQL`, `Serilog.AspNetCore`, `dotnet-ef`) have their majors ignored in `dependabot.yml` and move only with the TFM upgrade in `Directory.Build.props`. `Directory.Packages.props` has a comment on each hold. A PR that still proposes such a major is DO NOT MERGE.
 - Some `Microsoft.Extensions.*` packages (Http.Resilience, ServiceDiscovery, TimeProvider.Testing) can run on 11.x while their net10 dependency group stays on 10.0.x runtime packages. Dependabot will not propose those majors, so they move by hand (#638). Any 11.x that targets net11 only or pulls .NET 11 runtime packages (NU1605 against the framework pins) stays on 10.x.
 - `Aspire.*` and `CommunityToolkit.Aspire.*` move in lockstep. A PR that splits them is NEEDS MANUAL REVIEW.
-- SvelteKit 3 / adapter-node 6 is a tracked migration (#636), not a bump: NEEDS MANUAL REVIEW.
+- TypeScript 7 waits until `typescript-eslint` supports it (its peer range is `<6.1.0` today): DO NOT MERGE while that peer fails. `@types/node` follows the Node major of the `node:` images in `src/frontend/Dockerfile` and CI (24 today): a newer major is DO NOT MERGE until the runtime moves. Both majors are ignored in the npm block of `dependabot.yml`; lift those entries when typescript-eslint supports TypeScript 7 or the runtime moves.
+- `pnpm.peerDependencyRules.allowedVersions` in `src/frontend/package.json` carries narrow peer exceptions (`runed>@sveltejs/kit`, `openapi-typescript>typescript`). When a bump makes one unnecessary (the package's own peer range now matches), drop that entry in the same PR.
 
 ## Evaluate
 

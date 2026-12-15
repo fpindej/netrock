@@ -17,7 +17,7 @@ A production-ready SvelteKit template with Svelte 5, TypeScript, Tailwind CSS 4,
 
 ### Prerequisites
 
-- Node.js 22+
+- Node.js 24+
 - Backend API running (for API type generation)
 
 ### Installation
@@ -113,7 +113,7 @@ For example, to remove the profile feature entirely:
 **API Calls** - Use the type-safe client:
 
 ```typescript
-import { browserClient } from '$lib/api';
+import { browserClient } from '#lib/api/index.ts';
 
 const { response, data, error } = await browserClient.GET('/api/users/me');
 ```
@@ -122,7 +122,7 @@ const { response, data, error } = await browserClient.GET('/api/users/me');
 
 ```svelte
 <script lang="ts">
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 </script>
 
 <h1>{m.auth_login_title()}</h1>
@@ -153,11 +153,11 @@ pnpm dlx shadcn-svelte@latest add <component-name>
 
 ```typescript
 // Use barrel exports
-import { Header, AppSidebar } from '$lib/components/layout';
-import { browserClient } from '$lib/api';
+import { Header, AppSidebar } from '#lib/components/layout/index.ts';
+import { browserClient } from '#lib/api/index.ts';
 
 // Don't import directly from files
-import Header from '$lib/components/layout/Header.svelte';
+import Header from '#lib/components/layout/Header.svelte';
 ```
 
 ✅ Use barrel exports from `index.ts`  

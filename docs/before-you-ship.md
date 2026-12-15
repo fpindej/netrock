@@ -49,7 +49,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 | JWT secret | `Authentication__Jwt__Key` | API | 64+ random chars: `openssl rand -base64 64` |
 | OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars: `openssl rand -base64 32`. Otherwise OAuth secrets stay under the committed init key |
 | CORS origins | `Cors__AllowedOrigins__0` (`__1`, ... for more) | API | Your production domain |
-| Frontend origin | `ORIGIN=https://your-domain.com` | Frontend | Correct SvelteKit URLs ([Troubleshooting](troubleshooting.md#sveltekit-csrf-errors-in-production-403-cross-site-post-form-submissions-are-forbidden)) |
+| Frontend origin | `ORIGIN=https://your-domain.com` | Frontend | Public origin for SvelteKit URLs and its CSRF check, read at runtime. One hostname per deployment: redirect others (for example `www`) to it, or use `PROTOCOL_HEADER`/`HOST_HEADER` behind a trusted proxy ([Troubleshooting](troubleshooting.md#sveltekit-csrf-errors-in-production-403-cross-site-post-form-submissions-are-forbidden)) |
 | Links in emails | `Email__FrontendBaseUrl` | API | Your domain, for verification and reset links |
 | Email delivery | `Email__Enabled=true`, `Email__Smtp__*` | API | Off by default outside Development ([Email](#email)) |
 | CAPTCHA | `Captcha__SecretKey` (API), `TURNSTILE_SITE_KEY` (frontend) | Both | Replace the Turnstile dev keys; site key read at runtime |
@@ -91,7 +91,7 @@ Behind nginx or a load balancer, list trusted proxies so rate limiting sees real
 | `Hosting__ReverseProxy__TrustedNetworks__0` | CIDR blocks |
 | `Hosting__ReverseProxy__TrustedProxies__0` | Single IP addresses |
 
-Browser requests reach the API through the SvelteKit proxy, which sets `X-Forwarded-For` from the address it sees. Trust the frontend container's network on the API. If a reverse proxy sits in front of the frontend, also set `XFF_DEPTH` on the frontend container to the number of proxy hops.
+Browser requests reach the API through the SvelteKit proxy, which sets `X-Forwarded-For` from the address it sees. Trust the frontend container's network on the API. If a reverse proxy sits in front of the frontend, also set `ADDRESS_HEADER=x-forwarded-for` on the frontend container, and `XFF_DEPTH` to the number of trusted proxy hops when there is more than one (default `1`). adapter-node ignores `XFF_DEPTH` without `ADDRESS_HEADER`.
 
 ### Data Protection Keys
 

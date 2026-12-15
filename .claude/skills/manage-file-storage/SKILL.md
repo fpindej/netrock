@@ -32,9 +32,9 @@ Traps in `src/backend/MyProject.Infrastructure/Features/FileStorage/Extensions/S
 **Audit:** remove `AuditActions.AvatarUpload` and `AvatarRemove`, their cases in `src/frontend/src/lib/utils/audit.ts`, and the `audit_action_avatar*` keys in every locale.
 
 **Frontend:**
-- In `$lib/components/profile/`: `AvatarDialog`, `AvatarSelectStep`, `AvatarCropStep` and their exports in the `index.ts` barrel.
-- The avatar image in `ProfileHeader.svelte` and `$lib/components/layout/UserNav.svelte`.
-- `$lib/utils/crop.ts`, `crop.test.ts` and the `crop` export in `$lib/utils/index.ts`.
+- In `#lib/components/profile/`: `AvatarDialog`, `AvatarSelectStep`, `AvatarCropStep` and their exports in the `index.ts` barrel.
+- The avatar image in `ProfileHeader.svelte` and `#lib/components/layout/UserNav.svelte`.
+- `#lib/utils/crop.ts`, `crop.test.ts` and the `crop` export in `#lib/utils/index.ts`.
 - `src/frontend/src/messages/{en,cs}/avatars.json`, and the avatar mentions in `dashboard.json`.
 
 **Tests:** `UsersControllerTests`, `ImageProcessingServiceTests`, `FileStorageOptionsValidationTests`, the `HasAvatar` fields in `ResponseContracts`, `AdminMapperPiiTests`, `UserServiceTests` and `AdminServiceTests`.

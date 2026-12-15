@@ -9,8 +9,8 @@ Project-specific checks only. Backend authority, error and logging rules are in 
 
 ## Deliberate choices (do not flag)
 
-- Auth cookies `__Secure-ACCESS-TOKEN` / `__Secure-REFRESH-TOKEN` are HttpOnly + Secure with `SameSite=None` on purpose (`CookieService`): the API and the app may live on different subdomains. CSRF is covered by Origin validation in both the SvelteKit proxy (mutations; same origin + `ALLOWED_ORIGINS`) and the backend `OriginValidationMiddleware`. Non-auth cookies set through `SetCookie` are not HttpOnly.
-- CSP (`src/frontend/svelte.config.js`): nonce-based `script-src`; `style-src 'unsafe-inline'` is required for Svelte transitions; Turnstile is allowed in `script-src`/`frame-src`.
+- Auth cookies `__Secure-ACCESS-TOKEN` / `__Secure-REFRESH-TOKEN` are HttpOnly + Secure with `SameSite=None` on purpose (`CookieService`): the API and the app may live on different subdomains. CSRF is covered by Origin validation in three layers: SvelteKit's built-in `csrf.checkOrigin` (form, multipart, `text/plain` and bodiless mutations; same origin only, missing `Origin` rejected, `ALLOWED_ORIGINS` does not apply), the SvelteKit `/api` proxy (mutations; same origin + `ALLOWED_ORIGINS`) and the backend `OriginValidationMiddleware`. Non-auth cookies set through `SetCookie` are not HttpOnly.
+- CSP (`csp` in the `sveltekit({...})` plugin in `src/frontend/vite.config.ts`): nonce-based `script-src` (Kit appends the per-request `'nonce-...'`; never list a bare `nonce` token, it serializes as a host source); `style-src 'unsafe-inline'` is required for Svelte transitions; Turnstile is allowed in `script-src`/`frame-src`.
 
 ## Authority
 
