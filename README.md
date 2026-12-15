@@ -75,7 +75,7 @@ Already initialized? Run `dotnet run --project src/backend/MyProject.AppHost`, t
 
 > **Use the [NETrock Generator](https://netrock.dev) to pick your features and get a ready-to-run project.** No cloning: choose what you need, download, and start building. Want everything, or plan to contribute? Clone the full template below.
 
-**Prerequisites:** [Docker](https://www.docker.com/), [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), [Node.js 24+](https://nodejs.org/) with `corepack enable` for pnpm, [Git](https://git-scm.com/).
+**Prerequisites:** [Docker](https://www.docker.com/), [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), [Node.js 26+](https://nodejs.org/) with pnpm through corepack (`npm install -g corepack && corepack enable`; Node 25+ no longer bundles it), [Git](https://git-scm.com/).
 
 ```bash
 git clone https://github.com/fpindej/netrock.git my-saas

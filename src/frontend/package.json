@@ -4,6 +4,9 @@
 	"version": "0.0.1",
 	"type": "module",
 	"packageManager": "pnpm@10.34.5",
+	"engines": {
+		"node": ">=26"
+	},
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
@@ -29,7 +32,7 @@
 		"@sveltejs/load-config": "^0.2.4",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@tailwindcss/vite": "^4.3.5",
-		"@types/node": "^24.19.5",
+		"@types/node": "^26.6.12",
 		"eslint": "^10.17.0",
 		"eslint-config-prettier": "^10.2.0",
 		"eslint-plugin-svelte": "^3.24.1",

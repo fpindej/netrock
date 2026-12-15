@@ -30,7 +30,7 @@ const checks = [
   ],
   [
     ok('pnpm', ['--version'], existsSync(frontendDir) ? frontendDir : root),
-    'pnpm missing - run: corepack enable (version pinned by packageManager in src/frontend/package.json).',
+    'pnpm missing - run: npm install -g corepack && corepack enable (version pinned by packageManager in src/frontend/package.json).',
   ],
   [
     Promise.resolve(!existsSync(frontendDir) || existsSync(join(frontendDir, 'node_modules'))),

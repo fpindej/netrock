@@ -1,8 +1,9 @@
-FROM node:24-alpine AS base
+FROM node:26-alpine AS base
 WORKDIR /app
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable
+# Node 25+ no longer bundles corepack; it provides the pnpm that package.json pins.
+RUN npm install -g corepack@0.37.0 && corepack enable
 COPY package.json pnpm-lock.yaml .npmrc ./
 
 FROM base AS prod-deps
@@ -14,7 +15,7 @@ COPY . .
 
 RUN pnpm run build
 
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules node_modules/
 COPY --from=builder /app/build build/
