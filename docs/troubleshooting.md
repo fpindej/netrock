@@ -60,8 +60,8 @@ Nothing matches? See [Still Stuck?](#still-stuck). The API stops in production? 
 | `curl http://localhost:13002/health/live` | A response from the API (base port + 2). |
 | `docker info` | Succeeds. |
 | `dotnet --version` | 10.0 or later (`global.json`). |
-| `node --version` | 24 or later. |
-| `pnpm --version` | 10.x. If `pnpm` is not found, run `corepack enable`. |
+| `node --version` | 26 or later. |
+| `pnpm --version` | 10.x. If `pnpm` is not found, run `npm install -g corepack && corepack enable` (Node 25+ no longer bundles corepack). |
 
 ---
 
@@ -178,9 +178,12 @@ The message contains `Cannot access a disposed context` (`ObjectDisposedExceptio
 
 ```bash
 cd src/frontend
+npm install -g corepack   # Node 25+ no longer bundles corepack
 corepack enable
 pnpm install
 ```
+
+If `npm install -g corepack` fails with `EEXIST` for `pnpm`, an npm-installed pnpm owns that link; run `npm uninstall -g pnpm` first, then retry.
 
 ### Paraglide messages module not found
 

@@ -39,7 +39,7 @@ Observed behaviour this design relies on (canary runs, 2026-12):
 
 - `lib/repo.mjs` roots each hook at the git worktree of the payload `cwd` (or the edited file) when it belongs to this repository, else `$CLAUDE_PROJECT_DIR`. A worktree session is checked against its own tree, and files from other repositories are never formatted.
 - The stop gate checks one tree: the session's cwd. Work done only through `git -C <worktree>` or absolute paths is not seen; start the session in the worktree (or use EnterWorktree) to get the gate there. It blocks at most once per dirty-file set and never loops; delete `claude-stop-gate-<session>` in the OS temp dir to re-arm it.
-- `validate-bash.mjs` matches quoted text on purpose, so `bash -c`, `eval` and heredoc wrappers cannot hide a command. The cost is accepted false positives such as a commit message that quotes a blocked command. Tests: `node --test '.claude/hooks/*.test.mjs'` (the glob form; a bare directory argument fails on Node 24).
+- `validate-bash.mjs` matches quoted text on purpose, so `bash -c`, `eval` and heredoc wrappers cannot hide a command. The cost is accepted false positives such as a commit message that quotes a blocked command. Tests: `node --test '.claude/hooks/*.test.mjs'` (the glob form, so the helper modules in `hooks/lib/` are not run as tests).
 
 ## Permissions
 

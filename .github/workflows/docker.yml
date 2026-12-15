@@ -5,20 +5,32 @@ on:
     branches: [master]
     paths:
       - 'src/backend/**/Dockerfile'
+      - 'src/backend/.dockerignore'
       - 'src/backend/**/*.csproj'
       - 'src/backend/Directory.Packages.props'
+      - 'src/backend/Directory.Build.props'
+      - 'src/backend/nuget.config'
       - 'src/frontend/Dockerfile'
+      - 'src/frontend/.dockerignore'
+      - 'src/frontend/.npmrc'
       - 'src/frontend/package.json'
       - 'src/frontend/pnpm-lock.yaml'
+      - '.github/workflows/docker.yml'
   pull_request:
     branches: [master]
     paths:
       - 'src/backend/**/Dockerfile'
+      - 'src/backend/.dockerignore'
       - 'src/backend/**/*.csproj'
       - 'src/backend/Directory.Packages.props'
+      - 'src/backend/Directory.Build.props'
+      - 'src/backend/nuget.config'
       - 'src/frontend/Dockerfile'
+      - 'src/frontend/.dockerignore'
+      - 'src/frontend/.npmrc'
       - 'src/frontend/package.json'
       - 'src/frontend/pnpm-lock.yaml'
+      - '.github/workflows/docker.yml'
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -42,12 +54,19 @@ jobs:
           filters: |
             backend:
               - 'src/backend/**/Dockerfile'
+              - 'src/backend/.dockerignore'
               - 'src/backend/**/*.csproj'
               - 'src/backend/Directory.Packages.props'
+              - 'src/backend/Directory.Build.props'
+              - 'src/backend/nuget.config'
+              - '.github/workflows/docker.yml'
             frontend:
               - 'src/frontend/Dockerfile'
+              - 'src/frontend/.dockerignore'
+              - 'src/frontend/.npmrc'
               - 'src/frontend/package.json'
               - 'src/frontend/pnpm-lock.yaml'
+              - '.github/workflows/docker.yml'
 
   backend-docker:
     name: Backend Docker build

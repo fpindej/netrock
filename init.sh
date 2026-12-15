@@ -24,7 +24,7 @@ init_data() {
     DEFAULT_PASSWORD='Superuser123!'
     MAX_NAME_LENGTH=32
     RESERVED_NAMES=(Program Result Task Guid Options Serilog)
-    MIN_NODE_MAJOR=24
+    MIN_NODE_MAJOR=26
 
     UPPER_CHARS='ABCDEFGHIJKLMNOPQRSTUVWXYZ'
     LOWER_CHARS='abcdefghijklmnopqrstuvwxyz'
@@ -1090,7 +1090,7 @@ check_pnpm() {
         fi
     else
         row x "pnpm ${pmaj:-?}.x not found (found ${found:-nothing})"
-        hint 'Fix: corepack enable (if corepack is missing: npm install -g corepack)'
+        hint 'Fix: npm install -g corepack, then corepack enable (Node 25+ no longer bundles corepack)'
     fi
 }
 

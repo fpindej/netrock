@@ -54,7 +54,7 @@ body:
       placeholder: |
         - OS: macOS 15.2 / Ubuntu 24.04 / Windows 11
         - .NET SDK: 10.0.x
-        - Node.js: 24.x
+        - Node.js: 26.x
         - pnpm: 10.x
         - Docker: 27.x
     validations:

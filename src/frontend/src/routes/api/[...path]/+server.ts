@@ -176,10 +176,11 @@ export const fallback: RequestHandler = async ({
 	const targetUrl = `${SERVER_CONFIG.API_URL}/api/${params.path}${queryString ? `?${queryString}` : ''}`;
 
 	// Buffer the body instead of forwarding the incoming ReadableStream. undici
-	// (Node 24.14 - 24.15) turns any 401 backend response into a network error
-	// when the request body is a stream without a byte source ("expected
-	// non-null body source"), which the proxy would surface as a 502 instead of
-	// the real 401 (nodejs/undici#5018).
+	// in Node 24.14 - 24.15 turned any 401 backend response into a network error
+	// when the request body was a stream without a byte source ("expected
+	// non-null body source"), which the proxy surfaced as a 502 instead of the
+	// real 401 (nodejs/undici#5018). Buffering stays as the safe default on
+	// newer runtimes.
 	const body = request.body ? await request.arrayBuffer() : null;
 
 	const newRequest = new Request(targetUrl, {

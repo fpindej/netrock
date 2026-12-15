@@ -284,11 +284,14 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
 
-      # init's preflight requires the pnpm major that package.json pins, through corepack.
+      # init's preflight requires the pnpm major that package.json pins, through corepack
+      # (installed explicitly: Node 25+ no longer bundles it).
       - name: Enable pnpm
-        run: corepack enable
+        run: |
+          npm install -g corepack@0.37.0
+          corepack enable
 
       - uses: actions/cache@v6
         with:
@@ -653,10 +656,12 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
 
       - name: Enable pnpm
-        run: corepack enable
+        run: |
+          npm install -g corepack@0.37.0
+          corepack enable
 
       - uses: actions/cache@v6
         with:

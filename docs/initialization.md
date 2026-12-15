@@ -58,7 +58,7 @@ A dry run runs the checks, prints the plan with every rename and every edited fi
 | Clean working tree (`git status` shows nothing; ignored files are fine) | Rollback resets to the commit you start from |
 | `git config user.name` and `user.email` set | Init commits the result |
 | Template folder is not inside another git repository | Rollback must only touch this folder |
-| .NET SDK matching `global.json`, Node.js 24+, pnpm via `corepack enable` | Build, migration and tests run during init |
+| .NET SDK matching `global.json`, Node.js 26+, pnpm via corepack (`npm install -g corepack && corepack enable`) | Build, migration and tests run during init |
 | Docker | Only to run the app afterwards; init warns if it is missing |
 
 A ZIP download without `.git` works: init creates a repository and a baseline commit (`chore: import NETrock template`) first, so rollback has something to return to.

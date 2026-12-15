@@ -10,7 +10,7 @@ A .NET 10 API (Clean Architecture) with a SvelteKit (Svelte 5) frontend, created
 
 - Docker, running
 - .NET 10 SDK (the exact version is pinned in `global.json`)
-- Node.js 24 or later, with pnpm enabled through `corepack enable`
+- Node.js 26 or later, with pnpm enabled through corepack: `npm install -g corepack && corepack enable` (Node 25+ no longer bundles corepack)
 - Git
 
 ### Run

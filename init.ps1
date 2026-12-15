@@ -104,7 +104,7 @@ $script:DefaultPassword = 'Superuser123!'
 $script:PasswordEnvVar = 'NETROCK_INIT_PASSWORD'
 $script:MaxNameLength = 32
 $script:ReservedNames = @('Program', 'Result', 'Task', 'Guid', 'Options', 'Serilog')
-$script:NodeMinMajor = 24
+$script:NodeMinMajor = 26
 
 $script:PruneNames = @('.git', 'bin', 'obj', 'node_modules')
 $script:SkipFileNames = @('init.sh', 'init.ps1')
@@ -1395,7 +1395,7 @@ function Test-Node {
     else {
         $found = 'nothing'
         if ($v) { $found = $v }
-        Write-Row 'cross' ('Node.js 24 or later not found (found {0})' -f $found) @('Install: https://nodejs.org/ (Windows: winget install OpenJS.NodeJS.LTS, macOS: brew install node)')
+        Write-Row 'cross' ('Node.js {0} or later not found (found {1})' -f $script:NodeMinMajor, $found) @('Install: https://nodejs.org/ (Windows: winget install OpenJS.NodeJS.LTS, macOS: brew install node)')
     }
 }
 
@@ -1419,7 +1419,7 @@ function Test-Pnpm {
         if ($v) { $found = $v }
         $want = $pinnedMajor
         if (-not $want) { $want = '?' }
-        Write-Row 'cross' ('pnpm {0}.x not found (found {1})' -f $want, $found) @('Fix: corepack enable (if corepack is missing: npm install -g corepack)')
+        Write-Row 'cross' ('pnpm {0}.x not found (found {1})' -f $want, $found) @('Fix: npm install -g corepack, then corepack enable (Node 25+ no longer bundles corepack)')
     }
 }
 

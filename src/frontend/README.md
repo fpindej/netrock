@@ -17,7 +17,7 @@ A production-ready SvelteKit template with Svelte 5, TypeScript, Tailwind CSS 4,
 
 ### Prerequisites
 
-- Node.js 24+
+- Node.js 26+ with pnpm through corepack: `npm install -g corepack && corepack enable` (Node 25+ no longer bundles corepack)
 - Backend API running (for API type generation)
 
 ### Installation
