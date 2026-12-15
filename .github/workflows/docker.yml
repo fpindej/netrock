@@ -67,7 +67,6 @@ jobs:
               - 'src/frontend/package.json'
               - 'src/frontend/pnpm-lock.yaml'
               - '.github/workflows/docker.yml'
-      - '.github/workflows/docker.yml'
 
   backend-docker:
     name: Backend Docker build
