@@ -6,6 +6,14 @@ declare global {
 			user: components['schemas']['UserResponse'] | null;
 			locale: string;
 		}
+
+		interface PageState {
+			/**
+			 * Email to prefill on the login page after registering. Carried in history state, never
+			 * in the URL, so it stays out of access logs, history URLs and `Referer`.
+			 */
+			loginEmail?: string;
+		}
 	}
 
 	interface Window {

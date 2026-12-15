@@ -2,7 +2,6 @@
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
 	import { cn } from '#lib/utils/index.ts';
 	import { createShake, createCooldown } from '#lib/state/index.ts';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config/index.ts';
 	import { onMount } from 'svelte';
@@ -12,6 +11,7 @@
 	import { PhoneInput } from '#lib/components/ui/phone-input/index.ts';
 	import { AuthShell, TurnstileWidget } from '#lib/components/auth/index.ts';
 	import { registerFormDraft } from './register-draft';
+	import { goToLoginWithEmail } from './login-handoff';
 	import { OAuthProviderButtons } from '#lib/components/oauth/index.ts';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/components/ui/sonner/index.ts';
@@ -52,9 +52,7 @@
 				if (response.ok) {
 					toast.success(m.auth_register_success());
 					registerFormDraft.clear();
-					const loginUrl = `${resolve(routes.login)}?email=${encodeURIComponent(form.data.email)}`;
-					// eslint-disable-next-line svelte/no-navigation-without-resolve -- path is resolved above, query string appended
-					await goto(loginUrl);
+					await goToLoginWithEmail(form.data.email);
 				} else {
 					handleMutationError(response, apiError, {
 						cooldown,

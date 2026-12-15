@@ -46,26 +46,28 @@ describe('login page server load', () => {
 
 	it('no reason param - returns reason: null', async () => {
 		const result = await load(mockLoadEvent());
-		expect(result).toEqual({ reason: null, prefillEmail: undefined });
+		expect(result).toEqual({ reason: null });
 	});
 
 	it('reason=session_expired - returns reason', async () => {
 		const result = await load(mockLoadEvent({ searchParams: { reason: 'session_expired' } }));
-		expect(result).toEqual({ reason: 'session_expired', prefillEmail: undefined });
+		expect(result).toEqual({ reason: 'session_expired' });
 	});
 
 	it('reason=password_changed - returns reason', async () => {
 		const result = await load(mockLoadEvent({ searchParams: { reason: 'password_changed' } }));
-		expect(result).toEqual({ reason: 'password_changed', prefillEmail: undefined });
+		expect(result).toEqual({ reason: 'password_changed' });
 	});
 
 	it('unrecognized reason param - returns reason: null', async () => {
 		const result = await load(mockLoadEvent({ searchParams: { reason: 'other' } }));
-		expect(result).toEqual({ reason: null, prefillEmail: undefined });
+		expect(result).toEqual({ reason: null });
 	});
 
-	it('email param - returns prefillEmail', async () => {
+	// ── No PII from the URL ─────────────────────────────────────────
+
+	it('email param - ignored, the email never comes from the URL', async () => {
 		const result = await load(mockLoadEvent({ searchParams: { email: 'user@example.com' } }));
-		expect(result).toEqual({ reason: null, prefillEmail: 'user@example.com' });
+		expect(result).toEqual({ reason: null });
 	});
 });
