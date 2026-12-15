@@ -53,7 +53,8 @@ updates:
     # @types/node follows the Node major of the node: images (Dockerfile, CI;
     # Node 26 today); TypeScript waits for typescript-eslint, whose peer range
     # stops at <6.1.0, so minors are held too. Lift these when the runtime moves
-    # or the peer range allows it.
+    # or the peer range allows it. TypeScript 7 runs side by side as
+    # @typescript/native (svelte-check --tsgo), pinned to an RC until 7.1 ships.
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
