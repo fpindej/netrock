@@ -113,7 +113,7 @@ For example, to remove the profile feature entirely:
 **API Calls** - Use the type-safe client:
 
 ```typescript
-import { browserClient } from '#lib/api/index.ts';
+import { browserClient } from '#lib/api';
 
 const { response, data, error } = await browserClient.GET('/api/users/me');
 ```
@@ -122,7 +122,7 @@ const { response, data, error } = await browserClient.GET('/api/users/me');
 
 ```svelte
 <script lang="ts">
-	import * as m from '#lib/paraglide/messages.js';
+	import * as m from '#lib/paraglide/messages';
 </script>
 
 <h1>{m.auth_login_title()}</h1>
@@ -155,15 +155,18 @@ The CLI output needs a fix-up before committing (`.js` import specifiers, physic
 
 ```typescript
 // Use barrel exports
-import { Header, AppSidebar } from '#lib/components/layout/index.ts';
-import { browserClient } from '#lib/api/index.ts';
+import { Header, AppSidebar } from '#lib/components/layout';
+import { browserClient } from '#lib/api';
 
-// Don't import directly from files
+// Other single files keep their extension
+import { SERVER_CONFIG } from '#lib/config/server.ts';
+
+// Don't import files inside a component folder (does not resolve)
 import Header from '#lib/components/layout/Header.svelte';
 ```
 
-✅ Use barrel exports from `index.ts`  
-❌ Don't import directly from `.svelte` files
+✅ Import barrels and generated modules by name (`#lib/api`, `#lib/components/layout`, `#lib/paraglide/messages`); the `imports` map in `package.json` points them at `index.ts` or the generated file. A new barrel folder directly under `src/lib` needs its own key there; component folders are covered by the `#lib/components/*` pattern  
+❌ Don't import `.svelte` files from a component folder; use its barrel
 
 ## Quality Checks
 
