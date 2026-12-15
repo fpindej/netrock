@@ -91,7 +91,7 @@ Behind nginx or a load balancer, list trusted proxies so rate limiting sees real
 | `Hosting__ReverseProxy__TrustedNetworks__0` | CIDR blocks |
 | `Hosting__ReverseProxy__TrustedProxies__0` | Single IP addresses |
 
-Browser requests reach the API through the SvelteKit proxy, which sets `X-Forwarded-For` from the address it sees. Trust the frontend container's network on the API. If a reverse proxy sits in front of the frontend, also set `ADDRESS_HEADER=x-forwarded-for` on the frontend container, and `XFF_DEPTH` to the number of trusted proxy hops when there is more than one (default `1`). adapter-node ignores `XFF_DEPTH` without `ADDRESS_HEADER`.
+Browser requests reach the API through the SvelteKit proxy, which sets `X-Forwarded-For` from the address it sees. Trust the frontend container's network on the API. If a reverse proxy sits in front of the frontend, also set `ADDRESS_HEADER=x-forwarded-for` on the frontend container, and `XFF_DEPTH` to the number of trusted proxy hops when there is more than one (default `1`). adapter-node ignores `XFF_DEPTH` without `ADDRESS_HEADER`. Set `ADDRESS_HEADER` only when every request reaches the frontend through a proxy that appends to `X-Forwarded-For`, and keep the frontend port off the public network: otherwise a client can send its own header and spread requests over made-up addresses to get around per-IP rate limits.
 
 ### Data Protection Keys
 

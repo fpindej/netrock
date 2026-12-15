@@ -193,7 +193,7 @@ Nobody outranks the Superuser, so the API never assigns it: operators come from 
 - **Security headers** on every API response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`. HSTS outside Development.
 - **CSP:** SvelteKit sets a nonce-mode CSP with `script-src` locked down and Cloudflare Turnstile allowed.
 - **CORS startup guard:** the API refuses to start with `AllowAllOrigins` outside Development.
-- **CSRF:** three layers check `Origin` on `POST`, `PUT`, `PATCH` and `DELETE`. First, SvelteKit's built-in `csrf.checkOrigin` rejects form-encoded, multipart, `text/plain` and bodiless requests whose `Origin` is missing or differs from the app's own origin (`ALLOWED_ORIGINS` does not relax it). Then the SvelteKit `/api` proxy validates `Origin` against the app's own origin plus `ALLOWED_ORIGINS`. The API's `OriginValidationMiddleware` validates it on requests sent directly to the API (the proxy does not forward `Origin`). On the proxy's JSON path and at the API middleware, requests without an `Origin` header are allowed.
+- **CSRF:** three layers check `Origin` on `POST`, `PUT`, `PATCH` and `DELETE`. First, in production builds (not under `vite dev`), SvelteKit's built-in CSRF check rejects form-encoded, multipart, `text/plain` and bodiless requests whose `Origin` is missing or differs from the app's own origin (`ALLOWED_ORIGINS` does not relax it). Then the SvelteKit `/api` proxy validates `Origin` against the app's own origin plus `ALLOWED_ORIGINS`. The API's `OriginValidationMiddleware` validates it on requests sent directly to the API (the proxy does not forward `Origin`). On the proxy's JSON path and at the API middleware, requests without an `Origin` header are allowed.
 
 ## Rate Limits
 
