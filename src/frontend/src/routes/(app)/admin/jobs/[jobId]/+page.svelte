@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { Separator } from '$lib/components/ui/separator';
-	import { JobInfoCard, JobActionsCard, JobExecutionHistory } from '$lib/components/admin';
-	import { hasPermission, Permissions } from '$lib/utils';
-	import { setDynamicLabel, clearDynamicLabel } from '$lib/state/breadcrumb.svelte';
-	import * as m from '$lib/paraglide/messages';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
+	import { JobInfoCard, JobActionsCard, JobExecutionHistory } from '#lib/components/admin/index.ts';
+	import { hasPermission, Permissions } from '#lib/utils/index.ts';
+	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

@@ -7,8 +7,8 @@
  * @remarks Pattern documented in .claude/rules/frontend.md.
  */
 
-import { toast } from '$lib/components/ui/sonner';
-import * as m from '$lib/paraglide/messages';
+import { toast } from '#lib/components/ui/sonner/index.ts';
+import * as m from '#lib/paraglide/messages.js';
 import {
 	isRateLimited,
 	getRetryAfterSeconds,
@@ -91,7 +91,7 @@ export function handleMutationError(
 	}: MutationErrorOptions
 ): void {
 	// Backend/proxy failure - the backend-monitor middleware already triggers
-	// the 503 error page transition via invalidateAll(). Suppress the toast
+	// the 503 error page transition via refreshAll(). Suppress the toast
 	// so the user sees the error page, not a confusing component-level message.
 	if (response.status === 502 || response.status === 503) {
 		return;

@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage } from '$lib/api';
-	import { invalidateAll } from '$app/navigation';
+	import { browserClient, getErrorMessage } from '#lib/api/index.ts';
+	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '$lib/config';
+	import { routes } from '#lib/config/index.ts';
 	import { onMount } from 'svelte';
-	import * as m from '$lib/paraglide/messages';
-	import { Button } from '$lib/components/ui/button';
-	import { AuthShell } from '$lib/components/auth';
-	import { IconCircle } from '$lib/components/common';
+	import * as m from '#lib/paraglide/messages.js';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { AuthShell } from '#lib/components/auth/index.ts';
+	import { IconCircle } from '#lib/components/common/index.ts';
 	import { fly } from 'svelte/transition';
 	import { Check, CircleAlert, LoaderCircle } from '@lucide/svelte';
 
@@ -33,7 +33,7 @@
 
 			if (response.ok) {
 				status = 'success';
-				await invalidateAll();
+				await refreshAll();
 			} else {
 				status = 'error';
 				errorMessage = getErrorMessage(apiError, m.auth_verifyEmail_error());

@@ -2,7 +2,7 @@
  * Tests for the (app) layout server guard - the auth boundary for protected routes.
  *
  * These cover the server-side load function only. The client-side behavior
- * (toast + replaceState in login/+page.svelte) is inside an `onMount` callback
+ * (toast + URL cleanup in login/+page.svelte) is inside an `onMount` callback
  * whose logic is a trivial conditional - verifying it would test Svelte's
  * lifecycle rather than application logic. If component testing infrastructure
  * (e.g. @testing-library/svelte) is added later, a smoke test for the toast

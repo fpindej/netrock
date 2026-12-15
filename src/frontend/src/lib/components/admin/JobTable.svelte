@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { EmptyState } from '$lib/components/common';
-	import { Badge } from '$lib/components/ui/badge';
-	import * as Table from '$lib/components/ui/table';
+	import { EmptyState } from '#lib/components/common/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import * as Table from '#lib/components/ui/table/index.ts';
 	import { Clock } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import * as m from '$lib/paraglide/messages';
-	import type { Job } from '$lib/types';
-	import { formatJobDate, getJobStatusLabel, getJobStatusVariant } from '$lib/utils/jobs';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { Job } from '#lib/types/index.ts';
+	import { formatJobDate, getJobStatusLabel, getJobStatusVariant } from '#lib/utils/jobs.ts';
 
 	interface Props {
 		jobs: Job[];
@@ -27,7 +27,7 @@
 		{#each jobs as job (job.id)}
 			<!-- eslint-disable svelte/no-navigation-without-resolve -- href is pre-resolved -->
 			<a
-				href={resolve(`/admin/jobs/${job.id}`)}
+				href={resolve(`admin/jobs/${job.id}`)}
 				class="block p-4 transition-colors hover:bg-muted/50"
 			>
 				<div class="mb-2 flex items-center justify-between">
@@ -71,7 +71,7 @@
 					<!-- eslint-disable svelte/no-navigation-without-resolve -- href is pre-resolved -->
 					<Table.Row>
 						<Table.Cell class="px-4 py-3">
-							<a href={resolve(`/admin/jobs/${job.id}`)} class="font-medium hover:underline">
+							<a href={resolve(`admin/jobs/${job.id}`)} class="font-medium hover:underline">
 								{job.id}
 							</a>
 						</Table.Cell>

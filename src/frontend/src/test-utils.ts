@@ -49,7 +49,8 @@ export function createMockCookies(getFn?: (name: string) => string | undefined) 
 		getAll: vi.fn(() => []),
 		set: vi.fn(),
 		delete: vi.fn(),
-		serialize: vi.fn()
+		serialize: vi.fn(),
+		parse: vi.fn()
 	};
 }
 

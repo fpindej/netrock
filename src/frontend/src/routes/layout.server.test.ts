@@ -9,13 +9,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MOCK_USER, createMockLoadEvent, createMockCookies } from '../test-utils';
 
-vi.mock('$app/environment', () => ({ dev: false }));
-vi.mock('$lib/config/server', () => ({ SERVER_CONFIG: { API_URL: '' } }));
+vi.mock('$app/env', () => ({ dev: false }));
+vi.mock('#lib/config/server.ts', () => ({ SERVER_CONFIG: { API_URL: '' } }));
 
 /** Mock getUser - we test its behavior separately in auth.test.ts. */
 const mockGetUser = vi.fn();
-vi.mock('$lib/auth', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/auth')>();
+vi.mock('#lib/auth/index.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/auth/index.ts')>();
 	return {
 		...actual,
 		getUser: (...args: unknown[]) => mockGetUser(...args)
@@ -24,7 +24,7 @@ vi.mock('$lib/auth', async (importOriginal) => {
 
 // Import AFTER mocks are set up
 const { load } = await import('./+layout.server');
-const { REFRESH_TOKEN_COOKIE } = await import('$lib/auth');
+const { REFRESH_TOKEN_COOKIE } = await import('#lib/auth/index.ts');
 
 type LoadEvent = Parameters<typeof load>[0];
 

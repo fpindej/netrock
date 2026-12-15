@@ -1,11 +1,11 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import * as Alert from '$lib/components/ui/alert';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Button } from '$lib/components/ui/button';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
 	import { ArrowUpDown, Ellipsis, Info, MapPin, TriangleAlert, Users } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import type { AdminRole, CallerRoleAuthority } from '$lib/types';
+	import type { AdminRole, CallerRoleAuthority } from '#lib/types/index.ts';
 	import {
 		cn,
 		getCallerPinRank,
@@ -16,8 +16,8 @@
 		isNoAuthority,
 		type MovedRole,
 		type PositionedRole
-	} from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	} from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import RolePlacementDialog from './RolePlacementDialog.svelte';
 
 	interface Props {
@@ -161,7 +161,7 @@
 							<span class="inline-flex min-w-0 items-center gap-1.5">
 								<!-- eslint-disable svelte/no-navigation-without-resolve -- href is pre-resolved -->
 								<a
-									href={resolve(`/admin/roles/${other.id}`)}
+									href={resolve(`admin/roles/${other.id}`)}
 									class="inline-flex min-h-11 min-w-0 items-center rounded-md px-1 [overflow-wrap:anywhere] underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 								>
 									{other.name}

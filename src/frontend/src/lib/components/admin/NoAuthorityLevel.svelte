@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { AdminRole } from '$lib/types';
-	import { isCallerRankRole } from '$lib/utils';
+	import type { AdminRole } from '#lib/types/index.ts';
+	import { isCallerRankRole } from '#lib/utils/index.ts';
 	import { MapPin } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 	import type { RoleLadderDrag } from './role-drag';
 	import RoleDropZone from './RoleDropZone.svelte';
 	import RoleLadderItem from './RoleLadderItem.svelte';

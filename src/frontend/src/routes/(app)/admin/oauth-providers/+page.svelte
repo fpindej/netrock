@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { PageHeader, EmptyState } from '$lib/components/common';
-	import { OAuthProviderCard } from '$lib/components/admin';
-	import { hasPermission, Permissions } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	import { PageHeader, EmptyState } from '#lib/components/common/index.ts';
+	import { OAuthProviderCard } from '#lib/components/admin/index.ts';
+	import { hasPermission, Permissions } from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { KeyRound } from '@lucide/svelte';
 	import type { PageData } from './$types';
 

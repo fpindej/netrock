@@ -1,4 +1,4 @@
-import type { components } from '$lib/api/v1';
+import type { components } from '#lib/api/v1.js';
 
 /**
  * Shared type aliases for commonly used API types.

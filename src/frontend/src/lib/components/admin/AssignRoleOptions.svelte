@@ -1,9 +1,14 @@
 <script lang="ts">
-	import * as Select from '$lib/components/ui/select';
+	import * as Select from '#lib/components/ui/select/index.ts';
 	import { CircleCheck, Lock, MapPin } from '@lucide/svelte';
-	import type { AssignableRole } from '$lib/types';
-	import { cn, getAssignableRoleText, isPlatformScope, splitAssignableRoles } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	import type { AssignableRole } from '#lib/types/index.ts';
+	import {
+		cn,
+		getAssignableRoleText,
+		isPlatformScope,
+		splitAssignableRoles
+	} from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		/** Every role the user does not hold, in the server's order, each with `canAssign`. */

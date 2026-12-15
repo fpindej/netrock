@@ -1,6 +1,6 @@
 <script lang="ts">
-	import * as Select from '$lib/components/ui/select';
-	import type { AssignableRole } from '$lib/types';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import type { AssignableRole } from '#lib/types/index.ts';
 	import AssignRoleOptions from '../AssignRoleOptions.svelte';
 
 	interface Props {

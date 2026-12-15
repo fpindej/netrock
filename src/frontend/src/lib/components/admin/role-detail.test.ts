@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import { createCooldown } from '$lib/state';
-import type { AdminRole, CallerRoleAuthority, PermissionGroup } from '$lib/types';
+import { createCooldown } from '#lib/state/index.ts';
+import type { AdminRole, CallerRoleAuthority, PermissionGroup } from '#lib/types/index.ts';
 import RolePermissionEditor from './RolePermissionEditor.svelte';
 import RolePositionCard from './RolePositionCard.svelte';
 import RoleLadderItem from './RoleLadderItem.svelte';

@@ -6,7 +6,7 @@ import { SvelteSet } from 'svelte/reactivity';
  * Usage:
  * ```svelte
  * <script>
- *   import { createShake } from '$lib/state';
+ *   import { createShake } from '#lib/state/index.ts';
  *   const shake = createShake();
  *
  *   function handleError() {
@@ -44,7 +44,7 @@ export function createShake(duration = 500) {
  * Usage:
  * ```svelte
  * <script>
- *   import { createFieldShakes } from '$lib/state';
+ *   import { createFieldShakes } from '#lib/state/index.ts';
  *   const fieldShakes = createFieldShakes();
  *
  *   function handleValidationError(errors: Record<string, string>) {

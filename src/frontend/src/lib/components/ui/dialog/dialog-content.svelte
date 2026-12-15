@@ -4,8 +4,8 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { Snippet } from 'svelte';
 	import * as Dialog from './index';
-	import { cn, type WithoutChildrenOrChild } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	import { cn, type WithoutChildrenOrChild } from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import type { ComponentProps } from 'svelte';
 
 	let {

@@ -2,25 +2,25 @@ import { vi } from 'vitest';
 
 // Global mocks for SvelteKit $app/* modules.
 // These provide sensible defaults that individual tests can override via vi.mocked().
-// $env/* modules are NOT mocked here - they vary per test and should be mocked individually.
+// Server env config is NOT mocked here: mock '#lib/config/server.ts' per test.
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn(),
-	invalidateAll: vi.fn(),
+	refreshAll: vi.fn(),
 	beforeNavigate: vi.fn(),
 	afterNavigate: vi.fn(),
-	onNavigate: vi.fn(),
-	pushState: vi.fn(),
-	replaceState: vi.fn()
+	onNavigate: vi.fn()
 }));
 
+// Mirrors Kit 3 `resolve`: a leading `/` marks a route ID (group segments drop out),
+// anything else is a pathname that gets the root prefix. No base path is configured.
 vi.mock('$app/paths', () => ({
-	base: '',
-	assets: '',
-	resolve: vi.fn((path: string) => path)
+	resolve: vi.fn((id: string) =>
+		id.startsWith('/') ? id.replace(/\/\([^/]+\)/g, '') || '/' : `/${id}`
+	)
 }));
 
-vi.mock('$app/environment', () => ({
+vi.mock('$app/env', () => ({
 	browser: true,
 	dev: false,
 	building: false,

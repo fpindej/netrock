@@ -1,3 +1,6 @@
+import type { Handle, ResolveOptions } from '@sveltejs/kit/hooks';
+import type { RequestEvent } from '@sveltejs/kit';
+
 /**
  * Tests for the SvelteKit server hooks - security headers and API proxy bypass.
  *
@@ -9,7 +12,6 @@
  * focus on the security header logic.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import type { Handle, RequestEvent, ResolveOptions } from '@sveltejs/kit';
 
 /** The expected security headers on every page response. */
 const EXPECTED_HEADERS: Record<string, string> = {
@@ -21,14 +23,14 @@ const EXPECTED_HEADERS: Record<string, string> = {
 
 const HSTS_VALUE = 'max-age=63072000; includeSubDomains; preload';
 
-vi.mock('$lib/paraglide/server', () => ({
+vi.mock('#lib/paraglide/server.js', () => ({
 	paraglideMiddleware: vi.fn(
 		(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 			resolve({ locale: 'en' })
 	)
 }));
 
-vi.mock('$lib/paraglide/runtime', () => ({
+vi.mock('#lib/paraglide/runtime.js', () => ({
 	extractLocaleFromHeader: vi.fn(() => null),
 	cookieName: 'PARAGLIDE_LOCALE',
 	baseLocale: 'en'
@@ -80,21 +82,21 @@ describe('hooks.server handle - production mode (dev: false)', () => {
 	beforeEach(async () => {
 		vi.resetModules();
 
-		vi.doMock('$app/environment', () => ({
+		vi.doMock('$app/env', () => ({
 			browser: false,
 			dev: false,
 			building: false,
 			version: 'test'
 		}));
 
-		vi.doMock('$lib/paraglide/server', () => ({
+		vi.doMock('#lib/paraglide/server.js', () => ({
 			paraglideMiddleware: vi.fn(
 				(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 					resolve({ locale: 'en' })
 			)
 		}));
 
-		vi.doMock('$lib/paraglide/runtime', () => ({
+		vi.doMock('#lib/paraglide/runtime.js', () => ({
 			extractLocaleFromHeader: vi.fn(() => null),
 			cookieName: 'PARAGLIDE_LOCALE',
 			baseLocale: 'en'
@@ -223,21 +225,21 @@ describe('hooks.server handle - dev mode (dev: true)', () => {
 	beforeEach(async () => {
 		vi.resetModules();
 
-		vi.doMock('$app/environment', () => ({
+		vi.doMock('$app/env', () => ({
 			browser: false,
 			dev: true,
 			building: false,
 			version: 'test'
 		}));
 
-		vi.doMock('$lib/paraglide/server', () => ({
+		vi.doMock('#lib/paraglide/server.js', () => ({
 			paraglideMiddleware: vi.fn(
 				(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 					resolve({ locale: 'en' })
 			)
 		}));
 
-		vi.doMock('$lib/paraglide/runtime', () => ({
+		vi.doMock('#lib/paraglide/runtime.js', () => ({
 			extractLocaleFromHeader: vi.fn(() => null),
 			cookieName: 'PARAGLIDE_LOCALE',
 			baseLocale: 'en'

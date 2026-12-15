@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import { ReadOnlyNotice } from '$lib/components/common';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
-	import type { AdminUser, UserRoleAssignment } from '$lib/types';
-	import type { Cooldown } from '$lib/state';
-	import { needsAssignRolesNote } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { ReadOnlyNotice } from '#lib/components/common/index.ts';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
+	import type { AdminUser, UserRoleAssignment } from '#lib/types/index.ts';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import { needsAssignRolesNote } from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import AssignRoleSelect from './AssignRoleSelect.svelte';
 	import CurrentRoleRow from './CurrentRoleRow.svelte';
 
@@ -37,7 +37,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_userDetail_roleRemoved());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

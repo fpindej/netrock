@@ -1,14 +1,41 @@
 /// <reference types="vitest/config" />
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import tailwindcss from '@tailwindcss/vite';
+import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
 	plugins: [
 		paraglideVitePlugin({ project: './project.inlang', outdir: './src/lib/paraglide' }),
 		tailwindcss(),
-		sveltekit()
+		// SvelteKit configuration (formerly svelte.config.js). `paths.origin` is deliberately unset:
+		// it is baked in at build time, while one image serves every deployment. adapter-node reads
+		// the public origin at runtime from ORIGIN (or PROTOCOL_HEADER/HOST_HEADER) instead.
+		sveltekit({
+			preprocess: vitePreprocess(),
+			adapter: adapter(),
+			csp: {
+				// SvelteKit adds a per-request 'nonce-...' source to script-src. style-src gets none
+				// because it keeps 'unsafe-inline', which Svelte transitions need.
+				mode: 'nonce',
+				directives: {
+					'default-src': ['self'],
+					'script-src': ['self', 'https://challenges.cloudflare.com'],
+					'style-src': ['self', 'unsafe-inline'],
+					'img-src': ['self', 'https:', 'data:', 'blob:'],
+					'font-src': ['self'],
+					'connect-src': ['self'],
+					'worker-src': ['self', 'blob:'],
+					'frame-src': ['https://challenges.cloudflare.com'],
+					'frame-ancestors': ['none'],
+					'base-uri': ['self'],
+					'form-action': ['self'],
+					'object-src': ['none']
+				}
+			}
+		})
 	],
 	server: {
 		host: true,

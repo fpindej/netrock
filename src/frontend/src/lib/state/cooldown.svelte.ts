@@ -9,7 +9,7 @@
  * @example
  * ```svelte
  * <script>
- *   import { createCooldown } from '$lib/state';
+ *   import { createCooldown } from '#lib/state/index.ts';
  *   const cooldown = createCooldown();
  *
  *   function handleSubmit() {

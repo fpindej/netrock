@@ -1,6 +1,6 @@
 import { Clock, KeyRound, Shield, Users, type LucideIcon } from '@lucide/svelte';
-import type { AdminRouteKey } from '$lib/config';
-import * as m from '$lib/paraglide/messages';
+import type { AdminRouteKey } from '#lib/config/index.ts';
+import * as m from '#lib/paraglide/messages.js';
 
 /** How an admin page is shown in the sidebar and the command palette. */
 interface AdminPageNav {

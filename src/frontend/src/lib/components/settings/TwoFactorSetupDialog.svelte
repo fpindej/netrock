@@ -1,12 +1,12 @@
 <script lang="ts">
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Button } from '$lib/components/ui/button';
-	import { Label } from '$lib/components/ui/label';
-	import * as InputOTP from '$lib/components/ui/input-otp';
-	import * as m from '$lib/paraglide/messages';
-	import { browserClient, getErrorMessage, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { createCooldown } from '$lib/state';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import * as InputOTP from '#lib/components/ui/input-otp/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { createCooldown } from '#lib/state/index.ts';
 	import { Loader2, Copy, Check } from '@lucide/svelte';
 	import QRCode from 'qrcode';
 

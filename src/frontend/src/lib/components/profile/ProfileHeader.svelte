@@ -1,9 +1,9 @@
 <script lang="ts">
-	import * as Avatar from '$lib/components/ui/avatar';
-	import { Button } from '$lib/components/ui/button';
-	import { AvatarDialog } from '$lib/components/profile';
-	import type { User } from '$lib/types';
-	import * as m from '$lib/paraglide/messages';
+	import * as Avatar from '#lib/components/ui/avatar/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { AvatarDialog } from '#lib/components/profile/index.ts';
+	import type { User } from '#lib/types/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { Camera } from '@lucide/svelte';
 
 	interface Props {
@@ -25,7 +25,7 @@
 		return user?.username ?? m.common_user();
 	});
 
-	// Avatar URL with cache-busting (version bumps after upload/remove via invalidateAll)
+	// Avatar URL with cache-busting (version bumps after upload/remove via refreshAll)
 	const avatarUrl = $derived(
 		user?.hasAvatar ? `/api/users/${user.id}/avatar?v=${avatarVersion}` : null
 	);

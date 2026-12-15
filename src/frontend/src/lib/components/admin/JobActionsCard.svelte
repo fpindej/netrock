@@ -1,15 +1,15 @@
 <script lang="ts">
-	import * as Card from '$lib/components/ui/card';
-	import { Button } from '$lib/components/ui/button';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { goto, invalidateAll } from '$app/navigation';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { adminRoutes } from '$lib/config';
-	import { createCooldown } from '$lib/state';
+	import { adminRoutes } from '#lib/config/index.ts';
+	import { createCooldown } from '#lib/state/index.ts';
 	import { Play, Pause, RotateCcw, Trash2, Loader2 } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		jobId: string;
@@ -36,7 +36,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_jobDetail_triggerSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
@@ -54,7 +54,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_jobDetail_pauseSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
@@ -72,7 +72,7 @@
 
 		if (response.ok) {
 			toast.success(m.admin_jobDetail_resumeSuccess());
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

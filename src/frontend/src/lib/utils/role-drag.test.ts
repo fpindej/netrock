@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AdminRole, RolePlacementOption } from '$lib/types';
+import type { AdminRole, RolePlacementOption } from '#lib/types/index.ts';
 import { getRoleDragScrollStep, getRoleDropTargets, isRoleDropPlace } from './role-drag';
 
 /** Creates a tenant role as the roles list returns it. */

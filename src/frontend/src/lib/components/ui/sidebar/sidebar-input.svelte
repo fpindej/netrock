@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { ComponentProps } from 'svelte';
-	import { Input } from '$lib/components/ui/input/index';
-	import { cn } from '$lib/utils';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { cn } from '#lib/utils/index.ts';
 
 	let {
 		ref = $bindable(null),

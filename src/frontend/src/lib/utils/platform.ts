@@ -1,4 +1,4 @@
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 
 /** navigator.platform is deprecated and typed as always present, but browsers may drop it. */
 function getLegacyPlatform(): string {

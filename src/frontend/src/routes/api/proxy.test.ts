@@ -12,14 +12,14 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-vi.mock('$lib/config/server', () => ({
+vi.mock('#lib/config/server.ts', () => ({
 	SERVER_CONFIG: {
 		API_URL: 'http://backend:8080',
 		ALLOWED_ORIGINS: ['https://allowed.example.com', 'https://ngrok.example.com']
 	}
 }));
 
-vi.mock('$lib/api', () => ({
+vi.mock('#lib/api/index.ts', () => ({
 	isFetchErrorWithCode: (error: unknown, code: string): boolean => {
 		if (typeof error !== 'object' || error === null) return false;
 		const cause = (error as { cause?: { code?: string } }).cause;
@@ -459,6 +459,22 @@ describe('API proxy - response header stripping', () => {
 		const response = await fallback(event);
 		expect(response.status).toBe(204);
 		expect(response.statusText).toBe('No Content');
+	});
+
+	it('passes a bodiless 204 through without a body or an invented content type', async () => {
+		const event = mockProxyEvent({
+			fetchResponse: new Response(null, {
+				status: 204,
+				headers: { 'set-cookie': 'a=b; Path=/; HttpOnly' }
+			})
+		});
+
+		const response = await fallback(event);
+		expect(response.status).toBe(204);
+		expect(response.body).toBeNull();
+		expect(await response.text()).toBe('');
+		expect(response.headers.has('content-type')).toBe(false);
+		expect(response.headers.get('set-cookie')).toBe('a=b; Path=/; HttpOnly');
 	});
 });
 

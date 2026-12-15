@@ -1,6 +1,6 @@
 import type { MergedOptions, Middleware } from 'openapi-fetch';
 import { describe, expect, it, vi } from 'vitest';
-import { createApiClient } from '$lib/api/client';
+import { createApiClient } from '#lib/api/client.ts';
 import { createAuthMiddleware } from './middleware';
 
 function mockResponse(status: number): Response {

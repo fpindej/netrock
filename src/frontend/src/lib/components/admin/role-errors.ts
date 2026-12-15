@@ -1,5 +1,5 @@
-import type { ErrorMessagesByCode } from '$lib/api';
-import * as m from '$lib/paraglide/messages';
+import type { ErrorMessagesByCode } from '#lib/api/index.ts';
+import * as m from '#lib/paraglide/messages.js';
 
 /**
  * Translations for the error codes the role mutations return: the role-authority codes of role

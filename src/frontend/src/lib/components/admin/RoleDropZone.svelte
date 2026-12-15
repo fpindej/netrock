@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { cn, type RoleDropTarget } from '$lib/utils';
+	import { cn, type RoleDropTarget } from '#lib/utils/index.ts';
 
 	interface Props {
 		/** The place a dragged role joins when dropped here; without it the zone is plain. */

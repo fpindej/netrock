@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Shield } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
+	import * as m from '#lib/paraglide/messages.js';
 	import RoleLadderRow from './RoleLadderRow.svelte';
 </script>
 

@@ -1,4 +1,4 @@
-import type { components } from '$lib/api/v1';
+import type { components } from '#lib/api/v1.js';
 
 declare global {
 	namespace App {

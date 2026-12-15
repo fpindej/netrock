@@ -1,7 +1,7 @@
-import type { Handle } from '@sveltejs/kit';
-import { dev } from '$app/environment';
-import { paraglideMiddleware } from '$lib/paraglide/server';
-import { extractLocaleFromHeader, cookieName, baseLocale } from '$lib/paraglide/runtime';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { dev } from '$app/env';
+import { paraglideMiddleware } from '#lib/paraglide/server.js';
+import { extractLocaleFromHeader, cookieName, baseLocale } from '#lib/paraglide/runtime.js';
 
 /** Security headers applied to all page responses (not API proxy routes). */
 const SECURITY_HEADERS: Record<string, string> = {

@@ -1,6 +1,6 @@
 import type { Middleware } from 'openapi-fetch';
-import type { paths } from '$lib/api/v1';
-import { getErrorCode } from '$lib/api/error-handling';
+import type { paths } from '#lib/api/v1.js';
+import { getErrorCode } from '#lib/api/error-handling.ts';
 
 /** The pathname used for cookie-based token refresh, tied to the generated OpenAPI spec. */
 const REFRESH_PATHNAME = '/api/auth/refresh' satisfies keyof paths;
@@ -57,7 +57,7 @@ function discard(pristine: Request): void {
  * original request once.
  *
  * Works on both browser-side and server-side (SvelteKit load functions).
- * On the browser, `onAuthFailure` typically calls `goto`/`invalidateAll`.
+ * On the browser, `onAuthFailure` typically calls `goto`/`refreshAll`.
  * On the server, omit `onAuthFailure` - a failed refresh simply passes
  * through the original 401 for the caller to handle.
  *

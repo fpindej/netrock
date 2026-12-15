@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { cn } from '$lib/utils';
-	import { ThemeToggle, LanguageSelector } from '$lib/components/layout';
-	import * as m from '$lib/paraglide/messages';
+	import { cn } from '#lib/utils/index.ts';
+	import { ThemeToggle, LanguageSelector } from '#lib/components/layout/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	interface Props {
 		children: Snippet;

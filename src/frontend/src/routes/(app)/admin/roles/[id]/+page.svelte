@@ -1,15 +1,15 @@
 <script lang="ts">
-	import { Badge } from '$lib/components/ui/badge';
-	import { Separator } from '$lib/components/ui/separator';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
 	import {
 		RoleDetailsCard,
 		RolePermissionsSection,
 		RoleDeleteSection,
 		RolePositionCard
-	} from '$lib/components/admin';
+	} from '#lib/components/admin/index.ts';
 	import { CircleCheck, Eye, Lock } from '@lucide/svelte';
-	import { createCooldown } from '$lib/state';
-	import { setDynamicLabel, clearDynamicLabel } from '$lib/state/breadcrumb.svelte';
+	import { createCooldown } from '#lib/state/index.ts';
+	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
 	import {
 		getGrantablePermissions,
 		getRoleDetailStatus,
@@ -18,9 +18,9 @@
 		isPlatformScope,
 		Permissions,
 		ROLE_STATUS_BADGE_VARIANTS
-	} from '$lib/utils';
-	import type { RoleDetailsNotice, RolePermissionsNotice, RoleStatus } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	} from '#lib/utils/index.ts';
+	import type { RoleDetailsNotice, RolePermissionsNotice, RoleStatus } from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

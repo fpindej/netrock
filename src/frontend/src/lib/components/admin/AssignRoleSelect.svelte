@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { Button } from '$lib/components/ui/button';
-	import * as Select from '$lib/components/ui/select';
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { toast } from '$lib/components/ui/sonner';
-	import { invalidateAll } from '$app/navigation';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Select from '#lib/components/ui/select/index.ts';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { refreshAll } from '$app/navigation';
 	import { Loader2, Plus } from '@lucide/svelte';
-	import type { AssignableRole } from '$lib/types';
-	import type { Cooldown } from '$lib/state';
-	import { hasAssignableRole } from '$lib/utils';
-	import * as m from '$lib/paraglide/messages';
+	import type { AssignableRole } from '#lib/types/index.ts';
+	import type { Cooldown } from '#lib/state/index.ts';
+	import { hasAssignableRole } from '#lib/utils/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import AssignRoleOptions from './AssignRoleOptions.svelte';
 
 	interface Props {
@@ -39,7 +39,7 @@
 		if (response.ok) {
 			toast.success(m.admin_userDetail_roleAssigned());
 			selectedRole = '';
-			await invalidateAll();
+			await refreshAll();
 		} else {
 			handleMutationError(response, error, {
 				cooldown,

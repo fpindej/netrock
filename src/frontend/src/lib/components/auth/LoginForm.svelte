@@ -1,22 +1,22 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage, handleMutationError } from '$lib/api';
-	import { cn } from '$lib/utils';
-	import { createShake, createCooldown, healthState } from '$lib/state';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
+	import { cn } from '#lib/utils/index.ts';
+	import { createShake, createCooldown, healthState } from '#lib/state/index.ts';
+	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '$lib/config';
-	import { Button } from '$lib/components/ui/button';
-	import { Input } from '$lib/components/ui/input';
-	import { Checkbox } from '$lib/components/ui/checkbox';
-	import { Label } from '$lib/components/ui/label';
-	import * as Form from '$lib/components/ui/form';
-	import { StatusIndicator } from '$lib/components/common';
-	import * as m from '$lib/paraglide/messages';
+	import { routes } from '#lib/config/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Input } from '#lib/components/ui/input/index.ts';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.ts';
+	import { Label } from '#lib/components/ui/label/index.ts';
+	import * as Form from '#lib/components/ui/form/index.ts';
+	import { StatusIndicator } from '#lib/components/common/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 	import { Loader2 } from '@lucide/svelte';
-	import { AuthShell, TwoFactorStep } from '$lib/components/auth';
-	import { OAuthProviderButtons } from '$lib/components/oauth';
-	import { toast } from '$lib/components/ui/sonner';
-	import { loginSchema } from '$lib/schemas/auth';
+	import { AuthShell, TwoFactorStep } from '#lib/components/auth/index.ts';
+	import { OAuthProviderButtons } from '#lib/components/oauth/index.ts';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { loginSchema } from '#lib/schemas/auth.ts';
 	import { superForm, defaults } from 'sveltekit-superforms';
 	import { zod } from 'sveltekit-superforms/adapters/zod4';
 
@@ -101,7 +101,7 @@
 		if (!prefersReducedMotion) {
 			await new Promise((r) => setTimeout(r, 400));
 		}
-		await invalidateAll();
+		await refreshAll();
 		await goto(resolve(routes.dashboard));
 	}
 

@@ -1,6 +1,6 @@
 import { isRedirect, redirect } from '@sveltejs/kit';
-import { getErrorCode } from '$lib/api';
-import { routes } from '$lib/config';
+import { getErrorCode } from '#lib/api/index.ts';
+import { routes } from '#lib/config/index.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url, fetch }) => {
@@ -33,7 +33,7 @@ export const load: PageServerLoad = async ({ url, fetch }) => {
 
 		if (data.isLinkOnly) {
 			// Account linking from settings - redirect back to settings
-			throw redirect(303, routes.settings);
+			throw redirect(303, `/${routes.settings}`);
 		}
 	} catch (e) {
 		if (isRedirect(e)) throw e;
@@ -41,5 +41,5 @@ export const load: PageServerLoad = async ({ url, fetch }) => {
 	}
 
 	// Successful login - redirect to dashboard
-	throw redirect(303, routes.dashboard);
+	throw redirect(303, `/${routes.dashboard}`);
 };

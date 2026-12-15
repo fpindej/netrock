@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Separator } from '$lib/components/ui/separator/index';
-	import { cn } from '$lib/utils';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
+	import { cn } from '#lib/utils/index.ts';
 	import type { ComponentProps } from 'svelte';
 
 	let {

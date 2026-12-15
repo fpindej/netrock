@@ -11,8 +11,8 @@
 		"prefix": ""
 	},
 	"aliases": {
-		"components": "$lib/components",
-		"utils": "$lib/utils",
-		"ui": "$lib/components/ui"
+		"components": "#lib/components",
+		"utils": "#lib/utils",
+		"ui": "#lib/components/ui"
 	}
 }

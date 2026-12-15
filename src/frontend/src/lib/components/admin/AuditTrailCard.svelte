@@ -1,23 +1,23 @@
 <script lang="ts">
-	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '$lib/components/common';
-	import * as Card from '$lib/components/ui/card';
-	import * as Dialog from '$lib/components/ui/dialog';
-	import { Badge } from '$lib/components/ui/badge';
-	import { Timeline, TimelineItem } from '$lib/components/ui/timeline';
-	import { browserClient, getErrorCode } from '$lib/api';
+	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '#lib/components/common/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog/index.ts';
+	import { Badge } from '#lib/components/ui/badge/index.ts';
+	import { Timeline, TimelineItem } from '#lib/components/ui/timeline/index.ts';
+	import { browserClient, getErrorCode } from '#lib/api/index.ts';
 	import { History, Lock, TriangleAlert, UserX } from '@lucide/svelte';
-	import * as m from '$lib/paraglide/messages';
-	import type { AuditEvent } from '$lib/types';
+	import * as m from '#lib/paraglide/messages.js';
+	import type { AuditEvent } from '#lib/types/index.ts';
 	import {
 		getAuditActionLabel,
 		getAuditActionVariant,
 		formatAuditDateFull
-	} from '$lib/utils/audit';
+	} from '#lib/utils/audit.ts';
 	import {
 		getAuditTrailRestriction,
 		isAuditTrailLoadFailure,
 		type AuditTrailRestriction
-	} from '$lib/utils/roles';
+	} from '#lib/utils/roles.ts';
 	import AuditEventButton from './AuditEventButton.svelte';
 
 	interface Props {

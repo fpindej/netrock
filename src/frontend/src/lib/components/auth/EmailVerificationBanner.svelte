@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { browserClient, handleMutationError } from '$lib/api';
-	import { createCooldown } from '$lib/state';
-	import { Button } from '$lib/components/ui/button';
-	import * as m from '$lib/paraglide/messages';
-	import { toast } from '$lib/components/ui/sonner';
+	import { browserClient, handleMutationError } from '#lib/api/index.ts';
+	import { createCooldown } from '#lib/state/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
+	import { toast } from '#lib/components/ui/sonner/index.ts';
 	import { MailWarning, X } from '@lucide/svelte';
 
 	let isDismissed = $state(false);

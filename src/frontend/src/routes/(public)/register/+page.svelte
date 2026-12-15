@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { RegisterForm } from '$lib/components/auth';
-	import * as m from '$lib/paraglide/messages';
+	import { RegisterForm } from '#lib/components/auth/index.ts';
+	import * as m from '#lib/paraglide/messages.js';
 
 	let { data } = $props();
 </script>

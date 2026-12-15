@@ -1,7 +1,7 @@
 import type { LayoutServerLoad } from './$types';
-import { dev } from '$app/environment';
-import { SERVER_CONFIG } from '$lib/config/server';
-import { getUser, REFRESH_TOKEN_COOKIE } from '$lib/auth';
+import { dev } from '$app/env';
+import { SERVER_CONFIG } from '#lib/config/server.ts';
+import { getUser, REFRESH_TOKEN_COOKIE } from '#lib/auth/index.ts';
 
 export const load: LayoutServerLoad = async ({ locals, fetch, url, cookies }) => {
 	// Read BEFORE getUser - the failed-refresh response includes a Set-Cookie
