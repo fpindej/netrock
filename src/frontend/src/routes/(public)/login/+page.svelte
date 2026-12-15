@@ -29,7 +29,7 @@
 
 		// Clean URL so bookmarking or refreshing won't re-show toasts or pre-fill
 		if (data.reason || data.prefillEmail) {
-			goto(resolve(routes.login), { shallow: true, replace: true });
+			goto(resolve(routes.login), { shallow: true, replace: true }).catch(() => {});
 		}
 	});
 </script>

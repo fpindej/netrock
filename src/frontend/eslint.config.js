@@ -8,7 +8,11 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 import { loadConfig } from '@sveltejs/load-config';
 
-const svelteConfig = (await loadConfig('./', { traverse: false }))?.config;
+const loaded = await loadConfig(fileURLToPath(new URL('./', import.meta.url)), {
+	traverse: false
+});
+if (loaded?.error) throw loaded.error;
+const svelteConfig = loaded?.config;
 
 const gitignorePath = fileURLToPath(new URL('./.gitignore', import.meta.url));
 
