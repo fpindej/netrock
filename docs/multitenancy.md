@@ -127,7 +127,7 @@ Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to 
 
 | Test | Project | Fails when | Update |
 |---|---|---|---|
-| `audit.test.ts` | Frontend | An action in `AuditActions.cs` lacks a label in `$lib/utils/audit.ts` or an `audit_action_*` key in the `en` and `cs` `audit.json` | Add both; import any locale you added |
+| `audit.test.ts` | Frontend | An action in `AuditActions.cs` lacks a label in `#lib/utils/audit.ts` or an `audit_action_*` key in the `en` and `cs` `audit.json` | Add both; import any locale you added |
 | `routes.test.ts` | Frontend | An `adminRoutes` page's `scope` differs from its gating permission's `[PermissionScope]` in `AppPermissions.cs`; also pins the sections a user with every permission sees | Add your pages to its expected sections |
 | `AppPermissionsTests` | Unit | Platform permissions differ from its pinned list | Add permissions of classes you marked `Platform` |
 | `AppRolesTests` | Unit | `Superuser` is not the only platform definition, or ranks differ from (100, 200, 300) | Update for `Platform` definitions; add your ranks |

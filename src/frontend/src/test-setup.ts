@@ -6,18 +6,13 @@ import { vi } from 'vitest';
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn(),
-	refreshAll: vi.fn(),
-	beforeNavigate: vi.fn(),
-	afterNavigate: vi.fn(),
-	onNavigate: vi.fn()
+	refreshAll: vi.fn()
 }));
 
-// Mirrors Kit 3 `resolve`: a leading `/` marks a route ID (group segments drop out),
-// anything else is a pathname that gets the root prefix. No base path is configured.
+// Mirrors Kit 3 `resolve` for the pathnames the app passes: the root prefix is added
+// and no base path is configured.
 vi.mock('$app/paths', () => ({
-	resolve: vi.fn((id: string) =>
-		id.startsWith('/') ? id.replace(/\/\([^/]+\)/g, '') || '/' : `/${id}`
-	)
+	resolve: vi.fn((path: string) => `/${path}`)
 }));
 
 vi.mock('$app/env', () => ({
