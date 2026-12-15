@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 import { resolve } from '$app/paths';
 import { page } from '$app/state';
 import type { ResolvedPathname } from '$app/types';
-import type { User } from '#lib/types/index.ts';
+import type { User } from '#lib/types';
 import { isNavPathActive } from './nav-active.ts';
 import SidebarShell from './test-fixtures/SidebarShell.svelte';
 

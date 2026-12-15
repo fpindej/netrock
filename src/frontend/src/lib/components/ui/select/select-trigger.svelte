@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Select as SelectPrimitive } from 'bits-ui';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import { cn } from '#lib/utils/index.ts';
+	import { cn } from '#lib/utils';
 
 	let {
 		class: className,

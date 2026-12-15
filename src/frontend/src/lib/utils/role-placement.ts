@@ -6,9 +6,9 @@
  * agree with.
  */
 
-import * as m from '#lib/paraglide/messages.js';
-import { getLocale } from '#lib/paraglide/runtime.js';
-import type { AdminRole, RolePlacementLockReason, RolePlacementOption } from '#lib/types/index.ts';
+import * as m from '#lib/paraglide/messages';
+import { getLocale } from '#lib/paraglide/runtime';
+import type { AdminRole, RolePlacementLockReason, RolePlacementOption } from '#lib/types';
 import { isPlatformScope } from './roles';
 
 /** The role being moved: its id (left out of every level) and its name for the copy. */

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import type { Cooldown } from '#lib/state/index.ts';
+import type { Cooldown } from '#lib/state';
 import { buttonClassesFor, MOCK_USER } from '../../../../test-utils';
 import Page from './+page.svelte';
 
@@ -9,8 +9,8 @@ import Page from './+page.svelte';
 
 const received = vi.hoisted(() => ({ ladder: [] as unknown[], dialog: [] as unknown[] }));
 
-vi.mock('#lib/components/admin/index.ts', async (importOriginal) => {
-	const original = await importOriginal<typeof import('#lib/components/admin/index.ts')>();
+vi.mock('#lib/components/admin', async (importOriginal) => {
+	const original = await importOriginal<typeof import('#lib/components/admin')>();
 	type Ladder = typeof original.RoleLadder;
 	type Dialog = typeof original.RolePlacementDialog;
 	const RoleLadder = ((renderer, props) => {

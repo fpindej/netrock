@@ -1,5 +1,5 @@
 import type { Path } from '$app/types';
-import type { RoleScope, User } from '#lib/types/index.ts';
+import type { RoleScope, User } from '#lib/types';
 import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
 
 /**

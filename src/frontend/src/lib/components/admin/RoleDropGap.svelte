@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { cn, type RoleDropTarget } from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { cn, type RoleDropTarget } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		/** The "New level here" place between two levels. */

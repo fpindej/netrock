@@ -1,6 +1,6 @@
-import { browserClient } from '#lib/api/index.ts';
-import { toast } from '#lib/components/ui/sonner/index.ts';
-import * as m from '#lib/paraglide/messages.js';
+import { browserClient } from '#lib/api';
+import { toast } from '#lib/components/ui/sonner';
+import * as m from '#lib/paraglide/messages';
 
 /**
  * Initiates an OAuth challenge by requesting an authorization URL from the

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as FormPrimitive from 'formsnap';
-	import { Label } from '#lib/components/ui/label/index.ts';
-	import { cn, type WithoutChild } from '#lib/utils/index.ts';
+	import { Label } from '#lib/components/ui/label';
+	import { cn, type WithoutChild } from '#lib/utils';
 
 	let {
 		ref = $bindable(null),

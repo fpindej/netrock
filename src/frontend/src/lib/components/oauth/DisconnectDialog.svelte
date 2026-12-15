@@ -1,10 +1,10 @@
 <script lang="ts">
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
-	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
-	import { createCooldown } from '#lib/state/index.ts';
+	import * as Dialog from '#lib/components/ui/dialog';
+	import { Button } from '#lib/components/ui/button';
+	import * as m from '#lib/paraglide/messages';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
+	import { toast } from '#lib/components/ui/sonner';
+	import { createCooldown } from '#lib/state';
 	import { Loader2 } from '@lucide/svelte';
 
 	interface Props {

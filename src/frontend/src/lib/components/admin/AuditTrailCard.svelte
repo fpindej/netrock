@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '#lib/components/common/index.ts';
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import { Timeline, TimelineItem } from '#lib/components/ui/timeline/index.ts';
-	import { browserClient, getErrorCode } from '#lib/api/index.ts';
+	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '#lib/components/common';
+	import * as Card from '#lib/components/ui/card';
+	import * as Dialog from '#lib/components/ui/dialog';
+	import { Badge } from '#lib/components/ui/badge';
+	import { Timeline, TimelineItem } from '#lib/components/ui/timeline';
+	import { browserClient, getErrorCode } from '#lib/api';
 	import { History, Lock, TriangleAlert, UserX } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import type { AuditEvent } from '#lib/types/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import type { AuditEvent } from '#lib/types';
 	import {
 		getAuditActionLabel,
 		getAuditActionVariant,

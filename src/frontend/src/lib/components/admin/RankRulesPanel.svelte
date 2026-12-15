@@ -1,8 +1,8 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Card from '#lib/components/ui/card';
 	import { Anchor, ArrowUp, Equal, KeyRound, Shield, Users } from '@lucide/svelte';
-	import { cn } from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { cn } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		class?: string;

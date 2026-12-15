@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import type { RolePlacementOption } from '#lib/types/index.ts';
+import type { RolePlacementOption } from '#lib/types';
 import { getPlacementDialogLayout } from './role-placement';
 import RolePlacementPicker from './RolePlacementPicker.svelte';
 

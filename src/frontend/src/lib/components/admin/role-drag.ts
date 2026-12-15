@@ -1,7 +1,7 @@
-import { toast } from '#lib/components/ui/sonner/index.ts';
-import type { AdminRole, RolePlacementOption } from '#lib/types/index.ts';
-import { isRoleDropPlace, type RoleDropTargets } from '#lib/utils/index.ts';
-import * as m from '#lib/paraglide/messages.js';
+import { toast } from '#lib/components/ui/sonner';
+import type { AdminRole, RolePlacementOption } from '#lib/types';
+import { isRoleDropPlace, type RoleDropTargets } from '#lib/utils';
+import * as m from '#lib/paraglide/messages';
 import {
 	loadRolePlacements,
 	submitRolePlacement,

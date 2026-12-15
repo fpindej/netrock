@@ -1,6 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
-import { routes } from '#lib/config/index.ts';
-import * as m from '#lib/paraglide/messages.js';
+import { routes } from '#lib/config';
+import * as m from '#lib/paraglide/messages';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ parent, cookies }) => {

@@ -9,14 +9,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleMutationError, type MutationErrorOptions } from './mutation';
 
-vi.mock('#lib/components/ui/sonner/index.ts', () => ({
+vi.mock('#lib/components/ui/sonner', () => ({
 	toast: {
 		error: vi.fn(),
 		success: vi.fn()
 	}
 }));
 
-vi.mock('#lib/paraglide/messages.js', () => ({
+vi.mock('#lib/paraglide/messages', () => ({
 	error_rateLimited: vi.fn(() => 'Too many requests'),
 	error_rateLimitedDescription: vi.fn(() => 'Please try again later.'),
 	error_rateLimitedDescriptionWithRetry: vi.fn(
@@ -24,7 +24,7 @@ vi.mock('#lib/paraglide/messages.js', () => ({
 	)
 }));
 
-import { toast } from '#lib/components/ui/sonner/index.ts';
+import { toast } from '#lib/components/ui/sonner';
 
 /** Creates a Response with the given status and optional Retry-After header. */
 function mockResponse(status: number, retryAfter?: string): Response {

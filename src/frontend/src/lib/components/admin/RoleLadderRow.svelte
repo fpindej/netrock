@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { cn } from '#lib/utils/index.ts';
+	import { cn } from '#lib/utils';
 
 	interface Props {
 		/** The row element: `li` inside a ladder list, `div` for headers and the boundary. */

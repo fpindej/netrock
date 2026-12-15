@@ -3,12 +3,7 @@
  * Ranks, scopes and every authority flag come from the admin API - the server is authoritative.
  */
 
-import type {
-	CreateRoleRequest,
-	PermissionGroup,
-	RoleScope,
-	UpdateRoleRequest
-} from '#lib/types/index.ts';
+import type { CreateRoleRequest, PermissionGroup, RoleScope, UpdateRoleRequest } from '#lib/types';
 
 /** Why the user detail page cannot show the target's audit trail. */
 export type AuditTrailRestriction = 'rank' | 'permission';

@@ -7,9 +7,9 @@
  * nothing here decides what the caller may change.
  */
 
-import * as m from '#lib/paraglide/messages.js';
-import { getLocale } from '#lib/paraglide/runtime.js';
-import type { AdminRole, CallerRoleAuthority, RoleLockReason } from '#lib/types/index.ts';
+import * as m from '#lib/paraglide/messages';
+import { getLocale } from '#lib/paraglide/runtime';
+import type { AdminRole, CallerRoleAuthority, RoleLockReason } from '#lib/types';
 import { isPlatformScope } from './roles';
 
 /** A role's permissions under one category, such as `users` with `view` and `manage`. */

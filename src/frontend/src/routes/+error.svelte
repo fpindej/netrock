@@ -2,9 +2,9 @@
 	import { page } from '$app/state';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { routes } from '#lib/config/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as Card from '#lib/components/ui/card/index.ts';
+	import { routes } from '#lib/config';
+	import { Button } from '#lib/components/ui/button';
+	import * as Card from '#lib/components/ui/card';
 	import {
 		Ghost,
 		Ban,
@@ -16,8 +16,8 @@
 		LoaderCircle,
 		type LucideIcon
 	} from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import { healthState } from '#lib/state/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import { healthState } from '#lib/state';
 
 	function getErrorContent(status: number): {
 		title: () => string;

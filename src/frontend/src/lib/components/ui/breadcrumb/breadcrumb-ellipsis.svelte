@@ -1,7 +1,7 @@
 <script lang="ts">
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import type { HTMLAttributes } from 'svelte/elements';
-	import { cn, type WithElementRef, type WithoutChildrenOrChild } from '#lib/utils/index.ts';
+	import { cn, type WithElementRef, type WithoutChildrenOrChild } from '#lib/utils';
 
 	let {
 		ref = $bindable(null),

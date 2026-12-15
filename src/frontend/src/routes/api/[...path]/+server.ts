@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
-import type { paths } from '#lib/api/v1.js';
+import type { paths } from '#lib/api/v1';
 import { SERVER_CONFIG } from '#lib/config/server.ts';
-import { isFetchErrorWithCode } from '#lib/api/index.ts';
+import { isFetchErrorWithCode } from '#lib/api';
 
 /**
  * Strips the `/api/` prefix from a generated API path to produce the proxy

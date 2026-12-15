@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import csAudit from '../../messages/cs/audit.json';
 import enAudit from '../../messages/en/audit.json';
-import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import {
 	formatAuditDate,
 	formatAuditDateFull,

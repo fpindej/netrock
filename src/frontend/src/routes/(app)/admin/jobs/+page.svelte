@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/components/common/index.ts';
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import { JobTable } from '#lib/components/admin/index.ts';
-	import { browserClient, handleMutationError } from '#lib/api/index.ts';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import { PageHeader } from '#lib/components/common';
+	import * as Card from '#lib/components/ui/card';
+	import { Button } from '#lib/components/ui/button';
+	import * as Dialog from '#lib/components/ui/dialog';
+	import { JobTable } from '#lib/components/admin';
+	import { browserClient, handleMutationError } from '#lib/api';
+	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
-	import { createCooldown } from '#lib/state/index.ts';
-	import { hasPermission, Permissions } from '#lib/utils/index.ts';
+	import { createCooldown } from '#lib/state';
+	import { hasPermission, Permissions } from '#lib/utils';
 	import { RefreshCw, Loader2 } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
+	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

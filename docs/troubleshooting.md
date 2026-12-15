@@ -187,7 +187,7 @@ If `npm install -g corepack` fails with `EEXIST` for `pnpm`, an npm-installed pn
 
 ### Paraglide messages module not found
 
-`Cannot find module '#lib/paraglide/messages.js' or its corresponding type declarations.`
+`Cannot find module '#lib/paraglide/messages' or its corresponding type declarations.`
 
 **Cause:** Paraglide generates `src/lib/paraglide/` (gitignored), so a fresh clone does not have it. `pnpm run dev`, `pnpm run build` and `pnpm run test` generate it through the Vite plugin, and `pnpm run check` compiles it before `svelte-check`. The error appears when `svelte-check` or an editor runs before any of these. **Fix:** run the check script, which must finish with 0 errors:
 

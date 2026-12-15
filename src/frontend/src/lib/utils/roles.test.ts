@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PermissionGroup, RoleScope } from '#lib/types/index.ts';
+import type { PermissionGroup, RoleScope } from '#lib/types';
 import {
 	buildCreateRoleBody,
 	buildUpdateRoleBody,

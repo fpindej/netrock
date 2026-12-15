@@ -4,8 +4,8 @@ import { MOCK_USER, createMockLoadEvent } from '../../../../../test-utils';
 
 /** Mock API client - every GET is answered by `mockGet`, keyed on the path. */
 const mockGet = vi.fn();
-vi.mock('#lib/api/index.ts', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('#lib/api/index.ts')>();
+vi.mock('#lib/api', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/api')>();
 	return {
 		...actual,
 		createApiClient: () => ({ GET: (...args: unknown[]) => mockGet(...args) })

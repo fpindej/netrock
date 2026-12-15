@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { MapPin } from '@lucide/svelte';
-	import type { CallerRoleAuthority } from '#lib/types/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { CallerRoleAuthority } from '#lib/types';
+	import * as m from '#lib/paraglide/messages';
 	import RoleLadderRow from './RoleLadderRow.svelte';
 
 	interface Props {

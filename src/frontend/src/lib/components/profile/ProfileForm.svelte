@@ -1,18 +1,18 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
-	import { Textarea } from '#lib/components/ui/textarea/index.ts';
-	import { Label } from '#lib/components/ui/label/index.ts';
-	import { PhoneInput } from '#lib/components/ui/phone-input/index.ts';
-	import { FieldError } from '#lib/components/common/index.ts';
-	import { ProfileHeader } from '#lib/components/profile/index.ts';
-	import type { User } from '#lib/types/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
-	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api/index.ts';
-	import { toast } from '#lib/components/ui/sonner/index.ts';
+	import * as Card from '#lib/components/ui/card';
+	import { Button } from '#lib/components/ui/button';
+	import { Input } from '#lib/components/ui/input';
+	import { Textarea } from '#lib/components/ui/textarea';
+	import { Label } from '#lib/components/ui/label';
+	import { PhoneInput } from '#lib/components/ui/phone-input';
+	import { FieldError } from '#lib/components/common';
+	import { ProfileHeader } from '#lib/components/profile';
+	import type { User } from '#lib/types';
+	import * as m from '#lib/paraglide/messages';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
+	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
-	import { createFieldShakes, createCooldown } from '#lib/state/index.ts';
+	import { createFieldShakes, createCooldown } from '#lib/state';
 
 	interface Props {
 		user: User | null | undefined;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { User } from '#lib/types/index.ts';
+import type { User } from '#lib/types';
 import { Permissions } from '#lib/utils/permissions.ts';
 import { adminRoutes, getAdminSectionLanding, getAdminSections, type AdminSection } from './routes';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { User } from '#lib/types/index.ts';
+import type { User } from '#lib/types';
 import { hasAnyPermission, hasPermission, Permissions } from './permissions';
 
 /** Creates a minimal User object for testing. */

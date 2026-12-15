@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { EmptyState } from '#lib/components/common/index.ts';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import * as Table from '#lib/components/ui/table/index.ts';
+	import { EmptyState } from '#lib/components/common';
+	import { Badge } from '#lib/components/ui/badge';
+	import * as Table from '#lib/components/ui/table';
 	import { Clock } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import * as m from '#lib/paraglide/messages.js';
-	import type { Job } from '#lib/types/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import type { Job } from '#lib/types';
 	import { formatJobDate, getJobStatusLabel, getJobStatusVariant } from '#lib/utils/jobs.ts';
 
 	interface Props {

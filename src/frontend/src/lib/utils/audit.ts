@@ -1,5 +1,5 @@
-import * as m from '#lib/paraglide/messages.js';
-import { getLocale } from '#lib/paraglide/runtime.js';
+import * as m from '#lib/paraglide/messages';
+import { getLocale } from '#lib/paraglide/runtime';
 
 type TimelineVariant = 'default' | 'success' | 'destructive' | 'warning';
 

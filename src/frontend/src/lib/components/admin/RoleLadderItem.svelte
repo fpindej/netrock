@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
+	import { Badge } from '#lib/components/ui/badge';
+	import { Button } from '#lib/components/ui/button';
 	import {
 		Anchor,
 		ArrowUpDown,
@@ -15,7 +15,7 @@
 		Users
 	} from '@lucide/svelte';
 	import { resolve } from '$app/paths';
-	import type { AdminRole } from '#lib/types/index.ts';
+	import type { AdminRole } from '#lib/types';
 	import {
 		canMoveRole,
 		cn,
@@ -27,8 +27,8 @@
 		isPlatformScope,
 		ROLE_STATUS_BADGE_VARIANTS,
 		showsFixedLevelHint
-	} from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	} from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 	import type { RoleLadderDrag } from './role-drag';
 
 	interface Props {

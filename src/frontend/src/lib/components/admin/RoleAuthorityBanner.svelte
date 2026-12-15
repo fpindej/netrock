@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { CircleCheck, Eye, Lock, MapPin } from '@lucide/svelte';
-	import type { AdminRole, CallerRoleAuthority } from '#lib/types/index.ts';
-	import { getLocale } from '#lib/paraglide/runtime.js';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { AdminRole, CallerRoleAuthority } from '#lib/types';
+	import { getLocale } from '#lib/paraglide/runtime';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		authority: CallerRoleAuthority;

@@ -1,11 +1,11 @@
 <script lang="ts">
-	import * as Sidebar from '#lib/components/ui/sidebar/index.ts';
+	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, getAdminSections, routes } from '#lib/config/index.ts';
+	import { adminRoutes, getAdminSections, routes } from '#lib/config';
 	import { LayoutDashboard, Package2, CircleHelp, Search, type LucideIcon } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import { ThemeToggle, LanguageSelector, UserNav } from '#lib/components/layout/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import { ThemeToggle, LanguageSelector, UserNav } from '#lib/components/layout';
 	import { adminPageNav } from './admin-nav';
 	import { isNavPathActive } from './nav-active';
 	import {
@@ -13,7 +13,7 @@
 		ShortcutAction,
 		getShortcutSymbol
 	} from '#lib/state/shortcuts.svelte.ts';
-	import type { RoleScope, User } from '#lib/types/index.ts';
+	import type { RoleScope, User } from '#lib/types';
 	import type { Path } from '$app/types';
 
 	interface Props {

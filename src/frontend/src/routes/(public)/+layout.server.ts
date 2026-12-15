@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import * as m from '#lib/paraglide/messages.js';
+import * as m from '#lib/paraglide/messages';
 import type { LayoutServerLoad } from './$types';
 import { SERVER_CONFIG } from '#lib/config/server.ts';
 

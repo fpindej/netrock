@@ -1,6 +1,6 @@
 <script lang="ts">
-	import * as Dialog from '#lib/components/ui/dialog/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import * as Dialog from '#lib/components/ui/dialog';
+	import * as m from '#lib/paraglide/messages';
 	import { shortcutsState, getAllShortcuts } from '#lib/state/shortcuts.svelte.ts';
 </script>
 

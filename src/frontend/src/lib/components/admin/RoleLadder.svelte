@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { EmptyState } from '#lib/components/common/index.ts';
+	import { EmptyState } from '#lib/components/common';
 	import { GripVertical, Loader2, Shield } from '@lucide/svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { onDestroy, tick } from 'svelte';
-	import { createCooldown, type Cooldown } from '#lib/state/index.ts';
-	import type { AdminRole, CallerRoleAuthority } from '#lib/types/index.ts';
+	import { createCooldown, type Cooldown } from '#lib/state';
+	import type { AdminRole, CallerRoleAuthority } from '#lib/types';
 	import {
 		getCallerPinRank,
 		getRoleDragScrollStep,
@@ -13,8 +13,8 @@
 		getYouAreHerePlacement,
 		NO_ROLE_DROP_TARGETS,
 		ROLE_DRAG_POINTER_QUERY
-	} from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	} from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 	import {
 		createRoleDrag,
 		createRoleDragPointer,

@@ -14,8 +14,8 @@ vi.mock('#lib/config/server.ts', () => ({ SERVER_CONFIG: { API_URL: '' } }));
 
 /** Mock getUser - we test its behavior separately in auth.test.ts. */
 const mockGetUser = vi.fn();
-vi.mock('#lib/auth/index.ts', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('#lib/auth/index.ts')>();
+vi.mock('#lib/auth', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/auth')>();
 	return {
 		...actual,
 		getUser: (...args: unknown[]) => mockGetUser(...args)
@@ -24,7 +24,7 @@ vi.mock('#lib/auth/index.ts', async (importOriginal) => {
 
 // Import AFTER mocks are set up
 const { load } = await import('./+layout.server');
-const { REFRESH_TOKEN_COOKIE } = await import('#lib/auth/index.ts');
+const { REFRESH_TOKEN_COOKIE } = await import('#lib/auth');
 
 type LoadEvent = Parameters<typeof load>[0];
 

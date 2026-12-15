@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { SidebarTrigger } from '#lib/components/ui/sidebar/index.ts';
-	import { Separator } from '#lib/components/ui/separator/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { LanguageSelector, ThemeToggle, UserNav } from '#lib/components/layout/index.ts';
+	import { SidebarTrigger } from '#lib/components/ui/sidebar';
+	import { Separator } from '#lib/components/ui/separator';
+	import { Button } from '#lib/components/ui/button';
+	import { LanguageSelector, ThemeToggle, UserNav } from '#lib/components/layout';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
 	import { Search, CircleHelp } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import type { User } from '#lib/types/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import type { User } from '#lib/types';
 
 	interface Props {
 		user: User | null | undefined;

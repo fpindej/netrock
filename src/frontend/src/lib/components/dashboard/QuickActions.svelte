@@ -1,10 +1,10 @@
 <script lang="ts">
-	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Card from '#lib/components/ui/card';
 	import { resolve } from '$app/paths';
-	import { routes, adminRoutes, getAdminSectionLanding } from '#lib/config/index.ts';
+	import { routes, adminRoutes, getAdminSectionLanding } from '#lib/config';
 	import { UserPen, Settings, ShieldCheck, ServerCog, ArrowUpRight } from '@lucide/svelte';
-	import * as m from '#lib/paraglide/messages.js';
-	import type { User } from '#lib/types/index.ts';
+	import * as m from '#lib/paraglide/messages';
+	import type { User } from '#lib/types';
 
 	interface Props {
 		user: User | null | undefined;

@@ -2,14 +2,14 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
-	import { PageHeader } from '#lib/components/common/index.ts';
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Input } from '#lib/components/ui/input/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
-	import { UserTable, Pagination, CreateUserDialog } from '#lib/components/admin/index.ts';
+	import { PageHeader } from '#lib/components/common';
+	import * as Card from '#lib/components/ui/card';
+	import { Input } from '#lib/components/ui/input';
+	import { Button } from '#lib/components/ui/button';
+	import { UserTable, Pagination, CreateUserDialog } from '#lib/components/admin';
 	import { Search, UserPlus } from '@lucide/svelte';
-	import { hasPermission, Permissions } from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import { hasPermission, Permissions } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

@@ -1,4 +1,4 @@
-import { createFormDraft } from '#lib/utils/index.ts';
+import { createFormDraft } from '#lib/utils';
 
 /**
  * The registration form's draft: first and last name only, never email, phone or password.

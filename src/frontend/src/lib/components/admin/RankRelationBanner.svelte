@@ -1,10 +1,10 @@
 <script lang="ts">
-	import * as Alert from '#lib/components/ui/alert/index.ts';
-	import { ReadOnlyNotice } from '#lib/components/common/index.ts';
+	import * as Alert from '#lib/components/ui/alert';
+	import { ReadOnlyNotice } from '#lib/components/common';
 	import { CircleCheck } from '@lucide/svelte';
-	import type { UserRoleAssignment } from '#lib/types/index.ts';
-	import { getRankRelationCopy } from '#lib/utils/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { UserRoleAssignment } from '#lib/types';
+	import { getRankRelationCopy } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		assignment: UserRoleAssignment;

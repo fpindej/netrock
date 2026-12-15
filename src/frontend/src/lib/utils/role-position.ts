@@ -5,9 +5,9 @@
  * from the server flags; nothing here decides it.
  */
 
-import * as m from '#lib/paraglide/messages.js';
-import { getLocale } from '#lib/paraglide/runtime.js';
-import type { AdminRole } from '#lib/types/index.ts';
+import * as m from '#lib/paraglide/messages';
+import { getLocale } from '#lib/paraglide/runtime';
+import type { AdminRole } from '#lib/types';
 import { formatRoleNamesAnd, formatRoleNamesOr } from './role-placement';
 import { isCallerRankRole } from './role-ladder';
 import { isPlatformScope } from './roles';

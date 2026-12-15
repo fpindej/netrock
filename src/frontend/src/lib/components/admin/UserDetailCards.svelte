@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { AccountInfoCard, UserManagementCard } from '#lib/components/admin/index.ts';
-	import type { AdminUser, User, UserRoleAssignment } from '#lib/types/index.ts';
-	import { hasPermission, Permissions } from '#lib/utils/index.ts';
-	import { createCooldown } from '#lib/state/index.ts';
+	import { AccountInfoCard, UserManagementCard } from '#lib/components/admin';
+	import type { AdminUser, User, UserRoleAssignment } from '#lib/types';
+	import { hasPermission, Permissions } from '#lib/utils';
+	import { createCooldown } from '#lib/state';
 
 	interface Props {
 		user: AdminUser;

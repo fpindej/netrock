@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { EmptyState } from '#lib/components/common/index.ts';
-	import { Badge } from '#lib/components/ui/badge/index.ts';
-	import * as Table from '#lib/components/ui/table/index.ts';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.ts';
+	import { EmptyState } from '#lib/components/common';
+	import { Badge } from '#lib/components/ui/badge';
+	import * as Table from '#lib/components/ui/table';
+	import * as Tooltip from '#lib/components/ui/tooltip';
 	import { Users, ChevronRight, EyeOff } from '@lucide/svelte';
-	import type { AdminUser } from '#lib/types/index.ts';
-	import * as m from '#lib/paraglide/messages.js';
+	import type { AdminUser } from '#lib/types';
+	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		users: AdminUser[];

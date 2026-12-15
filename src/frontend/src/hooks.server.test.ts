@@ -23,14 +23,14 @@ const EXPECTED_HEADERS: Record<string, string> = {
 
 const HSTS_VALUE = 'max-age=63072000; includeSubDomains; preload';
 
-vi.mock('#lib/paraglide/server.js', () => ({
+vi.mock('#lib/paraglide/server', () => ({
 	paraglideMiddleware: vi.fn(
 		(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 			resolve({ locale: 'en' })
 	)
 }));
 
-vi.mock('#lib/paraglide/runtime.js', () => ({
+vi.mock('#lib/paraglide/runtime', () => ({
 	extractLocaleFromHeader: vi.fn(() => null),
 	cookieName: 'PARAGLIDE_LOCALE',
 	baseLocale: 'en'
@@ -89,14 +89,14 @@ describe('hooks.server handle - production mode (dev: false)', () => {
 			version: 'test'
 		}));
 
-		vi.doMock('#lib/paraglide/server.js', () => ({
+		vi.doMock('#lib/paraglide/server', () => ({
 			paraglideMiddleware: vi.fn(
 				(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 					resolve({ locale: 'en' })
 			)
 		}));
 
-		vi.doMock('#lib/paraglide/runtime.js', () => ({
+		vi.doMock('#lib/paraglide/runtime', () => ({
 			extractLocaleFromHeader: vi.fn(() => null),
 			cookieName: 'PARAGLIDE_LOCALE',
 			baseLocale: 'en'
@@ -232,14 +232,14 @@ describe('hooks.server handle - dev mode (dev: true)', () => {
 			version: 'test'
 		}));
 
-		vi.doMock('#lib/paraglide/server.js', () => ({
+		vi.doMock('#lib/paraglide/server', () => ({
 			paraglideMiddleware: vi.fn(
 				(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 					resolve({ locale: 'en' })
 			)
 		}));
 
-		vi.doMock('#lib/paraglide/runtime.js', () => ({
+		vi.doMock('#lib/paraglide/runtime', () => ({
 			extractLocaleFromHeader: vi.fn(() => null),
 			cookieName: 'PARAGLIDE_LOCALE',
 			baseLocale: 'en'
