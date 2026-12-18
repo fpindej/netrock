@@ -49,7 +49,7 @@
     <PackageVersion Include="Hangfire.PostgreSql" Version="1.21.1" />
     <PackageVersion Include="CommunityToolkit.Aspire.Hosting.MailPit" Version="17.0.0" />
     <PackageVersion Include="CommunityToolkit.Aspire.Hosting.RustFs" Version="17.0.0" />
-    <PackageVersion Include="AWSSDK.S3" Version="4.1.4.3" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.4.4" />
     <PackageVersion Include="SkiaSharp" Version="4.159.0" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
   </ItemGroup>
