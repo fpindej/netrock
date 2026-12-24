@@ -5,6 +5,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Caching.Constants;
+using MyProject.Application.Cookies;
+using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Authentication.Dtos;
@@ -29,6 +31,7 @@ public class ExternalAuthServiceTests : IDisposable
     private readonly IUserContext _userContext;
     private readonly IAuditService _auditService;
     private readonly HybridCache _hybridCache;
+    private readonly ICookieService _cookieService;
     private readonly MyProjectDbContext _dbContext;
     private readonly IExternalAuthProvider _googleProvider;
     private readonly IProviderConfigService _providerConfigService;
@@ -45,6 +48,7 @@ public class ExternalAuthServiceTests : IDisposable
         _userContext = Substitute.For<IUserContext>();
         _auditService = Substitute.For<IAuditService>();
         _hybridCache = Substitute.For<HybridCache>();
+        _cookieService = Substitute.For<ICookieService>();
         _dbContext = TestDbContextFactory.Create();
 
         _googleProvider = Substitute.For<IExternalAuthProvider>();
@@ -77,6 +81,7 @@ public class ExternalAuthServiceTests : IDisposable
         _auditService,
         _hybridCache,
         _tokenSessionService,
+        _cookieService,
         _externalOptions,
         [provider],
         _providerConfigService,
@@ -134,7 +139,7 @@ public class ExternalAuthServiceTests : IDisposable
             .Returns("https://accounts.google.com/o/oauth2/v2/auth?state=abc");
 
         var input = new ExternalChallengeInput("Google", "https://example.com/oauth/callback");
-        var result = await _sut.CreateChallengeAsync(input, CancellationToken.None);
+        var result = await _sut.CreateChallengeAsync(input, false, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.StartsWith("https://accounts.google.com", result.Value.AuthorizationUrl);
@@ -147,7 +152,7 @@ public class ExternalAuthServiceTests : IDisposable
     public async Task CreateChallenge_InvalidRedirectUri_ReturnsValidationError()
     {
         var input = new ExternalChallengeInput("Google", "https://evil.com/callback");
-        var result = await _sut.CreateChallengeAsync(input, CancellationToken.None);
+        var result = await _sut.CreateChallengeAsync(input, false, CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorMessages.ExternalAuth.InvalidRedirectUri, result.Error);
@@ -157,7 +162,7 @@ public class ExternalAuthServiceTests : IDisposable
     public async Task CreateChallenge_UnknownProvider_ReturnsValidationError()
     {
         var input = new ExternalChallengeInput("Unknown", "https://example.com/oauth/callback");
-        var result = await _sut.CreateChallengeAsync(input, CancellationToken.None);
+        var result = await _sut.CreateChallengeAsync(input, false, CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorMessages.ExternalAuth.ProviderNotConfigured, result.Error);
@@ -172,10 +177,29 @@ public class ExternalAuthServiceTests : IDisposable
             .Returns("https://accounts.google.com/auth");
 
         var input = new ExternalChallengeInput("Google", "https://example.com/oauth/callback");
-        await _sut.CreateChallengeAsync(input, CancellationToken.None);
+        await _sut.CreateChallengeAsync(input, false, CancellationToken.None);
 
         var state = await _dbContext.ExternalAuthStates.SingleAsync();
         Assert.Equal(userId, state.UserId);
+    }
+
+    [Fact]
+    public async Task CreateChallenge_WithCookies_SetsStateHashCookieWithoutExpiry()
+    {
+        var input = new ExternalChallengeInput("Google", "https://example.com/oauth/callback");
+        await _sut.CreateChallengeAsync(input, true, CancellationToken.None);
+
+        var state = await _dbContext.ExternalAuthStates.SingleAsync();
+        _cookieService.Received(1).SetSecureCookie(CookieNames.ExternalAuthState, state.Token, null);
+    }
+
+    [Fact]
+    public async Task CreateChallenge_WithoutCookies_SetsNoCookie()
+    {
+        var input = new ExternalChallengeInput("Google", "https://example.com/oauth/callback");
+        await _sut.CreateChallengeAsync(input, false, CancellationToken.None);
+
+        _cookieService.DidNotReceiveWithAnyArgs().SetSecureCookie(default!, default!);
     }
 
     #endregion
@@ -230,6 +254,137 @@ public class ExternalAuthServiceTests : IDisposable
 
         var state = await _dbContext.ExternalAuthStates.SingleAsync();
         Assert.True(state.IsUsed);
+    }
+
+    #endregion
+
+    // ────────── HandleCallbackAsync - State Binding ──────────
+
+    #region StateBinding
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleCallback_AnonymousState_SignedInCaller_IsRejectedAsync(bool useCookies)
+    {
+        var victim = CreateTestUser();
+        var stateToken = await SeedStateAsync();
+        SetupStateCookie(stateToken);
+        SetupProviderExchange();
+        SetupLinkTarget(victim);
+        _userContext.UserId.Returns(victim.Id);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, useCookies, CancellationToken.None);
+
+        await AssertRejectedBeforeExchangeAsync(result);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleCallback_LinkState_DifferentUser_IsRejectedAsync(bool useCookies)
+    {
+        var initiator = CreateTestUser();
+        var stateToken = await SeedStateAsync(userId: initiator.Id);
+        SetupStateCookie(stateToken);
+        SetupProviderExchange();
+        SetupLinkTarget(initiator);
+        _userContext.UserId.Returns(Guid.NewGuid());
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, useCookies, CancellationToken.None);
+
+        await AssertRejectedBeforeExchangeAsync(result);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleCallback_LinkState_AnonymousCaller_IsRejectedAsync(bool useCookies)
+    {
+        var initiator = CreateTestUser();
+        var stateToken = await SeedStateAsync(userId: initiator.Id);
+        if (useCookies)
+        {
+            SetupStateCookie(stateToken);
+        }
+
+        SetupProviderExchange();
+        SetupLinkTarget(initiator);
+        _userContext.UserId.Returns((Guid?)null);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, useCookies, CancellationToken.None);
+
+        await AssertRejectedBeforeExchangeAsync(result);
+    }
+
+    [Fact]
+    public async Task HandleCallback_LinkState_SameUser_WithMatchingCookie_LinksAsync()
+    {
+        var initiator = CreateTestUser();
+        var stateToken = await SeedStateAsync(userId: initiator.Id);
+        SetupStateCookie(stateToken);
+        SetupProviderExchange();
+        SetupLinkTarget(initiator);
+        _userContext.UserId.Returns(initiator.Id);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, true, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value.IsLinkOnly);
+        Assert.Null(result.Value.Tokens);
+        await _userManager.Received(1).AddLoginAsync(initiator, Arg.Any<UserLoginInfo>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("other-state")]
+    public async Task HandleCallback_CookieMissingOrMismatched_KeepsStateAndCookieAsync(string? cookieState)
+    {
+        var stateToken = await SeedStateAsync();
+        _cookieService.GetCookie(CookieNames.ExternalAuthState)
+            .Returns(string.IsNullOrEmpty(cookieState) ? cookieState : HashHelper.Sha256(cookieState));
+        SetupProviderExchange();
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, true, CancellationToken.None);
+
+        await AssertRejectedBeforeExchangeAsync(result);
+        Assert.False((await _dbContext.ExternalAuthStates.SingleAsync()).IsUsed);
+        _cookieService.DidNotReceiveWithAnyArgs().DeleteCookie(default!);
+    }
+
+    [Fact]
+    public async Task HandleCallback_MatchingCookie_SignsInAndDeletesCookieAsync()
+    {
+        var stateToken = await SeedStateAsync();
+        SetupStateCookie(stateToken);
+        SetupProviderExchange();
+        SetupNewUserCreation();
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, true, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value.Tokens);
+        _cookieService.Received(1).DeleteCookie(CookieNames.ExternalAuthState);
+    }
+
+    [Fact]
+    public async Task HandleCallback_ExpiredState_MatchingCookie_ReturnsStateExpiredAsync()
+    {
+        var stateToken = await SeedStateAsync(isExpired: true);
+        SetupStateCookie(stateToken);
+
+        var input = new ExternalCallbackInput("code", stateToken);
+        var result = await _sut.HandleCallbackAsync(input, true, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.ExternalAuth.StateExpired, result.Error);
     }
 
     #endregion
@@ -307,7 +462,7 @@ public class ExternalAuthServiceTests : IDisposable
         SeedUserLogin(user, "Google", "google-123");
 
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
-        _userContext.UserId.Returns((Guid?)null);
+        _userContext.UserId.Returns(user.Id);
 
         var input = new ExternalCallbackInput("code", stateToken);
         var result = await _sut.HandleCallbackAsync(input, false, CancellationToken.None);
@@ -346,6 +501,7 @@ public class ExternalAuthServiceTests : IDisposable
         SeedUserLogin(linkedUser, "Google", "google-123");
 
         _userManager.FindByIdAsync(linkedUser.Id.ToString()).Returns(linkedUser);
+        _userContext.UserId.Returns(currentUserId);
 
         var input = new ExternalCallbackInput("code", stateToken);
         var result = await _sut.HandleCallbackAsync(input, false, CancellationToken.None);
@@ -367,6 +523,7 @@ public class ExternalAuthServiceTests : IDisposable
         var stateToken = await SeedStateAsync(userId: user.Id);
         SetupProviderExchange();
 
+        _userContext.UserId.Returns(user.Id);
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         _userManager.AddLoginAsync(user, Arg.Any<UserLoginInfo>())
             .Returns(IdentityResult.Success);
@@ -390,6 +547,7 @@ public class ExternalAuthServiceTests : IDisposable
     {
         var userId = Guid.NewGuid();
         var stateToken = await SeedStateAsync(userId: userId);
+        _userContext.UserId.Returns(userId);
         SetupProviderExchange();
 
         _userManager.FindByIdAsync(userId.ToString()).Returns((ApplicationUser?)null);
@@ -410,6 +568,7 @@ public class ExternalAuthServiceTests : IDisposable
         var stateToken = await SeedStateAsync(userId: user.Id);
         SetupProviderExchange();
 
+        _userContext.UserId.Returns(user.Id);
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         _userManager.AddLoginAsync(user, Arg.Any<UserLoginInfo>())
             .Returns(IdentityResult.Success);
@@ -910,6 +1069,24 @@ public class ExternalAuthServiceTests : IDisposable
     #endregion
 
     // ────────── Helpers ──────────
+
+    private void SetupStateCookie(string stateToken) =>
+        _cookieService.GetCookie(CookieNames.ExternalAuthState).Returns(HashHelper.Sha256(stateToken));
+
+    private void SetupLinkTarget(ApplicationUser user)
+    {
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.AddLoginAsync(user, Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
+    }
+
+    private async Task AssertRejectedBeforeExchangeAsync(Result<ExternalCallbackOutput> result)
+    {
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ErrorMessages.ExternalAuth.InvalidState, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        await _googleProvider.DidNotReceiveWithAnyArgs().ExchangeCodeAsync(default!, default!, default!, default);
+        await _userManager.DidNotReceiveWithAnyArgs().AddLoginAsync(default!, default!);
+    }
 
     private void SetupProviderExchange(
         string providerKey = "google-123",

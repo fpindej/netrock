@@ -6,7 +6,7 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import { browserClient } from '#lib/api';
 	import * as m from '#lib/paraglide/messages';
-	import { startOAuthChallenge } from '#lib/utils/oauth.ts';
+	import { startOAuthLink } from '#lib/utils/oauth.ts';
 	import { Loader2 } from '@lucide/svelte';
 	import ProviderIcon from './ProviderIcon.svelte';
 	import DisconnectDialog from './DisconnectDialog.svelte';
@@ -46,7 +46,7 @@
 		if (loadingProvider) return;
 		loadingProvider = provider;
 
-		const navigating = await startOAuthChallenge(provider);
+		const navigating = await startOAuthLink(provider);
 		if (!navigating) {
 			loadingProvider = null;
 		}

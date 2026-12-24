@@ -240,7 +240,7 @@ Everything below is reference detail for contributors and API consumers.
 
 ### OAuth flow
 
-OAuth login: a hashed, single-use state ties the provider callback to the challenge, then the API signs in, links or creates the account.
+OAuth login: a hashed, single-use state ties the provider callback to the challenge, the browser and the user that started it, then the API signs in, links or creates the account.
 
 ```mermaid
 sequenceDiagram
@@ -252,13 +252,15 @@ sequenceDiagram
     B->>F: POST /api/auth/external/challenge
     F->>A: proxy request
     A->>DB: save state hash (10 min)
-    A-->>F: authorizationUrl with state
-    F-->>B: authorizationUrl
+    A-->>F: authorizationUrl with state,<br/>state cookie (HttpOnly)
+    F-->>B: authorizationUrl, state cookie
     B->>P: sign in and consent
     P-->>B: redirect to /oauth/callback
     B->>F: GET /oauth/callback
     F->>A: POST /api/auth/external/callback
+    A->>A: state cookie must match the state
     A->>DB: find and mark state used
+    A->>A: caller must be the one who started the flow
     A->>P: exchange code for user info
     alt login already linked
         alt not signed in
@@ -286,6 +288,8 @@ sequenceDiagram
 ```
 
 - **State** is random, stored only as a SHA-256 hash, valid for 10 minutes and usable once.
+- **State belongs to one browser and one user.** With `useCookies=true` the challenge also sets an HttpOnly `__Host-OAUTH-STATE` cookie holding the state hash, and the callback fails with `external_auth_invalid_state` unless it matches. The caller must also be exactly who started the flow: a link completes only while authenticated as the user who started it, so a pending link does not survive logout or session revocation, and a sign-in never links to whoever happens to be signed in.
+- **API clients.** Cookie clients pass `useCookies=true` to both the challenge and the callback, and refresh an expired session before the callback. Clients that do not use cookies send the bearer token on the callback to link, and must verify themselves that the returned state is the one they started.
 - **Unverified provider email** is rejected with `external_auth_email_not_verified` before the account lookup, so the answer is the same whether or not an account exists, and it never creates an account (nobody can claim an email they have not proven). An already linked login signs in by its provider key alone and never looks at the email, so it keeps working when the provider reports the email unverified.
 - **Auto-link** also requires a verified local email; otherwise the sign-in is rejected and no duplicate account is created.
 - **Provider-verified** means a per-response signal from the provider, such as an `email_verified` claim. Microsoft counts only when the ID token carries the optional claims `email` and `xms_edov` (email domain owner verified) and `xms_edov` is true, because any Entra tenant admin can set a user's mail to someone else's address (the "nOAuth" pattern); add both claims under Token configuration in the app registration. Microsoft may not issue `xms_edov` for personal Microsoft accounts, so those may never auto-link or create an account. Facebook gives no such signal, so it never auto-links or creates an account: link it in Settings while signed in, then it signs in by provider key. A new account is created only from a provider-verified email and starts confirmed.

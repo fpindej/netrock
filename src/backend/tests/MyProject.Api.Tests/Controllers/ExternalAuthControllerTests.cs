@@ -80,7 +80,7 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
     public async Task ExternalChallenge_ValidRequest_Returns200WithAuthUrl()
     {
         _factory.ExternalAuthService.CreateChallengeAsync(
-                Arg.Any<ExternalChallengeInput>(), Arg.Any<CancellationToken>())
+                Arg.Any<ExternalChallengeInput>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Result<ExternalChallengeOutput>.Success(
                 new ExternalChallengeOutput("https://accounts.google.com/o/oauth2/v2/auth?state=abc")));
 
@@ -94,11 +94,30 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
         Assert.StartsWith("https://accounts.google.com", body.AuthorizationUrl);
     }
 
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("?useCookies=true", true)]
+    public async Task ExternalChallenge_PassesUseCookiesToService(string query, bool expected)
+    {
+        _factory.ExternalAuthService.CreateChallengeAsync(
+                Arg.Any<ExternalChallengeInput>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<ExternalChallengeOutput>.Success(
+                new ExternalChallengeOutput("https://accounts.google.com/o/oauth2/v2/auth?state=abc")));
+
+        var response = await _client.SendAsync(
+            Post($"/api/auth/external/challenge{query}",
+                JsonContent.Create(new { Provider = "Google", RedirectUri = "https://example.com/oauth/callback" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await _factory.ExternalAuthService.Received(1).CreateChallengeAsync(
+            Arg.Any<ExternalChallengeInput>(), expected, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task ExternalChallenge_InvalidProvider_Returns400()
     {
         _factory.ExternalAuthService.CreateChallengeAsync(
-                Arg.Any<ExternalChallengeInput>(), Arg.Any<CancellationToken>())
+                Arg.Any<ExternalChallengeInput>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Result<ExternalChallengeOutput>.Failure(
                 ErrorMessages.ExternalAuth.ProviderNotConfigured, ErrorType.Validation));
 
@@ -156,6 +175,27 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
         Assert.False(body.IsNewUser);
         Assert.Equal("Google", body.Provider);
         Assert.False(body.IsLinkOnly);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("?useCookies=true", true)]
+    public async Task ExternalCallback_PassesUseCookiesToService(string query, bool expected)
+    {
+        _factory.ExternalAuthService.HandleCallbackAsync(
+                Arg.Any<ExternalCallbackInput>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<ExternalCallbackOutput>.Success(
+                new ExternalCallbackOutput(
+                    new AuthenticationOutput("access-token", "refresh-token"),
+                    IsNewUser: false, Provider: "Google", IsLinkOnly: false)));
+
+        var response = await _client.SendAsync(
+            Post($"/api/auth/external/callback{query}",
+                JsonContent.Create(new { Code = "auth-code", State = "state-token" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await _factory.ExternalAuthService.Received(1).HandleCallbackAsync(
+            Arg.Any<ExternalCallbackInput>(), expected, Arg.Any<CancellationToken>());
     }
 
     [Fact]

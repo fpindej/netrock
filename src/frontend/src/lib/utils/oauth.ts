@@ -29,3 +29,31 @@ export async function startOAuthChallenge(provider: string): Promise<boolean> {
 	toast.error(m.oauth_challengeError());
 	return false;
 }
+
+/**
+ * Starts an OAuth challenge that links a provider to the signed-in user.
+ *
+ * The challenge endpoint is anonymous, so an expired access token would
+ * silently start a sign-in instead of a link. Fetching the current user first
+ * lets the auth middleware refresh the session, or fail before the challenge.
+ *
+ * Same return value and error reporting as {@link startOAuthChallenge}, except
+ * that an expired session shows no toast here: the auth middleware already
+ * reports it and redirects to login.
+ */
+export async function startOAuthLink(provider: string): Promise<boolean> {
+	try {
+		const { response } = await browserClient.GET('/api/users/me');
+		if (response.ok) {
+			return await startOAuthChallenge(provider);
+		}
+		if (response.status === 401) {
+			return false;
+		}
+	} catch {
+		// Network error - fall through to toast
+	}
+
+	toast.error(m.oauth_challengeError());
+	return false;
+}
