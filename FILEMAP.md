@@ -70,8 +70,8 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **`HybridCache`** (caching abstraction - change caching usage) | `NoOpHybridCache`, `UserCacheInvalidationInterceptor`, all services using `HybridCache` (`AdminService`, `AuthenticationService`, `UserService`, `RoleManagementService`), `SecurityStampRotationExtensions` (also used by the role seeder), `CustomWebApplicationFactory` mock |
 | **`CacheKeys.cs`** (Application - rename/remove key) | All services referencing the changed key, `SecurityStampRotationExtensions`, `UserCacheInvalidationInterceptor` |
 | **`CachingOptions`** (Infrastructure - change config shape) | `appsettings.json`, `appsettings.Development.json` |
-| **`ICookieService`** (Application - change cookie contract) | `CookieService`, `AuthenticationService`, `UserService` |
-| **`CookieNames`** (Application - rename/remove cookie name) | `AuthController`, `AuthenticationService`, `UserService` |
+| **`ICookieService`** (Application - change cookie contract) | `CookieService`, `AuthenticationService`, `ExternalAuthService`, `UserService` |
+| **`CookieNames`** (Application - rename/remove cookie name) | `AuthController`, `AuthenticationService`, `ExternalAuthService`, `UserService` |
 | **`IUserService`** (Application/Identity - change user service contract) | `UserService`, `UsersController`, `CustomWebApplicationFactory` mock |
 | **`IUserContext`** (Application/Identity - change context contract) | `UserContext`, `AuthenticationService`, `UserService`, `AuditingInterceptor`, `UsersController`, `AdminController`, `RequestLogEnrichmentMiddleware` (reads only `UserId`; `LogEnrichmentTests` enforces) |
 | **`EmailTemplateNames.cs`** (Application - add/rename template name) | Services constructing `SendSafeAsync()` calls, matching `.liquid` template files |

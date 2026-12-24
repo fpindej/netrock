@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +7,8 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyProject.Application.Caching.Constants;
+using MyProject.Application.Cookies;
+using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Authentication.Dtos;
@@ -31,6 +34,7 @@ internal class ExternalAuthService(
     IAuditService auditService,
     HybridCache hybridCache,
     ITokenSessionService tokenSessionService,
+    ICookieService cookieService,
     IOptions<ExternalAuthOptions> externalAuthOptions,
     IEnumerable<IExternalAuthProvider> providers,
     IProviderConfigService providerConfigService,
@@ -41,7 +45,7 @@ internal class ExternalAuthService(
 
     /// <inheritdoc />
     public async Task<Result<ExternalChallengeOutput>> CreateChallengeAsync(
-        ExternalChallengeInput input, CancellationToken cancellationToken)
+        ExternalChallengeInput input, bool useCookies, CancellationToken cancellationToken)
     {
         if (!_externalOptions.AllowedRedirectUris.Contains(input.RedirectUri, StringComparer.OrdinalIgnoreCase))
         {
@@ -84,6 +88,12 @@ internal class ExternalAuthService(
         dbContext.ExternalAuthStates.Add(stateEntity);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        if (useCookies)
+        {
+            // No expiry on the cookie: the server enforces the state lifetime and reports StateExpired
+            cookieService.SetSecureCookie(CookieNames.ExternalAuthState, stateEntity.Token);
+        }
+
         var authorizationUrl = provider.BuildAuthorizationUrl(credentials, stateToken, input.RedirectUri);
 
         return Result<ExternalChallengeOutput>.Success(new ExternalChallengeOutput(authorizationUrl));
@@ -93,7 +103,14 @@ internal class ExternalAuthService(
     public async Task<Result<ExternalCallbackOutput>> HandleCallbackAsync(
         ExternalCallbackInput input, bool useCookies, CancellationToken cancellationToken)
     {
-        // 1. Validate state token
+        // 1. Validate state token. A foreign callback link fails here without touching the
+        // browser's own pending flow, so neither the state nor the cookie is consumed.
+        if (useCookies && !TryConsumeStateCookie(input.State))
+        {
+            return Result<ExternalCallbackOutput>.Failure(
+                ErrorMessages.ExternalAuth.InvalidState, ErrorType.Validation);
+        }
+
         var stateResult = await ResolveStateAsync(input.State, cancellationToken);
         if (!stateResult.IsSuccess)
         {
@@ -103,6 +120,17 @@ internal class ExternalAuthService(
         }
 
         var state = stateResult.Value;
+
+        // The caller must be exactly who created the state (both null = sign-in). The state cookie alone
+        // is not enough to link: it would let a pending link outlive logout or session revocation.
+        if (userContext.UserId != state.UserId)
+        {
+            logger.LogWarning(
+                "External auth callback rejected: caller '{CallerUserId}' does not match state user '{StateUserId}'",
+                userContext.UserId, state.UserId);
+            return Result<ExternalCallbackOutput>.Failure(
+                ErrorMessages.ExternalAuth.InvalidState, ErrorType.Validation);
+        }
 
         var provider = providers.FirstOrDefault(p =>
             string.Equals(p.Name, state.Provider, StringComparison.OrdinalIgnoreCase));
@@ -136,19 +164,18 @@ internal class ExternalAuthService(
 
         // 3. Check for existing link
         var existingLogin = await FindExistingLoginAsync(state.Provider, externalUser.ProviderKey, cancellationToken);
-        var authenticatedUserId = state.UserId ?? userContext.UserId;
 
         if (existingLogin is not null)
         {
             return await HandleExistingLinkAsync(
-                existingLogin, authenticatedUserId, state.Provider, useCookies, cancellationToken);
+                existingLogin, state.UserId, state.Provider, useCookies, cancellationToken);
         }
 
         // 4. No existing link
-        if (authenticatedUserId.HasValue)
+        if (state.UserId.HasValue)
         {
             return await LinkToAuthenticatedUserAsync(
-                authenticatedUserId.Value, state.Provider, externalUser, useCookies, cancellationToken);
+                state.UserId.Value, state.Provider, externalUser, useCookies, cancellationToken);
         }
 
         return await HandleUnauthenticatedAsync(
@@ -256,6 +283,22 @@ internal class ExternalAuthService(
         await auditService.LogAsync(AuditActions.PasswordSet, userId: userId.Value, ct: cancellationToken);
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Checks that the state cookie belongs to the given state token and deletes it on a match.
+    /// </summary>
+    private bool TryConsumeStateCookie(string plainToken)
+    {
+        var cookie = cookieService.GetCookie(CookieNames.ExternalAuthState);
+        if (cookie is null || !CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(cookie), Encoding.UTF8.GetBytes(HashHelper.Sha256(plainToken))))
+        {
+            return false;
+        }
+
+        cookieService.DeleteCookie(CookieNames.ExternalAuthState);
+        return true;
     }
 
     private async Task<Result<ExternalAuthState>> ResolveStateAsync(

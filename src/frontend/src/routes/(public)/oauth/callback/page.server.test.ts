@@ -9,9 +9,10 @@ function mockLoadEvent(
 	overrides: {
 		searchParams?: Record<string, string>;
 		fetchResponse?: { ok: boolean; status?: number; json?: unknown };
+		parent?: () => Promise<Record<string, unknown>>;
 	} = {}
 ) {
-	const { searchParams = {}, fetchResponse } = overrides;
+	const { searchParams = {}, fetchResponse, parent } = overrides;
 	const url = new URL('http://localhost/oauth/callback');
 
 	for (const [key, value] of Object.entries(searchParams)) {
@@ -29,7 +30,8 @@ function mockLoadEvent(
 	return createMockLoadEvent({
 		route: { id: '/(public)/oauth/callback' },
 		url,
-		fetch: fetchFn
+		fetch: fetchFn,
+		...(parent && { parent })
 	}) as LoadEvent;
 }
 
@@ -108,6 +110,25 @@ describe('OAuth callback page server load', () => {
 				expect(e.location).toBe('/settings');
 			}
 		}
+	});
+
+	// ── Session refresh before callback ────────────────────────
+
+	it('waits for the parent layout before posting the callback', async () => {
+		let resolveParent: (data: Record<string, unknown>) => void = () => {};
+		const event = mockLoadEvent({
+			searchParams: { code: 'auth-code', state: 'state-token' },
+			fetchResponse: { ok: false },
+			parent: () => new Promise((resolve) => (resolveParent = resolve))
+		});
+
+		const pending = load(event);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(event.fetch).not.toHaveBeenCalled();
+
+		resolveParent({});
+		await pending;
+		expect(event.fetch).toHaveBeenCalledTimes(1);
 	});
 
 	// ── API error responses ────────────────────────────────────

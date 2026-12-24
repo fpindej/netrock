@@ -3,7 +3,7 @@ import { getErrorCode } from '#lib/api';
 import { routes } from '#lib/config';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ url, fetch }) => {
+export const load: PageServerLoad = async ({ url, fetch, parent }) => {
 	const code = url.searchParams.get('code');
 	const state = url.searchParams.get('state');
 	const error = url.searchParams.get('error');
@@ -16,6 +16,11 @@ export const load: PageServerLoad = async ({ url, fetch }) => {
 	if (!code || !state) {
 		return { error: 'missing_params' };
 	}
+
+	// The root layout's getUser refreshes an access token that expired while the
+	// user was at the provider. Wait for it: a link must be completed as the
+	// signed-in user.
+	await parent();
 
 	try {
 		const response = await fetch('/api/auth/external/callback', {

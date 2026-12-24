@@ -230,7 +230,10 @@ export interface paths {
 		/**
 		 * Initiates an external OAuth2 authorization flow.
 		 * @description Initiates an external OAuth2 authorization flow by creating a state token and returning the
-		 *     provider's authorization URL.
+		 *     provider's authorization URL. When called with a signed-in user, the flow links the provider to that user
+		 *     instead of signing in. Web clients must pass useCookies=true here and on the callback, which binds the flow
+		 *     to the browser with an HttpOnly cookie. Clients not using cookies must verify that the state returned by the
+		 *     provider is the one they started.
 		 */
 		post: operations['ExternalAuth_Challenge'];
 		delete?: never;
@@ -250,7 +253,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Handles the OAuth2 callback after provider authorization.
-		 * @description Validates state, exchanges the code, and performs login/linking/creation.
+		 * @description Validates state, exchanges the code, and performs login/linking/creation. When useCookies is true, the
+		 *     challenge must have been started with useCookies=true in the same browser. To link a provider, the caller must
+		 *     be authenticated as the user who started the challenge, so cookie clients should refresh an expired session
+		 *     before calling this endpoint.
 		 */
 		post: operations['ExternalAuth_Callback'];
 		delete?: never;
@@ -2817,7 +2823,9 @@ export interface operations {
 	};
 	ExternalAuth_Challenge: {
 		parameters: {
-			query?: never;
+			query?: {
+				useCookies?: boolean;
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -2881,7 +2889,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Signed in, signed up (isNewUser true) or linked. A sign-in or sign-up carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. When the caller was signed in at the challenge or is signed in at the callback, the provider is linked to their account instead (isLinkOnly true): accessToken and refreshToken are null and no authentication cookies are set */
+			/** @description Signed in, signed up (isNewUser true) or linked. A sign-in or sign-up carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. When the caller was signed in at the challenge, the provider is linked to their account instead (isLinkOnly true): accessToken and refreshToken are null and no authentication cookies are set */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -2890,7 +2898,7 @@ export interface operations {
 					'application/json': components['schemas']['ExternalCallbackResponse'];
 				};
 			};
-			/** @description If validation fails (validation_failed), the state token is unknown or used (external_auth_invalid_state) or expired (external_auth_state_expired), the provider is not configured (external_auth_provider_not_configured), the code exchange with the provider fails (external_auth_code_exchange_failed), the external account is linked to another user (external_auth_already_linked_to_other_user), the provider does not report the email as verified, whether or not an account with it exists (no account is created), or an account with the same email has an unverified email (external_auth_email_not_verified), or linking or creating the account fails (external_auth_provider_error) */
+			/** @description If validation fails (validation_failed), the state token is unknown, used, or was not started by this caller or browser (external_auth_invalid_state) or expired (external_auth_state_expired), the provider is not configured (external_auth_provider_not_configured), the code exchange with the provider fails (external_auth_code_exchange_failed), the external account is linked to another user (external_auth_already_linked_to_other_user), the provider does not report the email as verified, whether or not an account with it exists (no account is created), or an account with the same email has an unverified email (external_auth_email_not_verified), or linking or creating the account fails (external_auth_provider_error) */
 			400: {
 				headers: {
 					[name: string]: unknown;

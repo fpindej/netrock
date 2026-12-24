@@ -25,6 +25,7 @@ const COOKIE_AUTH_PATHS = [
 	proxyPath('/api/auth/refresh'),
 	proxyPath('/api/auth/two-factor/login'),
 	proxyPath('/api/auth/two-factor/login/recovery'),
+	proxyPath('/api/auth/external/challenge'),
 	proxyPath('/api/auth/external/callback')
 ];
 
