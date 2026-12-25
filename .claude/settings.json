@@ -76,7 +76,6 @@
       "Bash(docker stop *)",
       "Bash(docker port *)",
       "Bash(docker inspect *)",
-      "Bash(bash .claude/skills/gen-types/scripts/generate.sh)",
       "Bash(which *)",
       "Bash(head *)",
       "Bash(tail *)",

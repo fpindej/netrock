@@ -40,7 +40,7 @@ When the backend API changes, regenerate the TypeScript types:
 pnpm run api:generate
 ```
 
-This requires the backend to be running (serves OpenAPI spec).
+This builds the backend and exports its OpenAPI spec in process. It needs the .NET SDK, but no running API, database or Docker.
 
 ### Build
 
