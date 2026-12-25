@@ -75,7 +75,7 @@
 		? 'flex h-10 shrink-0 items-center gap-2 border-b bg-background px-4 md:h-12'
 		: 'hidden h-12 shrink-0 items-center gap-2 border-b bg-background px-4 md:flex'}
 >
-	<SidebarTrigger class="hidden size-7 md:inline-flex pointer-coarse:size-11" />
+	<SidebarTrigger class="-ms-2 hidden size-11 md:inline-flex" />
 	<Separator orientation="vertical" class="hidden h-4 md:block" />
 	{#key page.url.pathname}
 		<Breadcrumb.Root class="motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in">

@@ -8,9 +8,10 @@ import AccountActions from './AccountActions.svelte';
 import AuditEventButton from './AuditEventButton.svelte';
 import RoleDetailsCard from './RoleDetailsCard.svelte';
 import RolePermissionsSection from './RolePermissionsSection.svelte';
+import MaskedUserTable from './test-fixtures/MaskedUserTable.svelte';
 
 // Touch targets: the action buttons on the user and role detail pages, the audit timeline
-// rows and the shared audit Load more button reach 44px.
+// rows, the shared audit Load more button and the masked email hint on the users table reach 44px.
 
 const USER: AdminUser = {
 	id: 'target',
@@ -131,5 +132,14 @@ describe('RolePermissionsSection', () => {
 		});
 
 		expect(buttonClassesFor(body, 'Save Permissions')).toContain('min-h-11');
+	});
+});
+
+describe('UserTable', () => {
+	it('renders the masked email hint as a 44px square', () => {
+		const { body } = render(MaskedUserTable, { props: { users: [USER] } });
+		const trigger = /<button[^>]*data-slot="tooltip-trigger"[^>]*>/.exec(body)?.[0];
+
+		expect(trigger).toMatch(/class="[^"]*\bsize-11\b/);
 	});
 });

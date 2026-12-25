@@ -71,7 +71,10 @@
 							{m.admin_users_email()}
 							{#if piiMasked}
 								<Tooltip.Root>
-									<Tooltip.Trigger aria-label={m.admin_pii_maskedTooltip()}>
+									<Tooltip.Trigger
+										aria-label={m.admin_pii_maskedTooltip()}
+										class="-mx-3.5 -my-3 inline-flex size-11 items-center justify-center rounded-md"
+									>
 										<EyeOff class="h-3.5 w-3.5 text-muted-foreground/60" aria-hidden="true" />
 									</Tooltip.Trigger>
 									<Tooltip.Portal>
