@@ -59,10 +59,7 @@ internal sealed class JobManagementService(
     /// </summary>
     internal const string NeverCron = "0 0 31 2 *";
 
-    /// <summary>
-    /// Logged in place of a requested job id that matches neither a scheduled job nor a job definition.
-    /// </summary>
-    internal const string UnknownJobLabel = "(unknown)";
+    private const string UnknownJobLabel = "(unknown)";
 
     /// <inheritdoc />
     public Task<IReadOnlyList<RecurringJobOutput>> GetRecurringJobsAsync()
@@ -344,22 +341,13 @@ internal sealed class JobManagementService(
         return pausedJob;
     }
 
-    /// <summary>
-    /// Finds a recurring job in the scheduler. The requested id is caller input, so log the
-    /// <see cref="RecurringJobDto.Id"/> of the returned job instead of it.
-    /// </summary>
-    /// <returns>The stored job, or <c>null</c> when none has the id.</returns>
+    // Log the scheduler or definition ID so request data never reaches the log.
     private RecurringJobDto? FindJob(string jobId)
     {
         using var connection = jobStorage.GetConnection();
         return connection.GetRecurringJobs().FirstOrDefault(j => j.Id == jobId);
     }
 
-    /// <summary>
-    /// Names a job that is not on the scheduler for the logs without writing the requested id, which is caller
-    /// input: the id from the matching job definition (a removed job that a restore brings back), or
-    /// <see cref="UnknownJobLabel"/>.
-    /// </summary>
     private string DescribeMissingJob(string jobId) =>
         jobDefinitions.FirstOrDefault(d => d.JobId == jobId)?.JobId ?? UnknownJobLabel;
 

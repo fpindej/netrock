@@ -768,8 +768,8 @@ public class JobManagementServiceTests : IDisposable
         var entry = Assert.Single(_logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
         Assert.Equal(
-            $"Attempted to {mutation} non-existent job '{JobManagementService.UnknownJobLabel}'", entry.Message);
-        Assert.Equal(JobManagementService.UnknownJobLabel, LoggedJobId(entry));
+            $"Attempted to {mutation} non-existent job '(unknown)'", entry.Message);
+        Assert.Equal("(unknown)", LoggedJobId(entry));
     }
 
     [Theory]
