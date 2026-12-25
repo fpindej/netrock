@@ -15,11 +15,7 @@
 	let { children, extras, cardClass, success = false }: Props = $props();
 </script>
 
-<main
-	id={MAIN_CONTENT_ID}
-	tabindex="-1"
-	class="flex min-h-svh flex-col items-center justify-center bg-muted p-6 md:p-10"
->
+<main class="flex min-h-svh flex-col items-center justify-center bg-muted p-6 md:p-10">
 	{#if extras}
 		{@render extras()}
 	{/if}
@@ -41,7 +37,7 @@
 			)}
 		>
 			<div class="grid lg:grid-cols-2">
-				<div class="p-6 lg:p-8">
+				<div id={MAIN_CONTENT_ID} tabindex="-1" class="p-6 lg:p-8">
 					{@render children()}
 				</div>
 				<div class="relative hidden overflow-hidden bg-primary/5 lg:block" aria-hidden="true">
