@@ -158,11 +158,13 @@ Run these from the repository root (same as the Verification section in [CLAUDE.
 
 ```bash
 # Backend (run when src/backend/ changed)
-dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
+dotnet build src/backend/MyProject.slnx -c Release && dotnet format src/backend/MyProject.slnx --verify-no-changes --no-restore && dotnet test src/backend/MyProject.slnx -c Release --no-build
 
 # Frontend (run when src/frontend/, AuditActions.cs, AppPermissions.cs or ErrorMessages.cs changed)
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
+
+If the C# format check fails, run `dotnet format src/backend/MyProject.slnx`. It cannot fix naming violations; rename those by hand. The rules are in `src/backend/.editorconfig`.
 
 ---
 

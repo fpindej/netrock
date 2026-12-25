@@ -15,6 +15,11 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 - New `.csproj` referenced by WebApi: add its COPY line to the restore layer of `src/backend/MyProject.WebApi/Dockerfile`.
 - New `[Required]` options section: values in `appsettings.Testing.json` too, or the API test host fails to start. New rate-limit policy: add it there too (every policy is `PermitLimit` 10000), or API tests fall back to the strict defaults. Options classes: /add-env-var (`.claude/skills/add-env-var/SKILL.md`).
 
+## Style
+
+- `src/backend/.editorconfig` is the enforced source of C# style; do not restate its rules elsewhere. `error` fails the build, `warning` fails `dotnet format --verify-no-changes` (verification and CI).
+- Never enable using sorting there: init renames `MyProject`, which changes the order in every derived project. `**/Migrations/` is marked generated and is never formatted.
+
 ## Controllers and OpenAPI
 
 - Product endpoints extend `ApiController` (`[Authorize]`, `api/v1/[controller]`). `api/auth/*` and `api/users` are platform routes and stay unversioned on purpose - never move them under `/api/v1` or report them as inconsistent. Public endpoints use `ControllerBase`.

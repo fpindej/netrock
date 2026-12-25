@@ -192,6 +192,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **CORS config** (`CorsExtensions.cs`) | Frontend dev server origin, `ALLOWED_ORIGINS` env var |
 | **Rate limiting config** | Frontend may need retry/backoff logic; if limiter storage changes, `docs/before-you-ship.md` (Running More Than One API Instance) and `docs/security.md` (Rate Limits) |
 | **`appsettings.json`** structure | Options class, `MyProject.AppHost/Program.cs` |
+| **`.editorconfig`** files (root, `src/backend`, `src/frontend`) | C# rules live only in `src/backend/.editorconfig` (the Docker build context ends there): run `dotnet format src/backend/MyProject.slnx` and commit any reformatting separately; the file must hold after init renames the project and adds a migration (`init-scripts.yml` checks both); `src/frontend/.editorconfig` must not change `prettier --check` output |
 | **CI workflows** (`.github/workflows/`) | Verify `dorny/paths-filter` patterns match project structure |
 
 ---
