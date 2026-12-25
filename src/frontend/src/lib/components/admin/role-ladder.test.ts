@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { textOf } from '../../../test-utils';
 import type { AdminRole, CallerRoleAuthority, RolePlacementOption } from '#lib/types';
 import RoleLadder from './RoleLadder.svelte';
 import RoleLadderItem from './RoleLadderItem.svelte';
@@ -244,7 +245,7 @@ describe('RoleLadder', () => {
 		const rules = render(RankRulesPanel, { props: {} }).body;
 
 		for (const body of [ladder, banner, rules]) {
-			const text = body.replace(/<[^>]*>/g, '');
+			const text = textOf(body);
 			expect(text).not.toMatch(/\b(307|211|137)\b/);
 			expect(text).not.toMatch(/\brank\b/i);
 		}
@@ -453,7 +454,7 @@ describe('RankRulesPanel', () => {
 		expect(body).toContain("A user's level is the level of their highest role.");
 		expect(body).toContain('Roles on the same level cannot manage each other');
 		expect(body).toContain('New roles start in No authority.');
-		expect(body.replace(/<[^>]*>/g, '')).not.toMatch(/\d/);
+		expect(textOf(body)).not.toMatch(/\d/);
 	});
 });
 

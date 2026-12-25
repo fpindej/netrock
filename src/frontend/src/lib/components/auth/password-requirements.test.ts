@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 import { ChangePasswordForm, SetPasswordForm } from '#lib/components/settings';
 import * as m from '#lib/paraglide/messages';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
-import { buttonMarkupFor } from '../../../test-utils';
+import { buttonMarkupFor, textOf } from '../../../test-utils';
 import PasswordRequirements from './PasswordRequirements.svelte';
 import RegisterForm from './RegisterForm.svelte';
 import ResetPasswordForm from './ResetPasswordForm.svelte';
@@ -20,14 +20,9 @@ afterEach(() => overwriteGetLocale(defaultGetLocale));
 
 function renderChecklist(password: string) {
 	const { body } = render(PasswordRequirements, { props: { id: 'rules', password } });
-	const text = (html: string) =>
-		html
-			.replace(/<!--.*?-->|<[^>]+>/gs, '')
-			.replace(/\s+/g, ' ')
-			.trim();
 	return {
-		items: [...body.matchAll(/<li.*?<\/li>/gs)].map(([item]) => text(item)),
-		live: text(/<p[^>]*aria-live="polite"[^>]*>.*?<\/p>/s.exec(body)?.[0] ?? 'missing')
+		items: [...body.matchAll(/<li.*?<\/li>/gs)].map(([item]) => textOf(item, '')),
+		live: textOf(/<p[^>]*aria-live="polite"[^>]*>.*?<\/p>/s.exec(body)?.[0] ?? 'missing', '')
 	};
 }
 
