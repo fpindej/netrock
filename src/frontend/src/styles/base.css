@@ -15,4 +15,9 @@
 	:focus-visible {
 		@apply outline-2 outline-ring/50;
 	}
+
+	h1:focus-visible,
+	#main-content:focus-visible {
+		outline: none;
+	}
 }

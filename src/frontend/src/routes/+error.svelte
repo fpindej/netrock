@@ -18,6 +18,7 @@
 	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { healthState } from '#lib/state';
+	import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
 
 	function getErrorContent(status: number): {
 		title: () => string;
@@ -92,7 +93,11 @@
 	});
 </script>
 
-<div class="flex min-h-screen flex-col justify-center bg-background px-4 py-12 sm:px-6 lg:px-8">
+<main
+	id={MAIN_CONTENT_ID}
+	tabindex="-1"
+	class="flex min-h-screen flex-col justify-center bg-background px-4 py-12 sm:px-6 lg:px-8"
+>
 	<div class="sm:mx-auto sm:w-full sm:max-w-md">
 		<Card.Root class="text-center shadow-lg">
 			<Card.Header>
@@ -128,4 +133,4 @@
 			</Card.Footer>
 		</Card.Root>
 	</div>
-</div>
+</main>

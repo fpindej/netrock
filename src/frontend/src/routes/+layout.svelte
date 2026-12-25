@@ -7,7 +7,7 @@
 	import { Toaster, toast } from '#lib/components/ui/sonner';
 	import * as Tooltip from '#lib/components/ui/tooltip';
 	import { globalShortcuts } from '#lib/state/shortcuts.svelte.ts';
-	import { goto, refreshAll } from '$app/navigation';
+	import { afterNavigate, goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config';
 	import { logout, createAuthMiddleware } from '#lib/auth';
@@ -17,6 +17,7 @@
 	import { registerFormDraft } from '#lib/components/auth';
 	import { initHealthCheck } from '#lib/state';
 	import { removeLegacyFormDrafts } from '#lib/utils';
+	import { focusPage, MAIN_CONTENT_ID, shouldFocusPage } from '#lib/utils/navigation-focus.ts';
 	import { page } from '$app/state';
 
 	let { children } = $props();
@@ -48,6 +49,10 @@
 		};
 	});
 
+	afterNavigate((navigation) => {
+		if (shouldFocusPage(navigation)) focusPage();
+	});
+
 	async function handleSettings() {
 		await goto(resolve(routes.settings));
 	}
@@ -59,6 +64,13 @@
 		logout: logout
 	}}
 />
+
+<a
+	href="#{MAIN_CONTENT_ID}"
+	class="sr-only focus:not-sr-only focus:fixed focus:start-[max(1rem,env(safe-area-inset-left,0px))] focus:top-[max(1rem,env(safe-area-inset-top,0px))] focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-md focus:border focus:bg-background focus:px-4 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg"
+>
+	{m.common_skipToContent()}
+</a>
 
 <ShortcutsHelp />
 

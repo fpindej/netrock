@@ -16,7 +16,7 @@
 	{#if actions}
 		<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 			<div>
-				<h3 class="text-lg font-medium">{title}</h3>
+				<h1 class="text-lg font-medium">{title}</h1>
 				{#if description}
 					<p class="text-sm text-muted-foreground">{description}</p>
 				{/if}
@@ -24,7 +24,7 @@
 			{@render actions()}
 		</div>
 	{:else}
-		<h3 class="text-lg font-medium">{title}</h3>
+		<h1 class="text-lg font-medium">{title}</h1>
 		{#if description}
 			<p class="text-sm text-muted-foreground">{description}</p>
 		{/if}
