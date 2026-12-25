@@ -124,6 +124,23 @@ describe('admin role detail page server load', () => {
 		expect(result).toMatchObject({ permissionGroups: [], permissionsLoadFailed: true });
 	});
 
+	it('uses empty defaults for successful secondary responses without bodies', async () => {
+		mockApi({}, [
+			'/api/v1/admin/roles',
+			'/api/v1/admin/roles/authority',
+			'/api/v1/admin/permissions'
+		]);
+		const result = await load(mockLoadEvent(['roles.view']));
+		expect(result).toEqual({
+			role: ROLE,
+			roles: [],
+			rolesLoadFailed: false,
+			authority: null,
+			permissionGroups: [],
+			permissionsLoadFailed: false
+		});
+	});
+
 	it('fails the page when the role itself fails to load', async () => {
 		mockApi({ '/api/v1/admin/roles/{id}': 404 });
 		try {

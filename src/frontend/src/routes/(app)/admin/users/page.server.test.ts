@@ -27,12 +27,11 @@ const USERS = {
 	hasNextPage: false
 };
 
-/** Builds a load event for the users page with the given caller permissions. */
-function mockLoadEvent(permissions: string[]) {
+function mockLoadEvent(permissions: string[], search = '') {
 	return createMockLoadEvent({
 		route: { id: '/(app)/admin/users' },
 		parent: vi.fn().mockResolvedValue({ user: { ...MOCK_USER, permissions } }),
-		url: new URL('http://localhost/admin/users')
+		url: new URL(`http://localhost/admin/users${search}`)
 	}) as unknown as LoadEvent;
 }
 
@@ -77,7 +76,20 @@ describe('admin users page server load', () => {
 		mockApi(200);
 		const result = await load(mockLoadEvent(['users.view']));
 
+		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
+			params: { query: { pageNumber: 1, pageSize: 10, search: undefined } }
+		});
 		expect(result).toEqual({ users: USERS, search: '' });
+	});
+
+	it('forwards the paging and search from the query', async () => {
+		mockApi(200);
+		const result = await load(mockLoadEvent(['users.view'], '?page=2&pageSize=25&search=foo'));
+
+		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
+			params: { query: { pageNumber: 2, pageSize: 25, search: 'foo' } }
+		});
+		expect(result).toEqual({ users: USERS, search: 'foo' });
 	});
 
 	it('fails the page with the API status', async () => {

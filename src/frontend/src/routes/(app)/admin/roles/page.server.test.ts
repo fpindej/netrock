@@ -35,9 +35,10 @@ function mockApi(rolesStatus = 200, authorityStatus = 200, rolesEmpty = false) {
 		const isAuthority = path === '/api/v1/admin/roles/authority';
 		const status = isAuthority ? authorityStatus : rolesStatus;
 		const ok = status >= 200 && status < 300;
+		const hasBody = ok && status !== 204 && (isAuthority || !rolesEmpty);
 		return Promise.resolve({
 			response: { ok, status },
-			data: ok ? (isAuthority ? AUTHORITY : rolesEmpty ? undefined : ROLES) : undefined,
+			data: hasBody ? (isAuthority ? AUTHORITY : ROLES) : undefined,
 			error: ok ? undefined : { detail: 'Failed' }
 		});
 	});
@@ -74,6 +75,12 @@ describe('admin roles page server load', () => {
 
 		expect(result).toEqual({ roles: ROLES, authority: null, authorityLoadFailed: true });
 		expect(console.warn).toHaveBeenCalledOnce();
+	});
+
+	it('uses null authority for a successful response without content', async () => {
+		mockApi(200, 204);
+		const result = await load(mockLoadEvent(['roles.view']));
+		expect(result).toEqual({ roles: ROLES, authority: null, authorityLoadFailed: false });
 	});
 
 	it('fails the page when the roles list fails to load', async () => {
