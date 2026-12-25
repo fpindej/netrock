@@ -3,7 +3,9 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
+	import { PasswordRequirements } from '#lib/components/auth';
 	import { FieldError } from '#lib/components/common';
+	import { newPasswordSchema } from '#lib/schemas/auth.ts';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
@@ -18,6 +20,7 @@
 	let newPassword = $state('');
 	let confirmPassword = $state('');
 	let isLoading = $state(false);
+	let newPasswordInput = $state<HTMLInputElement | null>(null);
 
 	let fieldErrors = $state<Record<string, string>>({});
 	const fieldShakes = createFieldShakes();
@@ -27,6 +30,14 @@
 		e.preventDefault();
 		isLoading = true;
 		fieldErrors = {};
+
+		if (!newPasswordSchema.safeParse(newPassword).success) {
+			fieldErrors = { newPassword: m.auth_passwordRequirements_unmet() };
+			fieldShakes.triggerFields(['newPassword']);
+			newPasswordInput?.focus();
+			isLoading = false;
+			return;
+		}
 
 		if (newPassword !== confirmPassword) {
 			fieldErrors = { confirmPassword: m.settings_setPassword_mismatch() };
@@ -87,11 +98,15 @@
 						autocomplete="new-password"
 						bind:value={newPassword}
 						required
-						minlength={6}
+						bind:ref={newPasswordInput}
+						oninput={() => delete fieldErrors.newPassword}
 						class={['scroll-mt-32', fieldShakes.class('newPassword')]}
 						aria-invalid={!!fieldErrors.newPassword}
-						aria-describedby={fieldErrors.newPassword ? 'newPassword-error' : undefined}
+						aria-describedby={fieldErrors.newPassword
+							? 'newPassword-requirements newPassword-error'
+							: 'newPassword-requirements'}
 					/>
+					<PasswordRequirements id="newPassword-requirements" password={newPassword} />
 					<FieldError id="newPassword-error" message={fieldErrors.newPassword} />
 				</div>
 

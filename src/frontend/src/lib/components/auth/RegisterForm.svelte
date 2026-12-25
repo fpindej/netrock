@@ -9,7 +9,7 @@
 	import { Input } from '#lib/components/ui/input';
 	import * as Form from '#lib/components/ui/form';
 	import { PhoneInput } from '#lib/components/ui/phone-input';
-	import { AuthShell, TurnstileWidget } from '#lib/components/auth';
+	import { AuthShell, PasswordRequirements, TurnstileWidget } from '#lib/components/auth';
 	import { registerFormDraft } from './register-draft';
 	import { goToLoginWithEmail } from './login-handoff';
 	import { OAuthProviderButtons } from '#lib/components/oauth';
@@ -178,15 +178,18 @@
 						<Form.Label>{m.auth_register_password()}</Form.Label>
 						<Input
 							{...props}
+							aria-describedby={['password-requirements', props['aria-describedby']]
+								.filter(Boolean)
+								.join(' ')}
 							type="password"
 							autocomplete="new-password"
 							required
-							minlength={6}
 							bind:value={$formData.password}
 							disabled={$submitting}
 						/>
 					{/snippet}
 				</Form.Control>
+				<PasswordRequirements id="password-requirements" password={$formData.password} />
 				<Form.FieldErrors />
 			</Form.Field>
 
@@ -199,7 +202,6 @@
 							type="password"
 							autocomplete="new-password"
 							required
-							minlength={6}
 							bind:value={$formData.confirmPassword}
 							disabled={$submitting}
 						/>

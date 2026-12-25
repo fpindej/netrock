@@ -127,6 +127,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **`ProblemDetailsAuthorizationHandler`** | `ProblemFactory.CreateProblemDetails`, `ErrorMessages.Auth` entries, `Program.cs` registration |
 | **`CaptchaOptions`** (Infrastructure - Captcha config) | `appsettings.json`, `appsettings.Development.json`, `appsettings.Testing.json`, `TurnstileCaptchaService`, `ServiceCollectionExtensions` |
 | **`TurnstileCaptchaService`** (Infrastructure - Captcha service) | `ICaptchaService` interface, `CaptchaOptions`, `AuthController` captcha gate |
+| **New-password policy** (`RegisterRequestValidator`, `ResetPasswordRequestValidator`, `ChangePasswordRequestValidator`, `SetPasswordRequestValidator`; `opt.Password` in `Infrastructure/Features/Authentication/Extensions/ServiceCollectionExtensions.cs`) | Keep the validators and Identity options in step; frontend `passwordRules` in `#lib/schemas/auth.ts` (used by `PasswordRequirements.svelte` and the register, reset, change and set password forms), `auth_passwordRequirements_*` keys in every locale, `auth.test.ts`; the password row in `docs/initialization.md` |
 | **`TurnstileWidget.svelte`** (Frontend - Captcha widget) | `RegisterForm.svelte`, `ForgotPasswordForm.svelte`, `app.d.ts` (`Window.turnstile`), `TURNSTILE_SITE_KEY` env var (declared in `src/env.ts`, runtime-configurable via `$app/env/private` and SSR layout data) |
 
 ### Frontend Changes
