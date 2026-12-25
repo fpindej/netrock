@@ -20,6 +20,6 @@ public partial class RoleNameRouteConstraint : IRouteConstraint
         return roleName.Length <= 50 && Pattern().IsMatch(roleName);
     }
 
-    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_-]*$")]
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_-]*\z")]
     private static partial Regex Pattern();
 }

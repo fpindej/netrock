@@ -19,6 +19,6 @@ public partial class ProviderNameRouteConstraint : IRouteConstraint
         return providerName.Length <= 32 && Pattern().IsMatch(providerName);
     }
 
-    [GeneratedRegex(@"^[A-Za-z]+$")]
+    [GeneratedRegex(@"^[A-Za-z]+\z")]
     private static partial Regex Pattern();
 }

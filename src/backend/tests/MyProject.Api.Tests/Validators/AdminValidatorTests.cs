@@ -50,6 +50,7 @@ public class CreateRoleRequestValidatorTests
     [InlineData("1Invalid")]
     [InlineData("has space")]
     [InlineData("has.dot")]
+    [InlineData("Support\n")]
     public void NameInvalidPattern_ShouldFail(string name) =>
         _validator.TestValidate(new CreateRoleRequest { Name = name }).ShouldHaveValidationErrorFor(x => x.Name);
 
@@ -95,9 +96,11 @@ public class UpdateRoleRequestValidatorTests
     public void DescriptionOnly_ShouldPass() =>
         _validator.TestValidate(new UpdateRoleRequest { Description = "Updated" }).ShouldNotHaveAnyValidationErrors();
 
-    [Fact]
-    public void NameInvalidPattern_ShouldFail() =>
-        _validator.TestValidate(new UpdateRoleRequest { Name = "1bad" }).ShouldHaveValidationErrorFor(x => x.Name);
+    [Theory]
+    [InlineData("1bad")]
+    [InlineData("Support\n")]
+    public void NameInvalidPattern_ShouldFail(string name) =>
+        _validator.TestValidate(new UpdateRoleRequest { Name = name }).ShouldHaveValidationErrorFor(x => x.Name);
 
     [Fact]
     public void NameTooLong_ShouldFail() =>
@@ -135,6 +138,7 @@ public class SetPermissionsRequestValidatorTests
     [Theory]
     [InlineData("Invalid")]
     [InlineData("UPPERCASE")]
+    [InlineData("roles.manage\n")]
     [InlineData("has space")]
     public void InvalidPermissionPattern_ShouldFail(string permission) =>
         _validator.TestValidate(new SetPermissionsRequest { Permissions = [permission] })
