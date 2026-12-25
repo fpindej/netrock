@@ -32,7 +32,13 @@
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger>
 		{#snippet child({ props })}
-			<Button variant="ghost" size="icon" class="min-h-11 min-w-11 rounded-full" {...props}>
+			<Button
+				variant="ghost"
+				size="icon"
+				class="min-h-11 min-w-11 rounded-full"
+				aria-label={m.nav_accountMenu()}
+				{...props}
+			>
 				<Avatar.Root class="h-7 w-7">
 					{#if avatarUrl}
 						<Avatar.Image src={avatarUrl} alt={user?.username || m.common_user()} />
