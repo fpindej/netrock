@@ -14,7 +14,7 @@
 | Topic | What the template does |
 |---|---|
 | Data Protection keys | Stores them **unencrypted** in `auth.DataProtectionKeys`. Encrypt them or restrict database read access: see [Data Protection key ring](#data-protection-key-ring). |
-| More than one API instance | Supports one. With more, another instance can accept a revoked access token for up to 5 minutes, and rate limits multiply: see [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
+| More than one API instance | Run one API instance. Additional instances can accept revoked access tokens for up to 5 minutes and multiply rate limits. See [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
 | Queued emails | When email and job scheduling are both enabled, rendered emails (reset links included) are stored as Hangfire job payloads in the database until the jobs expire: see [Before You Ship](before-you-ship.md#email). |
 
 Full production checklist: [Before You Ship](before-you-ship.md).
