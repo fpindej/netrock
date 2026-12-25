@@ -220,6 +220,8 @@ dotnet build src/backend/MyProject.slnx -c Release && dotnet format src/backend/
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
 
+The frontend tests need Chromium. Install it once, and again after a Playwright update: `cd src/frontend && pnpm exec playwright install --only-shell chromium`.
+
 If the C# format check fails, run `dotnet format src/backend/MyProject.slnx`. It cannot fix naming violations; rename those by hand. The rules are in `src/backend/.editorconfig`.
 
 ---

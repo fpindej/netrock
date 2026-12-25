@@ -83,6 +83,8 @@ dotnet build src/backend/MyProject.slnx -c Release && dotnet format src/backend/
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
 
+The frontend tests need Chromium. Install it once, and again after a Playwright update: `cd src/frontend && pnpm exec playwright install --only-shell chromium`.
+
 If the format check fails, run `dotnet format src/backend/MyProject.slnx`; naming violations need a manual rename.
 
 `check` compiles the Paraglide messages itself and must report 0 errors.

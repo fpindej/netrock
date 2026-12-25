@@ -48,7 +48,7 @@ This skill builds and tests PR code locally, which executes it (MSBuild targets,
 - Usage: find direct references (`grep` the namespace or import under `src/backend/` and `src/frontend/src/`, and the `.csproj` files) and decide production vs dev-only. Transitive-only packages are lower risk.
 - Run the tests every time, in the worktree, as one Release compile:
   - Backend: `dotnet build /tmp/dependabot-{n}/src/backend/MyProject.slnx -c Release && dotnet test /tmp/dependabot-{n}/src/backend/MyProject.slnx -c Release --no-build`
-  - Frontend: `cd /tmp/dependabot-{n}/src/frontend && pnpm install --ignore-scripts && pnpm run test && pnpm run check`
+  - Frontend: `cd /tmp/dependabot-{n}/src/frontend && pnpm install --ignore-scripts && pnpm exec playwright install --only-shell chromium && pnpm run test && pnpm run check`
 - Passing tests never override known breaking changes. When in doubt, NEEDS MANUAL REVIEW.
 
 ## Output
