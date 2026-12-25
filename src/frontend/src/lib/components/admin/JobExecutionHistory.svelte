@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { EmptyState } from '#lib/components/common';
+	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
+	import * as Dialog from '#lib/components/ui/dialog';
 	import { Badge } from '#lib/components/ui/badge';
 	import * as Table from '#lib/components/ui/table';
 	import { History } from '@lucide/svelte';
@@ -12,13 +14,34 @@
 		getJobStatusLabel,
 		getJobStatusVariant
 	} from '#lib/utils/jobs.ts';
+	import JobErrorDetails from './JobErrorDetails.svelte';
 
 	interface Props {
 		executions: JobExecution[];
 	}
 
 	let { executions }: Props = $props();
+
+	let selected = $state<JobExecution | null>(null);
+	let dialogOpen = $state(false);
+
+	function openError(execution: JobExecution): void {
+		selected = execution;
+		dialogOpen = true;
+	}
 </script>
+
+{#snippet viewErrorButton(execution: JobExecution)}
+	<Button
+		variant="outline"
+		class="min-h-11"
+		aria-haspopup="dialog"
+		aria-label={m.admin_jobDetail_viewErrorFrom({ date: formatJobDate(execution.startedAt) })}
+		onclick={() => openError(execution)}
+	>
+		{m.admin_jobDetail_viewError()}
+	</Button>
+{/snippet}
 
 <Card.Root>
 	<Card.Header>
@@ -46,7 +69,10 @@
 							</p>
 						{/if}
 						{#if execution.error}
-							<p class="truncate text-xs text-destructive">{execution.error}</p>
+							<div class="flex items-center gap-2">
+								<p class="min-w-0 flex-1 truncate text-xs text-destructive">{execution.error}</p>
+								{@render viewErrorButton(execution)}
+							</div>
 						{/if}
 					</div>
 				{/each}
@@ -85,8 +111,15 @@
 										{getJobStatusLabel(execution.status)}
 									</Badge>
 								</Table.Cell>
-								<Table.Cell class="max-w-xs truncate px-4 py-3 text-muted-foreground">
-									{execution.error ?? '-'}
+								<Table.Cell class="max-w-xs px-4 py-3 text-muted-foreground">
+									{#if execution.error}
+										<div class="flex items-center gap-2">
+											<span class="min-w-0 flex-1 truncate">{execution.error}</span>
+											{@render viewErrorButton(execution)}
+										</div>
+									{:else}
+										-
+									{/if}
 								</Table.Cell>
 							</Table.Row>
 						{/each}
@@ -96,3 +129,11 @@
 		{/if}
 	</Card.Content>
 </Card.Root>
+
+<Dialog.Root bind:open={dialogOpen}>
+	<Dialog.Content>
+		{#if selected?.error}
+			<JobErrorDetails error={selected.error} startedAt={selected.startedAt} />
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>
