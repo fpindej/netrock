@@ -9,6 +9,7 @@
 - Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
 - The API refuses to start with `AllowAllOrigins=true` outside Development.
 - Run one API instance: caches and rate limits are per process.
+- The template ships no privacy notice, consent step or full data export: [decide what your product needs](#privacy-and-user-data).
 
 The path from a working local setup to a first production deploy, grouped from the checklist below.
 
@@ -60,6 +61,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 | Platform operator | `Seed__Users__0__*` | API | [Bootstrap the Platform Operator](#bootstrap-the-platform-operator) |
 | OAuth providers | Admin UI | None | After the first deploy ([OAuth Providers](#oauth-providers)) |
 | Data Protection keys | Your decision | Database | [Data Protection Keys](#data-protection-keys) |
+| Privacy and user data | Your decision | Both | [Privacy and User Data](#privacy-and-user-data) |
 
 ### Email
 
@@ -128,6 +130,29 @@ After the first deploy, sign in as the Superuser and configure OAuth providers i
 
 - **Microsoft.** In the Entra app registration, open Token configuration and add the optional claims `email` and `xms_edov` to the ID token. Without them, Microsoft users still sign in to accounts already linked to them, but are never auto-linked to an existing account by email and cannot create a new account (they sign up another way and link Microsoft in Settings). A tenant admin can set a user's mail to any address, so only `xms_edov` proves the email. Auto-link still needs `xms_edov` to be true in each token, and Microsoft may not issue it for personal Microsoft accounts (such as @outlook.com), so those users may never auto-link or sign up with Microsoft even with both claims configured.
 - **Facebook** reports no proof that the user owns the email, so it never auto-links by email and never creates an account. Users sign up another way, link Facebook in Settings while signed in, and from then on sign in with it.
+
+## Privacy and User Data
+
+The privacy text, the legal basis and the retention periods are your team's legal responsibility. This checklist only says what the template does and where to change it; it is not legal advice.
+
+- [ ] **Privacy notice.** The template has none. Write your own, add a public page such as `src/frontend/src/routes/(public)/privacy/+page.svelte`, and link it from `RegisterForm.svelte` and `LoginForm.svelte` (`src/frontend/src/lib/components/auth/`) and the user menu (`src/frontend/src/lib/components/layout/UserNav.svelte`). Cover the data in the table below, plus what leaves your system: CAPTCHA checks send the client IP to Cloudflare Turnstile, and email goes through your SMTP provider.
+- [ ] **Consent at registration.** Nothing asks for or records consent. If you need it:
+  - Add a field to `RegisterRequest` and a rule to `RegisterRequestValidator` (`src/backend/MyProject.WebApi/Features/Authentication/Dtos/Register/`), and a checkbox to `RegisterForm.svelte`. A new required field breaks existing API clients.
+  - Store the consent itself: what was agreed to, which version of the text, and when. The `Register` audit event is not proof of consent: it only dates the account creation, and a failed audit write does not stop the registration.
+  - Cover the other ways in: OAuth sign-up (`POST /api/auth/external/callback`) and accounts created by an admin (`POST /api/v1/admin/users`) never use `RegisterRequest`.
+- [ ] **Data access and export.** No endpoint returns everything. `GET /api/users/me` (profile, roles, linked providers), `GET /api/users/me/audit` (paged, up to 100 events per page) and `GET /api/users/{userId}/avatar` cover part of a request. Build a full export or write down a manual process, and include the data your own features add.
+- [ ] **Erasure.** Users delete their account in Settings (`DeleteAccountDialog.svelte`, `DELETE /api/users/me`); admins use `DELETE /api/v1/admin/users/{id}`. Compare the table with your retention rules and add cleanup where they differ. Self-deletion needs a password, so an OAuth-only user must first set one in Settings, and the last platform operator cannot be deleted.
+
+| Data | When the account is deleted |
+|---|---|
+| Account row in `auth.Users` (name, email, phone, bio, password hash) | Deleted |
+| Roles, linked OAuth logins, 2FA secret, refresh and email tokens in the `auth` schema | Deleted with the account row |
+| Avatar in file storage (`avatars/{userId}.webp`) | Deleted on a best-effort basis: a storage failure is only logged and leaves the file behind |
+| Audit events in `audit.AuditEvents` (user ids, actions, times, metadata) | Kept, and no job removes them. Metadata can include the free-text reason an admin gave for disabling 2FA. The API no longer returns the deleted user's trail |
+| Email jobs in the `hangfire` schema, sent ones included (address and content) | Kept until the job expires or is deleted ([Email](#email)) |
+| Logs (events name users by id) and database or storage backups | Not touched: set their retention where you store them ([Logging](#logging), [Backups](#backups)) |
+
+After restoring a backup, delete again the accounts that were deleted since it was taken.
 
 ## Build the Images
 
