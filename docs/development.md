@@ -101,7 +101,52 @@ Port conflicts show up when the AppHost starts: see [Port already in use](troubl
 
 There is no file watcher: after you change API code, use the `api` resource's Rebuild command in the Dashboard.
 
-To debug in Rider or Visual Studio, launch the AppHost project from your IDE. The AppHost starts the API as a separate process (`AddDotnetProject`), so breakpoints depend on your IDE's Aspire launcher support.
+### Debugging the API
+
+The API runs in a separate `MyProject.WebApi` process. When you debug the AppHost, your IDE may attach to the API automatically. To check, set a breakpoint in `AuthController.Login` and sign in. If it is not hit, [attach manually](#attach-manually).
+
+**Rider** (2026.3)
+
+1. Install or update the [Aspire plugin](https://plugins.jetbrains.com/plugin/23289-aspire/). Use 2.10.0 or later, which added support for projects built by the AppHost.
+2. Select the generated **Aspire Host** run configuration for the AppHost's `https` profile, not a plain .NET project configuration.
+3. Click **Debug**. The resources appear in the **Services** tool window.
+
+**Visual Studio** (Windows)
+
+1. Open `src/backend/MyProject.slnx`, right-click `MyProject.AppHost` and choose **Set as Startup Project**.
+2. Select the `https` profile and press F5.
+
+Aspire builds the API first and Visual Studio may build it again, so startup can be slower than from a terminal.
+
+**VS Code**
+
+1. Install the [Aspire](https://marketplace.visualstudio.com/items?itemName=microsoft-aspire.aspire-vscode) and [C# Dev Kit](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csdevkit) extensions.
+2. Run **Aspire: Install Aspire CLI** from the Command Palette. The extension needs `aspire` on your PATH even when the AppHost project pins its own CLI.
+3. Open the repository root and run **Aspire: Configure launch.json file**. The repo does not ship a `launch.json`.
+4. Press F5. The Dashboard does not open by itself: run **Aspire: Open Aspire Dashboard**.
+
+#### Attach manually
+
+You can attach to a running API even if you launched the AppHost from a terminal.
+
+| IDE | Attach |
+|---|---|
+| Rider | **Run > Attach to Process**, pick `MyProject.WebApi` |
+| Visual Studio | **Debug > Attach to Process**, pick `MyProject.WebApi.exe` |
+| VS Code | Aspire view: right-click `api`, choose **Attach debugger** (Aspire extension 1.25.0 or later) |
+
+If several instances are running, pick the one that listens on the API port: `lsof -nP -iTCP:13002 -sTCP:LISTEN` (macOS / Linux) or `netstat -ano | findstr :13002` (Windows).
+
+Rebuild and Restart replace the API process, which ends an attached session. Attach again afterwards. To debug startup code, launch from the IDE instead of attaching.
+
+#### Useful while debugging
+
+URLs use the default [ports](#services-and-ports).
+
+- **Logs and traces:** the Aspire Dashboard, per resource.
+- **SQL:** set `Microsoft.EntityFrameworkCore.Database.Command` to `Information` in the WebApi `appsettings.Development.json`. It applies on save, and the queries appear in the `api` logs.
+- **Background jobs:** the Hangfire dashboard at `http://localhost:13002/hangfire` (Development only).
+- **Email:** the MailPit web UI at `http://localhost:13008`.
 
 ### Configuration
 
