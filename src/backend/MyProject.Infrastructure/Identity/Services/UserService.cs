@@ -127,7 +127,7 @@ internal sealed class UserService(
         if (!result.Succeeded)
         {
             logger.LogWarning("UpdateAsync failed for user '{UserId}': {Errors}",
-                userId.Value, string.Join(", ", result.Errors.Select(e => e.Description)));
+                userId.Value, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result<UserOutput>.Failure(ErrorMessages.User.UpdateFailed);
         }
 
@@ -197,7 +197,7 @@ internal sealed class UserService(
         if (!updateResult.Succeeded)
         {
             logger.LogError("Failed to update HasAvatar flag for user {UserId}: {Errors}",
-                userId.Value, string.Join(", ", updateResult.Errors.Select(e => e.Description)));
+                userId.Value, string.Join(", ", updateResult.Errors.Select(e => e.Code)));
             return Result<UserOutput>.Failure(ErrorMessages.Avatar.ProcessingFailed);
         }
 
@@ -239,7 +239,7 @@ internal sealed class UserService(
         if (!updateResult.Succeeded)
         {
             logger.LogError("Failed to clear HasAvatar flag for user {UserId}: {Errors}",
-                userId.Value, string.Join(", ", updateResult.Errors.Select(e => e.Description)));
+                userId.Value, string.Join(", ", updateResult.Errors.Select(e => e.Code)));
             return Result<UserOutput>.Failure(ErrorMessages.Avatar.ProcessingFailed);
         }
 

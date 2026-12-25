@@ -32,7 +32,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 - Code = `{nested_class}_{field_name}` snake_case (`ErrorMessagesTests` enforces pattern and uniqueness). Codes are a public contract: adding is additive, renaming or removing is breaking. When renaming a constant keep the old wire code in `FrozenRenamedCodes` and note "wire code frozen for API compatibility" in its XML doc.
 - Every ProblemDetails carries `code`: `ProblemFactory` for controllers and middleware, `ProblemFactory.EnsureCode` in `AddProblemDetails` for framework bodies (`validation_failed`, else the snake_case reason phrase such as `not_found`). `ProblemDetailsSchemaTransformer` documents it.
 - The caller's own account vanishing mid-session (session user id, held 2FA challenge or OAuth link state) is `auth_user_not_found` with `ErrorType.Unauthorized` (401) on every endpoint, never 400 or 404.
-- Identity errors: log the `IdentityError.Code` values, never `.Description` (it can embed emails and enables enumeration), and return a static `ErrorMessages` entry. Register, change-password and reset-password are no exception; client validators give the password-policy feedback.
+- Identity errors: log the `IdentityError.Code` values, never `.Description` (it can embed emails and enables enumeration), and return a static `ErrorMessages` entry. Register, change-password and reset-password are no exception; client validators give the password-policy feedback. `IdentityErrorDescriptionTests` fails on any production read of `.Description`.
 
 ## Authorization
 
@@ -67,7 +67,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 
 ## Tests
 
-- `Unit.Tests`: no mocks or DI. `Component.Tests`: `TestDbContextFactory.Create()` (InMemory), NSubstitute, `IdentityMockHelpers`. `Api.Tests`: `Fixtures/CustomWebApplicationFactory`. `Architecture.Tests`: layer dependencies, naming, visibility and IL-scanned guards (`RoleClaimReaderTests`, `LogTemplateTests`, `BootstrapLoggerTests`, `AccessModifierTests`).
+- `Unit.Tests`: no mocks or DI. `Component.Tests`: `TestDbContextFactory.Create()` (InMemory), NSubstitute, `IdentityMockHelpers`. `Api.Tests`: `Fixtures/CustomWebApplicationFactory`. `Architecture.Tests`: layer dependencies, naming, visibility and IL-scanned guards (`RoleClaimReaderTests`, `LogTemplateTests`, `IdentityErrorDescriptionTests`, `BootstrapLoggerTests`, `AccessModifierTests`).
 - InMemory does not translate queries like PostgreSQL; real-database tests use `[PostgresFact]`, which skips silently unless `TEST_POSTGRES_CONNECTION_STRING` is set. Some create and drop their own databases, so the connection's role needs `CREATEDB`.
 - API tests run in the Testing environment (`appsettings.Testing.json`: jobs, email and caching off). Mocks live on the shared factory: a new service mock is a Substitute property, swapped in its registration and cleared in `ResetMocks()`; every test class ctor calls `_factory.ResetMocks()`.
 - The CI `backend-build` job sets `TEST_POSTGRES_CONNECTION_STRING` for the test step using its PostgreSQL service.

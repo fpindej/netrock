@@ -165,7 +165,7 @@ internal class AdminService(
         if (!result.Succeeded)
         {
             logger.LogWarning("AddToRoleAsync failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", result.Errors.Select(e => e.Description)));
+                userId, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Admin.RoleAssignFailed);
         }
 
@@ -274,7 +274,7 @@ internal class AdminService(
             if (!result.Succeeded)
             {
                 logger.LogWarning("RemoveFromRoleAsync failed for user '{TargetUserId}': {Errors}",
-                    userId, string.Join(", ", result.Errors.Select(e => e.Description)));
+                    userId, string.Join(", ", result.Errors.Select(e => e.Code)));
                 removalResult = Result.Failure(ErrorMessages.Admin.RoleRemoveFailed);
                 return;
             }
@@ -334,7 +334,7 @@ internal class AdminService(
         if (!result.Succeeded)
         {
             logger.LogWarning("SetLockoutEndDateAsync (lock) failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", result.Errors.Select(e => e.Description)));
+                userId, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Admin.LockFailed);
         }
 
@@ -386,7 +386,7 @@ internal class AdminService(
         if (!result.Succeeded)
         {
             logger.LogWarning("SetLockoutEndDateAsync (unlock) failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", result.Errors.Select(e => e.Description)));
+                userId, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Admin.UnlockFailed);
         }
 
@@ -480,7 +480,7 @@ internal class AdminService(
             if (!result.Succeeded)
             {
                 logger.LogWarning("DeleteAsync failed for user '{TargetUserId}': {Errors}",
-                    userId, string.Join(", ", result.Errors.Select(e => e.Description)));
+                    userId, string.Join(", ", result.Errors.Select(e => e.Code)));
                 deletionResult = Result.Failure(ErrorMessages.Admin.DeleteFailed);
                 return;
             }
@@ -674,7 +674,7 @@ internal class AdminService(
         if (!confirmResult.Succeeded)
         {
             logger.LogWarning("ConfirmEmailAsync failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", confirmResult.Errors.Select(e => e.Description)));
+                userId, string.Join(", ", confirmResult.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Admin.EmailVerificationFailed);
         }
 
@@ -753,7 +753,7 @@ internal class AdminService(
         if (!disableResult.Succeeded)
         {
             logger.LogWarning("SetTwoFactorEnabledAsync (disable) failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", disableResult.Errors.Select(e => e.Description)));
+                userId, string.Join(", ", disableResult.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Admin.DisableTwoFactorFailed);
         }
 
