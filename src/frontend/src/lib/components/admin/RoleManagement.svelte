@@ -41,10 +41,7 @@
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
-				fallback: m.admin_userDetail_roleRemoveError(),
-				messagesByCode: {
-					admin_last_role_holder: m.admin_userDetail_lastRoleHolder
-				}
+				fallback: m.admin_userDetail_roleRemoveError()
 			});
 		}
 	}

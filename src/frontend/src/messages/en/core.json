@@ -83,5 +83,18 @@
 	"error_goHome": "Go back home",
 	"error_tryAgain": "Try again",
 
-	"serverError_backendUnavailable": "Backend unavailable"
+	"serverError_backendUnavailable": "Backend unavailable",
+
+	"error_badRequest": "The request is not valid.",
+	"error_validationFailed": "Some of the submitted information is not valid. Please check it and try again.",
+	"error_insufficientPermissions": "You do not have the required permissions for this action.",
+	"error_notFound": "The requested item was not found.",
+	"error_userNotFound": "User not found.",
+	"error_requestTooLarge": "The request is too large.",
+	"error_internal": "Something went wrong on our side. Please try again later.",
+	"error_crossOriginBlocked": "Cross-origin requests are not allowed.",
+	"error_invalidPage": "Page number must be positive.",
+	"error_invalidPageSize": "Page size must be positive.",
+	"error_entityAddFailed": "Failed to add the item.",
+	"error_entityNotDeleted": "The item could not be deleted."
 }

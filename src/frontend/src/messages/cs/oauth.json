@@ -61,5 +61,15 @@
 	"admin_oauthProviders_testConnectionSuccess": "Připojení úspěšné. Přihlašovací údaje jsou platné.",
 	"admin_oauthProviders_testConnectionError": "Test připojení selhal.",
 
-	"serverError_failedToLoadOAuthProviders": "Nepodařilo se načíst OAuth poskytovatele"
+	"serverError_failedToLoadOAuthProviders": "Nepodařilo se načíst OAuth poskytovatele",
+
+	"oauth_error_providerNotConfigured": "Tento poskytovatel přihlášení není nakonfigurován.",
+	"oauth_error_unknownProvider": "Tento poskytovatel přihlášení není podporován.",
+	"oauth_error_invalidRedirectUri": "Tato adresa pro přesměrování není povolena.",
+	"settings_oauth_providerNotLinked": "Tento poskytovatel není propojen s vaším účtem.",
+	"settings_setPassword_alreadySet": "Tento účet již má nastavené heslo.",
+	"admin_oauthProviders_clientSecretRequired": "Pro zapnutí tohoto poskytovatele zadejte client secret.",
+	"admin_oauthProviders_testConnectionInvalidCredentials": "Poskytovatel přihlašovací údaje odmítl. Zkontrolujte, zda jsou client ID a client secret správné.",
+	"admin_oauthProviders_testConnectionUnreachable": "Poskytovatele se nepodařilo kontaktovat. Zkuste to prosím později.",
+	"admin_oauthProviders_testConnectionNotConfigured": "Pro tohoto poskytovatele nejsou nastaveny žádné přihlašovací údaje."
 }

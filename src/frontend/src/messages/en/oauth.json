@@ -61,5 +61,15 @@
 	"admin_oauthProviders_testConnectionSuccess": "Connection successful. Credentials are valid.",
 	"admin_oauthProviders_testConnectionError": "Connection test failed.",
 
-	"serverError_failedToLoadOAuthProviders": "Failed to load OAuth providers"
+	"serverError_failedToLoadOAuthProviders": "Failed to load OAuth providers",
+
+	"oauth_error_providerNotConfigured": "This sign-in provider is not configured.",
+	"oauth_error_unknownProvider": "This sign-in provider is not recognized.",
+	"oauth_error_invalidRedirectUri": "The redirect URI is not allowed.",
+	"settings_oauth_providerNotLinked": "This provider is not connected to your account.",
+	"settings_setPassword_alreadySet": "A password is already set for this account.",
+	"admin_oauthProviders_clientSecretRequired": "Enter a client secret to enable this provider.",
+	"admin_oauthProviders_testConnectionInvalidCredentials": "The provider rejected the credentials. Check that the client ID and client secret are correct.",
+	"admin_oauthProviders_testConnectionUnreachable": "Could not reach the provider. Please try again later.",
+	"admin_oauthProviders_testConnectionNotConfigured": "No credentials are configured for this provider."
 }

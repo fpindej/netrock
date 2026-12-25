@@ -37,6 +37,8 @@ jobs:
               - 'src/backend/MyProject.Application/Features/Audit/AuditActions.cs'
               # routes.test.ts fails when an admin page's scope differs from its permission's scope
               - 'src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs'
+              # error-messages.test.ts fails when a backend error code has no frontend translation
+              - 'src/backend/MyProject.Shared/ErrorMessages.cs'
 
   backend-build:
     name: Backend build

@@ -6,28 +6,15 @@
 	import { Loader2, CircleAlert } from '@lucide/svelte';
 	import { IconCircle } from '#lib/components/common';
 	import { AuthShell } from '#lib/components/auth';
-	import type { ErrorMessagesByCode } from '#lib/api';
+	import { getErrorMessage } from '#lib/api';
 
 	let { data } = $props();
 
-	/**
-	 * Translated messages keyed by error code. Backend codes come from the `code`
-	 * extension of the ProblemDetails response (see ErrorMessages.cs); the rest are
-	 * produced locally by the page load. Unmapped codes fall back to the generic description.
-	 */
-	const ERROR_MESSAGES: ErrorMessagesByCode = {
-		provider_denied: m.oauth_callback_providerDenied,
-		external_auth_already_linked_to_other_user: m.oauth_callback_alreadyLinked,
-		external_auth_email_not_verified: m.oauth_callback_emailNotVerified,
-		external_auth_state_expired: m.oauth_callback_stateExpired,
-		external_auth_invalid_state: m.oauth_callback_invalidState,
-		external_auth_code_exchange_failed: m.oauth_callback_providerError,
-		external_auth_provider_error: m.oauth_callback_providerError,
-		auth_login_account_locked: m.oauth_callback_accountLocked
-	};
-
 	const errorMessage = $derived(
-		(data.error && ERROR_MESSAGES[data.error]?.()) ?? m.oauth_callback_errorDescription()
+		getErrorMessage({ code: data.error }, m.oauth_callback_errorDescription(), {
+			provider_denied: m.oauth_callback_providerDenied,
+			auth_login_account_locked: m.oauth_callback_accountLocked
+		})
 	);
 </script>
 

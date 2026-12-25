@@ -69,9 +69,7 @@
 						fallback: m.auth_login_error(),
 						onRateLimited: () => shake.trigger(),
 						onError() {
-							const errorMessage = getErrorMessage(apiError, m.auth_login_error(), {
-								auth_login_invalid_credentials: m.auth_login_invalidCredentials
-							});
+							const errorMessage = getErrorMessage(apiError, m.auth_login_error());
 							toast.error(m.auth_login_failed(), { description: errorMessage });
 							shake.trigger();
 						}

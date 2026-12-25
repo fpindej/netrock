@@ -18,5 +18,12 @@
 	"profile_avatar_cropDescription": "Přetáhněte pro změnu pozice. Pro přiblížení použijte kolečko myši nebo gesto sevření.",
 	"profile_avatar_zoom": "Přiblížení",
 	"profile_avatar_back": "Zpět",
-	"profile_avatar_saveCrop": "Uložit avatar"
+	"profile_avatar_saveCrop": "Uložit avatar",
+
+	"profile_avatar_processingFailed": "Obrázek avataru se nepodařilo zpracovat.",
+	"profile_avatar_notFound": "Avatar nebyl nalezen.",
+	"fileStorage_error_uploadFailed": "Soubor se nepodařilo nahrát.",
+	"fileStorage_error_downloadFailed": "Soubor se nepodařilo načíst.",
+	"fileStorage_error_deleteFailed": "Soubor se nepodařilo smazat.",
+	"fileStorage_error_notFound": "Soubor nebyl nalezen."
 }

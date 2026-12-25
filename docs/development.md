@@ -160,7 +160,7 @@ Run these from the repository root (same as the Verification section in [CLAUDE.
 # Backend (run when src/backend/ changed)
 dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
 
-# Frontend (run when src/frontend/, AuditActions.cs or AppPermissions.cs changed)
+# Frontend (run when src/frontend/, AuditActions.cs, AppPermissions.cs or ErrorMessages.cs changed)
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
 

@@ -62,5 +62,7 @@
 	"admin_jobDetail_deleteError": "Nepodařilo se smazat úlohu.",
 
 	"serverError_failedToLoadJobs": "Nepodařilo se načíst úlohy",
-	"serverError_failedToLoadJobDetails": "Nepodařilo se načíst detail úlohy"
+	"serverError_failedToLoadJobDetails": "Nepodařilo se načíst detail úlohy",
+
+	"admin_jobs_notFound": "Úloha nebyla nalezena."
 }

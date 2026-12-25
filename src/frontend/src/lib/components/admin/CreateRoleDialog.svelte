@@ -11,7 +11,6 @@
 	import { createCooldown, createFieldShakes } from '#lib/state';
 	import { buildCreateRoleBody } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
-	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		open: boolean;
@@ -54,7 +53,6 @@
 			handleMutationError(response, error, {
 				cooldown,
 				fallback: m.admin_roles_createError(),
-				messagesByCode: roleAuthorityErrorMessages,
 				onValidationError(errors) {
 					fieldErrors = errors;
 					fieldShakes.triggerFields(Object.keys(errors));

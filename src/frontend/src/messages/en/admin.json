@@ -381,5 +381,23 @@
 	"serverError_failedToLoadUsers": "Failed to load users",
 	"serverError_failedToLoadUserDetails": "Failed to load user details",
 	"serverError_failedToLoadRoles": "Failed to load roles",
-	"serverError_failedToLoadRole": "Failed to load role"
+	"serverError_failedToLoadRole": "Failed to load role",
+
+	"admin_users_emailAlreadyRegistered": "A user with this email address already exists.",
+	"admin_userDetail_hierarchyInsufficient": "You can only manage users below your level.",
+	"admin_userDetail_roleAssignAboveLevel": "You cannot assign a role on your level or above.",
+	"admin_userDetail_roleRemoveAboveLevel": "You cannot remove a role on your level or above.",
+	"admin_userDetail_roleRemoveSelf": "You cannot remove a role from your own account.",
+	"admin_userDetail_lockSelf": "You cannot lock your own account.",
+	"admin_userDetail_deleteSelf": "You cannot delete your own account.",
+	"admin_userDetail_deleteLastSuperuser": "You cannot delete this user because they are the last superuser.",
+	"admin_userDetail_roleAlreadyAssigned": "The user already has this role.",
+	"admin_userDetail_roleNotAssigned": "The user does not have this role.",
+	"admin_roles_notFound": "Role not found.",
+	"admin_roles_nameTaken": "A role with this name already exists.",
+	"admin_roles_nameReserved": "This name is reserved for a system role.",
+	"admin_roles_systemRoleNotDeletable": "System roles cannot be deleted.",
+	"admin_roles_hasUsers": "You cannot delete a role that has users assigned to it.",
+	"admin_roles_invalidPermission": "One or more permissions are invalid.",
+	"admin_roles_grantUnheldPermission": "You cannot grant permissions that you do not hold."
 }

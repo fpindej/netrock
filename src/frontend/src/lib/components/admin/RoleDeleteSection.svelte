@@ -11,7 +11,6 @@
 	import type { Cooldown } from '#lib/state';
 	import * as m from '#lib/paraglide/messages';
 	import { runAdminAction } from './admin-action';
-	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
@@ -36,8 +35,7 @@
 				setBusy: (busy) => (isDeleting = busy),
 				getDialog: () => deleteDialog,
 				cooldown,
-				fallback: m.admin_roles_deleteError(),
-				messagesByCode: roleAuthorityErrorMessages
+				fallback: m.admin_roles_deleteError()
 			}
 		);
 		if (!succeeded) return;

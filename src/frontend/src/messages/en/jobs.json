@@ -62,5 +62,7 @@
 	"admin_jobDetail_deleteError": "Failed to delete job.",
 
 	"serverError_failedToLoadJobs": "Failed to load jobs",
-	"serverError_failedToLoadJobDetails": "Failed to load job details"
+	"serverError_failedToLoadJobDetails": "Failed to load job details",
+
+	"admin_jobs_notFound": "Job not found."
 }

@@ -35,7 +35,7 @@ Traps in `src/backend/MyProject.Infrastructure/Features/FileStorage/Extensions/S
 - In `#lib/components/profile/`: `AvatarDialog`, `AvatarSelectStep`, `AvatarCropStep` and their exports in the `index.ts` barrel.
 - The avatar image in `ProfileHeader.svelte` and `#lib/components/layout/UserNav.svelte`.
 - `#lib/utils/crop.ts`, `crop.test.ts` and the `crop` export in `#lib/utils/index.ts`.
-- `src/frontend/src/messages/{en,cs}/avatars.json`, and the avatar mentions in `dashboard.json`.
+- `src/frontend/src/messages/{en,cs}/avatars.json`, the avatar mentions in `dashboard.json`, and the `avatar_*` and `file_storage_*` entries in `#lib/api/error-messages.ts` (`error-messages.test.ts` expects them gone once `ErrorMessages.cs` drops the codes).
 
 **Tests:** `UsersControllerTests`, `ImageProcessingServiceTests`, `FileStorageOptionsValidationTests`, the `HasAvatar` fields in `ResponseContracts`, `AdminMapperPiiTests`, `UserServiceTests` and `AdminServiceTests`.
 

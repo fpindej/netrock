@@ -269,7 +269,7 @@ Session details: [Security](security.md).
 | Job | Workflow | Runs when these change |
 |---|---|---|
 | Backend | `ci.yml` | `src/backend/**`, `global.json`, `ci.yml` |
-| Frontend | `ci.yml` | `src/frontend/**`, `ci.yml`, `AuditActions.cs`, `AppPermissions.cs` (the frontend tests check every audit action has a label and every admin page's scope matches its permission's) |
+| Frontend | `ci.yml` | `src/frontend/**`, `ci.yml`, `AuditActions.cs`, `AppPermissions.cs`, `ErrorMessages.cs` (the frontend tests check every audit action has a label, every admin page's scope matches its permission's and every error code has a translation) |
 | Docker | `docker.yml` | Dockerfiles, backend `.csproj` files, `src/backend/Directory.Packages.props`, `src/frontend/package.json`, `src/frontend/pnpm-lock.yaml` |
 
 ### Dependency audit fails
