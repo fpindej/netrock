@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { EmptyState } from '#lib/components/common';
 	import { Badge } from '#lib/components/ui/badge';
@@ -16,28 +15,28 @@
 	}
 
 	let { users, piiMasked = false }: Props = $props();
-
-	function navigateToUser(userId: string): void {
-		goto(resolve(`admin/users/${userId}`));
-	}
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- hrefs are pre-resolved using resolve() -->
+{#snippet userLink(user: AdminUser)}
+	<a
+		href={resolve(`admin/users/${user.id}`)}
+		class="block truncate text-sm font-medium after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+	>
+		{getUserDisplayName(user)}
+	</a>
+{/snippet}
+
 {#if users.length === 0}
 	<EmptyState icon={Users} message={m.admin_users_noResults()} />
 {:else}
 	<!-- Mobile: card list -->
 	<div class="divide-y md:hidden">
 		{#each users as user (user.id)}
-			<a
-				href={resolve(`admin/users/${user.id}`)}
-				class="flex items-center gap-3 p-4 transition-colors hover:bg-muted/50"
-			>
+			<div class="relative flex items-center gap-3 p-4 transition-colors hover:bg-muted/50">
 				<div class="min-w-0 flex-1">
 					<div class="flex items-center gap-2">
-						<p class="truncate text-sm font-medium">
-							{getUserDisplayName(user)}
-						</p>
+						{@render userLink(user)}
 						{#if user.isLockedOut}
 							<Badge variant="destructive" class="shrink-0 text-xs">{m.admin_users_locked()}</Badge>
 						{/if}
@@ -54,7 +53,7 @@
 					{/if}
 				</div>
 				<ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
-			</a>
+			</div>
 		{/each}
 	</div>
 
@@ -99,21 +98,9 @@
 			</Table.Header>
 			<Table.Body>
 				{#each users as user (user.id)}
-					<Table.Row
-						class="cursor-pointer"
-						onclick={() => navigateToUser(user.id)}
-						role="link"
-						aria-label={m.admin_users_viewDetails()}
-						tabindex={0}
-						onkeydown={(e: KeyboardEvent) => {
-							if (e.key === 'Enter' || e.key === ' ') {
-								e.preventDefault();
-								navigateToUser(user.id);
-							}
-						}}
-					>
+					<Table.Row class="relative">
 						<Table.Cell class="max-w-48 px-4 py-3 font-medium">
-							<span class="block truncate">{getUserDisplayName(user)}</span>
+							{@render userLink(user)}
 						</Table.Cell>
 						<Table.Cell class="max-w-56 px-4 py-3 text-muted-foreground">
 							<span class="block truncate" class:italic={piiMasked}>{user.email}</span>

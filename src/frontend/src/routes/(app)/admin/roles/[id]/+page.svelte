@@ -93,7 +93,7 @@
 	<!-- The title and its badges sit together above the rule, as on user detail. A long unbroken
 	     role name wraps instead of overflowing. -->
 	<div class="space-y-2">
-		<h3 class="text-lg font-medium [overflow-wrap:anywhere]">{data.role.name}</h3>
+		<h1 class="text-lg font-medium [overflow-wrap:anywhere]">{data.role.name}</h1>
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 			{#if isSystem}
 				<Badge variant="outline">{m.admin_roles_system()}</Badge>
