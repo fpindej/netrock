@@ -21,10 +21,12 @@ Run these before opening a pull request and fix every failure:
 
 ```bash
 # Backend (src/backend/ changed)
-dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
+dotnet build src/backend/MyProject.slnx -c Release && dotnet format src/backend/MyProject.slnx --verify-no-changes --no-restore && dotnet test src/backend/MyProject.slnx -c Release --no-build
 
 # Frontend (src/frontend/, AuditActions.cs, AppPermissions.cs or ErrorMessages.cs changed)
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
+
+If the C# format check fails, run `dotnet format src/backend/MyProject.slnx`. It cannot fix naming violations; rename those by hand. The rules are in `src/backend/.editorconfig`.
 
 `pnpm run check` compiles the Paraglide messages itself and must report 0 errors.

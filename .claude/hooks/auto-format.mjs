@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 // PostToolUse hook (Write|Edit, async): best-effort format of the edited file.
-// - .cs under src/backend: `dotnet format` on the single *.slnx there (discovered,
-//   since init renames it), limited to the file.
 // - .ts/.svelte/.js/.json/.css/.html under src/frontend: prettier from that tree's
 //   node_modules with cwd src/frontend, so the project's prettier config applies.
+// C# is left to `dotnet format` in the CLAUDE.md verification, which CI enforces.
 // Formats only files in a worktree of this repository (see lib/repo.mjs); never blocks.
 
-import { readFileSync, existsSync, readdirSync, realpathSync } from 'fs';
+import { readFileSync, existsSync, realpathSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { dirname, extname, join } from 'path';
 import { sameRepoRoot } from './lib/repo.mjs';
@@ -27,20 +26,10 @@ try {
   if (!root) process.exit(0);
 
   const ext = extname(filePath);
-  const backendDir = join(root, 'src/backend');
   const frontendDir = join(root, 'src/frontend');
   const inDir = (dir) => filePath.startsWith(dir + '/');
 
-  if (ext === '.cs' && inDir(backendDir)) {
-    const slnx = readdirSync(backendDir).find((f) => f.endsWith('.slnx'));
-    if (slnx) {
-      execFileSync(
-        'dotnet',
-        ['format', join(backendDir, slnx), '--include', filePath, '--no-restore'],
-        { cwd: root, stdio: 'ignore', timeout: 28000 },
-      );
-    }
-  } else if (
+  if (
     ['.ts', '.svelte', '.js', '.json', '.css', '.html'].includes(ext) &&
     inDir(frontendDir)
   ) {

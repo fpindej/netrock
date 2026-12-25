@@ -307,7 +307,7 @@ public static class ApplicationBuilderExtensions
                 // Mirrors Identity's role update, so a concurrent edit with the old stamp fails
                 storedRole.ConcurrencyStamp = Guid.NewGuid().ToString();
 
-                IReadOnlyList<Guid> rotated = grantsChanged
+                var rotated = grantsChanged
                     ? await dbContext.RotateRoleHolderStampsAsync(roleId, CancellationToken.None)
                     : [];
 

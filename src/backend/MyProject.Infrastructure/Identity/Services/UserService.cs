@@ -201,7 +201,7 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.Avatar.ProcessingFailed);
         }
 
-        await InvalidateUserCache(userId.Value);
+        await InvalidateUserCacheAsync(userId.Value);
         await auditService.LogAsync(AuditActions.AvatarUpload, userId: userId.Value, ct: ct);
 
         return await GetCurrentUserAsync(ct);
@@ -243,7 +243,7 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.Avatar.ProcessingFailed);
         }
 
-        await InvalidateUserCache(userId.Value);
+        await InvalidateUserCacheAsync(userId.Value);
         await auditService.LogAsync(AuditActions.AvatarRemove, userId: userId.Value, ct: ct);
 
         return await GetCurrentUserAsync(ct);
@@ -385,7 +385,7 @@ internal sealed class UserService(
         await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId.Value), cancellationToken);
 
         ClearAuthCookies();
-        await InvalidateUserCache(userId.Value);
+        await InvalidateUserCacheAsync(userId.Value);
 
         return Result.Success();
     }
@@ -396,7 +396,7 @@ internal sealed class UserService(
         cookieService.DeleteCookie(CookieNames.RefreshToken);
     }
 
-    private async Task InvalidateUserCache(Guid userId)
+    private async Task InvalidateUserCacheAsync(Guid userId)
     {
         var cacheKey = CacheKeys.User(userId);
         await hybridCache.RemoveAsync(cacheKey);

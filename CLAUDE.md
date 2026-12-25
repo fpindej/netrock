@@ -77,11 +77,13 @@ Run before every commit and fix every failure.
 
 ```bash
 # Backend (src/backend/ changed)
-dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
+dotnet build src/backend/MyProject.slnx -c Release && dotnet format src/backend/MyProject.slnx --verify-no-changes --no-restore && dotnet test src/backend/MyProject.slnx -c Release --no-build
 
 # Frontend (src/frontend/, AuditActions.cs, AppPermissions.cs or ErrorMessages.cs changed)
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
+
+If the format check fails, run `dotnet format src/backend/MyProject.slnx`; naming violations need a manual rename.
 
 `check` compiles the Paraglide messages itself and must report 0 errors.
 

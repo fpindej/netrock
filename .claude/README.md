@@ -34,7 +34,7 @@ Observed behaviour this design relies on (canary runs, 2026-12):
 |---|---|---|
 | `session-start.mjs` | SessionStart (startup) | Checks .NET SDK, pnpm, frontend `node_modules`, `dotnet-ef` (local tool manifest) and Docker in parallel; prints only what is missing, with the fix |
 | `validate-bash.mjs` | PreToolUse (Bash) | Blocks destructive commands: force pushes and pushes to the default branch, bare `reset --hard`, `git clean -f`, branch and stash deletion, `rm -r` of `/`, `~`, `..` and similar, `npm install`, `compose down -v`, docker prunes, curl piped to a shell |
-| `auto-format.mjs` | PostToolUse (Write/Edit, async) | `dotnet format` for backend `.cs`, prettier for frontend files |
+| `auto-format.mjs` | PostToolUse (Write/Edit, async) | Prettier for frontend files. C# is formatted by `dotnet format`, which the CLAUDE.md verification and CI check |
 | `stop-quality-gate.mjs` | Stop | Blocks finishing once per dirty-file set while changes are uncommitted; warns when on the default branch |
 
 - `lib/repo.mjs` roots each hook at the git worktree of the payload `cwd` (or the edited file) when it belongs to this repository, else `$CLAUDE_PROJECT_DIR`. A worktree session is checked against its own tree, and files from other repositories are never formatted.

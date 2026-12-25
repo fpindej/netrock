@@ -130,7 +130,10 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         var response = await _client.SendAsync(
             Post("/api/auth/register", JsonContent.Create(new
             {
-                Email = "dup@example.com", Password = "Password1!", PhoneNumber = "+420123456789", CaptchaToken = "valid-token"
+                Email = "dup@example.com",
+                Password = "Password1!",
+                PhoneNumber = "+420123456789",
+                CaptchaToken = "valid-token"
             })));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

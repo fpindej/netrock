@@ -514,7 +514,9 @@ public class RolePlacementServiceTests : IDisposable
         _dbContext.Roles.Add(role);
         _dbContext.RoleClaims.AddRange(permissions.Select(permission => new IdentityRoleClaim<Guid>
         {
-            RoleId = role.Id, ClaimType = AppPermissions.ClaimType, ClaimValue = permission
+            RoleId = role.Id,
+            ClaimType = AppPermissions.ClaimType,
+            ClaimValue = permission
         }));
         _dbContext.SaveChanges();
         _dbContext.ChangeTracker.Clear();

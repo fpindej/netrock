@@ -1,0 +1,11 @@
+# Prettier reads .editorconfig, so root = true keeps the repository root file from
+# changing its output. Formatting is owned by .prettierrc; this only guides editors.
+root = true
+
+[*]
+charset = utf-8
+indent_style = tab
+insert_final_newline = true
+
+[*.{yml,yaml}]
+indent_style = space

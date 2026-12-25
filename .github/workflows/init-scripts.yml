@@ -66,6 +66,7 @@ jobs:
               - 'init.sh'
               - '.init/**'
               - '.gitattributes'
+              - 'src/backend/.editorconfig'
               - 'docs/initialization.md'
               - 'src/backend/MyProject.AppHost/**'
               - '.github/workflows/init-scripts.yml'
@@ -585,13 +586,16 @@ jobs:
           }
           Write-Host "`nAll checks passed."
 
-      # The tree init leaves behind must build and pass its tests on its own.
+      # The tree init leaves behind must build, pass the format check with its
+      # generated migration, and pass its tests on its own.
       - name: Rebuild the initialized tree
         if: matrix.rebuild
         shell: pwsh
         run: |
           Set-Location -LiteralPath $env:SMOKE_DIR
           dotnet build "src/backend/$env:INIT_NAME.slnx" -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet format "src/backend/$env:INIT_NAME.slnx" --verify-no-changes --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test "src/backend/$env:INIT_NAME.slnx" -c Release --no-build
           exit $LASTEXITCODE

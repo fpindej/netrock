@@ -65,7 +65,9 @@ public class RoleAuthorityResolverTests : IDisposable
         var role = TestRoles.SeedAssigned(_dbContext, _userId, "Ops", AppPermissions.Users.ViewPii);
         _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
         {
-            RoleId = role.Id, ClaimType = "other", ClaimValue = AppPermissions.Users.Manage
+            RoleId = role.Id,
+            ClaimType = "other",
+            ClaimValue = AppPermissions.Users.Manage
         });
         await _dbContext.SaveChangesAsync();
 
@@ -233,7 +235,9 @@ public class RoleAuthorityResolverTests : IDisposable
         var sameName = TestRoles.Seed(_dbContext, "Ops");
         _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
         {
-            RoleId = sameName.Id, ClaimType = AppPermissions.ClaimType, ClaimValue = AppPermissions.Users.Manage
+            RoleId = sameName.Id,
+            ClaimType = AppPermissions.ClaimType,
+            ClaimValue = AppPermissions.Users.Manage
         });
         await _dbContext.SaveChangesAsync();
 

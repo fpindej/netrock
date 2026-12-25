@@ -1,0 +1,31 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml,mjs,js}]
+indent_style = space
+indent_size = 2
+
+[*.{props,targets,slnx,config,xml}]
+indent_style = space
+indent_size = 2
+
+[*.{csproj,sh,ps1}]
+indent_style = space
+indent_size = 4
+
+[*.sh]
+end_of_line = lf
+
+[Dockerfile*]
+end_of_line = lf
+
+[*.md]
+trim_trailing_whitespace = false
+
+# A trailing newline would end up in the rendered email subject.
+[*.liquid]
+insert_final_newline = false

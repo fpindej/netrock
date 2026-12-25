@@ -30,6 +30,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - 'src/backend/**'
               - 'global.json'
+              - '.editorconfig'
             frontend:
               - '.github/workflows/ci.yml'
               - 'src/frontend/**'
@@ -101,6 +102,9 @@ jobs:
 
       - name: Build
         run: dotnet build src/backend/MyProject.slnx --no-restore -c Release
+
+      - name: Verify formatting
+        run: dotnet format src/backend/MyProject.slnx --verify-no-changes --no-restore
 
       - name: Test
         id: test

@@ -77,8 +77,8 @@ public class TestAuthHandler(
     {
         var parts = headerValue.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-        string userId = DefaultUserId;
-        string email = "test@example.com";
+        var userId = DefaultUserId;
+        var email = "test@example.com";
         string? userName = null;
         string[] roles = [AppRoles.User];
         string[] permissions = [];

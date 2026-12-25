@@ -63,22 +63,22 @@ internal static class HealthCheckExtensions
     public static WebApplication MapHealthCheckEndpoints(this WebApplication app)
     {
         app.MapHealthChecks("/health", new()
-            {
-                ResponseWriter = WriteJsonResponse
-            })
+        {
+            ResponseWriter = WriteJsonResponseAsync
+        })
             .DisableRateLimiting();
 
         app.MapHealthChecks("/health/ready", new()
-            {
-                Predicate = check => check.Tags.Contains(ReadyTag),
-                ResponseWriter = WriteJsonResponse
-            })
+        {
+            Predicate = check => check.Tags.Contains(ReadyTag),
+            ResponseWriter = WriteJsonResponseAsync
+        })
             .DisableRateLimiting();
 
         app.MapHealthChecks("/health/live", new()
-            {
-                Predicate = _ => false
-            })
+        {
+            Predicate = _ => false
+        })
             .DisableRateLimiting();
 
         return app;
@@ -161,7 +161,7 @@ internal static class HealthCheckExtensions
     /// <summary>
     /// Writes a JSON health check response with per-check details.
     /// </summary>
-    private static async Task WriteJsonResponse(HttpContext context, HealthReport report)
+    private static async Task WriteJsonResponseAsync(HttpContext context, HealthReport report)
     {
         context.Response.ContentType = "application/json";
 
