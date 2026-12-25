@@ -117,7 +117,9 @@ public class SecurityStampRotationExtensionsTests : IDisposable
         AddUser(role.Id);
         var claim = new IdentityRoleClaim<Guid>
         {
-            RoleId = role.Id, ClaimType = AppPermissions.ClaimType, ClaimValue = AppPermissions.Users.View
+            RoleId = role.Id,
+            ClaimType = AppPermissions.ClaimType,
+            ClaimValue = AppPermissions.Users.View
         };
         _dbContext.RoleClaims.Add(claim);
         await _dbContext.SaveChangesAsync();

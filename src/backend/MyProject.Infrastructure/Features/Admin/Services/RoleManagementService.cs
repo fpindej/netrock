@@ -505,7 +505,7 @@ internal class RoleManagementService(
         var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]);
 
         // Without roles.manage every place is locked first by that, so the holders are never read
-        IReadOnlySet<Guid> unverifiedRoleIds = holdsRolesManage
+        var unverifiedRoleIds = holdsRolesManage
             ? await LoadRoleIdsWithUnverifiedHoldersAsync(cancellationToken)
             : new HashSet<Guid>();
 

@@ -412,7 +412,9 @@ public class SeedRolesTests : IDisposable
             var ops = AddRole(c, "Ops");
             c.RoleClaims.Add(new IdentityRoleClaim<Guid>
             {
-                RoleId = ops.Id, ClaimType = "other", ClaimValue = AppPermissions.Jobs.View
+                RoleId = ops.Id,
+                ClaimType = "other",
+                ClaimValue = AppPermissions.Jobs.View
             });
             return ops.Id;
         });
@@ -599,7 +601,9 @@ public class SeedRolesTests : IDisposable
         {
             context.RoleClaims.Add(new IdentityRoleClaim<Guid>
             {
-                RoleId = roleId, ClaimType = AppPermissions.ClaimType, ClaimValue = permission
+                RoleId = roleId,
+                ClaimType = AppPermissions.ClaimType,
+                ClaimValue = permission
             });
         }
     }

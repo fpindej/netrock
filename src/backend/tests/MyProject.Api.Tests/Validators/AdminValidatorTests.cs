@@ -127,9 +127,9 @@ public class SetPermissionsRequestValidatorTests
     [Fact]
     public void TooManyPermissions_ShouldFail() =>
         _validator.TestValidate(new SetPermissionsRequest
-            {
-                Permissions = Enumerable.Range(0, 51).Select(i => $"perm.{i}").ToList()
-            })
+        {
+            Permissions = Enumerable.Range(0, 51).Select(i => $"perm.{i}").ToList()
+        })
             .ShouldHaveValidationErrorFor(x => x.Permissions);
 
     [Theory]
@@ -250,9 +250,10 @@ public class SetRolePositionRequestValidatorTests
     [Fact]
     public void NoAuthorityWithAnchor_ShouldFail() =>
         _validator.TestValidate(new SetRolePositionRequest
-            {
-                AnchorRoleId = Guid.NewGuid(), Placement = RolePlacement.NoAuthority
-            })
+        {
+            AnchorRoleId = Guid.NewGuid(),
+            Placement = RolePlacement.NoAuthority
+        })
             .ShouldHaveValidationErrorFor(x => x.AnchorRoleId);
 
     [Fact]

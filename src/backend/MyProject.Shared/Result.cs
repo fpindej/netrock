@@ -108,7 +108,7 @@ public class Result<T> : Result
     /// </summary>
     /// <param name="error">The error, typically an <see cref="ErrorMessages"/> entry.</param>
     /// <returns>A failed result containing the error.</returns>
-    public new static Result<T> Failure(Error error)
+    public static new Result<T> Failure(Error error)
     {
         return new Result<T>(false, error, default, Shared.ErrorType.Validation);
     }
@@ -119,7 +119,7 @@ public class Result<T> : Result
     /// <param name="error">The error, typically an <see cref="ErrorMessages"/> entry.</param>
     /// <param name="errorType">The error category for HTTP status code mapping.</param>
     /// <returns>A failed result containing the error and error type.</returns>
-    public new static Result<T> Failure(Error error, ErrorType errorType)
+    public static new Result<T> Failure(Error error, ErrorType errorType)
     {
         return new Result<T>(false, error, default, errorType);
     }

@@ -111,22 +111,32 @@ public class AdminUserQueryExtensionsTests : IDisposable
         _dbContext.Users.AddRange(
             new ApplicationUser
             {
-                Id = Guid.NewGuid(), UserName = "a-noname@test.com", NormalizedUserName = "A-NONAME@TEST.COM"
+                Id = Guid.NewGuid(),
+                UserName = "a-noname@test.com",
+                NormalizedUserName = "A-NONAME@TEST.COM"
             },
             new ApplicationUser
             {
-                Id = Guid.NewGuid(), UserName = "b-nofirst@test.com", NormalizedUserName = "B-NOFIRST@TEST.COM",
+                Id = Guid.NewGuid(),
+                UserName = "b-nofirst@test.com",
+                NormalizedUserName = "B-NOFIRST@TEST.COM",
                 LastName = "Adams"
             },
             new ApplicationUser
             {
-                Id = Guid.NewGuid(), UserName = "c-full@test.com", NormalizedUserName = "C-FULL@TEST.COM",
-                FirstName = "Zoe", LastName = "Adams"
+                Id = Guid.NewGuid(),
+                UserName = "c-full@test.com",
+                NormalizedUserName = "C-FULL@TEST.COM",
+                FirstName = "Zoe",
+                LastName = "Adams"
             },
             new ApplicationUser
             {
-                Id = Guid.NewGuid(), UserName = "d-full@test.com", NormalizedUserName = "D-FULL@TEST.COM",
-                FirstName = "Bob", LastName = "Zeman"
+                Id = Guid.NewGuid(),
+                UserName = "d-full@test.com",
+                NormalizedUserName = "D-FULL@TEST.COM",
+                FirstName = "Bob",
+                LastName = "Zeman"
             });
         await _dbContext.SaveChangesAsync();
 

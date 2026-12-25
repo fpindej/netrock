@@ -11,7 +11,6 @@ using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cookies;
 using MyProject.Application.Cookies.Constants;
-using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
@@ -46,7 +45,9 @@ public class TokenSessionServiceTests : IDisposable
     {
         _user = new ApplicationUser
         {
-            Id = _userId, UserName = "concurrent@test.com", SecurityStamp = OriginalStamp
+            Id = _userId,
+            UserName = "concurrent@test.com",
+            SecurityStamp = OriginalStamp
         };
         _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");

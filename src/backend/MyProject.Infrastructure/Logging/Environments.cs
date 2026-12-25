@@ -1,4 +1,4 @@
-﻿namespace MyProject.Infrastructure.Logging;
+namespace MyProject.Infrastructure.Logging;
 
 /// <summary>
 /// Defines standard environment names used throughout the application.
