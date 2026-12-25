@@ -1,12 +1,10 @@
-import { setLocale, locales, baseLocale } from '#lib/paraglide/runtime';
+import { browser } from '$app/env';
+import { setLocale, toLocale, baseLocale } from '#lib/paraglide/runtime';
 import type { LayoutLoad } from './$types';
 
 export const load: LayoutLoad = async ({ data }) => {
-	const locale = data.locale;
-	if (locales.includes(locale as (typeof locales)[number])) {
-		setLocale(locale as (typeof locales)[number]);
-	} else {
-		setLocale(baseLocale);
+	if (browser) {
+		await setLocale(toLocale(data.locale) ?? baseLocale, { reload: false });
 	}
 	return data;
 };

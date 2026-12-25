@@ -29,6 +29,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest existing feature (forms: `#li
 
 - Keys `{domain}_{feature}_{element}`, in the matching feature file under every locale dir in `src/messages/` (en, cs). Nav labels are `nav_*`. `import * as m from '#lib/paraglide/messages'`.
 - Counts need plural variants (`declarations`/`selectors`/`match`; en `one`/`other`, cs `one`/`few`/`many`/`other`); copy `admin_roles_userCountLabel` (`plurals.test.ts` guards). Format dates and numbers with `getLocale()` from `#lib/paraglide/runtime`, never a bare `toLocaleString()`.
+- The server serves every visitor from one process: never call `setLocale` there or add `globalVariable` to the strategy in `project.inlang/paraglide.config.js` (both compilers read it). `paraglideMiddleware` in `hooks.server.ts` sets the locale per request (cookie, `Accept-Language`, base); `src/locale-isolation.test.ts` guards this.
 - Locales live in `project.inlang/settings.json`; its plugins load from `./node_modules/` (pinned devDependencies), never a CDN URL (`src/inlang-settings.test.ts`).
 - `pnpm run check` compiles Paraglide first and must report 0 errors.
 

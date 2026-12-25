@@ -9,7 +9,7 @@ import type { RequestEvent } from '@sveltejs/kit';
  * HSTS is only applied in production mode.
  *
  * The paraglide middleware is mocked to pass through directly so these tests
- * focus on the security header logic.
+ * focus on the security header logic. `locale-isolation.test.ts` covers the real one.
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
@@ -28,12 +28,6 @@ vi.mock('#lib/paraglide/server', () => ({
 		(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 			resolve({ locale: 'en' })
 	)
-}));
-
-vi.mock('#lib/paraglide/runtime', () => ({
-	extractLocaleFromHeader: vi.fn(() => null),
-	cookieName: 'PARAGLIDE_LOCALE',
-	baseLocale: 'en'
 }));
 
 /** Creates a minimal mock RequestEvent for the handle function. */
@@ -94,12 +88,6 @@ describe('hooks.server handle - production mode (dev: false)', () => {
 				(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 					resolve({ locale: 'en' })
 			)
-		}));
-
-		vi.doMock('#lib/paraglide/runtime', () => ({
-			extractLocaleFromHeader: vi.fn(() => null),
-			cookieName: 'PARAGLIDE_LOCALE',
-			baseLocale: 'en'
 		}));
 
 		const mod = await import('./hooks.server');
@@ -237,12 +225,6 @@ describe('hooks.server handle - dev mode (dev: true)', () => {
 				(_request: Request, resolve: (args: { locale: string }) => Response | Promise<Response>) =>
 					resolve({ locale: 'en' })
 			)
-		}));
-
-		vi.doMock('#lib/paraglide/runtime', () => ({
-			extractLocaleFromHeader: vi.fn(() => null),
-			cookieName: 'PARAGLIDE_LOCALE',
-			baseLocale: 'en'
 		}));
 
 		const mod = await import('./hooks.server');
