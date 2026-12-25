@@ -16,6 +16,9 @@ internal sealed class SimultaneousReadInterceptor(string table, int participants
     private readonly TaskCompletionSource _everyoneRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HashSet<Guid> _contexts = [];
 
+    /// <summary>Asserts that the requests really raced, so a renamed table cannot quietly disable the test.</summary>
+    public void AssertRaced() => Assert.True(_everyoneRead.Task.IsCompletedSuccessfully);
+
     /// <inheritdoc />
     public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command,
         CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)

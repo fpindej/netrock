@@ -99,15 +99,9 @@ internal class AuthenticationService(
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
         if (LostUserSaveToAnotherRequest(user))
         {
-            if (signInResult.Succeeded)
-            {
-                // Only the password rehash was lost, and the next sign-in repeats it
-                await DiscardUnsavedUserEditAsync(user);
-            }
-            else
-            {
-                signInResult = await RecoverUnsavedAttemptAsync(user);
-            }
+            signInResult = signInResult.Succeeded
+                ? await RecheckAfterLostRehashAsync(user, password)
+                : await RecoverUnsavedAttemptAsync(user);
         }
 
         if (signInResult.IsLockedOut)
@@ -194,7 +188,8 @@ internal class AuthenticationService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.InvalidCode, ErrorType.Unauthorized);
         }
 
-        // Not cancellable: the code was accepted, so the sign-in completes and is audited
+        // Not cancellable from here: the code was accepted, so either this request or the one that used the challenge
+        // first signs in, and both are audited
         if (!await TryClaimChallengeAsync(challenge))
         {
             return await RejectUsedChallengeAsync(challenge);
@@ -588,6 +583,24 @@ internal class AuthenticationService(
     }
 
     /// <summary>
+    /// Checks an accepted password again after the save of its upgraded hash was lost to another request. That request
+    /// may have changed the password, or locked or deleted the account, so the reloaded user decides. The upgrade
+    /// itself is left to the next sign-in.
+    /// </summary>
+    private async Task<SignInResult> RecheckAfterLostRehashAsync(ApplicationUser user, string password)
+    {
+        await DiscardUnsavedUserEditAsync(user);
+
+        var stillValid = dbContext.Entry(user).State != EntityState.Detached
+            && !await userManager.IsLockedOutAsync(user)
+            && user.PasswordHash is { } passwordHash
+            && userManager.PasswordHasher.VerifyHashedPassword(user, passwordHash, password)
+                != PasswordVerificationResult.Failed;
+
+        return stillValid ? SignInResult.Success : SignInResult.Failed;
+    }
+
+    /// <summary>
     /// Counts a wrong password again after Identity could not save the failed-access count because another request
     /// changed the user first, so that parallel guesses cannot share one count. Identity leaves the unsaved edit
     /// tracked, where it would also fail the save of the audit event.
@@ -724,7 +737,7 @@ internal class AuthenticationService(
         }
     }
 
-    // The code was accepted, but another request had already signed in with the challenge.
+    // The code was accepted, but the challenge was already used (or deleted) when this request tried to claim it.
     private async Task<Result<AuthenticationOutput>> RejectUsedChallengeAsync(TwoFactorChallenge challenge)
     {
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
