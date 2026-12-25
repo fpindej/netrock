@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as m from '#lib/paraglide/messages';
-import { loginSchema, newPasswordSchema, registerSchema } from './auth';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
+import { localizePasswordErrors, loginSchema, newPasswordSchema, registerSchema } from './auth';
 
 const registration = { email: 'test@example.com' };
 
@@ -57,5 +58,24 @@ describe('registerSchema', () => {
 describe('loginSchema', () => {
 	it('does not apply the new-password policy', () => {
 		expect(loginSchema.safeParse({ ...registration, password: 'x' }).success).toBe(true);
+	});
+});
+
+describe('localizePasswordErrors', () => {
+	const originalLocale = getLocale;
+	afterEach(() => overwriteGetLocale(originalLocale));
+
+	it.each(['en', 'cs'] as const)('uses %s for password fields only', (locale) => {
+		overwriteGetLocale(() => locale);
+		const errors = { password: 'raw', newPassword: 'raw', currentPassword: 'raw', email: 'other' };
+		const policy = m.auth_passwordRequirements_unmet({}, { locale });
+
+		expect(localizePasswordErrors(errors)).toEqual({
+			password: policy,
+			newPassword: policy,
+			currentPassword: m.settings_changePassword_checkCurrent({}, { locale }),
+			email: 'other'
+		});
+		expect(localizePasswordErrors({ email: 'other' })).toEqual({ email: 'other' });
 	});
 });

@@ -32,6 +32,15 @@ export const newPasswordSchema = z
 		error: () => m.auth_passwordRequirements_unmet()
 	});
 
+export function localizePasswordErrors(errors: Record<string, string>): Record<string, string> {
+	const localized = { ...errors };
+	if ('password' in errors) localized.password = m.auth_passwordRequirements_unmet();
+	if ('newPassword' in errors) localized.newPassword = m.auth_passwordRequirements_unmet();
+	if ('currentPassword' in errors)
+		localized.currentPassword = m.settings_changePassword_checkCurrent();
+	return localized;
+}
+
 export const loginSchema = z.object({
 	email: z.string().email(),
 	password: z.string().min(1),

@@ -13,7 +13,7 @@
 	import * as m from '#lib/paraglide/messages';
 	import { Check, CircleAlert, TriangleAlert } from '@lucide/svelte';
 	import { AuthShell, PasswordRequirements } from '#lib/components/auth';
-	import { newPasswordSchema } from '#lib/schemas/auth.ts';
+	import { newPasswordSchema, localizePasswordErrors } from '#lib/schemas/auth.ts';
 	import type { User } from '#lib/types';
 	import { runResetPassword } from './reset-password';
 
@@ -79,7 +79,7 @@
 				cooldown,
 				fallback: invited ? m.auth_setPassword_error() : m.auth_resetPassword_error(),
 				onValidationError(errors) {
-					fieldErrors = errors;
+					fieldErrors = localizePasswordErrors(errors);
 					fieldShakes.triggerFields(Object.keys(errors));
 				}
 			}

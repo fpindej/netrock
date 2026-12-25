@@ -5,7 +5,7 @@
 	import { Label } from '#lib/components/ui/label';
 	import { PasswordRequirements } from '#lib/components/auth';
 	import { FieldError } from '#lib/components/common';
-	import { newPasswordSchema } from '#lib/schemas/auth.ts';
+	import { newPasswordSchema, localizePasswordErrors } from '#lib/schemas/auth.ts';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
@@ -62,9 +62,9 @@
 					cooldown,
 					fallback: m.settings_setPassword_error(),
 					onValidationError(errors) {
-						fieldErrors = errors;
+						fieldErrors = localizePasswordErrors(errors);
 						fieldShakes.triggerFields(Object.keys(errors));
-						toast.error(getErrorMessage(apiError, m.settings_setPassword_error()));
+						toast.error(m.settings_setPassword_error());
 					},
 					onError() {
 						const description = getErrorMessage(apiError, '');
