@@ -31,6 +31,7 @@ jobs:
               - 'src/backend/**'
               - 'global.json'
             frontend:
+              - '.github/workflows/ci.yml'
               - 'src/frontend/**'
               # audit.test.ts fails when a backend audit action has no frontend label
               - 'src/backend/MyProject.Application/Features/Audit/AuditActions.cs'
@@ -94,7 +95,7 @@ jobs:
         run: dotnet dnx --yes "aspire.cli@${{ steps.aspire.outputs.version }}" -- setup
 
       - name: Restore
-        run: dotnet restore src/backend/MyProject.slnx
+        run: dotnet restore src/backend/MyProject.slnx -p:NuGetAudit=true -p:NuGetAuditMode=all "-warnaserror:NU1900;NU1903;NU1904;NU1905"
 
       - name: Build
         run: dotnet build src/backend/MyProject.slnx --no-restore -c Release
@@ -121,7 +122,7 @@ jobs:
 
       - name: Publish coverage summary
         if: always() && steps.test.outcome != 'skipped'
-        run: cat coverage-report/SummaryGithub.md >> $GITHUB_STEP_SUMMARY
+        run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail if tests failed
         if: steps.test.outcome == 'failure'
@@ -151,6 +152,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: pnpm audit --audit-level high
 
       - name: Load test environment
         run: cp .env.test .env
