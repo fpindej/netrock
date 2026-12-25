@@ -1,19 +1,21 @@
 <script lang="ts">
 	import * as Card from '#lib/components/ui/card';
-	import * as Dialog from '#lib/components/ui/dialog';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog';
 	import { Button } from '#lib/components/ui/button';
 	import { Loader2, Trash2 } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { adminRoutes } from '#lib/config';
 	import type { Cooldown } from '#lib/state';
 	import * as m from '#lib/paraglide/messages';
+	import { runAdminAction } from './admin-action';
 	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
+		roleName: string;
 		cooldown: Cooldown;
 		/** The role still has users, so the delete button is shown disabled. */
 		blocked?: boolean;
@@ -21,29 +23,28 @@
 		userCount?: number;
 	}
 
-	let { roleId, cooldown, blocked = false, userCount = 0 }: Props = $props();
+	let { roleId, roleName, cooldown, blocked = false, userCount = 0 }: Props = $props();
 
 	let deleteDialogOpen = $state(false);
+	let deleteDialog = $state<HTMLElement | null>(null);
 	let isDeleting = $state(false);
 
 	async function deleteRole() {
-		isDeleting = true;
-		const { response, error } = await browserClient.DELETE('/api/v1/admin/roles/{id}', {
-			params: { path: { id: roleId } }
-		});
-		isDeleting = false;
-		deleteDialogOpen = false;
-
-		if (response.ok) {
-			toast.success(m.admin_roles_deleteSuccess());
-			await goto(resolve(adminRoutes.roles.path));
-		} else {
-			handleMutationError(response, error, {
+		const succeeded = await runAdminAction(
+			() => browserClient.DELETE('/api/v1/admin/roles/{id}', { params: { path: { id: roleId } } }),
+			{
+				setBusy: (busy) => (isDeleting = busy),
+				getDialog: () => deleteDialog,
 				cooldown,
 				fallback: m.admin_roles_deleteError(),
 				messagesByCode: roleAuthorityErrorMessages
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+
+		deleteDialogOpen = false;
+		toast.success(m.admin_roles_deleteSuccess());
+		await goto(resolve(adminRoutes.roles.path));
 	}
 </script>
 
@@ -59,8 +60,8 @@
 					{m.admin_roles_deleteBlocked({ count: userCount })}
 				</p>
 			{/if}
-			<Dialog.Root bind:open={deleteDialogOpen}>
-				<Dialog.Trigger>
+			<AlertDialog.Root bind:open={deleteDialogOpen}>
+				<AlertDialog.Trigger>
 					{#snippet child({ props })}
 						<Button
 							variant="destructive"
@@ -73,21 +74,18 @@
 							{m.admin_roles_deleteRole()}
 						</Button>
 					{/snippet}
-				</Dialog.Trigger>
-				<Dialog.Content>
-					<Dialog.Header>
-						<Dialog.Title>{m.admin_roles_deleteConfirmTitle()}</Dialog.Title>
-						<Dialog.Description>
-							{m.admin_roles_deleteConfirmDescription()}
-						</Dialog.Description>
-					</Dialog.Header>
-					<Dialog.Footer class="flex-col-reverse sm:flex-row">
-						<Button variant="outline" class="min-h-11" onclick={() => (deleteDialogOpen = false)}>
-							{m.common_cancel()}
-						</Button>
-						<Button
-							variant="destructive"
-							class="min-h-11"
+				</AlertDialog.Trigger>
+				<AlertDialog.Content bind:ref={deleteDialog}>
+					<AlertDialog.Header>
+						<AlertDialog.Title>{m.admin_roles_deleteConfirmTitle()}</AlertDialog.Title>
+						<AlertDialog.Description class="wrap-anywhere">
+							{m.admin_roles_deleteConfirmDescription({ role: roleName })}
+						</AlertDialog.Description>
+					</AlertDialog.Header>
+					<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
+						<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
+						<AlertDialog.Action
+							class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
 							disabled={isDeleting || cooldown.active}
 							onclick={deleteRole}
 						>
@@ -99,10 +97,10 @@
 								{/if}
 								{m.common_delete()}
 							{/if}
-						</Button>
-					</Dialog.Footer>
-				</Dialog.Content>
-			</Dialog.Root>
+						</AlertDialog.Action>
+					</AlertDialog.Footer>
+				</AlertDialog.Content>
+			</AlertDialog.Root>
 		</div>
 	</Card.Content>
 </Card.Root>

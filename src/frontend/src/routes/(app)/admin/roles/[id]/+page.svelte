@@ -164,6 +164,7 @@
 			<div class="min-w-0 xl:col-start-1 xl:row-start-3">
 				<RoleDeleteSection
 					roleId={data.role.id}
+					roleName={data.role.name}
 					{cooldown}
 					blocked={!editor.canDelete}
 					userCount={data.role.userCount}

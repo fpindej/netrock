@@ -51,7 +51,7 @@
 	"admin_jobDetail_resumeSuccess": "Úloha byla úspěšně obnovena.",
 	"admin_jobDetail_resumeError": "Nepodařilo se obnovit úlohu.",
 	"admin_jobDetail_delete": "Smazat úlohu",
-	"admin_jobDetail_deleteConfirm": "Opravdu chcete smazat tuto úlohu? Tuto akci nelze vrátit zpět.",
+	"admin_jobDetail_deleteConfirm": "Opravdu chcete smazat úlohu {jobId}? Tuto akci nelze vrátit zpět.",
 	"admin_jobDetail_deleteSuccess": "Úloha byla úspěšně smazána.",
 	"admin_jobDetail_deleteError": "Nepodařilo se smazat úlohu.",
 

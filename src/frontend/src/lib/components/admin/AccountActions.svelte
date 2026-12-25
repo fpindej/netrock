@@ -3,15 +3,17 @@
 	import * as Dialog from '#lib/components/ui/dialog';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog';
 	import { Separator } from '#lib/components/ui/separator';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { adminRoutes } from '#lib/config';
 	import { Loader2, Lock, Unlock, Trash2, KeyRound } from '@lucide/svelte';
+	import { getUserDisplayName } from '#lib/utils';
 	import type { AdminUser } from '#lib/types';
 	import type { Cooldown } from '#lib/state';
 	import * as m from '#lib/paraglide/messages';
+	import { runAdminAction } from './admin-action';
 
 	interface Props {
 		user: AdminUser;
@@ -21,90 +23,89 @@
 
 	let { user, canManage, cooldown }: Props = $props();
 
+	let displayName = $derived(getUserDisplayName(user));
 	let lockDialogOpen = $state(false);
+	let lockDialog = $state<HTMLElement | null>(null);
 	let deleteDialogOpen = $state(false);
+	let deleteDialog = $state<HTMLElement | null>(null);
 	let resetDialogOpen = $state(false);
+	let resetDialog = $state<HTMLElement | null>(null);
 	let isLocking = $state(false);
 	let isUnlocking = $state(false);
 	let isDeleting = $state(false);
 	let isSendingReset = $state(false);
 
 	async function lockUser() {
-		isLocking = true;
-		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/lock', {
-			params: { path: { id: user.id } }
-		});
-		isLocking = false;
-
-		if (response.ok) {
-			// Close before the reload: a locked user swaps this button (and its dialog) for Unlock.
-			lockDialogOpen = false;
-			toast.success(m.admin_userDetail_lockSuccess());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+		const succeeded = await runAdminAction(
+			() =>
+				browserClient.POST('/api/v1/admin/users/{id}/lock', { params: { path: { id: user.id } } }),
+			{
+				setBusy: (busy) => (isLocking = busy),
+				getDialog: () => lockDialog,
 				cooldown,
 				fallback: m.admin_userDetail_lockError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+
+		// Close before the reload: a locked user swaps this button (and its dialog) for Unlock.
+		lockDialogOpen = false;
+		toast.success(m.admin_userDetail_lockSuccess());
+		await refreshAll();
 	}
 
 	async function unlockUser() {
-		isUnlocking = true;
-		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/unlock', {
-			params: { path: { id: user.id } }
-		});
-		isUnlocking = false;
-
-		if (response.ok) {
-			toast.success(m.admin_userDetail_unlockSuccess());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+		const succeeded = await runAdminAction(
+			() =>
+				browserClient.POST('/api/v1/admin/users/{id}/unlock', {
+					params: { path: { id: user.id } }
+				}),
+			{
+				setBusy: (busy) => (isUnlocking = busy),
 				cooldown,
 				fallback: m.admin_userDetail_unlockError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+
+		toast.success(m.admin_userDetail_unlockSuccess());
+		await refreshAll();
 	}
 
 	async function deleteUser() {
-		isDeleting = true;
-		const { response, error } = await browserClient.DELETE('/api/v1/admin/users/{id}', {
-			params: { path: { id: user.id } }
-		});
-		isDeleting = false;
-		deleteDialogOpen = false;
-
-		if (response.ok) {
-			toast.success(m.admin_userDetail_deleteSuccess());
-			await goto(resolve(adminRoutes.users.path));
-		} else {
-			handleMutationError(response, error, {
+		const succeeded = await runAdminAction(
+			() => browserClient.DELETE('/api/v1/admin/users/{id}', { params: { path: { id: user.id } } }),
+			{
+				setBusy: (busy) => (isDeleting = busy),
+				getDialog: () => deleteDialog,
 				cooldown,
 				fallback: m.admin_userDetail_deleteError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+
+		deleteDialogOpen = false;
+		toast.success(m.admin_userDetail_deleteSuccess());
+		await goto(resolve(adminRoutes.users.path));
 	}
 
 	async function sendPasswordReset() {
-		isSendingReset = true;
-		const { response, error } = await browserClient.POST(
-			'/api/v1/admin/users/{id}/send-password-reset',
+		const succeeded = await runAdminAction(
+			() =>
+				browserClient.POST('/api/v1/admin/users/{id}/send-password-reset', {
+					params: { path: { id: user.id } }
+				}),
 			{
-				params: { path: { id: user.id } }
-			}
-		);
-		isSendingReset = false;
-		resetDialogOpen = false;
-
-		if (response.ok) {
-			toast.success(m.admin_userDetail_resetSuccess());
-		} else {
-			handleMutationError(response, error, {
+				setBusy: (busy) => (isSendingReset = busy),
+				getDialog: () => resetDialog,
 				cooldown,
 				fallback: m.admin_userDetail_resetError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+
+		resetDialogOpen = false;
+		toast.success(m.admin_userDetail_resetSuccess());
 	}
 </script>
 
@@ -140,11 +141,11 @@
 						</Button>
 					{/snippet}
 				</AlertDialog.Trigger>
-				<AlertDialog.Content>
+				<AlertDialog.Content bind:ref={lockDialog}>
 					<AlertDialog.Header>
 						<AlertDialog.Title>{m.admin_userDetail_lockConfirmTitle()}</AlertDialog.Title>
-						<AlertDialog.Description>
-							{m.admin_userDetail_lockConfirmDescription()}
+						<AlertDialog.Description class="wrap-anywhere">
+							{m.admin_userDetail_lockConfirmDescription({ name: displayName })}
 						</AlertDialog.Description>
 					</AlertDialog.Header>
 					<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
@@ -152,11 +153,7 @@
 						<AlertDialog.Action
 							class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
 							disabled={isLocking || cooldown.active}
-							onclick={(e: MouseEvent) => {
-								// Stay open until the request resolves; lockUser closes it on success only.
-								e.preventDefault();
-								lockUser();
-							}}
+							onclick={lockUser}
 						>
 							{#if cooldown.active}
 								{m.common_waitSeconds({ seconds: cooldown.remaining })}
@@ -181,7 +178,7 @@
 					</Button>
 				{/snippet}
 			</Dialog.Trigger>
-			<Dialog.Content>
+			<Dialog.Content bind:ref={resetDialog}>
 				<Dialog.Header>
 					<Dialog.Title>{m.admin_userDetail_resetConfirmTitle()}</Dialog.Title>
 					<Dialog.Description>
@@ -219,11 +216,11 @@
 					</Button>
 				{/snippet}
 			</AlertDialog.Trigger>
-			<AlertDialog.Content>
+			<AlertDialog.Content bind:ref={deleteDialog}>
 				<AlertDialog.Header>
 					<AlertDialog.Title>{m.admin_userDetail_deleteConfirmTitle()}</AlertDialog.Title>
-					<AlertDialog.Description>
-						{m.admin_userDetail_deleteConfirmDescription()}
+					<AlertDialog.Description class="wrap-anywhere">
+						{m.admin_userDetail_deleteConfirmDescription({ name: displayName })}
 					</AlertDialog.Description>
 				</AlertDialog.Header>
 				<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
@@ -231,10 +228,7 @@
 					<AlertDialog.Action
 						class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
 						disabled={isDeleting || cooldown.active}
-						onclick={(e: MouseEvent) => {
-							e.preventDefault();
-							deleteUser();
-						}}
+						onclick={deleteUser}
 					>
 						{#if cooldown.active}
 							{m.common_waitSeconds({ seconds: cooldown.remaining })}
