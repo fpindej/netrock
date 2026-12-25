@@ -272,13 +272,16 @@ describe('purgeFormEdits', () => {
 	});
 });
 
-it('ignores a stored edit that is not a pair of strings', () => {
+it.each([
+	['a pair with a non-string value', JSON.stringify([ROLE.name, 1])],
+	['malformed JSON', '{not json']
+])('ignores a stored edit that is %s', (_, edit) => {
 	const form = mountRole();
 	form.values.name = 'Helpdesk';
 	form.persist();
 	for (const [key, raw] of stored) {
 		const draft = JSON.parse(raw) as { values: Record<string, string> };
-		draft.values.name = JSON.stringify([ROLE.name, 1]);
+		draft.values.name = edit;
 		stored.set(key, JSON.stringify(draft));
 	}
 

@@ -30,11 +30,14 @@ const MASKED: AdminUser = {
 };
 
 function linksIn(html: string) {
-	return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attributes = '', content]) => ({
-		attributes,
-		href: /href="([^"]*)"/.exec(attributes)?.[1],
-		text: textOf(content ?? '')
-	}));
+	return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map(
+		([, attributes = '', content = '']) => ({
+			attributes,
+			content,
+			href: /href="([^"]*)"/.exec(attributes)?.[1],
+			text: textOf(content)
+		})
+	);
 }
 
 describe('UserTable', () => {
@@ -73,8 +76,8 @@ describe('UserTable', () => {
 	it('keeps the masked email out of the link and italic in its own cell', () => {
 		const { body } = render(MaskedUserTable, { props: { users: [MASKED] } });
 
-		for (const { attributes, text } of linksIn(body)) {
-			expect(`${attributes}${text}`).not.toContain(MASKED.email);
+		for (const { attributes, content } of linksIn(body)) {
+			expect(`${attributes}${content}`).not.toContain(MASKED.email);
 		}
 		expect(body.match(/class="[^"]*\bitalic\b[^"]*"[^>]*>e\*\*\*@e\*\*\*\.com</g)).toHaveLength(2);
 	});
