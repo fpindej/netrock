@@ -27,6 +27,7 @@ jobs:
         with:
           filters: |
             backend:
+              - '.github/workflows/ci.yml'
               - 'src/backend/**'
               - 'global.json'
             frontend:
