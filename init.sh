@@ -384,7 +384,11 @@ print_help() {
         '' \
         'Options:' \
         '  -n, --name <Name>     Project name in PascalCase, e.g. Acme (prompted if omitted)' \
-        '  -p, --port <port>     Base port 1024-65525 (default 13000); uses base to base+10' \
+        '  -p, --port <port>     Base port 1024-65525 (default 13000); uses base to base+10:' \
+        '                        frontend +0, Aspire dashboard +1, API +2, pgAdmin +3,' \
+        '                        Postgres +4, RustFS +5, RustFS console +6,' \
+        '                        MailPit SMTP +7, MailPit +8, Aspire OTLP +9,' \
+        '                        Aspire resource service +10' \
         '  -e, --email <email>   Dev superuser email (default superuser@test.com)' \
         '      --password <pw>   Dev superuser password (default Superuser123!)' \
         '                        Prefer the NETROCK_INIT_PASSWORD environment variable' \
@@ -2158,6 +2162,9 @@ step_configure() {
         "s/[{]INIT_FRONTEND_PORT[}]/$PORT/g" \
         "s/[{]INIT_DASHBOARD_PORT[}]/$((PORT + 1))/g" \
         "s/[{]INIT_API_PORT[}]/$((PORT + 2))/g" \
+        "s/[{]INIT_DB_PORT[}]/$((PORT + 4))/g" \
+        "s/[{]INIT_STORAGE_PORT[}]/$((PORT + 5))/g" \
+        "s/[{]INIT_SMTP_PORT[}]/$((PORT + 7))/g" \
         "s/[{]INIT_OTLP_PORT[}]/$((PORT + 9))/g" \
         "s/[{]INIT_RESOURCE_SERVICE_PORT[}]/$((PORT + 10))/g" \
         "s/[{]INIT_PROJECT_SLUG[}]/$SLUG/g" \

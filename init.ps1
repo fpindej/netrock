@@ -23,7 +23,11 @@
     Project name in PascalCase, e.g. Acme (prompted if omitted). Alias: -n.
 
 .PARAMETER Port
-    Base port 1024-65525 (default 13000); uses base to base+10. Alias: -p.
+    Base port 1024-65525 (default 13000); uses base to base+10:
+    frontend +0, Aspire dashboard +1, API +2, pgAdmin +3,
+    Postgres +4, RustFS +5, RustFS console +6,
+    MailPit SMTP +7, MailPit +8, Aspire OTLP +9,
+    Aspire resource service +10. Alias: -p.
 
 .PARAMETER Email
     Dev superuser email (default superuser@test.com). Alias: -e.
@@ -168,7 +172,11 @@ project is rolled back to exactly how it was before.
 
 Options:
   -Name, -n <Name>      Project name in PascalCase, e.g. Acme (prompted if omitted)
-  -Port, -p <port>      Base port 1024-65525 (default 13000); uses base to base+10
+  -Port, -p <port>      Base port 1024-65525 (default 13000); uses base to base+10:
+                        frontend +0, Aspire dashboard +1, API +2, pgAdmin +3,
+                        Postgres +4, RustFS +5, RustFS console +6,
+                        MailPit SMTP +7, MailPit +8, Aspire OTLP +9,
+                        Aspire resource service +10
   -Email, -e <email>    Dev superuser email (default superuser@test.com)
   -Password <pw>        Dev superuser password (default Superuser123!)
                         Prefer the NETROCK_INIT_PASSWORD environment variable
@@ -2217,6 +2225,9 @@ function Invoke-ConfigureStep {
         @('{INIT_FRONTEND_PORT}', [string]$script:BasePort),
         @('{INIT_DASHBOARD_PORT}', [string]($script:BasePort + 1)),
         @('{INIT_API_PORT}', [string]($script:BasePort + 2)),
+        @('{INIT_DB_PORT}', [string]($script:BasePort + 4)),
+        @('{INIT_STORAGE_PORT}', [string]($script:BasePort + 5)),
+        @('{INIT_SMTP_PORT}', [string]($script:BasePort + 7)),
         @('{INIT_OTLP_PORT}', [string]($script:BasePort + 9)),
         @('{INIT_RESOURCE_SERVICE_PORT}', [string]($script:BasePort + 10)),
         @('{INIT_PROJECT_SLUG}', $script:Slug),

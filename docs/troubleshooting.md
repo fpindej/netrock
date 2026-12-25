@@ -100,10 +100,12 @@ dotnet dnx --yes aspire.cli@<aspire-version> -- setup
 
 ### Database connection fails under Aspire
 
-**Cause:** Aspire injects `ConnectionStrings__Database`, which overrides the standalone defaults (`localhost:5432`) in `appsettings.Development.json`. **Fix:**
+The PostgreSQL (base + 4), RustFS (base + 5) and MailPit SMTP (base + 7) ports are also in `appsettings.Development.json`.
+
+**Cause:** under the AppHost, the injected `ConnectionStrings__Database` overrides `appsettings.Development.json`. An API started on its own uses that file, whose defaults point at the containers the AppHost runs (PostgreSQL on base port + 4), so it fails while the AppHost is stopped. **Fix:**
 
 1. Unset `ConnectionStrings__Database` in your shell.
-2. Start through the AppHost, not the API project on its own.
+2. Start the AppHost first. To run the API project on its own next to it, see [Running a second API instance](development.md#running-a-second-api-instance).
 3. In the Aspire Dashboard, check that `db` is healthy and see the injected value in the `api` resource's environment tab.
 
 ### Dashboard not showing traces
