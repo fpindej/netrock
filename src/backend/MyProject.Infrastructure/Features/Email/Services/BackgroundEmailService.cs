@@ -20,10 +20,10 @@ internal class BackgroundEmailService(
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var jobId = backgroundJobClient.Enqueue<EmailDeliveryJob>(job =>
+        backgroundJobClient.Enqueue<EmailDeliveryJob>(job =>
             job.ExecuteAsync(message, CancellationToken.None));
 
-        logger.LogInformation("Email queued as job {JobId}", jobId);
+        logger.LogInformation("Email queued");
 
         return Task.CompletedTask;
     }

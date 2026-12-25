@@ -115,7 +115,7 @@ public class OriginValidationMiddlewareTests : IClassFixture<LogCaptureWebApplic
     }
 
     [Fact]
-    public async Task BlockedRequest_LogsMethodWithoutRawOriginOrPath()
+    public async Task BlockedRequest_LogsWarningWithoutRequestValues()
     {
         _factory.Logs.Clear();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/private-path-marker");
@@ -125,7 +125,8 @@ public class OriginValidationMiddlewareTests : IClassFixture<LogCaptureWebApplic
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         var warning = Assert.Single(_factory.Logs.Events, e => e.Message.Contains("Blocked cross-origin"));
-        Assert.Contains("POST", warning.Message);
+        Assert.Equal("Blocked cross-origin request", warning.Message);
+        Assert.DoesNotContain("Method", warning.Properties.Keys);
         Assert.DoesNotContain(DisallowedOrigin, warning.Message);
         Assert.DoesNotContain("private-path-marker", warning.Message);
         Assert.DoesNotContain("Origin", warning.Properties.Keys);

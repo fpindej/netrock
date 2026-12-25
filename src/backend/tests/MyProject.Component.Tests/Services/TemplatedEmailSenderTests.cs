@@ -70,6 +70,8 @@ public class TemplatedEmailSenderTests
         Assert.Null(failure.Exception);
         Assert.Contains(nameof(HttpRequestException), failure.Message);
         Assert.DoesNotContain("user@test.com", failure.Message);
+        Assert.DoesNotContain("test-template", failure.Message);
+        Assert.DoesNotContain(failure.Values, v => v.Key == "TemplateName");
     }
 
     [Fact]
