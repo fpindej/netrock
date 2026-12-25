@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as AlertDialog from '#lib/components/ui/alert-dialog';
 	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -13,6 +14,8 @@
 	import { Loader2 } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import type { OAuthProviderConfig } from '#lib/types';
+	import { runAdminAction } from './admin-action';
+	import { loadDependentUserCount } from './oauth-provider';
 
 	interface Props {
 		provider: OAuthProviderConfig;
@@ -26,6 +29,9 @@
 	let clientSecret = $state('');
 	let isSaving = $state(false);
 	let isTesting = $state(false);
+	let disableDialogOpen = $state(false);
+	let dependentUserCount = $state(0);
+	let enabledSwitch = $state<HTMLElement | null>(null);
 	let fieldErrors = $state<Record<string, string>>({});
 	const cooldown = createCooldown();
 	const fieldShakes = createFieldShakes();
@@ -37,35 +43,68 @@
 	);
 
 	async function save() {
+		if (isSaving) return;
 		isSaving = true;
-		fieldErrors = {};
-		const { response, error } = await browserClient.PUT(
-			'/api/v1/admin/oauth-providers/{provider}',
-			{
-				params: { path: { provider: provider.provider } },
-				body: {
-					isEnabled,
-					clientId,
-					clientSecret: clientSecret || undefined
+		try {
+			if (provider.isEnabled && !isEnabled) {
+				const count = await loadDependentUserCount(provider.provider, cooldown);
+				if (count === null) return;
+				if (count > 0) {
+					dependentUserCount = count;
+					disableDialogOpen = true;
+					return;
 				}
 			}
-		);
-		isSaving = false;
+			await submit();
+		} finally {
+			isSaving = false;
+		}
+	}
 
-		if (response.ok) {
-			clientSecret = '';
-			toast.success(m.admin_oauthProviders_saveSuccess());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+	async function confirmDisable() {
+		if (isSaving) return;
+		isSaving = true;
+		try {
+			await submit();
+		} finally {
+			isSaving = false;
+			// Also closes after a failure: the next save counts again, and field errors are in the card.
+			disableDialogOpen = false;
+		}
+	}
+
+	function setDisableDialogOpen(open: boolean) {
+		if (isSaving) return;
+		disableDialogOpen = open;
+		if (!open) isEnabled = provider.isEnabled;
+	}
+
+	async function submit() {
+		fieldErrors = {};
+		const succeeded = await runAdminAction(
+			() =>
+				browserClient.PUT('/api/v1/admin/oauth-providers/{provider}', {
+					params: { path: { provider: provider.provider } },
+					body: {
+						isEnabled,
+						clientId,
+						clientSecret: clientSecret || undefined
+					}
+				}),
+			{
 				cooldown,
 				fallback: m.admin_oauthProviders_saveError(),
 				onValidationError(errors) {
 					fieldErrors = errors;
 					fieldShakes.triggerFields(Object.keys(errors));
 				}
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+
+		clientSecret = '';
+		toast.success(m.admin_oauthProviders_saveSuccess());
+		await refreshAll();
 	}
 
 	let hasCredentials = $derived(!!(clientId || provider.clientId));
@@ -99,9 +138,10 @@
 				<Card.Title class="truncate">{provider.displayName}</Card.Title>
 			</div>
 			<Switch
+				bind:ref={enabledSwitch}
 				checked={isEnabled}
 				onCheckedChange={(v) => (isEnabled = v)}
-				disabled={!canManage}
+				disabled={!canManage || isSaving}
 				aria-label={m.admin_oauthProviders_toggleEnabled()}
 			/>
 		</div>
@@ -118,7 +158,7 @@
 				id="{provider.provider}-client-id"
 				bind:value={clientId}
 				placeholder={m.admin_oauthProviders_clientIdPlaceholder()}
-				disabled={!canManage}
+				disabled={!canManage || isSaving}
 				class={fieldShakes.class('clientId')}
 				aria-invalid={!!fieldErrors.clientId}
 				aria-describedby={fieldErrors.clientId ? `${provider.provider}-client-id-error` : undefined}
@@ -136,7 +176,7 @@
 				placeholder={provider.hasClientSecret
 					? m.admin_oauthProviders_secretUnchanged()
 					: m.admin_oauthProviders_clientSecretPlaceholder()}
-				disabled={!canManage}
+				disabled={!canManage || isSaving}
 				class={fieldShakes.class('clientSecret')}
 				aria-invalid={!!fieldErrors.clientSecret}
 				aria-describedby={fieldErrors.clientSecret
@@ -176,3 +216,43 @@
 		</Card.Footer>
 	{/if}
 </Card.Root>
+
+<AlertDialog.Root bind:open={() => disableDialogOpen, setDisableDialogOpen}>
+	<AlertDialog.Content
+		onCloseAutoFocus={(event) => {
+			event.preventDefault();
+			enabledSwitch?.focus();
+		}}
+	>
+		<AlertDialog.Header>
+			<AlertDialog.Title>
+				{m.admin_oauthProviders_disableTitle({ provider: provider.displayName })}
+			</AlertDialog.Title>
+			<AlertDialog.Description>
+				{m.admin_oauthProviders_disableDescription({
+					count: dependentUserCount,
+					provider: provider.displayName
+				})}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
+			<AlertDialog.Cancel class="min-h-11" disabled={isSaving}>
+				{m.common_cancel()}
+			</AlertDialog.Cancel>
+			<AlertDialog.Action
+				class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+				disabled={isSaving || cooldown.active}
+				onclick={confirmDisable}
+			>
+				{#if cooldown.active}
+					{m.common_waitSeconds({ seconds: cooldown.remaining })}
+				{:else}
+					{#if isSaving}
+						<Loader2 class="me-2 h-4 w-4 animate-spin" />
+					{/if}
+					{m.admin_oauthProviders_disableConfirm()}
+				{/if}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

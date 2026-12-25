@@ -39,6 +39,39 @@ public class OAuthProvidersController(
     }
 
     /// <summary>
+    /// Counts the users who can sign in only through an OAuth provider.
+    /// </summary>
+    /// <remarks>
+    /// Counts users with a login for the provider, no password and no login for any other provider, whether or not
+    /// that other provider is enabled. Returns only the count, never the users.
+    /// </remarks>
+    /// <param name="provider">The provider identifier (e.g. "Google", "GitHub")</param>
+    /// <returns>The number of dependent users</returns>
+    /// <response code="200">Returns the number of dependent users</response>
+    /// <response code="400">If the provider is not a known provider (external_auth_unknown_provider)</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [HttpGet("oauth-providers/{provider:providerName}/dependent-users")]
+    [RequirePermission(AppPermissions.OAuthProviders.View)]
+    [ProducesResponseType(typeof(OAuthProviderDependentUsersResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<OAuthProviderDependentUsersResponse>> GetDependentUsers(
+        string provider,
+        CancellationToken cancellationToken)
+    {
+        var result = await providerConfigService.GetDependentUserCountAsync(provider, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
+        return Ok(new OAuthProviderDependentUsersResponse { Count = result.Value });
+    }
+
+    /// <summary>
     /// Creates or updates an OAuth provider's configuration.
     /// </summary>
     /// <param name="provider">The provider identifier (e.g. "Google", "GitHub")</param>

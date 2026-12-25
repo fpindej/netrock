@@ -1006,6 +1006,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/oauth-providers/{provider}/dependent-users': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Counts the users who can sign in only through an OAuth provider.
+		 * @description Counts users with a login for the provider, no password and no login for any other provider, whether or not
+		 *     that other provider is enabled. Returns only the count, never the users.
+		 */
+		get: operations['OAuthProviders_GetDependentUsers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/oauth-providers/{provider}': {
 		parameters: {
 			query?: never;
@@ -1529,6 +1550,14 @@ export interface components {
 			 * @description The admin user ID who last updated the record, or null.
 			 */
 			updatedBy?: null | string;
+		};
+		/** @description Represents how many users depend on an OAuth provider to sign in. */
+		OAuthProviderDependentUsersResponse: {
+			/**
+			 * Format: int32
+			 * @description The number of users whose only sign-in method is the provider.
+			 */
+			count: number;
 		};
 		/** @description A group of permissions belonging to the same category. */
 		PermissionGroupResponse: {
@@ -5438,6 +5467,65 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['OAuthProviderConfigResponse'][];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	OAuthProviders_GetDependentUsers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The provider identifier (e.g. "Google", "GitHub") */
+				provider: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the number of dependent users */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OAuthProviderDependentUsersResponse'];
+				};
+			};
+			/** @description If the provider is not a known provider (external_auth_unknown_provider) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */

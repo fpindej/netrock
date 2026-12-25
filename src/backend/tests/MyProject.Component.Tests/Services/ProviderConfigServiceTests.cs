@@ -1,6 +1,9 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -49,15 +52,18 @@ public class ProviderConfigServiceTests : IDisposable
         _encryptionService.Encrypt(Arg.Any<string>()).Returns(call => $"enc:{call.Arg<string>()}");
         _encryptionService.Decrypt(Arg.Any<string>()).Returns(call => call.Arg<string>()["enc:".Length..]);
 
-        _sut = new ProviderConfigService(
-            _dbContext,
+        _sut = CreateSut(_dbContext);
+    }
+
+    private ProviderConfigService CreateSut(MyProjectDbContext dbContext) =>
+        new(
+            dbContext,
             _encryptionService,
             [_googleProvider],
             _hybridCache,
             _auditService,
             _timeProvider,
             Substitute.For<ILogger<ProviderConfigService>>());
-    }
 
     public void Dispose()
     {
@@ -155,6 +161,106 @@ public class ProviderConfigServiceTests : IDisposable
             new ProviderConfigOutput("Google", "Google Display", IsEnabled: true, ClientId: null,
                 HasClientSecret: true, Source: "database", UpdatedAt: null, UpdatedBy: null),
             Assert.Single(configs));
+    }
+
+    #endregion
+
+    #region GetDependentUserCount
+
+    private static async Task AddUserAsync(
+        MyProjectDbContext dbContext, string? passwordHash, params string[] loginProviders)
+    {
+        var id = Guid.NewGuid();
+        dbContext.Users.Add(new ApplicationUser
+        {
+            Id = id,
+            UserName = $"{id:N}@test.com",
+            NormalizedUserName = $"{id:N}@TEST.COM",
+            Email = $"{id:N}@test.com",
+            NormalizedEmail = $"{id:N}@TEST.COM",
+            PasswordHash = passwordHash
+        });
+        dbContext.UserLogins.AddRange(loginProviders.Select(provider => new IdentityUserLogin<Guid>
+        {
+            UserId = id,
+            LoginProvider = provider,
+            ProviderKey = Guid.NewGuid().ToString()
+        }));
+        await dbContext.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(1, null, "Google")]
+    [InlineData(1, null, "Google", "Google")]
+    [InlineData(0, "hash", "Google")]
+    [InlineData(0, null, "Google", "GitHub")]
+    [InlineData(0, null, "GitHub")]
+    [InlineData(0, null)]
+    public async Task GetDependentUserCount_CountsOnlyUsersWithNoOtherSignInMethod(
+        int expected, string? passwordHash, params string[] loginProviders)
+    {
+        await AddUserAsync(_dbContext, passwordHash, loginProviders);
+
+        var result = await _sut.GetDependentUserCountAsync("Google", _requestAborted.Token);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expected, result.Value);
+    }
+
+    [Fact]
+    public async Task GetDependentUserCount_ProviderNameInOtherCase_UsesCanonicalName()
+    {
+        await AddUserAsync(_dbContext, passwordHash: null, "Google");
+
+        var result = await _sut.GetDependentUserCountAsync("google", _requestAborted.Token);
+
+        Assert.Equal(1, result.Value);
+    }
+
+    [Fact]
+    public async Task GetDependentUserCount_UnknownProvider_ReturnsFailure()
+    {
+        var result = await _sut.GetDependentUserCountAsync("Unknown", _requestAborted.Token);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.ExternalAuth.UnknownProvider, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+    }
+
+    [PostgresFact]
+    public async Task GetDependentUserCount_OnPostgres_CountsInOneQuery()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using (var seed = database.CreateContext())
+        {
+            await AddUserAsync(seed, passwordHash: null, "Google");
+            await AddUserAsync(seed, passwordHash: null, "Google", "Google");
+            await AddUserAsync(seed, passwordHash: "hash", "Google");
+            await AddUserAsync(seed, passwordHash: null, "Google", "GitHub");
+            await AddUserAsync(seed, passwordHash: null, "GitHub");
+            await AddUserAsync(seed, passwordHash: null);
+        }
+
+        var commands = new CommandCounter();
+        await using var dbContext = database.CreateContext(commands);
+
+        var result = await CreateSut(dbContext).GetDependentUserCountAsync("Google", _requestAborted.Token);
+
+        Assert.Equal(2, result.Value);
+        Assert.Equal(1, commands.Count);
+    }
+
+    private sealed class CommandCounter : DbCommandInterceptor
+    {
+        public int Count { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     #endregion

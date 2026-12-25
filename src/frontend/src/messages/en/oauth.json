@@ -57,6 +57,19 @@
 	"admin_oauthProviders_toggleEnabled": "Toggle provider enabled",
 	"admin_oauthProviders_providerEnabled": "This provider is enabled for external login.",
 	"admin_oauthProviders_providerDisabled": "This provider is disabled.",
+	"admin_oauthProviders_disableTitle": "Disable {provider}?",
+	"admin_oauthProviders_disableDescription": [
+		{
+			"declarations": ["input count", "input provider", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} user can sign in only through {provider}. They will not be able to sign in until they set a password with the Forgot password link.",
+				"countPlural=other": "{count} users can sign in only through {provider}. They will not be able to sign in until they set a password with the Forgot password link."
+			}
+		}
+	],
+	"admin_oauthProviders_disableConfirm": "Disable",
+	"admin_oauthProviders_dependentUsersError": "Could not check which users depend on this provider, so nothing was saved. Please try again.",
 	"admin_oauthProviders_testConnection": "Test Connection",
 	"admin_oauthProviders_testConnectionSuccess": "Connection successful. Credentials are valid.",
 	"admin_oauthProviders_testConnectionError": "Connection test failed.",
