@@ -9,7 +9,7 @@
 - Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
 - The API refuses to start with `AllowAllOrigins=true` outside Development.
 - Run one API instance: caches and rate limits are per process.
-- The template ships no privacy notice, consent step or full data export: [decide what your product needs](#privacy-and-user-data).
+- [Decide how to handle privacy and user data](#privacy-and-user-data) before launch.
 
 The path from a working local setup to a first production deploy, grouped from the checklist below.
 
@@ -133,26 +133,25 @@ After the first deploy, sign in as the Superuser and configure OAuth providers i
 
 ## Privacy and User Data
 
-The privacy text, the legal basis and the retention periods are your team's legal responsibility. This checklist only says what the template does and where to change it; it is not legal advice.
+Your team is responsible for the privacy notice, legal basis for processing and retention periods. This technical checklist does not provide legal advice.
 
-- [ ] **Privacy notice.** The template has none. Write your own, add a public page such as `src/frontend/src/routes/(public)/privacy/+page.svelte`, and link it from `RegisterForm.svelte` and `LoginForm.svelte` (`src/frontend/src/lib/components/auth/`) and the user menu (`src/frontend/src/lib/components/layout/UserNav.svelte`). Cover the data in the table below, plus what leaves your system: CAPTCHA checks send the client IP to Cloudflare Turnstile, and email goes through your SMTP provider.
-- [ ] **Consent at registration.** Nothing asks for or records consent. If you need it:
-  - Add a field to `RegisterRequest` and a rule to `RegisterRequestValidator` (`src/backend/MyProject.WebApi/Features/Authentication/Dtos/Register/`), and a checkbox to `RegisterForm.svelte`. A new required field breaks existing API clients.
-  - Store the consent itself: what was agreed to, which version of the text, and when. The `Register` audit event is not proof of consent: it only dates the account creation, and a failed audit write does not stop the registration.
-  - Cover the other ways in: OAuth sign-up (`POST /api/auth/external/callback`) and accounts created by an admin (`POST /api/v1/admin/users`) never use `RegisterRequest`.
-- [ ] **Data access and export.** No endpoint returns everything. `GET /api/users/me` (profile, roles, linked providers), `GET /api/users/me/audit` (paged, up to 100 events per page) and `GET /api/users/{userId}/avatar` cover part of a request. Build a full export or write down a manual process, and include the data your own features add.
-- [ ] **Erasure.** Users delete their account in Settings (`DeleteAccountDialog.svelte`, `DELETE /api/users/me`); admins use `DELETE /api/v1/admin/users/{id}`. Compare the table with your retention rules and add cleanup where they differ. Self-deletion needs a password, so an OAuth-only user must first set one in Settings, and the last platform operator cannot be deleted.
+- [ ] **Privacy notice.** Add a page such as `src/frontend/src/routes/(public)/privacy/+page.svelte`. Link it from `RegisterForm.svelte` and `LoginForm.svelte` in `src/frontend/src/lib/components/auth/` and from `src/frontend/src/lib/components/layout/UserNav.svelte`. Describe the data below and what you share with providers. For example, Turnstile checks can send the visitor's IP address to Cloudflare.
+- [ ] **Consent.** If your product needs registration consent, add a checkbox to `RegisterForm.svelte` and update `RegisterRequest` and `RegisterRequestValidator` in `src/backend/MyProject.WebApi/Features/Authentication/Dtos/Register/`. A required field breaks existing clients.
+  - Record what the user agreed to, the text version and the time. The `Register` audit event records account creation only. Registration can succeed even if that event fails to save.
+  - Plan separately for OAuth sign-up (`POST /api/auth/external/callback`) and admin invitations (`POST /api/v1/admin/users`). Both bypass `RegisterRequest`.
+- [ ] **Data access and export.** Choose a manual process or build an export. `GET /api/users/me`, `GET /api/users/me/audit` (paginated) and `GET /api/users/{userId}/avatar` provide only part of the data. Include records from features you add.
+- [ ] **Erasure.** Compare the table below with your retention rules. Settings uses `DeleteAccountDialog.svelte` and `DELETE /api/users/me`. OAuth-only users must first set a password. Admins use `DELETE /api/v1/admin/users/{id}`. Neither path can delete the last platform operator.
 
 | Data | When the account is deleted |
 |---|---|
 | Account row in `auth.Users` (name, email, phone, bio, password hash) | Deleted |
-| Roles, linked OAuth logins, 2FA secret, refresh and email tokens in the `auth` schema | Deleted with the account row |
-| Avatar in file storage (`avatars/{userId}.webp`) | Deleted on a best-effort basis: a storage failure is only logged and leaves the file behind |
+| Role assignments, linked OAuth logins, 2FA secret, refresh and email tokens in the `auth` schema | Deleted with the account row |
+| Avatar in file storage (`avatars/{userId}.webp`) | A failed deletion leaves the file behind. Check the logs and retry cleanup |
 | Audit events in `audit.AuditEvents` (user ids, actions, times, metadata) | Kept, and no job removes them. Metadata can include the free-text reason an admin gave for disabling 2FA. The API no longer returns the deleted user's trail |
 | Email jobs in the `hangfire` schema, sent ones included (address and content) | Kept until the job expires or is deleted ([Email](#email)) |
-| Logs (events name users by id) and database or storage backups | Not touched: set their retention where you store them ([Logging](#logging), [Backups](#backups)) |
+| Logs (events name users by id) and database or storage backups | Unaffected. Set retention where you store them ([Logging](#logging), [Backups](#backups)) |
 
-After restoring a backup, delete again the accounts that were deleted since it was taken.
+Include a step in your restore procedure to reapply deletions made after the backup.
 
 ## Build the Images
 
