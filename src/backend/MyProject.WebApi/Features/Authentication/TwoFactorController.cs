@@ -158,7 +158,7 @@ public class TwoFactorController(
     /// Requires password confirmation.
     /// </remarks>
     /// <response code="200">Returns the new recovery codes; the previous ones no longer work</response>
-    /// <response code="400">If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), or the password is wrong (auth_password_incorrect)</response>
+    /// <response code="400">If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), the password is wrong (auth_password_incorrect), or the new codes could not be saved (two_factor_recovery_codes_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
     [HttpPost("recovery-codes")]

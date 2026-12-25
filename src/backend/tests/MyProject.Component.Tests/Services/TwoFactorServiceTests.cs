@@ -67,17 +67,16 @@ public class TwoFactorServiceTests : IDisposable
     #region Audit after a saved change
 
     [Fact]
-    public async Task VerifySetup_RecoveryCodeGenerationThrows_StillAudits()
+    public async Task VerifySetup_Valid_AuditsWithoutTheRequestToken()
     {
         var user = CreateTestUser();
         SetupAuthenticatedUser(user);
         _userManager.VerifyTwoFactorTokenAsync(user, Arg.Any<string>(), "123456").Returns(true);
+        _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, Arg.Any<int>()).Returns(["CODE01"]);
         _userManager.SetTwoFactorEnabledAsync(user, true).Returns(IdentityResult.Success);
-        _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, Arg.Any<int>())
-            .Returns<IEnumerable<string>?>(_ => throw new InvalidOperationException("simulated save failure"));
         using var request = new CancellationTokenSource();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.VerifySetupAsync("123456", request.Token));
+        await _sut.VerifySetupAsync("123456", request.Token);
 
         await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorEnabled);
     }
@@ -276,6 +275,23 @@ public class TwoFactorServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifySetup_RecoveryCodesNotSaved_LeavesTwoFactorOff()
+    {
+        var user = CreateTestUser();
+        SetupAuthenticatedUser(user);
+        _userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, "123456")
+            .Returns(true);
+        _userManager.SetTwoFactorEnabledAsync(user, true).Returns(IdentityResult.Success);
+        _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10).Returns((IEnumerable<string>?)null);
+
+        var result = await _sut.VerifySetupAsync("123456", CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.TwoFactor.SetupFailed, result.Error);
+        await _userManager.DidNotReceive().SetTwoFactorEnabledAsync(user, true);
+        Assert.Empty(_auditService.ReceivedCalls());
+    }
+
+    [Fact]
     public async Task VerifySetup_EnableFails_ReturnsSetupFailed()
     {
         var user = CreateTestUser();
@@ -284,11 +300,14 @@ public class TwoFactorServiceTests : IDisposable
             .Returns(true);
         _userManager.SetTwoFactorEnabledAsync(user, true)
             .Returns(IdentityResult.Failed(new IdentityError { Description = "Failed" }));
+        _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10).Returns(["CODE01"]);
 
         var result = await _sut.VerifySetupAsync("123456", CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.TwoFactor.SetupFailed, result.Error);
+        await _userManager.Received(1).SetTwoFactorEnabledAsync(user, true);
+        Assert.Empty(_auditService.ReceivedCalls());
     }
 
     [Fact]
@@ -452,6 +471,21 @@ public class TwoFactorServiceTests : IDisposable
             targetEntityId: Arg.Any<Guid?>(),
             metadata: Arg.Any<string?>(),
             ct: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RegenerateRecoveryCodes_CodesNotSaved_ReturnsFailureWithoutAudit()
+    {
+        var user = CreateTestUser(twoFactorEnabled: true);
+        SetupAuthenticatedUser(user);
+        _userManager.CheckPasswordAsync(user, "password").Returns(true);
+        _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10).Returns((IEnumerable<string>?)null);
+
+        var result = await _sut.RegenerateRecoveryCodesAsync("password", CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.TwoFactor.RecoveryCodesFailed, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        Assert.Empty(_auditService.ReceivedCalls());
     }
 
     [Fact]

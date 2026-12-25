@@ -26,6 +26,7 @@ public class LogTemplateTests
         "MyProject.Infrastructure.Features.Authentication.Services.AuthenticationService.ChangePasswordAsync",
         "MyProject.Infrastructure.Features.Authentication.Services.ExternalAuthService.SetPasswordAsync",
         "MyProject.Infrastructure.Features.Authentication.Services.TwoFactorService.DisableAsync",
+        "MyProject.Infrastructure.Features.Authentication.Services.TwoFactorService.RegenerateRecoveryCodesAsync",
         "MyProject.Infrastructure.Features.Authentication.Services.TwoFactorService.SetupAsync",
         "MyProject.Infrastructure.Features.Authentication.Services.TwoFactorService.VerifySetupAsync",
         "MyProject.Infrastructure.Identity.Services.UserService.DeleteAccountAsync",

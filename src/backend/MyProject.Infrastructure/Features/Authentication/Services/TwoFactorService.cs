@@ -77,6 +77,14 @@ internal class TwoFactorService(
             return Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.TwoFactor.VerificationFailed);
         }
 
+        // Codes first: if they cannot be saved, two-factor authentication stays off and the user can try again
+        var codes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
+        if (codes is null)
+        {
+            logger.LogError("Failed to save recovery codes while enabling 2FA for user {UserId}", user.Id);
+            return Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.TwoFactor.SetupFailed);
+        }
+
         var enableResult = await userManager.SetTwoFactorEnabledAsync(user, true);
         if (!enableResult.Succeeded)
         {
@@ -85,13 +93,10 @@ internal class TwoFactorService(
             return Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.TwoFactor.SetupFailed);
         }
 
-        // Audit first (LogAsync never throws): generating the recovery codes can still fail
         await auditService.LogAsync(AuditActions.TwoFactorEnabled, userId: user.Id, ct: CancellationToken.None);
 
-        var codes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
-
         return Result<TwoFactorVerifySetupOutput>.Success(
-            new TwoFactorVerifySetupOutput(codes?.ToList() ?? []));
+            new TwoFactorVerifySetupOutput(codes.ToList()));
     }
 
     /// <inheritdoc />
@@ -149,11 +154,16 @@ internal class TwoFactorService(
         }
 
         var codes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
+        if (codes is null)
+        {
+            logger.LogError("Failed to save new recovery codes for user {UserId}", user.Id);
+            return Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.TwoFactor.RecoveryCodesFailed);
+        }
 
         await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodesRegenerated, userId: user.Id, ct: CancellationToken.None);
 
         return Result<TwoFactorVerifySetupOutput>.Success(
-            new TwoFactorVerifySetupOutput(codes?.ToList() ?? []));
+            new TwoFactorVerifySetupOutput(codes.ToList()));
     }
 
     /// <summary>

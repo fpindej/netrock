@@ -53,6 +53,7 @@
 	"settings_twoFactor_regenerateDescription": "Enter your password to generate new recovery codes. Your old codes will no longer work.",
 	"settings_twoFactor_regenerateConfirm": "Regenerate Codes",
 	"settings_twoFactor_regenerateError": "Failed to regenerate recovery codes",
+	"settings_twoFactor_recoveryCodesFailed": "New recovery codes could not be saved. Please try again.",
 	"settings_twoFactor_password": "Password",
 	"settings_twoFactor_passwordPlaceholder": "Enter your password",
 
