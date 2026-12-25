@@ -160,6 +160,11 @@ internal class AuthenticationService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.InvalidCode, cancellationToken);
+        }
+
         var isValid = await userManager.VerifyTwoFactorTokenAsync(
             user, TokenOptions.DefaultAuthenticatorProvider, code);
 
@@ -196,6 +201,11 @@ internal class AuthenticationService(
         if (user is null)
         {
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
+        }
+
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.RecoveryCodeInvalid, cancellationToken);
         }
 
         var redeemResult = await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode);
@@ -554,6 +564,21 @@ internal class AuthenticationService(
         }
 
         return Result<TwoFactorChallenge>.Success(challenge);
+    }
+
+    /// <summary>
+    /// Rejects a 2FA completion for an account that was locked after its challenge was issued. The answer is
+    /// that of a wrong code, and the attempt counts against the challenge like one, so neither the response
+    /// nor the challenge lock reveals the account state. The submitted code is never checked or consumed.
+    /// </summary>
+    private async Task<Result<AuthenticationOutput>> RejectLockedOutTwoFactorAsync(
+        TwoFactorChallenge challenge, Error invalidCodeError, CancellationToken cancellationToken)
+    {
+        challenge.FailedAttempts++;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
+            metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: cancellationToken);
+        return Result<AuthenticationOutput>.Failure(invalidCodeError, ErrorType.Unauthorized);
     }
 
     /// <summary>
