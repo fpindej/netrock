@@ -242,7 +242,7 @@ public static class ApplicationBuilderExtensions
         var createResult = await roleManager.CreateAsync(role);
         if (!createResult.Succeeded)
         {
-            var errors = string.Join("; ", createResult.Errors.Select(e => e.Description));
+            var errors = string.Join("; ", createResult.Errors.Select(e => e.Code));
             throw new InvalidOperationException(
                 $"Seeding failed to create role '{definition.Name}': {errors}");
         }

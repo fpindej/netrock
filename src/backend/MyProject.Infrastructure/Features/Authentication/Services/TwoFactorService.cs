@@ -81,7 +81,7 @@ internal class TwoFactorService(
         if (!enableResult.Succeeded)
         {
             logger.LogError("Failed to enable 2FA for user {UserId}: {Errors}",
-                user.Id, string.Join(", ", enableResult.Errors.Select(e => e.Description)));
+                user.Id, string.Join(", ", enableResult.Errors.Select(e => e.Code)));
             return Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.TwoFactor.SetupFailed);
         }
 
@@ -116,7 +116,7 @@ internal class TwoFactorService(
         if (!disableResult.Succeeded)
         {
             logger.LogError("Failed to disable 2FA for user {UserId}: {Errors}",
-                user.Id, string.Join(", ", disableResult.Errors.Select(e => e.Description)));
+                user.Id, string.Join(", ", disableResult.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.TwoFactor.DisableFailed);
         }
 

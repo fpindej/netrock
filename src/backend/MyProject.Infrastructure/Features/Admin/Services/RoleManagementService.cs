@@ -210,7 +210,7 @@ internal class RoleManagementService(
         if (!result.Succeeded)
         {
             logger.LogWarning("CreateAsync failed for role '{RoleName}': {Errors}",
-                input.Name, string.Join(", ", result.Errors.Select(e => e.Description)));
+                input.Name, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result<Guid>.Failure(ErrorMessages.Roles.CreateFailed);
         }
 
@@ -320,7 +320,7 @@ internal class RoleManagementService(
         if (!result.Succeeded)
         {
             logger.LogWarning("UpdateAsync failed for role '{RoleId}': {Errors}",
-                roleId, string.Join(", ", result.Errors.Select(e => e.Description)));
+                roleId, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Roles.UpdateFailed);
         }
 
@@ -370,7 +370,7 @@ internal class RoleManagementService(
         if (!result.Succeeded)
         {
             logger.LogWarning("DeleteAsync failed for role '{RoleId}': {Errors}",
-                roleId, string.Join(", ", result.Errors.Select(e => e.Description)));
+                roleId, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Roles.DeleteFailed);
         }
 
