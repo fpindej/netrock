@@ -1,4 +1,5 @@
 <script lang="ts">
+	import * as m from '#lib/paraglide/messages';
 	import { Button } from '#lib/components/ui/button';
 	import { cn } from '#lib/utils';
 	import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
@@ -20,6 +21,7 @@
 <Button
 	bind:ref
 	data-sidebar="trigger"
+	aria-expanded={sidebar.isMobile ? sidebar.openMobile : sidebar.open}
 	data-slot="sidebar-trigger"
 	variant="ghost"
 	size="icon"
@@ -32,5 +34,5 @@
 	{...restProps}
 >
 	<PanelLeftIcon />
-	<span class="sr-only">Toggle Sidebar</span>
+	<span class="sr-only">{m.shortcuts_toggleSidebar()}</span>
 </Button>
