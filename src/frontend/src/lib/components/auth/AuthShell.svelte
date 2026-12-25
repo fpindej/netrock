@@ -37,7 +37,7 @@
 			)}
 		>
 			<div class="grid lg:grid-cols-2">
-				<div id={MAIN_CONTENT_ID} tabindex="-1" class="p-6 lg:p-8">
+				<div id={MAIN_CONTENT_ID} tabindex="-1" class="min-w-0 p-6 lg:p-8">
 					{@render children()}
 				</div>
 				<div class="relative hidden overflow-hidden bg-primary/5 lg:block" aria-hidden="true">
