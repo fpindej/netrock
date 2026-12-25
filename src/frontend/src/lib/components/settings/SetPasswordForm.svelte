@@ -28,24 +28,22 @@
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
-		isLoading = true;
 		fieldErrors = {};
 
 		if (!newPasswordSchema.safeParse(newPassword).success) {
 			fieldErrors = { newPassword: m.auth_passwordRequirements_unmet() };
 			fieldShakes.triggerFields(['newPassword']);
 			newPasswordInput?.focus();
-			isLoading = false;
 			return;
 		}
 
 		if (newPassword !== confirmPassword) {
 			fieldErrors = { confirmPassword: m.settings_setPassword_mismatch() };
 			fieldShakes.triggerFields(['confirmPassword']);
-			isLoading = false;
 			return;
 		}
 
+		isLoading = true;
 		try {
 			const { response, error: apiError } = await browserClient.POST(
 				'/api/auth/external/set-password',
