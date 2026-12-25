@@ -68,7 +68,7 @@
 				type="search"
 				placeholder={searchLabel}
 				aria-label={searchLabel}
-				class="ps-9"
+				class="h-11 ps-9"
 				value={searchInput}
 				oninput={(e) => {
 					searchInput = e.currentTarget.value;
