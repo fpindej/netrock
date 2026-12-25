@@ -62,7 +62,7 @@
 | **Aspire Local Dev** | One `dotnet run` starts the API, SvelteKit, PostgreSQL, RustFS, MailPit and the Aspire Dashboard. | [Local Development (Aspire)](development.md#local-development-aspire) |
 | **Production Docker** | Multi-stage Dockerfiles for API and frontend, non-root users; the API image includes a HealthProbe binary. | [API Dockerfile](../src/backend/MyProject.WebApi/Dockerfile), [frontend Dockerfile](../src/frontend/Dockerfile) |
 | **Project Initialization** | A one-time init script (macOS, Linux, Windows) renamed the solution, set the ports, generated the dev secrets and seed credentials, and created the initial migration, then removed itself. | Removed after init |
-| **CI Pipeline** | GitHub Actions with path filters, so backend-only PRs skip frontend checks and vice versa. ReportGenerator coverage. | [`ci.yml`](../.github/workflows/ci.yml) |
+| **CI Pipeline** | GitHub Actions with path filters, so backend-only PRs skip frontend checks and vice versa. High and critical dependency advisories [block the merge](troubleshooting.md#dependency-audit-fails). ReportGenerator coverage. | [`ci.yml`](../.github/workflows/ci.yml) |
 | **Docker Validation** | CI builds the API or frontend image, with layer caching, when its Dockerfile or dependencies change. | [`docker.yml`](../.github/workflows/docker.yml) |
 | **Dependabot** | Weekly NuGet, npm and GitHub Actions updates; NuGet and npm minor and patch updates are grouped. | [`dependabot.yml`](../.github/dependabot.yml) |
 | **Environment Config** | `appsettings.json` defines every option, `appsettings.Development.json` holds dev values, env vars override both. | [Configuration](development.md#configuration) |

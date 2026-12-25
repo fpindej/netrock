@@ -268,9 +268,27 @@ Session details: [Security](security.md).
 
 | Job | Workflow | Runs when these change |
 |---|---|---|
-| Backend | `ci.yml` | `src/backend/**`, `global.json` |
-| Frontend | `ci.yml` | `src/frontend/**`, `AuditActions.cs`, `AppPermissions.cs` (the frontend tests check every audit action has a label and every admin page's scope matches its permission's) |
+| Backend | `ci.yml` | `src/backend/**`, `global.json`, `ci.yml` |
+| Frontend | `ci.yml` | `src/frontend/**`, `ci.yml`, `AuditActions.cs`, `AppPermissions.cs` (the frontend tests check every audit action has a label and every admin page's scope matches its permission's) |
 | Docker | `docker.yml` | Dockerfiles, backend `.csproj` files, `src/backend/Directory.Packages.props`, `src/frontend/package.json`, `src/frontend/pnpm-lock.yaml` |
+
+### Dependency audit fails
+
+The required `CI passed` check fails when either audit reports a high or critical advisory. The backend checks direct and transitive NuGet packages, including test projects. The frontend checks the entire lockfile because the app bundles some packages listed under `devDependencies`.
+
+Each audit runs with its area’s CI job. A newly published advisory can therefore block an unrelated change. If the registry is unavailable or NuGet reports missing audit data (`NU1900` or `NU1905`), check the feed configuration and retry once the service recovers.
+
+Run the checks from the repository root.
+
+```bash
+dotnet restore src/backend/MyProject.slnx --force -p:NuGetAudit=true -p:NuGetAuditMode=all "-warnaserror:NU1900;NU1903;NU1904;NU1905"
+(cd src/frontend && pnpm audit --audit-level high)
+```
+
+Update the affected package or the dependency that brings it in. If an advisory does not apply, document why and when to revisit it in the PR. Scope any exception to that advisory.
+
+- For NuGet, add `<NuGetAuditSuppress Include="https://github.com/advisories/GHSA-..." />` to an `ItemGroup` in the affected project.
+- For pnpm, add the GHSA ID to `pnpm.auditConfig.ignoreGhsas` in `src/frontend/package.json`.
 
 ### Docker build fails in CI
 
