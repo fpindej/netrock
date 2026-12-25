@@ -387,21 +387,22 @@ public class ProviderConfigServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Upsert_ClientDisconnectsAfterCommit_StillAuditsCaller()
+    public async Task Upsert_ClientDisconnectsAfterCommit_StillAuditsAndEvictsCredentials()
     {
-        // The client disconnects once the change is committed, so the cache eviction is cancelled
-        _hybridCache.RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
+        _auditService.LogAsync(AuditActions.AdminUpdateOAuthProvider)
+            .ReturnsForAnyArgs(_ =>
             {
                 _requestAborted.Cancel();
-                return ValueTask.FromCanceled(_requestAborted.Token);
+                return Task.CompletedTask;
             });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _sut.UpsertAsync(_callerId,
+        var result = await _sut.UpsertAsync(_callerId,
             new UpsertProviderConfigInput("Google", IsEnabled: true, "client-id", "client-secret"),
-            _requestAborted.Token));
+            _requestAborted.Token);
 
-        // The credential change is committed, so it is audited even though the request was aborted
+        Assert.True(result.IsSuccess);
+        Assert.True(_requestAborted.IsCancellationRequested);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.ProviderConfig("Google"), CancellationToken.None);
         Assert.True(await _dbContext.ExternalProviderConfigs.AnyAsync(c => c.Provider == "Google"));
         await AssertAuditedByCaller(AuditActions.AdminUpdateOAuthProvider,
             """{"provider":"Google","enabled":true,"authorityScope":"platform"}""");

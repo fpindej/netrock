@@ -146,9 +146,7 @@ internal sealed class ProviderConfigService(
             return Result.Failure(ErrorMessages.ExternalAuth.ProviderConfigConflict, ErrorType.Validation);
         }
 
-        // The change is committed: audit it first (LogAsync never throws) and without the request token. An event
-        // whose save is cancelled stays pending for a later save this operation never makes, so a client disconnect
-        // (or a cancelled cache eviction) would otherwise leave a credential change unaudited.
+        // A disconnect after commit must not cancel the audit or leave old credentials cached.
         await auditService.LogAsync(
             AuditActions.AdminUpdateOAuthProvider,
             userId: callerUserId,
@@ -159,7 +157,7 @@ internal sealed class ProviderConfigService(
                 authorityScope = AuditAuthorityScopes.Platform
             }));
 
-        await hybridCache.RemoveAsync(CacheKeys.ProviderConfig(canonicalName), cancellationToken);
+        await hybridCache.RemoveAsync(CacheKeys.ProviderConfig(canonicalName), CancellationToken.None);
 
         return Result.Success();
     }
