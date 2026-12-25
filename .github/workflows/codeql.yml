@@ -18,7 +18,7 @@ jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
     # Private repositories need GitHub Code Security, so they opt in.
-    if: ${{ !github.event.repository.private || vars.CODEQL_ENABLED == 'true' }}
+    if: ${{ github.event.repository.visibility == 'public' || vars.CODEQL_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
