@@ -11,7 +11,7 @@ namespace MyProject.Api.Tests.Middlewares;
 /// with <c>AllowAllOrigins: false</c>, so only that origin passes validation.
 /// </para>
 /// </summary>
-public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicationFactory>, IDisposable
+public class OriginValidationMiddlewareTests : IClassFixture<LogCaptureWebApplicationFactory>, IDisposable
 {
     private const string AllowedOrigin = "https://test.example.com";
     private const string DisallowedOrigin = "https://evil.example.com";
@@ -21,12 +21,12 @@ public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicatio
     /// The middleware runs before any controller logic, so the endpoint
     /// itself does not matter for rejection tests.
     /// </summary>
-    private const string PublicPostEndpoint = "/api/v1/auth/login";
+    private const string PublicPostEndpoint = "/api/auth/login";
 
-    private readonly CustomWebApplicationFactory _factory;
+    private readonly LogCaptureWebApplicationFactory _factory;
     private readonly HttpClient _client;
 
-    public OriginValidationMiddlewareTests(CustomWebApplicationFactory factory)
+    public OriginValidationMiddlewareTests(LogCaptureWebApplicationFactory factory)
     {
         _factory = factory;
         _factory.ResetMocks();
@@ -40,7 +40,7 @@ public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicatio
     [Fact]
     public async Task GetRequest_WithDisallowedOrigin_PassesThrough()
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/users/me");
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/users/me");
         request.Headers.Add("Origin", DisallowedOrigin);
 
         var response = await _client.SendAsync(request);
@@ -52,7 +52,7 @@ public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicatio
     [Fact]
     public async Task HeadRequest_WithDisallowedOrigin_PassesThrough()
     {
-        var request = new HttpRequestMessage(HttpMethod.Head, "/api/v1/users/me");
+        var request = new HttpRequestMessage(HttpMethod.Head, "/api/users/me");
         request.Headers.Add("Origin", DisallowedOrigin);
 
         var response = await _client.SendAsync(request);
@@ -112,6 +112,25 @@ public class OriginValidationMiddlewareTests : IClassFixture<CustomWebApplicatio
         var response = await _client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task BlockedRequest_LogsWarningWithoutRequestValues()
+    {
+        _factory.Logs.Clear();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/private-path-marker");
+        request.Headers.Add("Origin", DisallowedOrigin);
+
+        using var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var warning = Assert.Single(_factory.Logs.Events, e => e.Message.Contains("Blocked cross-origin"));
+        Assert.Equal("Blocked cross-origin request", warning.Message);
+        Assert.DoesNotContain("Method", warning.Properties.Keys);
+        Assert.DoesNotContain(DisallowedOrigin, warning.Message);
+        Assert.DoesNotContain("private-path-marker", warning.Message);
+        Assert.DoesNotContain("Origin", warning.Properties.Keys);
+        Assert.DoesNotContain("Path", warning.Properties.Keys);
     }
 
     [Fact]

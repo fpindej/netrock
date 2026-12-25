@@ -62,11 +62,7 @@ public class OriginValidationMiddleware(
             return;
         }
 
-        logger.LogWarning(
-            "Blocked cross-origin {Method} request from {Origin} to {Path}",
-            context.Request.Method,
-            origin,
-            context.Request.Path);
+        logger.LogWarning("Blocked cross-origin request");
 
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
 

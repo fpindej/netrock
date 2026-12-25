@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
+using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Email.Services;
 
 namespace MyProject.Component.Tests.Services;
@@ -9,15 +10,15 @@ public class TemplatedEmailSenderTests
 {
     private readonly IEmailTemplateRenderer _emailTemplateRenderer;
     private readonly IEmailService _emailService;
+    private readonly CapturingLogger<TemplatedEmailSender> _logger = new();
     private readonly TemplatedEmailSender _sut;
 
     public TemplatedEmailSenderTests()
     {
         _emailTemplateRenderer = Substitute.For<IEmailTemplateRenderer>();
         _emailService = Substitute.For<IEmailService>();
-        var logger = Substitute.For<ILogger<TemplatedEmailSender>>();
 
-        _sut = new TemplatedEmailSender(_emailTemplateRenderer, _emailService, logger);
+        _sut = new TemplatedEmailSender(_emailTemplateRenderer, _emailService, _logger);
     }
 
     [Fact]
@@ -58,12 +59,19 @@ public class TemplatedEmailSenderTests
         _emailTemplateRenderer.Render("test-template", Arg.Any<VerifyEmailModel>())
             .Returns(rendered);
         _emailService.SendEmailAsync(Arg.Any<EmailMessage>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new HttpRequestException("SMTP unavailable")));
+            .Returns(Task.FromException(new HttpRequestException("Rejected user@test.com")));
 
         var exception = await Record.ExceptionAsync(() =>
             _sut.SendSafeAsync("test-template", new VerifyEmailModel("https://example.com"), "user@test.com", CancellationToken.None));
 
         Assert.Null(exception);
+        var failure = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Error, failure.Level);
+        Assert.Null(failure.Exception);
+        Assert.Contains(nameof(HttpRequestException), failure.Message);
+        Assert.DoesNotContain("user@test.com", failure.Message);
+        Assert.DoesNotContain("test-template", failure.Message);
+        Assert.DoesNotContain(failure.Values, v => v.Key == "TemplateName");
     }
 
     [Fact]

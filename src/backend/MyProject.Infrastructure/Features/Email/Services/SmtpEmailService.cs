@@ -53,7 +53,6 @@ internal class SmtpEmailService(
         await client.SendAsync(mimeMessage, cancellationToken);
         await client.DisconnectAsync(quit: true, cancellationToken);
 
-        // Never log the recipient address (PII) - the subject is a non-PII correlation.
-        logger.LogInformation("Email sent | Subject: {Subject}", message.Subject);
+        logger.LogInformation("Email sent");
     }
 }

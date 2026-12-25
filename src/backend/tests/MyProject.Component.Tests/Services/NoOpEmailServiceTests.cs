@@ -22,12 +22,13 @@ public class NoOpEmailServiceTests
         new(Recipient, "Reset Your Password", $"<a href=\"{ResetLink}\">Reset</a>", plainTextBody);
 
     [Fact]
-    public async Task SendEmailAsync_LogsSubject()
+    public async Task SendEmailAsync_LogsDeliveryStatusWithoutSubject()
     {
         await _sut.SendEmailAsync(CreateMessage(), CancellationToken.None);
 
         Assert.Contains(_logger.Entries, e =>
-            e.Level == LogLevel.Information && e.Message.Contains("Reset Your Password"));
+            e.Level == LogLevel.Information && e.Message.Contains("Email not sent"));
+        AssertNoLeak(_logger.Entries, "Reset Your Password");
     }
 
     [Theory]
