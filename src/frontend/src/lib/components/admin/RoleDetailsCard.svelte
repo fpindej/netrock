@@ -12,7 +12,6 @@
 	import type { Cooldown } from '#lib/state';
 	import { buildUpdateRoleBody } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
-	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
@@ -57,7 +56,6 @@
 			handleMutationError(response, error, {
 				cooldown,
 				fallback: m.admin_roles_updateError(),
-				messagesByCode: roleAuthorityErrorMessages,
 				onValidationError(errors) {
 					fieldErrors = errors;
 					fieldShakes.triggerFields(Object.keys(errors));

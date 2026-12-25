@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import {
 	getErrorCode,
 	getErrorMessage,
@@ -248,6 +249,43 @@ describe('getErrorMessage with messagesByCode', () => {
 		const error = { code: 'unknown_code' };
 		expect(getErrorMessage(error, 'fallback', messages)).toBe('fallback');
 	});
+});
+
+describe('getErrorMessage with default translations', () => {
+	const originalGetLocale = getLocale;
+	const error = { detail: 'Server detail', code: 'jobs_not_found' };
+
+	afterEach(() => overwriteGetLocale(originalGetLocale));
+
+	it('known code - returns the default translation in the current locale', () => {
+		overwriteGetLocale(() => 'en');
+		expect(getErrorMessage(error, 'fallback')).toBe('Job not found.');
+
+		overwriteGetLocale(() => 'cs');
+		expect(getErrorMessage(error, 'fallback')).toBe('Úloha nebyla nalezena.');
+	});
+
+	it('override for the code - wins over the default translation', () => {
+		expect(getErrorMessage(error, 'fallback', { jobs_not_found: () => 'override' })).toBe(
+			'override'
+		);
+	});
+
+	it('override for another code - keeps the default translation', () => {
+		overwriteGetLocale(() => 'en');
+		expect(getErrorMessage(error, 'fallback', { other_code: () => 'override' })).toBe(
+			'Job not found.'
+		);
+	});
+
+	it.each(['constructor', 'toString', '__proto__'])(
+		'inherited key %s as code - falls back to detail',
+		(code) => {
+			expect(getErrorMessage({ detail: 'Server detail', code }, 'fallback', {})).toBe(
+				'Server detail'
+			);
+		}
+	);
 });
 
 describe('getErrorMessage', () => {

@@ -16,7 +16,8 @@ vi.mock('#lib/components/ui/sonner', () => ({
 	}
 }));
 
-vi.mock('#lib/paraglide/messages', () => ({
+vi.mock('#lib/paraglide/messages', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/paraglide/messages')>()),
 	error_rateLimited: vi.fn(() => 'Too many requests'),
 	error_rateLimitedDescription: vi.fn(() => 'Please try again later.'),
 	error_rateLimitedDescriptionWithRetry: vi.fn(
@@ -196,10 +197,21 @@ describe('handleMutationError - messagesByCode', () => {
 		expect(toast.error).toHaveBeenCalledWith('Translated rank message');
 	});
 
-	it('unknown code - falls back to detail', () => {
+	it('code without an override - shows the default translation', () => {
 		handleMutationError(
 			mockResponse(403),
 			{ code: 'roles_target_permissions_unheld', detail: 'English detail' },
+			defaultOptions({ messagesByCode })
+		);
+		expect(toast.error).toHaveBeenCalledWith(
+			'You cannot manage a role that has permissions you do not hold.'
+		);
+	});
+
+	it('unknown code - falls back to detail', () => {
+		handleMutationError(
+			mockResponse(403),
+			{ code: 'roles_something_new', detail: 'English detail' },
 			defaultOptions({ messagesByCode })
 		);
 		expect(toast.error).toHaveBeenCalledWith('English detail');

@@ -18,5 +18,12 @@
 	"profile_avatar_cropDescription": "Drag to reposition. Scroll or pinch to zoom.",
 	"profile_avatar_zoom": "Zoom",
 	"profile_avatar_back": "Back",
-	"profile_avatar_saveCrop": "Save Avatar"
+	"profile_avatar_saveCrop": "Save Avatar",
+
+	"profile_avatar_processingFailed": "Failed to process the avatar image.",
+	"profile_avatar_notFound": "Avatar not found.",
+	"fileStorage_error_uploadFailed": "Failed to upload the file.",
+	"fileStorage_error_downloadFailed": "Failed to retrieve the file.",
+	"fileStorage_error_deleteFailed": "Failed to delete the file.",
+	"fileStorage_error_notFound": "File not found."
 }

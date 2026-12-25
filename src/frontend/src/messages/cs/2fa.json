@@ -63,5 +63,13 @@
 	"admin_userDetail_disable2faReasonLabel": "Důvod (nepovinné)",
 	"admin_userDetail_disable2faReasonPlaceholder": "Proč se 2FA vypíná?",
 	"admin_userDetail_disable2faSuccess": "Dvoufaktorové ověření bylo vypnuto",
-	"admin_userDetail_disable2faError": "Nepodařilo se vypnout dvoufaktorové ověření"
+	"admin_userDetail_disable2faError": "Nepodařilo se vypnout dvoufaktorové ověření",
+
+	"auth_twoFactor_challengeNotFound": "Ověření přihlášení nebylo nalezeno nebo vypršelo. Přihlaste se prosím znovu.",
+	"auth_twoFactor_challengeLocked": "Příliš mnoho neúspěšných pokusů. Přihlaste se prosím znovu.",
+	"auth_twoFactor_invalidRecoveryCode": "Obnovovací kód je neplatný.",
+	"settings_twoFactor_alreadyEnabled": "Dvoufaktorové ověření je již zapnuté.",
+	"settings_twoFactor_notEnabled": "Dvoufaktorové ověření není zapnuté.",
+	"admin_userDetail_disable2faNotEnabled": "Tento uživatel nemá zapnuté dvoufaktorové ověření.",
+	"admin_userDetail_disable2faSelf": "Vlastní dvoufaktorové ověření nelze vypnout v administraci."
 }

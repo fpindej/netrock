@@ -39,7 +39,7 @@ export interface MutationErrorOptions {
 	 */
 	onError?: () => void;
 	/**
-	 * Translated messages keyed by backend error `code`, used for the generic error toast.
+	 * Overrides of the default translations, keyed by backend error `code`, for the generic error toast.
 	 * Unknown codes fall back to the ProblemDetails `detail`, then `title`, then {@link fallback}.
 	 */
 	messagesByCode?: ErrorMessagesByCode;

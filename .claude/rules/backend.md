@@ -29,6 +29,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 ## Errors
 
 - Client errors are only `ErrorMessages.*` entries (`Shared/ErrorMessages.cs`); runtime values go to `ILogger`, never into `Result.Failure()`.
+- New `ErrorMessages` entry: map its code in `src/frontend/src/lib/api/error-messages.ts` to a message in every locale (`error-messages.test.ts` parses `ErrorMessages.cs` and fails without it).
 - Code = `{nested_class}_{field_name}` snake_case (`ErrorMessagesTests` enforces pattern and uniqueness). Codes are a public contract: adding is additive, renaming or removing is breaking. When renaming a constant keep the old wire code in `FrozenRenamedCodes` and note "wire code frozen for API compatibility" in its XML doc.
 - Every ProblemDetails carries `code`: `ProblemFactory` for controllers and middleware, `ProblemFactory.EnsureCode` in `AddProblemDetails` for framework bodies (`validation_failed`, else the snake_case reason phrase such as `not_found`). `ProblemDetailsSchemaTransformer` documents it.
 - The caller's own account vanishing mid-session (session user id, held 2FA challenge or OAuth link state) is `auth_user_not_found` with `ErrorType.Unauthorized` (401) on every endpoint, never 400 or 404.

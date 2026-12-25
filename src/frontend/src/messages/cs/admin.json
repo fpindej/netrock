@@ -393,5 +393,23 @@
 	"serverError_failedToLoadUsers": "Nepodařilo se načíst uživatele",
 	"serverError_failedToLoadUserDetails": "Nepodařilo se načíst detail uživatele",
 	"serverError_failedToLoadRoles": "Nepodařilo se načíst role",
-	"serverError_failedToLoadRole": "Nepodařilo se načíst roli"
+	"serverError_failedToLoadRole": "Nepodařilo se načíst roli",
+
+	"admin_users_emailAlreadyRegistered": "Uživatel s touto e-mailovou adresou již existuje.",
+	"admin_userDetail_hierarchyInsufficient": "Spravovat můžete jen uživatele pod vaší úrovní.",
+	"admin_userDetail_roleAssignAboveLevel": "Nemůžete přiřadit roli na vaší úrovni nebo výš.",
+	"admin_userDetail_roleRemoveAboveLevel": "Nemůžete odebrat roli na vaší úrovni nebo výš.",
+	"admin_userDetail_roleRemoveSelf": "Vlastnímu účtu nemůžete odebrat roli.",
+	"admin_userDetail_lockSelf": "Vlastní účet nemůžete zamknout.",
+	"admin_userDetail_deleteSelf": "Vlastní účet zde nemůžete smazat.",
+	"admin_userDetail_deleteLastSuperuser": "Tohoto uživatele nelze smazat, protože je posledním uživatelem s rolí Superuser.",
+	"admin_userDetail_roleAlreadyAssigned": "Uživatel již tuto roli má.",
+	"admin_userDetail_roleNotAssigned": "Uživatel tuto roli nemá.",
+	"admin_roles_notFound": "Role nebyla nalezena.",
+	"admin_roles_nameTaken": "Role s tímto názvem již existuje.",
+	"admin_roles_nameReserved": "Tento název je vyhrazen pro systémovou roli.",
+	"admin_roles_systemRoleNotDeletable": "Systémové role nelze smazat.",
+	"admin_roles_hasUsers": "Nelze smazat roli, která je přiřazena uživatelům.",
+	"admin_roles_invalidPermission": "Jedno nebo více oprávnění je neplatných.",
+	"admin_roles_grantUnheldPermission": "Nemůžete udělit oprávnění, která sami nemáte."
 }

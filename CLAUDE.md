@@ -79,7 +79,7 @@ Run before every commit and fix every failure.
 # Backend (src/backend/ changed)
 dotnet build src/backend/MyProject.slnx -c Release && dotnet test src/backend/MyProject.slnx -c Release --no-build
 
-# Frontend (src/frontend/, AuditActions.cs or AppPermissions.cs changed)
+# Frontend (src/frontend/, AuditActions.cs, AppPermissions.cs or ErrorMessages.cs changed)
 cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run check
 ```
 

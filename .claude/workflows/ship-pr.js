@@ -63,7 +63,7 @@ const BASE_RULE = A.base
 // path-scoped rules, so every prompt names them.
 const CONTEXT = `Before anything else read ${WT}/CLAUDE.md (hard rules, verification commands) and the rule files in ${WT}/.claude/rules/ that match the paths you will touch or review (backend.md for src/backend, frontend.md for src/frontend, infra.md for Dockerfiles, .github, AppHost, init scripts). Procedures live in ${WT}/.claude/skills/<name>/SKILL.md; read the one that matches the task (for example add-permission, new-entity, gen-types).`
 const ENGINEER = `Adopt the engineer role in ${WT}/.claude/agents/engineer.md (read it first). ${CONTEXT}`
-const VERIFY = `Run the verification commands from ${WT}/CLAUDE.md for every stack the change touches (backend, frontend, or both; the frontend checks also run when AuditActions.cs or AppPermissions.cs change). Report exact counts per test project and step.`
+const VERIFY = `Run the verification commands from ${WT}/CLAUDE.md for every stack the change touches (backend, frontend, or both; the frontend checks also run when AuditActions.cs, AppPermissions.cs or ErrorMessages.cs change). Report exact counts per test project and step.`
 const NO_COMMIT = `Never commit, push or switch branches. Finally run git -C ${WT} add -A, after removing stray files (temp tests, logs, inlang cache, .orig).`
 const diffOf = base => `The change: git -C ${WT} diff ${base} (and git -C ${WT} status --short for untracked files).`
 

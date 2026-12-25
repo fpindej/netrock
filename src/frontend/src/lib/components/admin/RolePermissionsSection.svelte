@@ -18,7 +18,6 @@
 		getRolePermissionsToSave
 	} from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
-	import { roleAuthorityErrorMessages } from './role-errors';
 
 	interface Props {
 		roleId: string;
@@ -91,8 +90,7 @@
 		} else {
 			handleMutationError(response, error, {
 				cooldown,
-				fallback: m.admin_roles_permissionsSaveError(),
-				messagesByCode: roleAuthorityErrorMessages
+				fallback: m.admin_roles_permissionsSaveError()
 			});
 		}
 	}

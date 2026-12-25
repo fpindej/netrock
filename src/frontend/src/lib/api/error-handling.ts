@@ -8,6 +8,8 @@
  * @remarks Pattern documented in .claude/rules/frontend.md.
  */
 
+import { defaultErrorMessages } from './error-messages';
+
 /**
  * ProblemDetails (RFC 9457) as returned by the backend.
  *
@@ -40,7 +42,7 @@ export interface ValidationProblemDetails extends ProblemDetails {
  * @example
  * ```ts
  * const messages: ErrorMessagesByCode = {
- *   auth_login_invalid_credentials: m.auth_login_invalidCredentials
+ *   roles_role_not_found: m.admin_roles_positionRoleNotFound
  * };
  * ```
  */
@@ -126,21 +128,26 @@ export function getErrorCode(error: unknown): string | null {
 	return null;
 }
 
+function getOwnMessage(
+	messages: ErrorMessagesByCode | undefined,
+	code: string
+): (() => string) | undefined {
+	return messages && Object.hasOwn(messages, code) ? messages[code] : undefined;
+}
+
 /**
  * Extracts a user-friendly error message from a ProblemDetails API error response.
  *
  * Resolution order:
- * 1. `code` field with a matching entry in `messagesByCode` -> translated message
- * 2. `detail` field -> ProblemDetails detail (the specific English message)
- * 3. `title` field -> ProblemDetails title (generic status description)
- * 4. Fallback string
- *
- * Prefer passing `messagesByCode` for errors the UI wants to translate - the
- * backend `code` is a stable contract, while `detail` text may change.
+ * 1. `code` field with a matching entry in `messagesByCode` -> call-site override
+ * 2. `code` field with a matching entry in {@link defaultErrorMessages} -> default translation
+ * 3. `detail` field -> ProblemDetails detail (the specific English message)
+ * 4. `title` field -> ProblemDetails title (generic status description)
+ * 5. Fallback string
  *
  * @param error - The error object from the API response
  * @param fallback - Fallback message if no error message can be extracted
- * @param messagesByCode - Optional translated messages keyed by backend error code
+ * @param messagesByCode - Optional overrides of the default translations, keyed by backend error code
  * @returns A user-friendly error message
  */
 export function getErrorMessage(
@@ -149,9 +156,10 @@ export function getErrorMessage(
 	messagesByCode?: ErrorMessagesByCode
 ): string {
 	const code = getErrorCode(error);
-	const translated = code === null ? undefined : messagesByCode?.[code];
-	if (translated) {
-		return translated();
+	if (code !== null) {
+		const translate =
+			getOwnMessage(messagesByCode, code) ?? getOwnMessage(defaultErrorMessages, code);
+		if (translate) return translate();
 	}
 	if (typeof error === 'object' && error !== null) {
 		if ('detail' in error && typeof error.detail === 'string') {

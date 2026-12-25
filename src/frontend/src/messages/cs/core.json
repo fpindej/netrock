@@ -83,5 +83,18 @@
 	"error_goHome": "Zpět na úvod",
 	"error_tryAgain": "Zkusit znovu",
 
-	"serverError_backendUnavailable": "Backend není dostupný"
+	"serverError_backendUnavailable": "Backend není dostupný",
+
+	"error_badRequest": "Požadavek není platný.",
+	"error_validationFailed": "Některé z odeslaných údajů nejsou platné. Zkontrolujte je a zkuste to znovu.",
+	"error_insufficientPermissions": "K této akci nemáte potřebná oprávnění.",
+	"error_notFound": "Požadovaná položka nebyla nalezena.",
+	"error_userNotFound": "Uživatel nebyl nalezen.",
+	"error_requestTooLarge": "Požadavek je příliš velký.",
+	"error_internal": "Na naší straně došlo k chybě. Zkuste to prosím později.",
+	"error_crossOriginBlocked": "Požadavky z jiného původu nejsou povoleny.",
+	"error_invalidPage": "Číslo stránky musí být kladné.",
+	"error_invalidPageSize": "Velikost stránky musí být kladná.",
+	"error_entityAddFailed": "Položku se nepodařilo přidat.",
+	"error_entityNotDeleted": "Položku se nepodařilo smazat."
 }
