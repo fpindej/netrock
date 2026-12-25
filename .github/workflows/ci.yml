@@ -44,15 +44,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:
-      # Database for the [PostgresFact] tests. Same major as the AppHost, which uses the
-      # default image of Aspire.Hosting.PostgreSQL.
       postgres:
         image: postgres:18
         env:
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432/tcp
-        # Checked over TCP: the image's init phase already answers on the Unix socket.
+        # The Unix socket accepts connections before initialization finishes.
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
           --health-interval 2s
@@ -105,7 +103,7 @@ jobs:
         id: test
         continue-on-error: true
         env:
-          # The image's superuser: some tests create and drop their own databases.
+          # Tests create and drop their own databases.
           TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=postgres;Username=postgres;Password=postgres
         run: >-
           dotnet test src/backend/MyProject.slnx
