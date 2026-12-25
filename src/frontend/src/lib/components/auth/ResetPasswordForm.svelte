@@ -126,7 +126,7 @@
 						? m.auth_resetPassword_signingOut()
 						: m.auth_resetPassword_signOutAndContinue()}
 				</Button>
-				<Button href={resolve(routes.dashboard)} variant="outline" class="w-full">
+				<Button href={resolve(routes.dashboard)} variant="outline" class="min-h-11 w-full">
 					{m.auth_resetPassword_goToDashboard()}
 				</Button>
 			</div>
@@ -255,7 +255,7 @@
 						: m.auth_resetPassword_successDescription()}
 				</p>
 			</div>
-			<Button href={resolve(routes.login)} class="w-full">
+			<Button href={resolve(routes.login)} class="min-h-11 w-full">
 				{m.auth_resetPassword_signIn()}
 			</Button>
 		</div>

@@ -71,7 +71,7 @@
 					</p>
 				</div>
 				<div class="flex w-full flex-col gap-2">
-					<Button href={resolve(routes.dashboard)} class="w-full">
+					<Button href={resolve(routes.dashboard)} class="min-h-11 w-full">
 						{m.auth_verifyEmail_goToDashboard()}
 					</Button>
 					<div class="text-center text-sm">

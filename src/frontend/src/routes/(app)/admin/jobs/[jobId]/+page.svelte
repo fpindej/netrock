@@ -23,6 +23,7 @@
 
 <div class="space-y-6">
 	<div class="space-y-1">
+		<h1 class="text-lg font-medium [overflow-wrap:anywhere]">{data.job.id}</h1>
 		<p class="font-mono text-sm text-muted-foreground">{data.job.cron}</p>
 	</div>
 	<Separator />

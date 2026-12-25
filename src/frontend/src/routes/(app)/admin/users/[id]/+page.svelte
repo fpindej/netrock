@@ -29,6 +29,7 @@
 
 <div class="space-y-6">
 	<div class="space-y-1">
+		<h1 class="text-lg font-medium [overflow-wrap:anywhere]">{displayName}</h1>
 		{#if piiMasked}
 			<p class="inline-flex items-center gap-1.5 text-sm text-muted-foreground italic">
 				<EyeOff class="h-3.5 w-3.5" aria-hidden="true" />
