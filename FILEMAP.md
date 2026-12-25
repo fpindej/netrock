@@ -67,7 +67,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **Avatar endpoints** (`PUT/DELETE/GET`) | `UploadAvatarRequest`, `UploadAvatarRequestValidator`, `UserMapper`, frontend `AvatarDialog.svelte` |
 | **`AuditActions.cs`** (add action constant) | Service that logs it, frontend `#lib/utils/audit.ts` (label, variant, and a description when the metadata needs one), i18n keys in `messages/{locale}/audit.json`; `audit.test.ts` parses `AuditActions.cs` and fails when an action has no label or no `audit_action_*` key in the `en` or `cs` file, the only locales it imports (the `frontend` paths filter in `.github/workflows/ci.yml` matches `AuditActions.cs`, so a backend-only change runs it; keep the path in step in both and in `docs/multitenancy.md` (Tests) if the file moves) |
 | **`AuditEvent` entity** (change fields) | `AuditEventConfiguration`, `AuditService`, Application DTOs (`AuditEventOutput`), WebApi DTOs, `AuditMapper`, frontend types |
-| **`HybridCache`** (caching abstraction - change caching usage) | `NoOpHybridCache`, `UserCacheInvalidationInterceptor`, all services using `HybridCache` (`AdminService`, `AuthenticationService`, `UserService`, `RoleManagementService`), `SecurityStampRotationExtensions` (also used by the role seeder), `CustomWebApplicationFactory` mock |
+| **`HybridCache`** (caching abstraction - change caching usage) | `NoOpHybridCache`, `UserCacheInvalidationInterceptor`, all services using `HybridCache` (`AdminService`, `AuthenticationService`, `UserService`, `RoleManagementService`), `SecurityStampRotationExtensions` (also used by the role seeder), `CustomWebApplicationFactory` mock; `docs/before-you-ship.md` (Running More Than One API Instance) |
 | **`CacheKeys.cs`** (Application - rename/remove key) | All services referencing the changed key, `SecurityStampRotationExtensions`, `UserCacheInvalidationInterceptor` |
 | **`CachingOptions`** (Infrastructure - change config shape) | `appsettings.json`, `appsettings.Development.json` |
 | **`ICookieService`** (Application - change cookie contract) | `CookieService`, `AuthenticationService`, `ExternalAuthService`, `UserService` |
@@ -187,7 +187,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **`.env.test`** (frontend) | `ci.yml` loads it via `cp .env.test .env`; keep in sync with `.env.example` vars |
 | **`MyProject.AppHost/Program.cs`** (add env var or parameter) | Verify `appsettings.Development.json` standalone defaults match; frontend env vars (`API_URL`, run-mode `TURNSTILE_SITE_KEY` test key) override `src/frontend/.env*` files, so keep `.env.example` in sync |
 | **CORS config** (`CorsExtensions.cs`) | Frontend dev server origin, `ALLOWED_ORIGINS` env var |
-| **Rate limiting config** | Frontend may need retry/backoff logic |
+| **Rate limiting config** | Frontend may need retry/backoff logic; if limiter storage changes, `docs/before-you-ship.md` (Running More Than One API Instance) and `docs/security.md` (Rate Limits) |
 | **`appsettings.json`** structure | Options class, `MyProject.AppHost/Program.cs` |
 | **CI workflows** (`.github/workflows/`) | Verify `dorny/paths-filter` patterns match project structure |
 

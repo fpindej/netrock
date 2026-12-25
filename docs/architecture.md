@@ -16,7 +16,7 @@
 | Component | What it does | Local (Aspire) | Production |
 |---|---|---|---|
 | SvelteKit frontend | Serves the UI and proxies `/api/*` to the API (BFF) | Base port (13000 by default); 5173 with bare `pnpm dev` | Container on port 3000 |
-| .NET API | The public API: controllers, auth, business logic | Base port + 2 (13002 by default) | Container on port 8080 |
+| .NET API | The public API: controllers, auth, business logic | Base port + 2 (13002 by default) | One container on port 8080 ([why one](before-you-ship.md#running-more-than-one-api-instance)) |
 | PostgreSQL | EF Core data, audit trail, Hangfire job storage, Data Protection keys | Aspire container | Your database |
 | S3 storage | Blob storage for files such as avatars | RustFS container | S3-compatible storage |
 | Hangfire | Recurring and fire-and-forget background jobs | Inside the API process | Inside the API container |

@@ -254,7 +254,7 @@ Session details: [Security](security.md).
 
 **Cause:** permissions travel in the access token. Changing roles or role permissions rotates the affected users' security stamps, so the old token gets a 401 (`auth_not_authenticated`), the client refreshes, and the new token carries the change. The bundled frontend refreshes silently. Each API process caches the stamp for up to 5 minutes, and only the process that made the change evicts its entry. **Fix:**
 
-1. With several API instances, allow up to 5 minutes (see [Security: What You Still Own](security.md#what-you-still-own)).
+1. Run one API instance. With several, allow up to 5 minutes (see [Before You Ship](before-you-ship.md#running-more-than-one-api-instance)).
 2. In a custom client, refresh the access token on `auth_not_authenticated`.
 3. Platform permissions (`jobs.*`, `oauth_providers.*`) never take effect on a tenant role; only the Superuser, the platform operator, holds them. See [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
 
