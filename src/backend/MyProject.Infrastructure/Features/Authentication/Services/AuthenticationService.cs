@@ -566,11 +566,7 @@ internal class AuthenticationService(
         return Result<TwoFactorChallenge>.Success(challenge);
     }
 
-    /// <summary>
-    /// Rejects a 2FA completion for an account that was locked after its challenge was issued. The answer is
-    /// that of a wrong code, and the attempt counts against the challenge like one, so neither the response
-    /// nor the challenge lock reveals the account state. The submitted code is never checked or consumed.
-    /// </summary>
+    // Count the attempt like a wrong code so the challenge limit cannot reveal lockout.
     private async Task<Result<AuthenticationOutput>> RejectLockedOutTwoFactorAsync(
         TwoFactorChallenge challenge, Error invalidCodeError, CancellationToken cancellationToken)
     {

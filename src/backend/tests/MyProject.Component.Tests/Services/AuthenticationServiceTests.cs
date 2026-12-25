@@ -1800,7 +1800,6 @@ public class AuthenticationServiceTests : IDisposable
         Assert.False(challenge.IsUsed);
         Assert.Equal(1, challenge.FailedAttempts);
 
-        // The failure is the only audit event: no login success, no recovery code used
         Assert.Single(_auditService.ReceivedCalls());
         await _auditService.Received(1).LogAsync(
             AuditActions.TwoFactorLoginFailure,
@@ -2011,7 +2010,6 @@ public class AuthenticationServiceTests : IDisposable
         Assert.False(challenge.IsUsed);
         Assert.Equal(1, challenge.FailedAttempts);
 
-        // The failure is the only audit event: no login success, no recovery code used
         Assert.Single(_auditService.ReceivedCalls());
         await _auditService.Received(1).LogAsync(
             AuditActions.TwoFactorLoginFailure,

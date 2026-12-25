@@ -204,7 +204,6 @@ public class AuthenticationServiceLockoutTests : IDisposable
         Assert.Equal(2, await _userManager.CountRecoveryCodesAsync(await ReloadUserAsync()));
         Assert.Empty(_dbContext.RefreshTokens);
 
-        // The same code and challenge work once unlocked, so only the lock rejected them
         await _userManager.SetLockoutEndDateAsync(user, null);
         var unlocked = await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, codes[0], false);
 
