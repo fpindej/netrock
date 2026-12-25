@@ -44,6 +44,8 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <!-- Microsoft.IdentityModel.Tokens (via JwtBearer) transitively depends on Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg). Pinning to the framework patch forces the fixed version. Not used directly. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(FrameworkVersion)" />
+    <!-- Aspire.Hosting transitively depends on YamlDotNet 18.1.0 (GHSA-r5w3-c3gf-w53h). Pinning to 18.1.2 forces the patched version. Not used directly. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Hangfire.AspNetCore" Version="1.8.25" />
     <PackageVersion Include="Hangfire.Core" Version="1.8.25" />
     <PackageVersion Include="Hangfire.PostgreSql" Version="1.21.1" />
