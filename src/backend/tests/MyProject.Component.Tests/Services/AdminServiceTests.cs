@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Caching.Hybrid;
@@ -35,6 +34,7 @@ public class AdminServiceTests : IDisposable
     private readonly IAuditService _auditService;
     private readonly IFileStorageService _fileStorageService;
     private readonly FakeTimeProvider _timeProvider;
+    private readonly CapturingLogger<AdminService> _logger = new();
     private readonly MyProjectDbContext _dbContext;
     private readonly AdminService _sut;
 
@@ -49,7 +49,6 @@ public class AdminServiceTests : IDisposable
         _templatedEmailSender = Substitute.For<ITemplatedEmailSender>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
         _dbContext = TestDbContextFactory.Create();
-        var logger = Substitute.For<ILogger<AdminService>>();
         var authOptions = Options.Create(new AuthenticationOptions
         {
             Jwt = new AuthenticationOptions.JwtOptions
@@ -70,7 +69,7 @@ public class AdminServiceTests : IDisposable
             _templatedEmailSender, emailTokenService, _auditService,
             resolver, tenantContext,
             new PlatformOperatorGuard(_dbContext),
-            _fileStorageService, authOptions, emailOptions, logger);
+            _fileStorageService, authOptions, emailOptions, _logger);
         _sut = _createService(new RoleAuthorityResolver(_dbContext), new TenantContext());
     }
 
@@ -78,6 +77,17 @@ public class AdminServiceTests : IDisposable
     /// Creates the service over the shared fixture with the given role authority resolver and tenant context.
     /// </summary>
     private readonly Func<IRoleAuthorityResolver, ITenantContext, AdminService> _createService;
+
+    /// <summary>
+    /// Asserts that the one entry about a role change carries the stored role's ID and not the
+    /// role name from the request.
+    /// </summary>
+    private void AssertRoleLoggedById(Guid roleId)
+    {
+        var entry = Assert.Single(_logger.Entries, e => e.Message.StartsWith("Role '", StringComparison.Ordinal));
+        Assert.Contains(entry.Values, value => value is { Key: "RoleId" } && Equals(value.Value, roleId));
+        Assert.DoesNotContain(entry.Values, value => value.Value is "User");
+    }
 
     public void Dispose()
     {
@@ -133,7 +143,8 @@ public class AdminServiceTests : IDisposable
     {
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
-        _roleManager.FindByNameAsync("User").Returns(TestRoles.Create(AppRoles.User));
+        var role = TestRoles.Create(AppRoles.User);
+        _roleManager.FindByNameAsync("User").Returns(role);
         _userManager.IsInRoleAsync(target, "User").Returns(false);
         _userManager.AddToRoleAsync(target, "User").Returns(IdentityResult.Success);
 
@@ -147,6 +158,7 @@ public class AdminServiceTests : IDisposable
             targetEntityId: _targetId,
             metadata: Arg.Is<string>(m => m.Contains("User")),
             ct: Arg.Any<CancellationToken>());
+        AssertRoleLoggedById(role.Id);
     }
 
     [Fact]
@@ -510,7 +522,8 @@ public class AdminServiceTests : IDisposable
     {
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
-        _roleManager.FindByNameAsync("User").Returns(TestRoles.Create(AppRoles.User));
+        var role = TestRoles.Create(AppRoles.User);
+        _roleManager.FindByNameAsync("User").Returns(role);
         _userManager.IsInRoleAsync(target, "User").Returns(true);
         _userManager.RemoveFromRoleAsync(target, "User").Returns(IdentityResult.Success);
 
@@ -524,6 +537,7 @@ public class AdminServiceTests : IDisposable
             targetEntityId: _targetId,
             metadata: Arg.Is<string>(m => m.Contains("User")),
             ct: Arg.Any<CancellationToken>());
+        AssertRoleLoggedById(role.Id);
     }
 
     [Fact]

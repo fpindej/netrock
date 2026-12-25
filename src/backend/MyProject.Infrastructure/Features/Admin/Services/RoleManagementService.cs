@@ -209,13 +209,13 @@ internal class RoleManagementService(
         var result = await roleManager.CreateAsync(role);
         if (!result.Succeeded)
         {
-            logger.LogWarning("CreateAsync failed for role '{RoleName}': {Errors}",
-                input.Name, string.Join(", ", result.Errors.Select(e => e.Code)));
+            logger.LogWarning("CreateAsync failed for a custom role: {Errors}",
+                string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result<Guid>.Failure(ErrorMessages.Roles.CreateFailed);
         }
 
-        logger.LogInformation("Custom role '{RoleName}' created with ID '{RoleId}' at rank {Rank}",
-            input.Name, role.Id, input.Rank);
+        logger.LogInformation("Custom role '{RoleId}' created at rank {Rank}",
+            role.Id, input.Rank);
 
         // The rank is recorded only when it carries hierarchy authority, so a default create keeps
         // the metadata shape it always had
@@ -475,8 +475,8 @@ internal class RoleManagementService(
 
         await hybridCache.EvictUserAuthCachesAsync(rotatedUserIds);
 
-        logger.LogInformation("Permissions updated for role '{RoleName}' (ID '{RoleId}'): [{Permissions}]",
-            role.Name, roleId, string.Join(", ", input.Permissions));
+        logger.LogInformation("Permissions updated for role '{RoleId}': {PermissionCount} permission(s) granted",
+            roleId, distinctPermissions.Count);
         logger.LogInformation(
             "Rotated security stamps for {UserCount} user(s) in role '{RoleId}'", rotatedUserIds.Count, roleId);
 
@@ -561,8 +561,8 @@ internal class RoleManagementService(
 
         var position = staged.Result.Value;
         logger.LogInformation(
-            "Role '{RoleId}' placed {Placement} role '{AnchorRoleId}' at rank {Rank}; {RespacedCount} role(s) respaced",
-            roleId, input.Placement, input.AnchorRoleId, position.Rank, position.RespacedRoleIds.Count);
+            "Role '{RoleId}' placed at rank {Rank}; {RespacedCount} role(s) respaced",
+            roleId, position.Rank, position.RespacedRoleIds.Count);
 
         // Not cancellable: the change is committed, and an audit save cancelled by a client
         // disconnect stays pending for a later save that this request never makes

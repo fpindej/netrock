@@ -51,7 +51,7 @@ public class RoleManagementServiceTests : IDisposable
 
     private readonly Guid _callerId = Guid.NewGuid();
 
-    private readonly ILogger<RoleManagementService> _logger = Substitute.For<ILogger<RoleManagementService>>();
+    private readonly CapturingLogger<RoleManagementService> _logger = new();
 
     /// <summary>
     /// Creates the service over the shared role manager, context, cache and logger, recording audit
@@ -234,6 +234,27 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         await AssertAuditedByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"CustomRole"}""");
+        // The audit event keeps the requested name; the application log identifies the role by ID
+        AssertLogged(LogLevel.Information, result.Value.ToString());
+        AssertNotLogged("CustomRole");
+    }
+
+    [Fact]
+    public async Task CreateRole_IdentityFailure_LogsTheCodesWithoutTheRequestedName()
+    {
+        _roleManager.FindByNameAsync("CustomRole").Returns((ApplicationRole?)null);
+        _roleManager.CreateAsync(Arg.Any<ApplicationRole>())
+            .Returns(IdentityResult.Failed(new IdentityError
+            {
+                Code = "InvalidRoleName",
+                Description = "Role name 'CustomRole' is invalid."
+            }));
+
+        var result = await _sut.CreateRoleAsync(new CreateRoleInput("CustomRole", null, 0), _callerId);
+
+        Assert.Equal(ErrorMessages.Roles.CreateFailed, result.Error);
+        AssertLogged(LogLevel.Warning, "InvalidRoleName");
+        AssertNotLogged("CustomRole");
     }
 
     [Fact]
@@ -960,6 +981,10 @@ public class RoleManagementServiceTests : IDisposable
         // The new permission set is recorded distinct and in ordinal order
         await AssertAuditedByCaller(AuditActions.AdminSetRolePermissions, role.Id,
             """{"role":"CustomRole","permissions":["users.manage","users.view"]}""");
+        // The application log identifies the role by ID and counts the distinct permissions
+        AssertLogged(LogLevel.Information, $"'{role.Id}': 2 permission(s)");
+        AssertNotLogged(AppPermissions.Users.Manage);
+        AssertNotLogged("CustomRole");
     }
 
     [Fact]
@@ -1706,10 +1731,18 @@ public class RoleManagementServiceTests : IDisposable
         return role;
     }
 
+    private void AssertLogged(LogLevel level, string text)
+        => Assert.Contains(_logger.Entries, entry =>
+            entry.Level == level && entry.Message.Contains(text, StringComparison.Ordinal));
+
+    /// <summary>Asserts that no log entry carries the text, neither rendered nor as a structured value.</summary>
+    private void AssertNotLogged(string text)
+        => Assert.DoesNotContain(_logger.Entries, entry =>
+            entry.Message.Contains(text, StringComparison.Ordinal)
+            || entry.Values.Any(value => value.Value?.ToString()?.Contains(text, StringComparison.Ordinal) is true));
+
     private void AssertNoWarningLogged()
-        => Assert.DoesNotContain(_logger.ReceivedCalls(), call =>
-            call.GetMethodInfo().Name == nameof(ILogger.Log)
-            && call.GetArguments()[0] is LogLevel.Warning);
+        => Assert.DoesNotContain(_logger.Entries, entry => entry.Level == LogLevel.Warning);
 
     [Fact]
     public async Task GetRoleDetail_RoleAboveCaller_IsRankAboveCallerAndRevealsNothing()
@@ -1932,8 +1965,7 @@ public class RoleManagementServiceTests : IDisposable
 
         // The same refusal on a mutation is logged, so the assertion above is not vacuous
         await _sut.DeleteRoleAsync(role.Id, _callerId);
-        Assert.Contains(_logger.ReceivedCalls(), call =>
-            call.GetMethodInfo().Name == nameof(ILogger.Log) && call.GetArguments()[0] is LogLevel.Warning);
+        Assert.Contains(_logger.Entries, entry => entry.Level == LogLevel.Warning);
     }
 
     [Fact]

@@ -14,7 +14,6 @@ using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence.Options;
-using MyProject.Shared;
 using Serilog;
 
 namespace MyProject.Infrastructure.Persistence.Extensions;
@@ -643,7 +642,7 @@ public static class ApplicationBuilderExtensions
     /// otherwise a Warning is logged and the account is left untouched, because registration is
     /// anonymous and leaves the email unconfirmed, so anyone could have registered the configured
     /// email first. Failed Identity results (user creation or role assignment) are logged with the
-    /// masked email and the error codes (never descriptions, which can embed the email) instead of
+    /// entry index and the error codes (never descriptions, which can embed the email) instead of
     /// thrown, so a bad seed entry cannot block startup.
     /// </summary>
     /// <param name="userManager">The user manager.</param>
@@ -668,7 +667,7 @@ public static class ApplicationBuilderExtensions
         {
             if (await userManager.IsInRoleAsync(existing, role))
             {
-                log.Debug("Seed:Users[{Index}] {MaskedEmail} already exists - skipping", index, PiiMasker.MaskEmail(email));
+                log.Debug("Seed:Users[{Index}] already exists - skipping", index);
                 return;
             }
 
@@ -676,15 +675,15 @@ public static class ApplicationBuilderExtensions
             // an unconfirmed account is never promoted (the admin API applies the same rule).
             if (!existing.EmailConfirmed)
             {
-                log.Warning("Seed:Users[{Index}] {MaskedEmail} exists without role {Role} but its email is not confirmed - skipping",
-                    index, PiiMasker.MaskEmail(email), role);
+                log.Warning("Seed:Users[{Index}] exists without role {Role} but its email is not confirmed - skipping",
+                    index, role);
                 return;
             }
 
-            if (await TryAssignSeedRoleAsync(userManager, existing, email, role, index, log))
+            if (await TryAssignSeedRoleAsync(userManager, existing, role, index, log))
             {
-                log.Information("Seed:Users[{Index}] {MaskedEmail} existed without role {Role} - role assigned",
-                    index, PiiMasker.MaskEmail(email), role);
+                log.Information("Seed:Users[{Index}] existed without role {Role} - role assigned",
+                    index, role);
             }
 
             return;
@@ -695,27 +694,26 @@ public static class ApplicationBuilderExtensions
 
         if (!result.Succeeded)
         {
-            // Identity error descriptions can embed the configured email - log codes and mask instead
-            log.Error("Seed:Users[{Index}] failed to create {MaskedEmail}: {ErrorCodes}",
-                index, PiiMasker.MaskEmail(email), string.Join("; ", result.Errors.Select(e => e.Code)));
+            // Identity error descriptions can embed the configured email - log codes only
+            log.Error("Seed:Users[{Index}] failed to create the user: {ErrorCodes}",
+                index, string.Join("; ", result.Errors.Select(e => e.Code)));
             return;
         }
 
-        if (await TryAssignSeedRoleAsync(userManager, user, email, role, index, log))
+        if (await TryAssignSeedRoleAsync(userManager, user, role, index, log))
         {
-            log.Information("Seed: created user {MaskedEmail} with role {Role}", PiiMasker.MaskEmail(email), role);
+            log.Information("Seed:Users[{Index}] created with role {Role}", index, role);
         }
     }
 
     /// <summary>
     /// Assigns <paramref name="role"/> to a seed user. A failed Identity result is logged as an Error
-    /// with the masked email and the error codes.
+    /// with the entry index and the error codes.
     /// </summary>
     /// <returns><c>true</c> when the role was assigned.</returns>
     private static async Task<bool> TryAssignSeedRoleAsync(
         UserManager<ApplicationUser> userManager,
         ApplicationUser user,
-        string email,
         string role,
         int index,
         ILogger log)
@@ -723,8 +721,8 @@ public static class ApplicationBuilderExtensions
         var result = await userManager.AddToRoleAsync(user, role);
         if (!result.Succeeded)
         {
-            log.Error("Seed:Users[{Index}] failed to assign role {Role} to {MaskedEmail}: {ErrorCodes}",
-                index, role, PiiMasker.MaskEmail(email), string.Join("; ", result.Errors.Select(e => e.Code)));
+            log.Error("Seed:Users[{Index}] failed to assign role {Role}: {ErrorCodes}",
+                index, role, string.Join("; ", result.Errors.Select(e => e.Code)));
             return false;
         }
 
