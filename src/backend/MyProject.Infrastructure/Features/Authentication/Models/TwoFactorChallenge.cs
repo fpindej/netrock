@@ -43,8 +43,8 @@ public class TwoFactorChallenge
     public bool IsRememberMe { get; set; }
 
     /// <summary>
-    /// Gets or sets the number of failed verification attempts against this challenge.
-    /// When this exceeds the configured maximum, the challenge is locked.
+    /// Gets or sets the number of verification attempts taken from this challenge. An attempt is counted before its
+    /// code is checked and given back if the code is accepted. At the configured maximum, the challenge is locked.
     /// </summary>
     public int FailedAttempts { get; set; }
 
