@@ -8,7 +8,6 @@ import {
 	getDisplayedRolePermissions,
 	getRoleEditorState,
 	getRolePermissionsToSave,
-	isAuditTrailLoadFailure,
 	isPlatformScope,
 	getHiddenPlatformGroupNames,
 	getGrantablePermissions,
@@ -26,22 +25,6 @@ describe('getAuditTrailRestriction', () => {
 
 	it('reports a missing permission for a 403 without a code', () => {
 		expect(getAuditTrailRestriction(null)).toBe('permission');
-	});
-});
-
-describe('isAuditTrailLoadFailure', () => {
-	it('treats a server error or a rate-limited request as a failed load', () => {
-		expect(isAuditTrailLoadFailure(500)).toBe(true);
-		expect(isAuditTrailLoadFailure(429)).toBe(true);
-	});
-
-	it('leaves 403 and 404 to the restricted and not-found states', () => {
-		expect(isAuditTrailLoadFailure(403)).toBe(false);
-		expect(isAuditTrailLoadFailure(404)).toBe(false);
-	});
-
-	it('does not flag a successful response', () => {
-		expect(isAuditTrailLoadFailure(200)).toBe(false);
 	});
 });
 

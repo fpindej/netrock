@@ -1,3 +1,4 @@
+export * from './audit-timeline.svelte';
 export * from './breadcrumb.svelte';
 export * from './cooldown.svelte';
 export { healthState, initHealthCheck } from './health.svelte';

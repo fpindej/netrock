@@ -17,16 +17,6 @@ export function getAuditTrailRestriction(errorCode: string | null): AuditTrailRe
 	return errorCode === 'admin_hierarchy_insufficient' ? 'rank' : 'permission';
 }
 
-/**
- * Whether a user audit trail response is a failed load: any non-2xx status except 403 and 404,
- * which have their own restricted and not-found states. A 500 or a rate-limited 429 says nothing
- * about the trail, so it must never be shown as an empty one.
- */
-export function isAuditTrailLoadFailure(status: number): boolean {
-	const ok = status >= 200 && status < 300;
-	return !ok && status !== 403 && status !== 404;
-}
-
 /** Inputs for {@link getRoleEditorState}: the session gate plus the role detail response. */
 export interface RoleEditorInput {
 	/**
