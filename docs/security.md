@@ -337,7 +337,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 <summary>How rotation and revocation stay correct under concurrent requests</summary>
 
 - Claiming a token and inserting its successor share one transaction guarded by optimistic concurrency (`Used`, `Invalidated`, `ReissueCount`), so two refreshes cannot both rotate a token and a concurrent revocation cannot miss the successor.
-- Revocation cannot be aborted by a client disconnect: it observes no cancellation token and rotates the stamp on the database context, not through `UserManager` (which cancels on `RequestAborted`).
+- Revocation cannot be aborted by a client disconnect: it observes no cancellation token and rotates the stamp on the database context, not through `UserManager` (which does not retry conflicts, and cancels on `RequestAborted` if you register `AspNetUserManager`).
 - Stamp rotation runs even if token invalidation fails, retries on conflicts, and fails loudly (logged and thrown). The cached stamp is always evicted.
 - The cleanup job deletes used tokens about 1 hour after use; a replay after that gets a plain 401 without revocation.
 

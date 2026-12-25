@@ -948,6 +948,70 @@ public class RoleManagementServiceTests : IDisposable
 
     #endregion
 
+    #region Request aborted after the commit
+
+    [Fact]
+    public async Task CreateRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    {
+        using var request = new CancellationTokenSource();
+        _roleManager.CreateAsync(Arg.Any<ApplicationRole>()).Returns(_ => CommitThenAbort(request));
+
+        var result = await CreateServiceWithRealAudit()
+            .CreateRoleAsync(new CreateRoleInput("CustomRole", null, 0), _callerId, request.Token);
+
+        Assert.True(result.IsSuccess);
+        AssertPersistedAuditEvent(AuditActions.AdminCreateRole, result.Value);
+    }
+
+    [Fact]
+    public async Task UpdateRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    {
+        SeedCallerAsAdmin();
+        var role = SetupCustomRole();
+        using var request = new CancellationTokenSource();
+        _roleManager.UpdateAsync(role).Returns(_ => CommitThenAbort(request));
+
+        var result = await CreateServiceWithRealAudit()
+            .UpdateRoleAsync(role.Id, new UpdateRoleInput(null, "New description", null), _callerId, request.Token);
+
+        Assert.True(result.IsSuccess);
+        AssertPersistedAuditEvent(AuditActions.AdminUpdateRole, role.Id);
+    }
+
+    [Fact]
+    public async Task DeleteRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    {
+        SeedCallerAsAdmin();
+        var role = SetupCustomRole();
+        using var request = new CancellationTokenSource();
+        _roleManager.DeleteAsync(role).Returns(_ => CommitThenAbort(request));
+
+        var result = await CreateServiceWithRealAudit().DeleteRoleAsync(role.Id, _callerId, request.Token);
+
+        Assert.True(result.IsSuccess);
+        AssertPersistedAuditEvent(AuditActions.AdminDeleteRole, role.Id);
+    }
+
+    private static IdentityResult CommitThenAbort(CancellationTokenSource request)
+    {
+        request.Cancel();
+        return IdentityResult.Success;
+    }
+
+    /// <summary>Creates the service with the real audit service, which leaves a cancelled event unsaved.</summary>
+    private RoleManagementService CreateServiceWithRealAudit() =>
+        CreateService(new AuditService(_dbContext, new FakeTimeProvider(), Substitute.For<ILogger<AuditService>>()));
+
+    private void AssertPersistedAuditEvent(string action, Guid roleId)
+    {
+        var auditEvent = Assert.Single(Read(c => c.AuditEvents.AsNoTracking().ToList()));
+        Assert.Equal(action, auditEvent.Action);
+        Assert.Equal(_callerId, auditEvent.UserId);
+        Assert.Equal(roleId, auditEvent.TargetEntityId);
+    }
+
+    #endregion
+
     #region SetRolePermissions
 
     [Fact]

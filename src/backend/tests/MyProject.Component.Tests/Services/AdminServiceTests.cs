@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using MyProject.Application.Caching.Constants;
 using MyProject.Application.Features.Admin.Dtos;
@@ -135,6 +136,175 @@ public class AdminServiceTests : IDisposable
         TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.User);
         return target;
     }
+
+    #region Request aborted after the commit
+
+    [Fact]
+    public async Task AssignRole_RequestAbortedAfterCommit_AuditsAndRotatesTheStamp()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupPersistedTarget();
+        _roleManager.FindByNameAsync("User").Returns(TestRoles.Create(AppRoles.User));
+        using var request = new CancellationTokenSource();
+        _userManager.AddToRoleAsync(target, "User").Returns(_ => CommitThenAbort(request));
+
+        var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("User"), request.Token);
+
+        Assert.True(result.IsSuccess);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminAssignRole);
+        await AssertStampRotatedAndEvicted();
+    }
+
+    [Fact]
+    public async Task RemoveRole_RequestAbortedAfterCommit_AuditsAndRotatesTheStamp()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupPersistedTarget();
+        _roleManager.FindByNameAsync("User").Returns(TestRoles.Create(AppRoles.User));
+        _userManager.IsInRoleAsync(target, "User").Returns(true);
+        _userManager.RemoveFromRoleAsync(target, "User").Returns(IdentityResult.Success);
+        using var request = new CancellationTokenSource();
+        AbortWhenTheCachedStampIsEvicted(request);
+
+        var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "User", request.Token);
+
+        Assert.True(result.IsSuccess);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminRemoveRole);
+        await AssertStampRotatedAndEvicted();
+    }
+
+    [Fact]
+    public async Task AssignRole_StampEvictionThrows_StillAuditsAndEvictsTheUser()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupPersistedTarget();
+        _roleManager.FindByNameAsync("User").Returns(TestRoles.Create(AppRoles.User));
+        _userManager.AddToRoleAsync(target, "User").Returns(IdentityResult.Success);
+        _hybridCache.RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>())
+            .Returns(_ => throw new InvalidOperationException("simulated cache failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("User")));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminAssignRole);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task LockUser_RequestAbortedAfterCommit_Audits()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        using var request = new CancellationTokenSource();
+        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset?>()).Returns(_ => CommitThenAbort(request));
+
+        await _sut.LockUserAsync(_callerId, _targetId, request.Token);
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminLockUser);
+    }
+
+    [Fact]
+    public async Task UnlockUser_CountResetThrows_StillAuditsAndEvictsTheUser()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        using var request = new CancellationTokenSource();
+        _userManager.SetLockoutEndDateAsync(target, null).Returns(_ => CommitThenAbort(request));
+        _userManager.ResetAccessFailedCountAsync(target)
+            .Returns<IdentityResult>(_ => throw new InvalidOperationException("simulated reset failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.UnlockUserAsync(_callerId, _targetId, request.Token));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminUnlockUser);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeleteUser_RequestAbortedAfterCommit_AuditsAndCleansUp()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        target.HasAvatar = true;
+        _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
+        _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        using var request = new CancellationTokenSource();
+        AbortWhenTheCachedStampIsEvicted(request);
+
+        var result = await _sut.DeleteUserAsync(_callerId, _targetId, request.Token);
+
+        Assert.True(result.IsSuccess);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminDeleteUser);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), CancellationToken.None);
+        await _fileStorageService.Received(1).DeleteAsync($"avatars/{_targetId}.webp", CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_RequestAbortedAfterCommit_Audits()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser(emailConfirmed: false);
+        _userManager.GenerateEmailConfirmationTokenAsync(target).Returns("token");
+        using var request = new CancellationTokenSource();
+        _userManager.ConfirmEmailAsync(target, "token").Returns(_ => CommitThenAbort(request));
+
+        await _sut.VerifyEmailAsync(_callerId, _targetId, request.Token);
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminVerifyEmail);
+    }
+
+    [Fact]
+    public async Task SendPasswordReset_RequestAbortedAfterSending_Audits()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        target.Email = "user@test.com";
+        _userManager.GeneratePasswordResetTokenAsync(target).Returns("reset-token");
+        using var request = new CancellationTokenSource();
+        _templatedEmailSender.SendSafeAsync(Arg.Any<string>(), Arg.Any<AdminResetPasswordModel>(), Arg.Any<string>(),
+            Arg.Any<CancellationToken>()).Returns(_ => request.CancelAsync());
+
+        await _sut.SendPasswordResetAsync(_callerId, _targetId, request.Token);
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminSendPasswordReset);
+    }
+
+    private static IdentityResult CommitThenAbort(CancellationTokenSource request)
+    {
+        request.Cancel();
+        return IdentityResult.Success;
+    }
+
+    /// <summary>
+    /// Aborts the request after the commit. Used where a transaction follows the mutation: aborting
+    /// inside the mutation would cancel the platform operator re-check and roll the change back.
+    /// </summary>
+    private void AbortWhenTheCachedStampIsEvicted(CancellationTokenSource request) =>
+        _hybridCache.When(cache => cache.RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>()))
+            .Do(_ => request.Cancel());
+
+    /// <summary>Sets up the target like <see cref="SetupTargetAsUser"/> and stores its row, so its stamp can rotate.</summary>
+    private ApplicationUser SetupPersistedTarget()
+    {
+        var target = SetupTargetAsUser();
+        target.SecurityStamp = "original-stamp";
+        _dbContext.Users.Add(target);
+        _dbContext.SaveChanges();
+        return target;
+    }
+
+    private Task AssertAuditedWithoutTheRequestToken(string action) =>
+        _auditService.Received(1).LogAsync(action, _callerId, AuditTargetTypes.User, _targetId,
+            Arg.Any<string?>(), CancellationToken.None);
+
+    private async Task AssertStampRotatedAndEvicted()
+    {
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == _targetId);
+        Assert.NotEqual("original-stamp", stored.SecurityStamp);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), CancellationToken.None);
+    }
+
+    #endregion
 
     #region AssignRole
 

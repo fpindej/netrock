@@ -29,7 +29,7 @@ Project-specific checks only. Backend authority, error and logging rules are in 
 ## Tokens
 
 - Refresh tokens are one-time-use, claimed atomically (concurrency token, never read-check-write). Reuse outside `ReuseGracePeriod` or past the per-token sibling cap revokes all sessions; reuse inside it issues a sibling bounded by the original absolute expiry.
-- Revocation is non-cancellable (no `CancellationToken`, no `UserManager` calls, since `AspNetUserManager` cancels on `RequestAborted`) and always rotates the security stamp or fails loudly.
+- Revocation is non-cancellable (no `CancellationToken`, no `UserManager` calls: they do not retry conflicts, and `AspNetUserManager`, if registered, cancels on `RequestAborted`) and always rotates the security stamp or fails loudly.
 - Failed-login lockout must never block refresh (anyone could log a victim out).
 - Anonymous auth endpoints never reveal whether an account exists: a locked account gets `auth_login_invalid_credentials` with a dummy hash (the real password is never checked and the failed count never grows), a taken phone on register gets `auth_registration_invalid`, and an unverified provider email is rejected before the email lookup. The owner learns of a lock by email (once per lockout, and on an admin lock).
 - JWT signing key at least 64 characters (options validation enforces).
