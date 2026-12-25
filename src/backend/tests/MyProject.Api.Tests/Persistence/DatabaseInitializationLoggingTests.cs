@@ -9,7 +9,6 @@ using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence.Extensions;
-using MyProject.Shared;
 
 namespace MyProject.Api.Tests.Persistence;
 
@@ -52,7 +51,7 @@ public class DatabaseInitializationLoggingTests
     }
 
     [Fact]
-    public async Task Startup_UserSeedingEventsReachTheLoggerProvidersWithTheEmailMaskedAndNoPassword()
+    public async Task Startup_UserSeedingEventsReachTheLoggerProvidersWithoutTheEmailOrPassword()
     {
         await using var factory = new LogCaptureWebApplicationFactory();
         await using var seedingFactory = factory.WithWebHostBuilder(builder =>
@@ -73,8 +72,9 @@ public class DatabaseInitializationLoggingTests
 
         // The derived host writes to the parent factory's provider.
         var events = factory.Logs.Events;
-        var created = Assert.Single(events, e => e.Template == "Seed: created user {MaskedEmail} with role {Role}");
-        Assert.Equal(PiiMasker.MaskEmail(SeededEmail), created.Property<string>("MaskedEmail"));
+        var created = Assert.Single(events, e => e.Template == "Seed:Users[{Index}] created as user '{TargetUserId}' with role {Role}");
+        Assert.Equal(0, created.Property<int>("Index"));
+        Assert.NotEqual(Guid.Empty, created.Property<Guid>("TargetUserId"));
         Assert.Equal(AppRoles.User, created.Property<string>("Role"));
 
         var missingPassword = Assert.Single(events, e =>
@@ -89,6 +89,7 @@ public class DatabaseInitializationLoggingTests
         Assert.All(events.SelectMany(e => e.RenderedTexts()), text =>
         {
             Assert.DoesNotContain(SeededEmail, text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("s***@", text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(MissingPasswordEmail, text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(InvalidRoleEmail, text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(Password, text, StringComparison.OrdinalIgnoreCase);

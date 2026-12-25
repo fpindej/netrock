@@ -171,8 +171,8 @@ internal class AdminService(
 
         await RotateSecurityStampAsync(user, userId, cancellationToken);
         await InvalidateUserCacheAsync(userId);
-        logger.LogInformation("Role '{Role}' assigned to user '{TargetUserId}' by admin '{CallerUserId}'",
-            input.Role, userId, callerUserId);
+        logger.LogInformation("Role '{RoleId}' assigned to user '{TargetUserId}' by admin '{CallerUserId}'",
+            role.Id, userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
@@ -295,8 +295,8 @@ internal class AdminService(
 
         await RotateSecurityStampAsync(user, userId, cancellationToken);
         await InvalidateUserCacheAsync(userId);
-        logger.LogInformation("Role '{Role}' removed from user '{TargetUserId}' by admin '{CallerUserId}'",
-            role, userId, callerUserId);
+        logger.LogInformation("Role '{RoleId}' removed from user '{TargetUserId}' by admin '{CallerUserId}'",
+            roleEntity.Id, userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminRemoveRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId,

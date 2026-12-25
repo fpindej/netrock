@@ -3,7 +3,6 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence.Extensions;
-using MyProject.Shared;
 using Serilog;
 using Serilog.Events;
 
@@ -25,7 +24,7 @@ public class SeedUserTests
     }
 
     [Fact]
-    public async Task SeedUser_RoleAssignmentFails_LogsErrorWithMaskedEmailAndCodesWithoutThrowing()
+    public async Task SeedUser_RoleAssignmentFails_LogsErrorWithIndexAndCodesWithoutThrowing()
     {
         _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.Superuser)
             .Returns(IdentityResult.Failed(new IdentityError
@@ -35,14 +34,14 @@ public class SeedUserTests
             }));
 
         var exception = await Record.ExceptionAsync(() =>
-            ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger));
+            ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger));
 
         Assert.Null(exception);
         var error = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Error);
         var rendered = error.RenderMessage();
-        Assert.Contains(PiiMasker.MaskEmail(Email), rendered);
+        Assert.Contains("Seed:Users[3]", rendered);
+        AssertNoEmailLogged();
         Assert.Contains("ConcurrencyFailure", rendered);
-        Assert.DoesNotContain(Email, rendered);
         Assert.DoesNotContain("Failed for", rendered);
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
     }
@@ -52,26 +51,31 @@ public class SeedUserTests
     {
         _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.Superuser).Returns(IdentityResult.Success);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Error);
-        Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Information);
+        var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Information).RenderMessage();
+        Assert.Contains("Seed:Users[3]", rendered);
+        AssertNoEmailLogged();
     }
 
     [Fact]
     public async Task SeedUser_ExistingUserWithoutRole_AssignsRole()
     {
-        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = true };
+        var existing = new ApplicationUser { Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = true };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
         _userManager.AddToRoleAsync(existing, AppRoles.Superuser).Returns(IdentityResult.Success);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         await _userManager.Received(1).AddToRoleAsync(existing, AppRoles.Superuser);
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Error);
-        Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Information);
+        var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Information).RenderMessage();
+        Assert.Contains("Seed:Users[3]", rendered);
+        Assert.Contains(existing.Id.ToString(), rendered);
+        AssertNoEmailLogged();
     }
 
     [Fact]
@@ -79,17 +83,18 @@ public class SeedUserTests
     {
         // Registration is anonymous and leaves the email unconfirmed, so this account could have
         // been registered by anyone under the configured email.
-        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = false };
+        var existing = new ApplicationUser { Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = false };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Warning).RenderMessage();
-        Assert.Contains(PiiMasker.MaskEmail(Email), rendered);
-        Assert.DoesNotContain(Email, rendered);
+        Assert.Contains("Seed:Users[3]", rendered);
+        Assert.Contains(existing.Id.ToString(), rendered);
+        AssertNoEmailLogged();
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Error);
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
     }
@@ -102,30 +107,54 @@ public class SeedUserTests
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(true);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         Assert.DoesNotContain(_sink.Events, e => e.Level >= LogEventLevel.Warning);
+        AssertNoEmailLogged();
     }
+
+    [Fact]
+    public async Task SeedUser_CreationFails_LogsErrorWithIndexAndCodesWithoutThrowing()
+    {
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "InvalidEmail", Description = $"Email '{Email}' is invalid." }));
+
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
+
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        var rendered = Assert.Single(_sink.Events).RenderMessage();
+        Assert.Contains("Seed:Users[3]", rendered);
+        Assert.Contains("InvalidEmail", rendered);
+        AssertNoEmailLogged();
+    }
+
+    /// <summary>
+    /// Asserts that no event carries the configured email, full or masked. The entry index and the user ID identify the account.
+    /// </summary>
+    private void AssertNoEmailLogged()
+        => Assert.DoesNotContain(_sink.Events, e =>
+            e.RenderMessage().Contains('@') || e.Properties.Values.Any(value => value.ToString().Contains('@')));
 
     [Fact]
     public async Task SeedUser_ExistingUserRoleAssignmentFails_LogsErrorWithoutThrowing()
     {
-        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = true };
+        var existing = new ApplicationUser { Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = true };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
         _userManager.AddToRoleAsync(existing, AppRoles.Superuser)
             .Returns(IdentityResult.Failed(new IdentityError { Code = "ConcurrencyFailure", Description = $"Failed for {Email}" }));
 
         var exception = await Record.ExceptionAsync(() =>
-            ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 0, _logger));
+            ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger));
 
         Assert.Null(exception);
         var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Error).RenderMessage();
-        Assert.Contains(PiiMasker.MaskEmail(Email), rendered);
+        Assert.Contains("Seed:Users[3]", rendered);
+        Assert.Contains(existing.Id.ToString(), rendered);
+        AssertNoEmailLogged();
         Assert.Contains("ConcurrencyFailure", rendered);
-        Assert.DoesNotContain(Email, rendered);
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
     }
 }
