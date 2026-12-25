@@ -171,6 +171,14 @@ jobs:
       - name: Type check
         run: pnpm run check
 
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('src/frontend/pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
       - name: Test
         run: pnpm test
 

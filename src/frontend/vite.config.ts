@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -42,9 +43,45 @@ export default defineConfig({
 		port: Number(process.env.PORT) || 5173
 	},
 	test: {
-		include: ['src/**/*.test.ts'],
-		environment: 'node',
 		setupFiles: ['src/test-setup.ts'],
-		restoreMocks: true
+		restoreMocks: true,
+		projects: [
+			{
+				extends: true,
+				test: {
+					name: 'server',
+					environment: 'node',
+					include: ['src/**/*.test.ts'],
+					exclude: ['src/**/*.browser.test.ts']
+				}
+			},
+			{
+				extends: true,
+				// Late dependency discovery reloads Chromium during the first test import.
+				optimizeDeps: {
+					include: [
+						'@lucide/svelte',
+						'@lucide/svelte/icons/x',
+						'bits-ui',
+						'openapi-fetch',
+						'svelte-sonner',
+						'tailwind-merge',
+						'tailwind-variants'
+					]
+				},
+				test: {
+					name: 'browser',
+					include: ['src/**/*.browser.test.ts'],
+					api: { host: '127.0.0.1' },
+					browser: {
+						enabled: true,
+						headless: true,
+						provider: playwright(),
+						instances: [{ browser: 'chromium' }],
+						screenshotFailures: false
+					}
+				}
+			}
+		]
 	}
 });

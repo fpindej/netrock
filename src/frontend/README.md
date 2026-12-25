@@ -190,10 +190,12 @@ For detailed coding conventions, patterns, and best practices, see [`CLAUDE.md`]
 | `dev`          | Start development server                           |
 | `build`        | Create production build                            |
 | `preview`      | Preview production build                           |
-| `test`         | Run tests with Vitest                              |
+| `test`         | Run tests with Vitest (Node and Chromium)          |
 | `test:watch`   | Run tests in watch mode                            |
 | `check`        | Run Svelte/TypeScript checks (TypeScript 7)        |
 | `check:watch`  | Run Svelte/TypeScript checks (TypeScript 7, watch) |
 | `lint`         | Run ESLint and Prettier checks                     |
 | `format`       | Format code with Prettier                          |
 | `api:generate` | Generate API types from OpenAPI spec               |
+
+`test` needs Chromium. Install it once, and again after a Playwright update: `pnpm exec playwright install --only-shell chromium`.

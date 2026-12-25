@@ -625,6 +625,11 @@ jobs:
         working-directory: ${{ env.SMOKE_DIR }}/src/frontend
         run: pnpm run check
 
+      - name: Frontend install Chromium
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
       - name: Frontend test
         if: matrix.frontend
         working-directory: ${{ env.SMOKE_DIR }}/src/frontend
