@@ -300,11 +300,14 @@ public class TwoFactorServiceTests : IDisposable
             .Returns(true);
         _userManager.SetTwoFactorEnabledAsync(user, true)
             .Returns(IdentityResult.Failed(new IdentityError { Description = "Failed" }));
+        _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 10).Returns(["CODE01"]);
 
         var result = await _sut.VerifySetupAsync("123456", CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.TwoFactor.SetupFailed, result.Error);
+        await _userManager.Received(1).SetTwoFactorEnabledAsync(user, true);
+        Assert.Empty(_auditService.ReceivedCalls());
     }
 
     [Fact]
