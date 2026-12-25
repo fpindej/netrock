@@ -7,14 +7,14 @@
 - Two-factor authentication (TOTP) is optional; 10 OAuth providers keep their credentials encrypted in the database.
 - Authorization combines permissions with role levels and is enforced only on the server. The frontend mirrors it for display.
 - PII is masked on the server unless the caller holds `users.view_pii`.
-- Some decisions are yours: Data Protection keys are unencrypted at rest and the security stamp cache is per process. See [What You Still Own](#what-you-still-own).
+- Some decisions are yours: Data Protection keys are unencrypted at rest and caches and rate limits are per process. See [What You Still Own](#what-you-still-own).
 
 ## What You Still Own
 
 | Topic | What the template does |
 |---|---|
 | Data Protection keys | Stores them **unencrypted** in `auth.DataProtectionKeys`. Encrypt them or restrict database read access: see [Data Protection key ring](#data-protection-key-ring). |
-| More than one API instance | Each process caches the security stamp for up to 5 minutes and evicts only its own entry, so another instance can accept a revoked access token for up to 5 minutes. |
+| More than one API instance | Supports one. With more, another instance can accept a revoked access token for up to 5 minutes, and rate limits multiply: see [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
 | Queued emails | When email and job scheduling are both enabled, rendered emails (reset links included) are stored as Hangfire job payloads in the database until the jobs expire: see [Before You Ship](before-you-ship.md#email). |
 
 Full production checklist: [Before You Ship](before-you-ship.md).
@@ -199,6 +199,7 @@ Nobody outranks the Superuser, so the API never assigns it: operators come from 
 
 - A global limit plus fixed-window policies for registration, auth, sensitive operations and admin mutations, partitioned by user or client IP.
 - Review the defaults in `appsettings.json` for your traffic.
+- Counters live in the API process, so the limits hold for [one instance](before-you-ship.md#running-more-than-one-api-instance).
 - Behind a reverse proxy, configure the trusted proxy networks so rate limiting sees real client IPs. See [Before You Ship](before-you-ship.md#proxy-trust).
 
 ## Input Validation
