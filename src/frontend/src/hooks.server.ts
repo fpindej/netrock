@@ -1,7 +1,6 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import { dev } from '$app/env';
 import { paraglideMiddleware } from '#lib/paraglide/server';
-import { extractLocaleFromHeader, cookieName, baseLocale } from '#lib/paraglide/runtime';
 
 /** Security headers applied to all page responses (not API proxy routes). */
 const SECURITY_HEADERS: Record<string, string> = {
@@ -25,15 +24,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return resolve(event);
 	}
 
+	// Resolves the locale (cookie, then Accept-Language, then the base locale) and keeps it in a
+	// request-scoped store that `getLocale()` and all messages read while rendering on the server.
 	return paraglideMiddleware(event.request, async ({ locale }) => {
-		const cookieLocale = event.cookies.get(cookieName);
-		if (!cookieLocale && locale === baseLocale) {
-			const headerLocale = extractLocaleFromHeader(event.request);
-			if (headerLocale) {
-				locale = headerLocale;
-			}
-		}
-
 		event.locals.locale = locale;
 		event.locals.user = null;
 
