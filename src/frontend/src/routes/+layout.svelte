@@ -13,7 +13,7 @@
 	import { logout, createAuthMiddleware } from '#lib/auth';
 	import { initBrowserAuth } from '#lib/api';
 	import { initBackendMonitor } from '#lib/api/backend-monitor.ts';
-	import { ShortcutsHelp } from '#lib/components/layout';
+	import { NavigationProgress, ShortcutsHelp } from '#lib/components/layout';
 	import { registerFormDraft } from '#lib/components/auth';
 	import { initHealthCheck } from '#lib/state';
 	import { removeLegacyFormDrafts } from '#lib/utils';
@@ -71,6 +71,8 @@
 >
 	{m.common_skipToContent()}
 </a>
+
+<NavigationProgress />
 
 <ShortcutsHelp />
 
