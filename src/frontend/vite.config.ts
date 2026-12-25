@@ -57,13 +57,23 @@ export default defineConfig({
 			},
 			{
 				extends: true,
-				// Late dependency discovery reloads Chromium during the first test import.
+				// Late dependency discovery reloads Chromium in the middle of a run. Vite's own scan finds
+				// nothing when the project path contains glob characters such as `[x]`, so list every
+				// package the browser tests reach.
 				optimizeDeps: {
 					include: [
 						'@lucide/svelte',
+						'@lucide/svelte/icons/check',
+						'@lucide/svelte/icons/chevron-down',
+						'@lucide/svelte/icons/chevron-left',
+						'@lucide/svelte/icons/chevron-right',
+						'@lucide/svelte/icons/circle',
+						'@lucide/svelte/icons/ellipsis',
+						'@lucide/svelte/icons/minus',
 						'@lucide/svelte/icons/x',
 						'bits-ui',
 						'openapi-fetch',
+						'svelte-easy-crop',
 						'svelte-sonner',
 						'tailwind-merge',
 						'tailwind-variants'
