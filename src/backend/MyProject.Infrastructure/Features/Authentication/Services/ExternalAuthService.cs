@@ -502,51 +502,94 @@ internal class ExternalAuthService(
         string provider, ExternalUserInfo externalUser,
         bool useCookies, CancellationToken cancellationToken)
     {
-        var user = new ApplicationUser
+        // Same transaction and retry shape as AuthenticationService.Register: user, external login and role commit
+        // together or not at all, and each attempt starts from a clean change tracker and a new user.
+        Guid? committingUserId = null;
+        Result<ApplicationUser> creation;
+        try
         {
-            UserName = externalUser.Email,
-            Email = externalUser.Email,
-            // HandleUnauthenticatedAsync admits only a provider-verified email
-            EmailConfirmed = true,
-            FirstName = externalUser.FirstName,
-            LastName = externalUser.LastName
-        };
+            creation = await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
 
-        var createResult = await userManager.CreateAsync(user);
-        if (!createResult.Succeeded)
+                // A commit can succeed and still report a transient failure. User, login and role commit
+                // together, so an existing row means the previous attempt is complete.
+                if (committingUserId is { } previousUserId
+                    && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
+                {
+                    return Result<ApplicationUser>.Success(committedUser);
+                }
+
+                var user = new ApplicationUser
+                {
+                    UserName = externalUser.Email,
+                    Email = externalUser.Email,
+                    // HandleUnauthenticatedAsync admits only a provider-verified email
+                    EmailConfirmed = true,
+                    FirstName = externalUser.FirstName,
+                    LastName = externalUser.LastName
+                };
+
+                // Default isolation suffices; the InMemory test provider ignores the transaction
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+                var createResult = await userManager.CreateAsync(user);
+                if (!createResult.Succeeded)
+                {
+                    logger.LogError("Failed to create user '{MaskedEmail}' from external provider {Provider}: {ErrorCodes}",
+                        PiiMasker.MaskEmail(externalUser.Email), provider,
+                        string.Join(", ", createResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
+                }
+
+                var loginResult = await userManager.AddLoginAsync(user,
+                    new UserLoginInfo(provider, externalUser.ProviderKey, provider));
+                if (!loginResult.Succeeded)
+                {
+                    logger.LogError("Failed to link provider {Provider} to a new user, rolling back: {ErrorCodes}",
+                        provider, string.Join(", ", loginResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
+                }
+
+                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
+                if (!roleResult.Succeeded)
+                {
+                    logger.LogError("Default role assignment failed for a new user from external provider {Provider}, rolling back: {ErrorCodes}",
+                        provider, string.Join(", ", roleResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
+                }
+
+                committingUserId = user.Id;
+                // Not cancellable: a cancellation during the commit could leave the account committed
+                // without its audit entry
+                await transaction.CommitAsync(CancellationToken.None);
+
+                return Result<ApplicationUser>.Success(user);
+            });
+        }
+        catch
         {
-            logger.LogError("Failed to create user '{MaskedEmail}' from external provider {Provider}: {ErrorCodes}",
-                PiiMasker.MaskEmail(externalUser.Email), provider,
-                string.Join(", ", createResult.Errors.Select(e => e.Code)));
+            // Nothing a rolled-back attempt tracked may reach a later save on the shared context
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+
+        if (creation.IsFailure)
+        {
+            dbContext.ChangeTracker.Clear();
             return Result<ExternalCallbackOutput>.Failure(
-                ErrorMessages.ExternalAuth.ProviderError, ErrorType.Validation);
+                creation.Error ?? ErrorMessages.ExternalAuth.ProviderError,
+                creation.ErrorType ?? ErrorType.Validation);
         }
 
-        var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-        if (!roleResult.Succeeded)
-        {
-            logger.LogError("Failed to assign User role to externally created user {TargetUserId}", user.Id);
-        }
+        // Session tokens, cookies and the audit entry follow the commit, so a rolled-back or retried attempt
+        // never signs anyone in. Not cancellable: the account is committed, so a client abort must not skip them
+        var createdUser = creation.Value;
 
-        var loginResult = await userManager.AddLoginAsync(user,
-            new UserLoginInfo(provider, externalUser.ProviderKey, provider));
+        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false, CancellationToken.None);
 
-        if (!loginResult.Succeeded)
-        {
-            logger.LogError("Failed to link provider {Provider} to newly created user {TargetUserId}: {ErrorCodes}",
-                provider, user.Id, string.Join(", ", loginResult.Errors.Select(e => e.Code)));
-
-            // Clean up the orphaned user - they have no password and no linked provider
-            await userManager.DeleteAsync(user);
-
-            return Result<ExternalCallbackOutput>.Failure(
-                ErrorMessages.ExternalAuth.ProviderError, ErrorType.Validation);
-        }
-
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe: false, cancellationToken);
-
-        await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: user.Id,
-            metadata: JsonSerializer.Serialize(new { provider }), ct: cancellationToken);
+        await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: createdUser.Id,
+            metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
         return Result<ExternalCallbackOutput>.Success(
             new ExternalCallbackOutput(tokens, IsNewUser: true, Provider: provider, IsLinkOnly: false));

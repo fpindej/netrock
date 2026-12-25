@@ -864,7 +864,7 @@ public class ExternalAuthServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task HandleCallback_CreateUser_AddLoginFails_DeletesOrphanUser()
+    public async Task HandleCallback_CreateUser_AddLoginFails_ReturnsProviderErrorWithoutSigningIn()
     {
         var stateToken = await SeedStateAsync();
         SetupProviderExchange(email: "new@example.com");
@@ -881,7 +881,30 @@ public class ExternalAuthServiceTests : IDisposable
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorMessages.ExternalAuth.ProviderError, result.Error);
-        await _userManager.Received(1).DeleteAsync(Arg.Any<ApplicationUser>());
+        await AssertNotSignedInAsync();
+    }
+
+    [Fact]
+    public async Task HandleCallback_CreateUser_RoleAssignFails_ReturnsProviderErrorWithoutSigningIn()
+    {
+        var stateToken = await SeedStateAsync();
+        SetupProviderExchange(email: "new@example.com");
+        SetupNewUserCreation();
+        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User)
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+
+        var result = await _sut.HandleCallbackAsync(
+            new ExternalCallbackInput("code", stateToken), false, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.ExternalAuth.ProviderError, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        await AssertNotSignedInAsync();
+    }
+
+    private async Task AssertNotSignedInAsync()
+    {
+        await _tokenSessionService.DidNotReceiveWithAnyArgs().GenerateTokensAsync(default!, default, default, default);
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
     }
 
     #endregion

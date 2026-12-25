@@ -810,45 +810,94 @@ internal class AdminService(
 
         var tempPassword = GenerateTemporaryPassword();
 
-        var user = new ApplicationUser
+        // Same transaction and retry shape as AuthenticationService.Register: user and role commit together or
+        // not at all, and each attempt starts from a clean change tracker and a new user.
+        Guid? committingUserId = null;
+        Result<ApplicationUser> creation;
+        try
         {
-            UserName = input.Email,
-            Email = input.Email,
-            EmailConfirmed = true,
-            FirstName = input.FirstName,
-            LastName = input.LastName,
-            LockoutEnabled = true
-        };
+            creation = await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
 
-        var createResult = await userManager.CreateAsync(user, tempPassword);
-        if (!createResult.Succeeded)
+                // A commit can succeed and still report a transient failure. User and role commit together,
+                // so an existing row means the previous attempt is complete.
+                if (committingUserId is { } previousUserId
+                    && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
+                {
+                    return Result<ApplicationUser>.Success(committedUser);
+                }
+
+                var user = new ApplicationUser
+                {
+                    UserName = input.Email,
+                    Email = input.Email,
+                    EmailConfirmed = true,
+                    FirstName = input.FirstName,
+                    LastName = input.LastName,
+                    LockoutEnabled = true
+                };
+
+                // Default isolation suffices; the InMemory test provider ignores the transaction
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+                var createResult = await userManager.CreateAsync(user, tempPassword);
+                if (!createResult.Succeeded)
+                {
+                    logger.LogWarning("CreateAsync failed for admin-created user '{MaskedEmail}': {ErrorCodes}",
+                        PiiMasker.MaskEmail(input.Email), string.Join(", ", createResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
+                }
+
+                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
+                if (!roleResult.Succeeded)
+                {
+                    logger.LogError("Default role assignment failed for an admin-created user, rolling back: {ErrorCodes}",
+                        string.Join(", ", roleResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
+                }
+
+                committingUserId = user.Id;
+                // Not cancellable: a cancellation during the commit could leave the user committed
+                // without the invitation email and audit entry
+                await transaction.CommitAsync(CancellationToken.None);
+
+                return Result<ApplicationUser>.Success(user);
+            });
+        }
+        catch
         {
-            logger.LogWarning("CreateAsync failed for admin-created user '{MaskedEmail}': {ErrorCodes}",
-                PiiMasker.MaskEmail(input.Email), string.Join(", ", createResult.Errors.Select(e => e.Code)));
-            return Result<Guid>.Failure(ErrorMessages.Admin.CreateUserFailed);
+            // Nothing a rolled-back attempt tracked may reach a later save on the shared context
+            dbContext.ChangeTracker.Clear();
+            throw;
         }
 
-        var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-        if (!roleResult.Succeeded)
+        if (creation.IsFailure)
         {
-            logger.LogWarning("User '{TargetUserId}' created but default role assignment failed", user.Id);
+            dbContext.ChangeTracker.Clear();
+            return Result<Guid>.Failure(creation.Error ?? ErrorMessages.Admin.CreateUserFailed,
+                creation.ErrorType ?? ErrorType.Validation);
         }
+
+        // Side effects run once, after the commit, and are not cancellable: the user is committed, so a client
+        // abort must not skip the invitation (the only way to set a password) or the audit entry
+        var createdUser = creation.Value;
 
         // Send invitation email with password reset link
-        var identityToken = await userManager.GeneratePasswordResetTokenAsync(user);
-        var opaqueToken = await emailTokenService.CreateAsync(user.Id, identityToken, EmailTokenPurpose.PasswordReset, cancellationToken);
+        var identityToken = await userManager.GeneratePasswordResetTokenAsync(createdUser);
+        var opaqueToken = await emailTokenService.CreateAsync(createdUser.Id, identityToken, EmailTokenPurpose.PasswordReset, CancellationToken.None);
         var setPasswordUrl = $"{_emailOptions.FrontendBaseUrl.TrimEnd('/')}/reset-password?token={opaqueToken}&invited=1";
 
         var invitationModel = new InvitationModel(setPasswordUrl, _emailTokenOptions.Lifetime.ToHumanReadable());
-        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.Invitation, invitationModel, input.Email, cancellationToken);
+        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.Invitation, invitationModel, input.Email, CancellationToken.None);
 
         logger.LogInformation("User '{TargetUserId}' created via admin invitation by admin '{CallerUserId}'",
-            user.Id, callerUserId);
+            createdUser.Id, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminCreateUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: user.Id, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: createdUser.Id, ct: CancellationToken.None);
 
-        return Result<Guid>.Success(user.Id);
+        return Result<Guid>.Success(createdUser.Id);
     }
 
     /// <inheritdoc />

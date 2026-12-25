@@ -1,10 +1,6 @@
-using System.Data.Common;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Features.Audit;
@@ -12,7 +8,6 @@ using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
@@ -20,16 +15,14 @@ using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
-using Npgsql;
 
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
 /// Registration against a real PostgreSQL database with a real Identity <see cref="UserManager{TUser}"/> and the
 /// retrying execution strategy production uses. The InMemory provider ignores transactions, so only a relational
-/// database can show that a failed role step leaves no user behind. Each test creates its own database next to
-/// the one <see cref="PostgresFactAttribute.ConnectionString"/> names and drops it afterwards, so the connection's
-/// role needs the CREATEDB privilege.
+/// database can show that a failed role step leaves no user behind. Each test runs in its own
+/// <see cref="IdentityPostgresDatabase"/>.
 /// </summary>
 public class AuthenticationServiceRegisterPostgresTests
 {
@@ -42,7 +35,7 @@ public class AuthenticationServiceRegisterPostgresTests
     [PostgresFact]
     public async Task Register_RoleAssignFails_RollsBackUserAndAllowsRegisteringAgain()
     {
-        await using var database = await RegisterDatabase.CreateAsync();
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
@@ -66,7 +59,7 @@ public class AuthenticationServiceRegisterPostgresTests
     [PostgresFact]
     public async Task Register_RoleAssignThrows_RollsBackUserAndAllowsRegisteringAgain()
     {
-        await using var database = await RegisterDatabase.CreateAsync();
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
@@ -87,14 +80,14 @@ public class AuthenticationServiceRegisterPostgresTests
     [PostgresFact]
     public async Task Register_TransientFailureBeforeCommit_RetriesWithANewUser()
     {
-        await using var database = await RegisterDatabase.CreateAsync();
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
         var attempts = 0;
         userManager.AfterAddToRole = () => ++attempts == 1
-            ? throw CreateTransientException()
+            ? throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException()
             : Task.FromResult(IdentityResult.Success);
 
         var result = await sut.Register(CreateInput());
@@ -108,7 +101,7 @@ public class AuthenticationServiceRegisterPostgresTests
     public async Task Register_CommitSucceedsButReportsTransientFailure_CompletesOnce()
     {
         var commitFailure = new FailFirstCommitAfterSuccessInterceptor();
-        await using var database = await RegisterDatabase.CreateAsync();
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext(commitFailure);
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
@@ -121,10 +114,6 @@ public class AuthenticationServiceRegisterPostgresTests
     }
 
     private static RegisterInput CreateInput() => new(Email, Password, "Jane", "Doe", null);
-
-    /// <summary>A connection failure the Npgsql execution strategy treats as transient and retries.</summary>
-    private static NpgsqlException CreateTransientException() =>
-        new("simulated connection drop", new TimeoutException());
 
     private AuthenticationService CreateService(UserManager<ApplicationUser> userManager, MyProjectDbContext context)
     {
@@ -161,7 +150,7 @@ public class AuthenticationServiceRegisterPostgresTests
     }
 
     /// <summary>Asserts on a fresh context that no user, role assignment or email token was left behind.</summary>
-    private async Task AssertNoRegistrationAsync(RegisterDatabase database)
+    private async Task AssertNoRegistrationAsync(IdentityPostgresDatabase database)
     {
         await using var verify = database.CreateContext();
         Assert.Empty(await verify.Users.ToListAsync());
@@ -176,7 +165,7 @@ public class AuthenticationServiceRegisterPostgresTests
     /// Asserts on a fresh context that exactly one user exists, holds the default role, and got exactly one
     /// verification email and one Register audit entry.
     /// </summary>
-    private async Task AssertSingleRegistrationAsync(RegisterDatabase database, Guid userId)
+    private async Task AssertSingleRegistrationAsync(IdentityPostgresDatabase database, Guid userId)
     {
         await using var verify = database.CreateContext();
         var user = Assert.Single(await verify.Users.ToListAsync());
@@ -198,115 +187,4 @@ public class AuthenticationServiceRegisterPostgresTests
             targetEntityId: Arg.Any<Guid?>(),
             metadata: Arg.Any<string?>(),
             ct: Arg.Any<CancellationToken>());
-
-    /// <summary>
-    /// A real Identity <see cref="UserManager{TUser}"/> over the test context with the production user and
-    /// password rules, whose role step can be made to fail or throw after Identity saved the assignment.
-    /// </summary>
-    private sealed class ScriptedUserManager(MyProjectDbContext context) : UserManager<ApplicationUser>(
-        new UserStore<ApplicationUser, ApplicationRole, MyProjectDbContext, Guid>(context),
-        Microsoft.Extensions.Options.Options.Create(new IdentityOptions
-        {
-            User = { RequireUniqueEmail = true },
-            Password = { RequireNonAlphanumeric = false, RequiredLength = 6 }
-        }),
-        new PasswordHasher<ApplicationUser>(),
-        [new UserValidator<ApplicationUser>()],
-        [new PasswordValidator<ApplicationUser>()],
-        new UpperInvariantLookupNormalizer(),
-        new IdentityErrorDescriber(),
-        Substitute.For<IServiceProvider>(),
-        NullLogger<UserManager<ApplicationUser>>.Instance)
-    {
-        /// <summary>When set, runs after the real role assignment and replaces its result.</summary>
-        public Func<Task<IdentityResult>>? AfterAddToRole { get; set; }
-
-        /// <inheritdoc />
-        public override async Task<IdentityResult> AddToRoleAsync(ApplicationUser user, string role)
-        {
-            var result = await base.AddToRoleAsync(user, role);
-            return AfterAddToRole is { } afterAddToRole ? await afterAddToRole() : result;
-        }
-
-        /// <summary>No token provider is registered here; the token's content does not matter to these tests.</summary>
-        public override Task<string> GenerateEmailConfirmationTokenAsync(ApplicationUser user) =>
-            Task.FromResult("confirm-token");
-    }
-
-    /// <summary>
-    /// Lets the first commit reach the database, then reports a transient connection failure, the way a
-    /// connection that drops before the commit acknowledgement arrives does.
-    /// </summary>
-    private sealed class FailFirstCommitAfterSuccessInterceptor : DbTransactionInterceptor
-    {
-        /// <summary>Gets whether the simulated failure was raised.</summary>
-        public bool Fired { get; private set; }
-
-        /// <inheritdoc />
-        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default)
-        {
-            if (Fired)
-            {
-                return Task.CompletedTask;
-            }
-
-            Fired = true;
-            throw CreateTransientException();
-        }
-    }
-
-    /// <summary>
-    /// A throwaway database with the application schema and the default User role, dropped on dispose.
-    /// </summary>
-    private sealed class RegisterDatabase : IAsyncDisposable
-    {
-        private readonly string _connectionString;
-
-        private RegisterDatabase(string connectionString, Guid userRoleId)
-        {
-            _connectionString = connectionString;
-            UserRoleId = userRoleId;
-        }
-
-        /// <summary>The id of the seeded default role.</summary>
-        public Guid UserRoleId { get; }
-
-        public static async Task<RegisterDatabase> CreateAsync()
-        {
-            var builder = new NpgsqlConnectionStringBuilder(PostgresFactAttribute.ConnectionString)
-            {
-                Database = $"register_rollback_{Guid.NewGuid():N}"
-            };
-            var userRoleId = Guid.NewGuid();
-            var database = new RegisterDatabase(builder.ConnectionString, userRoleId);
-
-            await using var context = database.CreateContext();
-            await context.Database.EnsureCreatedAsync();
-            context.Roles.Add(new ApplicationRole
-            {
-                Id = userRoleId,
-                Name = AppRoles.User,
-                NormalizedName = AppRoles.User.ToUpperInvariant(),
-                IsSystem = true,
-                Rank = 100
-            });
-            await context.SaveChangesAsync();
-
-            return database;
-        }
-
-        /// <summary>Creates a context with the production retrying execution strategy.</summary>
-        public MyProjectDbContext CreateContext(params IInterceptor[] interceptors) =>
-            new(new DbContextOptionsBuilder<MyProjectDbContext>()
-                .UseNpgsql(_connectionString, npgsqlOptions => npgsqlOptions.EnableRetryOnFailure())
-                .AddInterceptors(interceptors)
-                .Options);
-
-        public async ValueTask DisposeAsync()
-        {
-            await using var context = CreateContext();
-            await context.Database.EnsureDeletedAsync();
-        }
-    }
 }
