@@ -59,6 +59,11 @@ internal sealed class JobManagementService(
     /// </summary>
     internal const string NeverCron = "0 0 31 2 *";
 
+    /// <summary>
+    /// Logged in place of a requested job id that matches neither a scheduled job nor a job definition.
+    /// </summary>
+    internal const string UnknownJobLabel = "(unknown)";
+
     /// <inheritdoc />
     public Task<IReadOnlyList<RecurringJobOutput>> GetRecurringJobsAsync()
     {
@@ -123,20 +128,21 @@ internal sealed class JobManagementService(
     /// <inheritdoc />
     public async Task<Result> TriggerJobAsync(Guid callerUserId, string jobId)
     {
-        if (!JobExists(jobId))
+        var job = FindJob(jobId);
+        if (job is null)
         {
-            logger.LogWarning("Attempted to trigger non-existent job '{JobId}'", jobId);
+            logger.LogWarning("Attempted to trigger non-existent job '{JobId}'", DescribeMissingJob(jobId));
             return Result.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound);
         }
 
         try
         {
             jobManager.Trigger(jobId);
-            logger.LogInformation("Manually triggered job '{JobId}'", jobId);
+            logger.LogInformation("Manually triggered job '{JobId}'", job.Id);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to trigger job '{JobId}'", jobId);
+            logger.LogError(ex, "Failed to trigger job '{JobId}'", job.Id);
             return Result.Failure(ErrorMessages.Jobs.TriggerFailed);
         }
 
@@ -150,9 +156,10 @@ internal sealed class JobManagementService(
         await using var mutationLock = await jobMutationLock.AcquireAsync(jobId);
 
         // Checked under the lock, so a removal that waited for an overlapping one finds the job gone
-        if (!JobExists(jobId))
+        var job = FindJob(jobId);
+        if (job is null)
         {
-            logger.LogWarning("Attempted to remove non-existent job '{JobId}'", jobId);
+            logger.LogWarning("Attempted to remove non-existent job '{JobId}'", DescribeMissingJob(jobId));
             return Result.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound);
         }
 
@@ -170,7 +177,7 @@ internal sealed class JobManagementService(
         }
 
         PausedJobCrons.TryRemove(jobId, out _);
-        logger.LogWarning("Removed recurring job '{JobId}'", jobId);
+        logger.LogWarning("Removed recurring job '{JobId}'", job.Id);
         return Result.Success();
     }
 
@@ -179,19 +186,16 @@ internal sealed class JobManagementService(
     {
         await using var mutationLock = await jobMutationLock.AcquireAsync(jobId);
 
-        using var connection = jobStorage.GetConnection();
-        var recurringJobs = connection.GetRecurringJobs();
-        var job = recurringJobs.FirstOrDefault(j => j.Id == jobId);
-
+        var job = FindJob(jobId);
         if (job is null)
         {
-            logger.LogWarning("Attempted to pause non-existent job '{JobId}'", jobId);
+            logger.LogWarning("Attempted to pause non-existent job '{JobId}'", DescribeMissingJob(jobId));
             return Result.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound);
         }
 
         if (await LoadPauseStateAsync(jobId) is not null)
         {
-            logger.LogDebug("Job '{JobId}' is already paused", jobId);
+            logger.LogDebug("Job '{JobId}' is already paused", job.Id);
             return Result.Success();
         }
 
@@ -211,7 +215,7 @@ internal sealed class JobManagementService(
         await LogJobAuditAsync(AuditActions.AdminPauseJob, callerUserId, jobId);
 
         jobManager.AddOrUpdate(jobId, () => ApplicationBuilderExtensions.ExecuteJobAsync(jobId), NeverCron);
-        logger.LogInformation("Paused job '{JobId}' (original cron: '{OriginalCron}')", jobId, job.Cron);
+        logger.LogInformation("Paused job '{JobId}' (original cron: '{OriginalCron}')", job.Id, job.Cron);
         return Result.Success();
     }
 
@@ -222,16 +226,17 @@ internal sealed class JobManagementService(
 
         // Checked under the lock, so a resume that waited for an overlapping removal finds the job gone and cannot
         // put it back on the scheduler
-        if (!JobExists(jobId))
+        var job = FindJob(jobId);
+        if (job is null)
         {
-            logger.LogWarning("Attempted to resume non-existent job '{JobId}'", jobId);
+            logger.LogWarning("Attempted to resume non-existent job '{JobId}'", DescribeMissingJob(jobId));
             return Result.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound);
         }
 
         var pausedJob = await LoadPauseStateAsync(jobId);
         if (pausedJob is null)
         {
-            logger.LogDebug("Job '{JobId}' is not paused, nothing to resume", jobId);
+            logger.LogDebug("Job '{JobId}' is not paused, nothing to resume", job.Id);
             return Result.Success();
         }
 
@@ -245,7 +250,7 @@ internal sealed class JobManagementService(
         await LogJobAuditAsync(AuditActions.AdminResumeJob, callerUserId, jobId);
 
         jobManager.AddOrUpdate(jobId, () => ApplicationBuilderExtensions.ExecuteJobAsync(jobId), originalCron);
-        logger.LogInformation("Resumed job '{JobId}' (restored cron: '{RestoredCron}')", jobId, originalCron);
+        logger.LogInformation("Resumed job '{JobId}' (restored cron: '{RestoredCron}')", job.Id, originalCron);
         return Result.Success();
     }
 
@@ -339,12 +344,24 @@ internal sealed class JobManagementService(
         return pausedJob;
     }
 
-    private bool JobExists(string jobId)
+    /// <summary>
+    /// Finds a recurring job in the scheduler. The requested id is caller input, so log the
+    /// <see cref="RecurringJobDto.Id"/> of the returned job instead of it.
+    /// </summary>
+    /// <returns>The stored job, or <c>null</c> when none has the id.</returns>
+    private RecurringJobDto? FindJob(string jobId)
     {
         using var connection = jobStorage.GetConnection();
-        var recurringJobs = connection.GetRecurringJobs();
-        return recurringJobs.Any(j => j.Id == jobId);
+        return connection.GetRecurringJobs().FirstOrDefault(j => j.Id == jobId);
     }
+
+    /// <summary>
+    /// Names a job that is not on the scheduler for the logs without writing the requested id, which is caller
+    /// input: the id from the matching job definition (a removed job that a restore brings back), or
+    /// <see cref="UnknownJobLabel"/>.
+    /// </summary>
+    private string DescribeMissingJob(string jobId) =>
+        jobDefinitions.FirstOrDefault(d => d.JobId == jobId)?.JobId ?? UnknownJobLabel;
 
     private IReadOnlyList<JobExecutionOutput> GetRecentExecutions(RecurringJobDto job)
     {

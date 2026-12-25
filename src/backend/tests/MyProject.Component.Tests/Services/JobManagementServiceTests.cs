@@ -38,6 +38,7 @@ public class JobManagementServiceTests : IDisposable
     private readonly IStorageConnection _connection;
     private readonly IAuditService _auditService;
     private readonly IRecurringJobDefinition[] _definitions;
+    private readonly CapturingLogger<JobManagementService> _logger = new();
     private readonly JobManagementService _sut;
 
     public JobManagementServiceTests()
@@ -80,7 +81,7 @@ public class JobManagementServiceTests : IDisposable
     /// </summary>
     private JobManagementService CreateService(MyProjectDbContext dbContext) =>
         new(
-            Substitute.For<ILogger<JobManagementService>>(),
+            _logger,
             dbContext,
             _jobManager,
             _jobStorage,
@@ -747,6 +748,94 @@ public class JobManagementServiceTests : IDisposable
             .WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(pause.IsSuccess);
     }
+
+    #endregion
+
+    #region Logging
+
+    [Theory]
+    [InlineData("trigger")]
+    [InlineData("remove")]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    public async Task Mutation_UnrecognizedJobId_IsNotWrittenToLogs(string mutation)
+    {
+        const string forgedId = "job\r\nforged-entry";
+
+        var result = await MutateAsync(mutation, forgedId);
+
+        Assert.Equal(ErrorMessages.Jobs.NotFound, result.Error);
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Equal(
+            $"Attempted to {mutation} non-existent job '{JobManagementService.UnknownJobLabel}'", entry.Message);
+        Assert.Equal(JobManagementService.UnknownJobLabel, LoggedJobId(entry));
+    }
+
+    [Theory]
+    [InlineData("trigger")]
+    [InlineData("remove")]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    public async Task Mutation_DefinedJobNotScheduled_LogsIdFromDefinition(string mutation)
+    {
+        var result = await MutateAsync(mutation, CopyOf(_jobId));
+
+        Assert.Equal(ErrorMessages.Jobs.NotFound, result.Error);
+        Assert.Same(_jobId, LoggedJobId(Assert.Single(_logger.Entries)));
+    }
+
+    [Theory]
+    [InlineData("trigger", false, LogLevel.Information)]
+    [InlineData("remove", false, LogLevel.Warning)]
+    [InlineData("pause", false, LogLevel.Information)]
+    [InlineData("pause", true, LogLevel.Debug)]
+    [InlineData("resume", true, LogLevel.Information)]
+    [InlineData("resume", false, LogLevel.Debug)]
+    public async Task Mutation_ScheduledJob_LogsIdFromScheduler(string mutation, bool isPaused, LogLevel level)
+    {
+        RegisterJob();
+        if (isPaused)
+        {
+            await MarkPausedAsync();
+        }
+
+        var result = await MutateAsync(mutation, CopyOf(_jobId));
+
+        // Equal text either way, so only the instance shows that the caller's string is not the one logged
+        Assert.True(result.IsSuccess);
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(level, entry.Level);
+        Assert.Same(_jobId, LoggedJobId(entry));
+    }
+
+    [Fact]
+    public async Task TriggerJob_SchedulerFails_LogsIdFromScheduler()
+    {
+        RegisterJob();
+        _jobManager.When(m => m.Trigger(_jobId)).Do(_ => throw new InvalidOperationException("storage down"));
+
+        await _sut.TriggerJobAsync(_callerId, CopyOf(_jobId));
+
+        var entry = Assert.Single(_logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Same(_jobId, LoggedJobId(entry));
+    }
+
+    private Task<Result> MutateAsync(string mutation, string jobId) => mutation switch
+    {
+        "trigger" => _sut.TriggerJobAsync(_callerId, jobId),
+        "remove" => _sut.RemoveJobAsync(_callerId, jobId),
+        "pause" => _sut.PauseJobAsync(_callerId, jobId),
+        "resume" => _sut.ResumeJobAsync(_callerId, jobId),
+        _ => throw new ArgumentOutOfRangeException(nameof(mutation), mutation, null)
+    };
+
+    /// <summary>Returns an equal but distinct string, standing in for an id bound from a request.</summary>
+    private static string CopyOf(string value) => new(value.AsSpan());
+
+    private static object? LoggedJobId(CapturedLogEntry entry) =>
+        Assert.Single(entry.Values, v => v.Key == "JobId").Value;
 
     #endregion
 
