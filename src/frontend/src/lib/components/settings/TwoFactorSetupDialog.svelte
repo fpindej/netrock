@@ -19,6 +19,9 @@
 
 	let { open = $bindable(), onEnabled }: Props = $props();
 
+	const uid = $props.id();
+	const otpInputId = `${uid}-otp`;
+
 	let isLoading = $state(false);
 	let isVerifying = $state(false);
 	let sharedKey = $state('');
@@ -165,7 +168,7 @@
 						<div class="flex justify-center rounded-lg border bg-white p-3">
 							<img
 								src={qrDataUrl}
-								alt="Two-factor authentication setup QR code"
+								alt={m.settings_twoFactor_qrAlt()}
 								class="h-36 w-36 sm:h-48 sm:w-48"
 							/>
 						</div>
@@ -177,7 +180,13 @@
 							<code class="flex-1 rounded-md bg-muted px-3 py-1.5 font-mono text-sm break-all">
 								{sharedKey}
 							</code>
-							<Button variant="outline" size="icon" onclick={copyKey}>
+							<Button
+								variant="outline"
+								size="icon"
+								class="size-11"
+								aria-label={m.settings_twoFactor_copyKey()}
+								onclick={copyKey}
+							>
 								{#if keyCopied}
 									<Check class="h-4 w-4" />
 								{:else}
@@ -189,8 +198,10 @@
 
 					<form onsubmit={verifyCode} class="space-y-3">
 						<div class="flex flex-col items-center gap-2">
-							<Label>{m.settings_twoFactor_verifyCode()}</Label>
+							<Label for={otpInputId}>{m.settings_twoFactor_verifyCode()}</Label>
 							<InputOTP.Root
+								inputId={otpInputId}
+								class="overflow-clip [overflow-clip-margin:4px]"
 								maxlength={6}
 								inputmode="numeric"
 								autocomplete="one-time-code"
@@ -201,13 +212,13 @@
 								{#snippet children({ cells })}
 									<InputOTP.Group>
 										{#each cells.slice(0, 3) as cell (cell)}
-											<InputOTP.Slot {cell} />
+											<InputOTP.Slot {cell} class="max-[360px]:w-8" />
 										{/each}
 									</InputOTP.Group>
 									<InputOTP.Separator />
 									<InputOTP.Group>
 										{#each cells.slice(3, 6) as cell (cell)}
-											<InputOTP.Slot {cell} />
+											<InputOTP.Slot {cell} class="max-[360px]:w-8" />
 										{/each}
 									</InputOTP.Group>
 								{/snippet}
