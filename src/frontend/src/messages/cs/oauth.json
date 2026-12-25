@@ -57,6 +57,21 @@
 	"admin_oauthProviders_toggleEnabled": "Přepnout stav poskytovatele",
 	"admin_oauthProviders_providerEnabled": "Tento poskytovatel je zapnutý pro externí přihlášení.",
 	"admin_oauthProviders_providerDisabled": "Tento poskytovatel je vypnutý.",
+	"admin_oauthProviders_disableTitle": "Vypnout {provider}?",
+	"admin_oauthProviders_disableDescription": [
+		{
+			"declarations": ["input count", "input provider", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} uživatel se může přihlásit pouze přes {provider}. Dokud si nenastaví heslo přes odkaz Zapomenuté heslo, nebude se moci přihlásit.",
+				"countPlural=few": "{count} uživatelé se mohou přihlásit pouze přes {provider}. Dokud si nenastaví heslo přes odkaz Zapomenuté heslo, nebudou se moci přihlásit.",
+				"countPlural=many": "{count} uživatele se může přihlásit pouze přes {provider}. Dokud si nenastaví heslo přes odkaz Zapomenuté heslo, nebude se moci přihlásit.",
+				"countPlural=other": "{count} uživatelů se může přihlásit pouze přes {provider}. Dokud si nenastaví heslo přes odkaz Zapomenuté heslo, nebude se moci přihlásit."
+			}
+		}
+	],
+	"admin_oauthProviders_disableConfirm": "Vypnout",
+	"admin_oauthProviders_dependentUsersError": "Nepodařilo se ověřit, kteří uživatelé na tomto poskytovateli závisí, proto se nic neuložilo. Zkuste to prosím znovu.",
 	"admin_oauthProviders_testConnection": "Otestovat připojení",
 	"admin_oauthProviders_testConnectionSuccess": "Připojení úspěšné. Přihlašovací údaje jsou platné.",
 	"admin_oauthProviders_testConnectionError": "Test připojení selhal.",

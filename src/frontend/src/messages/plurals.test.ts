@@ -93,3 +93,20 @@ describe('admin_roles_moreCount plural forms', () => {
 		expect(m.admin_roles_moreCount({ count: 5 }, { locale: 'cs' })).toBe('a 5 dalších');
 	});
 });
+
+describe('admin_oauthProviders_disableDescription plural forms', () => {
+	const text = (count: number, locale: 'en' | 'cs') =>
+		m.admin_oauthProviders_disableDescription({ count, provider: 'Google' }, { locale });
+
+	it('uses one and other in English', () => {
+		expect(text(1, 'en')).toContain('1 user can sign in only through Google.');
+		expect(text(2, 'en')).toContain('2 users can sign in only through Google.');
+	});
+
+	it('uses one, few, many and other in Czech', () => {
+		expect(text(1, 'cs')).toContain('1 uživatel se může přihlásit pouze přes Google.');
+		expect(text(3, 'cs')).toContain('3 uživatelé se mohou přihlásit pouze přes Google.');
+		expect(text(5, 'cs')).toContain('5 uživatelů se může přihlásit pouze přes Google.');
+		expect(text(1.5, 'cs')).toContain('1.5 uživatele se může přihlásit pouze přes Google.');
+	});
+});

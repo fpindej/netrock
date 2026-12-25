@@ -90,6 +90,69 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
 
     #endregion
 
+    #region GetDependentUsers
+
+    [Fact]
+    public async Task GetDependentUsers_WithViewPermission_ReturnsOnlyCount()
+    {
+        _factory.ProviderConfigService.GetDependentUserCountAsync("Google", Arg.Any<CancellationToken>())
+            .Returns(Result<int>.Success(3));
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/oauth-providers/Google/dependent-users",
+                TestAuth.WithPermissions(AppPermissions.OAuthProviders.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("""{"count":3}""", await response.Content.ReadAsStringAsync());
+        var body = await response.Content.ReadFromJsonAsync<OAuthProviderDependentUsersContract>();
+        Assert.Equal(new OAuthProviderDependentUsersContract(3), body);
+    }
+
+    [Fact]
+    public async Task GetDependentUsers_UnknownProvider_Returns400()
+    {
+        _factory.ProviderConfigService.GetDependentUserCountAsync("Unknown", Arg.Any<CancellationToken>())
+            .Returns(Result<int>.Failure(ErrorMessages.ExternalAuth.UnknownProvider, ErrorType.Validation));
+
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/oauth-providers/Unknown/dependent-users",
+                TestAuth.WithPermissions(AppPermissions.OAuthProviders.View)));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.ExternalAuth.UnknownProvider);
+    }
+
+    [Fact]
+    public async Task GetDependentUsers_Unauthenticated_Returns401()
+    {
+        var response = await _client.GetAsync("/api/v1/admin/oauth-providers/Google/dependent-users");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetDependentUsers_WithoutViewPermission_Returns403()
+    {
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/oauth-providers/Google/dependent-users",
+                TestAuth.WithPermissions(AppPermissions.Users.View)));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await _factory.ProviderConfigService.DidNotReceive()
+            .GetDependentUserCountAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetDependentUsers_InvalidProviderNameFormat_Returns404()
+    {
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/oauth-providers/invalid-name!/dependent-users",
+                TestAuth.WithPermissions(AppPermissions.OAuthProviders.View)));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    #endregion
+
     #region UpdateProvider
 
     [Fact]

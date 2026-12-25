@@ -16,6 +16,15 @@ public interface IProviderConfigService
     Task<IReadOnlyList<ProviderConfigOutput>> GetAllAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Counts the users whose only sign-in method is the given provider: a login for it, no password and no login
+    /// for any other provider. The count is read from the database on every call.
+    /// </summary>
+    /// <param name="provider">The provider name (e.g. "Google").</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>The number of dependent users, or a failure when the provider is unknown.</returns>
+    Task<Result<int>> GetDependentUserCountAsync(string provider, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Returns decrypted credentials for the given provider, or null if not configured or disabled.
     /// </summary>
     /// <param name="provider">The provider name (e.g. "Google").</param>

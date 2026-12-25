@@ -85,6 +85,28 @@ internal sealed class ProviderConfigService(
     }
 
     /// <inheritdoc />
+    public async Task<Result<int>> GetDependentUserCountAsync(string provider, CancellationToken cancellationToken)
+    {
+        var knownProvider = providers.FirstOrDefault(
+            p => string.Equals(p.Name, provider, StringComparison.OrdinalIgnoreCase));
+
+        if (knownProvider is null)
+        {
+            return Result<int>.Failure(ErrorMessages.ExternalAuth.UnknownProvider, ErrorType.Validation);
+        }
+
+        var canonicalName = knownProvider.Name;
+
+        var count = await dbContext.Users.CountAsync(
+            u => u.PasswordHash == null
+                 && dbContext.UserLogins.Any(l => l.UserId == u.Id && l.LoginProvider == canonicalName)
+                 && !dbContext.UserLogins.Any(l => l.UserId == u.Id && l.LoginProvider != canonicalName),
+            cancellationToken);
+
+        return Result<int>.Success(count);
+    }
+
+    /// <inheritdoc />
     public async Task<ProviderCredentialsOutput?> GetCredentialsAsync(
         string provider, CancellationToken cancellationToken)
     {
