@@ -7,10 +7,12 @@
 	"audit_trail_restricted": "Nemůžete zobrazit audit uživatele na stejné nebo vyšší úrovni, než je ta vaše.",
 	"audit_trail_noPermission": "Nemáte oprávnění k zobrazení auditu tohoto uživatele.",
 	"audit_trail_notFound": "Tohoto uživatele se nepodařilo najít. Mohl být smazán.",
-	"audit_trail_loadError": "Nepodařilo se načíst audit. Zkuste to prosím později.",
+	"audit_trail_loadError": "Nepodařilo se načíst audit.",
 
 	"audit_timeline_loadMore": "Zobrazit starší události",
 	"audit_timeline_loading": "Načítání...",
+	"audit_timeline_loadMoreError": "Nepodařilo se načíst starší události. Zkuste to prosím znovu.",
+	"audit_timeline_retry": "Zkusit znovu",
 
 	"audit_detail_title": "Detail události",
 	"audit_detail_action": "Akce",
@@ -28,6 +30,7 @@
 	"settings_activityLog_title": "Historie aktivit",
 	"settings_activityLog_description": "Nedávná aktivita na vašem účtu.",
 	"settings_activityLog_empty": "Zatím žádná aktivita.",
+	"settings_activityLog_loadError": "Nepodařilo se načíst vaši aktivitu.",
 
 	"audit_action_loginSuccess": "Přihlášení",
 	"audit_action_loginFailure": "Přihlášení selhalo",

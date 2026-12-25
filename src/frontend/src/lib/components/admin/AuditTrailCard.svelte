@@ -2,9 +2,11 @@
 	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
 	import * as Dialog from '#lib/components/ui/dialog';
+	import { Button } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Timeline, TimelineItem } from '#lib/components/ui/timeline';
-	import { browserClient, getErrorCode } from '#lib/api';
+	import { browserClient } from '#lib/api';
+	import { createAuditTimeline } from '#lib/state';
 	import { History, Lock, TriangleAlert, UserX } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import type { AuditEvent } from '#lib/types';
@@ -13,11 +15,7 @@
 		getAuditActionVariant,
 		formatAuditDateFull
 	} from '#lib/utils/audit.ts';
-	import {
-		getAuditTrailRestriction,
-		isAuditTrailLoadFailure,
-		type AuditTrailRestriction
-	} from '#lib/utils/roles.ts';
+	import { getAuditTrailRestriction, type AuditTrailRestriction } from '#lib/utils/roles.ts';
 	import AuditEventButton from './AuditEventButton.svelte';
 
 	interface Props {
@@ -37,75 +35,24 @@
 		permission: m.audit_trail_noPermission
 	};
 
-	let events = $state<AuditEvent[]>([]);
-	let loading = $state(true);
-	let forbidden = $state(false);
-	/** The error `code` of the 403 that set `forbidden`; it only picks the restricted message. */
-	let forbiddenCode = $state<string | null>(null);
-	let notFound = $state(false);
-	let loadFailed = $state(false);
+	const pageSize = 15;
+
+	const timeline = createAuditTimeline((pageNumber) =>
+		browserClient.GET('/api/v1/admin/users/{id}/audit', {
+			params: { path: { id: userId }, query: { pageNumber, pageSize } }
+		})
+	);
+
 	let restriction = $derived.by((): AuditTrailRestriction | null => {
 		// A skipped fetch is always the rank case: the server's canViewAuditTrail only denies on rank
 		if (!canView) return 'rank';
-		return forbidden ? getAuditTrailRestriction(forbiddenCode) : null;
+		// Any 403 shows the restricted state; its code only picks the message
+		return timeline.failure?.kind === 'forbidden'
+			? getAuditTrailRestriction(timeline.failure.code)
+			: null;
 	});
-	let loadingMore = $state(false);
-	let hasMore = $state(false);
-	let pageNumber = $state(1);
 	let selectedEvent = $state<AuditEvent | null>(null);
 	let dialogOpen = $state(false);
-
-	const pageSize = 15;
-
-	async function loadEvents(page: number, append: boolean = false): Promise<void> {
-		if (append) {
-			loadingMore = true;
-		} else {
-			loading = true;
-			// A fresh load must not show the previous user's outcome or events, neither while it
-			// is in flight nor after it fails. Write-only here: this runs synchronously inside
-			// the $effect, so reading these would make them dependencies and re-trigger the fetch.
-			forbidden = false;
-			forbiddenCode = null;
-			notFound = false;
-			loadFailed = false;
-			events = [];
-		}
-
-		const { data, error, response } = await browserClient.GET('/api/v1/admin/users/{id}/audit', {
-			params: {
-				path: { id: userId },
-				query: { pageNumber: page, pageSize: pageSize }
-			}
-		});
-
-		// Any 403 shows the restricted state; its code only picks the message
-		forbidden = response.status === 403;
-		forbiddenCode = response.status === 403 ? getErrorCode(error) : null;
-		// The user was deleted after the page loaded (unknown ids never reach this card)
-		notFound = response.status === 404;
-		// Any other failure is reported, never shown as an empty trail. A failed "show older"
-		// request keeps the events already shown, and its button stays available to retry.
-		loadFailed = !append && isAuditTrailLoadFailure(response.status);
-
-		if (data) {
-			const newEvents = data.items;
-			if (append) {
-				events = [...events, ...newEvents];
-			} else {
-				events = newEvents;
-			}
-			pageNumber = data.pageNumber;
-			hasMore = data.hasNextPage;
-		}
-
-		loading = false;
-		loadingMore = false;
-	}
-
-	function loadMore(): void {
-		loadEvents(pageNumber + 1, true);
-	}
 
 	function openDetail(event: AuditEvent): void {
 		selectedEvent = event;
@@ -123,8 +70,18 @@
 	}
 
 	$effect(() => {
-		// loadEvents reads userId synchronously (in params), so $effect tracks it automatically.
-		if (canView) loadEvents(1);
+		if (!canView) return;
+		// Reads userId synchronously, so another user's id reloads the trail
+		void timeline.load();
+		return timeline.reset;
+	});
+
+	$effect(() => {
+		// The dialog must not outlive the trail it was opened from
+		if (timeline.events.length === 0) {
+			dialogOpen = false;
+			selectedEvent = null;
+		}
 	});
 </script>
 
@@ -136,28 +93,34 @@
 	<Card.Content>
 		{#if restriction}
 			<EmptyState icon={Lock} message={restrictionMessages[restriction]()} />
-		{:else if loading}
+		{:else if timeline.loading}
 			<LoadingSpinner />
-		{:else if notFound}
+		{:else if timeline.failure?.kind === 'notFound'}
 			<EmptyState icon={UserX} message={m.audit_trail_notFound()} />
-		{:else if loadFailed}
-			<EmptyState icon={TriangleAlert} message={m.audit_trail_loadError()} />
-		{:else if events.length === 0}
+		{:else if timeline.failure}
+			<EmptyState icon={TriangleAlert} message={m.audit_trail_loadError()}>
+				{#snippet action()}
+					<Button variant="outline" class="min-h-11" onclick={timeline.load}>
+						{m.audit_timeline_retry()}
+					</Button>
+				{/snippet}
+			</EmptyState>
+		{:else if timeline.events.length === 0}
 			<EmptyState icon={History} message={m.audit_trail_empty()} />
 		{:else}
 			<Timeline>
-				{#each events as event, i (event.id)}
+				{#each timeline.events as event, i (event.id)}
 					<TimelineItem
 						variant={getAuditActionVariant(event.action)}
-						isLast={i === events.length - 1 && !hasMore}
+						isLast={i === timeline.events.length - 1 && !timeline.hasMore}
 					>
 						<AuditEventButton {event} onclick={() => openDetail(event)} />
 					</TimelineItem>
 				{/each}
 			</Timeline>
 
-			{#if hasMore}
-				<AuditLoadMoreButton loading={loadingMore} onclick={loadMore} />
+			{#if timeline.hasMore}
+				<AuditLoadMoreButton loading={timeline.loadingMore} onclick={timeline.loadMore} />
 			{/if}
 		{/if}
 	</Card.Content>

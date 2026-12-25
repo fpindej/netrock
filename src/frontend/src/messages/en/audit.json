@@ -7,10 +7,12 @@
 	"audit_trail_restricted": "You cannot view the audit trail of a user at or above your level.",
 	"audit_trail_noPermission": "You do not have permission to view this user's audit trail.",
 	"audit_trail_notFound": "This user could not be found. They may have been deleted.",
-	"audit_trail_loadError": "Could not load the audit trail. Please try again later.",
+	"audit_trail_loadError": "Could not load the audit trail.",
 
 	"audit_timeline_loadMore": "Show older events",
 	"audit_timeline_loading": "Loading...",
+	"audit_timeline_loadMoreError": "Could not load older events. Please try again.",
+	"audit_timeline_retry": "Try again",
 
 	"audit_detail_title": "Event Details",
 	"audit_detail_action": "Action",
@@ -28,6 +30,7 @@
 	"settings_activityLog_title": "Activity Log",
 	"settings_activityLog_description": "Recent activity on your account.",
 	"settings_activityLog_empty": "No activity recorded yet.",
+	"settings_activityLog_loadError": "Could not load your activity.",
 
 	"audit_action_loginSuccess": "Signed in",
 	"audit_action_loginFailure": "Sign-in failed",

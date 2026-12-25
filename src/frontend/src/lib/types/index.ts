@@ -21,6 +21,7 @@ export type CreateRoleRequest = components['schemas']['CreateRoleRequest'];
 export type UpdateRoleRequest = components['schemas']['UpdateRoleRequest'];
 export type PermissionGroup = components['schemas']['PermissionGroupResponse'];
 export type AuditEvent = components['schemas']['AuditEventResponse'];
+export type AuditEventPage = components['schemas']['ListAuditEventsResponse'];
 export type Job = components['schemas']['RecurringJobResponse'];
 export type JobDetail = components['schemas']['RecurringJobDetailResponse'];
 export type JobExecution = components['schemas']['JobExecutionResponse'];
