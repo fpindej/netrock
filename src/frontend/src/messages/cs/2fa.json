@@ -53,6 +53,7 @@
 	"settings_twoFactor_regenerateDescription": "Pro vygenerování nových obnovovacích kódů zadejte heslo. Staré kódy přestanou fungovat.",
 	"settings_twoFactor_regenerateConfirm": "Přegenerovat kódy",
 	"settings_twoFactor_regenerateError": "Nepodařilo se přegenerovat obnovovací kódy",
+	"settings_twoFactor_recoveryCodesFailed": "Nové obnovovací kódy se nepodařilo uložit. Zkuste to prosím znovu.",
 	"settings_twoFactor_password": "Heslo",
 	"settings_twoFactor_passwordPlaceholder": "Zadejte své heslo",
 

@@ -3561,7 +3561,7 @@ export interface operations {
 					'application/json': components['schemas']['TwoFactorVerifySetupResponse'];
 				};
 			};
-			/** @description If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), or the password is wrong (auth_password_incorrect) */
+			/** @description If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), the password is wrong (auth_password_incorrect), or the new codes could not be saved (two_factor_recovery_codes_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;

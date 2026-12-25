@@ -69,6 +69,7 @@ public static class ErrorMessages
         public static readonly Error AlreadyEnabled = new("two_factor_already_enabled", "Two-factor authentication is already enabled.");
         public static readonly Error NotEnabled = new("two_factor_not_enabled", "Two-factor authentication is not enabled.");
         public static readonly Error DisableFailed = new("two_factor_disable_failed", "Failed to disable two-factor authentication.");
+        public static readonly Error RecoveryCodesFailed = new("two_factor_recovery_codes_failed", "Failed to save new recovery codes. Please try again.");
         public static readonly Error ChallengeNotFound = new("two_factor_challenge_not_found", "Two-factor challenge not found or expired.");
         public static readonly Error ChallengeLocked = new("two_factor_challenge_locked", "Too many failed attempts. Please log in again.");
         public static readonly Error RecoveryCodeInvalid = new("two_factor_recovery_code_invalid", "The recovery code is invalid.");

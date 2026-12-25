@@ -29,6 +29,7 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	two_factor_already_enabled: m.settings_twoFactor_alreadyEnabled,
 	two_factor_not_enabled: m.settings_twoFactor_notEnabled,
 	two_factor_disable_failed: m.settings_twoFactor_disableError,
+	two_factor_recovery_codes_failed: m.settings_twoFactor_recoveryCodesFailed,
 	two_factor_challenge_not_found: m.auth_twoFactor_challengeNotFound,
 	two_factor_challenge_locked: m.auth_twoFactor_challengeLocked,
 	two_factor_recovery_code_invalid: m.auth_twoFactor_invalidRecoveryCode,
