@@ -67,7 +67,7 @@ internal sealed class JobManagementService(
 
         var result = recurringJobs.Select(job => new RecurringJobOutput(
             Id: job.Id,
-            Cron: PausedJobCrons.ContainsKey(job.Id) ? PausedJobCrons[job.Id] : job.Cron,
+            Cron: PausedJobCrons.TryGetValue(job.Id, out var pausedCron) ? pausedCron : job.Cron,
             NextExecution: job.NextExecution.HasValue
                 ? new DateTimeOffset(job.NextExecution.Value, TimeSpan.Zero)
                 : null,
@@ -75,7 +75,7 @@ internal sealed class JobManagementService(
                 ? new DateTimeOffset(job.LastExecution.Value, TimeSpan.Zero)
                 : null,
             LastStatus: job.LastJobState,
-            IsPaused: PausedJobCrons.ContainsKey(job.Id),
+            IsPaused: pausedCron is not null,
             CreatedAt: job.CreatedAt.HasValue
                 ? new DateTimeOffset(job.CreatedAt.Value, TimeSpan.Zero)
                 : null
@@ -96,8 +96,7 @@ internal sealed class JobManagementService(
             return Task.FromResult(Result<RecurringJobDetailOutput>.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound));
         }
 
-        var isPaused = PausedJobCrons.ContainsKey(job.Id);
-        var displayCron = isPaused ? PausedJobCrons[job.Id] : job.Cron;
+        var displayCron = PausedJobCrons.TryGetValue(job.Id, out var pausedCron) ? pausedCron : job.Cron;
 
         var executionHistory = GetRecentExecutions(job);
 
@@ -111,7 +110,7 @@ internal sealed class JobManagementService(
                 ? new DateTimeOffset(job.LastExecution.Value, TimeSpan.Zero)
                 : null,
             LastStatus: job.LastJobState,
-            IsPaused: isPaused,
+            IsPaused: pausedCron is not null,
             CreatedAt: job.CreatedAt.HasValue
                 ? new DateTimeOffset(job.CreatedAt.Value, TimeSpan.Zero)
                 : null,

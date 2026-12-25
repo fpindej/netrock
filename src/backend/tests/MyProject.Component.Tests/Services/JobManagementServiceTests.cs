@@ -101,11 +101,11 @@ public class JobManagementServiceTests : IDisposable
     }
 
     /// <summary>Makes <see cref="_jobId"/> a registered recurring job in the stubbed Hangfire storage.</summary>
-    private void RegisterJob()
+    private void RegisterJob(string cron = OriginalCron)
     {
         _registeredJobIds.Add(_jobId);
         _connection.GetAllEntriesFromHash($"recurring-job:{_jobId}")
-            .Returns(new Dictionary<string, string> { ["Cron"] = OriginalCron });
+            .Returns(new Dictionary<string, string> { ["Cron"] = cron });
     }
 
     /// <summary>Makes a removal take the job out of the stubbed Hangfire storage, as the real scheduler does.</summary>
@@ -180,6 +180,56 @@ public class JobManagementServiceTests : IDisposable
             targetEntityId: Arg.Any<Guid?>(),
             metadata: Arg.Any<string?>(),
             ct: Arg.Any<CancellationToken>());
+
+    #region Read
+
+    [Fact]
+    public async Task GetRecurringJobs_PausedAndActiveJobs_ReportsMatchingCronAndPauseFlag()
+    {
+        const string activeCron = "0 4 * * *";
+        RegisterJob(JobManagementService.NeverCron);
+        _registeredJobIds.Add(_otherJobId);
+        _connection.GetAllEntriesFromHash($"recurring-job:{_otherJobId}")
+            .Returns(new Dictionary<string, string> { ["Cron"] = activeCron });
+        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
+
+        var jobs = await _sut.GetRecurringJobsAsync();
+
+        Assert.Equal(2, jobs.Count);
+        var paused = Assert.Single(jobs, j => j.Id == _jobId);
+        Assert.True(paused.IsPaused);
+        Assert.Equal(OriginalCron, paused.Cron);
+        var active = Assert.Single(jobs, j => j.Id == _otherJobId);
+        Assert.False(active.IsPaused);
+        Assert.Equal(activeCron, active.Cron);
+    }
+
+    [Fact]
+    public async Task GetRecurringJobDetail_PausedJob_ReturnsOriginalCronAndPaused()
+    {
+        RegisterJob(JobManagementService.NeverCron);
+        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
+
+        var result = await _sut.GetRecurringJobDetailAsync(_jobId);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value.IsPaused);
+        Assert.Equal(OriginalCron, result.Value.Cron);
+    }
+
+    [Fact]
+    public async Task GetRecurringJobDetail_ActiveJob_ReturnsStoredCronAndNotPaused()
+    {
+        RegisterJob();
+
+        var result = await _sut.GetRecurringJobDetailAsync(_jobId);
+
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Value.IsPaused);
+        Assert.Equal(OriginalCron, result.Value.Cron);
+    }
+
+    #endregion
 
     #region TriggerJob
 
