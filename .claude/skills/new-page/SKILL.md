@@ -13,7 +13,7 @@ Route groups: `(app)` is authenticated (the default), `(public)` is unauthentica
 ## Page
 
 - `svelte:head` uses `m.meta_titleTemplate({ title: m.meta_<page>_title() })` and `m.meta_<page>_description()`.
-- Server data loads in `+page.server.ts` through `createApiClient(fetch, url.origin)`. Check `response.ok` and `throw error(response.status, getErrorMessage(apiError, m.serverError_*()))`. Then narrow the primary entity once with `if (!data) throw error(500, m.serverError_*())` (an ok response without a body) and return it as is, with no `?? []` or `?.` fallbacks on required fields. `user` comes from `await parent()`; do not return it again.
+- Server data loads in `+page.server.ts` through `createApiClient(fetch, url.origin)`. When `response.ok` is false, use `throw error(response.status, m.serverError_*())`. Keep backend `detail` and `title` out of the error body because SvelteKit serializes it into page data. Then narrow the primary entity once with `if (!data) throw error(500, m.serverError_*())` (an ok response without a body) and return it as is, with no `?? []` or `?.` fallbacks on required fields. `user` comes from `await parent()`; do not return it again.
 - New response schemas get a type alias in `src/frontend/src/lib/types/index.ts` after /gen-types (`.claude/skills/gen-types/SKILL.md`).
 - i18n keys go in the page's feature file under `src/frontend/src/messages/{en,cs}/` (every locale). Nav labels are `nav_*` keys in that feature file (for example `nav_adminJobs` in `jobs.json`, `nav_settings` in `core.json`). A new feature file must also be listed in the `pathPattern` of `src/frontend/project.inlang/settings.json`.
 

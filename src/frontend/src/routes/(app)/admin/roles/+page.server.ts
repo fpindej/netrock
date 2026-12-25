@@ -1,4 +1,4 @@
-import { createApiClient, getErrorMessage } from '#lib/api';
+import { createApiClient } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '#lib/config';
 import { hasPermission } from '#lib/utils';
@@ -20,10 +20,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	]);
 
 	if (!rolesResult.response.ok) {
-		throw error(
-			rolesResult.response.status,
-			getErrorMessage(rolesResult.error, m.serverError_failedToLoadRoles())
-		);
+		throw error(rolesResult.response.status, m.serverError_failedToLoadRoles());
 	}
 	// An ok response without a body leaves nothing to render.
 	if (!rolesResult.data) throw error(500, m.serverError_failedToLoadRoles());
