@@ -4,11 +4,13 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { FieldError } from '#lib/components/common';
+	import RecoveryCodesPanel, { RECOVERY_CODES_DIALOG_CLASS } from './RecoveryCodesPanel.svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
-	import { createFieldShakes, createCooldown } from '#lib/state';
-	import { Copy, Check, Loader2 } from '@lucide/svelte';
+	import { createFieldShakes, createCooldown, createRecoveryCodes } from '#lib/state';
+	import { cn } from '#lib/utils';
+	import { Loader2 } from '@lucide/svelte';
 
 	interface Props {
 		open: boolean;
@@ -16,26 +18,23 @@
 
 	let { open = $bindable() }: Props = $props();
 
-	type Step = 'password' | 'codes';
-
-	let step = $state<Step>('password');
 	let password = $state('');
 	let isLoading = $state(false);
 	let fieldErrors = $state<Record<string, string>>({});
 	let generalError = $state('');
-	let recoveryCodes = $state<string[]>([]);
-	let codesCopied = $state(false);
 	const fieldShakes = createFieldShakes();
+	const recovery = createRecoveryCodes();
 	const cooldown = createCooldown();
+
+	// Also while the request runs: the server may already have replaced the old codes
+	let locked = $derived(isLoading || recovery.visible);
 
 	$effect(() => {
 		if (open) {
-			step = 'password';
 			password = '';
 			fieldErrors = {};
 			generalError = '';
-			recoveryCodes = [];
-			codesCopied = false;
+			recovery.clear();
 		}
 	});
 
@@ -54,8 +53,7 @@
 			});
 
 			if (response.ok && data) {
-				recoveryCodes = data.recoveryCodes;
-				step = 'codes';
+				recovery.show(data.recoveryCodes);
 			} else {
 				handleMutationError(response, apiError, {
 					cooldown,
@@ -76,35 +74,29 @@
 			isLoading = false;
 		}
 	}
-
-	async function copyCodes() {
-		try {
-			await navigator.clipboard.writeText(recoveryCodes.join('\n'));
-			codesCopied = true;
-			toast.success(m.settings_twoFactor_codesCopied());
-			setTimeout(() => (codesCopied = false), 2000);
-		} catch {
-			toast.error(m.settings_twoFactor_copyFailed());
-		}
-	}
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-md">
+	<Dialog.Content
+		class={cn('sm:max-w-md', recovery.visible && RECOVERY_CODES_DIALOG_CLASS)}
+		escapeKeydownBehavior={locked ? 'ignore' : 'close'}
+		interactOutsideBehavior={locked ? 'ignore' : 'close'}
+		showCloseButton={!locked}
+	>
 		<Dialog.Header>
 			<Dialog.Title>
-				{step === 'codes'
+				{recovery.visible
 					? m.settings_twoFactor_recoveryCodesTitle()
 					: m.settings_twoFactor_regenerateTitle()}
 			</Dialog.Title>
-			<Dialog.Description>
-				{step === 'codes'
+			<Dialog.Description class={recovery.visible ? 'landscape-short:sr-only' : undefined}>
+				{recovery.visible
 					? m.settings_twoFactor_recoveryCodesDescription()
 					: m.settings_twoFactor_regenerateDescription()}
 			</Dialog.Description>
 		</Dialog.Header>
 
-		{#if step === 'password'}
+		{#if !recovery.visible}
 			<form
 				onsubmit={(e) => {
 					e.preventDefault();
@@ -154,30 +146,7 @@
 				</Dialog.Footer>
 			</form>
 		{:else}
-			<div class="space-y-4 py-4">
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					{#each recoveryCodes as recoveryCode (recoveryCode)}
-						<code class="rounded-md bg-muted px-3 py-2 text-center font-mono text-sm">
-							{recoveryCode}
-						</code>
-					{/each}
-				</div>
-
-				<Button variant="outline" class="w-full" onclick={copyCodes}>
-					{#if codesCopied}
-						<Check class="me-2 h-4 w-4" />
-					{:else}
-						<Copy class="me-2 h-4 w-4" />
-					{/if}
-					{m.settings_twoFactor_copyAll()}
-				</Button>
-			</div>
-
-			<Dialog.Footer>
-				<Button class="w-full" onclick={() => (open = false)}>
-					{m.settings_twoFactor_done()}
-				</Button>
-			</Dialog.Footer>
+			<RecoveryCodesPanel {recovery} onDone={() => (open = false)} />
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>
