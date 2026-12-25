@@ -3,10 +3,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 
 namespace MyProject.Architecture.Tests;
 
-/// <summary>
-/// Pins that production code never reads <c>IdentityError.Description</c>. Descriptions can embed the
-/// submitted email or username, so logs, exceptions and responses carry <c>IdentityError.Code</c> only.
-/// </summary>
+// Identity descriptions can contain the submitted email or username.
 public class IdentityErrorDescriptionTests
 {
     private const string IdentityErrorTypeName = "Microsoft.AspNetCore.Identity.IdentityError";
@@ -14,7 +11,6 @@ public class IdentityErrorDescriptionTests
     [Fact]
     public void IdentityErrorDescription_IsNeverRead() => Assert.Empty(FindMethodsReading("get_Description"));
 
-    /// <summary>Proves the scan sees reads inside log-call lambdas, so the check above cannot pass vacuously.</summary>
     [Fact]
     public void IdentityErrorCode_IsFoundByTheScan() =>
         Assert.Contains("MyProject.Infrastructure.Features.Authentication.Services.AuthenticationService.ChangePasswordAsync",
