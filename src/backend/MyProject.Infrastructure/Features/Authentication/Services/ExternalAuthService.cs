@@ -502,51 +502,86 @@ internal class ExternalAuthService(
         string provider, ExternalUserInfo externalUser,
         bool useCookies, CancellationToken cancellationToken)
     {
-        var user = new ApplicationUser
+        Guid? committingUserId = null;
+        Result<ApplicationUser> creation;
+        try
         {
-            UserName = externalUser.Email,
-            Email = externalUser.Email,
-            // HandleUnauthenticatedAsync admits only a provider-verified email
-            EmailConfirmed = true,
-            FirstName = externalUser.FirstName,
-            LastName = externalUser.LastName
-        };
+            creation = await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
 
-        var createResult = await userManager.CreateAsync(user);
-        if (!createResult.Succeeded)
+                // A lost commit acknowledgement can trigger a retry after the account was saved.
+                if (committingUserId is { } previousUserId
+                    && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
+                {
+                    return Result<ApplicationUser>.Success(committedUser);
+                }
+
+                var user = new ApplicationUser
+                {
+                    UserName = externalUser.Email,
+                    Email = externalUser.Email,
+                    // HandleUnauthenticatedAsync admits only a provider-verified email
+                    EmailConfirmed = true,
+                    FirstName = externalUser.FirstName,
+                    LastName = externalUser.LastName
+                };
+
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+                var createResult = await userManager.CreateAsync(user);
+                if (!createResult.Succeeded)
+                {
+                    logger.LogError("Failed to create user '{MaskedEmail}' from external provider {Provider}: {ErrorCodes}",
+                        PiiMasker.MaskEmail(externalUser.Email), provider,
+                        string.Join(", ", createResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
+                }
+
+                var loginResult = await userManager.AddLoginAsync(user,
+                    new UserLoginInfo(provider, externalUser.ProviderKey, provider));
+                if (!loginResult.Succeeded)
+                {
+                    logger.LogError("Failed to link provider {Provider} to a new user, rolling back: {ErrorCodes}",
+                        provider, string.Join(", ", loginResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
+                }
+
+                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
+                if (!roleResult.Succeeded)
+                {
+                    logger.LogError("Default role assignment failed for a new user from external provider {Provider}, rolling back: {ErrorCodes}",
+                        provider, string.Join(", ", roleResult.Errors.Select(e => e.Code)));
+                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
+                }
+
+                committingUserId = user.Id;
+                // Finish the commit and follow-up work even if the client disconnects.
+                await transaction.CommitAsync(CancellationToken.None);
+
+                return Result<ApplicationUser>.Success(user);
+            });
+        }
+        catch
         {
-            logger.LogError("Failed to create user '{MaskedEmail}' from external provider {Provider}: {ErrorCodes}",
-                PiiMasker.MaskEmail(externalUser.Email), provider,
-                string.Join(", ", createResult.Errors.Select(e => e.Code)));
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+
+        if (creation.IsFailure)
+        {
+            dbContext.ChangeTracker.Clear();
             return Result<ExternalCallbackOutput>.Failure(
-                ErrorMessages.ExternalAuth.ProviderError, ErrorType.Validation);
+                creation.Error ?? ErrorMessages.ExternalAuth.ProviderError,
+                creation.ErrorType ?? ErrorType.Validation);
         }
 
-        var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-        if (!roleResult.Succeeded)
-        {
-            logger.LogError("Failed to assign User role to externally created user {TargetUserId}", user.Id);
-        }
+        var createdUser = creation.Value;
 
-        var loginResult = await userManager.AddLoginAsync(user,
-            new UserLoginInfo(provider, externalUser.ProviderKey, provider));
+        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false, CancellationToken.None);
 
-        if (!loginResult.Succeeded)
-        {
-            logger.LogError("Failed to link provider {Provider} to newly created user {TargetUserId}: {ErrorCodes}",
-                provider, user.Id, string.Join(", ", loginResult.Errors.Select(e => e.Code)));
-
-            // Clean up the orphaned user - they have no password and no linked provider
-            await userManager.DeleteAsync(user);
-
-            return Result<ExternalCallbackOutput>.Failure(
-                ErrorMessages.ExternalAuth.ProviderError, ErrorType.Validation);
-        }
-
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe: false, cancellationToken);
-
-        await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: user.Id,
-            metadata: JsonSerializer.Serialize(new { provider }), ct: cancellationToken);
+        await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: createdUser.Id,
+            metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
         return Result<ExternalCallbackOutput>.Success(
             new ExternalCallbackOutput(tokens, IsNewUser: true, Provider: provider, IsLinkOnly: false));

@@ -1874,6 +1874,25 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateUser_RoleAssignFails_ReturnsFailureWithoutSideEffects()
+    {
+        _userManager.FindByEmailAsync("new@test.com").Returns((ApplicationUser?)null);
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
+            .Returns(IdentityResult.Success);
+        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User)
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+
+        var result = await _sut.CreateUserAsync(_callerId, new CreateUserInput("new@test.com", null, null));
+
+        Assert.Equal(ErrorMessages.Admin.CreateUserFailed, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        Assert.Empty(_dbContext.EmailTokens);
+        await _templatedEmailSender.DidNotReceiveWithAnyArgs()
+            .SendSafeAsync<InvitationModel>(default!, default!, default!, default);
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+    }
+
+    [Fact]
     public async Task CreateUser_SendsInvitationEmail_WithOpaqueToken()
     {
         _userManager.FindByEmailAsync("invite@test.com").Returns((ApplicationUser?)null);
