@@ -81,6 +81,7 @@
 	"error_default_title": "Computer Says No",
 	"error_default_description": "Something went wrong. We're not sure what, but it's probably not good.",
 	"error_goHome": "Go back home",
+	"error_tryAgain": "Try again",
 
 	"serverError_backendUnavailable": "Backend unavailable"
 }

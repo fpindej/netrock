@@ -81,6 +81,7 @@
 	"error_default_title": "Počítač říká ne",
 	"error_default_description": "Něco se pokazilo. Nejsme si jistí co, ale pravděpodobně to není dobré.",
 	"error_goHome": "Zpět na úvod",
+	"error_tryAgain": "Zkusit znovu",
 
 	"serverError_backendUnavailable": "Backend není dostupný"
 }
