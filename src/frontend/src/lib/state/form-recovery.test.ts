@@ -111,6 +111,21 @@ describe('createFormRecovery', () => {
 		expect(mountProfile().values).toEqual(SAVED);
 	});
 
+	it('does not revive expired edits on refresh or when editing a different storage slot', () => {
+		const form = mountProfile();
+		Object.assign(form.values, { firstName: 'Grace', bio: 'New' });
+		form.persist();
+		vi.advanceTimersByTime(FORM_RECOVERY_TTL_MS);
+
+		form.sync(ALICE, SAVED);
+		form.persist();
+		expect(stored.size).toBe(0);
+
+		form.values.firstName = 'Marie';
+		form.persist();
+		expect(mountProfile().values).toEqual({ ...SAVED, firstName: 'Marie' });
+	});
+
 	it('never shows or keeps the edits of another user', () => {
 		const form = mountProfile();
 		Object.assign(form.values, { firstName: 'Grace', bio: 'New' });

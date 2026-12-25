@@ -142,10 +142,21 @@ export function loadFormEdits<F extends RecoverableForm>(
 export function saveFormEdits<F extends RecoverableForm>(
 	form: F,
 	scope: RecoveryScope,
-	edits: FormEdits<RecoverableField<F>>
+	edits: FormEdits<RecoverableField<F>>,
+	previous?: FormEdits
 ): void {
 	const byField: FormEdits = edits;
 	for (const { draft, fields } of slots[form]) {
+		// A refresh or a change in another slot must not recreate expired edits.
+		if (
+			previous &&
+			fields.every(
+				(field) =>
+					byField[field]?.value === previous[field]?.value &&
+					byField[field]?.base === previous[field]?.base
+			)
+		)
+			continue;
 		const values: Record<string, string> = {};
 		for (const field of fields) {
 			const edit = byField[field];

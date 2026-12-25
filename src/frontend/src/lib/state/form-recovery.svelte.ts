@@ -23,6 +23,7 @@ export function createFormRecovery<F extends RecoverableForm>(
 	const values: Values = $state({ ...initial });
 	let baseline: Values = $state.raw({ ...initial });
 	let wasRestored = $state(false);
+	let previous: FormEdits<Field> | undefined;
 	let scope: RecoveryScope | null = null;
 
 	function getEdits(): FormEdits<Field> {
@@ -57,6 +58,7 @@ export function createFormRecovery<F extends RecoverableForm>(
 			scope = { ...next };
 			baseline = { ...saved };
 			if (isSameScope) return false;
+			previous = undefined;
 			wasRestored = hasEdits;
 			return hasEdits;
 		});
@@ -65,13 +67,16 @@ export function createFormRecovery<F extends RecoverableForm>(
 	/** Keeps the current edits; does nothing until the first `sync`. */
 	function persist(): void {
 		const edits = getEdits();
-		if (scope) saveFormEdits(form, scope, edits);
+		if (!scope) return;
+		saveFormEdits(form, scope, edits, previous);
+		previous = edits;
 	}
 
 	/** Marks `submitted` as saved. Anything typed since then stays an unsaved edit. */
 	function commit(submitted: Values): void {
 		baseline = { ...submitted };
 		wasRestored = false;
+		previous = undefined;
 		if (scope) clearFormEdits(form, scope);
 	}
 
@@ -79,6 +84,7 @@ export function createFormRecovery<F extends RecoverableForm>(
 	function discard(): void {
 		Object.assign(values, baseline);
 		wasRestored = false;
+		previous = undefined;
 		if (scope) clearFormEdits(form, scope);
 	}
 
