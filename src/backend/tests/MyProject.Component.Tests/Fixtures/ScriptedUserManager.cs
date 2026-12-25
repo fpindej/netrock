@@ -32,10 +32,18 @@ internal sealed class ScriptedUserManager(MyProjectDbContext context) : UserMana
     /// <summary>Gets how many authenticator codes were checked.</summary>
     public int CheckedTwoFactorCodes { get; private set; }
 
-    public override Task<bool> VerifyTwoFactorTokenAsync(ApplicationUser user, string tokenProvider, string token)
+    /// <summary>Gets or sets a step that runs before an authenticator code is checked.</summary>
+    public Func<Task>? BeforeTwoFactorCheck { get; set; }
+
+    public override async Task<bool> VerifyTwoFactorTokenAsync(ApplicationUser user, string tokenProvider, string token)
     {
+        if (BeforeTwoFactorCheck is { } beforeTwoFactorCheck)
+        {
+            await beforeTwoFactorCheck();
+        }
+
         CheckedTwoFactorCodes++;
-        return Task.FromResult(token == ValidTwoFactorCode);
+        return token == ValidTwoFactorCode;
     }
 
     public override async Task<IdentityResult> AddToRoleAsync(ApplicationUser user, string role)

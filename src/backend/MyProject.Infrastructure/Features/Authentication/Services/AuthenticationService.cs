@@ -97,10 +97,17 @@ internal class AuthenticationService(
         }
 
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
-        if (signInResult is { Succeeded: false, IsLockedOut: false }
-            && dbContext.Entry(user).State == EntityState.Modified)
+        if (LostUserSaveToAnotherRequest(user))
         {
-            signInResult = await RecoverUnsavedAttemptAsync(user);
+            if (signInResult.Succeeded)
+            {
+                // Only the password rehash was lost, and the next sign-in repeats it
+                await DiscardUnsavedUserEditAsync(user);
+            }
+            else
+            {
+                signInResult = await RecoverUnsavedAttemptAsync(user);
+            }
         }
 
         if (signInResult.IsLockedOut)
@@ -190,7 +197,7 @@ internal class AuthenticationService(
         // Not cancellable: the code was accepted, so the sign-in completes and is audited
         if (!await TryClaimChallengeAsync(challenge))
         {
-            return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
+            return await RejectUsedChallengeAsync(challenge);
         }
 
         var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
@@ -236,7 +243,7 @@ internal class AuthenticationService(
 
         if (!await TryClaimChallengeAsync(challenge))
         {
-            return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
+            return await RejectUsedChallengeAsync(challenge);
         }
 
         var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
@@ -569,6 +576,18 @@ internal class AuthenticationService(
     }
 
     /// <summary>
+    /// Whether Identity tried to save the user but another request had changed it first. The user store sets a new
+    /// concurrency stamp just before it saves. An edit without one was refused by Identity's validation instead (for
+    /// example after the allowed user name characters changed); it stays tracked and is saved with the audit event.
+    /// </summary>
+    private bool LostUserSaveToAnotherRequest(ApplicationUser user)
+    {
+        var entry = dbContext.Entry(user);
+        var stamp = entry.Property(u => u.ConcurrencyStamp);
+        return entry.State == EntityState.Modified && stamp.CurrentValue != stamp.OriginalValue;
+    }
+
+    /// <summary>
     /// Counts a wrong password again after Identity could not save the failed-access count because another request
     /// changed the user first, so that parallel guesses cannot share one count. Identity leaves the unsaved edit
     /// tracked, where it would also fail the save of the audit event.
@@ -602,13 +621,6 @@ internal class AuthenticationService(
             if (countResult.Succeeded)
             {
                 return await userManager.IsLockedOutAsync(user) ? SignInResult.LockedOut : SignInResult.Failed;
-            }
-
-            if (countResult.Errors.All(e => e.Code != nameof(IdentityErrorDescriber.ConcurrencyFailure)))
-            {
-                // Identity refuses to save a user that no longer passes its validation, for example after the allowed
-                // user name characters changed. The count stays tracked and is saved with the audit event.
-                return SignInResult.Failed;
             }
 
             await DiscardUnsavedUserEditAsync(user);
@@ -710,6 +722,14 @@ internal class AuthenticationService(
             await dbContext.Entry(challenge).ReloadAsync(CancellationToken.None);
             return false;
         }
+    }
+
+    // The code was accepted, but another request had already signed in with the challenge.
+    private async Task<Result<AuthenticationOutput>> RejectUsedChallengeAsync(TwoFactorChallenge challenge)
+    {
+        await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
+            metadata: JsonSerializer.Serialize(new { reason = "challenge_already_used" }), ct: CancellationToken.None);
+        return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
     }
 
     // Answers and audits like a wrong code. The attempt is already counted, so the challenge limit cannot reveal lockout.
