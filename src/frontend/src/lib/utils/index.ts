@@ -11,3 +11,4 @@ export * from './role-placement';
 export * from './role-position';
 export * from './roles';
 export * from './ui';
+export * from './users';
