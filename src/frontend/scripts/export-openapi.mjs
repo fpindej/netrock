@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+const testProject = 'MyProject.Api.Tests';
 const project = fileURLToPath(
-	new URL('../../backend/tests/MyProject.Api.Tests/MyProject.Api.Tests.csproj', import.meta.url)
+	new URL(`../../backend/tests/${testProject}/${testProject}.csproj`, import.meta.url)
 );
 const spec = fileURLToPath(new URL('../node_modules/.cache/openapi/v1.json', import.meta.url));
 
