@@ -9,7 +9,7 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
 
-[*.{props,targets,slnx,config}]
+[*.{props,targets,slnx,config,xml}]
 indent_style = space
 indent_size = 2
 

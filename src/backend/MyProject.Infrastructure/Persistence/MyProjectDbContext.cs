@@ -18,43 +18,43 @@ internal class MyProjectDbContext(DbContextOptions<MyProjectDbContext> options)
     /// <summary>
     /// Gets or sets the refresh tokens table for JWT token rotation.
     /// </summary>
-    public DbSet<RefreshToken> RefreshTokens { get; set; }
+    public DbSet<RefreshToken> RefreshTokens { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the email tokens table for opaque password-reset and email-verification links.
     /// </summary>
-    public DbSet<EmailToken> EmailTokens { get; set; }
+    public DbSet<EmailToken> EmailTokens { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the paused jobs table for persisting pause state across restarts.
     /// </summary>
-    public DbSet<PausedJob> PausedJobs { get; set; }
+    public DbSet<PausedJob> PausedJobs { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the two-factor authentication challenge tokens for pending 2FA logins.
     /// </summary>
-    public DbSet<TwoFactorChallenge> TwoFactorChallenges { get; set; }
+    public DbSet<TwoFactorChallenge> TwoFactorChallenges { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the external OAuth2 authorization state tokens for pending OAuth flows.
     /// </summary>
-    public DbSet<ExternalAuthState> ExternalAuthStates { get; set; }
+    public DbSet<ExternalAuthState> ExternalAuthStates { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the audit events table for the append-only audit log.
     /// </summary>
-    public DbSet<AuditEvent> AuditEvents { get; set; }
+    public DbSet<AuditEvent> AuditEvents { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the external provider configurations for admin-managed OAuth credentials.
     /// </summary>
-    public DbSet<ExternalProviderConfig> ExternalProviderConfigs { get; set; }
+    public DbSet<ExternalProviderConfig> ExternalProviderConfigs { get; set; } = null!;
 
     /// <summary>
     /// Gets or sets the ASP.NET Data Protection key ring, shared by every API instance so that
     /// Identity tokens (password reset, email verification, invitations) survive redeploys.
     /// </summary>
-    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = null!;
 
     /// <summary>
     /// Configures the model by applying all <see cref="IEntityTypeConfiguration{TEntity}"/> from this assembly,

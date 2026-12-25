@@ -108,11 +108,6 @@ dotnet_naming_rule.async_methods_end_with_async.severity = error
 [{**/*Controller.cs,**/Middlewares/*.cs,tests/**.cs}]
 dotnet_naming_rule.async_methods_end_with_async.severity = none
 
-# EF Core initializes DbSet properties and suppresses CS8618 for them. dotnet format does not see
-# the suppression and would make every DbSet nullable.
-[**/*DbContext.cs]
-dotnet_diagnostic.CS8618.severity = suggestion
-
 # EF Core migrations are generated and only partly marked as such.
 [**/Migrations/**.cs]
 generated_code = true
