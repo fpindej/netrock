@@ -54,6 +54,7 @@
 	"admin_oauthProviders_save": "Uložit",
 	"admin_oauthProviders_saveSuccess": "Konfigurace poskytovatele uložena.",
 	"admin_oauthProviders_saveError": "Nepodařilo se uložit konfiguraci poskytovatele.",
+	"admin_oauthProviders_conflict": "Konfigurace poskytovatele se mezitím změnila, takže se nic neuložilo. Zkontrolujte aktuální nastavení a proveďte změny znovu.",
 	"admin_oauthProviders_toggleEnabled": "Přepnout stav poskytovatele",
 	"admin_oauthProviders_providerEnabled": "Tento poskytovatel je zapnutý pro externí přihlášení.",
 	"admin_oauthProviders_providerDisabled": "Tento poskytovatel je vypnutý.",

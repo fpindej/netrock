@@ -20,12 +20,13 @@ internal static class OAuthProvidersMapper
         HasClientSecret = output.HasClientSecret,
         Source = output.Source,
         UpdatedAt = output.UpdatedAt,
-        UpdatedBy = output.UpdatedBy
+        UpdatedBy = output.UpdatedBy,
+        Version = output.Version
     };
 
     /// <summary>
     /// Maps an <see cref="UpdateOAuthProviderRequest"/> to an <see cref="UpsertProviderConfigInput"/>.
     /// </summary>
     public static UpsertProviderConfigInput ToInput(this UpdateOAuthProviderRequest request, string provider) =>
-        new(provider, request.IsEnabled, request.ClientId, request.ClientSecret);
+        new(provider, request.IsEnabled, request.ClientId, request.ClientSecret, request.ExpectedVersion);
 }

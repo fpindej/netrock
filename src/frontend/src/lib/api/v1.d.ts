@@ -1550,6 +1550,8 @@ export interface components {
 			 * @description The admin user ID who last updated the record, or null.
 			 */
 			updatedBy?: null | string;
+			/** @description An opaque version of the configuration, also set for an unconfigured provider. Send it back as `expectedVersion` to reject an update based on outdated values. */
+			version: string;
 		};
 		/** @description Represents how many users depend on an OAuth provider to sign in. */
 		OAuthProviderDependentUsersResponse: {
@@ -1973,6 +1975,8 @@ export interface components {
 			clientId?: string;
 			/** @description The OAuth client secret, or null to keep the existing value. */
 			clientSecret?: null | string;
+			/** @description The `version` of the configuration this update is based on. The update is rejected if the configuration changed since. Omit it or send null to update unconditionally. */
+			expectedVersion?: null | string;
 		};
 		/** @description Request to update an existing role's name, description and/or rank. */
 		UpdateRoleRequest: {
@@ -5581,7 +5585,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If validation fails (validation_failed), the provider is not a known provider (external_auth_unknown_provider), or the provider is being enabled without a client secret while none is stored (external_auth_client_secret_required) */
+			/** @description If validation fails (validation_failed), the provider is not a known provider (external_auth_unknown_provider), the provider is being enabled without a client secret while none is stored (external_auth_client_secret_required), or the configuration changed since the expected version (external_auth_provider_config_conflict) */
 			400: {
 				headers: {
 					[name: string]: unknown;

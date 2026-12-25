@@ -35,7 +35,8 @@ public interface IProviderConfigService
     /// <summary>
     /// Creates or updates a provider's configuration in the database.
     /// Validates that the provider name is known, encrypts secrets before storing,
-    /// invalidates cache, and logs an audit event.
+    /// invalidates cache, and logs an audit event. When the input carries an expected version, the write fails
+    /// with a conflict if the stored configuration was created or changed since that version was read.
     /// </summary>
     /// <param name="callerUserId">The ID of the admin performing the update.</param>
     /// <param name="input">The provider configuration input.</param>

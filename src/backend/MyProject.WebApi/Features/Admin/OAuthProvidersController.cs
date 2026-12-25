@@ -78,7 +78,7 @@ public class OAuthProvidersController(
     /// <param name="request">The provider configuration to apply</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Provider configuration updated successfully</response>
-    /// <response code="400">If validation fails (validation_failed), the provider is not a known provider (external_auth_unknown_provider), or the provider is being enabled without a client secret while none is stored (external_auth_client_secret_required)</response>
+    /// <response code="400">If validation fails (validation_failed), the provider is not a known provider (external_auth_unknown_provider), the provider is being enabled without a client secret while none is stored (external_auth_client_secret_required), or the configuration changed since the expected version (external_auth_provider_config_conflict)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     [HttpPut("oauth-providers/{provider:providerName}")]
