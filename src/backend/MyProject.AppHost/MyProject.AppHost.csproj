@@ -17,6 +17,7 @@
         <PackageReference Include="CommunityToolkit.Aspire.Hosting.RustFs" />
         <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
         <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+        <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 
 </Project>
