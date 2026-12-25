@@ -16,6 +16,13 @@
 	"commandPalette_admin": "Administration",
 	"commandPalette_platform": "Platform",
 
+	"admin_pagination_label": "Pagination",
+	"admin_pagination_previous": "Previous",
+	"admin_pagination_next": "Next",
+	"admin_pagination_previousPage": "Go to previous page",
+	"admin_pagination_nextPage": "Go to next page",
+	"admin_pagination_page": "Page {page}",
+	"admin_pagination_pageOf": "Page {page} of {total}",
 	"admin_users_title": "Users",
 	"admin_users_description": "Manage user accounts, roles, and access.",
 	"admin_users_searchPlaceholder": "Search by name or email...",

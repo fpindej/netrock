@@ -16,6 +16,13 @@
 	"commandPalette_admin": "Administrace",
 	"commandPalette_platform": "Platforma",
 
+	"admin_pagination_label": "Stránkování",
+	"admin_pagination_previous": "Předchozí",
+	"admin_pagination_next": "Další",
+	"admin_pagination_previousPage": "Přejít na předchozí stránku",
+	"admin_pagination_nextPage": "Přejít na další stránku",
+	"admin_pagination_page": "Strana {page}",
+	"admin_pagination_pageOf": "Strana {page} z {total}",
 	"admin_users_title": "Uživatelé",
 	"admin_users_description": "Správa uživatelských účtů, rolí a přístupu.",
 	"admin_users_searchPlaceholder": "Hledat podle jména nebo e-mailu...",

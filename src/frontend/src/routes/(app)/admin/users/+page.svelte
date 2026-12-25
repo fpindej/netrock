@@ -49,7 +49,7 @@
 		const params = new SvelteURLSearchParams(page.url.search);
 		params.set('page', String(newPage));
 		// eslint-disable-next-line svelte/no-navigation-without-resolve -- page.url.pathname is already resolved
-		goto(`${page.url.pathname}?${params.toString()}`, { replace: true });
+		goto(`${page.url.pathname}?${params.toString()}`, { replace: true, reset: false });
 	}
 </script>
 
