@@ -88,7 +88,7 @@
 						bind:value={newPassword}
 						required
 						minlength={6}
-						class={fieldShakes.class('newPassword')}
+						class={['scroll-mt-32', fieldShakes.class('newPassword')]}
 						aria-invalid={!!fieldErrors.newPassword}
 						aria-describedby={fieldErrors.newPassword ? 'newPassword-error' : undefined}
 					/>

@@ -3,10 +3,12 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Label } from '#lib/components/ui/label';
 	import * as InputOTP from '#lib/components/ui/input-otp';
+	import RecoveryCodesPanel, { RECOVERY_CODES_DIALOG_CLASS } from './RecoveryCodesPanel.svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
-	import { createCooldown } from '#lib/state';
+	import { createCooldown, createRecoveryCodes } from '#lib/state';
+	import { cn } from '#lib/utils';
 	import { Loader2, Copy, Check } from '@lucide/svelte';
 	import QRCode from 'qrcode';
 
@@ -17,29 +19,27 @@
 
 	let { open = $bindable(), onEnabled }: Props = $props();
 
-	type Step = 'qr' | 'recovery';
-
-	let step = $state<Step>('qr');
 	let isLoading = $state(false);
+	let isVerifying = $state(false);
 	let sharedKey = $state('');
 	let authenticatorUri = $state('');
 	let qrDataUrl = $state('');
 	let code = $state('');
-	let recoveryCodes = $state<string[]>([]);
 	let keyCopied = $state(false);
-	let codesCopied = $state(false);
+	const recovery = createRecoveryCodes();
 	const cooldown = createCooldown();
+
+	// Also while a code is verified: the server may already have issued the recovery codes
+	let locked = $derived(isVerifying || recovery.visible);
 
 	$effect(() => {
 		if (open) {
-			step = 'qr';
 			code = '';
 			sharedKey = '';
 			authenticatorUri = '';
 			qrDataUrl = '';
-			recoveryCodes = [];
+			recovery.clear();
 			keyCopied = false;
-			codesCopied = false;
 			fetchSetup();
 		}
 	});
@@ -86,6 +86,7 @@
 		e?.preventDefault();
 		if (isLoading || cooldown.active || code.length !== 6) return;
 		isLoading = true;
+		isVerifying = true;
 
 		try {
 			const {
@@ -97,8 +98,7 @@
 			});
 
 			if (response.ok && data) {
-				recoveryCodes = data.recoveryCodes;
-				step = 'recovery';
+				recovery.show(data.recoveryCodes);
 				onEnabled();
 			} else {
 				handleMutationError(response, apiError, {
@@ -117,6 +117,7 @@
 			code = '';
 		} finally {
 			isLoading = false;
+			isVerifying = false;
 		}
 	}
 
@@ -130,35 +131,29 @@
 			toast.error(m.settings_twoFactor_copyFailed());
 		}
 	}
-
-	async function copyCodes() {
-		try {
-			await navigator.clipboard.writeText(recoveryCodes.join('\n'));
-			codesCopied = true;
-			toast.success(m.settings_twoFactor_codesCopied());
-			setTimeout(() => (codesCopied = false), 2000);
-		} catch {
-			toast.error(m.settings_twoFactor_copyFailed());
-		}
-	}
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-md" interactOutsideBehavior="ignore" showCloseButton={false}>
+	<Dialog.Content
+		class={cn('sm:max-w-md', recovery.visible && RECOVERY_CODES_DIALOG_CLASS)}
+		escapeKeydownBehavior={locked ? 'ignore' : 'close'}
+		interactOutsideBehavior="ignore"
+		showCloseButton={false}
+	>
 		<Dialog.Header>
 			<Dialog.Title>
-				{step === 'recovery'
+				{recovery.visible
 					? m.settings_twoFactor_recoveryCodesTitle()
 					: m.settings_twoFactor_setupTitle()}
 			</Dialog.Title>
-			<Dialog.Description>
-				{step === 'recovery'
+			<Dialog.Description class={recovery.visible ? 'landscape-short:sr-only' : undefined}>
+				{recovery.visible
 					? m.settings_twoFactor_recoveryCodesDescription()
 					: m.settings_twoFactor_setupDescription()}
 			</Dialog.Description>
 		</Dialog.Header>
 
-		{#if step === 'qr'}
+		{#if !recovery.visible}
 			<div class="space-y-3 py-2">
 				{#if isLoading && !qrDataUrl}
 					<div class="flex justify-center py-8">
@@ -245,30 +240,7 @@
 				</Button>
 			</div>
 		{:else}
-			<div class="space-y-4 py-4">
-				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					{#each recoveryCodes as recoveryCode (recoveryCode)}
-						<code class="rounded-md bg-muted px-3 py-2 text-center font-mono text-sm">
-							{recoveryCode}
-						</code>
-					{/each}
-				</div>
-
-				<Button variant="outline" class="w-full" onclick={copyCodes}>
-					{#if codesCopied}
-						<Check class="me-2 h-4 w-4" />
-					{:else}
-						<Copy class="me-2 h-4 w-4" />
-					{/if}
-					{m.settings_twoFactor_copyAll()}
-				</Button>
-			</div>
-
-			<Dialog.Footer>
-				<Button class="w-full" onclick={() => (open = false)}>
-					{m.settings_twoFactor_done()}
-				</Button>
-			</Dialog.Footer>
+			<RecoveryCodesPanel {recovery} onDone={() => (open = false)} />
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>

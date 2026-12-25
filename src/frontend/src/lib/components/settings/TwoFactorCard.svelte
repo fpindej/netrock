@@ -4,15 +4,20 @@
 	import * as m from '#lib/paraglide/messages';
 	import { Badge } from '#lib/components/ui/badge';
 	import { ShieldCheck, ShieldOff } from '@lucide/svelte';
+	import PasswordRequiredHint from './PasswordRequiredHint.svelte';
 	import TwoFactorSetupDialog from './TwoFactorSetupDialog.svelte';
 	import TwoFactorDisableDialog from './TwoFactorDisableDialog.svelte';
 	import TwoFactorRecoveryCodesDialog from './TwoFactorRecoveryCodesDialog.svelte';
 
 	interface Props {
 		twoFactorEnabled: boolean;
+		hasPassword: boolean;
 	}
 
-	let { twoFactorEnabled = $bindable() }: Props = $props();
+	let { twoFactorEnabled = $bindable(), hasPassword }: Props = $props();
+
+	const passwordHintId = 'twoFactorPasswordRequired';
+	let passwordHintRef = $derived(hasPassword ? undefined : passwordHintId);
 
 	let setupDialogOpen = $state(false);
 	let disableDialogOpen = $state(false);
@@ -39,8 +44,8 @@
 			{/if}
 		</div>
 	</Card.Header>
-	<Card.Content>
-		<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+	<Card.Content class="space-y-3">
+		<div class="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
 			<p class="text-sm text-muted-foreground">
 				{twoFactorEnabled
 					? m.settings_twoFactor_statusEnabled()
@@ -51,6 +56,8 @@
 					<Button
 						variant="outline"
 						class="w-full sm:w-auto"
+						disabled={!hasPassword}
+						aria-describedby={passwordHintRef}
 						onclick={() => (regenerateDialogOpen = true)}
 					>
 						{m.settings_twoFactor_regenerateCodes()}
@@ -58,6 +65,8 @@
 					<Button
 						variant="destructive"
 						class="w-full sm:w-auto"
+						disabled={!hasPassword}
+						aria-describedby={passwordHintRef}
 						onclick={() => (disableDialogOpen = true)}
 					>
 						{m.settings_twoFactor_disable()}
@@ -69,6 +78,12 @@
 				{/if}
 			</div>
 		</div>
+		{#if twoFactorEnabled && !hasPassword}
+			<PasswordRequiredHint
+				id={passwordHintId}
+				message={m.settings_twoFactor_passwordRequiredHint()}
+			/>
+		{/if}
 	</Card.Content>
 </Card.Root>
 
