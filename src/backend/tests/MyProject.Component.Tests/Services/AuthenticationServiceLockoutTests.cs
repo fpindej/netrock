@@ -21,7 +21,7 @@ using MyProject.Shared;
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
-/// Login lockout through the real Identity <see cref="UserManager{TUser}"/> and <see cref="SignInManager{TUser}"/>,
+/// Login and 2FA completion lockout through the real Identity <see cref="UserManager{TUser}"/> and <see cref="SignInManager{TUser}"/>,
 /// so the tests pin Identity's own lockout order instead of a mocked sign-in result: a locked account answers
 /// like a wrong password, never verifies the real password, never grows the failed-access count, and the
 /// owner is emailed once, when the lock begins.
@@ -185,6 +185,30 @@ public class AuthenticationServiceLockoutTests : IDisposable
 
         Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, result.Error);
         Assert.Empty(_dbContext.TwoFactorChallenges);
+    }
+
+    [Fact]
+    public async Task CompleteTwoFactorRecoveryLogin_AdminLockedAfterChallenge_KeepsRecoveryCodeUntilUnlocked()
+    {
+        var user = await CreateUserAsync();
+        await _userManager.SetTwoFactorEnabledAsync(user, true);
+        var codes = (await _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 2))!.ToList();
+        var login = await _sut.Login(Email, Password);
+        var challengeToken = login.Value.ChallengeToken!;
+        await _userManager.SetLockoutEndDateAsync(user, TimeProvider.System.GetUtcNow().AddYears(100));
+
+        var locked = await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, codes[0], false);
+
+        Assert.Equal(ErrorMessages.TwoFactor.RecoveryCodeInvalid, locked.Error);
+        Assert.Equal(ErrorType.Unauthorized, locked.ErrorType);
+        Assert.Equal(2, await _userManager.CountRecoveryCodesAsync(await ReloadUserAsync()));
+        Assert.Empty(_dbContext.RefreshTokens);
+
+        await _userManager.SetLockoutEndDateAsync(user, null);
+        var unlocked = await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, codes[0], false);
+
+        Assert.True(unlocked.IsSuccess);
+        Assert.Equal(1, await _userManager.CountRecoveryCodesAsync(await ReloadUserAsync()));
     }
 
     [Fact]

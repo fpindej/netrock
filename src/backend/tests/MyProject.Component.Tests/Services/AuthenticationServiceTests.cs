@@ -1777,6 +1777,40 @@ public class AuthenticationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CompleteTwoFactorLogin_LockedOutAfterChallenge_ValidCode_AnswersLikeInvalidCode()
+    {
+        var user = CreateTestUser();
+        SetupSuccessfulLogin(user);
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.IsLockedOutAsync(user).Returns(true);
+        _userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, "123456")
+            .Returns(true);
+
+        var result = await _sut.CompleteTwoFactorLoginAsync(challengeToken, "123456", true);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.TwoFactor.InvalidCode, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        await _userManager.DidNotReceive().VerifyTwoFactorTokenAsync(
+            Arg.Any<ApplicationUser>(), Arg.Any<string>(), Arg.Any<string>());
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>());
+        Assert.Empty(_dbContext.RefreshTokens);
+        var challenge = Assert.Single(_dbContext.TwoFactorChallenges);
+        Assert.False(challenge.IsUsed);
+        Assert.Equal(1, challenge.FailedAttempts);
+
+        Assert.Single(_auditService.ReceivedCalls());
+        await _auditService.Received(1).LogAsync(
+            AuditActions.TwoFactorLoginFailure,
+            userId: user.Id,
+            targetEntityType: Arg.Any<string?>(),
+            targetEntityId: Arg.Any<Guid?>(),
+            metadata: Arg.Is<string?>(m => m != null && m.Contains("account_locked")),
+            ct: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task CompleteTwoFactorLogin_ChallengeNotFound_ReturnsUnauthorized()
     {
         var result = await _sut.CompleteTwoFactorLoginAsync("invalid-token", "123456", false);
@@ -1950,6 +1984,40 @@ public class AuthenticationServiceTests : IDisposable
 
         var challenge = Assert.Single(_dbContext.TwoFactorChallenges);
         Assert.Equal(1, challenge.FailedAttempts);
+    }
+
+    [Fact]
+    public async Task CompleteTwoFactorRecoveryLogin_LockedOutAfterChallenge_ValidCode_AnswersLikeInvalidCode()
+    {
+        var user = CreateTestUser();
+        SetupSuccessfulLogin(user);
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.IsLockedOutAsync(user).Returns(true);
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "RECOVERY-01")
+            .Returns(IdentityResult.Success);
+
+        var result = await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, "RECOVERY-01", true);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.TwoFactor.RecoveryCodeInvalid, result.Error);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        await _userManager.DidNotReceive().RedeemTwoFactorRecoveryCodeAsync(
+            Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>());
+        Assert.Empty(_dbContext.RefreshTokens);
+        var challenge = Assert.Single(_dbContext.TwoFactorChallenges);
+        Assert.False(challenge.IsUsed);
+        Assert.Equal(1, challenge.FailedAttempts);
+
+        Assert.Single(_auditService.ReceivedCalls());
+        await _auditService.Received(1).LogAsync(
+            AuditActions.TwoFactorLoginFailure,
+            userId: user.Id,
+            targetEntityType: Arg.Any<string?>(),
+            targetEntityId: Arg.Any<Guid?>(),
+            metadata: Arg.Is<string?>(m => m != null && m.Contains("account_locked")),
+            ct: Arg.Any<CancellationToken>());
     }
 
     [Fact]

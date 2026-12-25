@@ -94,8 +94,8 @@ sequenceDiagram
     else too many failed attempts
         A-->>C: 401 two_factor_challenge_locked
     else challenge valid
-        A->>I: verify TOTP or redeem recovery code
-        alt wrong code
+        A->>I: check lockout, then verify TOTP<br/>or redeem recovery code
+        alt wrong code, or account locked (code not checked)
             A->>DB: FailedAttempts + 1
             A-->>C: 401 two_factor_invalid_code<br/>or two_factor_recovery_code_invalid
         else code ok
@@ -106,6 +106,7 @@ sequenceDiagram
 ```
 
 - The challenge is single-use and short-lived. Wrong codes count against it, and after too many it locks (`two_factor_challenge_locked`). An unknown, used or expired challenge returns `two_factor_challenge_not_found`.
+- Lockout is checked again when a challenge is redeemed. If the account was locked after the password step, any code gets the wrong-code answer and counts as a failed attempt. The code is never checked, so no recovery code is used up.
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.
 - Admins with `users.manage_2fa` can disable 2FA for a locked-out user; this revokes the user's sessions and emails them.

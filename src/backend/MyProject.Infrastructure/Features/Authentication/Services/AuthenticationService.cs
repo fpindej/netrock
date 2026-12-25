@@ -160,6 +160,11 @@ internal class AuthenticationService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.InvalidCode, cancellationToken);
+        }
+
         var isValid = await userManager.VerifyTwoFactorTokenAsync(
             user, TokenOptions.DefaultAuthenticatorProvider, code);
 
@@ -196,6 +201,11 @@ internal class AuthenticationService(
         if (user is null)
         {
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
+        }
+
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.RecoveryCodeInvalid, cancellationToken);
         }
 
         var redeemResult = await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode);
@@ -554,6 +564,17 @@ internal class AuthenticationService(
         }
 
         return Result<TwoFactorChallenge>.Success(challenge);
+    }
+
+    // Count the attempt like a wrong code so the challenge limit cannot reveal lockout.
+    private async Task<Result<AuthenticationOutput>> RejectLockedOutTwoFactorAsync(
+        TwoFactorChallenge challenge, Error invalidCodeError, CancellationToken cancellationToken)
+    {
+        challenge.FailedAttempts++;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
+            metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: cancellationToken);
+        return Result<AuthenticationOutput>.Failure(invalidCodeError, ErrorType.Unauthorized);
     }
 
     /// <summary>
