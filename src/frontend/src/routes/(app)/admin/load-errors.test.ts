@@ -14,7 +14,6 @@ const DETAIL = 'synthetic-detail-marker';
 const TITLE = 'synthetic-title-marker';
 const PROBLEMS = [{ title: TITLE, detail: DETAIL }, { title: TITLE }];
 
-/** Builds a load event whose API answers every path in `bodies` and fails the rest with `problem`. */
 function mockLoadEvent(status: number, problem: object, bodies: Record<string, unknown> = {}) {
 	return createMockLoadEvent({
 		params: { id: 'entity-id', jobId: 'entity-id' },
@@ -83,11 +82,9 @@ describe.each(LOADERS)('admin $page load error', ({ load, message }) => {
 		async (status) => {
 			for (const problem of PROBLEMS) {
 				const event = mockLoadEvent(status, problem);
-				const thrown = await Promise.resolve(load(event as never)).catch((e: unknown) => e);
-
-				// The error body is what SvelteKit serializes into the HTML and the navigation data.
-				expect(thrown).toHaveProperty('status', status);
-				expect(thrown).toHaveProperty('body', { status, message: message() });
+				const result = load(event as never);
+				await expect(result).rejects.toHaveProperty('status', status);
+				await expect(result).rejects.toHaveProperty('body', { status, message: message() });
 			}
 		}
 	);
