@@ -20,7 +20,7 @@ public class SetPermissionsRequestValidator : AbstractValidator<SetPermissionsRe
         RuleForEach(x => x.Permissions)
             .NotEmpty()
             .MaximumLength(100)
-            .Matches(@"^[a-z][a-z0-9_.]*$")
+            .Matches(@"^[a-z][a-z0-9_.]*\z")
             .WithMessage("Permission values must be lowercase alphanumeric with dots or underscores.");
     }
 }

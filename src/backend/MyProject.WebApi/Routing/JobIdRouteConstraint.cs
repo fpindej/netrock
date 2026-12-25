@@ -20,6 +20,6 @@ public partial class JobIdRouteConstraint : IRouteConstraint
         return jobId.Length <= 100 && Pattern().IsMatch(jobId);
     }
 
-    [GeneratedRegex(@"^[A-Za-z0-9._-]+$")]
+    [GeneratedRegex(@"^[A-Za-z0-9._-]+\z")]
     private static partial Regex Pattern();
 }
