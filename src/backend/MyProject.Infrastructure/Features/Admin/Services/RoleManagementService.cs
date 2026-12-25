@@ -209,8 +209,8 @@ internal class RoleManagementService(
         var result = await roleManager.CreateAsync(role);
         if (!result.Succeeded)
         {
-            logger.LogWarning("CreateAsync failed for a custom role: {Errors}",
-                string.Join(", ", result.Errors.Select(e => e.Code)));
+            logger.LogWarning("CreateAsync failed for a custom role requested by '{CallerUserId}': {Errors}",
+                callerUserId, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result<Guid>.Failure(ErrorMessages.Roles.CreateFailed);
         }
 

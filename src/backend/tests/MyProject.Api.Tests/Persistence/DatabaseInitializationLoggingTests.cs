@@ -72,8 +72,9 @@ public class DatabaseInitializationLoggingTests
 
         // The derived host writes to the parent factory's provider.
         var events = factory.Logs.Events;
-        var created = Assert.Single(events, e => e.Template == "Seed:Users[{Index}] created with role {Role}");
+        var created = Assert.Single(events, e => e.Template == "Seed:Users[{Index}] created as user '{TargetUserId}' with role {Role}");
         Assert.Equal(0, created.Property<int>("Index"));
+        Assert.NotEqual(Guid.Empty, created.Property<Guid>("TargetUserId"));
         Assert.Equal(AppRoles.User, created.Property<string>("Role"));
 
         var missingPassword = Assert.Single(events, e =>

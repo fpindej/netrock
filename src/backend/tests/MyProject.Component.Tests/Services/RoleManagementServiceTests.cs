@@ -253,7 +253,7 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.CreateRoleAsync(new CreateRoleInput("CustomRole", null, 0), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.CreateFailed, result.Error);
-        AssertLogged(LogLevel.Warning, "InvalidRoleName");
+        AssertLogged(LogLevel.Warning, $"'{_callerId}': InvalidRoleName");
         AssertNotLogged("CustomRole");
     }
 

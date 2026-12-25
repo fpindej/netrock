@@ -675,15 +675,15 @@ public static class ApplicationBuilderExtensions
             // an unconfirmed account is never promoted (the admin API applies the same rule).
             if (!existing.EmailConfirmed)
             {
-                log.Warning("Seed:Users[{Index}] exists without role {Role} but its email is not confirmed - skipping",
-                    index, role);
+                log.Warning("Seed:Users[{Index}] exists as user '{TargetUserId}' without role {Role} but its email is not confirmed - skipping",
+                    index, existing.Id, role);
                 return;
             }
 
             if (await TryAssignSeedRoleAsync(userManager, existing, role, index, log))
             {
-                log.Information("Seed:Users[{Index}] existed without role {Role} - role assigned",
-                    index, role);
+                log.Information("Seed:Users[{Index}] existed as user '{TargetUserId}' without role {Role} - role assigned",
+                    index, existing.Id, role);
             }
 
             return;
@@ -702,13 +702,13 @@ public static class ApplicationBuilderExtensions
 
         if (await TryAssignSeedRoleAsync(userManager, user, role, index, log))
         {
-            log.Information("Seed:Users[{Index}] created with role {Role}", index, role);
+            log.Information("Seed:Users[{Index}] created as user '{TargetUserId}' with role {Role}", index, user.Id, role);
         }
     }
 
     /// <summary>
     /// Assigns <paramref name="role"/> to a seed user. A failed Identity result is logged as an Error
-    /// with the entry index and the error codes.
+    /// with the entry index, the user ID and the error codes.
     /// </summary>
     /// <returns><c>true</c> when the role was assigned.</returns>
     private static async Task<bool> TryAssignSeedRoleAsync(
@@ -721,8 +721,8 @@ public static class ApplicationBuilderExtensions
         var result = await userManager.AddToRoleAsync(user, role);
         if (!result.Succeeded)
         {
-            log.Error("Seed:Users[{Index}] failed to assign role {Role}: {ErrorCodes}",
-                index, role, string.Join("; ", result.Errors.Select(e => e.Code)));
+            log.Error("Seed:Users[{Index}] failed to assign role {Role} to user '{TargetUserId}': {ErrorCodes}",
+                index, role, user.Id, string.Join("; ", result.Errors.Select(e => e.Code)));
             return false;
         }
 

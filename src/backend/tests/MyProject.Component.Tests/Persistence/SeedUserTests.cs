@@ -62,7 +62,7 @@ public class SeedUserTests
     [Fact]
     public async Task SeedUser_ExistingUserWithoutRole_AssignsRole()
     {
-        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = true };
+        var existing = new ApplicationUser { Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = true };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
         _userManager.AddToRoleAsync(existing, AppRoles.Superuser).Returns(IdentityResult.Success);
@@ -74,6 +74,7 @@ public class SeedUserTests
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Error);
         var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Information).RenderMessage();
         Assert.Contains("Seed:Users[3]", rendered);
+        Assert.Contains(existing.Id.ToString(), rendered);
         AssertNoEmailLogged();
     }
 
@@ -82,7 +83,7 @@ public class SeedUserTests
     {
         // Registration is anonymous and leaves the email unconfirmed, so this account could have
         // been registered by anyone under the configured email.
-        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = false };
+        var existing = new ApplicationUser { Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = false };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
 
@@ -92,6 +93,7 @@ public class SeedUserTests
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Warning).RenderMessage();
         Assert.Contains("Seed:Users[3]", rendered);
+        Assert.Contains(existing.Id.ToString(), rendered);
         AssertNoEmailLogged();
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Error);
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
@@ -129,7 +131,7 @@ public class SeedUserTests
     }
 
     /// <summary>
-    /// Asserts that no event carries the configured email, full or masked. The entry index identifies the user.
+    /// Asserts that no event carries the configured email, full or masked. The entry index and the user ID identify the account.
     /// </summary>
     private void AssertNoEmailLogged()
         => Assert.DoesNotContain(_sink.Events, e =>
@@ -138,7 +140,7 @@ public class SeedUserTests
     [Fact]
     public async Task SeedUser_ExistingUserRoleAssignmentFails_LogsErrorWithoutThrowing()
     {
-        var existing = new ApplicationUser { UserName = Email, Email = Email, EmailConfirmed = true };
+        var existing = new ApplicationUser { Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = true };
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
         _userManager.AddToRoleAsync(existing, AppRoles.Superuser)
@@ -150,6 +152,7 @@ public class SeedUserTests
         Assert.Null(exception);
         var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Error).RenderMessage();
         Assert.Contains("Seed:Users[3]", rendered);
+        Assert.Contains(existing.Id.ToString(), rendered);
         AssertNoEmailLogged();
         Assert.Contains("ConcurrencyFailure", rendered);
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Information);
