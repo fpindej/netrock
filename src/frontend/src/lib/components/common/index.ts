@@ -1,5 +1,6 @@
 export { default as AuditLoadMoreButton } from './AuditLoadMoreButton.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
+export { default as ErrorState } from './ErrorState.svelte';
 export { default as FieldError } from './FieldError.svelte';
 export { default as IconCircle } from './IconCircle.svelte';
 export { default as LoadingSpinner } from './LoadingSpinner.svelte';
