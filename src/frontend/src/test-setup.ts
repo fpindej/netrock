@@ -33,6 +33,6 @@ vi.mock('$app/state', () => ({
 		state: {},
 		form: null
 	},
-	navigating: null,
+	navigating: { from: null, to: null, type: null, willUnload: null, delta: null, complete: null },
 	updated: { check: vi.fn() }
 }));

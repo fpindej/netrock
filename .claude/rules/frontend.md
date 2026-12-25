@@ -16,6 +16,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest existing feature (forms: `#li
 - Auth middleware (`#lib/auth/middleware.ts`) refreshes only on a 401 with code `auth_not_authenticated` (or a body-less 401 on `HEAD`), deduplicates the refresh, and replays once from a pristine clone captured in `onRequest` (safe for all methods: the challenge fires before the endpoint runs). Business 401s (wrong password, 2FA code) are never refreshed. Never retry with the already-sent `Request`: SvelteKit's server `fetch` mutates it with the stale cookie.
 - Secondary fetch failures return `[]` plus a `*LoadFailed` flag that the component must show as an `Alert`; only the primary entity failure throws.
 - Server env vars are declared in `src/env.ts` (`defineEnvVars`, dynamic and private, so read at runtime) and read through `#lib/config/server.ts` (`$app/env/private`), which is server-only; never export it from the `#lib/config/index.ts` barrel.
+- Loading feedback: `NavigationProgress` in the root layout covers navigations whose loads fully await. Use `Skeleton` only inside `{#await}` for secondary data that a load returns as a streamed promise.
 
 ## Admin pages and navigation
 

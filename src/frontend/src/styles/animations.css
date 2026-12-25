@@ -84,6 +84,19 @@
 	animation: caret-blink 1.2s ease-out infinite;
 }
 
+@keyframes navigation-progress {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(300%);
+	}
+}
+
+.animate-navigation-progress {
+	animation: navigation-progress 1.2s ease-in-out infinite;
+}
+
 /* -----------------------------------------------------------------------------
    Status Ping Animation
    Pulsing effects for online/offline and status indicators.
@@ -109,6 +122,7 @@
 	.animate-auth-enter,
 	.animate-auth-exit,
 	.animate-caret-blink,
+	.animate-navigation-progress,
 	.status-indicator-ping,
 	.status-icon-ping {
 		animation: none;
