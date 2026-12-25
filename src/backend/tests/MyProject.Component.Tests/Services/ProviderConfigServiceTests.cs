@@ -1,12 +1,15 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cryptography;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Caching.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
@@ -17,6 +20,8 @@ namespace MyProject.Component.Tests.Services;
 
 public class ProviderConfigServiceTests : IDisposable
 {
+    private static readonly DateTime SeededAt = new(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+
     private readonly Guid _callerId = Guid.NewGuid();
 
     // Stands in for the request-aborted token the controller passes; unlike CancellationToken.None it can fire
@@ -24,6 +29,8 @@ public class ProviderConfigServiceTests : IDisposable
 
     private readonly MyProjectDbContext _dbContext;
     private readonly IExternalAuthProvider _googleProvider;
+    private readonly ISecretEncryptionService _encryptionService;
+    private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2025, 6, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly HybridCache _hybridCache;
     private readonly IAuditService _auditService;
     private readonly ProviderConfigService _sut;
@@ -31,23 +38,24 @@ public class ProviderConfigServiceTests : IDisposable
     public ProviderConfigServiceTests()
     {
         _dbContext = TestDbContextFactory.Create();
-        _hybridCache = Substitute.For<HybridCache>();
+        _hybridCache = Substitute.ForPartsOf<NoOpHybridCache>();
         _auditService = Substitute.For<IAuditService>();
 
         _googleProvider = Substitute.For<IExternalAuthProvider>();
         _googleProvider.Name.Returns("Google");
+        _googleProvider.DisplayName.Returns("Google Display");
 
-        var encryptionService = Substitute.For<ISecretEncryptionService>();
-        encryptionService.Encrypt(Arg.Any<string>()).Returns(call => $"enc:{call.Arg<string>()}");
-        encryptionService.Decrypt(Arg.Any<string>()).Returns(call => call.Arg<string>()["enc:".Length..]);
+        _encryptionService = Substitute.For<ISecretEncryptionService>();
+        _encryptionService.Encrypt(Arg.Any<string>()).Returns(call => $"enc:{call.Arg<string>()}");
+        _encryptionService.Decrypt(Arg.Any<string>()).Returns(call => call.Arg<string>()["enc:".Length..]);
 
         _sut = new ProviderConfigService(
             _dbContext,
-            encryptionService,
+            _encryptionService,
             [_googleProvider],
             _hybridCache,
             _auditService,
-            new FakeTimeProvider(new DateTimeOffset(2025, 6, 15, 12, 0, 0, TimeSpan.Zero)),
+            _timeProvider,
             Substitute.For<ILogger<ProviderConfigService>>());
     }
 
@@ -57,19 +65,29 @@ public class ProviderConfigServiceTests : IDisposable
         _dbContext.Dispose();
     }
 
-    private async Task SeedGoogleConfigAsync()
+    private async Task SeedGoogleConfigAsync(
+        bool isEnabled = true,
+        string encryptedClientId = "enc:client-id",
+        string encryptedClientSecret = "enc:client-secret",
+        DateTime? updatedAt = null,
+        Guid? updatedBy = null)
     {
         _dbContext.ExternalProviderConfigs.Add(new ExternalProviderConfig
         {
             Id = Guid.NewGuid(),
             Provider = "Google",
-            IsEnabled = true,
-            EncryptedClientId = "enc:client-id",
-            EncryptedClientSecret = "enc:client-secret",
-            CreatedAt = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc)
+            IsEnabled = isEnabled,
+            EncryptedClientId = encryptedClientId,
+            EncryptedClientSecret = encryptedClientSecret,
+            CreatedAt = SeededAt,
+            UpdatedAt = updatedAt,
+            UpdatedBy = updatedBy
         });
         await _dbContext.SaveChangesAsync();
     }
+
+    private Task<ExternalProviderConfig> ReadStoredConfigAsync() =>
+        _dbContext.ExternalProviderConfigs.AsNoTracking().SingleAsync();
 
     /// <summary>
     /// Asserts exactly one audit event: the given action by the caller, with no target and the
@@ -98,7 +116,142 @@ public class ProviderConfigServiceTests : IDisposable
             metadata: Arg.Any<string?>(),
             ct: Arg.Any<CancellationToken>());
 
+    #region GetAll
+
+    [Fact]
+    public async Task GetAll_ConfiguredProvider_ReturnsStoredConfig()
+    {
+        var updatedAt = SeededAt.AddDays(1);
+        await SeedGoogleConfigAsync(updatedAt: updatedAt, updatedBy: _callerId);
+
+        var configs = await _sut.GetAllAsync(_requestAborted.Token);
+
+        Assert.Equal(
+            new ProviderConfigOutput("Google", "Google Display", IsEnabled: true, "client-id",
+                HasClientSecret: true, Source: "database", updatedAt, _callerId),
+            Assert.Single(configs));
+    }
+
+    [Fact]
+    public async Task GetAll_ProviderWithoutRow_ReturnsUnconfigured()
+    {
+        var configs = await _sut.GetAllAsync(_requestAborted.Token);
+
+        Assert.Equal(
+            new ProviderConfigOutput("Google", "Google Display", IsEnabled: false, ClientId: null,
+                HasClientSecret: false, Source: "unconfigured", UpdatedAt: null, UpdatedBy: null),
+            Assert.Single(configs));
+    }
+
+    [Fact]
+    public async Task GetAll_UndecryptableClientId_ReturnsConfigWithNullClientId()
+    {
+        await SeedGoogleConfigAsync(encryptedClientId: "enc:corrupt");
+        _encryptionService.Decrypt("enc:corrupt").Returns(_ => throw new CryptographicException());
+
+        var configs = await _sut.GetAllAsync(_requestAborted.Token);
+
+        Assert.Equal(
+            new ProviderConfigOutput("Google", "Google Display", IsEnabled: true, ClientId: null,
+                HasClientSecret: true, Source: "database", UpdatedAt: null, UpdatedBy: null),
+            Assert.Single(configs));
+    }
+
+    #endregion
+
+    #region GetCredentials
+
+    [Fact]
+    public async Task GetCredentials_ProviderWithoutRow_ReturnsNull()
+    {
+        var credentials = await _sut.GetCredentialsAsync("Google", _requestAborted.Token);
+
+        Assert.Null(credentials);
+    }
+
+    [Fact]
+    public async Task GetCredentials_DisabledProvider_ReturnsNull()
+    {
+        await SeedGoogleConfigAsync(isEnabled: false);
+
+        var credentials = await _sut.GetCredentialsAsync("Google", _requestAborted.Token);
+
+        Assert.Null(credentials);
+    }
+
+    [Theory]
+    [InlineData("enc:client-secret", "client-secret")]
+    [InlineData("", "")]
+    public async Task GetCredentials_EnabledProvider_ReturnsDecryptedCredentials(
+        string encryptedClientSecret, string expectedClientSecret)
+    {
+        await SeedGoogleConfigAsync(encryptedClientSecret: encryptedClientSecret);
+
+        var credentials = await _sut.GetCredentialsAsync("Google", _requestAborted.Token);
+
+        Assert.Equal(new ProviderCredentialsOutput("client-id", expectedClientSecret), credentials);
+    }
+
+    #endregion
+
     #region Upsert
+
+    [Fact]
+    public async Task Upsert_NewProvider_StoresEncryptedConfigUnderCanonicalName()
+    {
+        var result = await _sut.UpsertAsync(_callerId,
+            new UpsertProviderConfigInput("google", IsEnabled: true, "client-id", "client-secret"),
+            _requestAborted.Token);
+
+        Assert.True(result.IsSuccess);
+        var stored = await ReadStoredConfigAsync();
+        Assert.Equal("Google", stored.Provider);
+        Assert.True(stored.IsEnabled);
+        Assert.Equal("enc:client-id", stored.EncryptedClientId);
+        Assert.Equal("enc:client-secret", stored.EncryptedClientSecret);
+        Assert.Equal(_timeProvider.GetUtcNow().UtcDateTime, stored.CreatedAt);
+    }
+
+    [Fact]
+    public async Task Upsert_NewProviderWithoutSecret_StoresEmptySecret()
+    {
+        var result = await _sut.UpsertAsync(_callerId,
+            new UpsertProviderConfigInput("Google", IsEnabled: false, "client-id", ClientSecret: null),
+            _requestAborted.Token);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(string.Empty, (await ReadStoredConfigAsync()).EncryptedClientSecret);
+    }
+
+    [Fact]
+    public async Task Upsert_ExistingProviderWithoutSecret_KeepsStoredSecret()
+    {
+        await SeedGoogleConfigAsync();
+
+        var result = await _sut.UpsertAsync(_callerId,
+            new UpsertProviderConfigInput("Google", IsEnabled: false, "new-client-id", ClientSecret: null),
+            _requestAborted.Token);
+
+        Assert.True(result.IsSuccess);
+        var stored = await ReadStoredConfigAsync();
+        Assert.False(stored.IsEnabled);
+        Assert.Equal("enc:new-client-id", stored.EncryptedClientId);
+        Assert.Equal("enc:client-secret", stored.EncryptedClientSecret);
+        Assert.Equal(SeededAt, stored.CreatedAt);
+        Assert.Equal(_timeProvider.GetUtcNow().UtcDateTime, stored.UpdatedAt);
+        Assert.Equal(_callerId, stored.UpdatedBy);
+    }
+
+    [Fact]
+    public async Task Upsert_DifferentlyCasedProvider_EvictsCanonicalCacheKey()
+    {
+        var result = await _sut.UpsertAsync(_callerId,
+            new UpsertProviderConfigInput("google", IsEnabled: true, "client-id", "client-secret"),
+            _requestAborted.Token);
+
+        Assert.True(result.IsSuccess);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.ProviderConfig("Google"), Arg.Any<CancellationToken>());
+    }
 
     [Fact]
     public async Task Upsert_NewProvider_AuditsCallerWithPlatformScope()
