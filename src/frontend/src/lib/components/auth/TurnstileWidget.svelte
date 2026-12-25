@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { browser } from '$app/env';
+	import { getTurnstileSize } from './turnstile-size';
 
 	interface Props {
 		siteKey: string;
@@ -12,6 +13,7 @@
 	let { siteKey, onVerified, onError, resetRef }: Props = $props();
 	let container: HTMLDivElement | undefined = $state();
 	let widgetId: string | undefined = $state();
+	let widgetSize: ReturnType<typeof getTurnstileSize> | undefined;
 
 	const SCRIPT_ID = 'cf-turnstile-script';
 	const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
@@ -31,15 +33,25 @@
 
 	function renderWidget() {
 		if (!window.turnstile || !container) return;
+		widgetSize = getTurnstileSize(container.clientWidth);
 		widgetId = window.turnstile.render(container, {
 			sitekey: siteKey,
-			size: 'flexible',
+			size: widgetSize,
 			theme: getWidgetTheme(),
 			callback: (token: string) => onVerified?.(token),
 			'expired-callback': () => onVerified?.(''),
 			'error-callback': () => onError?.()
 		});
 		resetRef?.(reset);
+	}
+
+	// Keep compact widgets on wider screens to preserve the verified token.
+	function replaceIfTooNarrow() {
+		if (!container || !window.turnstile || widgetId === undefined) return;
+		if (widgetSize !== 'flexible' || getTurnstileSize(container.clientWidth) === 'flexible') return;
+		window.turnstile.remove(widgetId);
+		onVerified?.('');
+		renderWidget();
 	}
 
 	function loadScript(): Promise<void> {
@@ -91,8 +103,12 @@
 
 		init();
 
+		const resizeObserver = new ResizeObserver(replaceIfTooNarrow);
+		if (container) resizeObserver.observe(container);
+
 		return () => {
 			aborted = true;
+			resizeObserver.disconnect();
 			clearTimeout(timeout);
 			if (widgetId && window.turnstile) {
 				window.turnstile.remove(widgetId);
@@ -101,4 +117,4 @@
 	});
 </script>
 
-<div class="w-full" bind:this={container}></div>
+<div class="w-full min-w-0" bind:this={container}></div>
