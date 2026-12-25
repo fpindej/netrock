@@ -122,7 +122,8 @@ internal class ExternalAuthService(
         var state = stateResult.Value;
 
         // The caller must be exactly who created the state (both null = sign-in). The state cookie alone
-        // is not enough to link: it would let a pending link outlive logout or session revocation.
+        // is not enough to link: it would let a signed-out browser complete the link. The state is bound to
+        // the user, not the session, so the same user can still complete it after signing in again.
         if (userContext.UserId != state.UserId)
         {
             logger.LogWarning(
@@ -307,10 +308,8 @@ internal class ExternalAuthService(
         var hashedToken = HashHelper.Sha256(plainToken);
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
-        // Load only if the token is valid, unused, and not expired.
-        // Pushing all conditions into the WHERE clause narrows the TOCTOU window:
-        // a concurrent request arriving after SaveChangesAsync won't find the row
-        // because IsUsed is already true in the DB.
+        // Load only if the token is valid, unused, and not expired. A concurrent callback can still
+        // load the same unused row; the claim below decides which one wins.
         var state = await dbContext.ExternalAuthStates
             .FirstOrDefaultAsync(s => s.Token == hashedToken && !s.IsUsed && s.ExpiresAt >= utcNow,
                 cancellationToken);
@@ -330,9 +329,21 @@ internal class ExternalAuthService(
                     ErrorMessages.ExternalAuth.InvalidState, ErrorType.Validation);
         }
 
-        // Mark as used (single-use)
+        // Atomic single-use claim: IsUsed is a concurrency token, so exactly one callback wins the transition.
         state.IsUsed = true;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(e => ReferenceEquals(e.Entity, state)))
+        {
+            // Another callback claimed the state (or it was deleted) first. Detach the losing claim so a
+            // later save in this scope does not send it again.
+            dbContext.Entry(state).State = EntityState.Detached;
+            logger.LogWarning("External auth callback rejected: state {StateId} was consumed concurrently", state.Id);
+            return Result<ExternalAuthState>.Failure(
+                ErrorMessages.ExternalAuth.InvalidState, ErrorType.Validation);
+        }
 
         return Result<ExternalAuthState>.Success(state);
     }

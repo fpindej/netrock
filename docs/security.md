@@ -15,7 +15,6 @@
 |---|---|
 | Data Protection keys | Stores them **unencrypted** in `auth.DataProtectionKeys`. Encrypt them or restrict database read access: see [Data Protection key ring](#data-protection-key-ring). |
 | More than one API instance | Each process caches the security stamp for up to 5 minutes and evicts only its own entry, so another instance can accept a revoked access token for up to 5 minutes. |
-| OAuth state | Marked used before the code exchange, without a concurrency token: this narrows but does not close a race between two simultaneous callbacks. |
 | Queued emails | When email and job scheduling are both enabled, rendered emails (reset links included) are stored as Hangfire job payloads in the database until the jobs expire: see [Before You Ship](before-you-ship.md#email). |
 
 Full production checklist: [Before You Ship](before-you-ship.md).
@@ -287,8 +286,8 @@ sequenceDiagram
     F-->>B: redirect to dashboard or settings
 ```
 
-- **State** is random, stored only as a SHA-256 hash, valid for 10 minutes and usable once.
-- **State belongs to one browser and one user.** With `useCookies=true` the challenge also sets an HttpOnly `__Host-OAUTH-STATE` cookie holding the state hash, and the callback fails with `external_auth_invalid_state` unless it matches. The caller must also be exactly who started the flow: a link completes only while authenticated as the user who started it, so a pending link does not survive logout or session revocation, and a sign-in never links to whoever happens to be signed in.
+- **State** is random, stored only as a SHA-256 hash, valid for 10 minutes and usable once, even when callbacks arrive simultaneously.
+- **State belongs to one browser and one user.** With `useCookies=true` the challenge also sets an HttpOnly `__Host-OAUTH-STATE` cookie holding the state hash, and the callback fails with `external_auth_invalid_state` unless it matches. The caller must also be exactly who started the flow: a link completes only while authenticated as the user who started it, and a sign-in never links to whoever happens to be signed in. The state is bound to the user, not to the session: logout or session revocation does not cancel a pending link, so the same user can still complete it after signing in again, until the state expires.
 - **API clients.** Cookie clients pass `useCookies=true` to both the challenge and the callback, and refresh an expired session before the callback. Clients that do not use cookies send the bearer token on the callback to link, and must verify themselves that the returned state is the one they started.
 - **Unverified provider email** is rejected with `external_auth_email_not_verified` before the account lookup, so the answer is the same whether or not an account exists, and it never creates an account (nobody can claim an email they have not proven). An already linked login signs in by its provider key alone and never looks at the email, so it keeps working when the provider reports the email unverified.
 - **Auto-link** also requires a verified local email; otherwise the sign-in is rejected and no duplicate account is created.

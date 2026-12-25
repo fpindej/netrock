@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -32,6 +34,8 @@ public class ExternalAuthServiceTests : IDisposable
     private readonly IAuditService _auditService;
     private readonly HybridCache _hybridCache;
     private readonly ICookieService _cookieService;
+    private readonly string _databaseName = Guid.NewGuid().ToString();
+    private readonly InMemoryDatabaseRoot _databaseRoot = new();
     private readonly MyProjectDbContext _dbContext;
     private readonly IExternalAuthProvider _googleProvider;
     private readonly IProviderConfigService _providerConfigService;
@@ -49,7 +53,7 @@ public class ExternalAuthServiceTests : IDisposable
         _auditService = Substitute.For<IAuditService>();
         _hybridCache = Substitute.For<HybridCache>();
         _cookieService = Substitute.For<ICookieService>();
-        _dbContext = TestDbContextFactory.Create();
+        _dbContext = TestDbContextFactory.Create(_databaseName, _databaseRoot);
 
         _googleProvider = Substitute.For<IExternalAuthProvider>();
         _googleProvider.Name.Returns("Google");
@@ -74,7 +78,7 @@ public class ExternalAuthServiceTests : IDisposable
         _sut = CreateSut(_googleProvider);
     }
 
-    private ExternalAuthService CreateSut(IExternalAuthProvider provider) => new(
+    private ExternalAuthService CreateSut(IExternalAuthProvider provider, MyProjectDbContext? dbContext = null) => new(
         _userManager,
         _timeProvider,
         _userContext,
@@ -86,7 +90,7 @@ public class ExternalAuthServiceTests : IDisposable
         [provider],
         _providerConfigService,
         Substitute.For<ILogger<ExternalAuthService>>(),
-        _dbContext);
+        dbContext ?? _dbContext);
 
     public void Dispose()
     {
@@ -254,6 +258,64 @@ public class ExternalAuthServiceTests : IDisposable
 
         var state = await _dbContext.ExternalAuthStates.SingleAsync();
         Assert.True(state.IsUsed);
+    }
+
+    [Fact]
+    public async Task HandleCallback_StateConsumedConcurrently_OnlyOneExchangesTheCode()
+    {
+        var stateToken = await SeedStateAsync();
+        SetupProviderExchange();
+        SetupNewUserCreation();
+        var input = new ExternalCallbackInput("code", stateToken);
+
+        // The other callback runs to completion after this one read the unused state, before it saves its claim
+        Result<ExternalCallbackOutput>? winner = null;
+        await using var losingContext = CreateContextWithStateClaimHook(async () =>
+            winner = await _sut.HandleCallbackAsync(input, false, CancellationToken.None));
+
+        var loser = await CreateSut(_googleProvider, losingContext)
+            .HandleCallbackAsync(input, false, CancellationToken.None);
+
+        Assert.NotNull(winner);
+        Assert.True(winner.IsSuccess);
+        Assert.False(loser.IsSuccess);
+        Assert.Equal(ErrorMessages.ExternalAuth.InvalidState, loser.Error);
+        Assert.Equal(ErrorType.Validation, loser.ErrorType);
+        await _googleProvider.ReceivedWithAnyArgs(1).ExchangeCodeAsync(default!, default!, default!, default);
+        Assert.False(losingContext.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task HandleCallback_StateDeletedConcurrently_ReturnsInvalidStateBeforeExchange()
+    {
+        var stateToken = await SeedStateAsync();
+        SetupProviderExchange();
+        await using var context = CreateContextWithStateClaimHook(async () =>
+        {
+            _dbContext.ExternalAuthStates.Remove(await _dbContext.ExternalAuthStates.SingleAsync());
+            await _dbContext.SaveChangesAsync();
+        });
+
+        var result = await CreateSut(_googleProvider, context)
+            .HandleCallbackAsync(new ExternalCallbackInput("code", stateToken), false, CancellationToken.None);
+
+        await AssertRejectedBeforeExchangeAsync(result);
+    }
+
+    [Fact]
+    public async Task HandleCallback_UnrelatedConcurrencyConflict_Propagates()
+    {
+        var stateToken = await SeedStateAsync();
+        SetupProviderExchange();
+        var conflict = new DbUpdateConcurrencyException("Simulated conflict that does not involve the state.");
+        await using var context = CreateContextWithStateClaimHook(() => throw conflict);
+
+        var thrown = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            CreateSut(_googleProvider, context)
+                .HandleCallbackAsync(new ExternalCallbackInput("code", stateToken), false, CancellationToken.None));
+
+        Assert.Same(conflict, thrown);
+        await _googleProvider.DidNotReceiveWithAnyArgs().ExchangeCodeAsync(default!, default!, default!, default);
     }
 
     #endregion
@@ -1070,6 +1132,13 @@ public class ExternalAuthServiceTests : IDisposable
 
     // ────────── Helpers ──────────
 
+    /// <summary>
+    /// Creates a context on the shared store, standing for another request, that runs
+    /// <paramref name="beforeClaim"/> between reading an <see cref="ExternalAuthState"/> and saving its claim.
+    /// </summary>
+    private MyProjectDbContext CreateContextWithStateClaimHook(Func<Task> beforeClaim) =>
+        TestDbContextFactory.Create(_databaseName, _databaseRoot, new StateClaimInterceptor(beforeClaim));
+
     private void SetupStateCookie(string stateToken) =>
         _cookieService.GetCookie(CookieNames.ExternalAuthState).Returns(HashHelper.Sha256(stateToken));
 
@@ -1149,5 +1218,20 @@ public class ExternalAuthServiceTests : IDisposable
         _dbContext.SaveChanges();
 
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+    }
+
+    private sealed class StateClaimInterceptor(Func<Task> beforeClaim) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (eventData.Context is { } context
+                && context.ChangeTracker.Entries<ExternalAuthState>().Any(e => e.State == EntityState.Modified))
+            {
+                await beforeClaim();
+            }
+
+            return result;
+        }
     }
 }

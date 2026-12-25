@@ -37,9 +37,12 @@ internal class ExternalAuthStateConfiguration : IEntityTypeConfiguration<Externa
         builder.Property(e => e.ExpiresAt)
             .IsRequired();
 
+        // Concurrency token: the claiming UPDATE carries "WHERE Used = @original", so of several callbacks
+        // presenting the same state only one affects a row and the others raise DbUpdateConcurrencyException.
         builder.Property(e => e.IsUsed)
             .IsRequired()
-            .HasColumnName("Used");
+            .HasColumnName("Used")
+            .IsConcurrencyToken();
 
         builder.HasOne(e => e.User)
             .WithMany()
