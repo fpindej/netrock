@@ -244,6 +244,7 @@ public static class ErrorMessages
         public static readonly Error PasswordSetFailed = new("external_auth_password_set_failed", "Failed to set the password. Please try again.");
         public static readonly Error UnknownProvider = new("external_auth_unknown_provider", "The specified authentication provider is not recognized.");
         public static readonly Error ClientSecretRequired = new("external_auth_client_secret_required", "A client secret is required when enabling a provider that has no existing secret.");
+        public static readonly Error ProviderConfigConflict = new("external_auth_provider_config_conflict", "The provider configuration changed since it was loaded. Reload it and review the current values before saving.");
         public static readonly Error TestConnectionInvalidCredentials = new("external_auth_test_connection_invalid_credentials", "The provider rejected the credentials. Verify the client ID and secret are correct.");
         public static readonly Error TestConnectionProviderUnreachable = new("external_auth_test_connection_provider_unreachable", "Could not reach the authentication provider. Please try again later.");
         public static readonly Error TestConnectionNotConfigured = new("external_auth_test_connection_not_configured", "No credentials are configured for this provider.");

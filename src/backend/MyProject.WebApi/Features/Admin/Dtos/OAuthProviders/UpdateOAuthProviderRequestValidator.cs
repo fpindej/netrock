@@ -22,5 +22,8 @@ public class UpdateOAuthProviderRequestValidator : AbstractValidator<UpdateOAuth
 
         RuleFor(x => x.ClientSecret)
             .MaximumLength(512);
+
+        RuleFor(x => x.ExpectedVersion)
+            .MaximumLength(64);
     }
 }

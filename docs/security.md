@@ -116,6 +116,8 @@ sequenceDiagram
 
 The app runs the OAuth 2.0 authorization code flow itself over `HttpClient`, not through ASP.NET authentication middleware. Provider credentials are encrypted in the database and editable in the admin UI without a redeploy. Flow and linking rules: [OAuth flow](#oauth-flow).
 
+Each provider configuration has an opaque `version`. An update that sends it back as `expectedVersion` fails with `external_auth_provider_config_conflict` if another admin created or changed the configuration since, and nothing is written or audited. The admin UI always sends it, then shows the current configuration for review. An update without it is unconditional.
+
 ## Authorization
 
 Every endpoint that needs authority declares `[RequirePermission]` with an atomic permission such as `users.view`, `users.manage` or `roles.manage`.

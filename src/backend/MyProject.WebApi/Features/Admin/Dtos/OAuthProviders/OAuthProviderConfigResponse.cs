@@ -46,4 +46,9 @@ public class OAuthProviderConfigResponse
     /// The admin user ID who last updated the record, or null.
     /// </summary>
     public Guid? UpdatedBy { [UsedImplicitly] get; [UsedImplicitly] init; }
+
+    /// <summary>
+    /// An opaque version of the configuration, also set for an unconfigured provider. Send it back as <c>expectedVersion</c> to reject an update based on outdated values.
+    /// </summary>
+    public string Version { [UsedImplicitly] get; [UsedImplicitly] init; } = string.Empty;
 }

@@ -52,8 +52,8 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
         _factory.ProviderConfigService.GetAllAsync(Arg.Any<CancellationToken>())
             .Returns(new List<ProviderConfigOutput>
             {
-                new("Google", "Google", true, "google-client-id", true, "database", DateTime.UtcNow, Guid.NewGuid()),
-                new("GitHub", "GitHub", false, null, false, "unconfigured", null, null)
+                new("Google", "Google", true, "google-client-id", true, "database", DateTime.UtcNow, Guid.NewGuid(), "42"),
+                new("GitHub", "GitHub", false, null, false, "unconfigured", null, null, "unconfigured")
             });
 
         var response = await _client.SendAsync(
@@ -68,6 +68,8 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
         Assert.True(body[0].IsEnabled);
         Assert.Equal("GitHub", body[1].Provider);
         Assert.False(body[1].IsEnabled);
+        Assert.Equal("42", body[0].Version);
+        Assert.Equal("unconfigured", body[1].Version);
     }
 
     [Fact]
@@ -161,7 +163,7 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
         _factory.ProviderConfigService.GetAllAsync(Arg.Any<CancellationToken>())
             .Returns(new List<ProviderConfigOutput>
             {
-                new("Google", "Google", false, null, false, "unconfigured", null, null)
+                new("Google", "Google", false, null, false, "unconfigured", null, null, "unconfigured")
             });
         _factory.ProviderConfigService.UpsertAsync(
                 Arg.Any<Guid>(), Arg.Any<UpsertProviderConfigInput>(), Arg.Any<CancellationToken>())
@@ -183,7 +185,7 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
         _factory.ProviderConfigService.GetAllAsync(Arg.Any<CancellationToken>())
             .Returns(new List<ProviderConfigOutput>
             {
-                new("Google", "Google", false, null, false, "unconfigured", null, null)
+                new("Google", "Google", false, null, false, "unconfigured", null, null, "unconfigured")
             });
 
         var response = await _client.SendAsync(
@@ -236,7 +238,7 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
         _factory.ProviderConfigService.GetAllAsync(Arg.Any<CancellationToken>())
             .Returns(new List<ProviderConfigOutput>
             {
-                new("Google", "Google", true, "existing-id", true, "database", DateTime.UtcNow, Guid.NewGuid())
+                new("Google", "Google", true, "existing-id", true, "database", DateTime.UtcNow, Guid.NewGuid(), "42")
             });
         _factory.ProviderConfigService.UpsertAsync(
                 Arg.Any<Guid>(), Arg.Any<UpsertProviderConfigInput>(), Arg.Any<CancellationToken>())
@@ -250,7 +252,7 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await _factory.ProviderConfigService.Received(1).UpsertAsync(
             Arg.Any<Guid>(),
-            Arg.Is<UpsertProviderConfigInput>(i => i.ClientSecret == null),
+            Arg.Is<UpsertProviderConfigInput>(i => i.ClientSecret == null && i.ExpectedVersion == null),
             Arg.Any<CancellationToken>());
     }
 
@@ -260,7 +262,7 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
         _factory.ProviderConfigService.GetAllAsync(Arg.Any<CancellationToken>())
             .Returns(new List<ProviderConfigOutput>
             {
-                new("Google", "Google", false, null, false, "unconfigured", null, null)
+                new("Google", "Google", false, null, false, "unconfigured", null, null, "unconfigured")
             });
 
         var response = await _client.SendAsync(
@@ -270,6 +272,30 @@ public class OAuthProvidersControllerTests : IClassFixture<CustomWebApplicationF
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.ExternalAuth.ClientSecretRequired);
+    }
+
+    [Fact]
+    public async Task UpdateProvider_StaleExpectedVersion_Returns400WithConflictCode()
+    {
+        _factory.ProviderConfigService.GetAllAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<ProviderConfigOutput>
+            {
+                new("Google", "Google", true, "existing-id", true, "database", DateTime.UtcNow, Guid.NewGuid(), "42")
+            });
+        _factory.ProviderConfigService.UpsertAsync(
+                Arg.Any<Guid>(), Arg.Any<UpsertProviderConfigInput>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.ExternalAuth.ProviderConfigConflict, ErrorType.Validation));
+
+        var response = await _client.SendAsync(
+            Put("/api/v1/admin/oauth-providers/Google",
+                TestAuth.WithPermissions(AppPermissions.OAuthProviders.Manage),
+                JsonContent.Create(new { IsEnabled = false, ClientId = "updated-id", ExpectedVersion = "41" })));
+
+        await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.ExternalAuth.ProviderConfigConflict);
+        await _factory.ProviderConfigService.Received(1).UpsertAsync(
+            Arg.Any<Guid>(),
+            Arg.Is<UpsertProviderConfigInput>(i => i.ExpectedVersion == "41"),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

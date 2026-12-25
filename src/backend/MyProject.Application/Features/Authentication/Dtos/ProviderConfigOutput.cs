@@ -11,6 +11,7 @@ namespace MyProject.Application.Features.Authentication.Dtos;
 /// <param name="Source">Where the configuration comes from: "database" or "unconfigured".</param>
 /// <param name="UpdatedAt">When the DB record was last updated, or null.</param>
 /// <param name="UpdatedBy">The admin user ID who last updated the record, or null.</param>
+/// <param name="Version">An opaque version that changes on every write; also set when nothing is stored yet.</param>
 public record ProviderConfigOutput(
     string Provider,
     string DisplayName,
@@ -19,4 +20,5 @@ public record ProviderConfigOutput(
     bool HasClientSecret,
     string Source,
     DateTime? UpdatedAt,
-    Guid? UpdatedBy);
+    Guid? UpdatedBy,
+    string Version);

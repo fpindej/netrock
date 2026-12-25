@@ -7,7 +7,7 @@
 	import { FieldError } from '#lib/components/common';
 	import { Switch } from '#lib/components/ui/switch';
 	import { ProviderIcon } from '#lib/components/oauth';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { createCooldown, createFieldShakes } from '#lib/state';
@@ -24,6 +24,15 @@
 
 	let { provider, canManage }: Props = $props();
 
+	const snapshot = () => ({
+		isEnabled: provider.isEnabled,
+		clientId: provider.clientId ?? '',
+		version: provider.version
+	});
+
+	// The configuration the form was filled from. Another card's save also reloads `provider`, and
+	// sending its new version with the older form values would defeat the conflict check.
+	let loaded = $state.raw(snapshot());
 	let isEnabled = $state(provider.isEnabled);
 	let clientId = $state(provider.clientId ?? '');
 	let clientSecret = $state('');
@@ -37,16 +46,25 @@
 	const fieldShakes = createFieldShakes();
 
 	let isDirty = $derived(
-		isEnabled !== provider.isEnabled ||
-			clientId !== (provider.clientId ?? '') ||
-			clientSecret !== ''
+		isEnabled !== loaded.isEnabled || clientId !== loaded.clientId || clientSecret !== ''
 	);
+
+	$effect(() => {
+		if (!isDirty && !isSaving && provider.version !== loaded.version) resetForm();
+	});
+
+	function resetForm() {
+		loaded = snapshot();
+		isEnabled = loaded.isEnabled;
+		clientId = loaded.clientId;
+		clientSecret = '';
+	}
 
 	async function save() {
 		if (isSaving) return;
 		isSaving = true;
 		try {
-			if (provider.isEnabled && !isEnabled) {
+			if (loaded.isEnabled && !isEnabled) {
 				const count = await loadDependentUserCount(provider.provider, cooldown);
 				if (count === null) return;
 				if (count > 0) {
@@ -76,21 +94,27 @@
 	function setDisableDialogOpen(open: boolean) {
 		if (isSaving) return;
 		disableDialogOpen = open;
-		if (!open) isEnabled = provider.isEnabled;
+		if (!open) isEnabled = loaded.isEnabled;
 	}
 
 	async function submit() {
 		fieldErrors = {};
+		const outcome = { hasConflict: false };
 		const succeeded = await runAdminAction(
-			() =>
-				browserClient.PUT('/api/v1/admin/oauth-providers/{provider}', {
+			async () => {
+				const result = await browserClient.PUT('/api/v1/admin/oauth-providers/{provider}', {
 					params: { path: { provider: provider.provider } },
 					body: {
 						isEnabled,
 						clientId,
-						clientSecret: clientSecret || undefined
+						clientSecret: clientSecret || undefined,
+						expectedVersion: loaded.version
 					}
-				}),
+				});
+				outcome.hasConflict =
+					getErrorCode(result.error) === 'external_auth_provider_config_conflict';
+				return result;
+			},
 			{
 				cooldown,
 				fallback: m.admin_oauthProviders_saveError(),
@@ -100,11 +124,12 @@
 				}
 			}
 		);
-		if (!succeeded) return;
+		if (!succeeded && !outcome.hasConflict) return;
 
+		if (succeeded) toast.success(m.admin_oauthProviders_saveSuccess());
 		clientSecret = '';
-		toast.success(m.admin_oauthProviders_saveSuccess());
 		await refreshAll();
+		resetForm();
 	}
 
 	let hasCredentials = $derived(!!(clientId || provider.clientId));

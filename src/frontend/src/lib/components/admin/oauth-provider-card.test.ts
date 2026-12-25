@@ -86,19 +86,24 @@ const PROVIDER: OAuthProviderConfig = {
 	isEnabled: true,
 	clientId: 'client-id',
 	hasClientSecret: true,
-	source: 'database'
+	source: 'database',
+	version: '1'
 };
 
 const ok = () => Promise.resolve({ response: new Response(null, { status: 204 }) });
+const conflict = () =>
+	Promise.resolve({
+		response: new Response(null, { status: 400 }),
+		error: { code: 'external_auth_provider_config_conflict' }
+	});
 const counted = (count: number) =>
 	Promise.resolve({ response: new Response(null, { status: 200 }), data: { count } });
 
 async function renderCard(provider: Partial<OAuthProviderConfig> = {}) {
 	const AlertDialog = await import('#lib/components/ui/alert-dialog');
 	const Card = await import('#lib/components/ui/card');
-	const { body } = render(OAuthProviderCard, {
-		props: { provider: { ...PROVIDER, ...provider }, canManage: true }
-	});
+	const current = { ...PROVIDER, ...provider };
+	const { body } = render(OAuthProviderCard, { props: { provider: current, canManage: true } });
 	expect(body).toContain('Google');
 	const dialog = mocks.dialogs[0] as DialogProps;
 	const card = mocks.cards[0] as CardProps;
@@ -107,6 +112,11 @@ async function renderCard(provider: Partial<OAuthProviderConfig> = {}) {
 		render(AlertDialog.Root as Component<DialogProps>, { props: dialog }).body;
 	const click = (props: { onclick?: unknown }) => (props.onclick as () => Promise<void>)();
 	return {
+		reload: (changes: Partial<OAuthProviderConfig>) => Object.assign(current, changes),
+		values: () => {
+			showCard();
+			return mocks.inputs.slice(-2).map((input) => (input as InputProps).value);
+		},
 		showDialog,
 		isDialogOpen: () => dialog.open,
 		dismiss: () => (dialog.open = false),
@@ -141,8 +151,8 @@ beforeEach(() => {
 describe('OAuthProviderCard', () => {
 	const mockGet = () => vi.spyOn(browserClient, 'GET');
 	const mockPut = () => vi.spyOn(browserClient, 'PUT').mockImplementation(ok as never);
-	const putBody = (put: ReturnType<typeof mockPut>) =>
-		(put.mock.calls[0]?.[1] as unknown as { body: unknown }).body;
+	const putBody = (put: ReturnType<typeof mockPut>, call = 0) =>
+		(put.mock.calls[call]?.[1] as unknown as { body: unknown }).body;
 
 	it('asks with the count before disabling, and saves once confirmed', async () => {
 		const get = mockGet().mockReturnValue(counted(3) as never);
@@ -165,7 +175,8 @@ describe('OAuthProviderCard', () => {
 		expect(putBody(put)).toEqual({
 			isEnabled: false,
 			clientId: 'client-id',
-			clientSecret: undefined
+			clientSecret: undefined,
+			expectedVersion: '1'
 		});
 		expect(card.isDialogOpen()).toBe(false);
 		expect(refreshAll).toHaveBeenCalledOnce();
@@ -228,7 +239,12 @@ describe('OAuthProviderCard', () => {
 
 		expect(get).not.toHaveBeenCalled();
 		expect(card.isDialogOpen()).toBe(false);
-		expect(putBody(put)).toEqual({ isEnabled, clientId: 'client-id', clientSecret: 'new-secret' });
+		expect(putBody(put)).toEqual({
+			isEnabled,
+			clientId: 'client-id',
+			clientSecret: 'new-secret',
+			expectedVersion: '1'
+		});
 	});
 
 	it.each([
@@ -304,5 +320,94 @@ describe('OAuthProviderCard', () => {
 		await card.save();
 		expect(get).toHaveBeenCalledTimes(2);
 		expect(card.isDialogOpen()).toBe(true);
+	});
+
+	it('shows the current configuration after a conflict and saves on top of it', async () => {
+		const get = mockGet().mockReturnValue(counted(2) as never);
+		const put = mockPut().mockImplementationOnce(conflict as never);
+		const card = await renderCard({ isEnabled: false });
+		vi.mocked(refreshAll).mockImplementation(() => {
+			card.reload({ isEnabled: true, clientId: 'current-id', version: '2' });
+			return Promise.resolve();
+		});
+		card.type(0, 'stale-id');
+		card.type(1, 'stale-secret');
+		await card.save();
+
+		expect(putBody(put)).toMatchObject({ isEnabled: false, expectedVersion: '1' });
+		expect(toast.success).not.toHaveBeenCalled();
+		expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+			'The provider configuration changed in the meantime, so nothing was saved. Review the current settings and make your changes again.'
+		);
+		expect(card.controls()).toEqual({ checked: true, disabled: [false, false, false] });
+		expect(card.values()).toEqual(['current-id', '']);
+
+		card.toggle(false);
+		await card.save();
+		expect(get).toHaveBeenCalledOnce();
+		expect(card.isDialogOpen()).toBe(true);
+		expect(put).toHaveBeenCalledOnce();
+
+		await card.confirm();
+		expect(putBody(put, 1)).toMatchObject({
+			isEnabled: false,
+			clientId: 'current-id',
+			expectedVersion: '2'
+		});
+	});
+
+	it('closes the dialog and shows the current configuration when a disable conflicts', async () => {
+		mockGet().mockReturnValue(counted(2) as never);
+		mockPut().mockImplementationOnce(conflict as never);
+		const card = await renderCard();
+		vi.mocked(refreshAll).mockImplementation(() => {
+			card.reload({ clientId: 'current-id', version: '2' });
+			return Promise.resolve();
+		});
+		card.toggle(false);
+		await card.save();
+		await card.confirm();
+
+		expect(card.isDialogOpen()).toBe(false);
+		expect(card.controls().checked).toBe(true);
+		expect(card.values()).toEqual(['current-id', '']);
+	});
+
+	it('keeps the version its values came from when the page data reloads during an edit', async () => {
+		mockGet();
+		const put = mockPut();
+		const card = await renderCard({ isEnabled: false });
+		card.type(1, 'new-secret');
+		card.reload({ isEnabled: true, version: '2' });
+		await card.save();
+
+		expect(putBody(put)).toMatchObject({ isEnabled: false, expectedVersion: '1' });
+	});
+
+	it('sends the new version with the next save after a successful one', async () => {
+		const put = mockPut();
+		const card = await renderCard();
+		vi.mocked(refreshAll).mockImplementationOnce(() => {
+			card.reload({ clientId: 'second-id', version: '2' });
+			return Promise.resolve();
+		});
+		card.type(0, 'second-id');
+		await card.save();
+		card.type(0, 'third-id');
+		await card.save();
+
+		expect(putBody(put, 1)).toMatchObject({ clientId: 'third-id', expectedVersion: '2' });
+	});
+
+	it('keeps typed values after a failure that is not a conflict', async () => {
+		mockPut().mockImplementation((() =>
+			Promise.resolve({ response: new Response(null, { status: 500 }) })) as never);
+		const card = await renderCard();
+		card.type(0, 'new-id');
+		card.type(1, 'new-secret');
+		await card.save();
+
+		expect(refreshAll).not.toHaveBeenCalled();
+		expect(card.values()).toEqual(['new-id', 'new-secret']);
 	});
 });

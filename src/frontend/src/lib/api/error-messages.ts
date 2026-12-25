@@ -127,6 +127,7 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	external_auth_password_set_failed: m.settings_setPassword_error,
 	external_auth_unknown_provider: m.oauth_error_unknownProvider,
 	external_auth_client_secret_required: m.admin_oauthProviders_clientSecretRequired,
+	external_auth_provider_config_conflict: m.admin_oauthProviders_conflict,
 	external_auth_test_connection_invalid_credentials:
 		m.admin_oauthProviders_testConnectionInvalidCredentials,
 	external_auth_test_connection_provider_unreachable:

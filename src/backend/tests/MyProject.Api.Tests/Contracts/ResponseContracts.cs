@@ -62,7 +62,7 @@ internal record JobExecutionResponse(string JobId, string Status, DateTimeOffset
 
 // Admin - OAuth Providers
 internal record OAuthProviderConfigContract(string Provider, string DisplayName, bool IsEnabled,
-    string? ClientId, bool HasClientSecret, string Source, DateTime? UpdatedAt, Guid? UpdatedBy);
+    string? ClientId, bool HasClientSecret, string Source, DateTime? UpdatedAt, Guid? UpdatedBy, string Version);
 internal record OAuthProviderDependentUsersContract(int Count);
 
 // Audit

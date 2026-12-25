@@ -134,7 +134,7 @@ public class ProviderConfigServiceTests : IDisposable
 
         Assert.Equal(
             new ProviderConfigOutput("Google", "Google Display", IsEnabled: true, "client-id",
-                HasClientSecret: true, Source: "database", updatedAt, _callerId),
+                HasClientSecret: true, Source: "database", updatedAt, _callerId, Version: "0"),
             Assert.Single(configs));
     }
 
@@ -145,7 +145,7 @@ public class ProviderConfigServiceTests : IDisposable
 
         Assert.Equal(
             new ProviderConfigOutput("Google", "Google Display", IsEnabled: false, ClientId: null,
-                HasClientSecret: false, Source: "unconfigured", UpdatedAt: null, UpdatedBy: null),
+                HasClientSecret: false, Source: "unconfigured", UpdatedAt: null, UpdatedBy: null, Version: "unconfigured"),
             Assert.Single(configs));
     }
 
@@ -159,7 +159,7 @@ public class ProviderConfigServiceTests : IDisposable
 
         Assert.Equal(
             new ProviderConfigOutput("Google", "Google Display", IsEnabled: true, ClientId: null,
-                HasClientSecret: true, Source: "database", UpdatedAt: null, UpdatedBy: null),
+                HasClientSecret: true, Source: "database", UpdatedAt: null, UpdatedBy: null, Version: "0"),
             Assert.Single(configs));
     }
 

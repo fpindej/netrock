@@ -41,6 +41,9 @@ internal class ExternalProviderConfigConfiguration : IEntityTypeConfiguration<Ex
         builder.Property(e => e.UpdatedBy)
             .IsRequired(false);
 
+        builder.Property(e => e.Version)
+            .IsRowVersion();
+
         builder.HasIndex(e => e.Provider)
             .IsUnique();
     }

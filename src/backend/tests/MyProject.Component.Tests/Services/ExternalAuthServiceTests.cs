@@ -1108,7 +1108,7 @@ public class ExternalAuthServiceTests : IDisposable
     public async Task GetAvailableProviders_ReturnsConfiguredProviders()
     {
         _providerConfigService.GetAllAsync(Arg.Any<CancellationToken>())
-            .Returns([new ProviderConfigOutput("Google", "Google", true, "client-id", true, "database", null, null)]);
+            .Returns([new ProviderConfigOutput("Google", "Google", true, "client-id", true, "database", null, null, "1")]);
 
         var providers = await _sut.GetAvailableProvidersAsync(CancellationToken.None);
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
+using Npgsql;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
 
@@ -32,6 +34,10 @@ internal sealed class ProviderConfigService(
     {
         Expiration = TimeSpan.FromMinutes(5)
     };
+
+    private const string UnconfiguredVersion = "unconfigured";
+
+    private const int MaxWriteAttempts = 5;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ProviderConfigOutput>> GetAllAsync(CancellationToken cancellationToken)
@@ -65,7 +71,8 @@ internal sealed class ProviderConfigService(
                     HasClientSecret: !string.IsNullOrEmpty(dbConfig.EncryptedClientSecret),
                     Source: "database",
                     dbConfig.UpdatedAt,
-                    dbConfig.UpdatedBy));
+                    dbConfig.UpdatedBy,
+                    VersionOf(dbConfig)));
             }
             else
             {
@@ -77,7 +84,8 @@ internal sealed class ProviderConfigService(
                     HasClientSecret: false,
                     Source: "unconfigured",
                     UpdatedAt: null,
-                    UpdatedBy: null));
+                    UpdatedBy: null,
+                    VersionOf(null)));
             }
         }
 
@@ -132,40 +140,11 @@ internal sealed class ProviderConfigService(
         }
 
         var canonicalName = knownProvider.Name;
-        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
-        var existing = await dbContext.Set<ExternalProviderConfig>()
-            .FirstOrDefaultAsync(c => c.Provider == canonicalName, cancellationToken);
-
-        if (existing is not null)
+        if (!await TryWriteAsync(callerUserId, canonicalName, input, cancellationToken))
         {
-            existing.IsEnabled = input.IsEnabled;
-            existing.EncryptedClientId = encryptionService.Encrypt(input.ClientId);
-
-            if (input.ClientSecret is not null)
-            {
-                existing.EncryptedClientSecret = encryptionService.Encrypt(input.ClientSecret);
-            }
-
-            existing.UpdatedAt = utcNow;
-            existing.UpdatedBy = callerUserId;
+            return Result.Failure(ErrorMessages.ExternalAuth.ProviderConfigConflict, ErrorType.Validation);
         }
-        else
-        {
-            dbContext.Set<ExternalProviderConfig>().Add(new ExternalProviderConfig
-            {
-                Id = Guid.NewGuid(),
-                Provider = canonicalName,
-                IsEnabled = input.IsEnabled,
-                EncryptedClientId = encryptionService.Encrypt(input.ClientId),
-                EncryptedClientSecret = input.ClientSecret is not null
-                    ? encryptionService.Encrypt(input.ClientSecret)
-                    : string.Empty,
-                CreatedAt = utcNow
-            });
-        }
-
-        await dbContext.SaveChangesAsync(cancellationToken);
 
         // The change is committed: audit it first (LogAsync never throws) and without the request token. An event
         // whose save is cancelled stays pending for a later save this operation never makes, so a client disconnect
@@ -184,6 +163,82 @@ internal sealed class ProviderConfigService(
 
         return Result.Success();
     }
+
+    /// <summary>
+    /// Writes the configuration if the stored one still has the expected version. A write without an expected version
+    /// is applied again on top of a concurrent change, so the last write wins.
+    /// </summary>
+    /// <returns><c>false</c> when the write conflicts with a concurrent change and nothing was stored.</returns>
+    private async Task<bool> TryWriteAsync(
+        Guid callerUserId, string canonicalName, UpsertProviderConfigInput input, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= MaxWriteAttempts; attempt++)
+        {
+            var config = await dbContext.Set<ExternalProviderConfig>()
+                .FirstOrDefaultAsync(c => c.Provider == canonicalName, cancellationToken);
+
+            if (input.ExpectedVersion is not null && input.ExpectedVersion != VersionOf(config))
+            {
+                return false;
+            }
+
+            var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+
+            if (config is not null)
+            {
+                config.UpdatedAt = utcNow;
+                config.UpdatedBy = callerUserId;
+            }
+            else
+            {
+                config = new ExternalProviderConfig
+                {
+                    Id = Guid.NewGuid(),
+                    Provider = canonicalName,
+                    CreatedAt = utcNow
+                };
+                dbContext.Set<ExternalProviderConfig>().Add(config);
+            }
+
+            config.IsEnabled = input.IsEnabled;
+            config.EncryptedClientId = encryptionService.Encrypt(input.ClientId);
+
+            if (input.ClientSecret is not null)
+            {
+                config.EncryptedClientSecret = encryptionService.Encrypt(input.ClientSecret);
+            }
+
+            try
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return true;
+            }
+            catch (DbUpdateException ex) when (IsWriteConflict(ex))
+            {
+                dbContext.Entry(config).State = EntityState.Detached;
+
+                // The execution strategy replays a write whose commit was not acknowledged, and the replay conflicts
+                // with the committed row. Every encryption uses a new nonce, so the ciphertext identifies this write.
+                var alreadyWritten = await dbContext.Set<ExternalProviderConfig>().AnyAsync(
+                    c => c.Provider == canonicalName && c.EncryptedClientId == config.EncryptedClientId,
+                    cancellationToken);
+
+                if (alreadyWritten)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsWriteConflict(DbUpdateException exception) =>
+        exception is DbUpdateConcurrencyException
+        || exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    private static string VersionOf(ExternalProviderConfig? config) =>
+        config?.Version.ToString(CultureInfo.InvariantCulture) ?? UnconfiguredVersion;
 
     /// <inheritdoc />
     public async Task<Result> TestConnectionAsync(

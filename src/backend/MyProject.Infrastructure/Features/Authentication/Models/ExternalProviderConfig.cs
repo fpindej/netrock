@@ -45,4 +45,9 @@ internal class ExternalProviderConfig
     /// Gets or sets the user ID of the admin who last updated this record.
     /// </summary>
     public Guid? UpdatedBy { get; set; }
+
+    /// <summary>
+    /// Gets the concurrency token, mapped to the PostgreSQL <c>xmin</c> system column.
+    /// </summary>
+    public uint Version { get; private set; }
 }
