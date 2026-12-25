@@ -1,10 +1,3 @@
-/**
- * Locale isolation between visitors on the server (#653).
- *
- * One server process renders pages for every visitor, so a locale kept in module state
- * leaks into later requests. These tests run the real server hook, the real Paraglide
- * middleware and the real root layout load, and read back the locale a page renders in.
- */
 import type { ResolveOptions } from '@sveltejs/kit/hooks';
 import type { RequestEvent } from '@sveltejs/kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,22 +9,16 @@ vi.mock('$app/env', () => ({ browser: false, dev: false, building: false, versio
 const LOGIN_TITLE = { en: 'Welcome back', cs: 'Vítejte zpět' };
 
 interface Visitor {
-	/** Value of the locale cookie, when the visitor has one. */
 	cookie?: string;
-	/** `Accept-Language` header, when the visitor sends one. */
 	acceptLanguage?: string;
 }
 
 interface RenderedPage {
-	/** `<html lang>` of the page. */
 	lang: string | undefined;
-	/** Locale the root layout sends to the client. */
 	dataLocale: string;
-	/** A translated message as server-rendered. */
 	title: string;
 }
 
-/** The page an English or Czech visitor must get: every locale source agrees. */
 function pageIn(locale: 'en' | 'cs'): RenderedPage {
 	return { lang: locale, dataLocale: locale, title: LOGIN_TITLE[locale] };
 }
@@ -40,7 +27,6 @@ describe('server locale isolation', () => {
 	let visit: (visitor?: Visitor, beforeRender?: () => Promise<void>) => Promise<RenderedPage>;
 
 	beforeEach(async () => {
-		// A fresh module graph per test stands in for a freshly started server process.
 		vi.resetModules();
 		const { handle } = await import('./hooks.server');
 		const { load } = await import('./routes/+layout');

@@ -24,8 +24,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return resolve(event);
 	}
 
-	// Resolves the locale (cookie, then Accept-Language, then the base locale) and keeps it in a
-	// request-scoped store that `getLocale()` and all messages read while rendering on the server.
 	return paraglideMiddleware(event.request, async ({ locale }) => {
 		event.locals.locale = locale;
 		event.locals.user = null;
