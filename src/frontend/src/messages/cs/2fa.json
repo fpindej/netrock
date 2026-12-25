@@ -56,7 +56,7 @@
 
 	"admin_userDetail_disable2fa": "Vypnout",
 	"admin_userDetail_disable2faConfirmTitle": "Vypnout dvoufaktorové ověření",
-	"admin_userDetail_disable2faConfirmDescription": "Tím se vypne dvoufaktorové ověření pro tohoto uživatele, zneplatní se jeho autentizační aplikace a budou zrušeny všechny aktivní relace. Uživatel bude muset 2FA znovu nastavit, pokud jej bude chtít zapnout.",
+	"admin_userDetail_disable2faConfirmDescription": "Vypnout dvoufaktorové ověření pro účet {name}? Tím se zneplatní současné nastavení ověřovací aplikace a uživatel se odhlásí ze všech zařízení. Pro další použití bude nutné 2FA znovu nastavit.",
 	"admin_userDetail_disable2faConfirm": "Vypnout 2FA",
 	"admin_userDetail_disable2faReasonLabel": "Důvod (nepovinné)",
 	"admin_userDetail_disable2faReasonPlaceholder": "Proč se 2FA vypíná?",

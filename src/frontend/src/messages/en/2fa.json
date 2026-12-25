@@ -56,7 +56,7 @@
 
 	"admin_userDetail_disable2fa": "Disable",
 	"admin_userDetail_disable2faConfirmTitle": "Disable Two-Factor Authentication",
-	"admin_userDetail_disable2faConfirmDescription": "This will disable two-factor authentication for this user, invalidate their authenticator app, and revoke all active sessions. The user will need to set up 2FA again if they want to re-enable it.",
+	"admin_userDetail_disable2faConfirmDescription": "Disable two-factor authentication for {name}? This invalidates their current authenticator setup and signs them out everywhere. They will need to set up 2FA again to use it.",
 	"admin_userDetail_disable2faConfirm": "Disable 2FA",
 	"admin_userDetail_disable2faReasonLabel": "Reason (optional)",
 	"admin_userDetail_disable2faReasonPlaceholder": "Why is 2FA being disabled?",

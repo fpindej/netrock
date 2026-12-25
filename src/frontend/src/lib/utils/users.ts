@@ -4,5 +4,5 @@ import type { AdminUser } from '#lib/types';
 export function getUserDisplayName(
 	user: Pick<AdminUser, 'firstName' | 'lastName' | 'username'>
 ): string {
-	return [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username;
+	return [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.username;
 }

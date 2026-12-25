@@ -8,6 +8,7 @@ import { toast } from '#lib/components/ui/sonner';
 import { createCooldown, type Cooldown } from '#lib/state';
 import type { AdminUser } from '#lib/types';
 import { buttonClassesFor } from '../../../test-utils';
+import AccountInfoCard from './AccountInfoCard.svelte';
 import AccountActions from './AccountActions.svelte';
 import JobActionsCard from './JobActionsCard.svelte';
 import RoleDeleteSection from './RoleDeleteSection.svelte';
@@ -55,7 +56,6 @@ const USER: AdminUser = {
 
 let cooldown: Cooldown;
 
-/** Opens the alert dialog at `index` of a rendered component and returns handles to it. */
 async function openDialog(renderComponent: () => string, index: number) {
 	const { Root } = await import('#lib/components/ui/alert-dialog');
 	renderComponent();
@@ -65,7 +65,7 @@ async function openDialog(renderComponent: () => string, index: number) {
 	return {
 		show,
 		isOpen: () => root.open,
-		/** Clicks the confirm button as last shown; resolves when the action has finished. */
+
 		confirm: async () => {
 			show();
 			const { onclick, disabled } = mocks.actions.at(-1) as ActionProps;
@@ -83,6 +83,33 @@ const account = (user: AdminUser = USER) =>
 	render(AccountActions, { props: { user, canManage: true, cooldown } }).body;
 
 const CASES = [
+	{
+		name: 'disable 2FA',
+		open: () =>
+			openDialog(
+				() =>
+					render(AccountInfoCard, {
+						props: {
+							user: { ...USER, twoFactorEnabled: true },
+							canManage: true,
+							canManageTwoFactor: true,
+							piiMasked: false,
+							cooldown
+						}
+					}).body,
+				0
+			),
+		method: 'POST',
+		path: '/api/v1/admin/users/{id}/disable-2fa',
+		params: { id: 'target' },
+		body: { reason: null },
+		target: 'Disable two-factor authentication for Jane Doe?',
+		label: 'Disable 2FA',
+		success: 'Two-factor authentication has been disabled',
+		failure: 'Failed to disable two-factor authentication',
+		navigations: [],
+		reloads: 1
+	},
 	{
 		name: 'user lock',
 		open: () => openDialog(account, 0),
@@ -176,7 +203,10 @@ describe.each(CASES)('$name confirmation', (c) => {
 		const dialog = await c.open();
 		await dialog.confirm();
 
-		expect(request).toHaveBeenCalledExactlyOnceWith(c.path, { params: { path: c.params } });
+		expect(request).toHaveBeenCalledExactlyOnceWith(c.path, {
+			params: { path: c.params },
+			...('body' in c ? { body: c.body } : {})
+		});
 		expect(dialog.isOpen()).toBe(false);
 		expect(toast.success).toHaveBeenCalledWith(c.success);
 		expect(vi.mocked(goto).mock.calls).toEqual(c.navigations);
