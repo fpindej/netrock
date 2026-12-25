@@ -8,38 +8,51 @@
 	import { browserClient, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
-	import { createCooldown, createFieldShakes } from '#lib/state';
+	import { createCooldown, createFieldShakes, createFormRecovery } from '#lib/state';
 	import { buildCreateRoleBody } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		open: boolean;
+		/** The signed-in user, who owns the unsaved input. */
+		userId: string;
 	}
 
-	let { open = $bindable() }: Props = $props();
+	let { open = $bindable(), userId }: Props = $props();
 
-	let name = $state('');
-	let description = $state('');
+	const emptyValues = { name: '', description: '' };
+	const recovery = createFormRecovery('role-create', emptyValues);
+	const values = recovery.values;
 	let isCreating = $state(false);
 	let fieldErrors = $state<Record<string, string>>({});
 	const cooldown = createCooldown();
 	const fieldShakes = createFieldShakes();
 
+	// Reopens on input that an outage interrupted; closing the dialog discards it.
+	$effect(() => {
+		if (recovery.sync({ userId }, emptyValues)) open = true;
+	});
+	$effect(() => recovery.persist());
+
 	function resetForm() {
-		name = '';
-		description = '';
+		recovery.discard();
 		fieldErrors = {};
+	}
+
+	function cancel() {
+		resetForm();
+		open = false;
 	}
 
 	async function handleCreate(e: Event) {
 		e.preventDefault();
-		if (!name.trim()) return;
+		if (!values.name.trim()) return;
 		isCreating = true;
 		fieldErrors = {};
 
 		// No rank: every new role starts in No authority and is placed afterwards with Move.
 		const { response, error } = await browserClient.POST('/api/v1/admin/roles', {
-			body: buildCreateRoleBody({ name, description })
+			body: buildCreateRoleBody(values)
 		});
 
 		isCreating = false;
@@ -74,7 +87,7 @@
 					<Label for="role-name">{m.admin_roles_name()}</Label>
 					<Input
 						id="role-name"
-						bind:value={name}
+						bind:value={values.name}
 						placeholder={m.admin_roles_namePlaceholder()}
 						maxlength={50}
 						class={fieldShakes.class('name')}
@@ -87,7 +100,7 @@
 					<Label for="role-description">{m.admin_roles_descriptionLabel()}</Label>
 					<Input
 						id="role-description"
-						bind:value={description}
+						bind:value={values.description}
 						placeholder={m.admin_roles_descriptionPlaceholder()}
 						maxlength={200}
 						class={fieldShakes.class('description')}
@@ -102,10 +115,10 @@
 				</p>
 			</div>
 			<Dialog.Footer class="flex-col-reverse sm:flex-row">
-				<Button variant="outline" type="button" onclick={() => (open = false)}>
+				<Button variant="outline" type="button" onclick={cancel}>
 					{m.common_cancel()}
 				</Button>
-				<Button type="submit" disabled={!name.trim() || isCreating || cooldown.active}>
+				<Button type="submit" disabled={!values.name.trim() || isCreating || cooldown.active}>
 					{#if cooldown.active}
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}
 					{:else}

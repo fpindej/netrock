@@ -2,6 +2,7 @@ import { goto, refreshAll } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { routes } from '#lib/config';
 import { browserClient, createApiClient } from '#lib/api';
+import { clearAllFormEdits } from '#lib/utils';
 import type { User } from '#lib/types';
 import { createAuthMiddleware } from './middleware';
 
@@ -63,6 +64,7 @@ export async function getUser(
  * Logs out the current user by revoking tokens and redirecting to login.
  */
 export async function logout() {
+	clearAllFormEdits();
 	try {
 		await browserClient.POST('/api/auth/logout');
 	} catch (e) {
@@ -70,6 +72,11 @@ export async function logout() {
 		// the user is effectively logged out already. Proceed to redirect.
 		console.warn('Logout request failed:', e);
 	}
-	await refreshAll();
-	await goto(resolve(routes.login));
+	try {
+		await refreshAll();
+		await goto(resolve(routes.login));
+	} finally {
+		// A form that stayed open until the redirect may have kept its edits again.
+		clearAllFormEdits();
+	}
 }

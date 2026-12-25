@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { browserClient, createApiClient } from '#lib/api';
-	import { cn } from '#lib/utils';
+	import { clearAllFormEdits, cn } from '#lib/utils';
 	import { createFieldShakes, createCooldown } from '#lib/state';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -42,6 +42,7 @@
 	let isMissingParams = $derived(!token);
 
 	async function signOutAndContinue() {
+		clearAllFormEdits();
 		isSigningOut = true;
 		try {
 			await browserClient.POST('/api/auth/logout');

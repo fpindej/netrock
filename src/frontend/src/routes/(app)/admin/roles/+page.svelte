@@ -83,7 +83,7 @@
 </div>
 
 {#if canManageRoles}
-	<CreateRoleDialog bind:open={createDialogOpen} />
+	<CreateRoleDialog bind:open={createDialogOpen} userId={data.user.id} />
 	<RolePlacementDialog
 		bind:open={moveDialogOpen}
 		role={movingRole}

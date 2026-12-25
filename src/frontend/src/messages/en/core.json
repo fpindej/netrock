@@ -24,6 +24,8 @@
 	"common_dangerZone": "Danger Zone",
 	"common_waitSeconds": "Wait {seconds}s",
 	"common_readOnlyNotice": "You do not have permission to make changes.",
+	"common_editsRestored": "Your unsaved changes were restored. Check them before saving.",
+	"common_discardChanges": "Discard changes",
 
 	"shortcuts_title": "Keyboard Shortcuts",
 	"shortcuts_settings": "Open Settings",

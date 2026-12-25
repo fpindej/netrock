@@ -1,6 +1,7 @@
 export * from './audit';
 export * from './crop';
 export * from './form-draft';
+export * from './form-recovery';
 export * from './jobs';
 export * from './permissions';
 export * from './platform';

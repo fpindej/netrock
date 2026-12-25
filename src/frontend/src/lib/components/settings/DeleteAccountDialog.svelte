@@ -11,6 +11,7 @@
 	import { routes } from '#lib/config';
 	import { resolve } from '$app/paths';
 	import { createFieldShakes, createCooldown } from '#lib/state';
+	import { clearAllFormEdits } from '#lib/utils';
 
 	interface Props {
 		open: boolean;
@@ -44,6 +45,7 @@
 			});
 
 			if (response.ok) {
+				clearAllFormEdits();
 				open = false;
 				toast.success(m.settings_deleteAccount_success());
 				await goto(resolve(routes.login));
