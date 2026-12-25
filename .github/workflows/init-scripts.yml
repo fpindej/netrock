@@ -512,6 +512,9 @@ jobs:
           Check ($null -ne $user) "$devSettings parses as JSON and seeds a user"
           Check ($null -ne $user -and $user.Email -ceq $env:INIT_EMAIL) 'superuser email round-trips exactly'
           Check ($null -ne $user -and $user.Password -ceq $env:NETROCK_INIT_PASSWORD) 'superuser password round-trips exactly'
+          Check ($dev.ConnectionStrings.Database -clike "Host=localhost;Port=$($base + 4);Database=Database;*") 'standalone API uses the Aspire database at base + 4'
+          Check ($dev.FileStorage.Endpoint -ceq "http://localhost:$($base + 5)") 'standalone API uses RustFS at base + 5'
+          Check ($dev.Email.Smtp.Port -eq $base + 7) 'standalone API uses MailPit SMTP at base + 7'
 
           $settings = Read-Json "src/backend/$name.WebApi/appsettings.json"
           $jwt = if ($settings) { [string]$settings.Authentication.Jwt.Key } else { '' }

@@ -79,7 +79,7 @@ flowchart LR
 
 The API waits for PostgreSQL, RustFS and MailPit before it starts. The frontend waits for the API and gets its address through `API_URL`. pgAdmin and MailPit run only in local run mode.
 
-Init picks the base port (default 13000). Every service lives at an offset from it, so the stack uses base to base + 10. The three Aspire ports are set in `src/backend/MyProject.AppHost/Properties/launchSettings.json`; the rest derive from `Ports` in the AppHost `appsettings.json`:
+Init picks the base port (default 13000). Every service lives at an offset from it, so the stack uses base to base + 10. The three Aspire ports are set in `src/backend/MyProject.AppHost/Properties/launchSettings.json`; the rest derive from `Ports` in the AppHost `appsettings.json`. Init also writes the PostgreSQL, RustFS and MailPit SMTP ports into the WebApi `appsettings.Development.json` for [standalone runs](#running-a-second-api-instance):
 
 | Offset | Default | Service |
 |---|---|---|
@@ -103,12 +103,27 @@ There is no file watcher: after you change API code, use the `api` resource's Re
 
 To debug in Rider or Visual Studio, launch the AppHost project from your IDE. The AppHost starts the API as a separate process (`AddDotnetProject`), so breakpoints depend on your IDE's Aspire launcher support.
 
+### Running a second API instance
+
+With the AppHost running, start another API process against the same PostgreSQL, RustFS and MailPit containers:
+
+```bash
+dotnet run --project src/backend/MyProject.WebApi
+```
+
+It listens on `http://localhost:5142` (launch profile `Development - http`) and needs no extra environment variables: `appsettings.Development.json` points at the Aspire ports and database, with the same dev credentials. Useful for concurrent requests, load tests, or debugging one instance while the other serves traffic.
+
+- The containers stop with the AppHost, so keep it running.
+- Both instances share the data and the Hangfire queue: a background job, including an email, may run in either one.
+- The in-process cache is not shared, and a standalone instance sends no traces to the Aspire Dashboard.
+- If you change `Ports:Frontend` or the credentials in the AppHost `appsettings.json`, update `appsettings.Development.json` to match.
+
 ### Configuration
 
 | Where | What lives there |
 |---|---|
-| WebApi `appsettings.Development.json` | Log levels, rate limits, access token lifetime, CORS, seed users |
-| Env vars injected by Aspire | Connection string, JWT key, file storage and SMTP settings (nothing to set by hand) |
+| WebApi `appsettings.Development.json` | Log levels, rate limits, access token lifetime, CORS, seed users, and [standalone defaults](#running-a-second-api-instance) for the Aspire-managed infrastructure |
+| Env vars injected by Aspire | Connection string, JWT key, file storage and SMTP settings (nothing to set by hand); they override `appsettings.Development.json` |
 | AppHost `appsettings.json` | Parameters: PostgreSQL password, storage credentials, JWT secret |
 | Database (admin UI) | OAuth providers and their credentials |
 

@@ -7,7 +7,7 @@ user-invocable: true
 
 - Keys are `Section:Key` in appsettings and `Section__Key` as env vars (`FileStorage__Endpoint`, `Email__Smtp__Host`).
 - Aspire injects infrastructure connection strings and credentials. Copy the `Authentication__Jwt__Key` wiring in `src/backend/MyProject.AppHost/Program.cs` (an `AddParameter` with a dev default under `Parameters` in the AppHost `appsettings.json`, then `.WithEnvironment(...)` on the api resource).
-- `src/backend/MyProject.WebApi/appsettings.Development.json` holds only behavioral dev config plus standalone defaults, so the API still runs without Aspire.
+- `src/backend/MyProject.WebApi/appsettings.Development.json` holds only behavioral dev config plus standalone defaults that point at the AppHost's containers, so a second API instance runs without extra env vars.
 - `appsettings.json` defines the full structure. Required secrets get `<UPPER_SNAKE>` placeholders there (for example `<FILE_STORAGE_SECRET_KEY>`).
 - Must-configure production settings go in `docs/before-you-ship.md`.
 

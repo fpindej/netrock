@@ -21,7 +21,7 @@ Copy the RustFS resource in `src/backend/MyProject.AppHost/Program.cs` (paramete
 
 ## API side
 
-- Add standalone defaults to `src/backend/MyProject.WebApi/appsettings.Development.json` so the API also runs without Aspire. New config keys follow /add-env-var (`.claude/skills/add-env-var/SKILL.md`).
+- Add standalone defaults to `src/backend/MyProject.WebApi/appsettings.Development.json` pointing at the AppHost's container ports, so an API started on its own next to the AppHost needs no env vars. New config keys follow /add-env-var (`.claude/skills/add-env-var/SKILL.md`).
 - If the API depends on the resource at runtime, consider a health check in `src/backend/MyProject.WebApi/Extensions/HealthCheckExtensions.cs` (precedent: S3).
 
 ## Lists that name the resources

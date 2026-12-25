@@ -84,7 +84,7 @@ lsof -i :13000                   # macOS / Linux
 netstat -ano | findstr :13000    # Windows
 ```
 
-To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json` and the Aspire ports (base + 1, + 9 and + 10, in both profiles) in the AppHost `Properties/launchSettings.json`; the frontend, API and Aspire dashboard ports also appear in `README.md`, and the frontend and API ports in `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example`, `src/frontend/src/lib/config/server.ts` and the `api:generate` script in `src/frontend/package.json`.
+To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json` and the Aspire ports (base + 1, + 9 and + 10, in both profiles) in the AppHost `Properties/launchSettings.json`; the frontend, API and Aspire dashboard ports also appear in `README.md`, and the frontend and API ports in `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example`, `src/frontend/src/lib/config/server.ts` and the `api:generate` script in `src/frontend/package.json`. The PostgreSQL (base + 4), RustFS (base + 5) and MailPit SMTP (base + 7) ports are also in `appsettings.Development.json`.
 
 ### First AppHost build is slow or fails with `ASPIRE009`
 
@@ -100,10 +100,10 @@ dotnet dnx --yes aspire.cli@<aspire-version> -- setup
 
 ### Database connection fails under Aspire
 
-**Cause:** Aspire injects `ConnectionStrings__Database`, which overrides the standalone defaults (`localhost:5432`) in `appsettings.Development.json`. **Fix:**
+**Cause:** under the AppHost, the injected `ConnectionStrings__Database` overrides `appsettings.Development.json`. An API started on its own uses that file, whose defaults point at the containers the AppHost runs (PostgreSQL on base port + 4), so it fails while the AppHost is stopped. **Fix:**
 
 1. Unset `ConnectionStrings__Database` in your shell.
-2. Start through the AppHost, not the API project on its own.
+2. Start the AppHost first. To run the API project on its own next to it, see [Running a second API instance](development.md#running-a-second-api-instance).
 3. In the Aspire Dashboard, check that `db` is healthy and see the injected value in the `api` resource's environment tab.
 
 ### Dashboard not showing traces

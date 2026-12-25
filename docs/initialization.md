@@ -124,7 +124,7 @@ bash also accepts `--name=Acme`. PowerShell takes no positional arguments: `.\in
 | Email | `name@example.com` using letters, digits and `. _ + -`, at most 255 characters |
 | Password | 6 to 255 characters, at least one lowercase letter, one uppercase letter and one digit, no control characters |
 
-The slug is the name in kebab-case (`InvoiceHub` gives `invoice-hub`). It names the database, the Docker volumes and the storage bucket. Port offsets are listed in [Development](development.md#services-and-ports).
+The slug is the name in kebab-case (`InvoiceHub` gives `invoice-hub`). It names the Docker volumes and the storage bucket. Port offsets are listed in [Development](development.md#services-and-ports).
 
 An invalid value from a flag or environment variable exits 2. An invalid answer at a prompt is re-asked.
 
