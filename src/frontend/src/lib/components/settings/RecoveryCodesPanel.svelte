@@ -1,8 +1,4 @@
 <script lang="ts" module>
-	/**
-	 * For the Dialog.Content around the panel: tighter on phones and wider in short landscape, so ten
-	 * codes and every action fit a 320x568 and a 568x320 screen without scrolling.
-	 */
 	export const RECOVERY_CODES_DIALOG_CLASS =
 		'gap-3 p-4 sm:gap-4 sm:p-6 landscape-short:max-w-xl landscape-short:gap-2 landscape-short:p-4';
 </script>
@@ -27,7 +23,6 @@
 
 	let codesRef = $state<HTMLElement | null>(null);
 
-	// The panel replaces the form that had focus, so move focus to the codes
 	onMount(() => codesRef?.focus());
 
 	async function copy() {

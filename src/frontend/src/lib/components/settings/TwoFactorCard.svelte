@@ -11,7 +11,6 @@
 
 	interface Props {
 		twoFactorEnabled: boolean;
-		/** Disabling 2FA and regenerating codes are confirmed with the password. */
 		hasPassword: boolean;
 	}
 

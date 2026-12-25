@@ -6,11 +6,6 @@ import { buttonClassesFor, buttonMarkupFor } from '../../../test-utils';
 import TwoFactorRecoveryCodesDialog from './TwoFactorRecoveryCodesDialog.svelte';
 import TwoFactorSetupDialog from './TwoFactorSetupDialog.svelte';
 
-// The server returns recovery codes once, after it has replaced the old ones, so neither dialog may
-// be dismissed by accident while it shows them, and Done waits until they are saved. There is no DOM
-// here: the dialogs are server-rendered on the codes step, and the props that make bits-ui ignore
-// Escape and outside clicks are read from their Dialog.Content.
-
 type ContentProps = Parameters<typeof DialogModule.Content>[1];
 
 const mocks = vi.hoisted(() => ({

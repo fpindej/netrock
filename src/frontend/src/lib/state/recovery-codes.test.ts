@@ -39,6 +39,15 @@ describe('createRecoveryCodes', () => {
 		expect(recovery.saved).toBe(true);
 	});
 
+	it('ignores a copy that finishes after the codes are replaced', async () => {
+		vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+		const recovery = shown();
+		const copying = recovery.copy();
+		recovery.show(['CCCCC-33333']);
+		await copying;
+		expect(recovery.saved).toBe(false);
+	});
+
 	it('is not saved when the clipboard refuses', async () => {
 		const writeText = vi.fn().mockRejectedValue(new Error('denied'));
 		vi.stubGlobal('navigator', { clipboard: { writeText } });

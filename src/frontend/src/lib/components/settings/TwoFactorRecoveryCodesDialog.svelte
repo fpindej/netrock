@@ -39,6 +39,7 @@
 	});
 
 	async function handleSubmit() {
+		if (locked || !password || cooldown.active) return;
 		fieldErrors = {};
 		generalError = '';
 		isLoading = true;
@@ -53,6 +54,7 @@
 			});
 
 			if (response.ok && data) {
+				password = '';
 				recovery.show(data.recoveryCodes);
 			} else {
 				handleMutationError(response, apiError, {
