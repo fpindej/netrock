@@ -18,6 +18,9 @@
 
 	let { challengeToken, onSuccess, onBack }: Props = $props();
 
+	const uid = $props.id();
+	const otpInputId = `${uid}-otp`;
+
 	let code = $state('');
 	let recoveryCode = $state('');
 	let isLoading = $state(false);
@@ -119,8 +122,9 @@
 	{#if !useRecovery}
 		<form class="space-y-6" onsubmit={submitCode}>
 			<div class="flex flex-col items-center gap-2">
-				<Label>{m.auth_twoFactor_codeLabel()}</Label>
+				<Label for={otpInputId}>{m.auth_twoFactor_codeLabel()}</Label>
 				<InputOTP.Root
+					inputId={otpInputId}
 					maxlength={6}
 					inputmode="numeric"
 					autocomplete="one-time-code"
