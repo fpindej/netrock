@@ -72,18 +72,18 @@ jobs:
               - '.github/workflows/init-scripts.yml'
               # Files the scripts read or delete by path: removing one of the
               # .init/remove.txt targets fails step 2, and preflight reads the
-              # SDK pin and the dotnet-ef tool manifest.
+              # SDK and pnpm pins and the dotnet-ef tool manifest.
               - '.github/FUNDING.yml'
               - 'CODE_OF_CONDUCT.md'
               - 'global.json'
               - '.config/dotnet-tools.json'
+              - 'src/frontend/package.json'
               # Files that carry {INIT_*} placeholders (git grep -l '{INIT_'):
               # init rewrites them, the seed step edits the superuser entries and
               # the smoke job asserts on their content. .gitignore decides which
               # files init scans.
               - 'src/backend/MyProject.WebApi/appsettings*.json'
               - 'src/frontend/.env.example'
-              - 'src/frontend/package.json'
               - 'src/frontend/src/lib/config/server.ts'
               - '.gitignore'
 
@@ -600,8 +600,8 @@ jobs:
           dotnet test "src/backend/$env:INIT_NAME.slnx" -c Release --no-build
           exit $LASTEXITCODE
 
-      # The frontend steps of ci.yml, on the initialized tree (package.json name,
-      # .env.example and server config carry substituted values).
+      # The frontend and API type steps of ci.yml, on the initialized tree
+      # (.env.example, server config and the export script carry substituted values).
       - name: Frontend install
         if: matrix.frontend
         working-directory: ${{ env.SMOKE_DIR }}/src/frontend
@@ -626,6 +626,16 @@ jobs:
         if: matrix.frontend
         working-directory: ${{ env.SMOKE_DIR }}/src/frontend
         run: pnpm test
+
+      - name: Generate API types
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: pnpm run api:generate
+
+      - name: API types match the backend
+        if: matrix.frontend
+        working-directory: ${{ env.SMOKE_DIR }}/src/frontend
+        run: git diff --exit-code -- src/lib/api/v1.d.ts
 
   # Failure paths and modes. One pwsh driver for every leg; it launches ./init.sh
   # (bash legs) or init.ps1 under powershell.exe (5.1), always as a child process

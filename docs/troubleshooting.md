@@ -84,7 +84,7 @@ lsof -i :13000                   # macOS / Linux
 netstat -ano | findstr :13000    # Windows
 ```
 
-To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json` and the Aspire ports (base + 1, + 9 and + 10, in both profiles) in the AppHost `Properties/launchSettings.json`; the frontend, API and Aspire dashboard ports also appear in `README.md`, and the frontend and API ports in `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example`, `src/frontend/src/lib/config/server.ts` and the `api:generate` script in `src/frontend/package.json`.
+To move the whole stack to another base port, change `Ports` in the AppHost `appsettings.json` and the Aspire ports (base + 1, + 9 and + 10, in both profiles) in the AppHost `Properties/launchSettings.json`; the frontend, API and Aspire dashboard ports also appear in `README.md`, and the frontend and API ports in `src/backend/MyProject.WebApi/appsettings.Development.json`, `src/frontend/.env.example` and `src/frontend/src/lib/config/server.ts`.
 
 ### First AppHost build is slow or fails with `ASPIRE009`
 
@@ -170,7 +170,7 @@ The message contains `Cannot access a disposed context` (`ObjectDisposedExceptio
 
 ## Frontend
 
-[Lockfile](#pnpm-install-fails-or-produces-a-different-lockfile) / [Paraglide module](#paraglide-messages-module-not-found) / [`m.xxx`](#mxxx-is-not-a-function-or-every-message-is-missing) / [i18n key](#i18n-key-not-found) / [`v1.d.ts`](#v1dts-is-out-of-date) / [`api:generate`](#pnpm-run-apigenerate-fails-fetch-failed--econnrefused) / [Proxy 502/503](#frontend-cannot-reach-the-api-with-standalone-pnpm-dev)
+[Lockfile](#pnpm-install-fails-or-produces-a-different-lockfile) / [Paraglide module](#paraglide-messages-module-not-found) / [`m.xxx`](#mxxx-is-not-a-function-or-every-message-is-missing) / [i18n key](#i18n-key-not-found) / [`v1.d.ts`](#v1dts-is-out-of-date) / [`api:generate`](#pnpm-run-apigenerate-fails) / [Proxy 502/503](#frontend-cannot-reach-the-api-with-standalone-pnpm-dev)
 
 ### `pnpm install` fails or produces a different lockfile
 
@@ -214,15 +214,16 @@ Keep `modules` in `settings.json` pointing at `./node_modules/...` paths. `src/i
 
 The message contains `Property 'xxx' does not exist on type` after a backend DTO or endpoint change.
 
-**Cause:** `v1.d.ts` is generated from the API's OpenAPI spec and was not regenerated. **Fix:** with the API running, run `cd src/frontend && pnpm run api:generate`. Without a running API (or in the un-initialized template), run `bash .claude/skills/gen-types/scripts/generate.sh` from the repository root instead: it exports the spec through the API test host and produces the same file ([Frontend API Types](development.md#frontend-api-types)). Never hand-edit `v1.d.ts`.
+**Cause:** `v1.d.ts` is generated from the API's OpenAPI spec and was not regenerated. The `API types` CI job fails for the same reason. **Fix:** run `cd src/frontend && pnpm run api:generate` and commit the result ([Frontend API Types](development.md#frontend-api-types)). Never hand-edit `v1.d.ts`.
 
-### `pnpm run api:generate` fails (`fetch failed` / `ECONNREFUSED`)
+### `pnpm run api:generate` fails
 
-**Cause:** the script fetches the OpenAPI spec from the running API, which is down or on another port. **Fix:**
+The script builds the API test project and exports the OpenAPI spec from its in-process host. It does not need a running API, database or Docker.
 
-1. Start the API: `dotnet run --project src/backend/MyProject.AppHost`, or from your IDE.
-2. Check it answers: `curl http://localhost:<API_PORT>/openapi/v1.json`.
-3. If the port differs, update the `api:generate` script in `src/frontend/package.json`.
+- **`could not start dotnet`:** the .NET SDK is missing or not on `PATH`. Install the version in `global.json`.
+- **Build or test errors:** the backend does not compile, or the API test host fails to start (for example a required options section missing from `appsettings.Testing.json`). Fix the error printed above the message.
+- **`wrote no document`:** `OpenApiDocumentExportTests` was renamed, removed or skipped.
+- **`openapi-typescript` not found:** run `pnpm install` in `src/frontend`.
 
 ### Frontend cannot reach the API with standalone `pnpm dev`
 
@@ -270,6 +271,7 @@ Session details: [Security](security.md).
 |---|---|---|
 | Backend | `ci.yml` | `src/backend/**`, `global.json`, `ci.yml` |
 | Frontend | `ci.yml` | `src/frontend/**`, `ci.yml`, `AuditActions.cs`, `AppPermissions.cs`, `ErrorMessages.cs` (the frontend tests check every audit action has a label, every admin page's scope matches its permission's and every error code has a translation) |
+| API types | `ci.yml` | Anything that runs the Backend or Frontend job |
 | Docker | `docker.yml` | Dockerfiles, backend `.csproj` files, `src/backend/Directory.Packages.props`, `src/frontend/package.json`, `src/frontend/pnpm-lock.yaml` |
 
 ### Dependency audit fails

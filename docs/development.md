@@ -128,19 +128,15 @@ Migrations apply automatically when the API starts in Development. For other env
 
 ## Frontend API Types
 
-`v1.d.ts` is generated from the API's OpenAPI spec. After you change an endpoint or DTO, start the API and run:
+`v1.d.ts` is generated from the API's OpenAPI spec. After you change an endpoint or DTO, run:
 
 ```bash
 cd src/frontend && pnpm run api:generate
 ```
 
-Without a running API, run the `/gen-types` skill's script from the repository root instead; it exports the spec through the API test host and produces the same file:
+It builds the backend and exports the spec through the API test host, so no running API, database or Docker is needed. CI regenerates the file and fails when the committed copy differs.
 
-```bash
-bash .claude/skills/gen-types/scripts/generate.sh
-```
-
-Never hand-edit `v1.d.ts`. If the command fails, see [`api:generate` fails](troubleshooting.md#pnpm-run-apigenerate-fails-fetch-failed--econnrefused).
+Never hand-edit `v1.d.ts`. If the command fails, see [`api:generate` fails](troubleshooting.md#pnpm-run-apigenerate-fails).
 
 ## Adding a Locale
 
