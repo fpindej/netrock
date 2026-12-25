@@ -2,6 +2,7 @@
 	import { PageHeader } from '#lib/components/common';
 	import {
 		ChangePasswordForm,
+		PasswordRequiredHint,
 		SetPasswordForm,
 		DeleteAccountDialog,
 		ActivityLog,
@@ -14,6 +15,8 @@
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
+
+	const deletePasswordHintId = 'deleteAccountPasswordRequired';
 
 	let twoFactorEnabled = $state(data.user.twoFactorEnabled);
 	let hasPassword = $state(data.user.hasPassword);
@@ -35,7 +38,7 @@
 			<SetPasswordForm onPasswordSet={() => (hasPassword = true)} />
 		{/if}
 
-		<TwoFactorCard bind:twoFactorEnabled />
+		<TwoFactorCard bind:twoFactorEnabled {hasPassword} />
 
 		<ConnectedAccountsCard bind:linkedProviders {hasPassword} />
 
@@ -50,7 +53,7 @@
 						{m.settings_deleteAccount_dangerDescription()}
 					</Card.Description>
 				</Card.Header>
-				<Card.Content>
+				<Card.Content class="space-y-3">
 					<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 						<div>
 							<p class="text-sm font-medium">{m.settings_deleteAccount_title()}</p>
@@ -61,11 +64,19 @@
 						<Button
 							variant="destructive"
 							class="w-full sm:w-auto"
+							disabled={!hasPassword}
+							aria-describedby={hasPassword ? undefined : deletePasswordHintId}
 							onclick={() => (deleteDialogOpen = true)}
 						>
 							{m.settings_deleteAccount_title()}
 						</Button>
 					</div>
+					{#if !hasPassword}
+						<PasswordRequiredHint
+							id={deletePasswordHintId}
+							message={m.settings_deleteAccount_passwordRequiredHint()}
+						/>
+					{/if}
 				</Card.Content>
 			</Card.Root>
 		</div>

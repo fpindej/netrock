@@ -18,6 +18,7 @@
 	"settings_twoFactor_disabled": "Vypnuto",
 	"settings_twoFactor_statusEnabled": "Dvoufaktorové ověření je zapnuto.",
 	"settings_twoFactor_statusDisabled": "Dvoufaktorové ověření není zapnuto.",
+	"settings_twoFactor_passwordRequiredHint": "Váš účet zatím nemá heslo. Nejprve si ho nastavte, abyste mohli vypnout 2FA nebo přegenerovat obnovovací kódy.",
 	"settings_twoFactor_enable": "Zapnout 2FA",
 	"settings_twoFactor_disable": "Vypnout 2FA",
 	"settings_twoFactor_regenerateCodes": "Přegenerovat obnovovací kódy",

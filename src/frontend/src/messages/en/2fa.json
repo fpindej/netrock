@@ -18,6 +18,7 @@
 	"settings_twoFactor_disabled": "Disabled",
 	"settings_twoFactor_statusEnabled": "Two-factor authentication is currently enabled.",
 	"settings_twoFactor_statusDisabled": "Two-factor authentication is not enabled.",
+	"settings_twoFactor_passwordRequiredHint": "Your account has no password yet. Set one first to disable 2FA or regenerate recovery codes.",
 	"settings_twoFactor_enable": "Enable 2FA",
 	"settings_twoFactor_disable": "Disable 2FA",
 	"settings_twoFactor_regenerateCodes": "Regenerate Recovery Codes",
