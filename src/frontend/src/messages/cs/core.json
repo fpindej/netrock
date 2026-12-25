@@ -11,6 +11,8 @@
 	"nav_settings": "Nastavení",
 	"nav_logout": "Odhlásit se",
 	"nav_accountMenu": "Nabídka účtu",
+	"nav_breadcrumb": "Drobečková navigace",
+	"nav_sidebarDescription": "Vyberte stránku, na kterou chcete přejít.",
 	"nav_loadingPage": "Načítání stránky",
 
 	"common_skipToContent": "Přejít k obsahu",

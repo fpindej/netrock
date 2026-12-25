@@ -11,6 +11,8 @@
 	"nav_settings": "Settings",
 	"nav_logout": "Logout",
 	"nav_accountMenu": "Account menu",
+	"nav_breadcrumb": "Breadcrumb",
+	"nav_sidebarDescription": "Choose a page to visit.",
 	"nav_loadingPage": "Loading page",
 
 	"common_skipToContent": "Skip to content",
