@@ -233,6 +233,9 @@ describe('OAuthProviderCard', () => {
 
 	it.each([
 		['fails', () => Promise.resolve({ response: new Response(null, { status: 500 }) })],
+		['is missing', () => Promise.resolve({ response: new Response(), data: {} })],
+		['is negative', () => counted(-1)],
+		['is fractional', () => counted(0.5)],
 		['has no body', () => Promise.resolve({ response: new Response(null, { status: 200 }) })],
 		['throws', () => Promise.reject(new TypeError('Failed to fetch'))]
 	])('does not disable when the count %s', async (_name, respond) => {

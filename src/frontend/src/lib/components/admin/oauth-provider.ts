@@ -16,7 +16,9 @@ export async function loadDependentUserCount(
 			'/api/v1/admin/oauth-providers/{provider}/dependent-users',
 			{ params: { path: { provider } }, cache: 'no-store' }
 		);
-		if (response.ok && data) return data.count;
+		if (response.ok && data && Number.isSafeInteger(data.count) && data.count >= 0) {
+			return data.count;
+		}
 		handleMutationError(response, error, {
 			cooldown,
 			fallback: m.admin_oauthProviders_dependentUsersError(),
