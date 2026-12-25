@@ -132,6 +132,169 @@ public class ExternalAuthServiceTests : IDisposable
         return plainToken;
     }
 
+    #region Audit after a saved change
+
+    [Fact]
+    public async Task UnlinkProvider_CacheEvictionThrows_StillAudits()
+    {
+        var user = SetupSignedInUser();
+        _userManager.GetLoginsAsync(user).Returns([new UserLoginInfo("Google", "google-key", "Google")]);
+        _userManager.HasPasswordAsync(user).Returns(true);
+        _userManager.RemoveLoginAsync(user, "Google", "google-key").Returns(IdentityResult.Success);
+        FailUserCacheEviction(user.Id);
+        using var request = new CancellationTokenSource();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.UnlinkProviderAsync("Google", request.Token));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalAccountUnlinked, user.Id);
+    }
+
+    [Fact]
+    public async Task SetPassword_CacheEvictionThrows_StillAudits()
+    {
+        var user = SetupSignedInUser();
+        _userManager.AddPasswordAsync(user, "NewPassword1!").Returns(IdentityResult.Success);
+        FailUserCacheEviction(user.Id);
+        using var request = new CancellationTokenSource();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.SetPasswordAsync(new SetPasswordInput("NewPassword1!"), request.Token));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.PasswordSet, user.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Callback_LinksAnAccountAndCacheEvictionThrows_StillAudits(bool signedIn)
+    {
+        var user = CreateTestUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.AddLoginAsync(user, Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
+        FailUserCacheEviction(user.Id);
+        using var request = new CancellationTokenSource();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RunCallbackAsync(user.Email!, request.Token, signedIn ? user.Id : null));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalAccountLinked, user.Id);
+    }
+
+    [Fact]
+    public async Task Callback_NewUserAndTokenGenerationThrows_StillAudits()
+    {
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
+        _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
+        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<CancellationToken>())
+            .Returns<AuthenticationOutput>(_ => throw new InvalidOperationException("simulated token failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RunCallbackAsync("new@example.com", CancellationToken.None));
+
+        await _auditService.Received(1).LogAsync(AuditActions.ExternalAccountCreated, Arg.Any<Guid?>(),
+            Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<string?>(), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Callback_AutoLinks_SignsInAndAuditsWithoutTheRequestToken()
+    {
+        var user = CreateTestUser();
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.AddLoginAsync(user, Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
+        using var request = new CancellationTokenSource();
+
+        var result = await RunCallbackAsync(user.Email!, request.Token);
+
+        Assert.True(result.IsSuccess);
+        await AssertTokensIssuedWithoutTheRequestToken(user);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalAccountLinked, user.Id);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalLoginSuccess, user.Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Callback_LinkedUserSignsIn_AuditsWithoutTheRequestToken(bool locked)
+    {
+        var user = CreateTestUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.IsLockedOutAsync(user).Returns(locked);
+        _dbContext.Set<IdentityUserLogin<Guid>>().Add(new IdentityUserLogin<Guid>
+        {
+            LoginProvider = "Google",
+            ProviderKey = "google-key",
+            UserId = user.Id
+        });
+        using var request = new CancellationTokenSource();
+
+        var result = await RunCallbackAsync(user.Email!, request.Token);
+
+        Assert.Equal(!locked, result.IsSuccess);
+        if (!locked)
+        {
+            await AssertTokensIssuedWithoutTheRequestToken(user);
+        }
+
+        await AssertAuditedWithoutTheRequestToken(
+            locked ? AuditActions.ExternalLoginFailure : AuditActions.ExternalLoginSuccess, user.Id);
+    }
+
+    [Theory]
+    [InlineData("provider_email_not_verified")]
+    [InlineData("email_not_verified")]
+    [InlineData("account_locked")]
+    public async Task Callback_Rejected_AuditsWithoutTheRequestToken(string reason)
+    {
+        var user = CreateTestUser(emailConfirmed: reason != "email_not_verified");
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.IsLockedOutAsync(user).Returns(reason == "account_locked");
+        using var request = new CancellationTokenSource();
+
+        var result = await RunCallbackAsync(user.Email!, request.Token,
+            providerEmailVerified: reason != "provider_email_not_verified");
+
+        Assert.True(result.IsFailure);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalLoginFailure,
+            reason == "provider_email_not_verified" ? null : user.Id);
+    }
+
+    private async Task<Result<ExternalCallbackOutput>> RunCallbackAsync(string email, CancellationToken requestToken,
+        Guid? signedInUserId = null, bool providerEmailVerified = true)
+    {
+        var stateToken = await SeedStateAsync(userId: signedInUserId);
+        SetupStateCookie(stateToken);
+        _userContext.UserId.Returns(signedInUserId);
+        _googleProvider.ExchangeCodeAsync(
+                Arg.Any<ProviderCredentials>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new ExternalUserInfo("google-key", email, providerEmailVerified, "Jane", "Doe"));
+
+        return await _sut.HandleCallbackAsync(new ExternalCallbackInput("code", stateToken), false, requestToken);
+    }
+
+    private ApplicationUser SetupSignedInUser()
+    {
+        var user = CreateTestUser();
+        _userContext.UserId.Returns(user.Id);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        return user;
+    }
+
+    private void FailUserCacheEviction(Guid userId) =>
+        _hybridCache.RemoveAsync(CacheKeys.User(userId), Arg.Any<CancellationToken>())
+            .Returns(_ => throw new InvalidOperationException("simulated cache failure"));
+
+    private Task AssertTokensIssuedWithoutTheRequestToken(ApplicationUser user) =>
+        _tokenSessionService.Received(1).GenerateTokensAsync(user, false, false, CancellationToken.None);
+
+    private Task AssertAuditedWithoutTheRequestToken(string action, Guid? userId) =>
+        _auditService.Received(1).LogAsync(action, userId, Arg.Any<string?>(), Arg.Any<Guid?>(),
+            Arg.Any<string?>(), CancellationToken.None);
+
+    #endregion
+
     // ────────── CreateChallengeAsync ──────────
 
     #region CreateChallenge

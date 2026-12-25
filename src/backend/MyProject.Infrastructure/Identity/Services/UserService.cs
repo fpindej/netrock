@@ -131,9 +131,9 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.User.UpdateFailed);
         }
 
-        // Invalidate cache after update
-        var cacheKey = CacheKeys.User(userId.Value);
-        await hybridCache.RemoveAsync(cacheKey, cancellationToken);
+        // Audit first (LogAsync never throws). The eviction does not observe the request's token either.
+        await auditService.LogAsync(AuditActions.ProfileUpdate, userId: userId.Value, ct: CancellationToken.None);
+        await InvalidateUserCacheAsync(userId.Value);
 
         var authority = await roleAuthorityResolver.ResolveAsync(user.Id, tenantContext.Current, cancellationToken);
         var logins = await userManager.GetLoginsAsync(user);
@@ -153,8 +153,6 @@ internal sealed class UserService(
             IsTwoFactorEnabled: user.TwoFactorEnabled,
             LinkedProviders: logins.Select(l => l.LoginProvider).ToList(),
             HasPassword: hasPassword);
-
-        await auditService.LogAsync(AuditActions.ProfileUpdate, userId: userId.Value, ct: cancellationToken);
 
         return Result<UserOutput>.Success(output);
     }
@@ -201,8 +199,8 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.Avatar.ProcessingFailed);
         }
 
+        await auditService.LogAsync(AuditActions.AvatarUpload, userId: userId.Value, ct: CancellationToken.None);
         await InvalidateUserCacheAsync(userId.Value);
-        await auditService.LogAsync(AuditActions.AvatarUpload, userId: userId.Value, ct: ct);
 
         return await GetCurrentUserAsync(ct);
     }
@@ -243,8 +241,8 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.Avatar.ProcessingFailed);
         }
 
+        await auditService.LogAsync(AuditActions.AvatarRemove, userId: userId.Value, ct: CancellationToken.None);
         await InvalidateUserCacheAsync(userId.Value);
-        await auditService.LogAsync(AuditActions.AvatarRemove, userId: userId.Value, ct: ct);
 
         return await GetCurrentUserAsync(ct);
     }
@@ -306,6 +304,7 @@ internal sealed class UserService(
         // transactions, hence the provider guard.
         var deletionResult = Result.Success();
         var isRetry = false;
+        var commitAttempted = false;
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
@@ -318,6 +317,12 @@ internal sealed class UserService(
                 var reloaded = await userManager.FindByIdAsync(userId.Value.ToString());
                 if (reloaded is null)
                 {
+                    // A lost commit acknowledgement can trigger a retry after the delete was saved
+                    if (commitAttempted)
+                    {
+                        return;
+                    }
+
                     deletionResult = Result.Failure(ErrorMessages.User.NotFound);
                     return;
                 }
@@ -354,7 +359,10 @@ internal sealed class UserService(
                 return;
             }
 
-            await transaction.CommitAsync(cancellationToken);
+            commitAttempted = true;
+            // Not cancellable: a commit cancelled by a client disconnect can still be saved, which would
+            // skip the audit event and everything after it
+            await transaction.CommitAsync(CancellationToken.None);
         });
 
         if (deletionResult.IsFailure)
@@ -364,13 +372,20 @@ internal sealed class UserService(
 
         // Side effects run only after a committed delete: on rollback the surviving user
         // must keep sessions and avatar, and no audit record may claim a deletion that
-        // never happened.
-        await auditService.LogAsync(AuditActions.AccountDeletion, userId: userId.Value, ct: cancellationToken);
+        // never happened. Audit first (LogAsync never throws). Nothing below observes the request's token.
+        await auditService.LogAsync(AuditActions.AccountDeletion, userId: userId.Value, ct: CancellationToken.None);
+        ClearAuthCookies();
+
+        // Refresh tokens cascade-delete with the user row, and stamp validation fails
+        // closed for a missing user, so evicting the cached security stamp is all that is
+        // needed to kill in-flight access tokens. Rotating the stamp via UserManager would
+        // issue an update against the deleted row and poison the change tracker.
+        await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId.Value), CancellationToken.None);
 
         // Clean up avatar from storage if present (best-effort, never blocks the response)
         if (hadAvatar)
         {
-            var avatarDeleteResult = await fileStorageService.DeleteAsync($"avatars/{userId.Value}.webp", cancellationToken);
+            var avatarDeleteResult = await fileStorageService.DeleteAsync($"avatars/{userId.Value}.webp", CancellationToken.None);
             if (!avatarDeleteResult.IsSuccess)
             {
                 logger.LogWarning("Failed to delete avatar for user {UserId} during account deletion: {Error}",
@@ -378,13 +393,6 @@ internal sealed class UserService(
             }
         }
 
-        // Refresh tokens cascade-delete with the user row, and stamp validation fails
-        // closed for a missing user, so evicting the cached security stamp is all that is
-        // needed to kill in-flight access tokens. Rotating the stamp via UserManager would
-        // issue an update against the deleted row and poison the change tracker.
-        await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId.Value), cancellationToken);
-
-        ClearAuthCookies();
         await InvalidateUserCacheAsync(userId.Value);
 
         return Result.Success();

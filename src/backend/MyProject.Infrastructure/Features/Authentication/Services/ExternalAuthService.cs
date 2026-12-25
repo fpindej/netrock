@@ -169,14 +169,14 @@ internal class ExternalAuthService(
         if (existingLogin is not null)
         {
             return await HandleExistingLinkAsync(
-                existingLogin, state.UserId, state.Provider, useCookies, cancellationToken);
+                existingLogin, state.UserId, state.Provider, useCookies);
         }
 
         // 4. No existing link
         if (state.UserId.HasValue)
         {
             return await LinkToAuthenticatedUserAsync(
-                state.UserId.Value, state.Provider, externalUser, useCookies, cancellationToken);
+                state.UserId.Value, state.Provider, externalUser);
         }
 
         return await HandleUnauthenticatedAsync(
@@ -219,10 +219,11 @@ internal class ExternalAuthService(
             return Result.Failure(ErrorMessages.ExternalAuth.ProviderError);
         }
 
-        await hybridCache.RemoveAsync(CacheKeys.User(userId.Value), cancellationToken);
-
+        // Audit first (LogAsync never throws). Nothing below observes the request's token.
         await auditService.LogAsync(AuditActions.ExternalAccountUnlinked, userId: userId.Value,
-            metadata: JsonSerializer.Serialize(new { provider }), ct: cancellationToken);
+            metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
+
+        await hybridCache.RemoveAsync(CacheKeys.User(userId.Value), CancellationToken.None);
 
         return Result.Success();
     }
@@ -279,9 +280,10 @@ internal class ExternalAuthService(
             return Result.Failure(ErrorMessages.ExternalAuth.PasswordSetFailed);
         }
 
-        await hybridCache.RemoveAsync(CacheKeys.User(userId.Value), cancellationToken);
+        // Audit first (LogAsync never throws). Nothing below observes the request's token.
+        await auditService.LogAsync(AuditActions.PasswordSet, userId: userId.Value, ct: CancellationToken.None);
 
-        await auditService.LogAsync(AuditActions.PasswordSet, userId: userId.Value, ct: cancellationToken);
+        await hybridCache.RemoveAsync(CacheKeys.User(userId.Value), CancellationToken.None);
 
         return Result.Success();
     }
@@ -364,8 +366,7 @@ internal class ExternalAuthService(
     }
 
     private async Task<Result<ExternalCallbackOutput>> HandleExistingLinkAsync(
-        ApplicationUser linkedUser, Guid? authenticatedUserId, string provider,
-        bool useCookies, CancellationToken cancellationToken)
+        ApplicationUser linkedUser, Guid? authenticatedUserId, string provider, bool useCookies)
     {
         if (!authenticatedUserId.HasValue)
         {
@@ -374,16 +375,16 @@ internal class ExternalAuthService(
             {
                 await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: linkedUser.Id,
                     metadata: JsonSerializer.Serialize(new { provider, reason = "account_locked" }),
-                    ct: cancellationToken);
+                    ct: CancellationToken.None);
 
                 return Result<ExternalCallbackOutput>.Failure(
                     ErrorMessages.Auth.LoginAccountLocked, ErrorType.Unauthorized);
             }
 
             // Not logged in, existing link -> login
-            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false, cancellationToken);
+            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false, CancellationToken.None);
             await auditService.LogAsync(AuditActions.ExternalLoginSuccess, userId: linkedUser.Id,
-                metadata: JsonSerializer.Serialize(new { provider }), ct: cancellationToken);
+                metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
             return Result<ExternalCallbackOutput>.Success(
                 new ExternalCallbackOutput(tokens, IsNewUser: false, Provider: provider, IsLinkOnly: false));
@@ -402,8 +403,7 @@ internal class ExternalAuthService(
     }
 
     private async Task<Result<ExternalCallbackOutput>> LinkToAuthenticatedUserAsync(
-        Guid userId, string provider, ExternalUserInfo externalUser,
-        bool useCookies, CancellationToken cancellationToken)
+        Guid userId, string provider, ExternalUserInfo externalUser)
     {
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null)
@@ -421,10 +421,11 @@ internal class ExternalAuthService(
                 ErrorMessages.ExternalAuth.ProviderError, ErrorType.Validation);
         }
 
-        await hybridCache.RemoveAsync(CacheKeys.User(userId), cancellationToken);
-
+        // Audit first (LogAsync never throws). Nothing below observes the request's token.
         await auditService.LogAsync(AuditActions.ExternalAccountLinked, userId: userId,
-            metadata: JsonSerializer.Serialize(new { provider }), ct: cancellationToken);
+            metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
+
+        await hybridCache.RemoveAsync(CacheKeys.User(userId), CancellationToken.None);
 
         return Result<ExternalCallbackOutput>.Success(
             new ExternalCallbackOutput(Tokens: null, IsNewUser: false, Provider: provider, IsLinkOnly: true));
@@ -441,7 +442,7 @@ internal class ExternalAuthService(
         {
             await auditService.LogAsync(AuditActions.ExternalLoginFailure,
                 metadata: JsonSerializer.Serialize(new { provider, reason = "provider_email_not_verified" }),
-                ct: cancellationToken);
+                ct: CancellationToken.None);
 
             return Result<ExternalCallbackOutput>.Failure(
                 ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation);
@@ -455,7 +456,7 @@ internal class ExternalAuthService(
             {
                 await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: existingUser.Id,
                     metadata: JsonSerializer.Serialize(new { provider, reason = "email_not_verified" }),
-                    ct: cancellationToken);
+                    ct: CancellationToken.None);
 
                 return Result<ExternalCallbackOutput>.Failure(
                     ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation);
@@ -465,7 +466,7 @@ internal class ExternalAuthService(
             {
                 await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: existingUser.Id,
                     metadata: JsonSerializer.Serialize(new { provider, reason = "account_locked" }),
-                    ct: cancellationToken);
+                    ct: CancellationToken.None);
 
                 return Result<ExternalCallbackOutput>.Failure(
                     ErrorMessages.Auth.LoginAccountLocked, ErrorType.Unauthorized);
@@ -481,14 +482,16 @@ internal class ExternalAuthService(
                     ErrorMessages.ExternalAuth.ProviderError, ErrorType.Validation);
             }
 
-            await hybridCache.RemoveAsync(CacheKeys.User(existingUser.Id), cancellationToken);
-
-            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false, cancellationToken);
-
+            // Audit first (LogAsync never throws). Nothing below observes the request's token.
             await auditService.LogAsync(AuditActions.ExternalAccountLinked, userId: existingUser.Id,
-                metadata: JsonSerializer.Serialize(new { provider, autoLinked = true }), ct: cancellationToken);
+                metadata: JsonSerializer.Serialize(new { provider, autoLinked = true }), ct: CancellationToken.None);
+
+            await hybridCache.RemoveAsync(CacheKeys.User(existingUser.Id), CancellationToken.None);
+
+            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false, CancellationToken.None);
+
             await auditService.LogAsync(AuditActions.ExternalLoginSuccess, userId: existingUser.Id,
-                metadata: JsonSerializer.Serialize(new { provider }), ct: cancellationToken);
+                metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
             return Result<ExternalCallbackOutput>.Success(
                 new ExternalCallbackOutput(tokens, IsNewUser: false, Provider: provider, IsLinkOnly: false));
@@ -578,10 +581,11 @@ internal class ExternalAuthService(
 
         var createdUser = creation.Value;
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false, CancellationToken.None);
-
+        // Audit first (LogAsync never throws). Nothing below observes the request's token.
         await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: createdUser.Id,
             metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
+
+        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false, CancellationToken.None);
 
         return Result<ExternalCallbackOutput>.Success(
             new ExternalCallbackOutput(tokens, IsNewUser: true, Provider: provider, IsLinkOnly: false));

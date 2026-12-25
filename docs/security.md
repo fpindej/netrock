@@ -210,7 +210,7 @@ The backend validates every request with FluentValidation, even when the fronten
 
 ## Data Protection & Audit
 
-- **Audit trail.** Append-only `audit.AuditEvents` with JSONB metadata records logins, registration, password, role, OAuth and 2FA changes, and admin actions (constants in `AuditActions.cs`). Platform actions (job management, OAuth provider configuration) record their actor and `authorityScope: "platform"`.
+- **Audit trail.** Append-only `audit.AuditEvents` with JSONB metadata records logins, registration, password, role, OAuth and 2FA changes, and admin actions (constants in `AuditActions.cs`). Platform actions (job management, OAuth provider configuration) record their actor and `authorityScope: "platform"`. A client that disconnects early cannot stop an event from being written, and an early disconnect during a two-factor attempt still counts towards the attempt limit.
 - **Soft delete is opt-in.** `BaseEntity` gives entities you add soft-delete and audit fields (`CreatedAt/By`, `UpdatedAt/By`, `DeletedAt/By`) via an interceptor and query filter. No shipped entity uses it yet; users are hard-deleted and audit rows survive (no foreign key).
 - **Dev config stripping.** `appsettings.Development.json` and `appsettings.Testing.json` are excluded from production Docker images.
 

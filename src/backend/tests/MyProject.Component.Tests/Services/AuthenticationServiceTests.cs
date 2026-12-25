@@ -146,6 +146,295 @@ public class AuthenticationServiceTests : IDisposable
         return plainToken;
     }
 
+    #region Request aborted before the audit event
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("passwordless")]
+    [InlineData("locked")]
+    [InlineData("lockout_triggered")]
+    [InlineData("wrong_password")]
+    public async Task Login_FailsAfterClientDisconnects_Audits(string scenario)
+    {
+        var user = CreateTestUser();
+        if (scenario != "unknown")
+        {
+            _userManager.FindByNameAsync(user.UserName!).Returns(user);
+        }
+
+        if (scenario == "passwordless")
+        {
+            user.PasswordHash = null;
+        }
+
+        _userManager.IsLockedOutAsync(user).Returns(scenario == "locked");
+        _signInManager.CheckPasswordSignInAsync(user, "wrong-password", true)
+            .Returns(scenario == "lockout_triggered" ? SignInResult.LockedOut : SignInResult.Failed);
+        using var request = new CancellationTokenSource();
+        await request.CancelAsync();
+
+        var result = await _sut.Login(user.UserName!, "wrong-password", cancellationToken: request.Token);
+
+        Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, result.Error);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.LoginFailure, scenario == "unknown" ? null : user.Id);
+    }
+
+    [Fact]
+    public async Task Login_ClientDisconnectsAfterPasswordCheck_SignsInAndAudits()
+    {
+        var user = CreateTestUser();
+        SetupSuccessfulLogin(user);
+        using var request = new CancellationTokenSource();
+        _tokenProvider.GenerateAccessToken(user).Returns(_ => AbortThen(request, "access-token"));
+
+        var result = await _sut.Login(user.UserName!, "password123", cancellationToken: request.Token);
+
+        Assert.True(result.IsSuccess);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.LoginSuccess, user.Id);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TwoFactorLogin_ClientDisconnectsDuringFailedAttempt_CountsAndAudits(bool recovery, bool locked)
+    {
+        var user = SetupTwoFactorUser();
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        using var request = new CancellationTokenSource();
+        _userManager.IsLockedOutAsync(user).Returns(_ => AbortThen(request, locked));
+        _userManager.VerifyTwoFactorTokenAsync(user, Arg.Any<string>(), "000000").Returns(false);
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "000000").Returns(IdentityResult.Failed());
+
+        var result = recovery
+            ? await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, "000000", false, request.Token)
+            : await _sut.CompleteTwoFactorLoginAsync(challengeToken, "000000", false, request.Token);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(1, (await _dbContext.TwoFactorChallenges.AsNoTracking().SingleAsync()).FailedAttempts);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorLoginFailure, user.Id);
+    }
+
+    [Fact]
+    public async Task TwoFactorLogin_LockedChallenge_AuditsWithoutTheRequestToken()
+    {
+        var user = SetupTwoFactorUser();
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id, failedAttempts: 100);
+        using var request = new CancellationTokenSource();
+
+        var result = await _sut.CompleteTwoFactorLoginAsync(challengeToken, "123456", false, request.Token);
+
+        Assert.Equal(ErrorMessages.TwoFactor.ChallengeLocked, result.Error);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorLoginFailure, user.Id);
+    }
+
+    [Fact]
+    public async Task TwoFactorLogin_ClientDisconnectsAfterCodeCheck_SignsInAndAudits()
+    {
+        var user = SetupTwoFactorUser();
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        using var request = new CancellationTokenSource();
+        _userManager.VerifyTwoFactorTokenAsync(user, Arg.Any<string>(), "123456")
+            .Returns(_ => AbortThen(request, true));
+
+        var result = await _sut.CompleteTwoFactorLoginAsync(challengeToken, "123456", false, request.Token);
+
+        Assert.True(result.IsSuccess);
+        Assert.True((await _dbContext.TwoFactorChallenges.AsNoTracking().SingleAsync()).IsUsed);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorLoginSuccess, user.Id);
+    }
+
+    [Fact]
+    public async Task TwoFactorRecoveryLogin_ClientDisconnectsAfterRedeem_SignsInAndAudits()
+    {
+        var user = SetupTwoFactorUser();
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        using var request = new CancellationTokenSource();
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "recovery-code")
+            .Returns(_ => AbortThen(request, IdentityResult.Success));
+
+        var result = await _sut.CompleteTwoFactorRecoveryLoginAsync(
+            challengeToken, "recovery-code", false, request.Token);
+
+        Assert.True(result.IsSuccess);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorRecoveryCodeUsed, user.Id);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorLoginSuccess, user.Id);
+    }
+
+    [Fact]
+    public async Task TwoFactorRecoveryLogin_TokenGenerationThrows_StillAuditsTheSpentCode()
+    {
+        var user = SetupTwoFactorUser();
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "recovery-code").Returns(IdentityResult.Success);
+        _tokenProvider.GenerateAccessToken(user)
+            .Returns<string>(_ => throw new InvalidOperationException("simulated token failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, "recovery-code", false));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorRecoveryCodeUsed, user.Id);
+    }
+
+    [Fact]
+    public async Task Register_VerificationEmailThrows_StillAudits()
+    {
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!").Returns(IdentityResult.Success);
+        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+        _userManager.GenerateEmailConfirmationTokenAsync(Arg.Any<ApplicationUser>())
+            .Returns<string>(_ => throw new InvalidOperationException("simulated token failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.Register(new RegisterInput("test@example.com", "Password1!", null, null, null)));
+
+        await _auditService.Received(1).LogAsync(AuditActions.Register, Arg.Any<Guid?>(), Arg.Any<string?>(),
+            Arg.Any<Guid?>(), Arg.Any<string?>(), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_SendingIsInterrupted_StillAudits()
+    {
+        var user = CreateTestUser();
+        _userManager.FindByEmailAsync("test@example.com").Returns(user);
+        _userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
+        _templatedEmailSender.SendSafeAsync(Arg.Any<string>(), Arg.Any<ResetPasswordModel>(), Arg.Any<string>(),
+            Arg.Any<CancellationToken>()).Returns(_ => throw new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => _sut.ForgotPasswordAsync("test@example.com"));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.PasswordResetRequest, user.Id);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_TokenSaved_SendsWithoutTheRequestToken()
+    {
+        var user = CreateTestUser();
+        _userManager.FindByEmailAsync("test@example.com").Returns(user);
+        _userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
+        using var request = new CancellationTokenSource();
+
+        await _sut.ForgotPasswordAsync("test@example.com", request.Token);
+
+        await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.ResetPassword,
+            Arg.Any<ResetPasswordModel>(), "test@example.com", CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_TokenSaveFails_StillAudits()
+    {
+        var user = CreateTestUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        var rawToken = await SeedEmailTokenAsync(user.Id, "confirm-token", EmailTokenPurpose.EmailVerification);
+        _userManager.ConfirmEmailAsync(user, "confirm-token").Returns(IdentityResult.Success);
+        _emailTokenSaveFailure.Armed = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.VerifyEmailAsync(new VerifyEmailInput(rawToken)));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.EmailVerification, user.Id);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_ClientDisconnectsAfterConfirming_AuditsAndConsumesTheToken()
+    {
+        var user = CreateTestUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        var rawToken = await SeedEmailTokenAsync(user.Id, "confirm-token", EmailTokenPurpose.EmailVerification);
+        using var request = new CancellationTokenSource();
+        _userManager.ConfirmEmailAsync(user, "confirm-token")
+            .Returns(_ => AbortThen(request, IdentityResult.Success));
+
+        var result = await _sut.VerifyEmailAsync(new VerifyEmailInput(rawToken), request.Token);
+
+        Assert.True(result.IsSuccess);
+        Assert.True((await _dbContext.EmailTokens.AsNoTracking().SingleAsync()).IsUsed);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.EmailVerification, user.Id);
+    }
+
+    [Fact]
+    public async Task ResendVerification_SendingIsInterrupted_StillAudits()
+    {
+        var user = CreateTestUser();
+        user.Email = user.UserName;
+        _userContext.UserId.Returns(user.Id);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.GenerateEmailConfirmationTokenAsync(user).Returns("confirm-token");
+        _templatedEmailSender.SendSafeAsync(Arg.Any<string>(), Arg.Any<VerifyEmailModel>(), Arg.Any<string>(),
+            Arg.Any<CancellationToken>()).Returns(_ => throw new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => _sut.ResendVerificationEmailAsync());
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.ResendVerificationEmail, user.Id);
+    }
+
+    [Theory]
+    [InlineData(AuditActions.Logout)]
+    [InlineData(AuditActions.PasswordChange)]
+    [InlineData(AuditActions.PasswordReset)]
+    public async Task SessionRevokingAction_AuditsWithoutTheRequestToken(string action)
+    {
+        var user = CreateTestUser();
+        _userContext.UserId.Returns(user.Id);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.CheckPasswordAsync(user, "OldPass1!").Returns(true);
+        _userManager.ChangePasswordAsync(user, "OldPass1!", "NewPass1!").Returns(IdentityResult.Success);
+        _userManager.ResetPasswordAsync(user, "reset-token", "NewPass1!").Returns(IdentityResult.Success);
+        var rawToken = await SeedEmailTokenAsync(user.Id, "reset-token", EmailTokenPurpose.PasswordReset);
+        using var request = new CancellationTokenSource();
+
+        await (action switch
+        {
+            AuditActions.Logout => _sut.Logout(request.Token),
+            AuditActions.PasswordChange =>
+                _sut.ChangePasswordAsync(new ChangePasswordInput("OldPass1!", "NewPass1!"), request.Token),
+            _ => _sut.ResetPasswordAsync(new ResetPasswordInput(rawToken, "NewPass1!"), request.Token)
+        });
+
+        await AssertAuditedWithoutTheRequestToken(action, user.Id);
+    }
+
+    [Fact]
+    public async Task ResendVerification_ClientDisconnects_SendsAndAudits()
+    {
+        var user = CreateTestUser();
+        user.Email = user.UserName;
+        _userContext.UserId.Returns(user.Id);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        using var request = new CancellationTokenSource();
+        _userManager.GenerateEmailConfirmationTokenAsync(user).Returns(_ => AbortThen(request, "confirm-token"));
+
+        var result = await _sut.ResendVerificationEmailAsync(request.Token);
+
+        Assert.True(result.IsSuccess);
+        await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.VerifyEmail,
+            Arg.Any<VerifyEmailModel>(), "test@example.com", CancellationToken.None);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.ResendVerificationEmail, user.Id);
+    }
+
+    private ApplicationUser SetupTwoFactorUser()
+    {
+        var user = CreateTestUser();
+        user.TwoFactorEnabled = true;
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _tokenProvider.GenerateAccessToken(user).Returns("access-token");
+        _tokenProvider.GenerateRefreshToken().Returns("refresh-token");
+        return user;
+    }
+
+    /// <summary>Aborts the request while a step completes, so every later step sees a cancelled token.</summary>
+    private static T AbortThen<T>(CancellationTokenSource request, T result)
+    {
+        request.Cancel();
+        return result;
+    }
+
+    private Task AssertAuditedWithoutTheRequestToken(string action, Guid? userId) =>
+        _auditService.Received(1).LogAsync(action, userId, Arg.Any<string?>(), Arg.Any<Guid?>(),
+            Arg.Any<string?>(), CancellationToken.None);
+
+    #endregion
+
     #region Login
 
     [Fact]

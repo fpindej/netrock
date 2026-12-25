@@ -52,6 +52,7 @@ internal class AuthenticationService(
     /// <inheritdoc />
     public async Task<Result<LoginOutput>> Login(string username, string password, bool useCookies = false, bool rememberMe = false, CancellationToken cancellationToken = default)
     {
+        // No audit event below takes the request's token: a client that disconnects early must not hide its attempts
         var user = await userManager.FindByNameAsync(username);
 
         if (user is null)
@@ -61,7 +62,7 @@ internal class AuthenticationService(
 
             await auditService.LogAsync(AuditActions.LoginFailure,
                 metadata: JsonSerializer.Serialize(new { attemptedEmail = PiiMasker.MaskEmail(username) }),
-                ct: cancellationToken);
+                ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
@@ -72,7 +73,7 @@ internal class AuthenticationService(
             // from a wrong-password attempt, then return the same generic failure.
             BurnDummyPasswordVerification(password);
 
-            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id, ct: cancellationToken);
+            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
@@ -85,7 +86,7 @@ internal class AuthenticationService(
             BurnDummyPasswordVerification(password);
 
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
-                metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: cancellationToken);
+                metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
@@ -95,7 +96,7 @@ internal class AuthenticationService(
             // The account was not locked before this attempt, so this failure tripped the lockout:
             // the one transition that notifies the owner, never each later attempt
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
-                metadata: JsonSerializer.Serialize(new { reason = "lockout_triggered" }), ct: cancellationToken);
+                metadata: JsonSerializer.Serialize(new { reason = "lockout_triggered" }), ct: CancellationToken.None);
 
             // Not cancellable: the lockout is committed, so a client abort must not suppress the owner's notice
             await SendAccountLockedEmailAsync(user, CancellationToken.None);
@@ -105,7 +106,7 @@ internal class AuthenticationService(
 
         if (!signInResult.Succeeded)
         {
-            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id, ct: cancellationToken);
+            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
@@ -134,8 +135,8 @@ internal class AuthenticationService(
                 RequiresTwoFactor: true));
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe, cancellationToken);
-        await auditService.LogAsync(AuditActions.LoginSuccess, userId: user.Id, ct: cancellationToken);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe, CancellationToken.None);
+        await auditService.LogAsync(AuditActions.LoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
         return Result<LoginOutput>.Success(new LoginOutput(
             Tokens: tokens,
@@ -162,7 +163,7 @@ internal class AuthenticationService(
 
         if (await userManager.IsLockedOutAsync(user))
         {
-            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.InvalidCode, cancellationToken);
+            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.InvalidCode);
         }
 
         var isValid = await userManager.VerifyTwoFactorTokenAsync(
@@ -170,18 +171,20 @@ internal class AuthenticationService(
 
         if (!isValid)
         {
+            // Not cancellable: a client that disconnects early must not avoid the attempt limit or the audit
             challenge.FailedAttempts++;
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: cancellationToken);
+            await dbContext.SaveChangesAsync(CancellationToken.None);
+            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.InvalidCode, ErrorType.Unauthorized);
         }
 
+        // Not cancellable: the code was accepted, so the sign-in completes and is audited
         challenge.IsUsed = true;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.SaveChangesAsync(CancellationToken.None);
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, cancellationToken);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
 
-        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: cancellationToken);
+        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
         return Result<AuthenticationOutput>.Success(tokens);
     }
@@ -205,25 +208,28 @@ internal class AuthenticationService(
 
         if (await userManager.IsLockedOutAsync(user))
         {
-            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.RecoveryCodeInvalid, cancellationToken);
+            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
         }
 
         var redeemResult = await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode);
         if (!redeemResult.Succeeded)
         {
+            // Not cancellable: a client that disconnects early must not avoid the attempt limit or the audit
             challenge.FailedAttempts++;
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: cancellationToken);
+            await dbContext.SaveChangesAsync(CancellationToken.None);
+            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.RecoveryCodeInvalid, ErrorType.Unauthorized);
         }
 
+        // The code is already spent: audit that first (LogAsync never throws). Nothing below is cancellable.
+        await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodeUsed, userId: user.Id, ct: CancellationToken.None);
+
         challenge.IsUsed = true;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.SaveChangesAsync(CancellationToken.None);
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, cancellationToken);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
 
-        await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodeUsed, userId: user.Id, ct: cancellationToken);
-        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: cancellationToken);
+        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
         return Result<AuthenticationOutput>.Success(tokens);
     }
@@ -319,12 +325,16 @@ internal class AuthenticationService(
         }
 
         // Side effects run once, after the commit, so a retried attempt can never send a second email.
-        // Not cancellable either: the account is committed, so a client abort must not skip them
+        // Not cancellable either: the account is committed, so a client abort must not skip them.
+        // Audit first (LogAsync never throws): saving the verification token can still fail.
         var registeredUser = creation.Value;
 
-        await SendVerificationEmailAsync(registeredUser, CancellationToken.None);
-
         await auditService.LogAsync(AuditActions.Register, userId: registeredUser.Id, ct: CancellationToken.None);
+
+        if (await CreateVerificationEmailAsync(registeredUser) is { } email)
+        {
+            await SendVerificationEmailAsync(email);
+        }
 
         return Result<Guid>.Success(registeredUser.Id);
     }
@@ -339,7 +349,7 @@ internal class AuthenticationService(
 
         if (userId.HasValue)
         {
-            await auditService.LogAsync(AuditActions.Logout, userId: userId.Value, ct: cancellationToken);
+            await auditService.LogAsync(AuditActions.Logout, userId: userId.Value, ct: CancellationToken.None);
             await tokenSessionService.RevokeUserTokensAsync(userId.Value);
         }
     }
@@ -382,8 +392,9 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.PasswordPolicyViolation);
         }
 
-        // Audit first (LogAsync never throws); the revocation that follows is not cancellable.
-        await auditService.LogAsync(AuditActions.PasswordChange, userId: userId.Value, ct: cancellationToken);
+        // Audit first (LogAsync never throws), without the request's token: an event left pending by a cancelled save
+        // would be saved by the revocation that follows, and could make it fail. The revocation is not cancellable.
+        await auditService.LogAsync(AuditActions.PasswordChange, userId: userId.Value, ct: CancellationToken.None);
 
         await tokenSessionService.RevokeUserTokensAsync(userId.Value);
 
@@ -406,9 +417,11 @@ internal class AuthenticationService(
         var resetUrl = $"{_emailOptions.FrontendBaseUrl.TrimEnd('/')}/reset-password?token={opaqueToken}";
 
         var model = new ResetPasswordModel(resetUrl, _emailTokenOptions.Lifetime.ToHumanReadable());
-        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.ResetPassword, model, email, cancellationToken);
 
-        await auditService.LogAsync(AuditActions.PasswordResetRequest, userId: user.Id, ct: cancellationToken);
+        // The reset token is saved: audit first (LogAsync never throws), then send. Neither is cancellable.
+        await auditService.LogAsync(AuditActions.PasswordResetRequest, userId: user.Id, ct: CancellationToken.None);
+
+        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.ResetPassword, model, email, CancellationToken.None);
 
         return Result.Success();
     }
@@ -449,7 +462,7 @@ internal class AuthenticationService(
         // The password is already reset: nothing between here and the revocation may observe client cancellation,
         // or a disconnect could leave refresh tokens alive after a reset. Audit first (LogAsync never throws), then
         // consume the email token; sessions are revoked even if that save throws.
-        await auditService.LogAsync(AuditActions.PasswordReset, userId: user.Id, ct: cancellationToken);
+        await auditService.LogAsync(AuditActions.PasswordReset, userId: user.Id, ct: CancellationToken.None);
 
         try
         {
@@ -499,10 +512,11 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.EmailVerificationFailed);
         }
 
-        emailToken.IsUsed = true;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        // The email is confirmed: audit first (LogAsync never throws), then consume the token. Neither is cancellable.
+        await auditService.LogAsync(AuditActions.EmailVerification, userId: user.Id, ct: CancellationToken.None);
 
-        await auditService.LogAsync(AuditActions.EmailVerification, userId: user.Id, ct: cancellationToken);
+        emailToken.IsUsed = true;
+        await dbContext.SaveChangesAsync(CancellationToken.None);
 
         return Result.Success();
     }
@@ -529,9 +543,15 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.EmailAlreadyVerified);
         }
 
-        await SendVerificationEmailAsync(user, cancellationToken);
+        var email = await CreateVerificationEmailAsync(user);
 
-        await auditService.LogAsync(AuditActions.ResendVerificationEmail, userId: userId.Value, ct: cancellationToken);
+        // The verification token is saved: audit first (LogAsync never throws), then send. Neither is cancellable.
+        await auditService.LogAsync(AuditActions.ResendVerificationEmail, userId: userId.Value, ct: CancellationToken.None);
+
+        if (email is { } verificationEmail)
+        {
+            await SendVerificationEmailAsync(verificationEmail);
+        }
 
         return Result.Success();
     }
@@ -558,21 +578,21 @@ internal class AuthenticationService(
 
         if (challenge.FailedAttempts >= _twoFactorOptions.MaxChallengeAttempts)
         {
-            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId, ct: cancellationToken);
+            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId, ct: CancellationToken.None);
             return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeLocked, ErrorType.Unauthorized);
         }
 
         return Result<TwoFactorChallenge>.Success(challenge);
     }
 
-    // Count the attempt like a wrong code so the challenge limit cannot reveal lockout.
+    // Count the attempt like a wrong code so the challenge limit cannot reveal lockout. Not cancellable either.
     private async Task<Result<AuthenticationOutput>> RejectLockedOutTwoFactorAsync(
-        TwoFactorChallenge challenge, Error invalidCodeError, CancellationToken cancellationToken)
+        TwoFactorChallenge challenge, Error invalidCodeError)
     {
         challenge.FailedAttempts++;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await dbContext.SaveChangesAsync(CancellationToken.None);
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
-            metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: cancellationToken);
+            metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: CancellationToken.None);
         return Result<AuthenticationOutput>.Failure(invalidCodeError, ErrorType.Unauthorized);
     }
 
@@ -603,23 +623,26 @@ internal class AuthenticationService(
     }
 
     /// <summary>
-    /// Sends a verification email to the specified user with a confirmation link.
+    /// Saves a verification token for the specified user and builds the email with its confirmation link, or returns
+    /// <c>null</c> if the user has no email address. Not cancellable.
     /// </summary>
-    private async Task SendVerificationEmailAsync(ApplicationUser user, CancellationToken cancellationToken)
+    private async Task<(string To, VerifyEmailModel Model)?> CreateVerificationEmailAsync(ApplicationUser user)
     {
         if (string.IsNullOrWhiteSpace(user.Email))
         {
             logger.LogWarning("Cannot send verification email: user {TargetUserId} has no email address", user.Id);
-            return;
+            return null;
         }
 
         var identityToken = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        var opaqueToken = await emailTokenService.CreateAsync(user.Id, identityToken, EmailTokenPurpose.EmailVerification, cancellationToken);
+        var opaqueToken = await emailTokenService.CreateAsync(user.Id, identityToken, EmailTokenPurpose.EmailVerification, CancellationToken.None);
         var verifyUrl = $"{_emailOptions.FrontendBaseUrl.TrimEnd('/')}/verify-email?token={opaqueToken}";
 
-        var model = new VerifyEmailModel(verifyUrl);
-        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.VerifyEmail, model, user.Email, cancellationToken);
+        return (user.Email, new VerifyEmailModel(verifyUrl));
     }
+
+    private Task SendVerificationEmailAsync((string To, VerifyEmailModel Model) email) =>
+        templatedEmailSender.SendSafeAsync(EmailTemplateNames.VerifyEmail, email.Model, email.To, CancellationToken.None);
 
     /// <summary>
     /// Sends the one-time "account temporarily locked" email after a failed sign-in trips the lockout.
