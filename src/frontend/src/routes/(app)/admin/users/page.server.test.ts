@@ -27,7 +27,6 @@ const USERS = {
 	hasNextPage: false
 };
 
-/** Builds a load event for the users page with the given caller permissions and query string. */
 function mockLoadEvent(permissions: string[], search = '') {
 	return createMockLoadEvent({
 		route: { id: '/(app)/admin/users' },

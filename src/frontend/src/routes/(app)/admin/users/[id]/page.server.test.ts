@@ -50,9 +50,10 @@ function mockApi({ userStatus = 200, assignmentStatus = 200, userEmpty = false }
 		const user = path === '/api/v1/admin/users/{id}';
 		const status = user ? userStatus : assignmentStatus;
 		const ok = status >= 200 && status < 300;
+		const hasBody = ok && status !== 204 && (!user || !userEmpty);
 		return Promise.resolve({
 			response: { ok, status },
-			data: ok && !(user && userEmpty) ? (user ? ADMIN_USER : ASSIGNMENT) : undefined,
+			data: hasBody ? (user ? ADMIN_USER : ASSIGNMENT) : undefined,
 			error: ok ? undefined : { status, detail: 'Failed' }
 		});
 	});
@@ -106,6 +107,12 @@ describe('admin user detail page server load', () => {
 			adminUser: ADMIN_USER,
 			assignment: null
 		});
+	});
+
+	it('keeps the user when the assignment response has no content', async () => {
+		mockApi({ assignmentStatus: 204 });
+		const result = await load(mockLoadEvent(['users.view']));
+		expect(result).toEqual({ adminUser: ADMIN_USER, assignment: null });
 	});
 
 	it('fails the page with the user request status', async () => {
