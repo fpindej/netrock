@@ -57,6 +57,18 @@ export default defineConfig({
 			},
 			{
 				extends: true,
+				// Late dependency discovery reloads Chromium during the first test import.
+				optimizeDeps: {
+					include: [
+						'@lucide/svelte',
+						'@lucide/svelte/icons/x',
+						'bits-ui',
+						'openapi-fetch',
+						'svelte-sonner',
+						'tailwind-merge',
+						'tailwind-variants'
+					]
+				},
 				test: {
 					name: 'browser',
 					include: ['src/**/*.browser.test.ts'],
