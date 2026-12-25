@@ -24,7 +24,7 @@ internal sealed class CapturingLogger<T> : ILogger<T>
         Func<TState, Exception?, string> formatter)
     {
         var values = state as IEnumerable<KeyValuePair<string, object?>> ?? [];
-        _entries.Add(new CapturedLogEntry(logLevel, formatter(state, exception), values.ToList()));
+        _entries.Add(new CapturedLogEntry(logLevel, formatter(state, exception), values.ToList(), exception));
     }
 }
 
@@ -34,4 +34,5 @@ internal sealed class CapturingLogger<T> : ILogger<T>
 internal sealed record CapturedLogEntry(
     LogLevel Level,
     string Message,
-    IReadOnlyList<KeyValuePair<string, object?>> Values);
+    IReadOnlyList<KeyValuePair<string, object?>> Values,
+    Exception? Exception);

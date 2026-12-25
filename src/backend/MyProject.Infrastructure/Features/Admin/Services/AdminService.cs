@@ -840,8 +840,8 @@ internal class AdminService(
                 var createResult = await userManager.CreateAsync(user, tempPassword);
                 if (!createResult.Succeeded)
                 {
-                    logger.LogWarning("CreateAsync failed for admin-created user '{MaskedEmail}': {ErrorCodes}",
-                        PiiMasker.MaskEmail(input.Email), string.Join(", ", createResult.Errors.Select(e => e.Code)));
+                    logger.LogWarning("CreateAsync failed for admin-created user: {ErrorCodes}",
+                        string.Join(", ", createResult.Errors.Select(e => e.Code)));
                     return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
                 }
 

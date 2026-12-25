@@ -398,7 +398,6 @@ internal class AuthenticationService(
         if (user is null)
         {
             // Return success to prevent user enumeration
-            logger.LogDebug("Forgot password requested for non-existent email {MaskedEmail}", PiiMasker.MaskEmail(email));
             return Result.Success();
         }
 

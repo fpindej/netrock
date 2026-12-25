@@ -78,7 +78,7 @@ public class BackgroundEmailServiceTests
     }
 
     [Fact]
-    public async Task SendEmailAsync_LogsJobIdAndSubjectButNeverRecipient()
+    public async Task SendEmailAsync_LogsJobIdWithoutSubjectOrRecipient()
     {
         _backgroundJobClient.Create(Arg.Any<Job>(), Arg.Any<IState>()).Returns("job-42");
         var message = CreateMessage();
@@ -88,7 +88,8 @@ public class BackgroundEmailServiceTests
         var entry = Assert.Single(_logger.Entries);
         Assert.Equal(LogLevel.Information, entry.Level);
         Assert.Contains("job-42", entry.Message);
-        Assert.Contains(message.Subject, entry.Message);
+        Assert.DoesNotContain(message.Subject, entry.Message);
+        Assert.DoesNotContain(entry.Values, v => v.Key == "Subject");
         Assert.DoesNotContain(message.To, entry.Message);
         Assert.DoesNotContain(entry.Values, v => v.Value?.ToString()?.Contains(message.To) == true);
     }

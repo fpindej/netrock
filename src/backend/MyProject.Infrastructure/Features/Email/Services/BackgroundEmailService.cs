@@ -23,8 +23,7 @@ internal class BackgroundEmailService(
         var jobId = backgroundJobClient.Enqueue<EmailDeliveryJob>(job =>
             job.ExecuteAsync(message, CancellationToken.None));
 
-        // Never log the recipient address (PII) - the job ID and subject are non-PII correlations.
-        logger.LogInformation("Email queued as job {JobId} | Subject: {Subject}", jobId, message.Subject);
+        logger.LogInformation("Email queued as job {JobId}", jobId);
 
         return Task.CompletedTask;
     }

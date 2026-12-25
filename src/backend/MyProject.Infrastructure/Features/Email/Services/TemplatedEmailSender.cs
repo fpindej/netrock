@@ -31,7 +31,7 @@ internal class TemplatedEmailSender(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to send templated email '{TemplateName}'", templateName);
+            logger.LogError("Failed to send email template {TemplateName} ({ErrorType})", templateName, ex.GetType().Name);
         }
     }
 }

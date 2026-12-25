@@ -532,8 +532,8 @@ internal class ExternalAuthService(
                 var createResult = await userManager.CreateAsync(user);
                 if (!createResult.Succeeded)
                 {
-                    logger.LogError("Failed to create user '{MaskedEmail}' from external provider {Provider}: {ErrorCodes}",
-                        PiiMasker.MaskEmail(externalUser.Email), provider,
+                    logger.LogError("Failed to create user from external provider {Provider}: {ErrorCodes}",
+                        provider,
                         string.Join(", ", createResult.Errors.Select(e => e.Code)));
                     return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
                 }
