@@ -20,7 +20,9 @@
 		EyeOff
 	} from '@lucide/svelte';
 	import { InfoItem } from '#lib/components/profile';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { browserClient } from '#lib/api';
+	import { getUserDisplayName } from '#lib/utils';
+	import { runAdminAction } from './admin-action';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import type { AdminUser } from '#lib/types';
@@ -42,43 +44,44 @@
 	let isDisabling2fa = $state(false);
 	let disable2faReason = $state('');
 
-	async function verifyEmail() {
-		isVerifying = true;
-		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/verify-email', {
-			params: { path: { id: user.id } }
-		});
-		isVerifying = false;
+	let disableDialog = $state<HTMLElement | null>(null);
 
-		if (response.ok) {
-			toast.success(m.admin_userDetail_verifyEmailSuccess());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+	async function verifyEmail() {
+		const succeeded = await runAdminAction(
+			() =>
+				browserClient.POST('/api/v1/admin/users/{id}/verify-email', {
+					params: { path: { id: user.id } }
+				}),
+			{
+				setBusy: (busy) => (isVerifying = busy),
 				cooldown,
 				fallback: m.admin_userDetail_verifyEmailError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+		toast.success(m.admin_userDetail_verifyEmailSuccess());
+		await refreshAll();
 	}
 
 	async function disableTwoFactor() {
-		isDisabling2fa = true;
-		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/disable-2fa', {
-			params: { path: { id: user.id } },
-			body: { reason: disable2faReason.trim() || null }
-		});
-		isDisabling2fa = false;
-		disable2faDialogOpen = false;
-		disable2faReason = '';
-
-		if (response.ok) {
-			toast.success(m.admin_userDetail_disable2faSuccess());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+		const succeeded = await runAdminAction(
+			() =>
+				browserClient.POST('/api/v1/admin/users/{id}/disable-2fa', {
+					params: { path: { id: user.id } },
+					body: { reason: disable2faReason.trim() || null }
+				}),
+			{
+				setBusy: (busy) => (isDisabling2fa = busy),
+				getDialog: () => disableDialog,
 				cooldown,
 				fallback: m.admin_userDetail_disable2faError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+		disable2faDialogOpen = false;
+		disable2faReason = '';
+		toast.success(m.admin_userDetail_disable2faSuccess());
+		await refreshAll();
 	}
 </script>
 
@@ -153,7 +156,7 @@
 						<Button
 							variant="outline"
 							size="sm"
-							class="h-6 px-2 text-xs"
+							class="min-h-11 px-2 text-xs"
 							disabled={isVerifying || cooldown.active}
 							onclick={verifyEmail}
 						>
@@ -186,20 +189,22 @@
 									<Button
 										variant="outline"
 										size="sm"
-										class="h-6 px-2 text-xs text-destructive hover:text-destructive"
+										class="min-h-11 px-2 text-xs text-destructive hover:text-destructive"
 										{...props}
 									>
 										{m.admin_userDetail_disable2fa()}
 									</Button>
 								{/snippet}
 							</AlertDialog.Trigger>
-							<AlertDialog.Content>
+							<AlertDialog.Content bind:ref={disableDialog}>
 								<AlertDialog.Header>
 									<AlertDialog.Title>
 										{m.admin_userDetail_disable2faConfirmTitle()}
 									</AlertDialog.Title>
-									<AlertDialog.Description>
-										{m.admin_userDetail_disable2faConfirmDescription()}
+									<AlertDialog.Description class="wrap-anywhere">
+										{m.admin_userDetail_disable2faConfirmDescription({
+											name: getUserDisplayName(user)
+										})}
 									</AlertDialog.Description>
 								</AlertDialog.Header>
 								<div class="grid gap-2">
@@ -210,19 +215,17 @@
 										id="disable-2fa-reason"
 										placeholder={m.admin_userDetail_disable2faReasonPlaceholder()}
 										bind:value={disable2faReason}
+										disabled={isDisabling2fa}
 										class="resize-none"
 										rows={2}
 									/>
 								</div>
 								<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
-									<AlertDialog.Cancel>{m.common_cancel()}</AlertDialog.Cancel>
+									<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
 									<AlertDialog.Action
-										class="bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+										class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
 										disabled={isDisabling2fa || cooldown.active}
-										onclick={(e: MouseEvent) => {
-											e.preventDefault();
-											disableTwoFactor();
-										}}
+										onclick={disableTwoFactor}
 									>
 										{#if cooldown.active}
 											{m.common_waitSeconds({ seconds: cooldown.remaining })}

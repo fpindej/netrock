@@ -2,7 +2,7 @@
 	import { Separator } from '#lib/components/ui/separator';
 	import { UserDetailCards, AuditTrailCard } from '#lib/components/admin';
 	import { EyeOff } from '@lucide/svelte';
-	import { hasPermission, Permissions } from '#lib/utils';
+	import { getUserDisplayName, hasPermission, Permissions } from '#lib/utils';
 	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -14,11 +14,7 @@
 	// trail) decides what the card shows.
 	let canViewAuditTrail = $derived(data.assignment?.canViewAuditTrail ?? true);
 
-	let displayName = $derived(
-		data.adminUser.firstName || data.adminUser.lastName
-			? [data.adminUser.firstName, data.adminUser.lastName].filter(Boolean).join(' ')
-			: data.adminUser.username
-	);
+	let displayName = $derived(getUserDisplayName(data.adminUser));
 
 	$effect(() => {
 		setDynamicLabel(displayName);

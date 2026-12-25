@@ -51,7 +51,7 @@
 	"admin_jobDetail_resumeSuccess": "Job resumed successfully.",
 	"admin_jobDetail_resumeError": "Failed to resume job.",
 	"admin_jobDetail_delete": "Delete Job",
-	"admin_jobDetail_deleteConfirm": "Are you sure you want to delete this job? This action cannot be undone.",
+	"admin_jobDetail_deleteConfirm": "Are you sure you want to delete the job {jobId}? This action cannot be undone.",
 	"admin_jobDetail_deleteSuccess": "Job deleted successfully.",
 	"admin_jobDetail_deleteError": "Failed to delete job.",
 

@@ -6,6 +6,7 @@
 	import * as Table from '#lib/components/ui/table';
 	import * as Tooltip from '#lib/components/ui/tooltip';
 	import { Users, ChevronRight, EyeOff } from '@lucide/svelte';
+	import { getUserDisplayName } from '#lib/utils';
 	import type { AdminUser } from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
 
@@ -15,13 +16,6 @@
 	}
 
 	let { users, piiMasked = false }: Props = $props();
-
-	function displayName(user: AdminUser): string {
-		if (user.firstName || user.lastName) {
-			return [user.firstName, user.lastName].filter(Boolean).join(' ');
-		}
-		return user.username;
-	}
 
 	function navigateToUser(userId: string): void {
 		goto(resolve(`admin/users/${userId}`));
@@ -42,7 +36,7 @@
 				<div class="min-w-0 flex-1">
 					<div class="flex items-center gap-2">
 						<p class="truncate text-sm font-medium">
-							{displayName(user)}
+							{getUserDisplayName(user)}
 						</p>
 						{#if user.isLockedOut}
 							<Badge variant="destructive" class="shrink-0 text-xs">{m.admin_users_locked()}</Badge>
@@ -116,7 +110,7 @@
 						}}
 					>
 						<Table.Cell class="max-w-48 px-4 py-3 font-medium">
-							<span class="block truncate">{displayName(user)}</span>
+							<span class="block truncate">{getUserDisplayName(user)}</span>
 						</Table.Cell>
 						<Table.Cell class="max-w-56 px-4 py-3 text-muted-foreground">
 							<span class="block truncate" class:italic={piiMasked}>{user.email}</span>

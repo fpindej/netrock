@@ -354,7 +354,7 @@ describe('RoleDeleteSection', () => {
 
 	it('names why delete is disabled while users hold the role', () => {
 		const { body } = render(RoleDeleteSection, {
-			props: { roleId: 'reviewer', cooldown, blocked: true, userCount: 3 }
+			props: { roleId: 'reviewer', roleName: 'Reviewer', cooldown, blocked: true, userCount: 3 }
 		});
 		expect(body).toContain('3 users hold this role. Remove it from them first.');
 		expect(body).toContain('aria-describedby="role-delete-blocked"');
@@ -363,7 +363,7 @@ describe('RoleDeleteSection', () => {
 
 	it('shows no reason when the role can be deleted', () => {
 		const { body } = render(RoleDeleteSection, {
-			props: { roleId: 'reviewer', cooldown, blocked: false, userCount: 0 }
+			props: { roleId: 'reviewer', roleName: 'Reviewer', cooldown, blocked: false, userCount: 0 }
 		});
 		expect(body).not.toContain('hold this role');
 		expect(body).not.toContain('role-delete-blocked');

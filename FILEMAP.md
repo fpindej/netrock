@@ -240,7 +240,7 @@ src/frontend/src/
   lib/components/ui/{component}/  (shadcn - generated)
   lib/state/        {feature}.svelte.ts
   lib/types/        index.ts (type aliases)
-  lib/utils/        ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, role-ladder.ts, role-placement.ts, role-drag.ts, role-position.ts, role-assignment.ts, jobs.ts, form-draft.ts, navigation-focus.ts
+  lib/utils/        ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, role-ladder.ts, role-placement.ts, role-drag.ts, role-position.ts, role-assignment.ts, jobs.ts, form-draft.ts, navigation-focus.ts, users.ts
   messages/         {locale}/*.json (core, dashboard, auth, admin, jobs, audit, 2fa, oauth, avatars)
   routes/(app)/     {feature}/+page.svelte, +page.server.ts
   routes/(public)/  login/+page.svelte
