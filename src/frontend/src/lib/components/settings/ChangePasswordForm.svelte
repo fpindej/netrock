@@ -3,7 +3,9 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
+	import { PasswordRequirements } from '#lib/components/auth';
 	import { FieldError } from '#lib/components/common';
+	import { newPasswordSchema } from '#lib/schemas/auth.ts';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
@@ -16,6 +18,7 @@
 	let newPassword = $state('');
 	let confirmPassword = $state('');
 	let isLoading = $state(false);
+	let newPasswordInput = $state<HTMLInputElement | null>(null);
 
 	// Field-level errors from backend validation or client-side checks
 	let fieldErrors = $state<Record<string, string>>({});
@@ -26,17 +29,22 @@
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
-		isLoading = true;
 		fieldErrors = {};
 
-		// Client-side validation: confirm password must match new password
-		if (newPassword !== confirmPassword) {
-			fieldErrors = { confirmPassword: m.settings_changePassword_mismatch() };
-			fieldShakes.triggerFields(['confirmPassword']);
-			isLoading = false;
+		if (!newPasswordSchema.safeParse(newPassword).success) {
+			fieldErrors = { newPassword: m.auth_passwordRequirements_unmet() };
+			fieldShakes.triggerFields(['newPassword']);
+			newPasswordInput?.focus();
 			return;
 		}
 
+		if (newPassword !== confirmPassword) {
+			fieldErrors = { confirmPassword: m.settings_changePassword_mismatch() };
+			fieldShakes.triggerFields(['confirmPassword']);
+			return;
+		}
+
+		isLoading = true;
 		try {
 			const { response, error: apiError } = await browserClient.POST('/api/auth/password/change', {
 				body: { currentPassword, newPassword }
@@ -104,11 +112,15 @@
 						autocomplete="new-password"
 						bind:value={newPassword}
 						required
-						minlength={6}
+						bind:ref={newPasswordInput}
+						oninput={() => delete fieldErrors.newPassword}
 						class={fieldShakes.class('newPassword')}
 						aria-invalid={!!fieldErrors.newPassword}
-						aria-describedby={fieldErrors.newPassword ? 'newPassword-error' : undefined}
+						aria-describedby={fieldErrors.newPassword
+							? 'newPassword-requirements newPassword-error'
+							: 'newPassword-requirements'}
 					/>
+					<PasswordRequirements id="newPassword-requirements" password={newPassword} />
 					<FieldError id="newPassword-error" message={fieldErrors.newPassword} />
 				</div>
 
@@ -127,8 +139,17 @@
 					<FieldError id="confirmPassword-error" message={fieldErrors.confirmPassword} />
 				</div>
 
+				<p id="changePassword-signOutNotice" class="text-sm text-muted-foreground">
+					{m.settings_changePassword_signOutNotice()}
+				</p>
+
 				<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
-					<Button type="submit" class="w-full sm:w-auto" disabled={isLoading || cooldown.active}>
+					<Button
+						type="submit"
+						class="w-full sm:w-auto"
+						disabled={isLoading || cooldown.active}
+						aria-describedby="changePassword-signOutNotice"
+					>
 						{#if cooldown.active}
 							{m.common_waitSeconds({ seconds: cooldown.remaining })}
 						{:else}

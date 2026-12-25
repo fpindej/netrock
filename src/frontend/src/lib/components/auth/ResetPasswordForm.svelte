@@ -11,7 +11,8 @@
 	import { Label } from '#lib/components/ui/label';
 	import * as m from '#lib/paraglide/messages';
 	import { Check, CircleAlert, TriangleAlert } from '@lucide/svelte';
-	import { AuthShell } from '#lib/components/auth';
+	import { AuthShell, PasswordRequirements } from '#lib/components/auth';
+	import { newPasswordSchema } from '#lib/schemas/auth.ts';
 	import type { User } from '#lib/types';
 
 	interface Props {
@@ -25,6 +26,7 @@
 	let newPassword = $state('');
 	let confirmPassword = $state('');
 	let isLoading = $state(false);
+	let newPasswordInput = $state<HTMLInputElement | null>(null);
 	let isSuccess = $state(false);
 	let isError = $state(false);
 	let errorMessage = $state('');
@@ -51,6 +53,13 @@
 		if (isLoading || cooldown.active) return;
 
 		fieldErrors = {};
+
+		if (!newPasswordSchema.safeParse(newPassword).success) {
+			fieldErrors = { newPassword: m.auth_passwordRequirements_unmet() };
+			fieldShakes.triggerFields(['newPassword']);
+			newPasswordInput?.focus();
+			return;
+		}
 
 		if (newPassword !== confirmPassword) {
 			fieldErrors = { confirmPassword: m.auth_resetPassword_mismatch() };
@@ -187,12 +196,16 @@
 						type="password"
 						autocomplete="new-password"
 						required
-						minlength={6}
+						bind:ref={newPasswordInput}
+						oninput={() => delete fieldErrors.newPassword}
 						bind:value={newPassword}
 						class={cn(fieldShakes.class('newPassword'))}
 						aria-invalid={!!fieldErrors.newPassword}
-						aria-describedby={fieldErrors.newPassword ? 'newPassword-error' : undefined}
+						aria-describedby={fieldErrors.newPassword
+							? 'newPassword-requirements newPassword-error'
+							: 'newPassword-requirements'}
 					/>
+					<PasswordRequirements id="newPassword-requirements" password={newPassword} />
 					<FieldError id="newPassword-error" message={fieldErrors.newPassword} />
 				</div>
 
