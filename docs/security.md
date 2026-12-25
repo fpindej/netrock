@@ -64,7 +64,7 @@ sequenceDiagram
 - **Lifetime.** "Remember me" keeps the refresh token 7 days by default; without it, the session lasts 24 hours and its cookies clear when the browser closes. Refreshing never extends the original absolute expiry.
 - **Reuse grace period.** `Authentication:Jwt:RefreshToken:ReuseGracePeriod` (default 30 seconds, 0 to 2 minutes, `0` disables) absorbs concurrent refreshes from several tabs or SSR, with at most 5 sibling tokens per used token. Every successor and sibling has its own window and cap. Reuse outside that window or past the cap, logout, password change or reset, admin lock and admin 2FA disable revoke every session and rotate the security stamp.
 - **Role and permission changes** rotate the security stamp but keep refresh tokens, so the client refreshes silently into the new permissions.
-- **Lockout.** 5 wrong passwords lock a password account for 5 minutes. The attempt that trips the lock emails the owner once ("account temporarily locked", with a reset-password link); later attempts send nothing, so the email cannot be used to spam the owner. An admin lock emails the owner at the moment it is applied.
+- **Lockout.** 5 wrong passwords lock a password account for 5 minutes. Parallel attempts are each counted and audited. The attempt that trips the lock emails the owner once ("account temporarily locked", with a reset-password link); later attempts send nothing, so the email cannot be used to spam the owner. An admin lock emails the owner at the moment it is applied.
 - **No account-existence signal on login.** A locked account, an unknown email and a passwordless account all get the same 401 `auth_login_invalid_credentials` as a wrong password. While locked, the real password is never checked (a correct guess learns nothing), a dummy hash keeps the timing of a wrong password, the failed count does not grow, and no 2FA challenge is issued. Lockout never blocks refresh. Registration answers a taken email or phone with the same 400 `auth_registration_invalid`. One caveat, shared with forgot-password: the attempt that trips the lockout sends an email, so with email enabled but job scheduling off (SMTP sent inline) that one response waits for the mail server and is measurably slower. Keep job scheduling on in production so the email is queued.
 
 Details: [Security stamp validation](#security-stamp-validation) and [Refresh token concurrency](#refresh-token-concurrency).
@@ -94,18 +94,18 @@ sequenceDiagram
     else too many failed attempts
         A-->>C: 401 two_factor_challenge_locked
     else challenge valid
+        A->>DB: FailedAttempts + 1
         A->>I: check lockout, then verify TOTP<br/>or redeem recovery code
         alt wrong code, or account locked (code not checked)
-            A->>DB: FailedAttempts + 1
             A-->>C: 401 two_factor_invalid_code<br/>or two_factor_recovery_code_invalid
         else code ok
-            A->>DB: mark challenge used
+            A->>DB: mark challenge used,<br/>FailedAttempts - 1
             A-->>C: access + refresh tokens<br/>(persistence from rememberMe)
         end
     end
 ```
 
-- The challenge is single-use and short-lived. Wrong codes count against it, and after too many it locks (`two_factor_challenge_locked`). An unknown, used or expired challenge returns `two_factor_challenge_not_found`.
+- The challenge is single-use and short-lived. Wrong codes count against it, and after too many it locks (`two_factor_challenge_locked`). An attempt is counted before its code is checked, so parallel requests cannot check more codes than the limit, and only one of them can use the challenge. An unknown, used or expired challenge returns `two_factor_challenge_not_found`.
 - Lockout is checked again when a challenge is redeemed. If the account was locked after the password step, any code gets the wrong-code answer and counts as a failed attempt. The code is never checked, so no recovery code is used up.
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.

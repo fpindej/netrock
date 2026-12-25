@@ -29,9 +29,12 @@ internal class TwoFactorChallengeConfiguration : IEntityTypeConfiguration<TwoFac
         builder.Property(t => t.ExpiresAt)
             .IsRequired();
 
+        // IsUsed and FailedAttempts are concurrency tokens: of parallel sign-ins with one challenge, only one can take
+        // each attempt and only one can use it. The others get a DbUpdateConcurrencyException.
         builder.Property(t => t.IsUsed)
             .IsRequired()
-            .HasColumnName("Used");
+            .HasColumnName("Used")
+            .IsConcurrencyToken();
 
         builder.Property(t => t.IsRememberMe)
             .IsRequired()
@@ -39,7 +42,8 @@ internal class TwoFactorChallengeConfiguration : IEntityTypeConfiguration<TwoFac
 
         builder.Property(t => t.FailedAttempts)
             .IsRequired()
-            .HasDefaultValue(0);
+            .HasDefaultValue(0)
+            .IsConcurrencyToken();
 
         builder.HasOne(t => t.User)
             .WithMany()

@@ -42,6 +42,12 @@ internal class AuthenticationService(
     private readonly EmailOptions _emailOptions = emailOptions.Value;
 
     /// <summary>
+    /// How often a wrong password is counted again after another save of the same user got in first. Each conflict
+    /// means another save succeeded, and the lockout threshold ends a burst of wrong passwords well before this.
+    /// </summary>
+    private const int MaxCountAttempts = 20;
+
+    /// <summary>
     /// Hash of a random throwaway password, computed lazily on first use with the
     /// DI-configured password hasher so that a customized work factor is reflected.
     /// Verifying candidate passwords against it always fails but costs the same as
@@ -91,6 +97,12 @@ internal class AuthenticationService(
         }
 
         var signInResult = await signInManager.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true);
+        if (signInResult is { Succeeded: false, IsLockedOut: false }
+            && dbContext.Entry(user).State == EntityState.Modified)
+        {
+            signInResult = await RecoverUnsavedAttemptAsync(user);
+        }
+
         if (signInResult.IsLockedOut)
         {
             // The account was not locked before this attempt, so this failure tripped the lockout:
@@ -148,7 +160,7 @@ internal class AuthenticationService(
     public async Task<Result<AuthenticationOutput>> CompleteTwoFactorLoginAsync(
         string challengeToken, string code, bool useCookies, CancellationToken cancellationToken = default)
     {
-        var challengeResult = await ResolveChallengeAsync(challengeToken, cancellationToken);
+        var challengeResult = await ReserveChallengeAttemptAsync(challengeToken, cancellationToken);
         if (!challengeResult.IsSuccess)
         {
             return Result<AuthenticationOutput>.Failure(challengeResult.Error ?? ErrorMessages.TwoFactor.ChallengeNotFound, challengeResult.ErrorType ?? ErrorType.Unauthorized);
@@ -171,16 +183,15 @@ internal class AuthenticationService(
 
         if (!isValid)
         {
-            // Not cancellable: a client that disconnects early must not avoid the attempt limit or the audit
-            challenge.FailedAttempts++;
-            await dbContext.SaveChangesAsync(CancellationToken.None);
             await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.InvalidCode, ErrorType.Unauthorized);
         }
 
         // Not cancellable: the code was accepted, so the sign-in completes and is audited
-        challenge.IsUsed = true;
-        await dbContext.SaveChangesAsync(CancellationToken.None);
+        if (!await TryClaimChallengeAsync(challenge))
+        {
+            return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
+        }
 
         var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
 
@@ -193,7 +204,7 @@ internal class AuthenticationService(
     public async Task<Result<AuthenticationOutput>> CompleteTwoFactorRecoveryLoginAsync(
         string challengeToken, string recoveryCode, bool useCookies, CancellationToken cancellationToken = default)
     {
-        var challengeResult = await ResolveChallengeAsync(challengeToken, cancellationToken);
+        var challengeResult = await ReserveChallengeAttemptAsync(challengeToken, cancellationToken);
         if (!challengeResult.IsSuccess)
         {
             return Result<AuthenticationOutput>.Failure(challengeResult.Error ?? ErrorMessages.TwoFactor.ChallengeNotFound, challengeResult.ErrorType ?? ErrorType.Unauthorized);
@@ -214,9 +225,8 @@ internal class AuthenticationService(
         var redeemResult = await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode);
         if (!redeemResult.Succeeded)
         {
-            // Not cancellable: a client that disconnects early must not avoid the attempt limit or the audit
-            challenge.FailedAttempts++;
-            await dbContext.SaveChangesAsync(CancellationToken.None);
+            // A parallel use of the same code leaves this one's edit unsaved, which would fail the audit save too
+            await DiscardUnsavedUserEditAsync(user);
             await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.RecoveryCodeInvalid, ErrorType.Unauthorized);
         }
@@ -224,8 +234,10 @@ internal class AuthenticationService(
         // The code is already spent: audit that first (LogAsync never throws). Nothing below is cancellable.
         await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodeUsed, userId: user.Id, ct: CancellationToken.None);
 
-        challenge.IsUsed = true;
-        await dbContext.SaveChangesAsync(CancellationToken.None);
+        if (!await TryClaimChallengeAsync(challenge))
+        {
+            return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
+        }
 
         var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
 
@@ -557,40 +569,153 @@ internal class AuthenticationService(
     }
 
     /// <summary>
-    /// Resolves a 2FA challenge token from plaintext, validating it is not expired, used, or locked.
+    /// Counts a wrong password again after Identity could not save the failed-access count because another request
+    /// changed the user first, so that parallel guesses cannot share one count. Identity leaves the unsaved edit
+    /// tracked, where it would also fail the save of the audit event.
+    /// </summary>
+    /// <returns>
+    /// <see cref="SignInResult.LockedOut"/> only when this attempt began the lockout, otherwise
+    /// <see cref="SignInResult.Failed"/>.
+    /// </returns>
+    private async Task<SignInResult> RecoverUnsavedAttemptAsync(ApplicationUser user)
+    {
+        // Identity answers a correct password with a failure when it cannot save the count reset. That is the only
+        // edit that clears the count without starting a lockout, and it is not a wrong guess to count.
+        var lockoutEnd = dbContext.Entry(user).Property(u => u.LockoutEnd);
+        var passwordWasCorrect = user.AccessFailedCount == 0 && lockoutEnd.CurrentValue == lockoutEnd.OriginalValue;
+
+        await DiscardUnsavedUserEditAsync(user);
+        if (passwordWasCorrect)
+        {
+            return SignInResult.Failed;
+        }
+
+        for (var attempt = 1; attempt <= MaxCountAttempts; attempt++)
+        {
+            // Deleted meanwhile, or locked by another attempt, which also emails the owner
+            if (dbContext.Entry(user).State == EntityState.Detached || await userManager.IsLockedOutAsync(user))
+            {
+                return SignInResult.Failed;
+            }
+
+            var countResult = await userManager.AccessFailedAsync(user);
+            if (countResult.Succeeded)
+            {
+                return await userManager.IsLockedOutAsync(user) ? SignInResult.LockedOut : SignInResult.Failed;
+            }
+
+            if (countResult.Errors.All(e => e.Code != nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+            {
+                // Identity refuses to save a user that no longer passes its validation, for example after the allowed
+                // user name characters changed. The count stays tracked and is saved with the audit event.
+                return SignInResult.Failed;
+            }
+
+            await DiscardUnsavedUserEditAsync(user);
+        }
+
+        logger.LogError("Failed sign-in for user {TargetUserId} could not be counted towards the lockout", user.Id);
+        return SignInResult.Failed;
+    }
+
+    /// <summary>
+    /// Drops the edit of a user (and of their recovery codes) that Identity could not save, and reloads the user, so
+    /// later saves on the shared context do not fail with it. Does nothing when there is no such edit.
+    /// </summary>
+    private async Task DiscardUnsavedUserEditAsync(ApplicationUser user)
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries<IdentityUserToken<Guid>>()
+                     .Where(entry => entry.Entity.UserId == user.Id && entry.State != EntityState.Unchanged)
+                     .ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+
+        var userEntry = dbContext.Entry(user);
+        if (userEntry.State == EntityState.Modified)
+        {
+            await userEntry.ReloadAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Resolves a 2FA challenge token from plaintext, validating it is not expired, used, or locked, and counts the
+    /// attempt before the code is checked, so that parallel requests cannot check more codes than the limit allows.
     /// Returns a distinct error for each rejection reason.
     /// </summary>
-    private async Task<Result<TwoFactorChallenge>> ResolveChallengeAsync(string plainToken, CancellationToken cancellationToken)
+    private async Task<Result<TwoFactorChallenge>> ReserveChallengeAttemptAsync(string plainToken, CancellationToken cancellationToken)
     {
         var hashedToken = HashHelper.Sha256(plainToken);
         var challenge = await dbContext.TwoFactorChallenges
             .FirstOrDefaultAsync(c => c.Token == hashedToken, cancellationToken);
 
-        if (challenge is null || challenge.IsUsed)
+        // Ends because a conflict means the challenge was deleted, used, or got closer to the limit
+        while (true)
         {
-            return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
-        }
+            if (challenge is null
+                || dbContext.Entry(challenge).State == EntityState.Detached
+                || challenge.IsUsed
+                || challenge.ExpiresAt < timeProvider.GetUtcNow().UtcDateTime)
+            {
+                return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
+            }
 
-        if (challenge.ExpiresAt < timeProvider.GetUtcNow().UtcDateTime)
-        {
-            return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
-        }
+            if (challenge.FailedAttempts >= _twoFactorOptions.MaxChallengeAttempts)
+            {
+                await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId, ct: CancellationToken.None);
+                return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeLocked, ErrorType.Unauthorized);
+            }
 
-        if (challenge.FailedAttempts >= _twoFactorOptions.MaxChallengeAttempts)
-        {
-            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId, ct: CancellationToken.None);
-            return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeLocked, ErrorType.Unauthorized);
+            challenge.FailedAttempts++;
+            if (await TrySaveChallengeAsync(challenge))
+            {
+                return Result<TwoFactorChallenge>.Success(challenge);
+            }
         }
-
-        return Result<TwoFactorChallenge>.Success(challenge);
     }
 
-    // Count the attempt like a wrong code so the challenge limit cannot reveal lockout. Not cancellable either.
+    /// <summary>
+    /// Marks the challenge as used after an accepted code and gives its reserved attempt back.
+    /// </summary>
+    /// <returns><c>false</c> when another request used the challenge first, so this one must not sign in.</returns>
+    private async Task<bool> TryClaimChallengeAsync(TwoFactorChallenge challenge)
+    {
+        do
+        {
+            if (challenge.IsUsed || dbContext.Entry(challenge).State == EntityState.Detached)
+            {
+                return false;
+            }
+
+            challenge.IsUsed = true;
+            challenge.FailedAttempts--;
+        } while (!await TrySaveChallengeAsync(challenge));
+
+        return true;
+    }
+
+    /// <summary>
+    /// Saves the challenge unless another request changed it first, in which case it is reloaded (or detached if it
+    /// was deleted). Not cancellable: a client that disconnects early must not avoid the attempt limit.
+    /// </summary>
+    private async Task<bool> TrySaveChallengeAsync(TwoFactorChallenge challenge)
+    {
+        try
+        {
+            await dbContext.SaveChangesAsync(CancellationToken.None);
+            return true;
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => ReferenceEquals(entry.Entity, challenge)))
+        {
+            await dbContext.Entry(challenge).ReloadAsync(CancellationToken.None);
+            return false;
+        }
+    }
+
+    // Answers and audits like a wrong code. The attempt is already counted, so the challenge limit cannot reveal lockout.
     private async Task<Result<AuthenticationOutput>> RejectLockedOutTwoFactorAsync(
         TwoFactorChallenge challenge, Error invalidCodeError)
     {
-        challenge.FailedAttempts++;
-        await dbContext.SaveChangesAsync(CancellationToken.None);
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
             metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: CancellationToken.None);
         return Result<AuthenticationOutput>.Failure(invalidCodeError, ErrorType.Unauthorized);

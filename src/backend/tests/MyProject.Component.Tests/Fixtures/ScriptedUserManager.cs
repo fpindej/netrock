@@ -26,6 +26,18 @@ internal sealed class ScriptedUserManager(MyProjectDbContext context) : UserMana
 
     public Func<Task<IdentityResult>>? AfterAddLogin { get; set; }
 
+    /// <summary>Gets or sets the authenticator code that is accepted. Every other code is rejected.</summary>
+    public string? ValidTwoFactorCode { get; set; }
+
+    /// <summary>Gets how many authenticator codes were checked.</summary>
+    public int CheckedTwoFactorCodes { get; private set; }
+
+    public override Task<bool> VerifyTwoFactorTokenAsync(ApplicationUser user, string tokenProvider, string token)
+    {
+        CheckedTwoFactorCodes++;
+        return Task.FromResult(token == ValidTwoFactorCode);
+    }
+
     public override async Task<IdentityResult> AddToRoleAsync(ApplicationUser user, string role)
     {
         var result = await base.AddToRoleAsync(user, role);
