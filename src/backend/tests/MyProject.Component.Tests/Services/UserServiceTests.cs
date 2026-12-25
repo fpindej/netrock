@@ -62,6 +62,82 @@ public class UserServiceTests : IDisposable
         _userManager.Dispose();
     }
 
+    #region Audit after a saved change
+
+    [Theory]
+    [InlineData(AuditActions.ProfileUpdate)]
+    [InlineData(AuditActions.AvatarUpload)]
+    [InlineData(AuditActions.AvatarRemove)]
+    public async Task ProfileChange_CacheEvictionThrows_StillAudits(string action)
+    {
+        var user = new ApplicationUser { Id = _userId, UserName = "test@example.com", HasAvatar = true };
+        _userContext.UserId.Returns(_userId);
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
+        _userManager.UpdateAsync(user).Returns(IdentityResult.Success);
+        _imageProcessingService.ProcessAvatar(Arg.Any<byte[]>(), Arg.Any<string>(), Arg.Any<int>())
+            .Returns(Result<ProcessedImageOutput>.Success(new ProcessedImageOutput([1], "image/webp", 1)));
+        _fileStorageService.UploadAsync(Arg.Any<string>(), Arg.Any<byte[]>(), Arg.Any<string>(),
+            Arg.Any<CancellationToken>()).Returns(Result.Success());
+        _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        _hybridCache.RemoveAsync(CacheKeys.User(_userId), Arg.Any<CancellationToken>())
+            .Returns(_ => throw new InvalidOperationException("simulated cache failure"));
+        using var request = new CancellationTokenSource();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => action switch
+        {
+            AuditActions.ProfileUpdate =>
+                _sut.UpdateProfileAsync(new UpdateProfileInput("Jane", "Doe", null, null), request.Token),
+            AuditActions.AvatarUpload => _sut.UploadAvatarAsync([0xFF], "photo.jpg", request.Token),
+            _ => _sut.RemoveAvatarAsync(request.Token)
+        });
+
+        await AssertAuditedWithoutTheRequestToken(action);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_Committed_AuditsAndCleansUpWithoutTheRequestToken()
+    {
+        var user = new ApplicationUser { Id = _userId, UserName = "test@example.com", HasAvatar = true };
+        _userContext.UserId.Returns(_userId);
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
+        _userManager.CheckPasswordAsync(user, "correct").Returns(true);
+        _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
+        _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Success());
+        using var request = new CancellationTokenSource();
+
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"), request.Token);
+
+        Assert.True(result.IsSuccess);
+        await AssertAuditedWithoutTheRequestToken(AuditActions.AccountDeletion);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), CancellationToken.None);
+        await _fileStorageService.Received(1).DeleteAsync($"avatars/{_userId}.webp", CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_AvatarCleanupThrows_StillEndsTheSession()
+    {
+        var user = new ApplicationUser { Id = _userId, UserName = "test@example.com", HasAvatar = true };
+        _userContext.UserId.Returns(_userId);
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
+        _userManager.CheckPasswordAsync(user, "correct").Returns(true);
+        _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
+        _fileStorageService.DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Result>(_ => throw new InvalidOperationException("simulated storage failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.DeleteAccountAsync(new DeleteAccountInput("correct")));
+
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), CancellationToken.None);
+        _cookieService.Received(1).DeleteCookie(CookieNames.AccessToken);
+        _cookieService.Received(1).DeleteCookie(CookieNames.RefreshToken);
+    }
+
+    private Task AssertAuditedWithoutTheRequestToken(string action) =>
+        _auditService.Received(1).LogAsync(action, _userId, Arg.Any<string?>(), Arg.Any<Guid?>(),
+            Arg.Any<string?>(), CancellationToken.None);
+
+    #endregion
+
     #region GetCurrentUser
 
     [Fact]

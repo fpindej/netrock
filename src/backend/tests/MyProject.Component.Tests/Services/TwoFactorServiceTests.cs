@@ -64,6 +64,59 @@ public class TwoFactorServiceTests : IDisposable
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
     }
 
+    #region Audit after a saved change
+
+    [Fact]
+    public async Task VerifySetup_RecoveryCodeGenerationThrows_StillAudits()
+    {
+        var user = CreateTestUser();
+        SetupAuthenticatedUser(user);
+        _userManager.VerifyTwoFactorTokenAsync(user, Arg.Any<string>(), "123456").Returns(true);
+        _userManager.SetTwoFactorEnabledAsync(user, true).Returns(IdentityResult.Success);
+        _userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, Arg.Any<int>())
+            .Returns<IEnumerable<string>?>(_ => throw new InvalidOperationException("simulated save failure"));
+        using var request = new CancellationTokenSource();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.VerifySetupAsync("123456", request.Token));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorEnabled);
+    }
+
+    [Fact]
+    public async Task Disable_KeyResetThrows_StillAudits()
+    {
+        var user = CreateTestUser(twoFactorEnabled: true);
+        SetupAuthenticatedUser(user);
+        _userManager.CheckPasswordAsync(user, "correct").Returns(true);
+        _userManager.SetTwoFactorEnabledAsync(user, false).Returns(IdentityResult.Success);
+        _userManager.ResetAuthenticatorKeyAsync(user)
+            .Returns<IdentityResult>(_ => throw new InvalidOperationException("simulated save failure"));
+        using var request = new CancellationTokenSource();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.DisableAsync("correct", request.Token));
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorDisabled);
+    }
+
+    [Fact]
+    public async Task RegenerateRecoveryCodes_Valid_AuditsWithoutTheRequestToken()
+    {
+        var user = CreateTestUser(twoFactorEnabled: true);
+        SetupAuthenticatedUser(user);
+        _userManager.CheckPasswordAsync(user, "correct").Returns(true);
+        using var request = new CancellationTokenSource();
+
+        await _sut.RegenerateRecoveryCodesAsync("correct", request.Token);
+
+        await AssertAuditedWithoutTheRequestToken(AuditActions.TwoFactorRecoveryCodesRegenerated);
+    }
+
+    private Task AssertAuditedWithoutTheRequestToken(string action) =>
+        _auditService.Received(1).LogAsync(action, _userId, Arg.Any<string?>(), Arg.Any<Guid?>(),
+            Arg.Any<string?>(), CancellationToken.None);
+
+    #endregion
+
     #region Setup
 
     [Fact]

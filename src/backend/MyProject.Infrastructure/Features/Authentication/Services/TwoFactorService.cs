@@ -85,9 +85,10 @@ internal class TwoFactorService(
             return Result<TwoFactorVerifySetupOutput>.Failure(ErrorMessages.TwoFactor.SetupFailed);
         }
 
-        var codes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
+        // Audit first (LogAsync never throws): generating the recovery codes can still fail
+        await auditService.LogAsync(AuditActions.TwoFactorEnabled, userId: user.Id, ct: CancellationToken.None);
 
-        await auditService.LogAsync(AuditActions.TwoFactorEnabled, userId: user.Id, ct: ct);
+        var codes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
 
         return Result<TwoFactorVerifySetupOutput>.Success(
             new TwoFactorVerifySetupOutput(codes?.ToList() ?? []));
@@ -120,9 +121,10 @@ internal class TwoFactorService(
             return Result.Failure(ErrorMessages.TwoFactor.DisableFailed);
         }
 
-        await userManager.ResetAuthenticatorKeyAsync(user);
+        // Audit first (LogAsync never throws): resetting the key can still fail
+        await auditService.LogAsync(AuditActions.TwoFactorDisabled, userId: user.Id, ct: CancellationToken.None);
 
-        await auditService.LogAsync(AuditActions.TwoFactorDisabled, userId: user.Id, ct: ct);
+        await userManager.ResetAuthenticatorKeyAsync(user);
 
         return Result.Success();
     }
@@ -148,7 +150,7 @@ internal class TwoFactorService(
 
         var codes = await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, RecoveryCodeCount);
 
-        await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodesRegenerated, userId: user.Id, ct: ct);
+        await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodesRegenerated, userId: user.Id, ct: CancellationToken.None);
 
         return Result<TwoFactorVerifySetupOutput>.Success(
             new TwoFactorVerifySetupOutput(codes?.ToList() ?? []));

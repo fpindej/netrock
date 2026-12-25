@@ -36,5 +36,5 @@ Project-specific checks only. Backend authority, error and logging rules are in 
 
 ## Audit and config
 
-- Security-significant actions (login, logout, password, role and permission changes) are audited; metadata via `JsonSerializer.Serialize`, never interpolation.
+- Security-significant actions (login, logout, password, role and permission changes) are audited; the event and any attempt counter are written with `CancellationToken.None`, so a client disconnect cannot skip them; metadata via `JsonSerializer.Serialize`, never interpolation.
 - `appsettings.Development.json` and `appsettings.Testing.json` stay out of published images (`StripDevConfig`); secrets only in env vars or `.env`.
