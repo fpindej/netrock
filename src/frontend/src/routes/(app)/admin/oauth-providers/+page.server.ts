@@ -1,4 +1,4 @@
-import { createApiClient, getErrorMessage } from '#lib/api';
+import { createApiClient } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '#lib/config';
 import { hasPermission } from '#lib/utils';
@@ -13,13 +13,10 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 
 	const client = createApiClient(fetch, url.origin);
 
-	const { data, response, error: apiError } = await client.GET('/api/v1/admin/oauth-providers');
+	const { data, response } = await client.GET('/api/v1/admin/oauth-providers');
 
 	if (!response.ok) {
-		throw error(
-			response.status,
-			getErrorMessage(apiError, m.serverError_failedToLoadOAuthProviders())
-		);
+		throw error(response.status, m.serverError_failedToLoadOAuthProviders());
 	}
 	// An ok response without a body leaves nothing to render.
 	if (!data) throw error(500, m.serverError_failedToLoadOAuthProviders());

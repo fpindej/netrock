@@ -1,4 +1,4 @@
-import { createApiClient, getErrorMessage } from '#lib/api';
+import { createApiClient } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '#lib/config';
 import { hasPermission } from '#lib/utils';
@@ -25,10 +25,7 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	]);
 
 	if (!userResult.response.ok) {
-		throw error(
-			userResult.response.status,
-			getErrorMessage(userResult.error, m.serverError_failedToLoadUserDetails())
-		);
+		throw error(userResult.response.status, m.serverError_failedToLoadUserDetails());
 	}
 	// An ok response without a body leaves nothing to render.
 	if (!userResult.data) throw error(500, m.serverError_failedToLoadUserDetails());

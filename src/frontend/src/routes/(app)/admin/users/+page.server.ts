@@ -1,4 +1,4 @@
-import { createApiClient, getErrorMessage } from '#lib/api';
+import { createApiClient } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '#lib/config';
 import { hasPermission } from '#lib/utils';
@@ -17,11 +17,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	const pageSize = Number(url.searchParams.get('pageSize') ?? '10');
 	const search = url.searchParams.get('search') ?? '';
 
-	const {
-		data,
-		response,
-		error: apiError
-	} = await client.GET('/api/v1/admin/users', {
+	const { data, response } = await client.GET('/api/v1/admin/users', {
 		params: {
 			query: {
 				pageNumber,
@@ -32,7 +28,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	});
 
 	if (!response.ok) {
-		throw error(response.status, getErrorMessage(apiError, m.serverError_failedToLoadUsers()));
+		throw error(response.status, m.serverError_failedToLoadUsers());
 	}
 	// An ok response without a body leaves nothing to render.
 	if (!data) throw error(500, m.serverError_failedToLoadUsers());
