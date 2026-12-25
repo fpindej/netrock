@@ -264,13 +264,14 @@ Session details: [Security](security.md).
 
 ### Jobs are skipped
 
-**Cause:** a job runs only when its paths changed (`ci.yml` uses [`dorny/paths-filter`](https://github.com/dorny/paths-filter); the image build is a separate `docker.yml`). **Fix:** expected. To force a run, push a change to a matched path or re-run the workflow.
+**Cause:** a job runs only when its paths changed (`ci.yml` uses [`dorny/paths-filter`](https://github.com/dorny/paths-filter); the image build is a separate `docker.yml`). CodeQL has no path filter and is skipped only in [private repositories that have not opted in](#codeql-is-skipped-or-cannot-upload). **Fix:** expected. To force a run, push a change to a matched path or re-run the workflow.
 
 | Job | Workflow | Runs when these change |
 |---|---|---|
 | Backend | `ci.yml` | `src/backend/**`, `global.json`, `ci.yml` |
 | Frontend | `ci.yml` | `src/frontend/**`, `ci.yml`, `AuditActions.cs`, `AppPermissions.cs`, `ErrorMessages.cs` (the frontend tests check every audit action has a label, every admin page's scope matches its permission's and every error code has a translation) |
 | Docker | `docker.yml` | Dockerfiles, backend `.csproj` files, `src/backend/Directory.Packages.props`, `src/frontend/package.json`, `src/frontend/pnpm-lock.yaml` |
+| CodeQL | `codeql.yml` | Anything: every pull request and push to `master`, plus weekly |
 
 ### Dependency audit fails
 
@@ -289,6 +290,24 @@ Update the affected package or the dependency that brings it in. If an advisory 
 
 - For NuGet, add `<NuGetAuditSuppress Include="https://github.com/advisories/GHSA-..." />` to an `ItemGroup` in the affected project.
 - For pnpm, add the GHSA ID to `pnpm.auditConfig.ignoreGhsas` in `src/frontend/package.json`.
+
+### CodeQL is skipped or cannot upload
+
+Results appear under **Security > Code scanning** and as a check on pull requests. CodeQL is not part of `CI passed`, so findings do not block a merge unless you add a code scanning rule to a branch ruleset.
+
+| Situation | What to do |
+|---|---|
+| Private or internal repository, job skipped | Expected: code scanning there needs an organization with GitHub Code Security. Enable it for the repository, then add an Actions repository variable `CODEQL_ENABLED` set to `true`. |
+| `Code Security must be enabled` or `is not enabled` | Enable GitHub Code Security, or remove `CODEQL_ENABLED`. |
+| Workflow disabled or upload rejected after enabling CodeQL default setup | Default setup replaces this workflow. Use one: turn default setup off and re-enable the workflow in the **Actions** tab, or delete `codeql.yml`. |
+| Fork has no runs | GitHub disables workflows in a new fork. Enable them in its **Actions** tab; the weekly schedule is enabled separately. |
+| `Resource not accessible by integration` on `master` | Dependabot-triggered pushes get a read-only token. A re-run keeps it; the next push by a person or the weekly scan uploads results. |
+
+CodeQL reads C# without building it, so source-generated code is not scanned, and it does not parse `.svelte` files. Component markup and scripts are not scanned; `.ts`, `.svelte.ts` and `.js` files are.
+
+Pull requests from forks and Dependabot can upload results without a write token. Do not switch the trigger to `pull_request_target`.
+
+Fix real findings. Dismiss a false positive in the alert, with a reason, instead of excluding the query or path.
 
 ### Docker build fails in CI
 
