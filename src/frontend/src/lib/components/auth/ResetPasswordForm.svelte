@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
+	import { browserClient, createApiClient } from '#lib/api';
 	import { cn } from '#lib/utils';
 	import { createFieldShakes, createCooldown } from '#lib/state';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config';
+	import * as Alert from '#lib/components/ui/alert';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { FieldError, IconCircle } from '#lib/components/common';
@@ -14,6 +15,7 @@
 	import { AuthShell, PasswordRequirements } from '#lib/components/auth';
 	import { newPasswordSchema } from '#lib/schemas/auth.ts';
 	import type { User } from '#lib/types';
+	import { runResetPassword } from './reset-password';
 
 	interface Props {
 		token: string;
@@ -28,11 +30,13 @@
 	let isLoading = $state(false);
 	let newPasswordInput = $state<HTMLInputElement | null>(null);
 	let isSuccess = $state(false);
-	let isError = $state(false);
-	let errorMessage = $state('');
+	let isLinkInvalid = $state(false);
+	let submitError = $state('');
 	let fieldErrors = $state<Record<string, string>>({});
 	const fieldShakes = createFieldShakes();
 	const cooldown = createCooldown();
+	// Not browserClient: its backend monitor swaps the page for the 503 screen, losing the input.
+	const resetClient = createApiClient();
 
 	let isSigningOut = $state(false);
 	let isMissingParams = $derived(!token);
@@ -53,6 +57,7 @@
 		if (isLoading || cooldown.active) return;
 
 		fieldErrors = {};
+		submitError = '';
 
 		if (!newPasswordSchema.safeParse(newPassword).success) {
 			fieldErrors = { newPassword: m.auth_passwordRequirements_unmet() };
@@ -68,36 +73,31 @@
 		}
 
 		isLoading = true;
-
-		try {
-			const { response, error: apiError } = await browserClient.POST('/api/auth/password/reset', {
-				body: { token, newPassword }
-			});
-
-			if (response.ok) {
-				isSuccess = true;
-			} else {
-				handleMutationError(response, apiError, {
-					cooldown,
-					fallback: invited ? m.auth_setPassword_error() : m.auth_resetPassword_error(),
-					onValidationError(errors) {
-						fieldErrors = errors;
-						fieldShakes.triggerFields(Object.keys(errors));
-					},
-					onError() {
-						errorMessage = getErrorMessage(
-							apiError,
-							invited ? m.auth_setPassword_error() : m.auth_resetPassword_error()
-						);
-						isError = true;
-					}
-				});
+		const outcome = await runResetPassword(
+			() => resetClient.POST('/api/auth/password/reset', { body: { token, newPassword } }),
+			{
+				cooldown,
+				fallback: invited ? m.auth_setPassword_error() : m.auth_resetPassword_error(),
+				onValidationError(errors) {
+					fieldErrors = errors;
+					fieldShakes.triggerFields(Object.keys(errors));
+				}
 			}
-		} catch {
-			errorMessage = invited ? m.auth_setPassword_error() : m.auth_resetPassword_error();
-			isError = true;
-		} finally {
-			isLoading = false;
+		);
+		isLoading = false;
+
+		if (outcome === 'success') {
+			isSuccess = true;
+		} else if (outcome === 'invalidLink') {
+			isLinkInvalid = true;
+		} else if (outcome === 'passwordPolicy') {
+			fieldErrors = { newPassword: m.auth_passwordRequirements_unmet() };
+			fieldShakes.triggerFields(['newPassword']);
+			newPasswordInput?.focus();
+		} else if (outcome === 'retryable') {
+			submitError = invited
+				? m.auth_setPassword_retryableError()
+				: m.auth_resetPassword_retryableError();
 		}
 	}
 </script>
@@ -151,7 +151,7 @@
 				{m.auth_resetPassword_requestNew()}
 			</a>
 		</div>
-	{:else if isError}
+	{:else if isLinkInvalid}
 		<div class="flex flex-col items-center gap-4 py-4">
 			<IconCircle icon={CircleAlert} variant="error" />
 			<div class="flex flex-col items-center gap-2 text-center">
@@ -159,7 +159,9 @@
 					{m.auth_resetPassword_errorTitle()}
 				</h1>
 				<p class="text-sm text-balance text-muted-foreground">
-					{errorMessage}
+					{invited
+						? m.auth_setPassword_invalidLinkDescription()
+						: m.auth_resetPassword_invalidLinkDescription()}
 				</p>
 			</div>
 			<div class="text-center text-sm">
@@ -189,6 +191,13 @@
 			</div>
 
 			<form class="space-y-6" onsubmit={submit}>
+				{#if submitError}
+					<Alert.Root variant="destructive">
+						<CircleAlert class="h-4 w-4" />
+						<Alert.Description>{submitError}</Alert.Description>
+					</Alert.Root>
+				{/if}
+
 				<div class="grid gap-2">
 					<Label for="newPassword">{m.auth_resetPassword_newPassword()}</Label>
 					<Input
