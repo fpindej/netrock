@@ -22,11 +22,6 @@ using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
 
-/// <summary>
-/// Admin user creation against a real PostgreSQL database with a real Identity <see cref="UserManager{TUser}"/>
-/// and the retrying execution strategy production uses. The InMemory provider ignores transactions, so only a
-/// relational database can show that a failed role step leaves no user behind.
-/// </summary>
 public class AdminServiceCreateUserPostgresTests
 {
     private const string Email = "admin-create-rollback@example.com";
@@ -43,7 +38,6 @@ public class AdminServiceCreateUserPostgresTests
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        // Fail after Identity saved the role row, so the rollback must remove both rows
         userManager.AfterAddToRole = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
 
         var failed = await sut.CreateUserAsync(_callerId, CreateInput());
@@ -150,7 +144,6 @@ public class AdminServiceCreateUserPostgresTests
             Substitute.For<ILogger<AdminService>>());
     }
 
-    /// <summary>Asserts on a fresh context that no user, role assignment or email token was left behind.</summary>
     private async Task AssertNothingCreatedAsync(IdentityPostgresDatabase database)
     {
         await using var verify = database.CreateContext();
@@ -162,10 +155,6 @@ public class AdminServiceCreateUserPostgresTests
         await AssertAuditCountAsync(0);
     }
 
-    /// <summary>
-    /// Asserts on a fresh context that exactly one user exists, holds the default role, and got exactly one
-    /// invitation email and one audit entry.
-    /// </summary>
     private async Task AssertCreatedOnceAsync(IdentityPostgresDatabase database, Guid userId)
     {
         await using var verify = database.CreateContext();

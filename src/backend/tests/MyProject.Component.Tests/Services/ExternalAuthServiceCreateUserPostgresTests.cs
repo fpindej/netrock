@@ -20,11 +20,6 @@ using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
 
-/// <summary>
-/// First external sign-in against a real PostgreSQL database with a real Identity <see cref="UserManager{TUser}"/>
-/// and the retrying execution strategy production uses. The InMemory provider ignores transactions, so only a
-/// relational database can show that a failed step leaves no user or external login behind.
-/// </summary>
 public class ExternalAuthServiceCreateUserPostgresTests
 {
     private const string Provider = "Google";
@@ -51,7 +46,6 @@ public class ExternalAuthServiceCreateUserPostgresTests
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        // Fail after Identity saved the role row, so the rollback must remove user, login and role
         userManager.AfterAddToRole = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
 
         var failed = await HandleCallbackAsync(sut, database);
@@ -137,9 +131,6 @@ public class ExternalAuthServiceCreateUserPostgresTests
         await AssertCreatedOnceAsync(database, result);
     }
 
-    /// <summary>
-    /// Runs an anonymous callback with its own fresh state, because each callback consumes the state it is given.
-    /// </summary>
     private async Task<Result<ExternalCallbackOutput>> HandleCallbackAsync(
         ExternalAuthService sut, IdentityPostgresDatabase database)
     {
@@ -191,10 +182,6 @@ public class ExternalAuthServiceCreateUserPostgresTests
             context);
     }
 
-    /// <summary>
-    /// Asserts on a fresh context that no user, external login or role assignment was left behind, and that
-    /// nobody was signed in.
-    /// </summary>
     private async Task AssertNothingCreatedAsync(IdentityPostgresDatabase database)
     {
         await using var verify = database.CreateContext();
@@ -204,10 +191,6 @@ public class ExternalAuthServiceCreateUserPostgresTests
         await AssertSideEffectCountAsync(0);
     }
 
-    /// <summary>
-    /// Asserts on a fresh context that exactly one user exists with the external login and the default role, and
-    /// that it was signed in and audited exactly once.
-    /// </summary>
     private async Task AssertCreatedOnceAsync(
         IdentityPostgresDatabase database, Result<ExternalCallbackOutput> result)
     {

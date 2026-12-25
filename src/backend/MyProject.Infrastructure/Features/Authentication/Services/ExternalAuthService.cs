@@ -502,8 +502,6 @@ internal class ExternalAuthService(
         string provider, ExternalUserInfo externalUser,
         bool useCookies, CancellationToken cancellationToken)
     {
-        // Same transaction and retry shape as AuthenticationService.Register: user, external login and role commit
-        // together or not at all, and each attempt starts from a clean change tracker and a new user.
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -512,8 +510,7 @@ internal class ExternalAuthService(
             {
                 dbContext.ChangeTracker.Clear();
 
-                // A commit can succeed and still report a transient failure. User, login and role commit
-                // together, so an existing row means the previous attempt is complete.
+                // A lost commit acknowledgement can trigger a retry after the account was saved.
                 if (committingUserId is { } previousUserId
                     && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
                 {
@@ -530,7 +527,6 @@ internal class ExternalAuthService(
                     LastName = externalUser.LastName
                 };
 
-                // Default isolation suffices; the InMemory test provider ignores the transaction
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
                 var createResult = await userManager.CreateAsync(user);
@@ -560,8 +556,7 @@ internal class ExternalAuthService(
                 }
 
                 committingUserId = user.Id;
-                // Not cancellable: a cancellation during the commit could leave the account committed
-                // without its audit entry
+                // Finish the commit and follow-up work even if the client disconnects.
                 await transaction.CommitAsync(CancellationToken.None);
 
                 return Result<ApplicationUser>.Success(user);
@@ -569,7 +564,6 @@ internal class ExternalAuthService(
         }
         catch
         {
-            // Nothing a rolled-back attempt tracked may reach a later save on the shared context
             dbContext.ChangeTracker.Clear();
             throw;
         }
@@ -582,8 +576,6 @@ internal class ExternalAuthService(
                 creation.ErrorType ?? ErrorType.Validation);
         }
 
-        // Session tokens, cookies and the audit entry follow the commit, so a rolled-back or retried attempt
-        // never signs anyone in. Not cancellable: the account is committed, so a client abort must not skip them
         var createdUser = creation.Value;
 
         var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false, CancellationToken.None);

@@ -7,11 +7,6 @@ using Npgsql;
 
 namespace MyProject.Component.Tests.Fixtures;
 
-/// <summary>
-/// A throwaway PostgreSQL database with the application schema and the default User role, created next to the one
-/// <see cref="PostgresFactAttribute.ConnectionString"/> names and dropped on dispose, so the connection's role
-/// needs the CREATEDB privilege.
-/// </summary>
 internal sealed class IdentityPostgresDatabase : IAsyncDisposable
 {
     private readonly string _connectionString;
@@ -22,10 +17,8 @@ internal sealed class IdentityPostgresDatabase : IAsyncDisposable
         UserRoleId = userRoleId;
     }
 
-    /// <summary>The id of the seeded default role.</summary>
     public Guid UserRoleId { get; }
 
-    /// <summary>Creates the database, its schema and the default role.</summary>
     public static async Task<IdentityPostgresDatabase> CreateAsync()
     {
         var builder = new NpgsqlConnectionStringBuilder(PostgresFactAttribute.ConnectionString)
@@ -50,14 +43,12 @@ internal sealed class IdentityPostgresDatabase : IAsyncDisposable
         return database;
     }
 
-    /// <summary>Creates a context with the production retrying execution strategy.</summary>
     public MyProjectDbContext CreateContext(params IInterceptor[] interceptors) =>
         new(new DbContextOptionsBuilder<MyProjectDbContext>()
             .UseNpgsql(_connectionString, npgsqlOptions => npgsqlOptions.EnableRetryOnFailure())
             .AddInterceptors(interceptors)
             .Options);
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         await using var context = CreateContext();
