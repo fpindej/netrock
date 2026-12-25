@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getUser } from './auth';
+import { goto } from '$app/navigation';
+import { browserClient } from '#lib/api';
+import { loadFormEdits, saveFormEdits } from '#lib/utils';
+import { getUser, logout } from './auth';
 
 const ORIGIN = 'http://localhost';
 
@@ -142,5 +145,32 @@ describe('getUser', () => {
 		expect(result).toEqual({ user: MOCK_USER, error: null });
 		expect(sent).toHaveLength(3);
 		expect(sent[2]).not.toBe(sent[0]);
+	});
+});
+
+describe('logout', () => {
+	const scope = { userId: MOCK_USER.id };
+	const edits = { bio: { base: '', value: 'New' } };
+
+	it('removes unsaved form edits even when the request fails', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.spyOn(browserClient, 'POST').mockRejectedValue(new Error('offline'));
+		saveFormEdits('profile', scope, edits);
+
+		await logout();
+
+		expect(loadFormEdits('profile', scope)).toEqual({});
+	});
+
+	it('removes edits a still open form keeps while signing out', async () => {
+		vi.spyOn(browserClient, 'POST').mockResolvedValue({} as never);
+		vi.mocked(goto).mockImplementation(() => {
+			saveFormEdits('profile', scope, edits);
+			return Promise.resolve();
+		});
+
+		await logout();
+
+		expect(loadFormEdits('profile', scope)).toEqual({});
 	});
 });

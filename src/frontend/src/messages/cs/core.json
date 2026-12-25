@@ -26,6 +26,8 @@
 	"common_dangerZone": "Nebezpečná zóna",
 	"common_waitSeconds": "Počkejte {seconds}s",
 	"common_readOnlyNotice": "Nemáte oprávnění provádět změny.",
+	"common_editsRestored": "Vaše neuložené změny byly obnoveny. Před uložením je zkontrolujte.",
+	"common_discardChanges": "Zahodit změny",
 
 	"shortcuts_title": "Klávesové zkratky",
 	"shortcuts_settings": "Otevřít nastavení",

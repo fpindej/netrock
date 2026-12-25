@@ -5,14 +5,14 @@
 	import { Textarea } from '#lib/components/ui/textarea';
 	import { Label } from '#lib/components/ui/label';
 	import { PhoneInput } from '#lib/components/ui/phone-input';
-	import { FieldError } from '#lib/components/common';
+	import { FieldError, RestoredEditsNotice } from '#lib/components/common';
 	import { ProfileHeader } from '#lib/components/profile';
 	import type { User } from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
-	import { createFieldShakes, createCooldown } from '#lib/state';
+	import { createFieldShakes, createCooldown, createFormRecovery } from '#lib/state';
 
 	interface Props {
 		user: User | null | undefined;
@@ -21,10 +21,13 @@
 	let { user }: Props = $props();
 
 	// Form state
-	let firstName = $state('');
-	let lastName = $state('');
-	let phoneNumber = $state('');
-	let bio = $state('');
+	const recovery = createFormRecovery('profile', {
+		firstName: '',
+		lastName: '',
+		phoneNumber: '',
+		bio: ''
+	});
+	const values = recovery.values;
 	let isLoading = $state(false);
 
 	// Field-level errors from backend validation
@@ -34,30 +37,39 @@
 	const fieldShakes = createFieldShakes();
 	const cooldown = createCooldown();
 
-	// Sync form state when user prop changes (e.g., after refreshAll)
+	// Sync form state when user prop changes (e.g., after refreshAll), keeping unsaved edits
 	$effect(() => {
-		firstName = user?.firstName ?? '';
-		lastName = user?.lastName ?? '';
-		phoneNumber = user?.phoneNumber ?? '';
-		bio = user?.bio ?? '';
+		if (!user) return;
+		recovery.sync(
+			{ userId: user.id },
+			{
+				firstName: user.firstName ?? '',
+				lastName: user.lastName ?? '',
+				phoneNumber: user.phoneNumber ?? '',
+				bio: user.bio ?? ''
+			}
+		);
 	});
+	$effect(() => recovery.persist());
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
 		isLoading = true;
 		fieldErrors = {};
+		const submitted = { ...values };
 
 		try {
 			const { response, error: apiError } = await browserClient.PATCH('/api/users/me', {
 				body: {
-					firstName: firstName.trim() || null,
-					lastName: lastName.trim() || null,
-					phoneNumber: phoneNumber.trim() || null,
-					bio: bio.trim() || null
+					firstName: submitted.firstName.trim() || null,
+					lastName: submitted.lastName.trim() || null,
+					phoneNumber: submitted.phoneNumber.trim() || null,
+					bio: submitted.bio.trim() || null
 				}
 			});
 
 			if (response.ok) {
+				recovery.commit(submitted);
 				toast.success(m.profile_personalInfo_updateSuccess());
 				await refreshAll();
 			} else {
@@ -95,6 +107,10 @@
 		<form onsubmit={handleSubmit} class="space-y-6">
 			<ProfileHeader {user} />
 
+			{#if recovery.restored}
+				<RestoredEditsNotice onDiscard={recovery.discard} />
+			{/if}
+
 			<div class="grid gap-4">
 				<div class="grid gap-2">
 					<Label for="email">{m.profile_personalInfo_email()}</Label>
@@ -110,7 +126,7 @@
 						<Input
 							id="firstName"
 							autocomplete="given-name"
-							bind:value={firstName}
+							bind:value={values.firstName}
 							placeholder={m.profile_personalInfo_firstNamePlaceholder()}
 							class={fieldShakes.class('firstName')}
 							aria-invalid={!!fieldErrors.firstName}
@@ -123,7 +139,7 @@
 						<Input
 							id="lastName"
 							autocomplete="family-name"
-							bind:value={lastName}
+							bind:value={values.lastName}
 							placeholder={m.profile_personalInfo_lastNamePlaceholder()}
 							class={fieldShakes.class('lastName')}
 							aria-invalid={!!fieldErrors.lastName}
@@ -137,7 +153,7 @@
 					<Label for="phoneNumber">{m.profile_personalInfo_phoneNumber()}</Label>
 					<PhoneInput
 						id="phoneNumber"
-						bind:value={phoneNumber}
+						bind:value={values.phoneNumber}
 						placeholder="123 456 789"
 						class={fieldShakes.class('phoneNumber')}
 						aria-invalid={!!fieldErrors.phoneNumber}
@@ -150,7 +166,7 @@
 					<Label for="bio">{m.profile_personalInfo_bio()}</Label>
 					<Textarea
 						id="bio"
-						bind:value={bio}
+						bind:value={values.bio}
 						placeholder={m.profile_personalInfo_bioPlaceholder()}
 						class={fieldShakes.class('bio')}
 						aria-invalid={!!fieldErrors.bio}

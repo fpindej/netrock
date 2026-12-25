@@ -103,5 +103,5 @@
 </div>
 
 {#if canManageUsers}
-	<CreateUserDialog bind:open={inviteDialogOpen} />
+	<CreateUserDialog bind:open={inviteDialogOpen} userId={data.user.id} />
 {/if}

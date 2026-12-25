@@ -5,9 +5,13 @@
 	import { page } from '$app/state';
 	import { refreshAll } from '$app/navigation';
 	import { healthState } from '#lib/state';
+	import { purgeFormEdits } from '#lib/utils';
 	import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
 
 	let { children, data } = $props();
+
+	// Another account may have signed in on this tab without a sign-out in between.
+	$effect(() => purgeFormEdits(data.user.id));
 
 	// When health polling detects the backend went down, re-run server loads.
 	// The (app) layout.server.ts will throw 503, showing the error page with

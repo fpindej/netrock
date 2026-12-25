@@ -16,7 +16,7 @@
 	import { NavigationProgress, ShortcutsHelp } from '#lib/components/layout';
 	import { registerFormDraft } from '#lib/components/auth';
 	import { initHealthCheck } from '#lib/state';
-	import { removeLegacyFormDrafts } from '#lib/utils';
+	import { purgeFormEdits, removeLegacyFormDrafts } from '#lib/utils';
 	import { focusPage, MAIN_CONTENT_ID, shouldFocusPage } from '#lib/utils/navigation-focus.ts';
 	import { page } from '$app/state';
 
@@ -31,6 +31,7 @@
 		// Loading the names-only registration draft removes it if its TTL has passed, or
 		// schedules its removal, so it never outlives the TTL on pages other than /register.
 		registerFormDraft.load();
+		purgeFormEdits();
 		initBackendMonitor();
 		initBrowserAuth(
 			createAuthMiddleware(fetch, '', async () => {

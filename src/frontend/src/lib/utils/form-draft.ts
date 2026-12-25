@@ -1,5 +1,5 @@
 /**
- * Short-lived form drafts kept in `sessionStorage`.
+ * Short-lived form drafts kept in `sessionStorage`, or in the storage a caller passes.
  *
  * A draft only holds the fields it is told to allow, carries the time it was
  * last changed, and is dropped once it is older than its TTL. It lives in
@@ -18,14 +18,19 @@
  * or throw on storage (private mode, disabled cookies, quota).
  */
 
+/** The storage operations a draft needs. */
+export type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
 /** Options for {@link createFormDraft}. */
 export interface FormDraftOptions<K extends string> {
-	/** `sessionStorage` key the draft is stored under. */
+	/** Storage key the draft is kept under. */
 	key: string;
 	/** How long a draft stays valid after its last change, in milliseconds. */
 	ttlMs: number;
 	/** The only fields that are ever written to or read from storage. */
 	fields: readonly K[];
+	/** Where the draft is kept instead of `sessionStorage`. */
+	storage?: DraftStorage;
 }
 
 /** A persisted, field-filtered form draft. */
@@ -96,6 +101,7 @@ export function removeLegacyFormDrafts(keys: readonly string[]): void {
  */
 export function createFormDraft<K extends string>(options: FormDraftOptions<K>): FormDraft<K> {
 	const { key, ttlMs, fields } = options;
+	const resolveStorage = () => options.storage ?? getStorage('sessionStorage');
 	let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function scheduleExpiry(savedAt: number) {
@@ -121,7 +127,7 @@ export function createFormDraft<K extends string>(options: FormDraftOptions<K>):
 		clearTimeout(expiryTimer);
 		expiryTimer = undefined;
 		try {
-			getStorage('sessionStorage')?.removeItem(key);
+			resolveStorage()?.removeItem(key);
 		} catch {
 			/* sessionStorage may be unavailable */
 		}
@@ -129,7 +135,7 @@ export function createFormDraft<K extends string>(options: FormDraftOptions<K>):
 
 	function load(): Partial<Record<K, string>> | null {
 		try {
-			const raw = getStorage('sessionStorage')?.getItem(key);
+			const raw = resolveStorage()?.getItem(key);
 			if (!raw) return null;
 			const parsed: unknown = JSON.parse(raw);
 			if (!isStoredDraft(parsed)) {
@@ -161,7 +167,7 @@ export function createFormDraft<K extends string>(options: FormDraftOptions<K>):
 			return;
 		}
 		try {
-			const storage = getStorage('sessionStorage');
+			const storage = resolveStorage();
 			if (!storage) return;
 			const existing = load();
 			if (existing && sameValues(existing, picked)) return;

@@ -8,7 +8,7 @@
 		RolePositionCard
 	} from '#lib/components/admin';
 	import { CircleCheck, Eye, Lock } from '@lucide/svelte';
-	import { createCooldown } from '#lib/state';
+	import { createCooldown, createFormRecovery } from '#lib/state';
 	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
 	import {
 		getGrantablePermissions,
@@ -73,8 +73,22 @@
 	};
 	let StatusIcon = $derived(statusIcons[status.status]);
 
-	let roleName = $state(data.role.name);
-	let roleDescription = $state(data.role.description ?? '');
+	const details = createFormRecovery('role-edit', {
+		name: data.role.name,
+		description: data.role.description ?? ''
+	});
+	$effect(() => {
+		details.sync(
+			{ userId: data.user.id, resourceId: data.role.id },
+			{ name: data.role.name, description: data.role.description ?? '' },
+			[
+				...(editor.canEditName ? [] : (['name'] as const)),
+				...(editor.canEditDescription ? [] : (['description'] as const))
+			]
+		);
+	});
+	$effect(() => details.persist());
+
 	let selectedPermissions = $state<string[]>(data.role.permissions);
 
 	const cooldown = createCooldown();
@@ -120,8 +134,11 @@
 		<div class="min-w-0 xl:col-start-1 xl:row-start-1">
 			<RoleDetailsCard
 				roleId={data.role.id}
-				bind:name={roleName}
-				bind:description={roleDescription}
+				bind:name={details.values.name}
+				bind:description={details.values.description}
+				restored={details.restored}
+				onSaved={details.commit}
+				onDiscard={details.discard}
 				{isSystem}
 				canEditName={editor.canEditName}
 				canEditDescription={editor.canEditDescription}

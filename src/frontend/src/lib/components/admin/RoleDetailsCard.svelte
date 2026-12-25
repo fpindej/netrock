@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FieldError, ReadOnlyNotice } from '#lib/components/common';
+	import { FieldError, ReadOnlyNotice, RestoredEditsNotice } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -23,6 +23,10 @@
 		/** Explains why some or all fields are read-only; hidden when absent. */
 		notice?: string;
 		cooldown: Cooldown;
+		/** Whether the fields show edits restored after an outage. */
+		restored?: boolean;
+		onSaved?: (submitted: { name: string; description: string }) => void;
+		onDiscard?: () => void;
 	}
 
 	let {
@@ -33,7 +37,10 @@
 		canEditName,
 		canEditDescription,
 		notice,
-		cooldown
+		cooldown,
+		restored = false,
+		onSaved,
+		onDiscard
 	}: Props = $props();
 
 	let isSaving = $state(false);
@@ -43,13 +50,15 @@
 	async function saveRole() {
 		isSaving = true;
 		fieldErrors = {};
+		const submitted = { name, description };
 		const { response, error } = await browserClient.PUT('/api/v1/admin/roles/{id}', {
 			params: { path: { id: roleId } },
-			body: buildUpdateRoleBody({ name, description, canEditName })
+			body: buildUpdateRoleBody({ ...submitted, canEditName })
 		});
 		isSaving = false;
 
 		if (response.ok) {
+			onSaved?.(submitted);
 			toast.success(m.admin_roles_updateSuccess());
 			await refreshAll();
 		} else {
@@ -73,6 +82,9 @@
 	<Card.Content class="space-y-4">
 		{#if notice}
 			<ReadOnlyNotice message={notice} />
+		{/if}
+		{#if restored && onDiscard}
+			<RestoredEditsNotice {onDiscard} />
 		{/if}
 		<div>
 			<Label for="role-name">{m.admin_roles_name()}</Label>

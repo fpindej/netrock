@@ -8,41 +8,52 @@
 	import { browserClient, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
-	import { createCooldown, createFieldShakes } from '#lib/state';
+	import { createCooldown, createFieldShakes, createFormRecovery } from '#lib/state';
 	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		open: boolean;
+		/** The signed-in user, who owns the unsaved input. */
+		userId: string;
 	}
 
-	let { open = $bindable() }: Props = $props();
+	let { open = $bindable(), userId }: Props = $props();
 
-	let email = $state('');
-	let firstName = $state('');
-	let lastName = $state('');
+	const emptyValues = { email: '', firstName: '', lastName: '' };
+	const recovery = createFormRecovery('user-invite', emptyValues);
+	const values = recovery.values;
 	let isCreating = $state(false);
 	let fieldErrors = $state<Record<string, string>>({});
 	const cooldown = createCooldown();
 	const fieldShakes = createFieldShakes();
 
+	// Reopens on input that an outage interrupted; closing the dialog discards it.
+	$effect(() => {
+		if (recovery.sync({ userId }, emptyValues)) open = true;
+	});
+	$effect(() => recovery.persist());
+
 	function resetForm() {
-		email = '';
-		firstName = '';
-		lastName = '';
+		recovery.discard();
 		fieldErrors = {};
+	}
+
+	function cancel() {
+		resetForm();
+		open = false;
 	}
 
 	async function handleCreate(e: Event) {
 		e.preventDefault();
-		if (!email.trim()) return;
+		if (!values.email.trim()) return;
 		isCreating = true;
 		fieldErrors = {};
 
 		const { response, error } = await browserClient.POST('/api/v1/admin/users', {
 			body: {
-				email: email.trim(),
-				firstName: firstName.trim() || null,
-				lastName: lastName.trim() || null
+				email: values.email.trim(),
+				firstName: values.firstName.trim() || null,
+				lastName: values.lastName.trim() || null
 			}
 		});
 
@@ -79,7 +90,7 @@
 					<Input
 						id="user-email"
 						type="email"
-						bind:value={email}
+						bind:value={values.email}
 						placeholder={m.admin_users_inviteEmailPlaceholder()}
 						maxlength={256}
 						class={fieldShakes.class('email')}
@@ -92,7 +103,7 @@
 					<Label for="user-firstName">{m.admin_users_inviteFirstName()}</Label>
 					<Input
 						id="user-firstName"
-						bind:value={firstName}
+						bind:value={values.firstName}
 						placeholder={m.admin_users_inviteFirstNamePlaceholder()}
 						maxlength={100}
 						class={fieldShakes.class('firstName')}
@@ -105,7 +116,7 @@
 					<Label for="user-lastName">{m.admin_users_inviteLastName()}</Label>
 					<Input
 						id="user-lastName"
-						bind:value={lastName}
+						bind:value={values.lastName}
 						placeholder={m.admin_users_inviteLastNamePlaceholder()}
 						maxlength={100}
 						class={fieldShakes.class('lastName')}
@@ -116,10 +127,10 @@
 				</div>
 			</div>
 			<Dialog.Footer class="flex-col-reverse sm:flex-row">
-				<Button variant="outline" type="button" onclick={() => (open = false)}>
+				<Button variant="outline" type="button" onclick={cancel}>
 					{m.common_cancel()}
 				</Button>
-				<Button type="submit" disabled={!email.trim() || isCreating || cooldown.active}>
+				<Button type="submit" disabled={!values.email.trim() || isCreating || cooldown.active}>
 					{#if cooldown.active}
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}
 					{:else}

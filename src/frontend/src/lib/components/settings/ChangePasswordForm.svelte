@@ -12,6 +12,7 @@
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config';
 	import { createFieldShakes, createCooldown } from '#lib/state';
+	import { clearAllFormEdits } from '#lib/utils';
 
 	// Form state
 	let currentPassword = $state('');
@@ -59,6 +60,7 @@
 				// Hard navigation clears all client-side state (cached JWT, SvelteKit
 				// load data). The backend already revoked all refresh tokens - the
 				// first SSR load will fail to authenticate and show the login page.
+				clearAllFormEdits();
 				window.location.href = `${resolve(routes.login)}?reason=password_changed`;
 			} else {
 				handleMutationError(response, apiError, {

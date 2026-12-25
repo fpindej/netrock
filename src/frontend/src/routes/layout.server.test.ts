@@ -9,7 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MOCK_USER, createMockLoadEvent, createMockCookies } from '../test-utils';
 
-vi.mock('$app/env', () => ({ dev: false }));
+vi.mock('$app/env', () => ({ browser: false, dev: false }));
 vi.mock('#lib/config/server.ts', () => ({ SERVER_CONFIG: { API_URL: '' } }));
 
 /** Mock getUser - we test its behavior separately in auth.test.ts. */

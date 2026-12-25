@@ -79,6 +79,24 @@ describe('createFormDraft', () => {
 			expect(local.length).toBe(0);
 		});
 
+		it('uses only the given storage when one is passed', () => {
+			const custom = new MemoryStorage();
+			const draft = createFormDraft({
+				key: KEY,
+				ttlMs: TTL,
+				fields: ['firstName'],
+				storage: custom
+			});
+
+			draft.save({ firstName: 'Jane' });
+
+			expect(draft.load()).toEqual({ firstName: 'Jane' });
+			expect(session.length).toBe(0);
+
+			vi.advanceTimersByTime(TTL);
+			expect(custom.length).toBe(0);
+		});
+
 		it('never writes fields outside the allow-list', () => {
 			const draft = createFormDraft<string>({
 				key: KEY,
