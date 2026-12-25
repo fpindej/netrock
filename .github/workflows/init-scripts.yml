@@ -86,6 +86,11 @@ jobs:
               - 'src/frontend/.env.example'
               - 'src/frontend/src/lib/config/server.ts'
               - '.gitignore'
+              # Vite cannot scan for dependencies in the smoke clone's bracketed
+              # path, so only the smoke catches a browser test that imports a
+              # package missing from optimizeDeps.include.
+              - 'src/frontend/vite.config.ts'
+              - 'src/frontend/src/**/*.browser.test.ts'
 
   lint-sh:
     name: Lint init.sh
