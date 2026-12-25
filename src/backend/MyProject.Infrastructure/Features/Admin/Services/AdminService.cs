@@ -169,14 +169,15 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.RoleAssignFailed);
         }
 
-        await RotateSecurityStampAsync(user, userId, cancellationToken);
-        await InvalidateUserCacheAsync(userId);
+        // The change is committed: from here on nothing observes the request's token, and the audit
+        // event is written first (LogAsync never throws)
+        await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerUserId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
+            metadata: JsonSerializer.Serialize(new { role = input.Role }), ct: CancellationToken.None);
         logger.LogInformation("Role '{RoleId}' assigned to user '{TargetUserId}' by admin '{CallerUserId}'",
             role.Id, userId, callerUserId);
 
-        await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
-            metadata: JsonSerializer.Serialize(new { role = input.Role }), ct: cancellationToken);
+        await RefreshUserAuthorityAsync(userId);
 
         return Result.Success();
     }
@@ -237,6 +238,7 @@ internal class AdminService(
         // transactions, hence the provider guard.
         var removalResult = Result.Success();
         var isRetry = false;
+        var commitAttempted = false;
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
@@ -254,6 +256,12 @@ internal class AdminService(
                 }
 
                 user = reloaded;
+
+                // A lost commit acknowledgement can trigger a retry after the removal was saved
+                if (commitAttempted && !await userManager.IsInRoleAsync(user, role))
+                {
+                    return;
+                }
             }
 
             isRetry = true;
@@ -285,7 +293,10 @@ internal class AdminService(
                 return;
             }
 
-            await transaction.CommitAsync(cancellationToken);
+            commitAttempted = true;
+            // Not cancellable: a commit cancelled by a client disconnect can still be saved, which would
+            // skip the audit event and everything after it
+            await transaction.CommitAsync(CancellationToken.None);
         });
 
         if (removalResult.IsFailure)
@@ -293,14 +304,15 @@ internal class AdminService(
             return removalResult;
         }
 
-        await RotateSecurityStampAsync(user, userId, cancellationToken);
-        await InvalidateUserCacheAsync(userId);
+        // The change is committed: from here on nothing observes the request's token, and the audit
+        // event is written first (LogAsync never throws)
+        await auditService.LogAsync(AuditActions.AdminRemoveRole, userId: callerUserId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
+            metadata: JsonSerializer.Serialize(new { role }), ct: CancellationToken.None);
         logger.LogInformation("Role '{RoleId}' removed from user '{TargetUserId}' by admin '{CallerUserId}'",
             roleEntity.Id, userId, callerUserId);
 
-        await auditService.LogAsync(AuditActions.AdminRemoveRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
-            metadata: JsonSerializer.Serialize(new { role }), ct: cancellationToken);
+        await RefreshUserAuthorityAsync(userId);
 
         return Result.Success();
     }
@@ -340,7 +352,7 @@ internal class AdminService(
 
         // Audit first (LogAsync never throws), then revoke; the user cache is evicted even if revocation throws.
         await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
         logger.LogWarning("User '{TargetUserId}' has been locked out by admin '{CallerUserId}'",
             userId, callerUserId);
 
@@ -390,15 +402,20 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.UnlockFailed);
         }
 
-        // Reset access failed count
-        await userManager.ResetAccessFailedCountAsync(user);
-
-        await InvalidateUserCacheAsync(userId);
+        // Audit first (LogAsync never throws): the unlock is committed even if the count reset throws.
+        await auditService.LogAsync(AuditActions.AdminUnlockUser, userId: callerUserId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
         logger.LogInformation("User '{TargetUserId}' has been unlocked by admin '{CallerUserId}'",
             userId, callerUserId);
 
-        await auditService.LogAsync(AuditActions.AdminUnlockUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
+        try
+        {
+            await userManager.ResetAccessFailedCountAsync(user);
+        }
+        finally
+        {
+            await InvalidateUserCacheAsync(userId);
+        }
 
         return Result.Success();
     }
@@ -443,6 +460,7 @@ internal class AdminService(
         // transactions, hence the provider guard.
         var deletionResult = Result.Success();
         var isRetry = false;
+        var commitAttempted = false;
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
@@ -455,6 +473,12 @@ internal class AdminService(
                 var reloaded = await userManager.FindByIdAsync(userId.ToString());
                 if (reloaded is null)
                 {
+                    // A lost commit acknowledgement can trigger a retry after the delete was saved
+                    if (commitAttempted)
+                    {
+                        return;
+                    }
+
                     deletionResult = Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
                     return;
                 }
@@ -491,7 +515,10 @@ internal class AdminService(
                 return;
             }
 
-            await transaction.CommitAsync(cancellationToken);
+            commitAttempted = true;
+            // Not cancellable: a commit cancelled by a client disconnect can still be saved, which would
+            // skip the audit event and everything after it
+            await transaction.CommitAsync(CancellationToken.None);
         });
 
         if (deletionResult.IsFailure)
@@ -499,18 +526,23 @@ internal class AdminService(
             return deletionResult;
         }
 
+        // Audit first (LogAsync never throws). Nothing below observes the request's token.
+        await auditService.LogAsync(AuditActions.AdminDeleteUser, userId: callerUserId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
+        logger.LogWarning("User '{TargetUserId}' has been deleted by admin '{CallerUserId}'",
+            userId, callerUserId);
+
         // Side effects run only after a committed delete: on rollback the surviving user
         // must keep their sessions and avatar. Refresh tokens cascade-delete with the user
         // row, and stamp validation fails closed for a missing user, so evicting the cached
         // security stamp is all that is needed to kill in-flight access tokens. Rotating
-        // the stamp via UserManager would issue an update against the deleted row, leaving
-        // a poisoned change tracker entry that silently breaks the audit write below.
-        await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), cancellationToken);
+        // the stamp via UserManager would issue an update against the deleted row.
+        await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
 
         // Clean up avatar from storage if present (best-effort, never blocks the response)
         if (hadAvatar)
         {
-            var avatarDeleteResult = await fileStorageService.DeleteAsync($"avatars/{userId}.webp", cancellationToken);
+            var avatarDeleteResult = await fileStorageService.DeleteAsync($"avatars/{userId}.webp", CancellationToken.None);
             if (!avatarDeleteResult.IsSuccess)
             {
                 logger.LogWarning("Failed to delete avatar for user {TargetUserId} during admin deletion: {Error}",
@@ -519,11 +551,6 @@ internal class AdminService(
         }
 
         await InvalidateUserCacheAsync(userId);
-        logger.LogWarning("User '{TargetUserId}' has been deleted by admin '{CallerUserId}'",
-            userId, callerUserId);
-
-        await auditService.LogAsync(AuditActions.AdminDeleteUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
 
         return Result.Success();
     }
@@ -678,12 +705,12 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.EmailVerificationFailed);
         }
 
-        await InvalidateUserCacheAsync(userId);
+        await auditService.LogAsync(AuditActions.AdminVerifyEmail, userId: callerUserId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
         logger.LogInformation("Email for user '{TargetUserId}' manually verified by admin '{CallerUserId}'",
             userId, callerUserId);
 
-        await auditService.LogAsync(AuditActions.AdminVerifyEmail, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
+        await InvalidateUserCacheAsync(userId);
 
         return Result.Success();
     }
@@ -711,13 +738,15 @@ internal class AdminService(
         var resetUrl = $"{_emailOptions.FrontendBaseUrl.TrimEnd('/')}/reset-password?token={opaqueToken}";
 
         var model = new AdminResetPasswordModel(resetUrl, _emailTokenOptions.Lifetime.ToHumanReadable());
-        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminResetPassword, model, email, cancellationToken);
+        // Not cancellable: a send cancelled while the mail server accepts the message would skip the audit event
+        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminResetPassword, model, email,
+            CancellationToken.None);
 
         logger.LogInformation("Password reset email sent for user '{TargetUserId}' by admin '{CallerUserId}'",
             userId, callerUserId);
 
         await auditService.LogAsync(AuditActions.AdminSendPasswordReset, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: cancellationToken);
+            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
 
         return Result.Success();
     }
@@ -762,10 +791,10 @@ internal class AdminService(
             : null;
 
         // Audit first (LogAsync never throws). 2FA is already disabled at this point, so sessions are revoked and
-        // the user cache evicted even if the authenticator reset (UserManager, cancellable) or revocation throws.
+        // the user cache evicted even if the authenticator reset or revocation throws.
         await auditService.LogAsync(AuditActions.AdminDisableTwoFactor, userId: callerUserId,
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
-            metadata: metadata, ct: cancellationToken);
+            metadata: metadata, ct: CancellationToken.None);
         logger.LogWarning("Two-factor authentication disabled for user '{TargetUserId}' by admin '{CallerUserId}'",
             userId, callerUserId);
 
@@ -793,7 +822,8 @@ internal class AdminService(
 
         var email = user.Email ?? user.UserName ?? string.Empty;
         var model = new AdminDisableTwoFactorModel(user.UserName ?? email, reason);
-        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminDisableTwoFactor, model, email, cancellationToken);
+        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminDisableTwoFactor, model, email,
+            CancellationToken.None);
 
         return Result.Success();
     }
@@ -875,6 +905,12 @@ internal class AdminService(
 
         var createdUser = creation.Value;
 
+        // Audit first (LogAsync never throws): the account is committed even if storing the invitation token throws
+        await auditService.LogAsync(AuditActions.AdminCreateUser, userId: callerUserId,
+            targetEntityType: AuditTargetTypes.User, targetEntityId: createdUser.Id, ct: CancellationToken.None);
+        logger.LogInformation("User '{TargetUserId}' created via admin invitation by admin '{CallerUserId}'",
+            createdUser.Id, callerUserId);
+
         // Send invitation email with password reset link
         var identityToken = await userManager.GeneratePasswordResetTokenAsync(createdUser);
         var opaqueToken = await emailTokenService.CreateAsync(createdUser.Id, identityToken, EmailTokenPurpose.PasswordReset, CancellationToken.None);
@@ -882,12 +918,6 @@ internal class AdminService(
 
         var invitationModel = new InvitationModel(setPasswordUrl, _emailTokenOptions.Lifetime.ToHumanReadable());
         await templatedEmailSender.SendSafeAsync(EmailTemplateNames.Invitation, invitationModel, input.Email, CancellationToken.None);
-
-        logger.LogInformation("User '{TargetUserId}' created via admin invitation by admin '{CallerUserId}'",
-            createdUser.Id, callerUserId);
-
-        await auditService.LogAsync(AuditActions.AdminCreateUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: createdUser.Id, ct: CancellationToken.None);
 
         return Result<Guid>.Success(createdUser.Id);
     }
@@ -961,15 +991,22 @@ internal class AdminService(
     }
 
     /// <summary>
-    /// Rotates a user's security stamp, invalidating their current access token.
-    /// Refresh tokens are preserved so the frontend can silently re-authenticate
-    /// and obtain a new JWT with updated claims.
+    /// Applies a committed role change to the user's sessions: rotates the security stamp, which
+    /// invalidates their current access token, and evicts the cached user even if the rotation throws.
+    /// Refresh tokens are preserved so the frontend can silently re-authenticate and obtain a new JWT
+    /// with updated claims. Deliberately not cancellable, so a client disconnect cannot leave an access
+    /// token with the old roles valid.
     /// </summary>
-    private async Task RotateSecurityStampAsync(ApplicationUser user, Guid userId,
-        CancellationToken cancellationToken)
+    private async Task RefreshUserAuthorityAsync(Guid userId)
     {
-        await userManager.UpdateSecurityStampAsync(user);
-        await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), cancellationToken);
+        try
+        {
+            await dbContext.RotateSecurityStampAsync(userId, hybridCache, logger);
+        }
+        finally
+        {
+            await InvalidateUserCacheAsync(userId);
+        }
     }
 
     /// <summary>

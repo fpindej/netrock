@@ -131,6 +131,27 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
     }
 
     [Fact]
+    public async Task DisableTwoFactor_RequestAbortedAfterCommit_AuditsAndEmailsTheOwner()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        using var request = new CancellationTokenSource();
+        _userManager.SetTwoFactorEnabledAsync(target, false).Returns(_ =>
+        {
+            request.Cancel();
+            return IdentityResult.Success;
+        });
+        _userManager.ResetAuthenticatorKeyAsync(target).Returns(IdentityResult.Success);
+
+        await _sut.DisableTwoFactorAsync(_callerId, _targetId, null, request.Token);
+
+        await _auditService.Received(1).LogAsync(AuditActions.AdminDisableTwoFactor, _callerId, AuditTargetTypes.User,
+            _targetId, Arg.Any<string?>(), CancellationToken.None);
+        await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.AdminDisableTwoFactor,
+            Arg.Any<AdminDisableTwoFactorModel>(), Arg.Any<string>(), CancellationToken.None);
+    }
+
+    [Fact]
     public async Task DisableTwoFactor_Valid_SendsNotificationEmail()
     {
         SetupCallerAsAdmin();

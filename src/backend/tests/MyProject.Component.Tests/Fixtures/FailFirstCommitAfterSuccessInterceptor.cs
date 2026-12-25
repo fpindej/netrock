@@ -6,6 +6,9 @@ namespace MyProject.Component.Tests.Fixtures;
 
 internal sealed class FailFirstCommitAfterSuccessInterceptor : DbTransactionInterceptor
 {
+    /// <summary>Gets or sets whether the next commit fails. Turn it off while arranging the data.</summary>
+    public bool Armed { get; set; } = true;
+
     public bool Fired { get; private set; }
 
     public static NpgsqlException CreateTransientException() =>
@@ -14,7 +17,7 @@ internal sealed class FailFirstCommitAfterSuccessInterceptor : DbTransactionInte
     public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
         CancellationToken cancellationToken = default)
     {
-        if (Fired)
+        if (Fired || !Armed)
         {
             return Task.CompletedTask;
         }

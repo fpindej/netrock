@@ -225,7 +225,7 @@ internal class RoleManagementService(
 
         await auditService.LogAsync(AuditActions.AdminCreateRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: role.Id,
-            metadata: metadata, ct: cancellationToken);
+            metadata: metadata, ct: CancellationToken.None);
 
         return Result<Guid>.Success(role.Id);
     }
@@ -331,7 +331,7 @@ internal class RoleManagementService(
             metadata: BuildUpdateAuditMetadata(role.Name,
                 isRename ? previousName : null,
                 isRankChange ? (role.Rank, previousRank) : null),
-            ct: cancellationToken);
+            ct: CancellationToken.None);
 
         return Result.Success();
     }
@@ -379,7 +379,7 @@ internal class RoleManagementService(
         // The role row is gone; the name recorded here is the only trace of which role it was
         await auditService.LogAsync(AuditActions.AdminDeleteRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: JsonSerializer.Serialize(new { role = role.Name }), ct: cancellationToken);
+            metadata: JsonSerializer.Serialize(new { role = role.Name }), ct: CancellationToken.None);
 
         return Result.Success();
     }

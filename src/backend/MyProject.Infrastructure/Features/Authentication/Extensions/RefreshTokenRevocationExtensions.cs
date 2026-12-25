@@ -40,7 +40,8 @@ internal static class RefreshTokenRevocationExtensions
         /// Fails safe: the stamp rotation runs in a <c>finally</c> block, after detaching any pending refresh token
         /// edit so it cannot poison the stamp save on the shared context, and the cache eviction runs even if the
         /// rotation fails. Nothing here observes a cancellation token, and <see cref="UserManager{TUser}"/> is
-        /// deliberately not used (the web host's <c>AspNetUserManager</c> cancels on <c>RequestAborted</c>), so a
+        /// deliberately not used (it returns a failed save as a result instead of retrying, and a project that registers
+        /// <c>AspNetUserManager</c> would make it cancel on <c>RequestAborted</c>), so a
         /// client disconnect cannot abort logout, password change, or theft revocation.
         /// </para>
         /// </summary>
@@ -211,10 +212,14 @@ internal static class RefreshTokenRevocationExtensions
         /// only compares SHA-256 hashes of the stamp, so any fresh value invalidates every issued access token.
         /// Retries on <see cref="DbUpdateConcurrencyException"/> with the reloaded user. The cached stamp is evicted in
         /// a <c>finally</c> block, even if rotation fails. Does nothing if the user no longer exists (their tokens are
-        /// cascade-deleted and stamp validation fails closed for a missing user).
+        /// cascade-deleted and stamp validation fails closed for a missing user). Not cancellable. On its own it
+        /// leaves refresh tokens valid, so a role change makes the user silently re-authenticate.
         /// </summary>
+        /// <param name="userId">The user whose stamp should be rotated.</param>
+        /// <param name="hybridCache">Cache holding the security stamp used by JWT validation.</param>
+        /// <param name="logger">Logger for the failure path.</param>
         /// <exception cref="InvalidOperationException">The stamp could not be rotated after all attempts.</exception>
-        private async Task RotateSecurityStampAsync(Guid userId, HybridCache hybridCache, ILogger logger)
+        public async Task RotateSecurityStampAsync(Guid userId, HybridCache hybridCache, ILogger logger)
         {
             try
             {
@@ -258,8 +263,8 @@ internal static class RefreshTokenRevocationExtensions
                     }
                 }
 
-                logger.LogError("Security stamp rotation failed for user {TargetUserId} during session revocation", userId);
-                throw new InvalidOperationException("Security stamp rotation failed during session revocation.");
+                logger.LogError("Security stamp rotation failed for user {TargetUserId}", userId);
+                throw new InvalidOperationException("Security stamp rotation failed.");
             }
             finally
             {

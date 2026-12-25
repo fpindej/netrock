@@ -55,6 +55,7 @@ Extends the CLAUDE.md hard rules. Copy the nearest feature (roles: `AdminControl
 ## Audit
 
 - `AuditEvent` is append-only, not a `BaseEntity`, no FK on `UserId` (users are hard-deleted), logged fire-and-forget (a failure never breaks the operation).
+- Audit a committed admin change right after the commit, before any step that can throw, with `ct: CancellationToken.None`: an event cancelled by a client disconnect stays pending and is lost unless a later save on the same context completes it.
 - `targetEntityType` from `AuditTargetTypes`, never a literal (the admin trail filters on it). Non-Guid ids (job ids, provider names) go in metadata. Platform actions add `authorityScope = AuditAuthorityScopes.Platform` as the last metadata key. Metadata via `JsonSerializer.Serialize`, never interpolation.
 
 ## Logging

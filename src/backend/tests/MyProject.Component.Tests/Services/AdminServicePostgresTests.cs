@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -9,6 +10,7 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
+using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -22,13 +24,15 @@ using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
 
-public class AdminServiceCreateUserPostgresTests
+public class AdminServicePostgresTests
 {
+    private const string OriginalStamp = "original-stamp";
     private const string Email = "admin-create-rollback@example.com";
 
     private readonly Guid _callerId = Guid.NewGuid();
     private readonly ITemplatedEmailSender _templatedEmailSender = Substitute.For<ITemplatedEmailSender>();
     private readonly IAuditService _auditService = Substitute.For<IAuditService>();
+    private readonly RoleManager<ApplicationRole> _roleManager = IdentityMockHelpers.CreateMockRoleManager();
 
     [PostgresFact]
     public async Task CreateUser_RoleAssignFails_RollsBackUserAndAllowsCreatingAgain()
@@ -111,6 +115,129 @@ public class AdminServiceCreateUserPostgresTests
         await AssertCreatedOnceAsync(database, result.Value);
     }
 
+    [PostgresFact]
+    public async Task CreateUser_InvitationTokenSaveThrows_StillAudits()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var sut = CreateService(userManager, context);
+        await context.Database.ExecuteSqlRawAsync("DROP TABLE auth.\"EmailTokens\"");
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => sut.CreateUserAsync(_callerId, CreateInput()));
+
+        await AssertAuditCountAsync(1);
+    }
+
+    [PostgresFact]
+    public Task RemoveRole_CommitSucceedsButReportsTransientFailure_CompletesOnce() =>
+        AssertRoleRemovalSurvivesAsync(lostAcknowledgement: true);
+
+    [PostgresFact]
+    public Task RemoveRole_RequestAbortedDuringCommit_CompletesOnce() =>
+        AssertRoleRemovalSurvivesAsync(lostAcknowledgement: false);
+
+    private async Task AssertRoleRemovalSurvivesAsync(bool lostAcknowledgement)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        using var interruption = new CommitInterruption(lostAcknowledgement);
+        await using var context = database.CreateContext(interruption.Interceptors);
+        using var userManager = new ScriptedUserManager(context);
+        var sut = CreateService(userManager, context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        interruption.Arm();
+
+        var result = await sut.RemoveRoleAsync(_callerId, target.Id, AppRoles.User, interruption.RequestToken);
+
+        Assert.True(result.IsSuccess);
+        interruption.AssertHappened();
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.UserRoles.AnyAsync(userRole => userRole.UserId == target.Id));
+        var stored = await verify.Users.SingleAsync(user => user.Id == target.Id);
+        Assert.NotEqual(OriginalStamp, stored.SecurityStamp);
+        await AssertAuditCountAsync(1, AuditActions.AdminRemoveRole);
+    }
+
+    [PostgresFact]
+    public Task DeleteUser_CommitSucceedsButReportsTransientFailure_CompletesOnce() =>
+        AssertDeletionSurvivesAsync(lostAcknowledgement: true);
+
+    [PostgresFact]
+    public Task DeleteUser_RequestAbortedDuringCommit_CompletesOnce() =>
+        AssertDeletionSurvivesAsync(lostAcknowledgement: false);
+
+    private async Task AssertDeletionSurvivesAsync(bool lostAcknowledgement)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        using var interruption = new CommitInterruption(lostAcknowledgement);
+        await using var context = database.CreateContext(interruption.Interceptors);
+        using var userManager = new ScriptedUserManager(context);
+        var sut = CreateService(userManager, context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        interruption.Arm();
+
+        var result = await sut.DeleteUserAsync(_callerId, target.Id, interruption.RequestToken);
+
+        Assert.True(result.IsSuccess);
+        interruption.AssertHappened();
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.Users.AnyAsync(user => user.Id == target.Id));
+        await AssertAuditCountAsync(1, AuditActions.AdminDeleteUser);
+    }
+
+    /// <summary>
+    /// Interrupts the first commit after <see cref="Arm"/>: either the commit is saved but reported as a
+    /// transient failure, or the client disconnects as it starts.
+    /// </summary>
+    private sealed class CommitInterruption(bool lostAcknowledgement) : IDisposable
+    {
+        private readonly CancellationTokenSource _request = new();
+        private readonly FailFirstCommitAfterSuccessInterceptor _failure = new() { Armed = false };
+        private readonly AbortRequestOnCommitInterceptor _abort = new();
+
+        public IInterceptor[] Interceptors => [_failure, _abort];
+
+        public CancellationToken RequestToken => _request.Token;
+
+        public void Arm()
+        {
+            _failure.Armed = lostAcknowledgement;
+            _abort.Request = lostAcknowledgement ? null : _request;
+        }
+
+        public void AssertHappened()
+        {
+            Assert.Equal(lostAcknowledgement, _failure.Fired);
+            Assert.Equal(!lostAcknowledgement, _request.IsCancellationRequested);
+        }
+
+        public void Dispose() => _request.Dispose();
+    }
+
+    /// <summary>Stores an Admin caller and a target that holds the User role.</summary>
+    private async Task<ApplicationUser> SeedCallerAndTargetAsync(IdentityPostgresDatabase database,
+        MyProjectDbContext context)
+    {
+        var target = CreateStoredUser(Guid.NewGuid(), "target@example.com");
+        context.Users.AddRange(CreateStoredUser(_callerId, "caller@example.com"), target);
+        context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = target.Id, RoleId = database.UserRoleId });
+        await context.SaveChangesAsync();
+        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin);
+        _roleManager.FindByNameAsync(AppRoles.User).Returns(TestRoles.Create(AppRoles.User, database.UserRoleId));
+        return target;
+    }
+
+    private static ApplicationUser CreateStoredUser(Guid id, string email) => new()
+    {
+        Id = id,
+        UserName = email,
+        NormalizedUserName = email.ToUpperInvariant(),
+        Email = email,
+        NormalizedEmail = email.ToUpperInvariant(),
+        EmailConfirmed = true,
+        SecurityStamp = OriginalStamp
+    };
+
     private static CreateUserInput CreateInput() => new(Email, "Jane", "Doe");
 
     private AdminService CreateService(UserManager<ApplicationUser> userManager, MyProjectDbContext context)
@@ -128,7 +255,7 @@ public class AdminServiceCreateUserPostgresTests
 
         return new AdminService(
             userManager,
-            IdentityMockHelpers.CreateMockRoleManager(),
+            _roleManager,
             context,
             Substitute.For<HybridCache>(),
             timeProvider,
@@ -169,9 +296,9 @@ public class AdminServiceCreateUserPostgresTests
         await AssertAuditCountAsync(1);
     }
 
-    private async Task AssertAuditCountAsync(int count) =>
+    private async Task AssertAuditCountAsync(int count, string action = AuditActions.AdminCreateUser) =>
         await _auditService.Received(count).LogAsync(
-            AuditActions.AdminCreateUser,
+            action,
             userId: Arg.Any<Guid?>(),
             targetEntityType: Arg.Any<string?>(),
             targetEntityId: Arg.Any<Guid?>(),
