@@ -175,7 +175,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 | **`.npmrc`** (pnpm settings) | `Dockerfile` (COPYs it), CI `--frozen-lockfile` behavior |
 | **`src/test-setup.ts`** | All test files (provides global `$app/*` mocks; changes here affect every test) |
 | **`src/test-utils.ts`** (shared test utilities) | All route-level test files that import `MOCK_USER`, `createMockLoadEvent`, `createMockCookies` |
-| **`#lib/utils/jobs.ts`** (job formatting) | `JobTable.svelte`, `JobInfoCard.svelte`, `JobExecutionHistory.svelte` |
+| **`#lib/utils/jobs.ts`** (job formatting) | `JobTable.svelte`, `JobInfoCard.svelte`, `JobExecutionHistory.svelte`, `JobErrorDetails.svelte` |
 
 ### Cross-Stack Changes
 
