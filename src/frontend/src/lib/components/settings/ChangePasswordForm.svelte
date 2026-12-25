@@ -5,7 +5,7 @@
 	import { Label } from '#lib/components/ui/label';
 	import { PasswordRequirements } from '#lib/components/auth';
 	import { FieldError } from '#lib/components/common';
-	import { newPasswordSchema } from '#lib/schemas/auth.ts';
+	import { newPasswordSchema, localizePasswordErrors } from '#lib/schemas/auth.ts';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
@@ -32,7 +32,12 @@
 		fieldErrors = {};
 
 		if (!newPasswordSchema.safeParse(newPassword).success) {
-			fieldErrors = { newPassword: m.auth_passwordRequirements_unmet() };
+			fieldErrors.newPassword = m.auth_passwordRequirements_unmet();
+		} else if (newPassword === currentPassword) {
+			fieldErrors.newPassword = m.settings_changePassword_mustDiffer();
+		}
+
+		if (fieldErrors.newPassword) {
 			fieldShakes.triggerFields(['newPassword']);
 			newPasswordInput?.focus();
 			return;
@@ -60,9 +65,9 @@
 					cooldown,
 					fallback: m.settings_changePassword_error(),
 					onValidationError(errors) {
-						fieldErrors = errors;
+						fieldErrors = localizePasswordErrors(errors);
 						fieldShakes.triggerFields(Object.keys(errors));
-						toast.error(getErrorMessage(apiError, m.settings_changePassword_error()));
+						toast.error(m.settings_changePassword_error());
 					},
 					onError() {
 						const description = getErrorMessage(apiError, '');
@@ -96,6 +101,10 @@
 						type="password"
 						autocomplete="current-password"
 						bind:value={currentPassword}
+						oninput={() => {
+							delete fieldErrors.currentPassword;
+							delete fieldErrors.newPassword;
+						}}
 						required
 						class={fieldShakes.class('currentPassword')}
 						aria-invalid={!!fieldErrors.currentPassword}

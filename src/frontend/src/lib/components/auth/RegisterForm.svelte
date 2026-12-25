@@ -16,7 +16,7 @@
 	import * as m from '#lib/paraglide/messages';
 	import { toast } from '#lib/components/ui/sonner';
 	import { Loader2 } from '@lucide/svelte';
-	import { registerSchema } from '#lib/schemas/auth.ts';
+	import { registerSchema, localizePasswordErrors } from '#lib/schemas/auth.ts';
 	import { superForm, defaults, setError } from 'sveltekit-superforms';
 	import { zod } from 'sveltekit-superforms/adapters/zod4';
 
@@ -58,7 +58,7 @@
 						cooldown,
 						fallback: m.auth_register_failed(),
 						onValidationError(errors) {
-							for (const [field, msg] of Object.entries(errors)) {
+							for (const [field, msg] of Object.entries(localizePasswordErrors(errors))) {
 								setError(form, field as never, msg);
 							}
 						},
