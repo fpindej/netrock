@@ -27,6 +27,7 @@ jobs:
         with:
           filters: |
             backend:
+              - '.github/workflows/ci.yml'
               - 'src/backend/**'
               - 'global.json'
             frontend:
@@ -42,6 +43,19 @@ jobs:
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432/tcp
+        # The Unix socket accepts connections before initialization finishes.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
 
@@ -88,6 +102,9 @@ jobs:
       - name: Test
         id: test
         continue-on-error: true
+        env:
+          # Tests create and drop their own databases.
+          TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=postgres;Username=postgres;Password=postgres
         run: >-
           dotnet test src/backend/MyProject.slnx
           --no-build -c Release
