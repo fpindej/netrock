@@ -103,7 +103,7 @@ There is no file watcher: after you change API code, use the `api` resource's Re
 
 ### Debugging the API
 
-The API runs as its own process, `MyProject.WebApi`, not inside the AppHost. Debug the AppHost from your IDE and its Aspire support starts the API under the debugger too. To check, set a breakpoint in `AuthController.Login` and sign in. If it is not hit, [attach manually](#attach-manually).
+The API runs in a separate `MyProject.WebApi` process. When you debug the AppHost, your IDE may attach to the API automatically. To check, set a breakpoint in `AuthController.Login` and sign in. If it is not hit, [attach manually](#attach-manually).
 
 **Rider** (2026.3)
 
@@ -121,13 +121,13 @@ Aspire builds the API first and Visual Studio may build it again, so startup can
 **VS Code**
 
 1. Install the [Aspire](https://marketplace.visualstudio.com/items?itemName=microsoft-aspire.aspire-vscode) and [C# Dev Kit](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csdevkit) extensions.
-2. Run **Aspire: Install Aspire CLI** from the Command Palette. The extension needs `aspire` on your PATH; the CLI pinned by the AppHost project does not count.
+2. Run **Aspire: Install Aspire CLI** from the Command Palette. The extension needs `aspire` on your PATH even when the AppHost project pins its own CLI.
 3. Open the repository root and run **Aspire: Configure launch.json file**. The repo does not ship a `launch.json`.
 4. Press F5. The Dashboard does not open by itself: run **Aspire: Open Aspire Dashboard**.
 
 #### Attach manually
 
-This works in every IDE, including when you started the AppHost from a terminal:
+You can attach to a running API even if you launched the AppHost from a terminal.
 
 | IDE | Attach |
 |---|---|
