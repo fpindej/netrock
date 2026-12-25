@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { textOf } from '../../../test-utils';
 import type { AdminUser } from '#lib/types';
 import MaskedUserTable from './test-fixtures/MaskedUserTable.svelte';
 import UserTable from './UserTable.svelte';
@@ -32,7 +33,7 @@ function linksIn(html: string) {
 	return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attributes = '', content]) => ({
 		attributes,
 		href: /href="([^"]*)"/.exec(attributes)?.[1],
-		text: content?.replace(/<!--[\s\S]*?-->/g, '').trim()
+		text: textOf(content ?? '')
 	}));
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { textOf } from '../../../test-utils';
 import type { AdminUser, AssignableRole, AssignedRole, UserRoleAssignment } from '#lib/types';
 import { createCooldown } from '#lib/state';
 import AssignRoleSelect from './AssignRoleSelect.svelte';
@@ -104,14 +105,6 @@ const VIEW_ONLY = makeAssignment({
 	],
 	assignableRoles: []
 });
-
-/**
- * The text of a server render, screen reader only text included: comments and tags stripped,
- * reading quoted attribute values whole since class values may contain `>`.
- */
-function textOf(body: string): string {
-	return body.replace(/<!--[\s\S]*?-->/g, '').replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, ' ');
-}
 
 describe('RankRelationBanner', () => {
 	it('names both highest roles, and no rank, when the caller outranks the user', () => {

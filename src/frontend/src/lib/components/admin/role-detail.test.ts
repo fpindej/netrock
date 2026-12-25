@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { textOf } from '../../../test-utils';
 import { createCooldown } from '#lib/state';
 import type { AdminRole, CallerRoleAuthority, PermissionGroup } from '#lib/types';
 import RolePermissionEditor from './RolePermissionEditor.svelte';
@@ -141,15 +142,6 @@ const AUTHORITY: CallerRoleAuthority = {
 	tenantRankCeiling: RANKS.superuser
 };
 
-/** The rendered text: tags, comments and attribute values dropped, whitespace collapsed. */
-function visibleText(body: string): string {
-	return body
-		.replace(/<!--[\s\S]*?-->/g, ' ')
-		.replace(/<[^>]*>/g, ' ')
-		.replace(/\s+/g, ' ')
-		.trim();
-}
-
 /** Server-renders the Position card for a role of the list. */
 function renderCard(
 	roleId: string,
@@ -176,12 +168,12 @@ function renderCard(
 
 describe('RolePositionCard', () => {
 	it('says where the role sits in words, between its neighbouring levels', () => {
-		const text = visibleText(renderCard('reviewer'));
+		const text = textOf(renderCard('reviewer'));
 		expect(text).toContain('Below RoleManager · Above User');
 	});
 
 	it('names No authority for a role at rank 0', () => {
-		const text = visibleText(renderCard('draft'));
+		const text = textOf(renderCard('draft'));
 		expect(text).toContain('No authority');
 		expect(text).toContain('Roles here grant permissions but outrank no one.');
 		expect(text).toContain('Users whose highest role is Draft outrank no one.');
@@ -193,7 +185,7 @@ describe('RolePositionCard', () => {
 			admin: RANKS.admin,
 			superuser: RANKS.superuser
 		})) {
-			const text = visibleText(renderCard(roleId, { canMove: true }));
+			const text = textOf(renderCard(roleId, { canMove: true }));
 			expect(text.split(`API rank: ${rank}`).length - 1, roleId).toBe(1);
 			for (const other of Object.values(RANKS)) {
 				const count = text.split(String(other)).length - 1;
@@ -203,7 +195,7 @@ describe('RolePositionCard', () => {
 	});
 
 	it('shows the API rank even when the roles list failed to load', () => {
-		const text = visibleText(renderCard('reviewer', { roles: [], rolesLoadFailed: true }));
+		const text = textOf(renderCard('reviewer', { roles: [], rolesLoadFailed: true }));
 		expect(text).toContain('Could not load the other roles');
 		expect(text).toContain(`API rank: ${RANKS.reviewer}`);
 		expect(text).not.toContain('Below');
@@ -226,7 +218,7 @@ describe('RolePositionCard', () => {
 	it('separates the roles of one level and marks them as links without hover', () => {
 		const support = makeRole('support', 'Support Desk', RANKS.user);
 		const body = renderCard('reviewer', { roles: [...ROLES, support] });
-		expect(visibleText(body)).toContain('User / Support Desk');
+		expect(textOf(body)).toContain('User / Support Desk');
 		expect(body).toMatch(/<span[^>]*aria-hidden="true"[^>]*>\/<\/span>/);
 		const link = body.match(/<a [^>]*href="\/admin\/roles\/support"[^>]*>/)?.[0] ?? '';
 		expect(link).toMatch(/class="[^"]*\bunderline\b/);
@@ -235,7 +227,7 @@ describe('RolePositionCard', () => {
 	it('marks this role and the caller level as the roles page does', () => {
 		const body = renderCard('reviewer');
 		const own = body.slice(body.indexOf('aria-current="true"'));
-		expect(visibleText(own.slice(0, own.indexOf('</li>')))).toContain('Reviewer This role');
+		expect(textOf(own.slice(0, own.indexOf('</li>')))).toContain('Reviewer This role');
 
 		// The You pin sits on RoleManager's level: the held role at the caller pin rank, not User.
 		const manager = body.slice(body.lastIndexOf('<li', body.indexOf('/admin/roles/role-manager')));
@@ -249,7 +241,7 @@ describe('RolePositionCard', () => {
 		const body = renderCard('reviewer', { roles: [...ROLES, peer] });
 		const own = body.slice(body.indexOf('aria-current="true"'));
 		const row = own.slice(0, own.indexOf('</li>'));
-		expect(visibleText(row)).toContain('Reviewer This role / Peer');
+		expect(textOf(row)).toContain('Reviewer This role / Peer');
 		// The name and the marker share one entry, which closes before the slash and the next role.
 		const entry = row.match(
 			/<span class="inline-flex[^"]*"><span[^>]*>Reviewer<\/span>[\s\S]*?<\/span>/
@@ -300,7 +292,7 @@ describe('RolePositionCard', () => {
 		// It follows the RoleManager link, inside the same entry, with the same screen reader text.
 		const link = card.indexOf('/admin/roles/role-manager');
 		const entry = card.slice(link, card.indexOf('</span>', card.indexOf('sr-only', link)));
-		expect(visibleText(`<a href="${entry}`)).toContain('RoleManager You : You hold this role');
+		expect(textOf(`<a href="${entry}`)).toContain('RoleManager You : You hold this role');
 	});
 
 	it('closes the caller level with the You badge when its held role is not named', () => {
@@ -312,13 +304,13 @@ describe('RolePositionCard', () => {
 		const body = renderCard('user', { roles, authority });
 		const row = body.slice(body.lastIndexOf('<li', body.indexOf('No authority</span>')));
 		const level = row.slice(0, row.indexOf('</li>'));
-		expect(visibleText(level)).toMatch(/\+\d more You$/);
+		expect(textOf(level)).toMatch(/\+\d more You$/);
 		expect(level).toContain('ms-auto');
 		expect(level).not.toContain('You hold this role');
 	});
 
 	it('names the impact of the role in words', () => {
-		const text = visibleText(renderCard('reviewer'));
+		const text = textOf(renderCard('reviewer'));
 		expect(text).toContain(
 			'Users whose highest role is Reviewer outrank users whose highest role is User or Draft.'
 		);
@@ -326,7 +318,7 @@ describe('RolePositionCard', () => {
 	});
 
 	it('says more levels are hidden above the No authority level, never under it', () => {
-		const text = visibleText(renderCard('admin'));
+		const text = textOf(renderCard('admin'));
 		const more = text.indexOf('More levels below');
 		expect(more).toBeGreaterThan(-1);
 		expect(more).toBeLessThan(text.indexOf('No authority Draft'));
@@ -336,7 +328,7 @@ describe('RolePositionCard', () => {
 		const drafts = ['A', 'B', 'C', 'D', 'E'].map((name) =>
 			makeRole(`draft-${name}`, `Draft ${name}`, 0)
 		);
-		const text = visibleText(renderCard('user', { roles: [...ROLES, ...drafts] }));
+		const text = textOf(renderCard('user', { roles: [...ROLES, ...drafts] }));
 		expect(text).toContain('No authority Draft / Draft A / Draft B +3 more');
 		expect(text).not.toContain('Draft E');
 	});

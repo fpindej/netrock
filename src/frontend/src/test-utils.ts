@@ -2,7 +2,7 @@
  * Shared test utilities for route and component tests.
  *
  * Provides a mock user constant, a factory for building mock ServerLoadEvent
- * objects, and a helper that reads a server-rendered button's classes.
+ * objects, and helpers that read text and button classes from server-rendered markup.
  */
 import { expect, vi } from 'vitest';
 
@@ -77,6 +77,22 @@ export function createMockLoadEvent(overrides: Record<string, unknown> = {}) {
 		parent: vi.fn().mockResolvedValue({}),
 		...overrides
 	};
+}
+
+/** A comment, a tag (a quoted attribute value may contain `>`) or a run of text. */
+const MARKUP_TOKEN = /<!--[\s\S]*?-->|<(?:[^>"']|"[^"]*"|'[^']*')*>|[^<]+/g;
+
+/**
+ * The text of server-rendered markup, screen reader only text included, with whitespace
+ * collapsed. `separator` replaces each comment and tag: pass `''` to read inline elements as one
+ * phrase. For test assertions only: this is not an HTML sanitizer.
+ */
+export function textOf(html: string, separator = ' '): string {
+	return (html.match(MARKUP_TOKEN) ?? [])
+		.map((token) => (token.startsWith('<') ? separator : token))
+		.join('')
+		.replace(/\s+/g, ' ')
+		.trim();
 }
 
 /**

@@ -276,7 +276,11 @@ it('ignores a stored edit that is not a pair of strings', () => {
 	const form = mountRole();
 	form.values.name = 'Helpdesk';
 	form.persist();
-	for (const [key, raw] of stored) stored.set(key, raw.replace('Support', 'x').replace('[', '{'));
+	for (const [key, raw] of stored) {
+		const draft = JSON.parse(raw) as { values: Record<string, string> };
+		draft.values.name = JSON.stringify([ROLE.name, 1]);
+		stored.set(key, JSON.stringify(draft));
+	}
 
 	expect(mountRole().values).toEqual(ROLE);
 });
