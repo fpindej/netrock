@@ -5,6 +5,7 @@
 	import { page } from '$app/state';
 	import { refreshAll } from '$app/navigation';
 	import { healthState } from '#lib/state';
+	import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
 
 	let { children, data } = $props();
 
@@ -31,6 +32,8 @@
 			<EmailVerificationBanner />
 		{/if}
 		<div
+			id={MAIN_CONTENT_ID}
+			tabindex="-1"
 			class="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))] lg:gap-6 lg:p-6 lg:pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))]"
 		>
 			{#key page.url.pathname}

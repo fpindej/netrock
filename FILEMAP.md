@@ -135,6 +135,7 @@ Quick-reference for "when you change X, also update Y" and "where does X live?"
 |---|---|
 | **`#lib/utils/permissions.ts`** (add permission, change `hasPermission`) | Backend `AppPermissions.cs` must have matching constant; update components checking that permission; `hasPermission` is an exact match with no `*` fallback, so it relies on `/users/me` expanding the platform operator role (Platform scope plus grants-all, today Superuser) to `AppPermissions.All` (`UserService.ToPublicPermissions`, pinned by `RoleAuthorityParityTests.CurrentUser_Permissions_MatchBaseline`) |
 | **`#lib/utils/form-draft.ts`** (`createFormDraft` - sessionStorage drafts with TTL and field allow-list; `removeLegacyFormDrafts` - removes old localStorage draft keys unread) | `#lib/components/auth/register-draft.ts` (`registerFormDraft`: names only, 30-minute TTL); `RegisterForm.svelte` (the load in `onMount` must run before the save `$effect`); root `routes/+layout.svelte` (removes the legacy `register-form-draft` localStorage key on every app start, drop that call a few releases after #624; calls `registerFormDraft.load()` so an expired draft is purged on every app start); load and save schedule removal of a live draft when its TTL ends, so expiry does not depend on the form being opened again; never add email, phone, password or other secrets to a draft's `fields`; browser tab restore can bring sessionStorage back, so the TTL is the only real limit; `form-draft.test.ts` |
+| **`#lib/utils/navigation-focus.ts`** (`MAIN_CONTENT_ID`, `shouldFocusPage`, `focusPage`) | Root `routes/+layout.svelte` (skip link, `afterNavigate`); every layout needs exactly one `MAIN_CONTENT_ID` target with `tabindex="-1"`: `(app)/+layout.svelte`, `AuthShell.svelte`, `+error.svelte`; the `#main-content` outline rule in `styles/base.css`; `navigation-focus.test.ts` |
 | **`App.PageState.loginEmail`** (`src/app.d.ts`; the register to login email handoff, kept out of the URL so the email never reaches history URLs, access logs or `Referer`) | `#lib/components/auth/login-handoff.ts` (`goToLoginWithEmail`, `login-handoff.test.ts`), called by `RegisterForm.svelte`; `routes/(public)/login/+page.svelte` reads it once and passes it to `LoginForm` as `prefillEmail`, then clears it with its shallow cleanup `goto`; the login server load never reads an email from the URL (`page.server.test.ts`) |
 | **`v1.d.ts`** (regenerated) | Type aliases in `#lib/types/index.ts`, any component using changed schemas |
 | **`#lib/api/client.ts`** | Every component using `browserClient` or `createApiClient` |
@@ -238,7 +239,7 @@ src/frontend/src/
   lib/components/ui/{component}/  (shadcn - generated)
   lib/state/        {feature}.svelte.ts
   lib/types/        index.ts (type aliases)
-  lib/utils/        ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, role-ladder.ts, role-placement.ts, role-drag.ts, role-position.ts, role-assignment.ts, jobs.ts, form-draft.ts
+  lib/utils/        ui.ts (cn()), permissions.ts, audit.ts, platform.ts, roles.ts, role-ladder.ts, role-placement.ts, role-drag.ts, role-position.ts, role-assignment.ts, jobs.ts, form-draft.ts, navigation-focus.ts
   messages/         {locale}/*.json (core, dashboard, auth, admin, jobs, audit, 2fa, oauth, avatars)
   routes/(app)/     {feature}/+page.svelte, +page.server.ts
   routes/(public)/  login/+page.svelte

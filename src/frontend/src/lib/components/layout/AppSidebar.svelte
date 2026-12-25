@@ -70,9 +70,9 @@
 	<Sidebar.Header>
 		<Sidebar.Menu>
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton size="lg">
+				<Sidebar.MenuButton size="lg" onclick={handleNavigate}>
 					{#snippet child({ props })}
-						<a href={resolve(routes.dashboard)} onclick={handleNavigate} {...props}>
+						<a href={resolve(routes.dashboard)} {...props}>
 							<div
 								class="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"
 							>
@@ -115,11 +115,14 @@
 				<Sidebar.Menu>
 					{#each items as item (item.path)}
 						<Sidebar.MenuItem>
-							<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item)}>
+							<Sidebar.MenuButton
+								tooltipContent={item.title()}
+								isActive={isActive(item)}
+								onclick={handleNavigate}
+							>
 								{#snippet child({ props })}
 									<a
 										href={resolve(item.path)}
-										onclick={handleNavigate}
 										aria-current={isActive(item) ? 'page' : undefined}
 										{...props}
 									>
@@ -140,11 +143,14 @@
 					<Sidebar.Menu>
 						{#each section.items as item (item.path)}
 							<Sidebar.MenuItem>
-								<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item)}>
+								<Sidebar.MenuButton
+									tooltipContent={item.title()}
+									isActive={isActive(item)}
+									onclick={handleNavigate}
+								>
 									{#snippet child({ props })}
 										<a
 											href={resolve(item.path)}
-											onclick={handleNavigate}
 											aria-current={isActive(item) ? 'page' : undefined}
 											{...props}
 										>

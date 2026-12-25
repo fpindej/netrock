@@ -15,4 +15,8 @@
 	:focus-visible {
 		@apply outline-2 outline-ring/50;
 	}
+
+	#main-content:focus-visible {
+		outline-offset: -2px;
+	}
 }
