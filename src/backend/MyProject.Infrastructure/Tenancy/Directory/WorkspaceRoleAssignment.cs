@@ -1,0 +1,14 @@
+namespace MyProject.Infrastructure.Tenancy.Directory;
+
+/// <summary>Both ends of an assignment must belong to the same workspace.</summary>
+internal sealed class WorkspaceRoleAssignment
+{
+    /// <summary>Workspace that owns this record.</summary>
+    public required Guid TenantId { get; init; }
+
+    /// <summary>Membership receiving the role.</summary>
+    public required Guid MembershipId { get; init; }
+
+    /// <summary>Role within the same workspace.</summary>
+    public required Guid RoleId { get; init; }
+}
