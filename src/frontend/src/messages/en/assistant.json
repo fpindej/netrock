@@ -71,6 +71,8 @@
 	"admin_assistant_chooseProvider": "Select a provider",
 	"admin_assistant_chooseModel": "Select a model",
 	"admin_assistant_apiKey": "API key",
+	"admin_assistant_setupTitle": "Set up the assistant",
+	"admin_assistant_setupHint": "Choose a provider to see its models and enter your API key. After saving, you can turn on the assistant.",
 	"admin_assistant_firstKey": "This key is encrypted before storage. Saving it leaves chat off.",
 	"admin_assistant_saveFirst": "Save connection and key",
 	"admin_assistant_noKey": "No usable key. Save an approved connection and add a key to enable help.",

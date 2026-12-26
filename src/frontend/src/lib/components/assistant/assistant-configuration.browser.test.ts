@@ -1,3 +1,5 @@
+import { refreshAll } from '$app/navigation';
+import axe from 'axe-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -213,7 +215,12 @@ it('binds the first key to the chosen provider without enabling chat or contacti
 		config: initial,
 		settings: { isEnabled: false, availability: 'NotConfigured', configuration: initial }
 	});
-	await expect.element(screen.getByRole('switch')).toBeDisabled();
+	await expect
+		.element(screen.getByRole('heading', { name: m.admin_assistant_setupTitle() }))
+		.toBeVisible();
+	expect(screen.getByRole('switch').query()).toBeNull();
+	expect(document.getElementById('assistant-key')).toBeNull();
+	expect(document.getElementById('assistant-model')).toBeNull();
 	const picker = screen.getByLabelText('Provider', { exact: true });
 	await picker.click();
 	await userEvent.keyboard('{Home}{Enter}');
@@ -234,4 +241,102 @@ it('binds the first key to the chosen provider without enabling chat or contacti
 	});
 	expect(post).not.toHaveBeenCalled();
 	await expect.element(input).toHaveValue('');
+});
+
+it.each([
+	{ width: 320, locale: 'cs' },
+	{ width: 1280, locale: 'en' }
+] as const)('guides first setup in $locale at $width px', async ({ width, locale }) => {
+	await page.viewport(width, 800);
+	overwriteGetLocale(() => locale);
+	document.documentElement.dataset.palette = 'iris';
+	document.body.style.padding = width < 640 ? '16px' : '36px';
+	const initial = {
+		...config,
+		provider: '',
+		selectedModel: '',
+		hasKey: false,
+		keyProviders: [],
+		usedToday: 0,
+		providers: { Anthropic: ['claude-haiku-4-5-20251001'], OpenAI: ['gpt-4.1-mini'] }
+	};
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: false, availability: 'NotConfigured', configuration: initial }
+	});
+	await expect.element(screen.getByText(m.admin_assistant_setupHint())).toBeVisible();
+	const picker = screen.getByLabelText(m.admin_assistant_provider(), { exact: true });
+	await expect.element(picker).toBeEnabled();
+	await document.fonts.ready;
+	if (import.meta.env.VITE_WORKSPACE_SCREENSHOTS === '1')
+		await page.screenshot({ path: '../../../../test-results/workspace/setup-' + locale + '.png' });
+	await picker.click();
+	await userEvent.keyboard('{Home}{Enter}');
+	await expect
+		.element(screen.getByLabelText(m.admin_assistant_key({ provider: 'Anthropic' })))
+		.toBeEnabled();
+	await expect.element(screen.getByRole('listbox')).not.toBeInTheDocument();
+	const { violations } = await axe.run(document.body);
+	expect(
+		violations.filter((v) => v.impact === 'critical' || v.impact === 'serious').map((v) => v.id)
+	).toEqual([]);
+	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+	if (import.meta.env.VITE_WORKSPACE_SCREENSHOTS === '1')
+		await page.screenshot({
+			path: '../../../../test-results/workspace/setup-selected-' + locale + '.png'
+		});
+});
+
+it('keeps the server restriction visible instead of offering first setup', async () => {
+	const initial = { ...config, provider: '', selectedModel: '', hasKey: false, keyProviders: [] };
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: false, availability: 'DisabledByEnvironment', configuration: initial }
+	});
+	await expect
+		.element(screen.getByText(m.admin_assistant_status_disabledByEnvironment()))
+		.toBeVisible();
+	await expect.element(screen.getByRole('switch')).toBeDisabled();
+	expect(screen.getByText(m.admin_assistant_setupHint()).query()).toBeNull();
+});
+
+it('allows turning off a stored switch even without a connection', async () => {
+	const initial = { ...config, provider: '', selectedModel: '', hasKey: false, keyProviders: [] };
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: true, availability: 'NotConfigured', configuration: initial }
+	});
+	await expect.element(screen.getByRole('switch')).toBeEnabled();
+	await expect.element(screen.getByRole('switch')).toBeChecked();
+});
+
+it('focuses the off switch when the first saved revision replaces setup', async () => {
+	vi.spyOn(browserClient, 'PUT').mockResolvedValue({
+		response: new Response(null, { status: 204 })
+	} as Awaited<ReturnType<typeof browserClient.PUT>>);
+	vi.spyOn(toast, 'success').mockReturnValue('ok');
+	const initial = {
+		...config,
+		provider: '',
+		selectedModel: '',
+		hasKey: false,
+		keyProviders: [],
+		revision: 'initial'
+	};
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: false, availability: 'NotConfigured', configuration: initial }
+	});
+	vi.mocked(refreshAll).mockImplementationOnce(async () => {
+		await screen.unmount();
+		await show({ isEnabled: false, availability: 'TurnedOff' });
+	});
+	await screen.getByLabelText('Provider', { exact: true }).click();
+	await userEvent.keyboard('{Home}{Enter}');
+	const field = screen.getByLabelText('New API key for Gateway');
+	await expect.element(field).toHaveAccessibleDescription(m.admin_assistant_firstKey());
+	await field.fill('test-only');
+	await userEvent.keyboard('{Enter}');
+	await expect.element(page.getByRole('switch')).toHaveFocus();
+	await expect.element(page.getByRole('switch')).not.toBeChecked();
 });
