@@ -65,9 +65,7 @@
 	});
 
 	function focusComposer() {
-		dialog
-			?.querySelector<HTMLElement>('textarea:enabled, button[data-stop]')
-			?.focus({ preventScroll: true });
+		dialog?.querySelector<HTMLElement>('textarea:enabled, button[data-stop]')?.focus();
 	}
 
 	async function show() {

@@ -178,3 +178,21 @@ it('revokes a secondary deployment key without changing the default or sending a
 		body: { revision: config.revision, provider: 'Second', revoke: true }
 	});
 });
+
+it('wraps a retained provider name and returns focus to its revoke button after cancelling', async () => {
+	await page.viewport(320, 680);
+	overwriteGetLocale(() => 'cs');
+	document.body.style.padding = '16px';
+	const provider = 'W'.repeat(128);
+	const configuration = { ...config, keyProviders: [config.provider, provider] };
+	const screen = await render(AssistantConfiguration, {
+		config: configuration,
+		settings: { isEnabled: true, availability: 'Available', configuration }
+	});
+	const revoke = screen.getByRole('button', { name: m.admin_assistant_revokeNamed({ provider }) });
+	await revoke.click();
+	await expect.element(screen.getByRole('button', { name: m.common_cancel() })).toHaveFocus();
+	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+	await userEvent.keyboard('{Enter}');
+	await expect.element(revoke).toHaveFocus();
+});

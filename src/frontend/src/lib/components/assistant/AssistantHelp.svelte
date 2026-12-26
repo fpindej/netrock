@@ -167,7 +167,7 @@
 		conversations = false;
 		void tick().then(() => {
 			document.getElementById(questionId)?.focus();
-			if (transcript) transcript.scrollTop = transcript.scrollHeight;
+			transcript?.querySelector('[data-latest]')?.scrollIntoView({ block: 'nearest' });
 		});
 	}
 	let trimmed = $derived(question.trim());
@@ -360,7 +360,7 @@
 </script>
 
 <section
-	class="flex h-full min-h-0 flex-col gap-3 text-sm [@media(max-height:30rem)]:gap-1"
+	class="relative flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain text-sm [@media(max-height:30rem)]:gap-1"
 	aria-labelledby={titleId}
 >
 	<header class="flex min-h-11 shrink-0 items-center gap-2">
@@ -464,7 +464,7 @@
 
 		<div
 			bind:this={transcript}
-			class="min-h-0 flex-1 [scrollbar-width:none] space-y-4 overflow-y-auto overscroll-contain"
+			class="min-h-40 flex-1 [scrollbar-width:none] space-y-4 overflow-y-auto [@media(max-height:30rem)]:flex-none"
 		>
 			<p id={hintId} class="text-sm text-muted-foreground">
 				{conversationId
