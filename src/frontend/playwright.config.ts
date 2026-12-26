@@ -10,7 +10,9 @@ export default defineConfig({
 	forbidOnly: Boolean(process.env.CI),
 	// A flaky test must fail, not pass on the second try.
 	retries: 0,
-	timeout: 60_000,
+	// The first tests on a freshly started stack wait for Vite to compile every page they open. A
+	// stuck step still fails early, on its own shorter timeout.
+	timeout: 120_000,
 	expect: { timeout: 10_000 },
 	reporter: process.env.CI ? [['list'], ['github']] : 'list',
 	use: {
