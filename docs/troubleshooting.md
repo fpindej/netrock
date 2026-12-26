@@ -259,7 +259,7 @@ Session details: [Security](security.md).
 
 1. Run one API instance. With several, allow up to 5 minutes (see [Before You Ship](before-you-ship.md#running-more-than-one-api-instance)).
 2. In a custom client, refresh the access token on `auth_not_authenticated`.
-3. Platform permissions (`jobs.*`, `oauth_providers.*`) never take effect on a tenant role; only the Superuser, the platform operator, holds them. See [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
+3. Platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`) never take effect on a tenant role; only the Superuser, the platform operator, holds them. See [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
 
 ---
 
@@ -349,7 +349,7 @@ A `403` ProblemDetails with `Cross-origin requests are not allowed`.
 
 ### Which user should I log in as?
 
-The Superuser seeded from `Seed:Users` in `appsettings.Development.json`, set at initialization (defaults: `superuser@test.com` / `Superuser123!`). It is for local development only. It is the platform operator, the only role that sees the Platform section of the admin UI (background jobs, OAuth providers); an Admin sees only Administration (users, roles). The API never assigns the Superuser role, so add more operators through `Seed:Users`. Create users with lower roles to test authorization; see [Security](security.md).
+The Superuser seeded from `Seed:Users` in `appsettings.Development.json`, set at initialization (defaults: `superuser@test.com` / `Superuser123!`). It is for local development only. It is the platform operator, the only role that sees the Platform section of the admin UI (background jobs, OAuth providers, audit log); an Admin sees only Administration (users, roles). The API never assigns the Superuser role, so add more operators through `Seed:Users`. Create users with lower roles to test authorization; see [Security](security.md).
 
 ### Where are the logs?
 

@@ -188,7 +188,7 @@ Nobody outranks the Superuser, so the API never assigns it: operators come from 
 
 - **Server-side masking.** Email and phone are visible only with `users.view_pii`; everyone else gets masked values (`j***@g***.com`, `***`). Users always see their own data.
 - **No PII oracles.** Without `users.view_pii`, admin user search matches only first and last name and orders by last name, first name and id, so neither count nor order reveals whether an email has an account (`AdminUserQueryExtensions`).
-- **Free-text audit reasons.** The reason an admin types when disabling someone's two-factor authentication can contain personal data, so the user audit trail returns that event without `metadata` unless the caller holds `users.view_pii` or reads their own trail.
+- **Free-text audit reasons.** The reason an admin types when disabling someone's two-factor authentication can contain personal data, so the user audit trail returns that event without `metadata` unless the caller holds `users.view_pii` or reads their own trail. The audit log across all users applies the same rule with no own-event exception.
 - **Logs.** The request-completion log omits the query string (it can carry PII such as an admin search term), and log events name the acting user by id only. See [Actors in logs](#actors-in-logs).
 - **Tokens.** The access token carries the user's email claim.
 
@@ -348,7 +348,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 
 ### Role and permission scope
 
-- Every role is `Tenant` or `Platform` scope, and every permission class declares its scope with `[PermissionScope]`. `jobs.*` and `oauth_providers.*` are platform; `users.*` and `roles.*` are tenant. Custom roles are always tenant.
+- Every role is `Tenant` or `Platform` scope, and every permission class declares its scope with `[PermissionScope]`. `jobs.*`, `oauth_providers.*` and `audit.*` are platform; `users.*` and `roles.*` are tenant. Custom roles are always tenant.
 - A tenant role never grants a platform permission: the API rejects the assignment, and every reader of stored role claims applies `RolePermissionPolicy.Effective`, which also drops unknown values.
 - The Superuser gets a single wildcard `*` claim at token generation instead of stored permissions.
 
@@ -421,6 +421,7 @@ Rules across them:
 - **Wildcard.** `*` is synthesized only for the operator role and never stored. Only the access token carries it: `/users/me` expands it and no role response contains it, so the frontend's exact-match check never sees it.
 - **Rank.** A user's rank is the highest across all their roles, platform and tenant, and every comparison reads it.
 - **User audit trail.** `GET /api/v1/admin/users/{id}/audit` (`users.view`) returns 404 (`admin_user_not_found`) for an unknown or deleted user, always allows your own trail, and otherwise requires a rank strictly above the user's (403, `admin_hierarchy_insufficient`).
+- **Audit log.** `GET /api/v1/admin/audit` (`audit.view`, platform scope) reads every user's events, so it skips the per-user rank check and is never reachable through `users.view`. Filters (actor, action, target type and id, inclusive `from`/`to`) combine with AND; events are newest first with the id breaking ties. Its query input takes filters as optional properties, so a tenant filter can be added without breaking callers once audit events carry a tenant.
 - **System role permission sets.** Editing `Admin` and `User` permission sets is documented as a platform action, but today only the role management rule governs it, so an `Admin` with `roles.manage` can still edit `User`.
 - **Operator elevation.** Today the wildcard covers every permission and a platform rank outranks every tenant role.
 - **No ad-hoc operator bypass.** No authority decision checks a role name or lets the operator skip a check, and `UserAuthority` has no "is operator" flag.
