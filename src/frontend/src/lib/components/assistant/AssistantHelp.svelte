@@ -369,7 +369,7 @@
 </script>
 
 <section
-	class="[container-type:size] relative flex h-full min-h-0 [scrollbar-width:none] flex-col gap-3 overflow-y-auto overscroll-contain text-sm [@media(max-height:30rem)]:gap-1"
+	class="relative flex h-full min-h-0 [scrollbar-width:none] flex-col gap-3 overflow-y-auto overscroll-contain text-sm [@media(max-height:30rem)]:gap-1"
 	aria-labelledby={titleId}
 >
 	<header class="flex min-h-11 shrink-0 items-center gap-2">

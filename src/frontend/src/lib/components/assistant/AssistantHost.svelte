@@ -238,7 +238,7 @@
 					event.preventDefault();
 					void close();
 				}}
-				class="max-h-none overflow-hidden bg-card text-card-foreground {expanded
+				class="[container-type:size] max-h-none overflow-hidden bg-card text-card-foreground {expanded
 					? 'static mx-auto my-0 min-h-0 w-full max-w-5xl flex-1 rounded-2xl border p-3 shadow-card sm:p-5 lg:px-8 lg:py-6'
 					: 'fixed inset-0 z-40 m-0 h-dvh w-full max-w-none p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] shadow-2xl md:inset-auto md:end-6 md:bottom-6 md:h-[min(40rem,calc(100dvh-3rem))] md:w-[25rem] md:rounded-2xl md:border md:p-5'}"
 			>
