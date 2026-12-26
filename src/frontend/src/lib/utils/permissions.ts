@@ -24,6 +24,9 @@ export const Permissions = {
 	OAuthProviders: {
 		View: 'oauth_providers.view',
 		Manage: 'oauth_providers.manage'
+	},
+	Audit: {
+		View: 'audit.view'
 	}
 } as const;
 

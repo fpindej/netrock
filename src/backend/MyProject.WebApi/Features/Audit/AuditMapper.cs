@@ -2,6 +2,7 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Audit.Dtos;
 using MyProject.WebApi.Features.Audit.Dtos;
 using MyProject.WebApi.Features.Audit.Dtos.ListAuditEvents;
+using MyProject.WebApi.Features.Audit.Dtos.SearchAuditEvents;
 
 namespace MyProject.WebApi.Features.Audit;
 
@@ -22,6 +23,22 @@ internal static class AuditMapper
         TargetEntityId = output.TargetEntityId,
         Metadata = output.Metadata,
         CreatedAt = output.CreatedAt
+    };
+
+    /// <summary>
+    /// Maps a <see cref="SearchAuditEventsRequest"/> to an <see cref="AuditEventFilterInput"/>, converting the
+    /// date range to UTC.
+    /// </summary>
+    public static AuditEventFilterInput ToInput(this SearchAuditEventsRequest request) => new()
+    {
+        ActorUserId = request.ActorUserId,
+        Action = request.Action,
+        TargetEntityType = request.TargetEntityType,
+        TargetEntityId = request.TargetEntityId,
+        From = request.From?.UtcDateTime,
+        To = request.To?.UtcDateTime,
+        PageNumber = request.PageNumber,
+        PageSize = request.PageSize
     };
 
     /// <summary>

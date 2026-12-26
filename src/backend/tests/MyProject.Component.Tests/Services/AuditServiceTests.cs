@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Features.Audit;
+using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Audit.Services;
@@ -268,6 +269,183 @@ public class AuditServiceTests : IDisposable
 
         Assert.Equal(5, result.TotalCount);
         Assert.Equal(2, result.Events.Count);
+    }
+
+    #endregion
+
+    #region ListAuditEventsAsync
+
+    private async Task<AuditEvent> SeedEvent(string action, Guid? userId = null, string? targetType = null,
+        Guid? targetId = null, int minutes = 0, Guid? id = null)
+    {
+        var auditEvent = new AuditEvent
+        {
+            Id = id ?? Guid.NewGuid(),
+            UserId = userId,
+            Action = action,
+            TargetEntityType = targetType,
+            TargetEntityId = targetId,
+            CreatedAt = FixedUtcNow.AddMinutes(minutes)
+        };
+        _dbContext.AuditEvents.Add(auditEvent);
+        await _dbContext.SaveChangesAsync();
+        return auditEvent;
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_NoFilters_ReturnsEveryUsersEventsNewestFirst()
+    {
+        await SeedEvent(AuditActions.LoginSuccess, Guid.NewGuid(), minutes: 1);
+        await SeedEvent(AuditActions.LoginFailure, minutes: 3);
+        await SeedEvent(AuditActions.AdminCreateRole, Guid.NewGuid(), AuditTargetTypes.Role, Guid.NewGuid(), minutes: 2);
+
+        var result = await _sut.ListAuditEventsAsync(new AuditEventFilterInput());
+
+        Assert.Equal(3, result.TotalCount);
+        Assert.Equal(
+            [AuditActions.LoginFailure, AuditActions.AdminCreateRole, AuditActions.LoginSuccess],
+            result.Events.Select(e => e.Action));
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_EqualTimestamps_BreaksTiesByIdDescending()
+    {
+        var low = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var mid = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var high = Guid.Parse("00000000-0000-0000-0000-000000000003");
+        await SeedEvent(AuditActions.Logout, id: mid);
+        await SeedEvent(AuditActions.Logout, id: high);
+        await SeedEvent(AuditActions.Logout, id: low);
+
+        var first = await _sut.ListAuditEventsAsync(new AuditEventFilterInput { PageNumber = 1, PageSize = 2 });
+        var second = await _sut.ListAuditEventsAsync(new AuditEventFilterInput { PageNumber = 2, PageSize = 2 });
+
+        Assert.Equal([high, mid], first.Events.Select(e => e.Id));
+        Assert.Equal([low], second.Events.Select(e => e.Id));
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_Paginates()
+    {
+        for (var i = 0; i < 7; i++)
+        {
+            await SeedEvent(AuditActions.LoginSuccess, Guid.NewGuid(), minutes: i);
+        }
+
+        var result = await _sut.ListAuditEventsAsync(new AuditEventFilterInput { PageNumber = 3, PageSize = 3 });
+
+        Assert.Equal(7, result.TotalCount);
+        Assert.Equal(3, result.PageNumber);
+        Assert.Equal(3, result.PageSize);
+        var last = Assert.Single(result.Events);
+        Assert.Equal(FixedUtcNow, last.CreatedAt);
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_ActorFilter_MatchesOnlyEventsTheUserPerformed()
+    {
+        var actor = Guid.NewGuid();
+        await SeedEvent(AuditActions.LoginSuccess, actor);
+        // Targeting the user is not performing: unlike the user trail, the actor filter ignores targets
+        await SeedEvent(AuditActions.AdminLockUser, Guid.NewGuid(), AuditTargetTypes.User, actor);
+        await SeedEvent(AuditActions.LoginSuccess, Guid.NewGuid());
+
+        var result = await _sut.ListAuditEventsAsync(new AuditEventFilterInput { ActorUserId = actor });
+
+        var only = Assert.Single(result.Events);
+        Assert.Equal(actor, only.UserId);
+        Assert.Equal(1, result.TotalCount);
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_TargetFilters_MatchTypeAndId()
+    {
+        var id = Guid.NewGuid();
+        await SeedEvent(AuditActions.AdminUpdateRole, Guid.NewGuid(), AuditTargetTypes.Role, id);
+        await SeedEvent(AuditActions.AdminLockUser, Guid.NewGuid(), AuditTargetTypes.User, id);
+        await SeedEvent(AuditActions.AdminDeleteRole, Guid.NewGuid(), AuditTargetTypes.Role, Guid.NewGuid());
+
+        var byType = await _sut.ListAuditEventsAsync(new AuditEventFilterInput
+        {
+            TargetEntityType = AuditTargetTypes.Role
+        });
+        var byId = await _sut.ListAuditEventsAsync(new AuditEventFilterInput { TargetEntityId = id });
+        var both = await _sut.ListAuditEventsAsync(new AuditEventFilterInput
+        {
+            TargetEntityType = AuditTargetTypes.Role,
+            TargetEntityId = id
+        });
+
+        Assert.Equal(2, byType.TotalCount);
+        Assert.Equal(2, byId.TotalCount);
+        Assert.Equal(AuditActions.AdminUpdateRole, Assert.Single(both.Events).Action);
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_DateRange_IsInclusive()
+    {
+        await SeedEvent(AuditActions.Logout, minutes: -1);
+        await SeedEvent(AuditActions.LoginSuccess, minutes: 0);
+        await SeedEvent(AuditActions.ProfileUpdate, minutes: 5);
+        await SeedEvent(AuditActions.Logout, minutes: 10);
+        await SeedEvent(AuditActions.Logout, minutes: 11);
+
+        var result = await _sut.ListAuditEventsAsync(new AuditEventFilterInput
+        {
+            From = FixedUtcNow,
+            To = FixedUtcNow.AddMinutes(10)
+        });
+
+        Assert.Equal(3, result.TotalCount);
+        Assert.All(result.Events, e =>
+            Assert.InRange(e.CreatedAt, FixedUtcNow, FixedUtcNow.AddMinutes(10)));
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_CombinedFilters_AllMustMatch()
+    {
+        var actor = Guid.NewGuid();
+        var role = Guid.NewGuid();
+        var match = await SeedEvent(AuditActions.AdminSetRolePermissions, actor, AuditTargetTypes.Role, role, 5);
+        // Each of these misses exactly one filter
+        await SeedEvent(AuditActions.AdminSetRolePermissions, Guid.NewGuid(), AuditTargetTypes.Role, role, 5);
+        await SeedEvent(AuditActions.AdminUpdateRole, actor, AuditTargetTypes.Role, role, 5);
+        await SeedEvent(AuditActions.AdminSetRolePermissions, actor, AuditTargetTypes.User, role, 5);
+        await SeedEvent(AuditActions.AdminSetRolePermissions, actor, AuditTargetTypes.Role, Guid.NewGuid(), 5);
+        await SeedEvent(AuditActions.AdminSetRolePermissions, actor, AuditTargetTypes.Role, role, 60);
+        await SeedEvent(AuditActions.AdminSetRolePermissions, actor, AuditTargetTypes.Role, role, -60);
+
+        var result = await _sut.ListAuditEventsAsync(new AuditEventFilterInput
+        {
+            ActorUserId = actor,
+            Action = AuditActions.AdminSetRolePermissions,
+            TargetEntityType = AuditTargetTypes.Role,
+            TargetEntityId = role,
+            From = FixedUtcNow,
+            To = FixedUtcNow.AddMinutes(30)
+        });
+
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(match.Id, Assert.Single(result.Events).Id);
+    }
+
+    [Fact]
+    public async Task ListAuditEventsAsync_ReturnsMetadataUnmasked()
+    {
+        // Masking is the caller's job (the controller), so the service returns stored metadata as is
+        _dbContext.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            UserId = Guid.NewGuid(),
+            Action = AuditActions.AdminDisableTwoFactor,
+            Metadata = """{"reason":"Lost phone"}""",
+            CreatedAt = FixedUtcNow
+        });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _sut.ListAuditEventsAsync(new AuditEventFilterInput());
+
+        Assert.Equal("""{"reason":"Lost phone"}""", Assert.Single(result.Events).Metadata);
     }
 
     #endregion

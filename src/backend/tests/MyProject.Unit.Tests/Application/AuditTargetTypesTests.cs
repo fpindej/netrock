@@ -15,4 +15,8 @@ public class AuditTargetTypesTests
         Assert.Equal("User", AuditTargetTypes.User);
         Assert.Equal("Role", AuditTargetTypes.Role);
     }
+
+    [Fact]
+    public void All_ContainsEveryTargetType() =>
+        Assert.Equal([AuditTargetTypes.Role, AuditTargetTypes.User], AuditTargetTypes.All.Order(StringComparer.Ordinal));
 }

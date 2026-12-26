@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace MyProject.Application.Features.Audit;
 
 /// <summary>
@@ -147,4 +149,13 @@ public static class AuditActions
 
     /// <summary>Admin re-registered recurring job definitions (all unless the restore failed part-way).</summary>
     public const string AdminRestoreJobs = "AdminRestoreJobs";
+
+    /// <summary>
+    /// Every action value, discovered from the constants above (ordinal). Used to validate action filters.
+    /// </summary>
+    public static readonly IReadOnlySet<string> All = typeof(AuditActions)
+        .GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Where(f => f is { IsLiteral: true, IsInitOnly: false } && f.FieldType == typeof(string))
+        .Select(f => (string)f.GetRawConstantValue()!)
+        .ToHashSet(StringComparer.Ordinal);
 }

@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace MyProject.Application.Features.Audit;
 
 /// <summary>
@@ -12,4 +14,13 @@ public static class AuditTargetTypes
 
     /// <summary>The audit event targets a role.</summary>
     public const string Role = "Role";
+
+    /// <summary>
+    /// Every target type value, discovered from the constants above (ordinal). Used to validate target type filters.
+    /// </summary>
+    public static readonly IReadOnlySet<string> All = typeof(AuditTargetTypes)
+        .GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Where(f => f is { IsLiteral: true, IsInitOnly: false } && f.FieldType == typeof(string))
+        .Select(f => (string)f.GetRawConstantValue()!)
+        .ToHashSet(StringComparer.Ordinal);
 }

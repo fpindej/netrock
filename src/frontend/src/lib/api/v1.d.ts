@@ -474,6 +474,28 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/audit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Searches the audit log across all users with optional filters.
+		 * @description Set filters combine with AND; `from` and `to` are inclusive. Events are ordered by most recent
+		 *     first, ties broken by event id, so pages are stable. The `metadata` of `AdminDisableTwoFactor`
+		 *     events (the reason an admin typed) is null unless the caller holds `users.view_pii`.
+		 */
+		get: operations['Audit_SearchAuditEvents'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users': {
 		parameters: {
 			query?: never;
@@ -3581,6 +3603,79 @@ export interface operations {
 				};
 			};
 			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	Audit_SearchAuditEvents: {
+		parameters: {
+			query?: {
+				/** @description Only events performed by this user. */
+				actorUserId?: string;
+				/** @description Only events with this action (an audit action name such as AdminSetRolePermissions). */
+				action?: string;
+				/** @description Only events targeting this entity type (User or Role). */
+				targetEntityType?: string;
+				/** @description Only events targeting this entity id. */
+				targetEntityId?: string;
+				/** @description Only events at or after this instant (ISO 8601 with an offset). */
+				from?: string;
+				/** @description Only events at or before this instant (ISO 8601 with an offset). Must not be before from. */
+				to?: string;
+				/** @description The page number to retrieve (1-based). */
+				pageNumber?: number;
+				/** @description The number of items per page (maximum 100). */
+				pageSize?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the matching audit events */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ListAuditEventsResponse'];
+				};
+			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
 				headers: {
 					[name: string]: unknown;
