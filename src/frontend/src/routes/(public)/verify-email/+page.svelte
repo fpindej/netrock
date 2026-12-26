@@ -50,7 +50,14 @@
 </svelte:head>
 
 <AuthShell>
-	<div aria-live="polite">
+	<p class="sr-only" role="status">
+		{status === 'verifying'
+			? m.auth_verifyEmail_verifying()
+			: status === 'success'
+				? m.auth_verifyEmail_successDescription()
+				: errorMessage}
+	</p>
+	<div>
 		{#if status === 'verifying'}
 			<div class="flex flex-col items-center gap-4 py-8">
 				<LoaderCircle class="h-10 w-10 animate-spin text-muted-foreground" />

@@ -115,7 +115,7 @@
 >
 	{#snippet extras()}
 		<div
-			class="group bottom-[max(1rem,env(safe-area-inset-bottom,0px))] mt-3 flex cursor-default items-center gap-2 self-start rounded-lg px-2 py-1.5 text-xs text-muted-foreground/60 transition-all hover:bg-muted/50 hover:text-muted-foreground sm:absolute sm:start-[max(1rem,env(safe-area-inset-left,0px))] sm:mt-0"
+			class="group mt-3 flex cursor-default items-center gap-2 self-start rounded-lg px-2 py-1.5 text-xs text-muted-foreground/60 transition-all hover:bg-muted/50 hover:text-muted-foreground sm:absolute sm:start-[max(1rem,env(safe-area-inset-left,0px))] sm:bottom-[max(1rem,env(safe-area-inset-bottom,0px))] sm:mt-0"
 			title={apiUrl}
 		>
 			<StatusIndicator status={isApiOnline ? 'online' : 'offline'} size="sm" />
@@ -162,7 +162,7 @@
 									<Form.Label>{m.auth_login_password()}</Form.Label>
 									<a
 										href={resolve(routes.forgotPassword)}
-										class="-mt-3 -mb-1 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
+										class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
 									>
 										{m.auth_login_forgotPassword()}
 									</a>
