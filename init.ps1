@@ -915,10 +915,9 @@ function Invoke-ProcessTreeKill {
     try { $null = $Process.WaitForExit(10000) } catch { $null = $_ }
 }
 
-# Read-only probe: in-memory capture, empty stdin, optional timeout. Used for the
-# preflight checks and for git bookkeeping; never writes a file.
+# Capture output in memory with a timeout. Stdin is empty unless a small UTF-8 payload is supplied.
 function Invoke-Probe {
-    param([string]$Command, [string]$Arguments, [string]$WorkingDirectory = '', [hashtable]$Environment = $null, [int]$TimeoutMs = 60000, [System.Text.Encoding]$StdoutEncoding = $null)
+    param([string]$Command, [string]$Arguments, [string]$WorkingDirectory = '', [hashtable]$Environment = $null, [int]$TimeoutMs = 60000, [System.Text.Encoding]$StdoutEncoding = $null, [string]$StdinText = '')
     $result = @{ Code = -1; Out = ''; Err = ''; Missing = $false; TimedOut = $false }
     $exe = Resolve-Exe $Command
     if ($null -eq $exe) { $result.Missing = $true; return $result }
@@ -938,9 +937,17 @@ function Invoke-Probe {
     $p = $null
     try {
         $p = [System.Diagnostics.Process]::Start($psi)
-        try { $p.StandardInput.Close() } catch { $null = $_ }
         $outTask = $p.StandardOutput.ReadToEndAsync()
         $errTask = $p.StandardError.ReadToEndAsync()
+        # Bypass Windows PowerShell's native pipeline and console encoding.
+        $stream = $p.StandardInput.BaseStream
+        try {
+            if ($StdinText) {
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes($StdinText)
+                $stream.Write($bytes, 0, $bytes.Length)
+            }
+        }
+        finally { $stream.Close() }
         if (-not $p.WaitForExit($TimeoutMs)) {
             Invoke-ProcessTreeKill $p
             $result.TimedOut = $true
@@ -2777,8 +2784,8 @@ function Invoke-Main {
     $configured = $false
     try {
         $json = @{ 'Assistant:Enabled' = 'true'; 'Assistant:EncryptionKey' = (Get-RandomSecret) } | ConvertTo-Json -Compress
-        $json | dotnet user-secrets set --id "netrock-$script:UserSecretsId" *> $null
-        $configured = $LASTEXITCODE -eq 0
+        $setup = Invoke-Probe -Command 'dotnet' -Arguments "user-secrets set --id netrock-$script:UserSecretsId" -StdinText $json
+        $configured = $setup.Code -eq 0
     }
     catch { $configured = $false }
     if ($configured) {
