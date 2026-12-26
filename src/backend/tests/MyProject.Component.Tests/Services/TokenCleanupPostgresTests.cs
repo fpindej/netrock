@@ -28,6 +28,15 @@ public class TokenCleanupPostgresTests
             ("used", now.AddHours(1), true)
         })
         {
+            context.Add(new UserSession
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner,
+                CreatedAt = now.AddDays(-1),
+                ExpiresAt = expiry,
+                IsPersistent = false,
+                RevokedAt = used ? now : null
+            });
             context.EmailTokens.Add(new EmailToken
             {
                 UserId = owner,
@@ -68,6 +77,10 @@ public class TokenCleanupPostgresTests
         }
 
         await using var read = database.CreateContext();
+        var sessions = await read.Set<UserSession>().ToListAsync();
+        Assert.Equal(3, sessions.Count);
+        Assert.All(sessions, session => Assert.True(session.ExpiresAt >= cutoff));
+        Assert.Single(sessions, session => session.RevokedAt.HasValue);
         Assert.Equal(["boundary", "live"], await read.EmailTokens.Select(x => x.Token).Order().ToListAsync());
         Assert.Equal(["boundary", "live"], await read.TwoFactorChallenges.Select(x => x.Token).Order().ToListAsync());
         Assert.Equal(["boundary", "live", "used"], await read.RefreshTokens.Select(x => x.Token).Order().ToListAsync());

@@ -135,7 +135,7 @@ Generate and review the additive migration in your initialized application, subs
 dotnet ef migrations add AddUserSessions --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-This creates the empty `auth.Sessions` table. Do not backfill it. New sign-ins add a record. Existing refresh token families, with or without a session ID, keep working without one until they expire.
+This creates the empty `auth.Sessions` table and its indexes. Sign-ins fail if the new API runs without this table. Do not backfill it. New sign-ins add a record. Existing refresh token families, with or without a session ID, keep working without one until they expire.
 
 </details>
 

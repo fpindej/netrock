@@ -27,7 +27,7 @@ A session is a short-lived access token plus a refresh token that rotates on eve
 
 New access tokens carry the refresh family's session ID in `sid`. Each rotation issues a new `jti` and keeps the same `sid`. Legacy families without a session ID omit the claim until they expire. A malformed all-zero ID requires a fresh sign-in. Keep the security stamp claim name distinct from `sid` and `ClaimTypes.Sid`. Session IDs identify a sign-in only. They grant no workspace access. Revocation still uses the account security stamp across all sessions.
 
-Each new sign-in writes an `auth.Sessions` row and its first refresh token together. The row records the account, issue time, absolute expiry and persistence. A replay after a lost commit response must match the stored account, session ID, token ID and token hash before returning credentials. Existing families without a row keep working. Rotation leaves the row unchanged. Revocation still uses tokens and the account stamp, so an empty `RevokedAt` alone cannot establish that a session is active.
+Each new sign-in writes an `auth.Sessions` row and its first refresh token together. The row records the account, issue time, absolute expiry and persistence. A replay after a lost commit response must match the stored account, session ID, token ID and token hash before returning credentials. Existing families without a row keep working. Rotation leaves the row unchanged. The hourly cleanup removes sessions more than one hour past absolute expiry, including revoked sessions. Revocation still uses tokens and the account stamp, so an empty `RevokedAt` alone cannot establish that a session is active.
 
 ### Home data and schema upgrade
 

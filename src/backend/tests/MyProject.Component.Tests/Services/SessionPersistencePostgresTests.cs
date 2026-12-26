@@ -18,8 +18,8 @@ using Npgsql;
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
-/// A sign-in saves its <see cref="UserSession"/> atomically with the family's first refresh token, and no failure
-/// leaves a session behind. Refresh never writes the table, so families issued before it existed keep working.
+/// A sign-in saves its <see cref="UserSession"/> atomically with the family's first refresh token, and a failed sign-in
+/// must never hand out credentials. Refresh never writes the table, so families issued before it existed keep working.
 /// </summary>
 public sealed class SessionPersistencePostgresTests : IDisposable
 {
@@ -107,7 +107,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         await using var read = database.CreateContext();
         Assert.Empty(await read.Set<UserSession>().ToListAsync());
         // The removal skipped the token the revocation had already invalidated; it stays dead.
-        Assert.All(await read.RefreshTokens.ToListAsync(), t => Assert.True(t.IsInvalidated));
+        Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
     }
 
     [PostgresFact]
@@ -162,6 +162,43 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         var token = await verify.RefreshTokens.SingleAsync();
         Assert.Equal(HashHelper.Sha256(issued.RefreshToken), token.Token);
         Assert.Equal(token.SessionId, (await verify.Set<UserSession>().SingleAsync()).Id);
+    }
+
+    [PostgresFact]
+    public async Task GenerateTokens_RevokedBetweenCommitAndReplay_RejectsWithoutReturningCredentials()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var interceptor = new FailFirstCommitAfterSuccessInterceptor(() => RotateStampAsync(database, invalidateTokens: true));
+        await using var context = database.CreateContext(interceptor);
+
+        var issued = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+
+        Assert.True(interceptor.Fired);
+        Assert.Null(issued);
+        await using var verify = database.CreateContext();
+        Assert.True((await verify.RefreshTokens.SingleAsync()).IsInvalidated);
+        Assert.False(context.ChangeTracker.HasChanges());
+    }
+
+    [PostgresFact]
+    public async Task GenerateTokens_LockedAfterSaveWithoutStampChange_RemovesBothRows()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var interceptor = new RunOnceAfterSaveInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            var until = _timeProvider.GetUtcNow().AddMinutes(5);
+            await other.Users.Where(u => u.Id == _userId).ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.LockoutEnabled, true)
+                .SetProperty(u => u.LockoutEnd, until));
+        });
+        await using var context = database.CreateContext(interceptor);
+
+        var issued = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+
+        Assert.True(interceptor.Ran);
+        Assert.Null(issued);
+        await AssertNothingIssuedAsync(database);
     }
 
     [PostgresFact]

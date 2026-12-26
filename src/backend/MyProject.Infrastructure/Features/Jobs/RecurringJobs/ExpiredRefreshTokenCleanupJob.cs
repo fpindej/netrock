@@ -1,13 +1,14 @@
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Persistence;
 
 namespace MyProject.Infrastructure.Features.Jobs.RecurringJobs;
 
 /// <summary>
-/// Removes expired and consumed refresh tokens from the database.
+/// Removes expired and consumed refresh tokens and expired sessions.
 /// Runs hourly to keep the RefreshTokens table lean and prevent unbounded growth.
 /// </summary>
 internal sealed class ExpiredRefreshTokenCleanupJob(
@@ -45,6 +46,11 @@ internal sealed class ExpiredRefreshTokenCleanupJob(
                 || (t.IsUsed && (t.UsedAt == null || t.UsedAt < cutoff)))
             .ExecuteDeleteAsync();
 
-        logger.LogInformation("Deleted {Count} expired refresh tokens", deletedCount);
+        // Preserve revoked sessions until the entire family is past its absolute expiry.
+        var sessions = await dbContext.Set<UserSession>()
+            .Where(s => s.ExpiresAt < cutoff)
+            .ExecuteDeleteAsync();
+
+        logger.LogInformation("Deleted {Count} refresh tokens and {SessionCount} expired sessions", deletedCount, sessions);
     }
 }

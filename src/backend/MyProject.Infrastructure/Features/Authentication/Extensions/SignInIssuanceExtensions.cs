@@ -66,9 +66,15 @@ internal static class SignInIssuanceExtensions
                 // Replaying a committed save after losing its acknowledgement hits a unique key.
                 // Verify the exact pair before continuing. A conflicting ID alone proves nothing.
                 if (ex.InnerException is not PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
-                    || issued is not RefreshToken saved || !await dbContext.HasIssuedPairAsync(user.Id, saved))
+                    || issued is not RefreshToken saved
+                    || await dbContext.CanRecoverIssuanceAsync(user.Id, saved) is not { } usable)
                 {
                     throw;
+                }
+
+                if (!usable)
+                {
+                    return false;
                 }
             }
 
@@ -96,12 +102,16 @@ internal static class SignInIssuanceExtensions
             return false;
         }
 
-        private Task<bool> HasIssuedPairAsync(Guid userId, RefreshToken token) =>
-            dbContext.RefreshTokens.AnyAsync(t => t.Id == token.Id && t.UserId == userId
-                && t.Token == token.Token && t.SessionId == token.SessionId && !t.IsUsed && !t.IsInvalidated
-                && dbContext.Set<UserSession>().Any(s => s.Id == t.SessionId && s.UserId == userId
-                    && s.RevokedAt == null && s.ExpiresAt == t.ExpiredAt && s.IsPersistent == t.IsPersistent),
-                CancellationToken.None);
+        // A missing pair is an unrelated conflict. A matching pair that was used or
+        // revoked before the replay is a rejected sign-in, never a new credential.
+        private Task<bool?> CanRecoverIssuanceAsync(Guid userId, RefreshToken token) =>
+            (from t in dbContext.RefreshTokens
+             join s in dbContext.Set<UserSession>() on t.SessionId equals s.Id
+             where t.Id == token.Id && t.UserId == userId && t.Token == token.Token
+                   && t.SessionId == token.SessionId && s.UserId == userId
+                   && s.ExpiresAt == t.ExpiredAt && s.IsPersistent == t.IsPersistent
+             select (bool?)(!t.IsUsed && !t.IsInvalidated && s.RevokedAt == null))
+            .SingleOrDefaultAsync(CancellationToken.None);
 
         private async Task RemoveIssuedAsync(object issued)
         {

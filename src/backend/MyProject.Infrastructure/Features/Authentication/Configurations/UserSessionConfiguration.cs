@@ -20,6 +20,7 @@ internal sealed class UserSessionConfiguration : IEntityTypeConfiguration<UserSe
         });
 
         builder.HasKey(x => x.Id);
+        builder.HasIndex(x => x.ExpiresAt);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.IsPersistent).HasColumnName("Persistent");
 
