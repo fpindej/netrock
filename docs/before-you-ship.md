@@ -183,12 +183,13 @@ Your team is responsible for the privacy notice, legal basis for processing and 
   - Record what the user agreed to, the text version and the time. The `Register` audit event records account creation only. Registration can succeed even if that event fails to save.
   - Plan separately for OAuth sign-up (`POST /api/auth/external/callback`) and admin invitations (`POST /api/v1/admin/users`). Both bypass `RegisterRequest`.
 - [ ] **Data access and export.** Choose a manual process or build an export. `GET /api/users/me`, `GET /api/users/me/audit` (paginated) and `GET /api/users/{userId}/avatar` provide only part of the data. Include records from features you add.
-- [ ] **Erasure.** Compare the table below with your retention rules. Settings uses `DeleteAccountDialog.svelte` and `DELETE /api/users/me`. OAuth-only users must first set a password. Admins use `DELETE /api/v1/admin/users/{id}`. Neither path can delete the last platform operator.
+- [ ] **Erasure.** Compare the table below with your retention rules. Settings uses `DeleteAccountDialog.svelte` and `DELETE /api/users/me`. OAuth-only users must first set a password. Admins use `DELETE /api/v1/admin/users/{id}`. Neither path can delete the last platform operator, or a workspace owner before ownership is transferred.
 
 | Data | When the account is deleted |
 |---|---|
 | Account row in `auth.Users` (name, email, phone, bio, password hash, creation time, pending invitation time) | Deleted |
 | Role assignments, linked OAuth logins, 2FA secret, refresh and email tokens in the `auth` schema | Deleted with the account row |
+| Workspace memberships and their workspace role assignments | Deleted in the same transaction. Other members and workspaces are unchanged |
 | Avatar in file storage (`avatars/{userId}.webp`) | A failed deletion leaves the file behind. Check the logs and retry cleanup |
 | Audit events in `audit.AuditEvents` (user ids, actions, times, metadata) | Kept, and no job removes them. Metadata can include the free-text reason an admin gave for disabling 2FA. The API no longer returns the deleted user's trail, but platform operators still see their events in the audit log (`audit.view`) by user id |
 | Email jobs in the `hangfire` schema, sent ones included (address and content) | Kept until the job expires or is deleted ([Email](#email)) |

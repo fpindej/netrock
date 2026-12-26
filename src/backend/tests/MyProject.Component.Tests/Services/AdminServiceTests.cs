@@ -238,7 +238,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task DeleteUser_RequestAbortedAfterCommit_AuditsAndCleansUp()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
         var target = SetupTargetAsUser();
         target.HasAvatar = true;
         _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
@@ -1312,7 +1312,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task DeleteUser_Valid_ReturnsSuccess()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
         var target = SetupTargetAsUser();
         _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
 
@@ -1377,7 +1377,7 @@ public class AdminServiceTests : IDisposable
         // Caller is an Admin (rank 200, not an operator); the target is the only holder of a
         // rank-0 platform-operator role, so the hierarchy check passes and the lockout check is
         // what blocks the deletion. Ranks are resolved from the database.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
@@ -1394,7 +1394,7 @@ public class AdminServiceTests : IDisposable
     {
         // The grants-all flag is inert on a tenant-scope role, so its only holder is not a
         // platform operator and the lockout guard does not block the deletion
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
@@ -1413,7 +1413,7 @@ public class AdminServiceTests : IDisposable
     {
         // Destructive side effects (session revocation, avatar deletion) must only run
         // after a committed delete - a failed delete leaves the user fully intact.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
         var target = SetupTargetAsUser();
         target.HasAvatar = true;
         _userManager.DeleteAsync(target).Returns(IdentityResult.Failed());

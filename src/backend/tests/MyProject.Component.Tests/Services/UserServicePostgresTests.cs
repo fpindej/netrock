@@ -14,6 +14,8 @@ using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Tenancy;
+using MyProject.Shared;
+using MyProject.Infrastructure.Tenancy.Directory;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -76,6 +78,87 @@ public class UserServicePostgresTests
     [PostgresFact]
     public Task DeleteAccount_RequestAbortedDuringCommit_CompletesOnce() =>
         AssertDeletionSurvivesAsync(lostAcknowledgement: false);
+
+    [PostgresFact]
+    public async Task DeleteAccount_WorkspaceOwner_RejectedUntilOwnershipIsTransferred()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var user = new ApplicationUser { UserName = Email, Email = Email };
+        var successor = new ApplicationUser { UserName = "successor" };
+        Assert.True((await userManager.CreateAsync(user, Password)).Succeeded);
+        context.Users.Add(successor);
+        var (tenant, role, membership, successorMembership) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        context.AddRange(new Workspace { Id = tenant, Name = "Workspace" },
+            new WorkspaceRole { TenantId = tenant, Id = role, Name = "Support", NormalizedName = "SUPPORT", Rank = 10 },
+            new WorkspaceMembership { TenantId = tenant, Id = membership, UserId = user.Id, IsOwner = true },
+            new WorkspaceMembership { TenantId = tenant, Id = successorMembership, UserId = successor.Id },
+            new WorkspaceRoleAssignment { TenantId = tenant, MembershipId = membership, RoleId = role },
+            new WorkspaceRoleAssignment { TenantId = tenant, MembershipId = successorMembership, RoleId = role });
+        await context.SaveChangesAsync();
+        var auditService = Substitute.For<IAuditService>();
+        var userContext = Substitute.For<IUserContext>();
+        userContext.UserId.Returns(user.Id);
+        var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
+            Substitute.For<ICookieService>(), auditService, Substitute.For<IFileStorageService>(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            new PlatformOperatorGuard(context), TimeProvider.System,
+            Substitute.For<ILogger<UserService>>());
+
+        var rejected = await sut.DeleteAccountAsync(new DeleteAccountInput(Password));
+
+        Assert.Equal(ErrorMessages.User.WorkspaceOwnerCannotDelete, rejected.Error);
+        await auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+        await using (var transfer = database.CreateContext())
+        {
+            await transfer.Set<WorkspaceMembership>().Where(m => m.TenantId == tenant)
+                .ExecuteUpdateAsync(m => m.SetProperty(x => x.IsOwner, x => x.Id == successorMembership));
+        }
+
+        var deleted = await sut.DeleteAccountAsync(new DeleteAccountInput(Password));
+
+        Assert.True(deleted.IsSuccess);
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.Users.AnyAsync(stored => stored.Id == user.Id));
+        var remaining = Assert.Single(await verify.Set<WorkspaceMembership>().ToListAsync());
+        Assert.Equal((successor.Id, true), (remaining.UserId, remaining.IsOwner));
+        Assert.Equal(successorMembership, Assert.Single(await verify.Set<WorkspaceRoleAssignment>().ToListAsync()).MembershipId);
+    }
+
+    [PostgresFact]
+    public async Task DeleteAccount_OwnerMembershipInsertedConcurrently_RejectsWithoutThrowing()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var user = new ApplicationUser { UserName = Email, Email = Email };
+        Assert.True((await userManager.CreateAsync(user, Password)).Succeeded);
+        var tenant = Guid.NewGuid();
+        context.Add(new Workspace { Id = tenant, Name = "Workspace" });
+        await context.SaveChangesAsync();
+        var userContext = Substitute.For<IUserContext>();
+        userContext.UserId.Returns(user.Id);
+        var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
+            Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            new PlatformOperatorGuard(context), TimeProvider.System,
+            Substitute.For<ILogger<UserService>>());
+        await using var writer = await UncommittedWrite.HoldAsync(database, """
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES (@tenant, @membership, @user, true, false)
+            """, ("tenant", tenant), ("membership", Guid.NewGuid()), ("user", user.Id));
+
+        var deletion = sut.DeleteAccountAsync(new DeleteAccountInput(Password));
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await deletion;
+
+        Assert.Equal(ErrorMessages.User.WorkspaceOwnerCannotDelete, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(stored => stored.Id == user.Id));
+        Assert.True((await verify.Set<WorkspaceMembership>().SingleAsync()).IsOwner);
+    }
 
     private static async Task AssertDeletionSurvivesAsync(bool lostAcknowledgement)
     {
