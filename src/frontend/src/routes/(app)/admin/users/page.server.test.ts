@@ -79,7 +79,7 @@ describe('admin users page server load', () => {
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
 			params: { query: { pageNumber: 1, pageSize: 10, search: undefined } }
 		});
-		expect(result).toEqual({ users: USERS, search: '' });
+		expect(result).toEqual({ users: USERS, pending: false, search: '' });
 	});
 
 	it('forwards the paging and search from the query', async () => {
@@ -89,9 +89,19 @@ describe('admin users page server load', () => {
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
 			params: { query: { pageNumber: 2, pageSize: 25, search: 'foo' } }
 		});
-		expect(result).toEqual({ users: USERS, search: 'foo' });
+		expect(result).toEqual({ users: USERS, pending: false, search: 'foo' });
 	});
 
+	it('keeps the pending filter when searching on a later page', async () => {
+		mockApi(200);
+		const result = await load(mockLoadEvent(['users.view'], '?pending=true&page=2&search=Ada'));
+		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
+			params: {
+				query: { pageNumber: 2, pageSize: 10, search: 'Ada', pendingInvitationsOnly: true }
+			}
+		});
+		expect(result).toMatchObject({ pending: true });
+	});
 	it('fails the page with the API status', async () => {
 		mockApi(503);
 		expect(await failedStatus()).toBe(503);

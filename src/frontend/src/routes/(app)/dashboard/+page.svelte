@@ -134,10 +134,21 @@
 	label: string,
 	value: string | number | undefined,
 	resource?: WidgetResource<unknown>,
-	highlight = false
+	variant?: 'failure' | 'invitations'
 )}
-	<Card.Root class="row-span-2 grid min-w-0 grid-rows-subgrid gap-0 px-2 py-4 sm:p-6">
-		<dt class="text-xs wrap-anywhere text-muted-foreground sm:text-sm">{label}</dt>
+	<Card.Root class="relative row-span-2 grid min-w-0 grid-rows-subgrid gap-0 px-2 py-4 sm:p-6">
+		<dt class="text-xs wrap-anywhere text-muted-foreground sm:text-sm">
+			{#if variant === 'invitations' && typeof value === 'number'}
+				<a
+					class="-my-3 inline-flex min-h-11 items-center gap-1 text-primary after:absolute after:inset-0 hover:underline"
+					href={resolve('admin/users?pending=true')}
+					aria-label={label + ', ' + m.home_pending({ count: value })}
+				>
+					{label}
+					<ArrowRight class="size-3 shrink-0" aria-hidden="true" />
+				</a>
+			{:else}{label}{/if}
+		</dt>
 		<dd
 			class="mt-2 text-base font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-2xl lg:text-3xl"
 		>
@@ -145,7 +156,7 @@
 				<button class="min-h-11 text-sm text-primary" onclick={() => resource.load()}>
 					{m.error_tryAgain()}
 				</button>
-			{:else if highlight}
+			{:else if variant === 'failure'}
 				<span class="text-destructive">{value}</span>
 			{:else}
 				{#if value === undefined}<span class="sr-only">{m.nav_loadingPage()}</span><span
@@ -178,9 +189,7 @@
 					</h1>
 				{/if}
 				<p class="text-sm text-muted-foreground">
-					{#if showUsers && resources.invitations.data}
-						{m.home_pending({ count: resources.invitations.data.totalCount })}
-					{:else if user.emailConfirmed && !user.twoFactorEnabled}<a
+					{#if user.emailConfirmed && !user.twoFactorEnabled}<a
 							class="text-primary hover:underline"
 							href={resolve(`${routes.settings}#security`)}
 						>
@@ -208,7 +217,7 @@
 							m.admin_jobs_failingFilter(),
 							failureCount,
 							resources.jobs,
-							!!failures?.count
+							failures?.count ? 'failure' : undefined
 						)}
 					{:else if page === 'oauthProviders'}
 						{@render figure(
@@ -228,7 +237,8 @@
 							{@render figure(
 								m.home_invitations(),
 								resources.invitations.data?.totalCount,
-								resources.invitations
+								resources.invitations,
+								'invitations'
 							)}
 						{/if}
 					{:else if page === 'roles'}
@@ -320,7 +330,7 @@
 						onclick={() => (inviteOpen = true)}
 					>
 						<span class="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-primary">
-							<UserPlus class="size-4" />
+							<UserPlus class="size-4" aria-hidden="true" />
 						</span>
 						<span class="min-w-0 flex-1 font-medium">
 							{m.home_invite()}<span class="mt-1 block text-xs font-normal text-muted-foreground">

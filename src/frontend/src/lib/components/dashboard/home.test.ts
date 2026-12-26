@@ -76,6 +76,7 @@ describe('Home', () => {
 		});
 		const html = home(['users.view'], { users, invitations: ready(emptyPage) });
 		expect(html).toContain('0 pending invitations');
+		expect(html).toContain('settings#security');
 		expect(html).toContain('23');
 		expect(html).toContain('m***@e***.com');
 		expect(html).toContain('admin/users/recent');
@@ -101,6 +102,7 @@ describe('Home', () => {
 			invitations: ready({ ...emptyPage, totalCount: 1 })
 		});
 		expect(html).toContain('1 pending invitation');
+		expect(html).toContain('admin/users?pending=true');
 		expect(html).not.toContain('Recent users');
 		expect(html).toContain('Your activity');
 	});

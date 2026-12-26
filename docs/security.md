@@ -31,7 +31,7 @@ A session is a short-lived access token plus a refresh token that rotates on eve
 
 With `pendingInvitationsOnly=true`, the filtered `totalCount` counts accounts created by an administrator still waiting for a first password or verified external sign-in. A successful password reset or external link clears the marker permanently. Expired or undelivered links and temporary lockouts leave the invitation pending. Another password reset link can activate the account. Account deletion removes the marker. Self-registration and external registration never set it.
 
-**Existing projects** need an EF migration before deploying the API. Deploy the API before the frontend because older APIs ignore the new query parameters. Fresh databases use the model directly. The template ships no migration. Add these nullable columns without defaults or backfills. Historical creation and invitation state cannot be inferred reliably.
+**Existing projects** need an EF migration before deploying the API. Deploy the API before the frontend because older APIs ignore the filter and report all users as pending invitations. Pass `cancellationToken` by name when calling `IAdminService.GetUsersAsync` because the new optional arguments precede it. On busy installations, build the indexes with `CREATE INDEX CONCURRENTLY` using `migrationBuilder.Sql(..., suppressTransaction: true)` to avoid blocking sign-ins. Fresh databases use the model directly. The template ships no migration. Add these nullable columns without defaults or backfills. Historical creation and invitation state cannot be inferred reliably.
 
 | Table | Columns | Indexes |
 |---|---|---|

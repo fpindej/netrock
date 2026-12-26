@@ -15,6 +15,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 
 	const pageNumber = Number(url.searchParams.get('page') ?? '1');
 	const pageSize = Number(url.searchParams.get('pageSize') ?? '10');
+	const pending = url.searchParams.get('pending') === 'true';
 	const search = url.searchParams.get('search') ?? '';
 
 	const { data, response } = await client.GET('/api/v1/admin/users', {
@@ -22,7 +23,8 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 			query: {
 				pageNumber,
 				pageSize,
-				search: search || undefined
+				search: search || undefined,
+				pendingInvitationsOnly: pending || undefined
 			}
 		}
 	});
@@ -35,6 +37,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 
 	return {
 		users: data,
+		pending,
 		search
 	};
 };
