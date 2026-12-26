@@ -25,8 +25,8 @@ namespace MyProject.Component.Tests.Services;
 
 /// <summary>
 /// Covers refresh token concurrency: the atomic claim, the reuse grace window, and revocation
-/// that tolerates concurrent refreshes. Uses a shared <see cref="InMemoryDatabaseRoot"/> so several
-/// contexts (simulating concurrent requests) see the same store.
+/// that tolerates concurrent refreshes. Most tests use a shared <see cref="InMemoryDatabaseRoot"/>.
+/// The bulk fallback runs on PostgreSQL to exercise real concurrency predicates and set-based updates.
 /// </summary>
 public class TokenSessionServiceTests : IDisposable
 {
@@ -875,24 +875,66 @@ public class TokenSessionServiceTests : IDisposable
         Assert.NotEqual(OriginalStamp, StoredStamp());
     }
 
-    [Fact]
-    public async Task RevokeUserTokens_PersistentConflicts_ReachesBulkFallbackAndStillRotatesStamp()
+    [PostgresFact]
+    public async Task RevokeUserTokens_PersistentConflicts_BulkFallbackInvalidatesOnlyTargetSessions()
     {
-        var tokenId = await SeedTokenAsync(PresentedToken);
-        var interceptor = new ConcurrentWriteInterceptor(
-            ConcurrentlyUpdate(tokenId, t => t.ReissueCount++), fireEverySave: true);
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var bystander = new ApplicationUser { Id = Guid.NewGuid(), UserName = "bystander", SecurityStamp = OriginalStamp };
+        var contested = Token(_userId);
+        await using (var seed = database.CreateContext())
+        {
+            seed.Users.AddRange(_user, bystander);
+            seed.RefreshTokens.AddRange(contested, Token(_userId), Token(bystander.Id));
+            seed.TwoFactorChallenges.AddRange(Challenge(_userId), Challenge(bystander.Id));
+            await seed.SaveChangesAsync();
+        }
 
-        // Every tracked attempt conflicts, so the helper falls back to ExecuteUpdateAsync, which the
-        // InMemory provider cannot run (issue #174). The throw confirms the fallback was reached; the
-        // security stamp must still be rotated so revocation never fails open.
-        await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
-            CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId));
+        // Every tracked revocation reads a stale ReissueCount. PostgreSQL rejects the whole
+        // batch, including any earlier token updates, until the unguarded bulk pass runs.
+        var interceptor = new ConcurrentWriteInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            var token = await other.RefreshTokens.SingleAsync(t => t.Id == contested.Id);
+            token.ReissueCount++;
+            await other.SaveChangesAsync();
+        }, fireEverySave: true);
+        await using var context = database.CreateContext(interceptor);
+        await CreateSut(context).RevokeUserTokensAsync(_userId);
 
         Assert.True(ErrorLogged("falling back to a bulk update"));
-        Assert.True(ErrorLogged("Refresh token invalidation failed"));
-        Assert.NotEqual(OriginalStamp, StoredStamp());
-        // The invalidation is tried again after the rotation, and the stamp rotates again because it failed
-        await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+        Assert.False(ErrorLogged("Refresh token invalidation failed"));
+        await using var read = database.CreateContext();
+        var tokens = await read.RefreshTokens.ToListAsync();
+        var revoked = tokens.Where(t => t.UserId == _userId).ToList();
+        Assert.Equal(2, revoked.Count);
+        Assert.All(revoked, t => Assert.True(t.IsInvalidated));
+        Assert.Equal(3, Assert.Single(revoked, t => t.Id == contested.Id).ReissueCount);
+        Assert.False(Assert.Single(tokens, t => t.UserId == bystander.Id).IsInvalidated);
+        var challenges = await read.TwoFactorChallenges.ToListAsync();
+        Assert.True(Assert.Single(challenges, c => c.UserId == _userId).IsUsed);
+        Assert.False(Assert.Single(challenges, c => c.UserId == bystander.Id).IsUsed);
+        var users = await read.Users.ToListAsync();
+        Assert.Matches("^[A-Z2-7]{32}$", Assert.Single(users, u => u.Id == _userId).SecurityStamp!);
+        Assert.Equal(OriginalStamp, Assert.Single(users, u => u.Id == bystander.Id).SecurityStamp);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), CancellationToken.None);
+
+        RefreshToken Token(Guid owner) => new()
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            Token = HashHelper.Sha256(Guid.NewGuid().ToString()),
+            CreatedAt = UtcNow,
+            ExpiredAt = UtcNow.AddDays(1)
+        };
+
+        TwoFactorChallenge Challenge(Guid owner) => new()
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            Token = Guid.NewGuid().ToString("N"),
+            CreatedAt = UtcNow,
+            ExpiresAt = UtcNow.AddMinutes(5)
+        };
     }
 
     [Fact]
@@ -987,20 +1029,6 @@ public class TokenSessionServiceTests : IDisposable
 
         _cookieService.Received(1).DeleteCookie(CookieNames.AccessToken);
         _cookieService.Received(1).DeleteCookie(CookieNames.RefreshToken);
-        Assert.NotEqual(OriginalStamp, StoredStamp());
-    }
-
-    [Fact(Skip = "InMemory EF provider does not support ExecuteUpdateAsync - requires Testcontainers (issue #174)")]
-    public async Task RevokeUserTokens_PersistentConflicts_BulkFallbackInvalidatesAllTokens()
-    {
-        var tokenId = await SeedTokenAsync(PresentedToken);
-        await SeedTokenAsync("other-device-token");
-        var interceptor = new ConcurrentWriteInterceptor(
-            ConcurrentlyUpdate(tokenId, t => t.ReissueCount++), fireEverySave: true);
-
-        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId);
-
-        Assert.All(await ReadTokensAsync(), t => Assert.True(t.IsInvalidated));
         Assert.NotEqual(OriginalStamp, StoredStamp());
     }
 

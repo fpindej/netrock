@@ -20,8 +20,8 @@ namespace MyProject.Component.Tests.Persistence;
 
 /// <summary>
 /// Startup role seeding against a real <see cref="RoleManager{TRole}"/> and role store over the
-/// InMemory provider. Every seeder write uses tracked entity changes, so the convergence, the
-/// abort and the revocation paths run here end to end (the provider ignores transactions and
+/// InMemory provider or PostgreSQL. Every seeder write uses tracked entity changes, so the convergence, the
+/// abort and the revocation paths run here end to end (InMemory ignores transactions and
 /// runs each execution strategy delegate once). Each seeding run uses a fresh context, like a
 /// new startup scope, and assertions read the persisted state through another fresh context.
 /// </summary>
@@ -520,6 +520,69 @@ public class SeedRolesTests : IDisposable
 
     #endregion
 
+    #region PostgreSQL storage
+
+    [PostgresFact]
+    public async Task Postgres_DefaultsCustomRoleToTenantRankZeroAndStoresExactScopeNames()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var id = Guid.NewGuid();
+        // Omit Scope and Rank at the SQL boundary so CLR defaults cannot mask missing database defaults.
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO auth."Roles" ("Id", "Name", "NormalizedName") VALUES ({id}, 'Support', 'SUPPORT')""");
+
+        var custom = await context.Roles.AsNoTracking().SingleAsync(r => r.Id == id);
+        Assert.Equal(RoleScope.Tenant, custom.Scope);
+        Assert.Equal(0, custom.Rank);
+        await SeedStoredRolesAsync(context);
+
+        var stored = await context.Database.SqlQueryRaw<string>(
+            """SELECT "Scope" AS "Value" FROM auth."Roles" """).ToListAsync();
+        Assert.Contains("Tenant", stored);
+        Assert.Contains("Platform", stored);
+        Assert.All(stored, scope => Assert.True(scope is "Tenant" or "Platform"));
+        Assert.Equal(RoleScope.Platform, await context.Roles.AsNoTracking()
+            .Where(r => r.Name == AppRoles.Superuser).Select(r => r.Scope).SingleAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData("")]
+    [InlineData("tenant")]
+    [InlineData("1")]
+    [InlineData("Unknown")]
+    public async Task Postgres_InvalidStoredScopeAbortsBeforeWritingBuiltInRoles(string scope)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        // EF can normalize or reject malformed enum values, so insert the actual database text.
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO auth."Roles" ("Id", "Name", "NormalizedName", "Scope") VALUES ({Guid.NewGuid()}, 'Ops', 'OPS', {scope})""");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => SeedStoredRolesAsync(context));
+
+        Assert.Contains("'Ops'", exception.Message);
+        Assert.Contains("'Tenant'", exception.Message);
+        Assert.Equal(2, await context.Roles.CountAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData(-1)]
+    [InlineData(300)]
+    public async Task Postgres_OutOfRangeStoredRankAbortsStartup(int rank)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO auth."Roles" ("Id", "Name", "NormalizedName", "Rank") VALUES ({Guid.NewGuid()}, 'Support', 'SUPPORT', {rank})""");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => SeedStoredRolesAsync(context));
+
+        Assert.Contains($"'Support' ({rank})", exception.Message);
+    }
+
+    #endregion
+
     #region Helpers
 
     /// <summary>Runs the role seeding as startup does, on a fresh context (a new scope).</summary>
@@ -529,17 +592,19 @@ public class SeedRolesTests : IDisposable
     /// Runs the role seeding as startup does, on a fresh context (a new scope) with the given
     /// interceptors.
     /// </summary>
-    private Task SeedRolesAsync(params IInterceptor[] interceptors)
+    private Task SeedRolesAsync(params IInterceptor[] interceptors) =>
+        SeedStoredRolesAsync(CreateContext(interceptors));
+
+    private async Task SeedStoredRolesAsync(MyProjectDbContext dbContext)
     {
-        var dbContext = CreateContext(interceptors);
-        var roleManager = new RoleManager<ApplicationRole>(
+        using var roleManager = new RoleManager<ApplicationRole>(
             new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(dbContext),
             [new RoleValidator<ApplicationRole>()],
             new UpperInvariantLookupNormalizer(),
             new IdentityErrorDescriber(),
             NullLogger<RoleManager<ApplicationRole>>.Instance);
 
-        return ApplicationBuilderExtensions.SeedRolesAsync(roleManager, dbContext, _hybridCache, _timeProvider,
+        await ApplicationBuilderExtensions.SeedRolesAsync(roleManager, dbContext, _hybridCache, _timeProvider,
             _logger);
     }
 

@@ -62,6 +62,9 @@ jobs:
         with:
           filters: |
             init:
+              - 'src/backend/test-postgres.sh'
+              - 'src/backend/tests/MyProject.Component.Tests/Fixtures/*Postgres*.cs'
+              - 'src/backend/tests/MyProject.Component.Tests/Persistence/PostgresSchemaTests.cs'
               - 'init.ps1'
               - 'init.sh'
               - '.init/**'
@@ -629,6 +632,13 @@ jobs:
           if ($IsWindows) { $testOptions += '-m:1' }
           dotnet test "src/backend/$env:INIT_NAME.slnx" -c Release --no-build @testOptions
           exit $LASTEXITCODE
+
+      - name: Verify the generated migration on disposable PostgreSQL
+        if: matrix.leg == 'bash-linux'
+        working-directory: ${{ env.SMOKE_DIR }}
+        env:
+          TEST_REQUIRE_MIGRATIONS: '1'
+        run: bash src/backend/test-postgres.sh --no-build --filter FullyQualifiedName~PostgresSchemaTests
 
       # The frontend and API type steps of ci.yml, on the initialized tree
       # (.env.example, server config and the export script carry substituted values).

@@ -1,89 +1,259 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Identity;
+using MyProject.Component.Tests.Fixtures;
+using MyProject.Domain.Entities;
+using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Persistence.Configurations;
+using MyProject.Infrastructure.Persistence.Interceptors;
+using MyProject.Shared;
+
 namespace MyProject.Component.Tests.Persistence;
 
-/// <summary>
-/// Tests for <see cref="MyProject.Infrastructure.Persistence.BaseEntityRepository{TEntity}"/>.
-/// <para>
-/// These tests require a real database entity registered in the DbContext.
-/// Currently the template has no domain entities extending BaseEntity.
-/// Once a concrete entity is added (or Testcontainers is available per issue #174),
-/// replace the Skip attributes and implement against real data.
-/// </para>
-/// </summary>
+/// <summary>Exercises the template repository, query filter and audit interceptor against PostgreSQL.</summary>
 public class BaseEntityRepositoryTests
 {
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task GetById_Existing_ReturnsEntity()
+    private readonly FakeTimeProvider _clock = new();
+    private readonly Guid _actor = Guid.NewGuid();
+
+    [PostgresFact]
+    public async Task GetById_Existing_ReturnsDetachedUnlessTrackingRequested()
     {
-        // Arrange: Add entity via DbContext, then retrieve via repository
-        // Assert: entity is returned with matching Id
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        var id = await SeedAsync(db);
+
+        var detached = await db.Repository.GetByIdAsync(id);
+        Assert.NotNull(detached);
+        Assert.Equal(id, detached.Id);
+        Assert.Empty(db.ChangeTracker.Entries<Item>());
+
+        var tracked = await db.Repository.GetByIdAsync(id, asTracking: true);
+        Assert.NotNull(tracked);
+        Assert.Equal(id, tracked.Id);
+        Assert.Same(tracked, Assert.Single(db.ChangeTracker.Entries<Item>()).Entity);
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task GetById_NonExistent_ReturnsNull()
+    [PostgresFact]
+    public async Task GetById_NonExistent_ReturnsNull()
     {
-        // Arrange: empty database
-        // Assert: null returned
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+
+        Assert.Null(await db.Repository.GetByIdAsync(Guid.NewGuid()));
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task GetById_SoftDeleted_ReturnsNull()
+    [PostgresFact]
+    public async Task GetById_SoftDeleted_ExcludesRowInBothTrackingModes()
     {
-        // Arrange: Add entity, soft-delete it
-        // Assert: GetById returns null (global query filter)
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        var id = await SeedAsync(db);
+        var item = await db.Set<Item>().SingleAsync();
+        item.SoftDelete();
+        await db.SaveChangesAsync();
+
+        Assert.Null(await db.Repository.GetByIdAsync(id));
+        Assert.Null(await db.Repository.GetByIdAsync(id, asTracking: true));
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task Add_Valid_ReturnsSuccess()
+    [PostgresFact]
+    public async Task Add_Valid_PersistsIdentityAndAuditFields()
     {
-        // Arrange: Create entity
-        // Act: AddAsync + SaveChanges
-        // Assert: Result.IsSuccess, entity persisted
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        var item = new Item { Name = "Created" };
+
+        var result = await db.Repository.AddAsync(item);
+        Assert.True(result.IsSuccess);
+        Assert.Same(item, result.Value);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var stored = await db.Set<Item>().SingleAsync();
+        Assert.NotEqual(Guid.Empty, stored.Id);
+        Assert.Equal(item.Id, stored.Id);
+        Assert.Equal("Created", stored.Name);
+        Assert.Equal(_actor, stored.CreatedBy);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime, stored.CreatedAt);
+        Assert.Null(stored.UpdatedAt);
+        Assert.False(stored.IsDeleted);
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task SoftDelete_Existing_SetsIsDeleted()
+    [PostgresFact]
+    public async Task Update_DetachedItem_PreservesCreationAndStampsUpdate()
     {
-        // Arrange: Add entity
-        // Act: SoftDeleteAsync + SaveChanges
-        // Assert: IsDeleted = true, entity not returned by normal queries
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        var id = await SeedAsync(db);
+        var item = await db.Repository.GetByIdAsync(id);
+        Assert.NotNull(item);
+        var createdAt = item.CreatedAt;
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        item.Name = "Edited";
+        db.Repository.Update(item);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var stored = await db.Set<Item>().SingleAsync();
+        Assert.Equal("Edited", stored.Name);
+        Assert.Equal(createdAt, stored.CreatedAt);
+        Assert.Equal(_actor, stored.UpdatedBy);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime, stored.UpdatedAt);
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task Restore_SoftDeleted_ClearsIsDeleted()
+    [PostgresFact]
+    public async Task SoftDelete_Existing_HidesRowAndStampsDeletion()
     {
-        // Arrange: Add + SoftDelete + SaveChanges
-        // Act: RestoreAsync + SaveChanges
-        // Assert: IsDeleted = false, entity returned by normal queries
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        var id = await SeedAsync(db);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.True((await db.Repository.SoftDeleteAsync(id)).IsSuccess);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.False(await db.Repository.ExistsAsync(x => x.Id == id));
+        Assert.Empty(await db.Repository.GetAllAsync(1, 5));
+        var stored = await db.Set<Item>().IgnoreQueryFilters().SingleAsync();
+        Assert.True(stored.IsDeleted);
+        Assert.Equal(_actor, stored.DeletedBy);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime, stored.DeletedAt);
+        Assert.Equal(ErrorMessages.Entity.NotFound, (await db.Repository.SoftDeleteAsync(id)).Error);
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task GetAll_WithPagination_ReturnsCorrectPage()
+    [PostgresFact]
+    public async Task Restore_SoftDeleted_ClearsDeletionAndMakesRowVisible()
     {
-        // Arrange: Add 15 entities
-        // Act: GetAllAsync(page: 2, pageSize: 5)
-        // Assert: Returns 5 items, ordered by CreatedAt desc
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        var id = await SeedAsync(db);
+        Assert.True((await db.Repository.SoftDeleteAsync(id)).IsSuccess);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.True((await db.Repository.RestoreAsync(id)).IsSuccess);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var stored = await db.Repository.GetByIdAsync(id);
+        Assert.NotNull(stored);
+        Assert.False(stored.IsDeleted);
+        Assert.Null(stored.DeletedAt);
+        Assert.Null(stored.DeletedBy);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime, stored.UpdatedAt);
+        Assert.Equal(ErrorMessages.Entity.NotDeleted, (await db.Repository.RestoreAsync(id)).Error);
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task Exists_MatchingPredicate_ReturnsTrue()
+    [PostgresFact]
+    public async Task GetAll_WithTiedCreationTimes_PagesNewestFirstWithoutRepeatsOrGaps()
     {
-        // Arrange: Add entity
-        // Assert: ExistsAsync with matching predicate returns true
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+
+        // The newer batch has smaller IDs. Both batches straddle a page boundary.
+        var items = Enumerable.Range(1, 15).Select(Item.Numbered).ToArray();
+        db.AddRange(items.Skip(8));
+        await db.SaveChangesAsync();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        db.AddRange(items.Take(8));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var first = await db.Repository.GetAllAsync(1, 5);
+        var second = await db.Repository.GetAllAsync(2, 5);
+        var third = await db.Repository.GetAllAsync(3, 5);
+        Assert.Equal(["8", "7", "6", "5", "4"], first.Select(x => x.Name));
+        Assert.Equal(["3", "2", "1", "15", "14"], second.Select(x => x.Name));
+        Assert.Equal(["13", "12", "11", "10", "9"], third.Select(x => x.Name));
+        Assert.Empty(await db.Repository.GetAllAsync(4, 5));
+        Assert.Empty(db.ChangeTracker.Entries<Item>());
     }
 
-    [Fact(Skip = "Requires a domain entity registered in DbContext - implement with Testcontainers (issue #174)")]
-    public Task Exists_NoMatch_ReturnsFalse()
+    [PostgresFact]
+    public async Task Exists_MatchingPredicate_ReturnsTrue()
     {
-        // Arrange: empty database
-        // Assert: ExistsAsync returns false
-        return Task.CompletedTask;
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        var id = await SeedAsync(db);
+
+        Assert.True(await db.Repository.ExistsAsync(x => x.Id == id && x.Name.StartsWith("Seed")));
+    }
+
+    [PostgresFact]
+    public async Task Exists_NoMatch_ReturnsFalse()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        await using var db = CreateContext(database);
+        await db.Database.EnsureCreatedAsync();
+        await SeedAsync(db);
+
+        Assert.False(await db.Repository.ExistsAsync(x => x.Name == "Missing"));
+    }
+
+    private RepositoryContext CreateContext(PostgresTestDatabase database)
+    {
+        var user = Substitute.For<IUserContext>();
+        user.UserId.Returns(_actor);
+        return new RepositoryContext(new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql(database.ConnectionString)
+            .AddInterceptors(new AuditingInterceptor(user, _clock))
+            .Options);
+    }
+
+    private static async Task<Guid> SeedAsync(RepositoryContext db)
+    {
+        var item = new Item { Name = "Seed" };
+        db.Add(item);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        return item.Id;
+    }
+
+    // Only the test model has this table. It must never enter a generated application's migration.
+    private sealed class RepositoryContext : MyProjectDbContext
+    {
+        public RepositoryContext(DbContextOptions<MyProjectDbContext> options) : base(options)
+        {
+            Repository = new BaseEntityRepository<Item>(this, NullLogger<BaseEntityRepository<Item>>.Instance);
+        }
+
+        public BaseEntityRepository<Item> Repository { get; }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+            modelBuilder.ApplyConfiguration(new ItemConfiguration());
+        }
+    }
+
+    private sealed class Item : BaseEntity
+    {
+        public string Name { get; set; } = string.Empty;
+
+        public static Item Numbered(int number) => new()
+        {
+            Id = new Guid(number, 0, 0, new byte[8]),
+            Name = number.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        };
+    }
+
+    private sealed class ItemConfiguration : BaseEntityConfiguration<Item>
+    {
+        protected override void ConfigureEntity(EntityTypeBuilder<Item> builder) => builder.ToTable("RepositoryItems");
     }
 }

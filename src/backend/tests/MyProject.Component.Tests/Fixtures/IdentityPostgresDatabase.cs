@@ -3,17 +3,16 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
-using Npgsql;
 
 namespace MyProject.Component.Tests.Fixtures;
 
 internal sealed class IdentityPostgresDatabase : IAsyncDisposable
 {
-    private readonly string _connectionString;
+    private readonly PostgresTestDatabase _database;
 
-    private IdentityPostgresDatabase(string connectionString, Guid userRoleId)
+    private IdentityPostgresDatabase(PostgresTestDatabase database, Guid userRoleId)
     {
-        _connectionString = connectionString;
+        _database = database;
         UserRoleId = userRoleId;
     }
 
@@ -21,37 +20,49 @@ internal sealed class IdentityPostgresDatabase : IAsyncDisposable
 
     public static async Task<IdentityPostgresDatabase> CreateAsync()
     {
-        var builder = new NpgsqlConnectionStringBuilder(PostgresFactAttribute.ConnectionString)
-        {
-            Database = $"identity_test_{Guid.NewGuid():N}"
-        };
+        var store = await PostgresTestDatabase.CreateAsync();
         var userRoleId = Guid.NewGuid();
-        var database = new IdentityPostgresDatabase(builder.ConnectionString, userRoleId);
-
-        await using var context = database.CreateContext();
-        await context.Database.EnsureCreatedAsync();
-        context.Roles.Add(new ApplicationRole
+        var database = new IdentityPostgresDatabase(store, userRoleId);
+        try
         {
-            Id = userRoleId,
-            Name = AppRoles.User,
-            NormalizedName = AppRoles.User.ToUpperInvariant(),
-            IsSystem = true,
-            Rank = 100
-        });
-        await context.SaveChangesAsync();
+            await using var context = database.CreateContext();
+            if (context.Database.GetMigrations().Any())
+            {
+                await context.Database.MigrateAsync();
+            }
+            else
+            {
+                if (Environment.GetEnvironmentVariable("TEST_REQUIRE_MIGRATIONS") == "1")
+                {
+                    throw new InvalidOperationException("The initialized application must contain EF migrations.");
+                }
+                await context.Database.EnsureCreatedAsync();
+            }
 
-        return database;
+            context.Roles.Add(new ApplicationRole
+            {
+                Id = userRoleId,
+                Name = AppRoles.User,
+                NormalizedName = AppRoles.User.ToUpperInvariant(),
+                IsSystem = true,
+                Rank = 100
+            });
+            await context.SaveChangesAsync();
+
+            return database;
+        }
+        catch
+        {
+            await store.DisposeAsync();
+            throw;
+        }
     }
 
     public MyProjectDbContext CreateContext(params IInterceptor[] interceptors) =>
         new(new DbContextOptionsBuilder<MyProjectDbContext>()
-            .UseNpgsql(_connectionString, npgsqlOptions => npgsqlOptions.EnableRetryOnFailure())
+            .UseNpgsql(_database.ConnectionString, npgsqlOptions => npgsqlOptions.EnableRetryOnFailure())
             .AddInterceptors(interceptors)
             .Options);
 
-    public async ValueTask DisposeAsync()
-    {
-        await using var context = CreateContext();
-        await context.Database.EnsureDeletedAsync();
-    }
+    public ValueTask DisposeAsync() => _database.DisposeAsync();
 }
