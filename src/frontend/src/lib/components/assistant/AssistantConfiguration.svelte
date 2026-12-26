@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Permissions } from '#lib/utils/permissions.ts';
 	import { untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, getErrorMessage } from '#lib/api';
@@ -26,10 +27,11 @@
 	let apiKey = $state('');
 	let userLimit = $state(saved.userLimit);
 	let deploymentLimit = $state(saved.deploymentLimit);
-	let confirming = $state(false);
+	let confirming = $state<string>();
 	let busy = $state(false);
 	let names = $derived(Object.keys(config.providers));
 	let models = $derived(names.includes(provider) ? (config.providers[provider] ?? []) : []);
+	let grants = $derived(config.modelGrants?.[provider]?.[model] ?? []);
 	let valid = $derived(models.includes(model));
 	let changed = $derived(provider !== config.provider || model !== config.selectedModel);
 
@@ -37,14 +39,14 @@
 		provider = name;
 		model = config.providers[name]?.[0] ?? '';
 		apiKey = '';
-		confirming = false;
+		confirming = undefined;
 	}
 
 	async function submit(update?: components['schemas']['UpdateAssistantConfigurationRequest']) {
 		if (busy) return;
 		busy = true;
 		apiKey = '';
-		confirming = false;
+		confirming = undefined;
 		try {
 			const { response, error } = update
 				? await browserClient.PUT('/api/v1/admin/assistant/configuration', {
@@ -108,6 +110,13 @@
 							</Select.Root>
 						</div>
 					</div>
+					{#if valid && config.modelGrants}
+						<p class="[overflow-wrap:anywhere] text-muted-foreground">
+							{m.admin_assistant_requires({
+								grants: [Permissions.Assistant.Use, ...grants].join(' + ')
+							})}
+						</p>
+					{/if}
 					{#if config.hasKey && provider !== config.provider}<p class="text-muted-foreground">
 							{m.admin_assistant_changeWarning()}
 						</p>{/if}
@@ -122,7 +131,7 @@
 						<Button
 							class="h-11"
 							variant="secondary"
-							disabled={busy || changed || settings.availability !== 'Available'}
+							disabled={busy || changed || !config.hasKey || settings.availability !== 'Available'}
 							onclick={() => submit()}
 						>
 							{m.admin_assistant_test()}
@@ -144,12 +153,22 @@
 			</Card.Header>
 			<Card.Content>
 				{#if confirming}
-					<p class="mb-4 text-sm" role="alert">{m.admin_assistant_confirm()}</p>
+					<p class="mb-4 text-sm" role="alert">
+						{m.admin_assistant_confirm({ provider: confirming })}
+					</p>
 					<div class="flex flex-wrap gap-2">
-						<Button variant="secondary" class="h-11" onclick={() => (confirming = false)}>
+						<Button variant="secondary" class="h-11" onclick={() => (confirming = undefined)}>
 							{m.common_cancel()}
 						</Button>
-						<Button variant="destructive" class="h-11" onclick={() => submit({ revoke: true })}>
+						<Button
+							variant="destructive"
+							class="h-11"
+							onclick={() =>
+								submit({
+									revoke: true,
+									provider: confirming === config.provider ? undefined : confirming
+								})}
+						>
 							{m.admin_assistant_revoke()}
 						</Button>
 					</div>
@@ -197,19 +216,40 @@
 									{m.admin_assistant_restoreKey()}
 								</Button>
 							{/if}
-							{#if config.hasKey}<Button
+							{#if config.hasKey || config.keyProviders?.includes(config.provider)}<Button
 									class="h-11"
 									variant="ghost"
 									disabled={busy || changed}
 									onclick={() => {
 										apiKey = '';
-										confirming = true;
+										confirming = config.provider;
 									}}
 								>
 									{m.admin_assistant_revoke()}
 								</Button>{/if}
 						</div>
 					</form>
+					{#each config.keyProviders?.filter((name) => name !== config.provider) ?? [] as name (name)}
+						<div
+							class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
+						>
+							<span class="min-w-0 [overflow-wrap:anywhere]">
+								{m.admin_assistant_retained({ provider: name })}
+							</span>
+							<Button
+								variant="ghost"
+								class="min-h-11"
+								disabled={busy || changed}
+								aria-label={m.admin_assistant_revokeNamed({ provider: name })}
+								onclick={() => {
+									apiKey = '';
+									confirming = name;
+								}}
+							>
+								{m.admin_assistant_revoke()}
+							</Button>
+						</div>
+					{/each}
 				{/if}
 			</Card.Content>
 		</Card.Root>

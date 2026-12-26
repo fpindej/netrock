@@ -26,7 +26,7 @@
 	});
 </script>
 
-<AssistantHost user={data.user} available={data.assistantAvailable}>
+<AssistantHost user={data.user} available={data.assistantAvailable} status={data.assistantStatus}>
 	<CommandPalette user={data.user} />
 
 	<Sidebar.Provider open={data.sidebarOpen} class="h-dvh overflow-hidden">

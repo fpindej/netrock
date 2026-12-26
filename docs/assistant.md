@@ -1,0 +1,60 @@
+# Assistant deployment
+
+The assistant, personal credentials and saved history are off by default. An installation with the assistant disabled can start without an assistant encryption key. Without key material, the server refuses encryption and decryption operations.
+
+## Prepare the deployment
+
+1. Generate a dedicated random secret for this deployment. Use at least 32 random bytes encoded as Base64. Store it in your deployment secret manager and inject it into the API as `Assistant__EncryptionKey`. Every API instance that shares a database needs the same value. Startup fails if the assistant is enabled and the secret is missing or shorter than 32 characters after trimming.
+2. Keep the encryption secret separate from provider API keys, the OAuth encryption key, the database and its backups. Never put it in a frontend environment variable, a committed settings file, shell history or a ticket. Keep a recoverable copy in the secret manager. See the [OWASP secrets management guide](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html).
+3. Review the database migration below before starting an upgraded deployment. Configure the approved providers and models identically on every API instance.
+
+The following Bash example assumes the secret manager has already exported the encryption secret. Replace the example model IDs with models available to your account. The API appends the protocol path to each base URL.
+
+```bash
+: "${Assistant__EncryptionKey:?Inject the assistant encryption secret first}"
+export Assistant__Enabled=true
+export Assistant__Providers__Primary__Protocol=Anthropic
+export Assistant__Providers__Primary__BaseUrl=https://api.anthropic.com
+export Assistant__Providers__Primary__Models__0=approved-model
+export Assistant__Providers__Secondary__Protocol=OpenAI
+export Assistant__Providers__Secondary__BaseUrl=https://api.openai.com
+export Assistant__Providers__Secondary__Models__0=standard-model
+export Assistant__Providers__Secondary__Models__1=advanced-model
+export Assistant__Providers__Secondary__PremiumModels__0=advanced-model
+export Assistant__Providers__Secondary__RestrictedModels__0=advanced-model
+export Assistant__AllowPersonalKeys=false
+export Assistant__History__Enabled=false
+```
+
+`Anthropic` uses streaming Messages at `/v1/messages`. `OpenAI` uses streaming Chat Completions at `/v1/chat/completions`. Use HTTPS for deployed services. Only approve trusted destinations. Each endpoint receives the selected provider credential and the submitted context, including prior exchanges when continuing a saved chat. Review the provider's data retention policy separately.
+
+The optional `Default` connection uses `Assistant__Model`, `Assistant__Protocol` and `Assistant__BaseUrl`. To manage its API key through your secret manager, inject `Assistant__ApiKey`. For models with additional access requirements, use named providers and avoid also exposing those models through an unrestricted alias or `Default`.
+
+## Grant and test access
+
+- Grant `assistant_settings.manage` to platform operators who manage the deployment switch and credentials. This permission alone does not grant user chat access.
+- Grant `assistant.use` to the appropriate user roles. Each provider's `PremiumModels` and `RestrictedModels` lists contain exact IDs from its `Models` list. A model in either list additionally requires `assistant.premium` or `assistant.restricted`, respectively. The example's `advanced-model` requires all three permissions.
+- In **Platform → Assistant**, save the approved connection, enter the provider API key over HTTPS, set daily limits and turn on the runtime switch. **Test connection** sends a fixed question and counts toward the daily limits. Verify access with a limited user as well as an operator. Switching providers preserves the previous encrypted credential. The credentials card lists additional saved connections. Revoke a key there without changing the default. An endpoint or protocol change requires a matching credential.
+- To permit personal credentials, set `Assistant__AllowPersonalKeys=true` and grant `assistant.personal_keys`. Users still need the base and model permissions. Users who retain `assistant.use` can remove their own saved keys after losing `assistant.personal_keys`.
+- To permit saved conversations, set `Assistant__History__Enabled=true` and grant `assistant.history`. Set `Assistant__History__RetentionDays` to 1–365 days. The default is 30. Review the retention period with users before enabling persistence.
+
+The environment switch overrides the runtime switch. Turning the assistant off stops access but does not revoke a credential with the upstream provider. Revoke compromised credentials at the provider immediately. Keep request headers, request bodies and provider payloads out of logs and tracing.
+
+## Upgrade and rotate secrets
+
+For an existing installation, back up the database, turn off the runtime switch and generate a migration using your initialized project names. Review the SQL and apply the migration through your deployment process before enabling the feature.
+
+```bash
+dotnet ef migrations add AssistantPlatform \
+  --project src/backend/MyProject.Infrastructure \
+  --startup-project src/backend/MyProject.WebApi \
+  --output-dir Persistence/Migrations
+```
+
+Check the changes to assistant settings and usage, credential storage, conversations and exchanges. Existing installations may already have some of these tables.
+
+Earlier releases derived the operator credential key from `Authentication__ExternalProviders__EncryptionKey`. The assistant now reads only `Assistant__EncryptionKey`. Provision a fresh secret and re-enter or replace previously saved provider keys after upgrading. Leave OAuth configuration unchanged. If a development key protected real credentials, rotate those credentials upstream as well.
+
+Operator credentials, personal keys and conversation data use AES-256-GCM with separate HKDF purposes. Ownership, revision, timestamps and usage counters remain available for authorization, retention and quotas. Encryption protects stored content. A running API instance with the secret can decrypt it.
+
+**Changing the assistant encryption secret does not re-encrypt stored data.** Before rotating it, plan a tested migration of saved conversations and credentials or explicitly agree to discard them. Preserve the previous secret for rollback and recovery of older backups. Drain old API instances before switching secrets. Re-entering provider keys alone cannot recover saved history.

@@ -1,6 +1,5 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-
 	"audit_trail_title": "Audit Trail",
 	"audit_trail_description": "History of actions performed on or by this user.",
 	"audit_trail_empty": "No audit events yet.",
@@ -8,12 +7,10 @@
 	"audit_trail_noPermission": "You do not have permission to view this user's audit trail.",
 	"audit_trail_notFound": "This user could not be found. They may have been deleted.",
 	"audit_trail_loadError": "Could not load the audit trail.",
-
 	"audit_timeline_loadMore": "Show older events",
 	"audit_timeline_loading": "Loading...",
 	"audit_timeline_loadMoreError": "Could not load older events. Please try again.",
 	"audit_timeline_retry": "Try again",
-
 	"audit_detail_title": "Event Details",
 	"audit_detail_action": "Action",
 	"audit_detail_timestamp": "Timestamp",
@@ -22,17 +19,14 @@
 	"audit_detail_missing": "Not recorded or hidden for privacy.",
 	"audit_detail_metadata": "Metadata",
 	"audit_detail_eventId": "Event ID",
-
 	"audit_desc_role": "Role: {role}",
 	"audit_desc_job": "Job: {job}",
 	"audit_desc_jobDefinitions": "Job definitions: {count}",
 	"audit_desc_jobDefinitionsIncomplete": "Job definitions: {count} (restore incomplete)",
-
 	"settings_activityLog_title": "Activity Log",
 	"settings_activityLog_description": "Recent activity on your account.",
 	"settings_activityLog_empty": "No activity recorded yet.",
 	"settings_activityLog_loadError": "Could not load your activity.",
-
 	"audit_action_loginSuccess": "Signed in",
 	"audit_action_loginFailure": "Sign-in failed",
 	"audit_action_logout": "Signed out",
@@ -83,7 +77,6 @@
 	"audit_action_adminRemoveJob": "Job deleted",
 	"audit_action_adminRestoreJobs": "Jobs restored",
 	"audit_action_passwordSet": "Password set",
-
 	"audit_detail_actor": "Performed by",
 	"audit_detail_anonymous": "Anonymous",
 	"audit_detail_openUser": "Open user",
@@ -122,5 +115,6 @@
 	"audit_log_noMatches": "No events match these filters.",
 	"audit_log_actor": "By {id}",
 	"audit_log_anonymousActor": "Anonymous",
-	"serverError_failedToLoadAuditLog": "Failed to load the audit log"
+	"serverError_failedToLoadAuditLog": "Failed to load the audit log",
+	"audit_action_assistantPersonalKeyChanged": "Personal assistant key changed"
 }

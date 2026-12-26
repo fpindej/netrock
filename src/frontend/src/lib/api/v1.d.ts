@@ -561,6 +561,87 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/assistant/conversations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the caller's saved conversations. */
+		get: operations['AssistantHistory_ListConversations'];
+		put?: never;
+		/**
+		 * Starts a private saved conversation.
+		 * @description Only questions explicitly referencing the returned ID will be saved.
+		 */
+		post: operations['AssistantHistory_CreateConversation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assistant/conversations/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Gets one private conversation and its completed turns. */
+		get: operations['AssistantHistory_GetConversation'];
+		put?: never;
+		post?: never;
+		/** Deletes a saved conversation and its turns. */
+		delete: operations['AssistantHistory_DeleteConversation'];
+		options?: never;
+		head?: never;
+		/** Renames a saved conversation. */
+		patch: operations['AssistantHistory_RenameConversation'];
+		trace?: never;
+	};
+	'/api/v1/assistant/personal-keys': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the caller's personal assistant keys without their secrets.
+		 * @description Keys can still be listed for removal while personal billing is disabled.
+		 */
+		get: operations['AssistantPersonalKeys_ListPersonalKeys'];
+		/** Adds or rotates the caller's key for an approved assistant provider. */
+		put: operations['AssistantPersonalKeys_SavePersonalKey'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assistant/personal-keys/{revision}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Removes the caller's stored key for the specified revision.
+		 * @description This removes the local copy. Revoke the original credential at the provider separately.
+		 */
+		delete: operations['AssistantPersonalKeys_RevokePersonalKey'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users': {
 		parameters: {
 			query?: never;
@@ -1337,6 +1418,20 @@ export interface components {
 			locale?: string;
 			/** @description A short, human-readable name of the page the question is about (for example "Settings"), or null. Never a URL. */
 			routeLabel?: null | string;
+			/** @description Explicit approved connection. */
+			provider?: null | string;
+			/** @description Exact approved model identifier. */
+			model?: null | string;
+			/**
+			 * Format: uuid
+			 * @description Use only this revision of the caller’s personal key.
+			 */
+			personalKeyRevision?: null | string;
+			/**
+			 * Format: uuid
+			 * @description Append to an existing saved chat only when explicitly selected.
+			 */
+			conversationId?: null | string;
 		};
 		/** @description Request to assign a role to a user. */
 		AssignRoleRequest: {
@@ -1432,6 +1527,14 @@ export interface components {
 			providers: {
 				[key: string]: string[];
 			};
+			/** @description Additional role permissions required for each model. */
+			modelGrants?: null | {
+				[key: string]: {
+					[key: string]: string[];
+				};
+			};
+			/** @description Connections retaining operator credentials, including inaccessible saved keys. */
+			keyProviders?: null | string[];
 			/** @description Selected public name. */
 			provider: string;
 			/** @description Selected model, even when disabled. */
@@ -1466,6 +1569,58 @@ export interface components {
 			/** @description Whether the operator can explicitly restore the default environment credential. */
 			canRestoreEnvironmentKey: boolean;
 		};
+		/** @description A private conversation, including all completed turns in chronological order. */
+		AssistantConversationResponse: {
+			/** Format: uuid */
+			id: string;
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			turnCount: number;
+			provider: null | string;
+			model: null | string;
+			personal: boolean;
+			turns: components['schemas']['AssistantTurnResponse'][];
+		};
+		/** @description Conversation metadata for the sidebar, without question or answer bodies. */
+		AssistantConversationSummaryResponse: {
+			/** Format: uuid */
+			id: string;
+			title: string;
+			/** Format: date-time */
+			updatedAt: string;
+			/** Format: int32 */
+			turnCount: number;
+			provider: null | string;
+			model: null | string;
+			personal: boolean;
+		};
+		/** @description Owned conversations and the number of inactive days before expiry. */
+		AssistantHistoryResponse: {
+			/** Format: int32 */
+			retentionDays: number;
+			conversations: components['schemas']['AssistantConversationSummaryResponse'][];
+		};
+		/** @description Public metadata about a personal key. The secret is never returned. */
+		AssistantPersonalKeyResponse: {
+			/** @description Server-approved provider name when saved. */
+			provider: string;
+			/**
+			 * Format: uuid
+			 * @description Unique version required for use, replacement or removal.
+			 */
+			revision: string;
+			/** @description Whether the key matches current policy and destination. This does not test the provider. */
+			usable: boolean;
+		};
+		/** @description Personal key policy and caller-owned credential metadata. */
+		AssistantPersonalKeysResponse: {
+			/** @description Whether the deployment allows the caller to save or use a personal key. */
+			allowed: boolean;
+			/** @description Only the caller's own credentials, including those available only for removal. */
+			keys: components['schemas']['AssistantPersonalKeyResponse'][];
+		};
 		/** @description The runtime assistant switch and why the assistant is or is not available. */
 		AssistantSettingsResponse: {
 			/** @description The stored switch. False when it was never set or cannot be read. */
@@ -1490,6 +1645,35 @@ export interface components {
 			model?: null | string;
 			/** @description Public provider name when available. */
 			provider?: null | string;
+			/** @description Available deployment models after authorization. */
+			models?: null | {
+				[key: string]: string[];
+			};
+			/** @description Models allowed with a personal credential. */
+			personalModels?: null | {
+				[key: string]: string[];
+			};
+			/** @description The caller can explicitly save conversations. */
+			historyEnabled: boolean;
+			/**
+			 * Format: int32
+			 * @description Questions reserved for this user today.
+			 */
+			usedToday: number;
+			/**
+			 * Format: int32
+			 * @description Daily per-user budget.
+			 */
+			userLimit: number;
+		};
+		/** @description Saved plain text and the provider attribution returned with it. */
+		AssistantTurnResponse: {
+			question: string;
+			answer: string;
+			model: string;
+			provider: null | string;
+			/** Format: date-time */
+			createdAt: string;
 		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {
@@ -1970,6 +2154,11 @@ export interface components {
 			 */
 			id: string;
 		};
+		/** @description A private conversation title. */
+		RenameConversationRequest: {
+			/** @description One to one hundred printable characters. */
+			title?: string;
+		};
 		/** @description Represents a request to reset a password using an opaque email token. */
 		ResetPasswordRequest: {
 			/** @description The opaque token received via the password reset email. */
@@ -2176,6 +2365,18 @@ export interface components {
 		};
 		/** @enum {string} */
 		RoleScope: 'Tenant' | 'Platform';
+		/** @description One write-only personal key for a server-approved provider. */
+		SaveAssistantPersonalKeyRequest: {
+			/** @description Provider name from the server catalog, never a URL. */
+			provider: string;
+			/** @description New secret sent only on save. */
+			apiKey: string;
+			/**
+			 * Format: uuid
+			 * @description The selected revision to replace. Pass an empty GUID for a new key.
+			 */
+			revision: string;
+		};
 		/** @description Request to set an initial password on a passwordless OAuth-created account. */
 		SetPasswordRequest: {
 			/** @description The new password to set. */
@@ -2254,7 +2455,7 @@ export interface components {
 			model?: null | string;
 			/** @description Replacement credential. */
 			apiKey?: null | string;
-			/** @description Remove the credential and suppress environment fallback. */
+			/** @description Remove the named provider credential without changing the default, suppressing environment fallback. */
 			revoke?: boolean;
 			/**
 			 * Format: int32
@@ -4148,6 +4349,534 @@ export interface operations {
 			};
 			/** @description If the provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer) */
 			424: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantHistory_ListConversations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns unexpired conversations in descending activity order. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantHistoryResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If history is unavailable (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantHistory_CreateConversation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns an empty conversation. */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantConversationResponse'];
+				};
+			};
+			/** @description If the conversation limit has been reached (assistant_history_limit) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If history is unavailable (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If another conversation was created concurrently (assistant_history_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantHistory_GetConversation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the requested conversation. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantConversationResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If history or this conversation is unavailable (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantHistory_DeleteConversation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The conversation was deleted. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If history or this conversation is unavailable (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the conversation changed concurrently (assistant_history_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantHistory_RenameConversation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RenameConversationRequest'];
+			};
+		};
+		responses: {
+			/** @description The title was changed. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If history or this conversation is unavailable (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the conversation changed concurrently (assistant_history_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantPersonalKeys_ListPersonalKeys: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The caller's key metadata and current policy */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantPersonalKeysResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the scope is unsupported (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantPersonalKeys_SavePersonalKey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SaveAssistantPersonalKeyRequest'];
+			};
+		};
+		responses: {
+			/** @description Saved */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If validation fails (validation_failed) or the provider is not approved (assistant_invalid_configuration) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If personal keys are unavailable (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the credential has changed (assistant_configuration_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantPersonalKeys_RevokePersonalKey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				revision: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Removed */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the scope is unsupported (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the credential does not match the caller's current version (assistant_configuration_conflict) */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

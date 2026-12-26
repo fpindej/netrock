@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -227,8 +228,210 @@ public class AssistantSettingsServiceTests : IDisposable
         }
     }
 
+    private static AssistantOptions MultiProvider(bool personal = false) => new()
+    {
+        Enabled = true,
+        AllowPersonalKeys = personal,
+        ApiKey = "environment-only",
+        Model = "standard",
+        Providers = new()
+        {
+            ["Gateway"] = new AssistantDestination
+            {
+                BaseUrl = "https://gateway.test",
+                Protocol = "OpenAI",
+                Models = ["standard", "premium", "restricted", "both"],
+                PremiumModels = ["premium", "both"],
+                RestrictedModels = ["restricted", "both"]
+            }
+        }
+    };
+
+    private static AssistantQuestionInput Question(string provider, string model) =>
+        new("Help", "en", null) { Provider = provider, Model = model };
+
+    private async Task SelectAsync(AssistantSettingsService sut, string provider, string model, string? key = null)
+    {
+        var selection = new AssistantConfigurationInput
+        {
+            Provider = provider,
+            Model = model,
+            Revision = (await sut.GetAsync(default)).Configuration!.Revision
+        };
+        Assert.True((await sut.ConfigureAsync(_callerId, selection, default)).IsSuccess);
+        if (key is not null)
+        {
+            var rotate = new AssistantConfigurationInput
+            {
+                ApiKey = key,
+                Revision = (await sut.GetAsync(default)).Configuration!.Revision
+            };
+            Assert.True((await sut.ConfigureAsync(_callerId, rotate, default)).IsSuccess);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ModelPermissions_FilterBothCatalogsAndBlockDirectReservationsBeforeCharging(bool premium, bool restricted)
+    {
+        var sut = CreateSut(MultiProvider(personal: true));
+        _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
+        _user.HasPermission(AppPermissions.Assistant.PersonalKeys).Returns(true);
+        _user.HasPermission(AppPermissions.Assistant.Premium).Returns(true);
+        _user.HasPermission(AppPermissions.Assistant.Restricted).Returns(true);
+        await SelectAsync(sut, "Gateway", "both", "gateway-key");
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+
+        // Warm the credential cache as an unrestricted caller, then narrow the grants.
+        Assert.Equal("both", (await sut.GetStatusAsync(default)).Model);
+        _user.HasPermission(AppPermissions.Assistant.Premium).Returns(premium);
+        _user.HasPermission(AppPermissions.Assistant.Restricted).Returns(restricted);
+        var status = await sut.GetStatusAsync(default);
+        var allowed = new List<string> { "standard" };
+        if (premium) allowed.Add("premium");
+        if (restricted) allowed.Add("restricted");
+        if (premium && restricted) allowed.Add("both");
+        Assert.Equal(allowed, status.Models!["Gateway"]);
+        Assert.Equal(allowed, status.PersonalModels!["Gateway"]);
+        Assert.Equal(premium && restricted ? "both" : "standard", status.Model);
+
+        foreach (var model in new[] { "standard", "premium", "restricted", "both", "STANDARD", "unknown" }.Except(allowed))
+        {
+            var result = await sut.ReserveAsync(Question("Gateway", model), default);
+            Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+            Assert.Null(_connection.Settings);
+        }
+        if (!premium || !restricted)
+        {
+            Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(default)).Error);
+        }
+        Assert.Empty(await _dbContext.Set<AssistantUsage>().ToListAsync());
+
+        foreach (var model in allowed)
+        {
+            Assert.True((await sut.ReserveAsync(Question("Gateway", model), default)).IsSuccess);
+            Assert.Equal(model, _connection.Settings?.Model);
+            Assert.Equal("OpenAI", _connection.Settings?.Protocol);
+        }
+        Assert.Equal(allowed.Count, (await sut.GetStatusAsync(default)).UsedToday);
+        Assert.Equal(allowed.Count, (await sut.GetAsync(default)).Configuration!.UsedToday);
+    }
+
     [Fact]
-    public async Task ProviderChange_DropsExistingCredentialAndRejectsUnapprovedModelOrDestination()
+    public async Task RevokeOtherProvider_LeavesDefaultUnchangedAndSuppressesEnvironmentFallback()
+    {
+        var sut = CreateSut(MultiProvider());
+        await SelectAsync(sut, "Default", "standard", "operator-override");
+        await SelectAsync(sut, "Gateway", "standard", "gateway-secret");
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        var config = (await sut.GetAsync(default)).Configuration!;
+        Assert.Equal(["Default", "Gateway"], config.KeyProviders!);
+        var revoke = new AssistantConfigurationInput { Revision = config.Revision, Provider = "Default", Revoke = true };
+        Assert.True((await sut.ConfigureAsync(_callerId, revoke, default)).IsSuccess);
+        _dbContext.ChangeTracker.Clear();
+        var after = (await sut.GetAsync(default)).Configuration!;
+        Assert.Equal("Gateway", after.Provider);
+        Assert.Equal(["Gateway"], after.KeyProviders!);
+        Assert.False((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
+        Assert.True((await sut.ReserveAsync(default)).IsSuccess);
+        Assert.Equal("gateway-secret", _connection.Settings?.ApiKey);
+    }
+
+    [Fact]
+    public async Task SwitchProviders_PreservesIndependentCredentialsAndRevocationAcrossDefaultChanges()
+    {
+        var sut = CreateSut(MultiProvider());
+        await SelectAsync(sut, "Default", "standard", "operator-override");
+        await SelectAsync(sut, "Gateway", "standard", "gateway-secret");
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        _dbContext.ChangeTracker.Clear();
+        var stored = await _dbContext.Set<AssistantSetting>().SingleAsync();
+        Assert.NotNull(stored.OtherConnections);
+        Assert.DoesNotContain("operator-override", stored.OtherConnections);
+        Assert.DoesNotContain("gateway-secret", stored.EncryptedKey!);
+        var status = await sut.GetStatusAsync(default);
+        Assert.Equal("Gateway", status.Provider);
+        Assert.Equal(2, status.Models!.Count);
+        Assert.True((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
+        Assert.Equal("operator-override", _connection.Settings?.ApiKey);
+
+        await SelectAsync(sut, "Default", "standard");
+        Assert.True((await sut.ReserveAsync(Question("Gateway", "standard"), default)).IsSuccess);
+        Assert.Equal("gateway-secret", _connection.Settings?.ApiKey);
+        Assert.Equal("Gateway", _connection.Provider);
+        Assert.True((await sut.ReserveAsync(default)).IsSuccess);
+        Assert.Equal("operator-override", _connection.Settings?.ApiKey);
+
+        var revoke = new AssistantConfigurationInput { Revision = await RevisionAsync(), Revoke = true };
+        Assert.True((await sut.ConfigureAsync(_callerId, revoke, default)).IsSuccess);
+        await SelectAsync(sut, "Gateway", "standard");
+        await SelectAsync(sut, "Default", "standard");
+        _dbContext.ChangeTracker.Clear();
+        var after = await sut.GetStatusAsync(default);
+        Assert.Equal("Gateway", after.Provider);
+        Assert.DoesNotContain("Default", after.Models!.Keys);
+        Assert.True((await sut.GetAsync(default)).Configuration!.CanRestoreEnvironmentKey);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(Question("Default", "standard"), default)).Error);
+        Assert.Null(_connection.Settings);
+        Assert.True((await sut.ReserveAsync(Question("Gateway", "standard"), default)).IsSuccess);
+        Assert.Equal("gateway-secret", _connection.Settings?.ApiKey);
+        Assert.Equal(4, (await sut.GetStatusAsync(default)).UsedToday);
+    }
+
+    [Theory]
+    [InlineData("https://changed.test", "OpenAI")]
+    [InlineData("https://gateway.test", "Anthropic")]
+    public async Task RetainedKey_ChangedDestinationOrProtocol_InvalidatesCachedStatusAndReservation(string url, string protocol)
+    {
+        var options = MultiProvider();
+        var sut = CreateSut(options);
+        await SelectAsync(sut, "Gateway", "standard", "gateway-secret");
+        await SelectAsync(sut, "Default", "standard");
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        Assert.Contains("Gateway", (await sut.GetStatusAsync(default)).Models!.Keys);
+
+        options.Providers["Gateway"] = new AssistantDestination { BaseUrl = url, Protocol = protocol, Models = ["standard"] };
+
+        Assert.DoesNotContain("Gateway", (await sut.GetStatusAsync(default)).Models!.Keys);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(Question("Gateway", "standard"), default)).Error);
+        Assert.Null(_connection.Settings);
+        Assert.Empty(await _dbContext.Set<AssistantUsage>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task PersonalKey_StaleOrRevokedRevision_NeverFallsBackToDeploymentOrCharges()
+    {
+        var options = MsOptions.Create(MultiProvider(personal: true));
+        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, options, _encryption, _auditService);
+        var sut = new AssistantSettingsService(_dbContext, options, _auditService, _timeProvider, _connection,
+            _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance, personal);
+        _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
+        _user.HasPermission(AppPermissions.Assistant.PersonalKeys).Returns(true);
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        Assert.True((await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
+        var revision = (await _dbContext.Set<AssistantPersonalKey>().SingleAsync()).Revision;
+        var request = Question("Default", "standard") with { PersonalKeyRevision = revision };
+        var stale = request with { PersonalKeyRevision = Guid.NewGuid() };
+
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(stale, default)).Error);
+        Assert.Null(_connection.Settings);
+        Assert.Empty(await _dbContext.Set<AssistantUsage>().ToListAsync());
+        Assert.True((await sut.ReserveAsync(request, default)).IsSuccess);
+        Assert.Equal("private-key", _connection.Settings?.ApiKey);
+        Assert.True((await personal.RevokeAsync(revision, default)).IsSuccess);
+        Assert.False(await sut.IsTurnedOnAsync(default));
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(request, default)).Error);
+        Assert.Null(_connection.Settings);
+        Assert.Equal(1, (await sut.GetStatusAsync(default)).UsedToday);
+        Assert.True((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
+        Assert.Equal("environment-only", _connection.Settings?.ApiKey);
+    }
+
+    [Fact]
+    public async Task ProviderChange_DoesNotReuseAnotherCredentialAndRejectsUnapprovedModelOrDestination()
     {
         var options = new AssistantOptions
         {

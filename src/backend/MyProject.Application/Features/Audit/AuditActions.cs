@@ -146,6 +146,8 @@ public static class AuditActions
 
     /// <summary>Aggregate deployment count without a question or user identifier.</summary>
     public const string AssistantUsage = "AssistantUsage";
+    /// <summary>Personal assistant credential changed.</summary>
+    public const string AssistantPersonalKeyChanged = "AssistantPersonalKeyChanged";
 
     /// <summary>Admin manually triggered an immediate run of a recurring job.</summary>
     public const string AdminTriggerJob = "AdminTriggerJob";

@@ -19,4 +19,14 @@ public class AssistantStatusResponse
 
     /// <summary>Public provider name when available.</summary>
     public string? Provider { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Available deployment models after authorization.</summary>
+    public Dictionary<string, string[]>? Models { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Models allowed with a personal credential.</summary>
+    public Dictionary<string, string[]>? PersonalModels { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>The caller can explicitly save conversations.</summary>
+    public bool HistoryEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Questions reserved for this user today.</summary>
+    public int UsedToday { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Daily per-user budget.</summary>
+    public int UserLimit { [UsedImplicitly] get; [UsedImplicitly] init; }
 }

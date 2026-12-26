@@ -10,6 +10,9 @@ internal sealed class AssistantConnection
     /// <summary>Configuration revision watched while the request runs.</summary>
     internal Guid? Revision { get; set; }
 
+    /// <summary>Rechecked on each switch check for personal billing.</summary>
+    internal Guid? PersonalKeyRevision { get; set; }
+
     /// <summary>Public name for attribution.</summary>
     internal string? Provider { get; set; }
 }

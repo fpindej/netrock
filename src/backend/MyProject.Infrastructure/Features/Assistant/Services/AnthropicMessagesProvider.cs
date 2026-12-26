@@ -101,7 +101,11 @@ internal sealed class AnthropicMessagesProvider(
                 Stream = true,
                 MaxTokens = settings.MaxOutputTokens,
                 System = prompt.SystemPrompt,
-                Messages = [new MessageParam { Role = "user", Content = prompt.UserMessage }],
+                Messages = [.. prompt.History.SelectMany(turn => new[]
+                {
+                    new MessageParam { Role = "user", Content = turn.Question },
+                    new MessageParam { Role = "assistant", Content = turn.Answer }
+                }), new MessageParam { Role = "user", Content = prompt.UserMessage }],
                 OutputConfig = settings.Effort.Length > 0 ? new OutputConfig { Effort = settings.Effort } : null
             })
         };
@@ -116,10 +120,7 @@ internal sealed class AnthropicMessagesProvider(
         CancellationToken token)
     {
         var model = settings.Model;
-        // Reject a recognizable prefix before a token or answer limit can truncate an echo.
-        var keyPrefix = settings.ApiKey[..Math.Min(8, settings.ApiKey.Length)];
-        var pending = string.Empty;
-        var text = new AssistantAnswerSanitizer();
+        var text = new ProviderAnswerBuffer(settings.ApiKey);
         int? inputTokens = null;
         int? outputTokens = null;
         var started = false;
@@ -139,7 +140,7 @@ internal sealed class AnthropicMessagesProvider(
                     inputTokens = frame.Message?.Usage?.InputTokens;
                     if (!string.IsNullOrWhiteSpace(frame.Message?.Model))
                     {
-                        if (frame.Message.Model.Contains(keyPrefix, StringComparison.Ordinal))
+                        if (text.ContainsKeyPrefix(frame.Message.Model))
                         {
                             return Failure(ErrorMessages.Assistant.ProviderFailed);
                         }
@@ -185,9 +186,9 @@ internal sealed class AnthropicMessagesProvider(
                     logger.LogInformation(
                         "Assistant provider answered in {ElapsedMs} ms ({StopReason}, {InputTokens} input and {OutputTokens} output tokens)",
                         Elapsed(startTime), SafeStopReason(stopReason), inputTokens, outputTokens);
-                    if (pending.Length > 0 && onText is not null)
+                    if (text.Pending.Length > 0 && onText is not null)
                     {
-                        await onText(pending, token);
+                        await onText(text.Pending, token);
                     }
 
                     return Result<AssistantCompletion>.Success(new AssistantCompletion(text.ToString(), model)
@@ -216,29 +217,13 @@ internal sealed class AnthropicMessagesProvider(
                 newBlock = false;
             }
 
-            // Withhold any possible prefix of an echoed key, even across SSE events.
-            var delta = text.Append(fragment);
-            if (delta.Length == 0)
-            {
-                continue;
-            }
-
-            var candidate = pending + delta;
-            if (candidate.Contains(keyPrefix, StringComparison.Ordinal))
+            if (!text.TryAppend(fragment, out var delta))
             {
                 return Failure(ErrorMessages.Assistant.ProviderFailed);
             }
-
-            var overlap = Math.Min(candidate.Length, keyPrefix.Length - 1);
-            while (overlap > 0 && !candidate.AsSpan().EndsWith(keyPrefix.AsSpan(0, overlap), StringComparison.Ordinal))
+            if (onText is not null && delta.Length > 0)
             {
-                overlap--;
-            }
-
-            pending = candidate[^overlap..];
-            if (onText is not null && candidate.Length > overlap)
-            {
-                await onText(candidate[..^overlap], token);
+                await onText(delta, token);
             }
         }
 

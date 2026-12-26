@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 
 namespace MyProject.Infrastructure.Features.Assistant.Options;
 
@@ -29,6 +31,17 @@ public sealed class AssistantOptions : IValidatableObject
     /// cannot turn it on and no request reaches the provider.
     /// </summary>
     public bool Enabled { get; init; }
+
+    /// <summary>Allow users with the additional permission to supply their own key.</summary>
+    public bool AllowPersonalKeys { get; init; }
+    /// <summary>Enable explicit tool reads for permitted users.</summary>
+    public bool AllowTools { get; init; }
+    /// <summary>Enable confirmed mutations through registered tools.</summary>
+    public bool AllowActions { get; init; }
+    /// <summary>Dedicated secret supplied by a deployment secret store.</summary>
+    public string EncryptionKey { get; init; } = string.Empty;
+    /// <summary>Wire format used by the approved endpoint.</summary>
+    public string Protocol { get; init; } = "Anthropic";
 
     /// <summary>
     /// Gets the base URL of the Anthropic Messages API (or a compatible gateway). HTTPS is required
@@ -80,7 +93,7 @@ public sealed class AssistantOptions : IValidatableObject
         var catalog = new Dictionary<string, AssistantDestination>(Providers, StringComparer.Ordinal);
         if (!string.IsNullOrWhiteSpace(Model))
         {
-            catalog[DefaultProvider] = new AssistantDestination { BaseUrl = BaseUrl, Models = [Model] };
+            catalog[DefaultProvider] = new AssistantDestination { BaseUrl = BaseUrl, Models = [Model], Protocol = Protocol };
         }
         return catalog;
     }
@@ -93,6 +106,8 @@ public sealed class AssistantOptions : IValidatableObject
             if (name.Equals(DefaultProvider, StringComparison.OrdinalIgnoreCase) || !ValidId(name)
                 || destination.Models.Length == 0 || !destination.Models.All(ValidId)
                 || destination.Models.Distinct(StringComparer.Ordinal).Count() != destination.Models.Length
+                || destination.Protocol is not ("Anthropic" or "OpenAI")
+                || destination.PremiumModels.Concat(destination.RestrictedModels).Except(destination.Models, StringComparer.Ordinal).Any()
                 || !ValidUrl(destination.BaseUrl))
             {
                 yield return new ValidationResult("Invalid assistant provider, destination or model.", [nameof(Providers)]);
@@ -107,6 +122,11 @@ public sealed class AssistantOptions : IValidatableObject
         if (Model.Length > 0 && !ValidId(Model))
         {
             yield return new ValidationResult("Invalid assistant model.", [nameof(Model)]);
+        }
+
+        if (Protocol is not ("Anthropic" or "OpenAI"))
+        {
+            yield return new ValidationResult("Unknown assistant protocol.", [nameof(Protocol)]);
         }
 
         if (!ValidUrl(BaseUrl))
@@ -143,9 +163,31 @@ public sealed class AssistantOptions : IValidatableObject
 /// <summary>Server-approved Messages API destination and exact model identifiers.</summary>
 public sealed class AssistantDestination
 {
+    /// <summary>Wire format used by the approved endpoint.</summary>
+    public string Protocol { get; init; } = "Anthropic";
+    /// <summary>Exact model identifiers requiring the premium permission.</summary>
+    public string[] PremiumModels { get; init; } = [];
+    /// <summary>Exact model identifiers requiring the restricted permission.</summary>
+    public string[] RestrictedModels { get; init; } = [];
     /// <summary>Base URL, never supplied by a client.</summary>
     public string BaseUrl { get; init; } = string.Empty;
 
     /// <summary>Permitted models at this destination.</summary>
     public string[] Models { get; init; } = [];
+
+    /// <summary>Require every tier granted to this model, independent of the billing source.</summary>
+    internal bool CanUse(string model, IUserContext user) =>
+        Models.Contains(model, StringComparer.Ordinal) && RequiredGrants(model).All(user.HasPermission);
+
+    internal IEnumerable<string> RequiredGrants(string model)
+    {
+        if (PremiumModels.Contains(model))
+        {
+            yield return AppPermissions.Assistant.Premium;
+        }
+        if (RestrictedModels.Contains(model))
+        {
+            yield return AppPermissions.Assistant.Restricted;
+        }
+    }
 }

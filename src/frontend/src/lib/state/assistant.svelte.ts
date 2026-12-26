@@ -1,5 +1,11 @@
 import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
+import type { AssistantStatus } from '#lib/types';
 import { browserClient } from '#lib/api';
+
+/** Replacing a grant or provider catalog must also destroy any visible private transcript. */
+export function assistantPolicy(status?: AssistantStatus) {
+	return JSON.stringify([status?.historyEnabled, status?.models, status?.personalModels]);
+}
 
 /** Per authenticated layout. A denial invalidates even a later successful response from an older check. */
 export class AssistantAccess {
@@ -9,7 +15,8 @@ export class AssistantAccess {
 
 	constructor(
 		private readonly userId: string,
-		allowed: boolean
+		allowed: boolean,
+		private readonly policy?: string
 	) {
 		this.available = allowed;
 	}
@@ -38,7 +45,9 @@ export class AssistantAccess {
 			const forbidden = [identity.response, status.response].some((r) =>
 				[401, 403, 404].includes(r.status)
 			);
-			if (wrongUser || disabled || forbidden) this.deny();
+			const changed =
+				this.policy && status.response.ok && this.policy !== assistantPolicy(status.data);
+			if (wrongUser || disabled || forbidden || changed) this.deny();
 			else if (!identity.response.ok || !status.response.ok) this.deny(true);
 			else return this.available;
 		} catch {

@@ -33,9 +33,11 @@ export const load: LayoutServerLoad = async ({ parent, cookies, fetch, url }) =>
 	// The shadcn SidebarProvider persists state to this cookie on toggle.
 	const sidebarOpen = cookies.get('sidebar:state') !== 'false';
 
+	const assistantStatus = await getAssistantAvailability(fetch, url.origin, user);
 	return {
 		user,
 		sidebarOpen,
-		assistantAvailable: await getAssistantAvailability(fetch, url.origin, user)
+		assistantAvailable: !!assistantStatus,
+		...(assistantStatus ? { assistantStatus } : {})
 	};
 };

@@ -9,7 +9,8 @@ public sealed class UpdateAssistantConfigurationRequestValidator : AbstractValid
     public UpdateAssistantConfigurationRequestValidator()
     {
         RuleFor(x => x.Provider).NotEmpty().MaximumLength(128).When(x => x.Provider is not null || x.Model is not null);
-        RuleFor(x => x.Model).NotEmpty().MaximumLength(128).When(x => x.Provider is not null || x.Model is not null);
+        RuleFor(x => x.Model).NotEmpty().MaximumLength(128).When(x => x.Provider is not null && !x.Revoke);
+        RuleFor(x => x.Model).Null().When(x => x.Revoke);
         RuleFor(x => x.UserLimit).InclusiveBetween(1, 1000000);
         RuleFor(x => x.DeploymentLimit).InclusiveBetween(1, 1000000);
         RuleFor(x => x.ApiKey).Must(key => key is null || (key.Length is > 0 and <= 4096 && key.All(c => c is >= '!' and <= '~')))

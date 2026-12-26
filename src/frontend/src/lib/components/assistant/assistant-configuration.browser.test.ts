@@ -12,6 +12,7 @@ import '../../../styles/index.css';
 const originalLocale = getLocale;
 const config = {
 	provider: 'Gateway',
+	keyProviders: ['Gateway', 'Second'],
 	providers: { Gateway: ['test-model', 'other-model'], Second: ['second-model'] },
 	selectedModel: 'test-model',
 	hasKey: true,
@@ -156,5 +157,24 @@ it('restores the environment key only by explicit action', async () => {
 	await screen.getByRole('button', { name: 'Use environment key' }).click();
 	expect(put).toHaveBeenCalledWith('/api/v1/admin/assistant/configuration', {
 		body: { revision: config.revision, useEnvironmentKey: true }
+	});
+});
+
+it('revokes a secondary deployment key without changing the default or sending a draft', async () => {
+	const put = vi
+		.spyOn(browserClient, 'PUT')
+		.mockResolvedValue({ response: new Response(null, { status: 204 }) } as Awaited<
+			ReturnType<typeof browserClient.PUT>
+		>);
+	vi.spyOn(toast, 'success').mockReturnValue('toast');
+	const screen = await show();
+	await screen.getByLabelText('New API key for Gateway').fill('unsaved');
+	await screen.getByRole('button', { name: 'Revoke key for Second' }).click();
+	await expect
+		.element(screen.getByText('Remove the key for Second?', { exact: false }))
+		.toBeVisible();
+	await screen.getByRole('button', { name: 'Revoke key', exact: true }).click();
+	expect(put).toHaveBeenLastCalledWith('/api/v1/admin/assistant/configuration', {
+		body: { revision: config.revision, provider: 'Second', revoke: true }
 	});
 });

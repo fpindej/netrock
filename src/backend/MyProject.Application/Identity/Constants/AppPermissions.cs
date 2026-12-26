@@ -123,6 +123,18 @@ public static class AppPermissions
     {
         /// <summary>Ask the read-only product help assistant questions.</summary>
         public const string Use = "assistant.use";
+        /// <summary>Save and manage private conversations.</summary>
+        public const string History = "assistant.history";
+        /// <summary>Use an owner-provided key on approved connections.</summary>
+        public const string PersonalKeys = "assistant.personal_keys";
+        /// <summary>Use higher-cost models.</summary>
+        public const string Premium = "assistant.premium";
+        /// <summary>Use restricted models.</summary>
+        public const string Restricted = "assistant.restricted";
+        /// <summary>Read explicitly requested application context.</summary>
+        public const string Tools = "assistant.tools";
+        /// <summary>Confirm supported actions.</summary>
+        public const string Actions = "assistant.actions";
     }
 
     /// <summary>

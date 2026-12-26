@@ -29,7 +29,7 @@ public class AssistantServiceTests
         _settings.GetAsync(Arg.Any<CancellationToken>()).Returns(async call =>
         {
             var on = await _settings.IsTurnedOnAsync(call.Arg<CancellationToken>());
-            return new AssistantSettingsOutput(on, AssistantAvailabilityRules.Resolve(config, on), config.Model, null);
+            return new AssistantSettingsOutput(on, AssistantAvailabilityRules.Resolve(config.Enabled, config.IsConfigured, on), config.Model, null);
         });
         _settings.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(async call =>
         {
