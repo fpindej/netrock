@@ -116,6 +116,8 @@ internal sealed class AnthropicMessagesProvider(
         CancellationToken token)
     {
         var model = settings.Model;
+        // Reject a recognizable prefix before a token or answer limit can truncate an echo.
+        var keyPrefix = settings.ApiKey[..Math.Min(8, settings.ApiKey.Length)];
         var pending = string.Empty;
         var text = new AssistantAnswerSanitizer();
         int? inputTokens = null;
@@ -137,10 +139,14 @@ internal sealed class AnthropicMessagesProvider(
                     inputTokens = frame.Message?.Usage?.InputTokens;
                     if (!string.IsNullOrWhiteSpace(frame.Message?.Model))
                     {
-                        model = frame.Message.Model;
-                        if (model.Contains(settings.ApiKey, StringComparison.Ordinal))
+                        if (frame.Message.Model.Contains(keyPrefix, StringComparison.Ordinal))
                         {
                             return Failure(ErrorMessages.Assistant.ProviderFailed);
+                        }
+
+                        if (AssistantOptions.ValidId(frame.Message.Model))
+                        {
+                            model = frame.Message.Model;
                         }
                     }
                     continue;
@@ -218,13 +224,13 @@ internal sealed class AnthropicMessagesProvider(
             }
 
             var candidate = pending + delta;
-            if (candidate.Contains(settings.ApiKey, StringComparison.Ordinal))
+            if (candidate.Contains(keyPrefix, StringComparison.Ordinal))
             {
                 return Failure(ErrorMessages.Assistant.ProviderFailed);
             }
 
-            var overlap = Math.Min(candidate.Length, settings.ApiKey.Length - 1);
-            while (overlap > 0 && !candidate.AsSpan().EndsWith(settings.ApiKey.AsSpan(0, overlap), StringComparison.Ordinal))
+            var overlap = Math.Min(candidate.Length, keyPrefix.Length - 1);
+            while (overlap > 0 && !candidate.AsSpan().EndsWith(keyPrefix.AsSpan(0, overlap), StringComparison.Ordinal))
             {
                 overlap--;
             }

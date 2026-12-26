@@ -129,7 +129,7 @@ public sealed class AssistantOptions : IValidatableObject
         }
     }
 
-    private static bool ValidId(string value) => value.Length is > 0 and <= 128
+    internal static bool ValidId(string value) => value.Length is > 0 and <= 128
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/');
 
     private static bool ValidUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri)

@@ -83,6 +83,47 @@ public class AnthropicMessagesProviderTests
         Assert.Equal(inModel ? string.Empty : "Část", delivered);
     }
 
+    [Theory]
+    [InlineData("max_tokens")]
+    [InlineData("end_turn")]
+    public async Task Complete_TruncatedKeyEcho_IsRejectedBeforeDelivery(string reason)
+    {
+        var capped = reason == "end_turn";
+        var padding = capped ? new string('a', AssistantAnswerSanitizer.MaxAnswerLength - "Část".Length - ApiKey.Length + 1) : "";
+        var events = PartialStream();
+        foreach (var part in new[] { padding + ApiKey[..6], capped ? ApiKey[6..] : ApiKey[6..^1] })
+        {
+            events += Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = part } });
+        }
+
+        events += Event(new { type = "message_delta", delta = new { stop_reason = reason } });
+        events += Event(new { type = "message_stop" });
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
+        var delivered = string.Empty;
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None, (delta, _) =>
+        {
+            delivered += delta;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.Equal("Část" + padding, delivered);
+    }
+
+    [Fact]
+    public async Task Complete_InvalidModelLabel_UsesConfiguredModel()
+    {
+        var events = PartialStream().Replace("reported", new string('x', 129), StringComparison.Ordinal)
+            + Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" } })
+            + Event(new { type = "message_stop" });
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
+
+        Assert.Equal("claude-test", result.Value!.Model);
+    }
+
     [Fact]
     public async Task Complete_OversizedLine_StopsBeforeParsing()
     {
