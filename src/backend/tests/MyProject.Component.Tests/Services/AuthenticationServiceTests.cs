@@ -109,11 +109,20 @@ public class AuthenticationServiceTests : IDisposable
         Id = id ?? Guid.NewGuid(),
         UserName = userName ?? "test@example.com",
         // Password-based accounts carry a hash; passwordless (external-only) users are created explicitly
-        PasswordHash = "hashed-password"
+        PasswordHash = "hashed-password",
+        SecurityStamp = "security-stamp"
     };
+
+    /// <summary>Stores the user, because issuing a session compares the stored security stamp.</summary>
+    private void StoreUser(ApplicationUser user)
+    {
+        _dbContext.Users.Add(user);
+        _dbContext.SaveChanges();
+    }
 
     private void SetupSuccessfulLogin(ApplicationUser user, string password = "password123")
     {
+        StoreUser(user);
         _userManager.FindByNameAsync(user.UserName!).Returns(user);
         _signInManager.CheckPasswordSignInAsync(user, password, true)
             .Returns(SignInResult.Success);
@@ -416,6 +425,7 @@ public class AuthenticationServiceTests : IDisposable
     {
         var user = CreateTestUser();
         user.TwoFactorEnabled = true;
+        StoreUser(user);
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         _tokenProvider.GenerateAccessToken(user).Returns("access-token");
         _tokenProvider.GenerateRefreshToken().Returns("refresh-token");

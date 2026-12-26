@@ -2931,7 +2931,7 @@ export interface operations {
 					'application/json': components['schemas']['ExternalCallbackResponse'];
 				};
 			};
-			/** @description If validation fails (validation_failed), the state token is unknown, used, or was not started by this caller or browser (external_auth_invalid_state) or expired (external_auth_state_expired), the provider is not configured (external_auth_provider_not_configured), the code exchange with the provider fails (external_auth_code_exchange_failed), the external account is linked to another user (external_auth_already_linked_to_other_user), the provider does not report the email as verified, whether or not an account with it exists (no account is created), or an account with the same email has an unverified email (external_auth_email_not_verified), or linking or creating the account fails (external_auth_provider_error) */
+			/** @description If validation fails (validation_failed), the state token is unknown, used, or was not started by this caller or browser (external_auth_invalid_state) or expired, or the account changed while signing in (external_auth_state_expired), the provider is not configured (external_auth_provider_not_configured), the code exchange with the provider fails (external_auth_code_exchange_failed), the external account is linked to another user (external_auth_already_linked_to_other_user), the provider does not report the email as verified, whether or not an account with it exists (no account is created), or an account with the same email has an unverified email (external_auth_email_not_verified), or linking or creating the account fails (external_auth_provider_error) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -3274,7 +3274,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the challenge token is unknown, used or expired (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt (two_factor_invalid_code), or the user no longer exists (auth_user_not_found) */
+			/** @description If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt (two_factor_invalid_code), or the user no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3336,7 +3336,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the challenge token is unknown, used or expired (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found) */
+			/** @description If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;

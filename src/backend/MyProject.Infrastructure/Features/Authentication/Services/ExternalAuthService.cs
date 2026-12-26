@@ -382,7 +382,12 @@ internal class ExternalAuthService(
             }
 
             // Not logged in, existing link -> login
-            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false, CancellationToken.None);
+            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false);
+            if (tokens is null)
+            {
+                return await RejectChangedAccountAsync(linkedUser.Id, provider);
+            }
+
             await auditService.LogAsync(AuditActions.ExternalLoginSuccess, userId: linkedUser.Id,
                 metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
@@ -488,7 +493,11 @@ internal class ExternalAuthService(
 
             await hybridCache.RemoveAsync(CacheKeys.User(existingUser.Id), CancellationToken.None);
 
-            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false, CancellationToken.None);
+            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false);
+            if (tokens is null)
+            {
+                return await RejectChangedAccountAsync(existingUser.Id, provider);
+            }
 
             await auditService.LogAsync(AuditActions.ExternalLoginSuccess, userId: existingUser.Id,
                 metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
@@ -585,10 +594,25 @@ internal class ExternalAuthService(
         await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: createdUser.Id,
             metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false, CancellationToken.None);
+        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false);
+        if (tokens is null)
+        {
+            return await RejectChangedAccountAsync(createdUser.Id, provider);
+        }
 
         return Result<ExternalCallbackOutput>.Success(
             new ExternalCallbackOutput(tokens, IsNewUser: true, Provider: provider, IsLinkOnly: false));
+    }
+
+    // The sessions were revoked (or the user's roles changed) after this sign-in read the user. Trying again reads the
+    // current account, and reports a lock if there is one.
+    private async Task<Result<ExternalCallbackOutput>> RejectChangedAccountAsync(Guid userId, string provider)
+    {
+        await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: userId,
+            metadata: JsonSerializer.Serialize(new { provider, reason = "account_changed" }),
+            ct: CancellationToken.None);
+
+        return Result<ExternalCallbackOutput>.Failure(ErrorMessages.ExternalAuth.StateExpired, ErrorType.Validation);
     }
 
     private static string GenerateStateToken()

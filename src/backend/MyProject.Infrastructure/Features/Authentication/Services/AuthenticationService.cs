@@ -12,6 +12,7 @@ using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Cryptography;
+using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Email.Options;
@@ -46,6 +47,11 @@ internal class AuthenticationService(
     /// means another save succeeded, and the lockout threshold ends a burst of wrong passwords well before this.
     /// </summary>
     private const int MaxCountAttempts = 20;
+
+    /// <summary>
+    /// Audit reason for a sign-in that was accepted but issued nothing, because the account changed meanwhile.
+    /// </summary>
+    private const string AccountChangedReason = "account_changed";
 
     /// <summary>
     /// Hash of a random throwaway password, computed lazily on first use with the
@@ -139,8 +145,10 @@ internal class AuthenticationService(
                 IsRememberMe = rememberMe
             };
 
-            dbContext.TwoFactorChallenges.Add(challenge);
-            await dbContext.SaveChangesAsync(cancellationToken);
+            if (!await dbContext.TrySaveIssuedAsync(user, challenge))
+            {
+                return await RejectChangedAccountAsync();
+            }
 
             return Result<LoginOutput>.Success(new LoginOutput(
                 Tokens: null,
@@ -148,13 +156,27 @@ internal class AuthenticationService(
                 RequiresTwoFactor: true));
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe, CancellationToken.None);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe);
+        if (tokens is null)
+        {
+            return await RejectChangedAccountAsync();
+        }
+
         await auditService.LogAsync(AuditActions.LoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
         return Result<LoginOutput>.Success(new LoginOutput(
             Tokens: tokens,
             ChallengeToken: null,
             RequiresTwoFactor: false));
+
+        // The password was correct when it was checked, but the sessions were revoked (or the user's roles changed)
+        // since then. The answer is the one a retry with an old password gets.
+        async Task<Result<LoginOutput>> RejectChangedAccountAsync()
+        {
+            await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
+                metadata: JsonSerializer.Serialize(new { reason = AccountChangedReason }), ct: CancellationToken.None);
+            return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
+        }
     }
 
     /// <inheritdoc />
@@ -192,10 +214,14 @@ internal class AuthenticationService(
         // first signs in, and both are audited
         if (!await TryClaimChallengeAsync(challenge))
         {
-            return await RejectUsedChallengeAsync(challenge);
+            return await RejectChallengeAsync(challenge, "challenge_already_used");
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
+        if (tokens is null)
+        {
+            return await RejectChallengeAsync(challenge, AccountChangedReason);
+        }
 
         await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
@@ -238,10 +264,14 @@ internal class AuthenticationService(
 
         if (!await TryClaimChallengeAsync(challenge))
         {
-            return await RejectUsedChallengeAsync(challenge);
+            return await RejectChallengeAsync(challenge, "challenge_already_used");
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe, CancellationToken.None);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
+        if (tokens is null)
+        {
+            return await RejectChallengeAsync(challenge, AccountChangedReason);
+        }
 
         await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
@@ -737,11 +767,12 @@ internal class AuthenticationService(
         }
     }
 
-    // The code was accepted, but the challenge was already used (or deleted) when this request tried to claim it.
-    private async Task<Result<AuthenticationOutput>> RejectUsedChallengeAsync(TwoFactorChallenge challenge)
+    // The code was accepted, but the challenge was already used (or deleted) when this request tried to claim it, or the
+    // account changed before the tokens were saved. Either way the user has to sign in again.
+    private async Task<Result<AuthenticationOutput>> RejectChallengeAsync(TwoFactorChallenge challenge, string reason)
     {
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
-            metadata: JsonSerializer.Serialize(new { reason = "challenge_already_used" }), ct: CancellationToken.None);
+            metadata: JsonSerializer.Serialize(new { reason }), ct: CancellationToken.None);
         return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
     }
 

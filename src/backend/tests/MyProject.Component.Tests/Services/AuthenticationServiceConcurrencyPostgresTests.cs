@@ -40,8 +40,7 @@ public class AuthenticationServiceConcurrencyPostgresTests
     private readonly ITokenSessionService _tokenSessionService = Substitute.For<ITokenSessionService>();
 
     public AuthenticationServiceConcurrencyPostgresTests() =>
-        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(),
-            Arg.Any<CancellationToken>()).Returns(new AuthenticationOutput("access-token", "refresh-token"));
+        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>()).Returns(new AuthenticationOutput("access-token", "refresh-token"));
 
     [PostgresFact]
     public async Task TwoFactorLogin_ParallelWrongCodes_ChecksNoMoreThanTheLimit()
@@ -85,7 +84,7 @@ public class AuthenticationServiceConcurrencyPostgresTests
         Assert.Single(outcomes, outcome => outcome.Result.IsSuccess);
         Assert.Equal(2, outcomes.Count(o => o.Result.Error == ErrorMessages.TwoFactor.ChallengeNotFound));
         await _tokenSessionService.Received(1).GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(),
-            Arg.Any<bool>(), Arg.Any<CancellationToken>());
+            Arg.Any<bool>());
         await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginSuccess, 1);
         await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginFailure, 2);
     }
@@ -214,7 +213,7 @@ public class AuthenticationServiceConcurrencyPostgresTests
 
         Assert.Equal(1, conflict.Conflicts);
         Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, outcomes[0].Result.Error);
-        await _tokenSessionService.DidNotReceiveWithAnyArgs().GenerateTokensAsync(default!, default, default, default);
+        await _tokenSessionService.DidNotReceiveWithAnyArgs().GenerateTokensAsync(default!, default, default);
         await AssertAuditCountAsync(database, AuditActions.LoginFailure, 1);
     }
 

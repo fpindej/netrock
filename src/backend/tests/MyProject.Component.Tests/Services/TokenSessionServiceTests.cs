@@ -786,6 +786,20 @@ public class TokenSessionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RevokeUserTokens_TokenSavedBeforeTheRotation_IsInvalidatedAndTheStampRotatesAgain()
+    {
+        // Its token could already have been refreshed into an access token with the first new stamp
+        var interceptor = new ConcurrentWriteInterceptor(
+            () => SeedTokenAsync(PresentedToken), watchedEntity: typeof(ApplicationUser));
+
+        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId);
+
+        await using var read = CreateContext();
+        Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
+        await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task RevokeUserTokens_PersistentConflicts_ReachesBulkFallbackAndStillRotatesStamp()
     {
         var tokenId = await SeedTokenAsync(PresentedToken);
@@ -809,6 +823,11 @@ public class TokenSessionServiceTests : IDisposable
     {
         await SeedTokenAsync(PresentedToken);
         await SeedTokenAsync("other-device-token");
+        await using (var seed = CreateContext())
+        {
+            seed.TwoFactorChallenges.Add(new TwoFactorChallenge { Id = Guid.NewGuid(), Token = "open", UserId = _userId });
+            await seed.SaveChangesAsync();
+        }
 
         // The interceptor fails every save that still carries a modified refresh token, so the stamp
         // rotation's own save can only succeed if the pending token edits were detached first.
@@ -817,6 +836,8 @@ public class TokenSessionServiceTests : IDisposable
 
         Assert.Equal(FailingSaveInterceptor.Message, ex.Message);
         Assert.True(ErrorLogged("Refresh token invalidation failed"));
+        await using var read = CreateContext();
+        Assert.True((await read.TwoFactorChallenges.SingleAsync()).IsUsed);
         Assert.NotEqual(OriginalStamp, StoredStamp());
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
     }

@@ -62,7 +62,8 @@ sequenceDiagram
 
 - **Cookies** are HttpOnly, Secure and `SameSite=None`, so production requires HTTPS.
 - **Lifetime.** "Remember me" keeps the refresh token 7 days by default; without it, the session lasts 24 hours and its cookies clear when the browser closes. Refreshing never extends the original absolute expiry.
-- **Reuse grace period.** `Authentication:Jwt:RefreshToken:ReuseGracePeriod` (default 30 seconds, 0 to 2 minutes, `0` disables) absorbs concurrent refreshes from several tabs or SSR, with at most 5 sibling tokens per used token. Every successor and sibling has its own window and cap. Reuse outside that window or past the cap, logout, password change or reset, admin lock and admin 2FA disable revoke every session and rotate the security stamp.
+- **Reuse grace period.** `Authentication:Jwt:RefreshToken:ReuseGracePeriod` (default 30 seconds, 0 to 2 minutes, `0` disables) absorbs concurrent refreshes from several tabs or SSR, with at most 5 sibling tokens per used token. Every successor and sibling has its own window and cap. Reuse outside that window or past the cap, logout, password change or reset, admin lock and admin 2FA disable revoke every session, close open two-factor challenges and rotate the security stamp.
+- **Sign-ins in progress.** A sign-in that overlaps a revocation cannot outlive it. If the security stamp changed after the sign-in read the user, nothing is issued and the attempt is audited with the reason `account_changed`. The client gets the usual answer for a sign-in that must start again (`auth_login_invalid_credentials`, `two_factor_challenge_not_found` or `external_auth_state_expired`). A role or permission change also rotates the stamp, so in rare cases it rejects a valid sign-in, which works when repeated.
 - **Role and permission changes** rotate the security stamp but keep refresh tokens, so the client refreshes silently into the new permissions.
 - **Lockout.** 5 wrong passwords lock a password account for 5 minutes. Parallel wrong passwords are each audited, and each counted until the account locks. Requests already in progress when the lock begins may still have their password checked. The attempt that trips the lock emails the owner once ("account temporarily locked", with a reset-password link); later attempts send nothing, so the email cannot be used to spam the owner. An admin lock emails the owner at the moment it is applied.
 - **No account-existence signal on login.** A locked account, an unknown email and a passwordless account all get the same 401 `auth_login_invalid_credentials` as a wrong password. While locked, the real password is never checked (a correct guess learns nothing), a dummy hash keeps the timing of a wrong password, the failed count does not grow, and no 2FA challenge is issued. Lockout never blocks refresh. Registration answers a taken email or phone with the same 400 `auth_registration_invalid`. One caveat, shared with forgot-password: the attempt that trips the lockout sends an email, so with email enabled but job scheduling off (SMTP sent inline) that one response waits for the mail server and is measurably slower. Keep job scheduling on in production so the email is queued.
@@ -89,7 +90,7 @@ sequenceDiagram
     A-->>C: RequiresTwoFactor + ChallengeToken
     C->>A: POST /api/auth/two-factor/login (TOTP)<br/>or /login/recovery (recovery code)
     A->>DB: find challenge by token hash
-    alt unknown, used or expired
+    alt unknown, used, expired or revoked
         A-->>C: 401 two_factor_challenge_not_found
     else too many failed attempts
         A-->>C: 401 two_factor_challenge_locked
@@ -105,8 +106,8 @@ sequenceDiagram
     end
 ```
 
-- The challenge is single-use and short-lived. Wrong codes count against it, and after too many it locks (`two_factor_challenge_locked`). An attempt is counted before its code is checked, so parallel requests cannot check more codes than the limit, and only one of them can use the challenge. An unknown, used or expired challenge returns `two_factor_challenge_not_found`.
-- Lockout is checked again when a challenge is redeemed. If the account was locked after the password step, any code gets the wrong-code answer and counts as a failed attempt. The code is never checked, so no recovery code is used up.
+- The challenge is single-use and short-lived. Wrong codes count against it, and after too many it locks (`two_factor_challenge_locked`). An attempt is counted before its code is checked, so parallel requests cannot check more codes than the limit, and only one of them can use the challenge. Revoking the user's sessions (a password change or reset, an admin lock, logout) closes it. An unknown, used, expired or closed challenge returns `two_factor_challenge_not_found`.
+- Lockout is checked again when a challenge is redeemed. If failed passwords locked the account after the password step (an admin lock closes the challenge instead), any code gets the wrong-code answer and counts as a failed attempt. The code is never checked, so no recovery code is used up.
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.
 - Admins with `users.manage_2fa` can disable 2FA for a locked-out user; this revokes the user's sessions and emails them.
@@ -339,6 +340,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 - Claiming a token and inserting its successor share one transaction guarded by optimistic concurrency (`Used`, `Invalidated`, `ReissueCount`), so two refreshes cannot both rotate a token and a concurrent revocation cannot miss the successor.
 - Revocation cannot be aborted by a client disconnect: it observes no cancellation token and rotates the stamp on the database context, not through `UserManager` (which does not retry conflicts, and cancels on `RequestAborted` if you register `AspNetUserManager`).
 - Stamp rotation runs even if token invalidation fails, retries on conflicts, and fails loudly (logged and thrown). The cached stamp is always evicted.
+- A sign-in saves its token, then reads the stamp again and removes the token if the stamp changed. Revocation invalidates tokens both before and after it rotates the stamp, so a token saved just before the rotation is found too.
 - The cleanup job deletes used tokens about 1 hour after use; a replay after that gets a plain 401 without revocation.
 
 </details>
