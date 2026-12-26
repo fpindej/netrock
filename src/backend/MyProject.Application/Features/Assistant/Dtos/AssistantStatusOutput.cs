@@ -15,6 +15,10 @@ public sealed record AssistantStatusOutput(bool IsAvailable, string? Model)
     public Dictionary<string, string[]>? PersonalModels { get; init; }
     /// <summary>The caller can explicitly save conversations.</summary>
     public bool HistoryEnabled { get; init; }
+    /// <summary>Can inspect recurring jobs locally.</summary>
+    public bool ToolsEnabled { get; init; }
+    /// <summary>Can propose and confirm changes to recurring jobs.</summary>
+    public bool ActionsEnabled { get; init; }
     /// <summary>Questions reserved for this user today.</summary>
     public int UsedToday { get; init; }
     /// <summary>Daily per-user budget.</summary>

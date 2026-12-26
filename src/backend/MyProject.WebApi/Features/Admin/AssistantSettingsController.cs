@@ -15,6 +15,7 @@ namespace MyProject.WebApi.Features.Admin;
 /// </summary>
 [Route("api/v1/admin")]
 [Tags("AssistantSettings")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AssistantSettingsController(
     IAssistantSettingsService assistantSettingsService,
     IAssistantService assistant,

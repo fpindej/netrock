@@ -36,7 +36,8 @@ internal sealed class AssistantSettingsService(
     ITenantContext tenant,
     ILogger<AssistantSettingsService> logger,
     AssistantPersonalKeyService? personalKeys = null,
-    IOptions<AssistantHistoryOptions>? historyOptions = null) : IAssistantSettingsService
+    IOptions<AssistantHistoryOptions>? historyOptions = null,
+    IServiceProviderIsService? services = null) : IAssistantSettingsService
 {
     private const int MaxWriteAttempts = 3;
 
@@ -131,11 +132,17 @@ internal sealed class AssistantSettingsService(
         var today = Today;
         var used = await dbContext.Set<AssistantUsage>().AsNoTracking()
             .Where(x => x.Id == user.UserId && x.Day == today).Select(x => x.Requests).SingleOrDefaultAsync(ct);
+        var tools = options.Value.AllowTools && user.HasPermission(AppPermissions.Assistant.Tools)
+            && user.HasPermission(AppPermissions.Jobs.View)
+            && services?.IsService(typeof(MyProject.Application.Features.Jobs.IJobManagementService)) == true;
         return new AssistantStatusOutput(true, model)
         {
             Provider = provider,
             Models = models,
             PersonalModels = personal,
+            ToolsEnabled = tools,
+            ActionsEnabled = tools && options.Value.AllowActions && user.HasPermission(AppPermissions.Assistant.Actions)
+                && user.HasPermission(AppPermissions.Jobs.Manage),
             UsedToday = used,
             UserLimit = row.UserLimit,
             HistoryEnabled = historyOptions?.Value.Enabled == true && user.HasPermission(AppPermissions.Assistant.History)

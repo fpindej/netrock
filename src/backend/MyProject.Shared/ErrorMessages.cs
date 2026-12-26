@@ -276,6 +276,12 @@ public static class ErrorMessages
         public static readonly Error NoAnswer = new("assistant_no_answer", "The assistant could not answer this question. Try rephrasing it.");
         public static readonly Error DisabledByEnvironment = new("assistant_disabled_by_environment", "The assistant is disabled in the server configuration and cannot be turned on here.");
         public static readonly Error NotConfigured = new("assistant_not_configured", "The assistant cannot be turned on until a provider key and model are configured on the server.");
+
+        /// <summary>The approval is unknown, foreign, used, expired, changed or invalidated by a switch or connection change.</summary>
+        public static readonly Error ApprovalInvalid = new("assistant_approval_invalid", "This confirmation is no longer valid. Review the action and try again.");
+
+        /// <summary>The target no longer matches the state the action was proposed for.</summary>
+        public static readonly Error ActionStale = new("assistant_action_stale", "The item changed since this action was proposed. Review it and try again.");
     }
 
     /// <summary>
