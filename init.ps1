@@ -915,9 +915,10 @@ function Invoke-ProcessTreeKill {
     try { $null = $Process.WaitForExit(10000) } catch { $null = $_ }
 }
 
-# Capture output in memory with a timeout. Stdin is empty unless a small UTF-8 payload is supplied.
+# Read-only probe: in-memory capture, empty stdin, optional timeout. Used for the
+# preflight checks and for git bookkeeping; never writes a file.
 function Invoke-Probe {
-    param([string]$Command, [string]$Arguments, [string]$WorkingDirectory = '', [hashtable]$Environment = $null, [int]$TimeoutMs = 60000, [System.Text.Encoding]$StdoutEncoding = $null, [string]$StdinText = '')
+    param([string]$Command, [string]$Arguments, [string]$WorkingDirectory = '', [hashtable]$Environment = $null, [int]$TimeoutMs = 60000, [System.Text.Encoding]$StdoutEncoding = $null)
     $result = @{ Code = -1; Out = ''; Err = ''; Missing = $false; TimedOut = $false }
     $exe = Resolve-Exe $Command
     if ($null -eq $exe) { $result.Missing = $true; return $result }
@@ -937,17 +938,9 @@ function Invoke-Probe {
     $p = $null
     try {
         $p = [System.Diagnostics.Process]::Start($psi)
+        try { $p.StandardInput.Close() } catch { $null = $_ }
         $outTask = $p.StandardOutput.ReadToEndAsync()
         $errTask = $p.StandardError.ReadToEndAsync()
-        # Bypass Windows PowerShell's native pipeline and console encoding.
-        $stream = $p.StandardInput.BaseStream
-        try {
-            if ($StdinText) {
-                $bytes = [System.Text.Encoding]::UTF8.GetBytes($StdinText)
-                $stream.Write($bytes, 0, $bytes.Length)
-            }
-        }
-        finally { $stream.Close() }
         if (-not $p.WaitForExit($TimeoutMs)) {
             Invoke-ProcessTreeKill $p
             $result.TimedOut = $true
@@ -2722,6 +2715,34 @@ function Invoke-Preflight {
     return @{ Tree = $tree; Plan = $plan }
 }
 
+function Initialize-AssistantSecrets {
+    $id = "netrock-$script:UserSecretsId"
+    $key = Get-RandomSecret
+    if ($key -cnotmatch '^[A-Za-z0-9]{64}\z') { return $false }
+    $json = '{"Assistant:Enabled":"true","Assistant:EncryptionKey":"' + $key + '"}'
+    if (-not $script:OnWindows) {
+        $json | dotnet user-secrets set --id $id *> $null
+        return ($LASTEXITCODE -eq 0)
+    }
+
+    # Windows PowerShell 5.1 cannot reliably pipe the JSON to dotnet. Use the
+    # .NET User Secrets location and never replace an existing project's key.
+    if (-not $env:APPDATA -or -not [IO.Path]::IsPathRooted($env:APPDATA)) { return $false }
+    $dir = [IO.Path]::GetFullPath([IO.Path]::Combine($env:APPDATA, 'Microsoft', 'UserSecrets', $id))
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $root = $script:RepoRoot.TrimEnd($sep) + $sep
+    if (($dir + $sep).StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $null = [IO.Directory]::CreateDirectory($dir)
+    $path = [IO.Path]::Combine($dir, 'secrets.json')
+    $stream = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $bytes = $script:Utf8NoBom.GetBytes($json)
+        $stream.Write($bytes, 0, $bytes.Length)
+    }
+    finally { $stream.Dispose() }
+    return $true
+}
+
 function Invoke-Main {
     Read-Argument
     Initialize-Value
@@ -2781,12 +2802,7 @@ function Invoke-Main {
     Write-InitLog ''
     Write-InitLog 'result: success'
     # Only after successful initialization. Keep the key out of argv and the step log.
-    $configured = $false
-    try {
-        $json = @{ 'Assistant:Enabled' = 'true'; 'Assistant:EncryptionKey' = (Get-RandomSecret) } | ConvertTo-Json -Compress
-        $setup = Invoke-Probe -Command 'dotnet' -Arguments "user-secrets set --id netrock-$script:UserSecretsId" -StdinText $json
-        $configured = $setup.Code -eq 0
-    }
+    try { $configured = Initialize-AssistantSecrets }
     catch { $configured = $false }
     if ($configured) {
         Write-Host 'Development assistant ready for setup in Platform > Assistant. Chat is off.'
