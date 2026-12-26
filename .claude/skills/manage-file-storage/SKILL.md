@@ -41,5 +41,5 @@ Traps in `src/backend/MyProject.Infrastructure/Features/FileStorage/Extensions/S
 
 **Config and docs:**
 - The `FileStorage` section in every `appsettings*.json`.
-- `docs/before-you-ship.md` (File storage), `docs/features.md`, `docs/development.md` (RustFS mentions) and the `+5`/`+6` rows of the port table in `docs/troubleshooting.md`.
-- The resource list of the `MyProject.AppHost/Program.cs` entry in FILEMAP.md Singleton Files.
+- `docs/before-you-ship.md` (File storage), `docs/features.md`, and `docs/development.md` (RustFS mentions and the `+5`/`+6` rows of the port table).
+- `FileStorageOptions` and the bucket in the FILEMAP.md "Config and infra" rows.

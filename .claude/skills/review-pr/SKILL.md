@@ -29,7 +29,7 @@ Runs in the main session, not `context: fork`: a forked Explore agent could not 
 ## Orchestrator checks
 
 - **Intent**: the code does what the PR body says, and the body follows `/create-pr` (Heads-up lists contract changes and migrations).
-- **FILEMAP**: for each changed file that has a row in `FILEMAP.md` (Backend, Frontend and Cross-Stack Changes tables), confirm the listed consumers changed too. Use only FILEMAP entries; do not invent dependencies. Report each as `[OK]` or `[MISSING] <consumer>: <what it needs>`.
+- **FILEMAP**: for each changed file or symbol that has a row in `FILEMAP.md` (every section, "Code to docs" included), confirm the listed consumers changed too, or did not need to. Use only FILEMAP entries; do not invent dependencies. Report each as `[OK]` or `[MISSING] <consumer>: <what it needs>`.
 - **Cross-stack**: a DTO or endpoint change comes with a regenerated `src/frontend/src/lib/api/v1.d.ts` and updated consumers. `AuditActions.cs` / `AppPermissions.cs` changes come with their frontend counterparts.
 - **i18n**: new keys exist in every locale directory.
 - **Dockerfile**: a new `.csproj` referenced by WebApi has a COPY line in the WebApi Dockerfile restore layer.
