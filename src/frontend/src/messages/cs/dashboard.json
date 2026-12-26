@@ -32,10 +32,10 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "z {count} úlohy, podle posledního spuštění",
-				"countPlural=few": "z {count} úloh, podle posledního spuštění",
-				"countPlural=many": "z {count} úlohy, podle posledního spuštění",
-				"countPlural=other": "z {count} úloh, podle posledního spuštění"
+				"countPlural=one": "z {count} úlohy",
+				"countPlural=few": "z {count} úloh",
+				"countPlural=many": "z {count} úlohy",
+				"countPlural=other": "z {count} úloh"
 			}
 		}
 	],
@@ -74,11 +74,11 @@
 	"dashboard_step_profile_pending": "Doplňte jméno a příjmení, aby vás ostatní poznali.",
 	"dashboard_step_profile_done": "Kompletní",
 	"dashboard_step_profile_action": "Doplnit profil",
-	"dashboard_activity_title": "Vaše nedávná aktivita",
+	"dashboard_activity_title": "Vaše aktivita",
 	"dashboard_activity_empty": "Zatím žádná zaznamenaná aktivita.",
 	"dashboard_admin_title": "Správa",
 	"dashboard_admin_users": "Uživatelé",
-	"dashboard_admin_usersHint": "Účty, přístupy a stav přihlášení",
+	"dashboard_admin_usersHint": "Účty a přístupy",
 	"dashboard_admin_roles": "Role",
 	"dashboard_admin_rolesHint": "Oprávnění a úrovně",
 	"dashboard_admin_busiestRoles": "Role s nejvíce uživateli",

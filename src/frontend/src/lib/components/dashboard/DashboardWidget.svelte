@@ -37,8 +37,8 @@
 
 <Card.Root class="flex h-full min-w-0 flex-col shadow-none">
 	<section class="flex h-full min-w-0 flex-col" aria-labelledby={headingId}>
-		<div class="flex min-h-11 items-center justify-between gap-2 ps-5 pe-2 pt-2">
-			<h2 id={headingId} class="min-w-0 truncate text-sm font-medium">{title}</h2>
+		<div class="mt-2 flex min-h-11 items-center justify-between gap-2 ps-5 pe-2">
+			<h2 id={headingId} class="min-w-0 text-sm font-medium">{title}</h2>
 			{#if href}
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- href is pre-resolved -->
 				<a

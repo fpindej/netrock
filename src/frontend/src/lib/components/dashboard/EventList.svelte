@@ -1,12 +1,12 @@
 <script lang="ts">
 	import type { AuditEvent } from '#lib/types';
 	import {
-		formatAuditDate,
 		formatAuditDateFull,
 		getAuditActionLabel,
 		getAuditActionVariant
 	} from '#lib/utils/audit.ts';
 	import { cn } from '#lib/utils';
+	import { formatEventTime } from './event-time';
 
 	interface Props {
 		events: AuditEvent[];
@@ -29,13 +29,15 @@
 				aria-hidden="true"
 				class={cn('size-2 shrink-0 rounded-full', dotClass[getAuditActionVariant(event.action)])}
 			></span>
-			<span class="min-w-0 flex-1 truncate text-sm">{getAuditActionLabel(event.action)}</span>
+			<span class="min-w-0 flex-1 truncate text-sm" title={getAuditActionLabel(event.action)}>
+				{getAuditActionLabel(event.action)}
+			</span>
 			<time
 				datetime={event.createdAt}
 				title={formatAuditDateFull(event.createdAt)}
 				class="shrink-0 text-xs text-muted-foreground tabular-nums"
 			>
-				{formatAuditDate(event.createdAt)}
+				{formatEventTime(event.createdAt)}
 			</time>
 		</li>
 	{/each}

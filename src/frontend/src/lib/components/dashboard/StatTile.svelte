@@ -47,7 +47,7 @@
 </script>
 
 {#snippet body()}
-	<p class="truncate text-xs text-muted-foreground">{label}</p>
+	<p class="line-clamp-2 text-xs text-muted-foreground">{label}</p>
 	{#if status === 'idle' || status === 'loading'}
 		<div class="flex h-8 items-center">
 			<LoaderCircle

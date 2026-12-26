@@ -5,6 +5,7 @@ import {
 	createDashboardResources,
 	DashboardGrid,
 	DashboardStats,
+	formatEventTime,
 	getAccountReadiness,
 	getAccountSteps,
 	getDashboardStats,
@@ -222,5 +223,15 @@ describe('job triage', () => {
 			'later',
 			'paused'
 		]);
+	});
+});
+
+describe('formatEventTime', () => {
+	it('shows the time of day for an event from today and the date otherwise', () => {
+		const now = new Date(2026, 11, 26, 15, 0);
+
+		expect(formatEventTime(new Date(2026, 11, 26, 9, 5).toISOString(), now)).toMatch(/09:05|9:05/);
+		expect(formatEventTime(new Date(2026, 11, 24, 9, 5).toISOString(), now)).toMatch(/24/);
+		expect(formatEventTime(new Date(2026, 11, 24, 9, 5).toISOString(), now)).not.toMatch(/09:05/);
 	});
 });

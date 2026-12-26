@@ -6,3 +6,4 @@ export * from './account-steps';
 export * from './resources';
 export * from './stats';
 export * from './widgets';
+export * from './event-time';

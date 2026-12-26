@@ -30,8 +30,8 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "out of {count} job, by last run",
-				"countPlural=other": "out of {count} jobs, by last run"
+				"countPlural=one": "out of {count} job",
+				"countPlural=other": "out of {count} jobs"
 			}
 		}
 	],
@@ -74,7 +74,7 @@
 	"dashboard_activity_empty": "No activity recorded yet.",
 	"dashboard_admin_title": "Administration",
 	"dashboard_admin_users": "Users",
-	"dashboard_admin_usersHint": "Accounts, access and sign-in status",
+	"dashboard_admin_usersHint": "Accounts and access",
 	"dashboard_admin_roles": "Roles",
 	"dashboard_admin_rolesHint": "Permissions and levels",
 	"dashboard_admin_busiestRoles": "Roles with the most users",
