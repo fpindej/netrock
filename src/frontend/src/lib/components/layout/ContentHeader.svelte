@@ -21,13 +21,12 @@
 	let listSearch = $state('');
 	afterNavigate(({ from, to }) => {
 		if (from?.url.pathname === to?.url.pathname) return;
-		listSearch =
-			from &&
-			Object.values(sections).some(
-				({ href }) => from.url.pathname === href && to?.url.pathname.startsWith(href + '/')
-			)
-				? from.url.search
-				: '';
+		const section = Object.values(sections).find(({ href }) =>
+			to?.url.pathname.startsWith(href + '/')
+		);
+		if (!section || !from) listSearch = '';
+		else if (from.url.pathname === section.href) listSearch = from.url.search;
+		else if (!from.url.pathname.startsWith(section.href + '/')) listSearch = '';
 	});
 
 	interface Crumb {

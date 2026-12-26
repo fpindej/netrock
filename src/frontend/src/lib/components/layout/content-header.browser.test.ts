@@ -31,6 +31,10 @@ it.each([
 	const bounds = screen.getByRole('navigation').element().getBoundingClientRect();
 	expect(bounds.width).toBe(1600);
 	expect(bounds.left).toBe((innerWidth - bounds.width) / 2);
+	arriveFrom(path + '/another');
+	await expect.element(link).toHaveAttribute('href', path + query);
+	arriveFrom('/admin/roles?unrelated=true');
+	await expect.element(link).toHaveAttribute('href', path);
 	arriveFrom('/dashboard?unrelated=true');
 	await expect.element(link).toHaveAttribute('href', path);
 });
