@@ -445,6 +445,40 @@ public class AdminServicePostgresTests
         Assert.Empty(await verify.AuditEvents.ToListAsync());
     }
 
+    [PostgresFact]
+    public async Task DeleteUser_RepeatedMembershipConflict_StopsAfterThreeAttemptsWithCleanTracker()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await SeedWorkspaceAsync(database, Guid.NewGuid(), (target.Id, false));
+        // Sequence increments survive rollback. Fail each attempt with the same constraint
+        // PostgreSQL reports for the concurrent insert exercised below.
+        await context.Database.ExecuteSqlRawAsync("""
+            CREATE SEQUENCE deletion_attempts;
+            CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM nextval('deletion_attempts');
+                RAISE EXCEPTION 'membership conflict' USING
+                    ERRCODE = '23503', CONSTRAINT = 'FK_WorkspaceMemberships_Users_UserId';
+            END $$;
+            CREATE TRIGGER refuse_delete BEFORE DELETE ON auth."Users"
+                FOR EACH ROW EXECUTE FUNCTION refuse_delete();
+            """);
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.Equal(ErrorMessages.Admin.DeleteFailed, result.Error);
+        Assert.False(context.ChangeTracker.HasChanges());
+        await using var verify = database.CreateContext();
+        Assert.Equal(3, await verify.Database.SqlQuery<long>(
+            $"""SELECT last_value AS "Value" FROM deletion_attempts""").SingleAsync());
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        Assert.True(await verify.Set<WorkspaceMembership>().AnyAsync(m => m.UserId == target.Id));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
     [PostgresTheory]
     [InlineData(true)]
     [InlineData(false)]

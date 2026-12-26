@@ -97,11 +97,10 @@ public class UserServicePostgresTests
             new WorkspaceRoleAssignment { TenantId = tenant, MembershipId = membership, RoleId = role },
             new WorkspaceRoleAssignment { TenantId = tenant, MembershipId = successorMembership, RoleId = role });
         await context.SaveChangesAsync();
-        var auditService = Substitute.For<IAuditService>();
         var userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
-            Substitute.For<ICookieService>(), auditService, Substitute.For<IFileStorageService>(),
+            Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
             Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
             new PlatformOperatorGuard(context), TimeProvider.System,
             Substitute.For<ILogger<UserService>>());
@@ -201,12 +200,11 @@ public class UserServicePostgresTests
         context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = user.Id, RoleId = database.UserRoleId });
         await context.SaveChangesAsync();
 
-        var auditService = Substitute.For<IAuditService>();
         var cookieService = Substitute.For<ICookieService>();
         var hybridCache = Substitute.For<HybridCache>();
         var userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(user.Id);
-        var sut = new UserService(userManager, userContext, hybridCache, context, cookieService, auditService,
+        var sut = new UserService(userManager, userContext, hybridCache, context, cookieService, Substitute.For<IAuditService>(),
             Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
             new RoleAuthorityResolver(context), new TenantContext(), new PlatformOperatorGuard(context),
             TimeProvider.System, Substitute.For<ILogger<UserService>>());

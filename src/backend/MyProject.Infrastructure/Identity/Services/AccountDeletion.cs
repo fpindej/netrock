@@ -62,6 +62,13 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
 
         async Task<Result> DeleteOnceAsync()
         {
+            // Keep the receipt and account reads in one snapshot. An earlier commit
+            // can still be in flight, so retain its ID across every subsequent retry.
+            var beginToken = commitAttempted ? CancellationToken.None : ct;
+            await using var transaction = db.Database.IsRelational()
+                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, beginToken)
+                : await db.Database.BeginTransactionAsync(beginToken);
+
             if (retry)
             {
                 db.ChangeTracker.Clear();
@@ -83,11 +90,6 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
             }
 
             retry = true;
-            commitAttempted = false;
-            await using var transaction = db.Database.IsRelational()
-                ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct)
-                : await db.Database.BeginTransactionAsync(ct);
-
             var authorization = await authorize(user);
             if (authorization.IsFailure)
             {
