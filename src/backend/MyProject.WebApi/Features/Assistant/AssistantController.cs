@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Assistant;
@@ -44,7 +46,8 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
     /// <remarks>
     /// Sends only the question, the locale and the optional route label to the configured provider, with
     /// fixed product help instructions. Nothing is stored. The answer is untrusted plain text: render it as
-    /// text. An answer produced while the assistant was turned off is discarded.
+    /// text. Request application/x-ndjson for provisional {delta} lines followed by one {model}
+    /// on success. Discard partial text on a {code} line or an interrupted stream.
     /// </remarks>
     /// <param name="request">The question, locale and optional route label</param>
     /// <returns>The answer and the model that wrote it</returns>
@@ -67,7 +70,40 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
         [FromBody] AskForHelpRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await assistantService.AskAsync(request.ToInput(), cancellationToken);
+        const string mediaType = "application/x-ndjson";
+        var stream = Request.GetTypedHeaders().Accept?.Any(value =>
+            value.MediaType.Equals(mediaType, StringComparison.OrdinalIgnoreCase) && value.Quality != 0) == true;
+
+        async Task WriteFrameAsync(object frame, CancellationToken token)
+        {
+            if (!Response.HasStarted)
+            {
+                Response.ContentType = mediaType;
+                Response.Headers.CacheControl = "no-store, no-transform";
+                Response.Headers["X-Accel-Buffering"] = "no";
+                HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            }
+
+            await Response.WriteAsync(JsonSerializer.Serialize(frame) + "\n", token);
+            await Response.Body.FlushAsync(token);
+        }
+
+        var result = await assistantService.AskAsync(request.ToInput(), cancellationToken,
+            stream ? (delta, token) => WriteFrameAsync(new { delta }, token) : null);
+
+        if (stream && (result.IsSuccess || Response.HasStarted))
+        {
+            if (result.IsSuccess)
+            {
+                await WriteFrameAsync(new { model = result.Value.Model }, cancellationToken);
+            }
+            else
+            {
+                await WriteFrameAsync(new { code = result.Error!.Code }, cancellationToken);
+            }
+
+            return new EmptyResult();
+        }
 
         if (!result.IsSuccess)
         {

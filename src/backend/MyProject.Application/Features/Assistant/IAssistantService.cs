@@ -22,6 +22,8 @@ public interface IAssistantService
     /// </summary>
     /// <param name="input">The question, locale and optional page label.</param>
     /// <param name="cancellationToken">Cancellation token of the caller.</param>
+    /// <param name="onText">Optional receiver for sanitized partial text. Discard it on failure.</param>
     /// <returns>The answer, or a failure when the assistant is unavailable or the provider fails.</returns>
-    Task<Result<AssistantAnswerOutput>> AskAsync(AssistantQuestionInput input, CancellationToken cancellationToken);
+    Task<Result<AssistantAnswerOutput>> AskAsync(AssistantQuestionInput input, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText = null);
 }

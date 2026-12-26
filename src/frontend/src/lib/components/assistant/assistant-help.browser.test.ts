@@ -18,11 +18,13 @@ function postCall(mock: MockInstance<typeof browserClient.POST>, index: number) 
 }
 
 function answered(answer: string, model = 'claude-test'): PostResult {
-	return {
-		data: { answer, model },
-		error: undefined,
-		response: new Response(null, { status: 200 })
-	} as unknown as PostResult;
+	return streaming(
+		new Response(JSON.stringify({ delta: answer }) + '\n' + JSON.stringify({ model }) + '\n')
+	);
+}
+
+function streaming(response: Response): PostResult {
+	return { data: response.body, error: undefined, response } as unknown as PostResult;
 }
 
 function failed(status: number, code: string): PostResult {
@@ -92,6 +94,62 @@ describe('AssistantHelp', () => {
 		await expect
 			.element(screen.getByText('Answered by claude-opus-5-6.', { exact: false }))
 			.toBeInTheDocument();
+	});
+
+	it('renders split UTF-8 before completion and commits only on model attribution', async () => {
+		const stream = new TransformStream<Uint8Array>();
+		const writer = stream.writable.getWriter();
+		post.mockResolvedValue(streaming(new Response(stream.readable)));
+		const screen = await render(AssistantHelp, {});
+		await ask(screen, 'Question');
+		expect(postCall(post, 0).init).toMatchObject({
+			headers: { Accept: 'application/x-ndjson' },
+			parseAs: 'stream'
+		});
+		const bytes = new TextEncoder().encode('{"delta":"Část"}\n{"delta":" dvě"}\n');
+		await writer.write(bytes.slice(0, 11));
+		await writer.write(bytes.slice(11));
+		await expect.element(screen.getByText('Část dvě')).toBeInTheDocument();
+		await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+		await writer.write(new TextEncoder().encode('{"model":"reported"}\n'));
+		await expect
+			.element(screen.getByText('Answered by reported.', { exact: false }))
+			.toBeInTheDocument();
+	});
+
+	it('drops provisional text when cancelled mid-answer', async () => {
+		const stream = new TransformStream<Uint8Array>();
+		const writer = stream.writable.getWriter();
+		post.mockResolvedValue(streaming(new Response(stream.readable)));
+		const screen = await render(AssistantHelp, {});
+		await ask(screen, 'Question');
+		await writer.write(new TextEncoder().encode('{"delta":"Partial"}\n'));
+		await expect.element(screen.getByText('Partial')).toBeInTheDocument();
+		await screen.getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(screen.getByText('Partial')).not.toBeInTheDocument();
+		expect(postCall(post, 0).init?.signal?.aborted).toBe(true);
+	});
+
+	it.each(['', '{"code":"assistant_provider_timeout"}\n'])(
+		'discards an incomplete or failed stream %s',
+		async (end) => {
+			post.mockResolvedValue(streaming(new Response('{"delta":"Partial"}\n' + end)));
+			const screen = await render(AssistantHelp, {});
+			await ask(screen, 'Question');
+			await expect.element(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+			await expect.element(screen.getByText('Partial')).not.toBeInTheDocument();
+		}
+	);
+
+	it('revokes access on a mid-stream switch-off', async () => {
+		const onDenied = vi.fn();
+		post.mockResolvedValue(
+			streaming(new Response('{"delta":"Partial"}\n{"code":"assistant_not_available"}\n'))
+		);
+		const screen = await render(AssistantHelp, { onDenied });
+		await ask(screen, 'Question');
+		await vi.waitFor(() => expect(onDenied).toHaveBeenCalledOnce());
+		await expect.element(screen.getByText('Partial')).not.toBeInTheDocument();
 	});
 
 	it('explains a provider failure by its code', async () => {

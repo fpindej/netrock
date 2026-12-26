@@ -737,3 +737,27 @@ it('forwards cancellation of a pending assistant question to the backend', async
 	expect(upstream.aborted).toBe(true);
 	expect((await pending).status).toBe(499);
 });
+
+it('passes assistant frames through before EOF and propagates reader cancellation', async () => {
+	const cancel = vi.fn();
+	const stream = new ReadableStream({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode('{"delta":"first"}\n'));
+		},
+		cancel
+	});
+	const event = mockProxyEvent({
+		method: 'POST',
+		path: 'v1/assistant/help',
+		headers: { accept: 'application/x-ndjson' },
+		body: '{}',
+		fetchResponse: new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
+	});
+	const response = await fallback(event);
+	expect(getProxiedRequest(event).headers.get('accept')).toBe('application/x-ndjson');
+	expect(response.headers.get('content-type')).toBe('application/x-ndjson');
+	const reader = response.body!.getReader();
+	expect(new TextDecoder().decode((await reader.read()).value)).toBe('{"delta":"first"}\n');
+	await reader.cancel();
+	expect(cancel).toHaveBeenCalledOnce();
+});

@@ -49,7 +49,8 @@ internal sealed class AssistantService(
 
     /// <inheritdoc />
     public async Task<Result<AssistantAnswerOutput>> AskAsync(
-        AssistantQuestionInput input, CancellationToken cancellationToken)
+        AssistantQuestionInput input, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText = null)
     {
         if (!IsSupportedScope())
         {
@@ -66,9 +67,9 @@ internal sealed class AssistantService(
             return NotAvailable();
         }
 
-        var (completion, turnedOff) = await CompleteWhileOnAsync(AssistantPromptBuilder.Build(input), cancellationToken);
+        var (completion, turnedOff) = await CompleteWhileOnAsync(AssistantPromptBuilder.Build(input), cancellationToken, onText);
 
-        if (turnedOff || !await settingsService.IsTurnedOnAsync(cancellationToken))
+        if (turnedOff || !IsSupportedScope() || !await settingsService.IsTurnedOnAsync(cancellationToken))
         {
             logger.LogInformation("Assistant was turned off while a question was in flight, answer stopped");
             return NotAvailable();
@@ -98,16 +99,48 @@ internal sealed class AssistantService(
     /// </summary>
     /// <returns>The completion, or <c>null</c> when it was cancelled, and whether the switch turned off.</returns>
     private async Task<(Result<AssistantCompletion>? Completion, bool TurnedOff)> CompleteWhileOnAsync(
-        AssistantPrompt prompt, CancellationToken cancellationToken)
+        AssistantPrompt prompt, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var watcher = WatchSwitchAsync(stop);
+        // The watcher and the delivery gate share a scoped settings DbContext.
+        using var gate = new SemaphoreSlim(1, 1);
+        var watcher = WatchSwitchAsync(stop, gate);
+        var sanitizer = new AssistantAnswerSanitizer();
+        var blocked = false;
+
+        async Task DeliverAsync(string fragment, CancellationToken token)
+        {
+            var delta = sanitizer.Append(fragment);
+            if (delta.Length == 0)
+            {
+                return;
+            }
+
+            await gate.WaitAsync(token);
+            try
+            {
+                blocked = !IsSupportedScope() || !await settingsService.IsTurnedOnAsync(token);
+                if (blocked)
+                {
+                    await stop.CancelAsync();
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
+
+            token.ThrowIfCancellationRequested();
+            await onText!(delta, token);
+        }
+
         bool turnedOff;
         Result<AssistantCompletion>? completion = null;
 
         try
         {
-            completion = await provider.CompleteAsync(prompt, stop.Token);
+            completion = await provider.CompleteAsync(prompt, stop.Token, onText is null ? null : DeliverAsync);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -120,14 +153,14 @@ internal sealed class AssistantService(
             turnedOff = await watcher;
         }
 
-        return (completion, turnedOff);
+        return (completion, turnedOff || blocked);
     }
 
     /// <summary>
     /// Rereads the switch until it reads off or <paramref name="stop"/> is cancelled.
     /// </summary>
     /// <returns><c>true</c> when the switch read off and the provider request was cancelled.</returns>
-    private async Task<bool> WatchSwitchAsync(CancellationTokenSource stop)
+    private async Task<bool> WatchSwitchAsync(CancellationTokenSource stop, SemaphoreSlim gate)
     {
         try
         {
@@ -135,10 +168,18 @@ internal sealed class AssistantService(
             {
                 await Task.Delay(SwitchRecheckInterval, timeProvider, stop.Token);
 
-                if (!await settingsService.IsTurnedOnAsync(stop.Token))
+                await gate.WaitAsync(stop.Token);
+                try
                 {
-                    await stop.CancelAsync();
-                    return true;
+                    if (!await settingsService.IsTurnedOnAsync(stop.Token))
+                    {
+                        await stop.CancelAsync();
+                        return true;
+                    }
+                }
+                finally
+                {
+                    gate.Release();
                 }
             }
         }

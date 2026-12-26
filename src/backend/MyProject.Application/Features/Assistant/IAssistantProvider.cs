@@ -15,6 +15,8 @@ public interface IAssistantProvider
     /// </summary>
     /// <param name="prompt">The system instructions and the user message.</param>
     /// <param name="cancellationToken">Cancellation token of the caller.</param>
+    /// <param name="onText">Optional receiver for untrusted text fragments, awaited in order.</param>
     /// <returns>The completion text and the model that produced it, or a provider failure.</returns>
-    Task<Result<AssistantCompletion>> CompleteAsync(AssistantPrompt prompt, CancellationToken cancellationToken);
+    Task<Result<AssistantCompletion>> CompleteAsync(AssistantPrompt prompt, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText = null);
 }

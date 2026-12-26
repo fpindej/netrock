@@ -9,6 +9,7 @@
 		getRetryAfterSeconds,
 		isRateLimited
 	} from '#lib/api';
+	import { readAnswer } from './answer-stream';
 	import { createCooldown } from '#lib/state';
 	import { getLocale } from '#lib/paraglide/runtime';
 	import * as m from '#lib/paraglide/messages';
@@ -36,6 +37,7 @@
 	let question = $state('');
 	let sendContext = $state(true);
 	let pending = $state(false);
+	let partial = $state('');
 	interface Prompt {
 		question: string;
 		locale: string;
@@ -92,6 +94,8 @@
 			request.signal.throwIfAborted();
 			const { data, response, error } = await browserClient.POST('/api/v1/assistant/help', {
 				body: prompt,
+				headers: { Accept: 'application/x-ndjson' },
+				parseAs: 'stream',
 				signal: request.signal
 			});
 
@@ -106,9 +110,16 @@
 			) {
 				onDenied?.();
 			} else if (response.ok && data) {
+				const result = await readAnswer(data, request.signal, (delta) => (partial += delta));
+				request.signal.throwIfAborted();
+				if ('code' in result) {
+					if (result.code === 'assistant_not_available') onDenied?.();
+					else failure = getErrorMessage(result, m.assistant_help_error());
+					return;
+				}
 				if (verify && !(await verify())) return;
 				request.signal.throwIfAborted();
-				history.push({ prompt, text: data.answer, model: data.model });
+				history.push({ prompt, text: partial, model: result.model });
 				question = '';
 			} else if (isRateLimited(response)) {
 				const retryAfter = getRetryAfterSeconds(response);
@@ -126,6 +137,7 @@
 				controller = null;
 				const restore = form.contains(document.activeElement);
 				pending = false;
+				partial = '';
 				await tick();
 				if (restore) document.getElementById(questionId)?.focus({ preventScroll: true });
 				transcript?.querySelector('[data-latest]')?.scrollIntoView({ block: 'start' });
@@ -156,6 +168,7 @@
 		controller?.abort();
 		controller = null;
 		pending = false;
+		partial = '';
 		cancelled = true;
 		void tick().then(() => document.getElementById(questionId)?.focus({ preventScroll: true }));
 	}
@@ -240,6 +253,9 @@
 							{m.assistant_help_context({ label: last.routeLabel })}
 						</p>{/if}
 					{#if pending}
+						{#if partial}
+							<p aria-busy="true" class="leading-relaxed whitespace-pre-wrap">{partial}</p>
+						{/if}
 						<p class="flex items-center gap-2 text-sm text-muted-foreground">
 							<Loader2 class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
 							{m.assistant_help_asking()}

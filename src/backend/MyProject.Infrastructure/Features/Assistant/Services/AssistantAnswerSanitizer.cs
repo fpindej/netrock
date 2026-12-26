@@ -6,7 +6,7 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// Normalizes untrusted model output before it leaves the API: strips control characters except line
 /// breaks and tabs, normalizes line endings, trims and caps the length. Clients still render it as text.
 /// </summary>
-internal static class AssistantAnswerSanitizer
+internal sealed class AssistantAnswerSanitizer
 {
     /// <summary>
     /// The longest answer returned to clients, in characters.
@@ -20,17 +20,38 @@ internal static class AssistantAnswerSanitizer
     /// <returns>The sanitized answer, possibly empty.</returns>
     public static string Sanitize(string text)
     {
-        var builder = new StringBuilder(Math.Min(text.Length, MaxAnswerLength));
+        return new AssistantAnswerSanitizer().Append(text);
+    }
 
-        foreach (var character in text.Replace("\r\n", "\n", StringComparison.Ordinal))
+    private readonly StringBuilder _buffer = new();
+    private int _published;
+
+    /// <summary>Holds trailing whitespace until more text arrives. CR is stripped even across frames.</summary>
+    internal string Append(string fragment)
+    {
+        var end = _published;
+        foreach (var character in fragment)
         {
-            if (character is '\n' or '\t' || !char.IsControl(character))
+            if (_buffer.Length >= MaxAnswerLength)
             {
-                builder.Append(character);
+                break;
+            }
+
+            if ((char.IsControl(character) && character is not ('\n' or '\t')) ||
+                (_buffer.Length == 0 && char.IsWhiteSpace(character)))
+            {
+                continue;
+            }
+
+            _buffer.Append(character);
+            if (!char.IsWhiteSpace(character) && !char.IsHighSurrogate(character))
+            {
+                end = _buffer.Length;
             }
         }
 
-        var sanitized = builder.ToString().Trim();
-        return sanitized.Length > MaxAnswerLength ? sanitized[..MaxAnswerLength].TrimEnd() : sanitized;
+        var delta = _buffer.ToString(_published, end - _published);
+        _published = end;
+        return delta;
     }
 }

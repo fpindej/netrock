@@ -41,6 +41,42 @@ public class AssistantServiceTests
     private void SwitchOn() => _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true);
 
     [Fact]
+    public async Task Stream_NormalizesAndCapsAcrossFragments()
+    {
+        SwitchOn();
+        _provider.Fragments = ["  A\r", "\n\aB ", new string('x', 8000), "overflow"];
+        _provider.Result = Result<AssistantCompletion>.Success(
+            new AssistantCompletion(string.Concat(_provider.Fragments), "model"));
+        var received = new List<string>();
+
+        var result = await CreateSut().AskAsync(Input(), CancellationToken.None, (delta, _) =>
+        {
+            received.Add(delta);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(["A", "\nB", " " + new string('x', 7996)], received);
+        Assert.Equal(result.Value.Answer, string.Concat(received));
+    }
+
+    [Fact]
+    public async Task Stream_SwitchOffBeforeNextFragment_BlocksDelivery()
+    {
+        _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true, true, false);
+        _provider.Fragments = ["first", "blocked"];
+        var received = new List<string>();
+
+        var result = await CreateSut().AskAsync(Input(), CancellationToken.None, (delta, _) =>
+        {
+            received.Add(delta);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(["first"], received);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+    }
+
+    [Fact]
     public async Task Ask_EnvironmentDisabled_IsNotAvailableAndSendsNothing()
     {
         SwitchOn();

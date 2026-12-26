@@ -551,7 +551,8 @@ export interface paths {
 		 * Asks the assistant one product help question.
 		 * @description Sends only the question, the locale and the optional route label to the configured provider, with
 		 *     fixed product help instructions. Nothing is stored. The answer is untrusted plain text: render it as
-		 *     text. An answer produced while the assistant was turned off is discarded.
+		 *     text. Request application/x-ndjson for provisional {delta} lines followed by one {model}
+		 *     on success. Discard partial text on a {code} line or an interrupted stream.
 		 */
 		post: operations['Assistant_AskForHelp'];
 		delete?: never;

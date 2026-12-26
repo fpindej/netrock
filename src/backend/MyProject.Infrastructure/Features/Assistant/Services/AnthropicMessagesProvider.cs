@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -30,7 +31,8 @@ internal sealed class AnthropicMessagesProvider(
 
     /// <inheritdoc />
     public async Task<Result<AssistantCompletion>> CompleteAsync(
-        AssistantPrompt prompt, CancellationToken cancellationToken)
+        AssistantPrompt prompt, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText = null)
     {
         var settings = options.Value;
         using var timeout = new CancellationTokenSource(settings.Timeout, timeProvider);
@@ -51,34 +53,10 @@ internal sealed class AnthropicMessagesProvider(
                 return Failure(ErrorMessages.Assistant.ProviderFailed);
             }
 
-            var body = await response.Content.ReadFromJsonAsync<MessagesResponse>(linked.Token);
-
-            if (body is null)
-            {
-                logger.LogWarning("Assistant provider returned an empty body");
-                return Failure(ErrorMessages.Assistant.ProviderFailed);
-            }
-
-            if (body.StopReason is "refusal")
-            {
-                logger.LogInformation("Assistant provider declined the question after {ElapsedMs} ms", Elapsed(started));
-                return Failure(ErrorMessages.Assistant.NoAnswer);
-            }
-
-            var text = JoinText(body.Content);
-
-            if (text.Length == 0)
-            {
-                logger.LogWarning("Assistant provider returned no text (stop reason {StopReason})", body.StopReason);
-                return Failure(ErrorMessages.Assistant.NoAnswer);
-            }
-
-            logger.LogInformation(
-                "Assistant provider answered in {ElapsedMs} ms (stop reason {StopReason}, {InputTokens} input and {OutputTokens} output tokens)",
-                Elapsed(started), body.StopReason, body.Usage?.InputTokens, body.Usage?.OutputTokens);
-
-            return Result<AssistantCompletion>.Success(new AssistantCompletion(
-                text, string.IsNullOrWhiteSpace(body.Model) ? settings.Model : body.Model));
+            await using var stream = await response.Content.ReadAsStreamAsync(linked.Token);
+            var result = await ReadStreamAsync(stream, settings.Model, onText, linked.Token);
+            logger.LogInformation("Assistant provider stream finished after {ElapsedMs} ms", Elapsed(started));
+            return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -95,7 +73,7 @@ internal sealed class AnthropicMessagesProvider(
                 ex.HttpRequestError, (int?)ex.StatusCode);
             return Failure(ErrorMessages.Assistant.ProviderFailed);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException)
         {
             logger.LogWarning("Assistant provider returned a body that is not a Messages API response");
             return Failure(ErrorMessages.Assistant.ProviderFailed);
@@ -110,6 +88,7 @@ internal sealed class AnthropicMessagesProvider(
             Content = JsonContent.Create(new MessagesRequest
             {
                 Model = settings.Model,
+                Stream = true,
                 MaxTokens = settings.MaxOutputTokens,
                 System = prompt.SystemPrompt,
                 Messages = [new MessageParam { Role = "user", Content = prompt.UserMessage }],
@@ -122,29 +101,83 @@ internal sealed class AnthropicMessagesProvider(
         return request;
     }
 
-    private static string JoinText(IReadOnlyList<ContentBlock>? content)
+    private static async Task<Result<AssistantCompletion>> ReadStreamAsync(
+        Stream stream, string model, Func<string, CancellationToken, Task>? onText, CancellationToken token)
     {
-        if (content is null)
-        {
-            return string.Empty;
-        }
+        var text = new StringBuilder();
+        var started = false;
+        var newBlock = false;
+        var inTextBlock = false;
+        string? stopReason = null;
 
-        var builder = new StringBuilder();
-
-        foreach (var block in content)
+        await foreach (var item in SseParser.Create(stream).EnumerateAsync(token))
         {
-            if (block is { Type: "text", Text: { Length: > 0 } text })
+            token.ThrowIfCancellationRequested();
+            var frame = JsonSerializer.Deserialize<Frame>(item.Data);
+            string? fragment;
+            switch (frame?.Type)
             {
-                if (builder.Length > 0)
-                {
-                    builder.Append('\n');
-                }
+                case "message_start" when !started:
+                    started = true;
+                    if (!string.IsNullOrWhiteSpace(frame.Message?.Model))
+                    {
+                        model = frame.Message.Model;
+                    }
+                    continue;
+                case "content_block_stop":
+                    inTextBlock = false;
+                    continue;
+                case "content_block_start" when started:
+                    inTextBlock = frame.ContentBlock?.Type == "text";
+                    if (!inTextBlock)
+                    {
+                        continue;
+                    }
 
-                builder.Append(text);
+                    newBlock = text.Length > 0;
+                    fragment = frame.ContentBlock!.Text;
+                    break;
+                case "content_block_delta" when inTextBlock && frame.Delta?.Type == "text_delta":
+                    fragment = frame.Delta.Text;
+                    break;
+                case "message_delta":
+                    stopReason = frame.Delta?.StopReason;
+                    if (stopReason == "refusal")
+                    {
+                        return Failure(ErrorMessages.Assistant.NoAnswer);
+                    }
+                    continue;
+                case "message_stop" when started && stopReason is not null:
+                    return text.Length == 0
+                        ? Failure(ErrorMessages.Assistant.NoAnswer)
+                        : Result<AssistantCompletion>.Success(new AssistantCompletion(text.ToString(), model));
+                case null or "error" or "message_stop" or "message_start":
+                    return Failure(ErrorMessages.Assistant.ProviderFailed);
+                default:
+                    // Ignore pings, thinking, tool data and future non-text events.
+                    continue;
+            }
+
+            if (string.IsNullOrEmpty(fragment))
+            {
+                continue;
+            }
+
+            if (newBlock)
+            {
+                fragment = "\n" + fragment;
+                newBlock = false;
+            }
+
+            text.Append(fragment);
+            if (onText is not null)
+            {
+                await onText(fragment, token);
             }
         }
 
-        return builder.ToString();
+        // EOF without message_stop is a broken stream, never a successful partial answer.
+        return Failure(ErrorMessages.Assistant.ProviderFailed);
     }
 
     /// <summary>
@@ -173,6 +206,9 @@ internal sealed class AnthropicMessagesProvider(
     {
         [JsonPropertyName("model")]
         public required string Model { get; init; }
+
+        [JsonPropertyName("stream")]
+        public required bool Stream { get; init; }
 
         [JsonPropertyName("max_tokens")]
         public required int MaxTokens { get; init; }
@@ -203,38 +239,18 @@ internal sealed class AnthropicMessagesProvider(
         public required string Effort { get; init; }
     }
 
-    private sealed class MessagesResponse
-    {
-        [JsonPropertyName("model")]
-        public string? Model { get; init; }
+    private sealed record Frame(
+        [property: JsonPropertyName("type")] string? Type,
+        [property: JsonPropertyName("message")] MessageStart? Message,
+        [property: JsonPropertyName("content_block")] Block? ContentBlock,
+        [property: JsonPropertyName("delta")] Block? Delta);
 
-        [JsonPropertyName("stop_reason")]
-        public string? StopReason { get; init; }
+    private sealed record MessageStart([property: JsonPropertyName("model")] string? Model);
 
-        [JsonPropertyName("content")]
-        public IReadOnlyList<ContentBlock>? Content { get; init; }
-
-        [JsonPropertyName("usage")]
-        public Usage? Usage { get; init; }
-    }
-
-    private sealed class ContentBlock
-    {
-        [JsonPropertyName("type")]
-        public string? Type { get; init; }
-
-        [JsonPropertyName("text")]
-        public string? Text { get; init; }
-    }
-
-    private sealed class Usage
-    {
-        [JsonPropertyName("input_tokens")]
-        public int? InputTokens { get; init; }
-
-        [JsonPropertyName("output_tokens")]
-        public int? OutputTokens { get; init; }
-    }
+    private sealed record Block(
+        [property: JsonPropertyName("type")] string? Type,
+        [property: JsonPropertyName("text")] string? Text,
+        [property: JsonPropertyName("stop_reason")] string? StopReason);
 
     private sealed class ErrorResponse
     {

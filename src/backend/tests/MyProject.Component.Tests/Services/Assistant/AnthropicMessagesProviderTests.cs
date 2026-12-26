@@ -33,21 +33,89 @@ public class AnthropicMessagesProviderTests
             Effort = "low"
         }), _timeProvider, _logger);
 
-    private static object Message(string stopReason, params object[] content) => new
+    private static string Event(object data) => $"data: {JsonSerializer.Serialize(data)}\n\n";
+
+    private static StringContent Message(string stopReason, params object[] content)
     {
-        id = "msg_1",
-        type = "message",
-        role = "assistant",
-        model = "claude-test-20261201",
-        stop_reason = stopReason,
-        content,
-        usage = new { input_tokens = 12, output_tokens = 34 }
-    };
+        var events = Event(new { type = "message_start", message = new { model = "claude-test-20261201" } });
+        foreach (var block in content)
+        {
+            events += Event(new { type = "content_block_start", content_block = block });
+        }
+
+        events += Event(new { type = "message_delta", delta = new { stop_reason = stopReason } });
+        events += Event(new { type = "message_stop" });
+        return new StringContent(events, System.Text.Encoding.UTF8, "text/event-stream");
+    }
+
+    private static string PartialStream() =>
+        Event(new { type = "message_start", message = new { model = "reported" } }) +
+        Event(new { type = "ping" }) +
+        Event(new { type = "content_block_delta", delta = new { type = "thinking_delta", thinking = "hidden" } }) +
+        Event(new { type = "content_block_start", content_block = new { type = "text", text = "" } }) +
+        Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = "Část" } });
+
+    [Fact]
+    public async Task Complete_ForwardsOnlyTextAndConfirmsReportedModel()
+    {
+        var events = PartialStream() +
+            Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = " dvě" } }) +
+            Event(new { type = "content_block_stop" }) +
+            Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" } }) +
+            Event(new { type = "message_stop" });
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
+        var received = new List<string>();
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None, (delta, _) =>
+        {
+            received.Add(delta);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(["Část", " dvě"], received);
+        Assert.Equal(new AssistantCompletion("Část dvě", "reported"), result.Value);
+    }
+
+    [Fact]
+    public async Task Complete_StreamsBeforeEofAndCancelsDuringRead()
+    {
+        var pipe = new System.IO.Pipelines.Pipe();
+        var handler = new MockHttpMessageHandler().WithContent(new StreamContent(pipe.Reader.AsStream()));
+        using var caller = new CancellationTokenSource();
+        var first = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = CreateSut(handler).CompleteAsync(Prompt, caller.Token, (delta, _) =>
+        {
+            first.SetResult(delta);
+            return Task.CompletedTask;
+        });
+
+        await pipe.Writer.WriteAsync(System.Text.Encoding.UTF8.GetBytes(PartialStream()));
+        Assert.Equal("Část", await first.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(pending.IsCompleted);
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        await pipe.Writer.CompleteAsync();
+        Assert.Single(handler.SentRequests);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("data: {bad}\n\n")]
+    [InlineData("data: {\"type\":\"error\"}\n\n")]
+    public async Task Complete_InterruptedStream_DoesNotCommitPartialAnswerOrRetry(string ending)
+    {
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(PartialStream() + ending));
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.Single(handler.SentRequests);
+    }
 
     [Fact]
     public async Task Complete_SendsAMessagesRequestWithTheKeyInAHeader()
     {
-        var handler = new MockHttpMessageHandler().WithJsonResponse(Message("end_turn", new { type = "text", text = "Use the user menu." }));
+        var handler = new MockHttpMessageHandler().WithContent(Message("end_turn", new { type = "text", text = "Use the user menu." }));
 
         await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
 
@@ -60,6 +128,7 @@ public class AnthropicMessagesProviderTests
         using var body = JsonDocument.Parse(handler.CapturedBodies[0] ?? "{}");
         var root = body.RootElement;
         Assert.Equal("claude-test", root.GetProperty("model").GetString());
+        Assert.True(root.GetProperty("stream").GetBoolean());
         Assert.Equal(2048, root.GetProperty("max_tokens").GetInt32());
         Assert.Equal("System instructions", root.GetProperty("system").GetString());
         Assert.Equal("low", root.GetProperty("output_config").GetProperty("effort").GetString());
@@ -73,7 +142,7 @@ public class AnthropicMessagesProviderTests
     [Fact]
     public async Task Complete_EmptyEffort_OmitsOutputConfig()
     {
-        var handler = new MockHttpMessageHandler().WithJsonResponse(Message("end_turn", new { type = "text", text = "ok" }));
+        var handler = new MockHttpMessageHandler().WithContent(Message("end_turn", new { type = "text", text = "ok" }));
 
         await CreateSut(handler, new AssistantOptions { ApiKey = ApiKey, Model = "m", Effort = "" })
             .CompleteAsync(Prompt, CancellationToken.None);
@@ -85,7 +154,7 @@ public class AnthropicMessagesProviderTests
     [Fact]
     public async Task Complete_ReturnsTheTextBlocksAndTheReportedModel()
     {
-        var handler = new MockHttpMessageHandler().WithJsonResponse(Message("end_turn",
+        var handler = new MockHttpMessageHandler().WithContent(Message("end_turn",
             new { type = "thinking", thinking = "" },
             new { type = "text", text = "First." },
             new { type = "text", text = "Second." }));
@@ -100,7 +169,7 @@ public class AnthropicMessagesProviderTests
     [Fact]
     public async Task Complete_Refusal_IsNoAnswer()
     {
-        var handler = new MockHttpMessageHandler().WithJsonResponse(Message("refusal", new { type = "text", text = "partial" }));
+        var handler = new MockHttpMessageHandler().WithContent(Message("refusal", new { type = "text", text = "partial" }));
 
         var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
 
@@ -111,7 +180,7 @@ public class AnthropicMessagesProviderTests
     [Fact]
     public async Task Complete_NoText_IsNoAnswer()
     {
-        var handler = new MockHttpMessageHandler().WithJsonResponse(Message("max_tokens", new { type = "thinking", thinking = "" }));
+        var handler = new MockHttpMessageHandler().WithContent(Message("max_tokens", new { type = "thinking", thinking = "" }));
 
         var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
 
@@ -127,7 +196,7 @@ public class AnthropicMessagesProviderTests
     {
         var handler = new MockHttpMessageHandler()
             .WithJsonResponse(new { type = "error", error = new { type = "overloaded_error", message = "echo " + ApiKey } }, status)
-            .WithJsonResponse(Message("end_turn", new { type = "text", text = "should not be reached" }));
+            .WithContent(Message("end_turn", new { type = "text", text = "should not be reached" }));
 
         var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
 
@@ -202,7 +271,7 @@ public class AnthropicMessagesProviderTests
     [Fact]
     public async Task Complete_NeverLogsThePromptOrAnswer()
     {
-        var handler = new MockHttpMessageHandler().WithJsonResponse(Message("end_turn", new { type = "text", text = "Private answer" }));
+        var handler = new MockHttpMessageHandler().WithContent(Message("end_turn", new { type = "text", text = "Private answer" }));
 
         await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
 

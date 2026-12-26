@@ -19,6 +19,8 @@ internal sealed class FakeAssistantProvider : IAssistantProvider
     public Result<AssistantCompletion> Result { get; set; } =
         Result<AssistantCompletion>.Success(new AssistantCompletion("An answer.", "test-model"));
 
+    public string[] Fragments { get; set; } = [];
+
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Gets or sets whether a call waits until its token is cancelled, like a slow provider.</summary>
@@ -32,10 +34,19 @@ internal sealed class FakeAssistantProvider : IAssistantProvider
 
     /// <inheritdoc />
     public async Task<Result<AssistantCompletion>> CompleteAsync(
-        AssistantPrompt prompt, CancellationToken cancellationToken)
+        AssistantPrompt prompt, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText = null)
     {
         _prompts.Add(prompt);
         _started.TrySetResult();
+
+        if (onText is not null)
+        {
+            foreach (var fragment in Fragments)
+            {
+                await onText(fragment, cancellationToken);
+            }
+        }
 
         if (WaitForCancellation)
         {

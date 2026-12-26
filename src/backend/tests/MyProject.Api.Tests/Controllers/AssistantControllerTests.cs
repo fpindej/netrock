@@ -106,6 +106,47 @@ public class AssistantControllerTests : IClassFixture<CustomWebApplicationFactor
 
     #region AskForHelp
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AskForHelp_Stream_FlushesBeforeTerminalResult(bool success)
+    {
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _factory.AssistantService.AskAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>(),
+            Arg.Any<Func<string, CancellationToken, Task>>()).Returns(async call =>
+        {
+            var send = call.Arg<Func<string, CancellationToken, Task>>();
+            await send("first\nline", call.Arg<CancellationToken>());
+            await finish.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            return success
+                ? Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput("first\nline", "reported"))
+                : Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+        });
+        using var request = Post(HelpUrl, CanUse(), ValidQuestion());
+        request.Headers.Accept.ParseAdd("application/x-ndjson");
+
+        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType?.MediaType);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        Assert.Equal("{\"delta\":\"first\\nline\"}", await reader.ReadLineAsync());
+        finish.SetResult();
+        Assert.Equal(success ? "{\"model\":\"reported\"}" : "{\"code\":\"assistant_not_available\"}",
+            await reader.ReadLineAsync());
+        Assert.Null(await reader.ReadLineAsync());
+    }
+
+    [Fact]
+    public async Task AskForHelp_Stream_WithoutPermission_NeverAsks()
+    {
+        using var request = Post(HelpUrl, TestAuth.User(), ValidQuestion());
+        request.Headers.Accept.ParseAdd("application/x-ndjson");
+
+        using var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await _factory.AssistantService.DidNotReceiveWithAnyArgs().AskAsync(default!, default);
+    }
+
     [Fact]
     public async Task AskForHelp_Valid_ReturnsTheAnswer()
     {
