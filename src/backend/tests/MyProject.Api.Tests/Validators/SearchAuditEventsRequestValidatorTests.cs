@@ -78,6 +78,7 @@ public class SearchAuditEventsRequestValidatorTests
 
     [Theory]
     [InlineData(0, 10)]
+    [InlineData(107374184, 20)]
     [InlineData(1, 0)]
     [InlineData(1, 101)]
     public void InvalidPaging_ShouldFail(int pageNumber, int pageSize)

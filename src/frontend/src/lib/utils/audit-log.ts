@@ -53,7 +53,7 @@ export function isGuid(value: string): boolean {
 
 /** Whether the value is a real calendar day in `YYYY-MM-DD` form (rejects 2026-02-30). */
 export function isCalendarDay(value: string): boolean {
-	if (!DAY_PATTERN.test(value)) return false;
+	if (!DAY_PATTERN.test(value) || value.startsWith('0000-')) return false;
 	const date = new Date(`${value}T00:00:00Z`);
 	return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
@@ -83,7 +83,10 @@ export function parseAuditLogParams(params: URLSearchParams): {
 	};
 
 	const pageValue = Number(params.get(AUDIT_LOG_PAGE_PARAM));
-	const page = Number.isSafeInteger(pageValue) && pageValue >= 1 ? pageValue : 1;
+	// The API uses a signed 32-bit offset for Skip.
+	const maxPage = Math.floor(2_147_483_647 / AUDIT_LOG_PAGE_SIZE) + 1;
+	const page =
+		Number.isInteger(pageValue) && pageValue >= 1 && pageValue <= maxPage ? pageValue : 1;
 
 	return {
 		filters: {

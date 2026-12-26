@@ -14,7 +14,9 @@ public class SearchAuditEventsRequestValidator : AbstractValidator<SearchAuditEv
     public SearchAuditEventsRequestValidator()
     {
         RuleFor(x => x.PageNumber)
-            .GreaterThanOrEqualTo(1);
+            .GreaterThanOrEqualTo(1)
+            .Must((request, page) => (page - 1L) * request.PageSize <= int.MaxValue)
+            .WithMessage("The requested page offset is too large.");
 
         RuleFor(x => x.PageSize)
             .InclusiveBetween(1, 100);

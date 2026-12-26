@@ -42,12 +42,17 @@ describe('isCalendarDay', () => {
 		expect(isCalendarDay(value)).toBe(true);
 	});
 
-	it.each(['', '2026-02-30', '2026-13-01', '2026-1-1', '2026-01-01T00:00:00Z', 'yesterday'])(
-		'rejects %s',
-		(value) => {
-			expect(isCalendarDay(value)).toBe(false);
-		}
-	);
+	it.each([
+		'',
+		'0000-01-01',
+		'2026-02-30',
+		'2026-13-01',
+		'2026-1-1',
+		'2026-01-01T00:00:00Z',
+		'yesterday'
+	])('rejects %s', (value) => {
+		expect(isCalendarDay(value)).toBe(false);
+	});
 });
 
 describe('parseAuditLogParams', () => {
@@ -85,9 +90,12 @@ describe('parseAuditLogParams', () => {
 		expect(parseAuditLogParams(params).filters).toEqual(EMPTY_AUDIT_LOG_FILTERS);
 	});
 
-	it.each(['0', '-1', '1.5', 'abc', '1e400'])('reads page %s as the first page', (page) => {
-		expect(parseAuditLogParams(new URLSearchParams({ page })).page).toBe(1);
-	});
+	it.each(['0', '-1', '1.5', 'abc', '1e400', '107374184'])(
+		'reads page %s as the first page',
+		(page) => {
+			expect(parseAuditLogParams(new URLSearchParams({ page })).page).toBe(1);
+		}
+	);
 
 	it('keeps a reversed range so the page can explain it', () => {
 		const { filters } = parseAuditLogParams(
