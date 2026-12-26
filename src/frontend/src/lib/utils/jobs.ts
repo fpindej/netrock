@@ -1,6 +1,6 @@
 import * as m from '#lib/paraglide/messages';
 import { getLocale } from '#lib/paraglide/runtime';
-import type { JobRunOutcome } from '#lib/types';
+import type { Job, JobRunOutcome } from '#lib/types';
 
 type BadgeVariant = 'successSoft' | 'secondary' | 'warning' | 'destructive' | 'outline';
 
@@ -16,13 +16,9 @@ export function formatJobDate(date: string | null | undefined, fallback: string 
 }
 
 /**
- * Map a job execution status (and optional pause state) to a Badge variant.
+ * Map a job execution status to a Badge variant.
  */
-export function getJobStatusVariant(
-	status: string | null | undefined,
-	isPaused?: boolean
-): BadgeVariant {
-	if (isPaused) return 'outline';
+export function getJobStatusVariant(status: string | null | undefined): BadgeVariant {
 	switch (status) {
 		case 'Succeeded':
 			return 'successSoft';
@@ -36,10 +32,9 @@ export function getJobStatusVariant(
 }
 
 /**
- * Map a job execution status (and optional pause state) to a human-readable i18n label.
+ * Map a job execution status to a human-readable i18n label.
  */
-export function getJobStatusLabel(status: string | null | undefined, isPaused?: boolean): string {
-	if (isPaused) return m.admin_jobs_status_paused();
+export function getJobStatusLabel(status: string | null | undefined): string {
 	switch (status) {
 		case 'Succeeded':
 			return m.admin_jobs_status_succeeded();
@@ -117,4 +112,9 @@ export function jobLabel(id: string) {
 		default:
 			return id;
 	}
+}
+
+/** A pause stops future runs, so it is distinct from an active failure on Home. */
+export function isFailingJob(job: Pick<Job, 'isPaused' | 'lastRunOutcome'>): boolean {
+	return !job.isPaused && (job.lastRunOutcome === 'Failed' || job.lastRunOutcome === 'Retrying');
 }

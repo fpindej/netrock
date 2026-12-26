@@ -16,6 +16,7 @@
 		getDashboardResourceKey,
 		formatHomeDate,
 		getDayPart,
+		jobFailures,
 		upcomingJobs,
 		formatNextRun,
 		RecentActivity
@@ -51,6 +52,11 @@
 		afternoon: m.home_afternoon,
 		evening: m.home_evening
 	};
+	let hasJobs = $derived(audience?.pages.includes('jobs') ?? false);
+	let failures = $derived(resources.jobs.data && jobFailures(resources.jobs.data));
+	let failureCount = $derived(
+		failures?.incomplete && !failures.count ? m.admin_jobs_outcome_unknown() : failures?.count
+	);
 	let upcoming = $derived(now ? upcomingJobs(resources.jobs.data ?? [], now) : []);
 	const hints = {
 		jobs: m.home_jobHint,
@@ -69,10 +75,13 @@
 	let actions = $derived(
 		audience
 			? audience.pages.map((page) => ({
-					label: labels[page](),
+					label:
+						page === 'jobs' && failures?.count
+							? m.home_reviewFailed({ count: failures.count })
+							: labels[page](),
 					icon: adminPageNav[page].icon,
 					hint: hints[page](),
-					href: adminRoutes[page].path
+					href: page === 'jobs' && failures?.count ? failures.path : adminRoutes[page].path
 				}))
 			: [
 					{
@@ -112,7 +121,8 @@
 {#snippet figure(
 	label: string,
 	value: string | number | undefined,
-	resource?: WidgetResource<unknown>
+	resource?: WidgetResource<unknown>,
+	highlight = false
 )}
 	<Card.Root class="row-span-2 grid min-w-0 grid-rows-subgrid gap-0 px-2 py-4 sm:p-6">
 		<dt class="text-xs wrap-anywhere text-muted-foreground sm:text-sm">{label}</dt>
@@ -123,6 +133,8 @@
 				<button class="min-h-11 text-sm text-primary" onclick={() => resource.load()}>
 					{m.error_tryAgain()}
 				</button>
+			{:else if highlight}
+				<span class="text-destructive">{value}</span>
 			{:else}
 				{#if value === undefined}<span class="sr-only">{m.nav_loadingPage()}</span><span
 						class="inline-block h-4 w-10 rounded bg-muted"
@@ -154,7 +166,13 @@
 					</h1>
 				{/if}
 				<p class="text-sm text-muted-foreground">
-					{#if user.emailConfirmed && !user.twoFactorEnabled}<a
+					{#if failures?.count}<a
+							class="text-primary hover:underline"
+							href={resolve(failures.path)}
+						>
+							{m.home_reviewFailed({ count: failures.count })}
+						</a>
+					{:else if user.emailConfirmed && !user.twoFactorEnabled}<a
 							class="text-primary hover:underline"
 							href={resolve(`${routes.settings}#security`)}
 						>
@@ -178,11 +196,7 @@
 				{#each audience.pages as page (page)}
 					{#if page === 'jobs'}
 						{@render figure(m.home_recurring(), resources.jobs.data?.length, resources.jobs)}
-						{#if !shared}{@render figure(
-								m.home_paused(),
-								resources.jobs.data?.filter((job) => job.isPaused).length,
-								resources.jobs
-							)}{/if}
+						{@render figure(m.home_failing(), failureCount, resources.jobs, !!failures?.count)}
 					{:else if page === 'oauthProviders'}
 						{@render figure(
 							m.home_active(),
@@ -193,7 +207,7 @@
 						{@render figure(m.nav_adminUsers(), resources.users.data?.totalCount, resources.users)}
 					{:else if page === 'roles'}
 						{@render figure(m.nav_adminRoles(), resources.roles.data?.length, resources.roles)}
-					{:else}
+					{:else if !hasJobs}
 						{@render figure(
 							m.home_events(),
 							resources.recentAudit.data?.totalCount,

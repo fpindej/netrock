@@ -1654,7 +1654,7 @@ export interface components {
 			/**
 			 * @description How the latest run went, retries included: NeverRun, Running (executing, or its first attempt is queued),
 			 *     Succeeded, Retrying (the last attempt failed and a retry is pending), Failed (no retry is left) or Unknown (the
-			 *     result is no longer stored). Independent of isPaused. Treat a value you do not know as Unknown.
+			 *     result is unavailable). Independent of isPaused. Treat a value you do not know as Unknown.
 			 */
 			lastRunOutcome: components['schemas']['JobRunOutcome'];
 			/**
@@ -1698,7 +1698,7 @@ export interface components {
 			/**
 			 * @description How the latest run went, retries included: NeverRun, Running (executing, or its first attempt is queued),
 			 *     Succeeded, Retrying (the last attempt failed and a retry is pending), Failed (no retry is left) or Unknown (the
-			 *     result is no longer stored). Independent of isPaused. Treat a value you do not know as Unknown.
+			 *     result is unavailable). Independent of isPaused. Treat a value you do not know as Unknown.
 			 */
 			lastRunOutcome: components['schemas']['JobRunOutcome'];
 			/**

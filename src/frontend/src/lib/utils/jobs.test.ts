@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import type { JobRunOutcome } from '#lib/types';
-import { jobLabel, formatJobDate, getJobOutcomeLabel, getJobOutcomeVariant } from './jobs';
-
-
+import {
+	isFailingJob,
+	jobLabel,
+	formatJobDate,
+	getJobOutcomeLabel,
+	getJobOutcomeVariant
+} from './jobs';
 
 it('names known jobs and preserves a custom job identifier', () => {
 	expect(jobLabel('expired-refresh-token-cleanup')).toBe('Expired session cleanup');
@@ -63,4 +67,16 @@ describe('job outcome', () => {
 		expect(getJobOutcomeVariant(later)).toBe('outline');
 		expect(getJobOutcomeLabel(later)).toBe('Unknown');
 	});
+});
+
+describe('isFailingJob', () => {
+	it.each(['Retrying', 'Failed', 'Running', 'Succeeded', 'NeverRun', 'Unknown'] as const)(
+		'handles %s separately from a pause',
+		(lastRunOutcome) => {
+			expect(isFailingJob({ lastRunOutcome, isPaused: false })).toBe(
+				['Failed', 'Retrying'].includes(lastRunOutcome)
+			);
+			expect(isFailingJob({ lastRunOutcome, isPaused: true })).toBe(false);
+		}
+	);
 });

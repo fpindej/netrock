@@ -302,6 +302,21 @@ public class JobManagementServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetRecurringJobs_QueuedRunsBeyondTheLimit_HaveUnknownOutcome()
+    {
+        for (var i = 0; i <= JobManagementService.MaxRetryLookups; i++)
+        {
+            RegisterJobWithRun($"{_jobId}-{i}", EnqueuedState.StateName, retryCount: "1");
+        }
+
+        var jobs = await _sut.GetRecurringJobsAsync();
+
+        Assert.Equal(JobManagementService.MaxRetryLookups,
+            jobs.Count(job => job.LastRunOutcome == JobRunOutcome.Retrying));
+        Assert.Single(jobs, job => job.LastRunOutcome == JobRunOutcome.Unknown);
+    }
+
+    [Fact]
     public async Task GetRecurringJobs_MoreRetriesThanTheLimit_StopsReadingAndStillReportsThemFailing()
     {
         const int jobCount = JobManagementService.MaxRetryLookups + 5;

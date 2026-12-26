@@ -384,7 +384,7 @@ internal sealed class JobManagementService(
     /// <param name="job">The recurring job.</param>
     /// <param name="retryLookupsLeft">
     /// How many extra reads the request may still make. Without one, a scheduled run still counts as retrying but has
-    /// no due time, and an enqueued run counts as running.
+    /// no due time, and an enqueued run has an unknown outcome.
     /// </param>
     private static (JobRunOutcome Outcome, DateTimeOffset? NextRetryAt) ReadLastRun(
         IStorageConnection connection, RecurringJobDto job, ref int retryLookupsLeft)
@@ -403,7 +403,13 @@ internal sealed class JobManagementService(
 
         if (job.LastJobState == EnqueuedState.StateName)
         {
-            return (retryLookupsLeft-- > 0 && HasFailedAttempt(connection, job.LastJobId)
+            if (retryLookupsLeft <= 0)
+            {
+                return (JobRunOutcome.Unknown, null);
+            }
+
+            retryLookupsLeft--;
+            return (HasFailedAttempt(connection, job.LastJobId)
                 ? JobRunOutcome.Retrying
                 : JobRunOutcome.Running, null);
         }

@@ -27,8 +27,7 @@ public enum JobRunOutcome
     Failed,
 
     /// <summary>
-    /// The job has run, but the scheduler no longer holds the result: a succeeded run is kept for a day by default,
-    /// and a run can be deleted.
+    /// The result is unavailable, for example after storage expiry or when the retry lookup budget is exhausted.
     /// </summary>
     Unknown
 }

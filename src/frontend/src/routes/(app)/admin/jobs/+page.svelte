@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import { isFailingJob } from '#lib/utils/jobs.ts';
 	import { PageHeader } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
@@ -15,6 +18,8 @@
 
 	let { data }: { data: PageData } = $props();
 
+	let failingOnly = $derived(page.url.searchParams.get('outcome') === 'failing');
+	let jobs = $derived(failingOnly ? data.jobs.filter(isFailingJob) : data.jobs);
 	let canManageJobs = $derived(hasPermission(data.user, Permissions.Jobs.Manage));
 	let isRestoring = $state(false);
 	let restoreDialogOpen = $state(false);
@@ -84,7 +89,19 @@
 
 	<Card.Root>
 		<Card.Content class="p-0">
-			<JobTable jobs={data.jobs} />
+			{#if failingOnly}
+				<div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm">
+					<span class="font-medium">{m.home_failing()} ({jobs.length})</span>
+					<Button variant="link" href={resolve('admin/jobs')} class="min-h-11">
+						{m.admin_jobs_showAll()}
+					</Button>
+				</div>
+			{/if}
+			{#if failingOnly && !jobs.length}
+				<p class="p-6 text-center text-sm text-muted-foreground">{m.admin_jobs_noFailures()}</p>
+			{:else}
+				<JobTable {jobs} />
+			{/if}
 		</Card.Content>
 	</Card.Root>
 </div>
