@@ -11,11 +11,11 @@ namespace MyProject.Component.Tests.Tenancy;
 public class TenantContextTests
 {
     [Fact]
-    public void NewContext_DefaultsToSingleTenant()
+    public void NewContext_StartsUnresolved()
     {
         ITenantContext context = new TenantContext();
 
-        Assert.Equal(TenantScope.SingleTenant, context.Current);
+        Assert.Equal(default(TenantScope), context.Current);
     }
 
     [Fact]
@@ -31,12 +31,12 @@ public class TenantContextTests
     }
 
     [Fact]
-    public void Registration_ResolvesSingleTenantPerScope_AndDoesNotExposeTheSetter()
+    public void Registration_StartsUnresolved_AndDoesNotExposeTheSetter()
     {
         using var provider = new ServiceCollection().AddTenantContext().BuildServiceProvider();
         using var scope = provider.CreateScope();
 
-        Assert.Equal(TenantScope.SingleTenant, scope.ServiceProvider.GetRequiredService<ITenantContext>().Current);
+        Assert.Equal(default(TenantScope), scope.ServiceProvider.GetRequiredService<ITenantContext>().Current);
         Assert.Null(scope.ServiceProvider.GetService<ITenantScopeSetter>());
     }
 
@@ -56,7 +56,7 @@ public class TenantContextTests
 
         Assert.Equal(TenantScope.System, job.ObservedScope);
         using var requestScope = provider.CreateScope();
-        Assert.Equal(TenantScope.SingleTenant,
+        Assert.Equal(default(TenantScope),
             requestScope.ServiceProvider.GetRequiredService<ITenantContext>().Current);
     }
 

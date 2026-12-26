@@ -17,7 +17,6 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using MyProject.Infrastructure.Identity.Services;
-using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -61,8 +60,8 @@ public class RoleManagementServiceTests : IDisposable
     private RoleManagementService CreateService(IAuditService auditService, ITenantContext? tenantContext = null)
         => new(
             _roleManager, _dbContext, _hybridCache, auditService,
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()),
-            new RoleAuthorityResolver(_dbContext), tenantContext ?? new TenantContext(),
+            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new SingleTenantContext()),
+            new RoleAuthorityResolver(_dbContext), tenantContext ?? new SingleTenantContext(),
             _logger);
 
     /// <summary>Assigns the Admin system role (rank 200) to the caller with the given permissions.</summary>

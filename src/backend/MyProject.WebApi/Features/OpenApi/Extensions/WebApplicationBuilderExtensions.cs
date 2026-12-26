@@ -1,3 +1,4 @@
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Features.OpenApi.Transformers;
 using Scalar.AspNetCore;
 
@@ -39,7 +40,7 @@ internal static class WebApplicationBuilderExtensions
     /// <param name="app">The web application.</param>
     public static void UseOpenApiDocumentation(this WebApplication app)
     {
-        app.MapOpenApi();
+        app.MapOpenApi().WithMetadata(new RequestScopeAttribute(RequestScopeKind.Public));
         app.MapScalarApiReference(opt =>
         {
             opt.WithTitle("MyProject API");
@@ -48,6 +49,6 @@ internal static class WebApplicationBuilderExtensions
             opt.SortTagsAlphabetically();
             opt.WithSearchHotKey("k");
             opt.DisableAgent();
-        });
+        }).WithMetadata(new RequestScopeAttribute(RequestScopeKind.Public));
     }
 }

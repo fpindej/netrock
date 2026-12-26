@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Authentication;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Features.Authentication.Dtos.Login;
 using MyProject.WebApi.Features.Authentication.Dtos.TwoFactor;
 using MyProject.WebApi.Shared;
@@ -24,6 +25,7 @@ public class TwoFactorController(
     /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_invalid_code), or the user no longer exists (auth_user_not_found)</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpPost("login")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(typeof(AuthenticationResponse), StatusCodes.Status200OK)]
@@ -51,6 +53,7 @@ public class TwoFactorController(
     /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here. The recovery code is used up</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found)</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpPost("login/recovery")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(typeof(AuthenticationResponse), StatusCodes.Status200OK)]
@@ -79,6 +82,7 @@ public class TwoFactorController(
     /// <response code="400">If two-factor authentication is already enabled (two_factor_already_enabled) or no key could be generated (two_factor_setup_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPost("setup")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(typeof(TwoFactorSetupResponse), StatusCodes.Status200OK)]
@@ -103,6 +107,7 @@ public class TwoFactorController(
     /// <response code="400">If validation fails (validation_failed), two-factor authentication is already enabled (two_factor_already_enabled), the code is wrong (two_factor_verification_failed), or it could not be enabled (two_factor_setup_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPost("verify-setup")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(typeof(TwoFactorVerifySetupResponse), StatusCodes.Status200OK)]
@@ -132,6 +137,7 @@ public class TwoFactorController(
     /// <response code="400">If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), the password is wrong (auth_password_incorrect), or it could not be disabled (two_factor_disable_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPost("disable")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -161,6 +167,7 @@ public class TwoFactorController(
     /// <response code="400">If validation fails (validation_failed), two-factor authentication is not enabled (two_factor_not_enabled), the password is wrong (auth_password_incorrect), or the new codes could not be saved (two_factor_recovery_codes_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPost("recovery-codes")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(typeof(TwoFactorVerifySetupResponse), StatusCodes.Status200OK)]

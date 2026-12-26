@@ -18,7 +18,6 @@ using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 using Npgsql;
 
@@ -288,7 +287,7 @@ public class RoleAssignmentRacePostgresTests
             CreateUserManager(context), roleManager ?? CreateRoleManager(context), context,
             Substitute.For<HybridCache>(), timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(context, timeProvider, authOptions), Substitute.For<IAuditService>(),
-            new RoleAuthorityResolver(context), new TenantContext(),
+            new RoleAuthorityResolver(context), new SingleTenantContext(),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(), authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),

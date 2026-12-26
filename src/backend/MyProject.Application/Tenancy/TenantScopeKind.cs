@@ -12,7 +12,7 @@ public enum TenantScopeKind
     Unresolved = 0,
 
     /// <summary>
-    /// The application runs as a single tenant. Every request sees this scope today.
+    /// An authenticated legacy request uses the single-installation services.
     /// </summary>
     SingleTenant = 1,
 

@@ -3,6 +3,7 @@ using Amazon.S3.Model;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using MyProject.Infrastructure.Features.FileStorage.Options;
+using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.WebApi.Extensions;
 
@@ -66,6 +67,7 @@ internal static class HealthCheckExtensions
         {
             ResponseWriter = WriteJsonResponseAsync
         })
+            .WithMetadata(new RequestScopeAttribute(RequestScopeKind.Public))
             .DisableRateLimiting();
 
         app.MapHealthChecks("/health/ready", new()
@@ -73,12 +75,14 @@ internal static class HealthCheckExtensions
             Predicate = check => check.Tags.Contains(ReadyTag),
             ResponseWriter = WriteJsonResponseAsync
         })
+            .WithMetadata(new RequestScopeAttribute(RequestScopeKind.Public))
             .DisableRateLimiting();
 
         app.MapHealthChecks("/health/live", new()
         {
             Predicate = _ => false
         })
+            .WithMetadata(new RequestScopeAttribute(RequestScopeKind.Public))
             .DisableRateLimiting();
 
         return app;

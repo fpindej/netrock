@@ -3,10 +3,8 @@ using MyProject.Application.Tenancy;
 namespace MyProject.Infrastructure.Tenancy;
 
 /// <summary>
-/// Scoped holder for the tenant scope of one unit of work. Starts as
-/// <see cref="TenantScope.SingleTenant"/>, which is what every HTTP request sees. The job
-/// dispatcher switches its own fresh DI scope to <see cref="TenantScope.System"/> through
-/// <see cref="ITenantScopeSetter"/> before resolving any job.
+/// Scoped holder for one unit of work. Starts unresolved. Only the request middleware
+/// and the recurring job dispatcher can set a scope.
 /// <para>
 /// The switch is one-way and set-once: once the scope has left its initial value it cannot be
 /// changed again, so code running later in the same DI scope cannot re-scope it.
@@ -19,7 +17,7 @@ namespace MyProject.Infrastructure.Tenancy;
 internal sealed class TenantContext : ITenantContext, ITenantScopeSetter
 {
     /// <inheritdoc />
-    public TenantScope Current { get; private set; } = TenantScope.SingleTenant;
+    public TenantScope Current { get; private set; }
 
     private bool _scopeSet;
 

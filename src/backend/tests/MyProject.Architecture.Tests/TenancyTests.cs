@@ -1,5 +1,4 @@
 using MyProject.Infrastructure.Features.Authentication.Models;
-using NetArchTest.Rules;
 
 namespace MyProject.Architecture.Tests;
 
@@ -13,31 +12,28 @@ public class TenancyTests
 
     private const string SetterTypeName = "MyProject.Infrastructure.Tenancy.ITenantScopeSetter";
     private const string ContextTypeName = "MyProject.Infrastructure.Tenancy.TenantContext";
+    private const string MiddlewareTypeName = "MyProject.Infrastructure.Tenancy.Extensions.RequestScopeExtensions";
     private const string DispatcherTypeName = "MyProject.Infrastructure.Features.Jobs.Extensions.ApplicationBuilderExtensions";
 
     [Fact]
-    public void TenantScopeSetter_IsOnlyUsedByJobDispatcherAndTenantContext()
-    {
-        // Compiler-generated nested types (async state machines, closures) are attributed to
-        // their declaring type, so a dependency hidden inside an async method still counts.
-        var dependents = Types.InAssembly(InfrastructureAssembly)
-            .That()
-            .HaveDependencyOn(SetterTypeName)
-            .GetTypes()
-            .Select(t => OutermostTypeName(t.FullName ?? t.Name))
-            .Where(name => name != SetterTypeName)
-            .Distinct()
-            .Order(StringComparer.Ordinal)
-            .ToList();
-
-        Assert.Equal(new[] { DispatcherTypeName, ContextTypeName }.Order(StringComparer.Ordinal), dependents);
-    }
+    public void OnlyRequestMiddlewareAndDispatcher_SetScope() =>
+        Assert.Equal(new[] { DispatcherTypeName, MiddlewareTypeName }.Order(StringComparer.Ordinal),
+            Callers(SetterTypeName, "SetScope"));
 
     [Fact]
-    public void SystemScope_IsOnlyReferencedByJobDispatcher()
+    public void SystemScope_IsOnlyReferencedByJobDispatcher() =>
+        Assert.Equal([DispatcherTypeName], Callers(ScopeTypeName, "get_System"));
+
+    [Fact]
+    public void SingleTenantScope_IsOnlySelectedByLegacyMiddlewareAndTokenIssuer() =>
+        Assert.Equal(new[] { MiddlewareTypeName, "MyProject.Infrastructure.Features.Authentication.Services.JwtTokenProvider" }
+            .Order(StringComparer.Ordinal), Callers(ScopeTypeName, "get_SingleTenant"));
+
+    private const string ScopeTypeName = "MyProject.Application.Tenancy.TenantScope";
+
+    // Scan calls, including ones inside generated middleware lambdas and async state machines.
+    private static string[] Callers(string type, string member)
     {
-        // NetArchTest resolves dependencies per type, and many types legitimately depend on
-        // TenantScope, so this scans IL for references to the TenantScope.System getter.
         var assemblies = new[]
         {
             InfrastructureAssembly,
@@ -45,16 +41,11 @@ public class TenancyTests
             typeof(Program).Assembly
         };
 
-        var referencingTypes = assemblies
-            .SelectMany(a => IlScanner.FindTypesReferencing(a.Location, method =>
-                method.Name == "get_System"
-                && IlScanner.DeclaringTypeName(method) == "MyProject.Application.Tenancy.TenantScope"))
+        return assemblies.SelectMany(a => IlScanner.FindTypesReferencing(a.Location, method =>
+                method.Name == member && IlScanner.DeclaringTypeName(method) == type))
             .Distinct()
-            .ToList();
-
-        // Exact match: a new caller fails the test, and so does a scan that stops finding the
-        // dispatcher, so the check can never pass vacuously.
-        Assert.Equal([DispatcherTypeName], referencingTypes);
+            .Order(StringComparer.Ordinal)
+            .ToArray();
     }
 
     [Theory]
@@ -66,11 +57,5 @@ public class TenancyTests
 
         Assert.NotNull(type);
         Assert.False(type.IsPublic);
-    }
-
-    private static string OutermostTypeName(string fullName)
-    {
-        var separator = fullName.IndexOfAny(['+', '/']);
-        return separator < 0 ? fullName : fullName[..separator];
     }
 }

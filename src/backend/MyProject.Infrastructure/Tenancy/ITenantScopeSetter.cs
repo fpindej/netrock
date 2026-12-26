@@ -7,9 +7,8 @@ namespace MyProject.Infrastructure.Tenancy;
 /// not registered in DI, so request code cannot inject it and cannot enter
 /// <see cref="TenantScope.System"/>.
 /// <para>
-/// The only caller is the recurring job dispatcher, which reaches it by resolving
-/// <see cref="ITenantContext"/> from the job's own DI scope. An architecture test pins that
-/// only the dispatcher and <see cref="TenantContext"/> depend on this interface.
+/// Only the request middleware and recurring job dispatcher may set a scope.
+/// Architecture tests reserve the system scope for the dispatcher.
 /// </para>
 /// </summary>
 internal interface ITenantScopeSetter

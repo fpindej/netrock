@@ -11,7 +11,7 @@ namespace MyProject.WebApi.Authorization;
 /// </summary>
 internal class PermissionPolicyProvider(IOptions<AuthorizationOptions> options) : IAuthorizationPolicyProvider
 {
-    private const string Prefix = "Permission:";
+    internal const string Prefix = "Permission:";
     private readonly DefaultAuthorizationPolicyProvider _fallback = new(options);
     private readonly ConcurrentDictionary<string, AuthorizationPolicy> _cache = new(StringComparer.Ordinal);
 
