@@ -67,6 +67,10 @@ internal sealed class AssistantSettingsService(
                     && options.Value.IsConfigured,
                 setting?.UserLimit ?? 20, setting?.DeploymentLimit ?? 500,
                 used, settings.Timeout.TotalSeconds, setting?.Revision ?? Guid.Empty)
+            {
+                ModelGrants = catalog.ToDictionary(pair => pair.Key, pair =>
+                    pair.Value.Models.ToDictionary(model => model, model => pair.Value.RequiredGrants(model).ToArray()))
+            }
         };
     }
 
@@ -129,7 +133,11 @@ internal sealed class AssistantSettingsService(
             .Where(x => x.Id == user.UserId && x.Day == today).Select(x => x.Requests).SingleOrDefaultAsync(ct);
         return new AssistantStatusOutput(true, model)
         {
-            Provider = provider, Models = models, PersonalModels = personal, UsedToday = used, UserLimit = row.UserLimit,
+            Provider = provider,
+            Models = models,
+            PersonalModels = personal,
+            UsedToday = used,
+            UserLimit = row.UserLimit,
             HistoryEnabled = historyOptions?.Value.Enabled == true && user.HasPermission(AppPermissions.Assistant.History)
         };
     }

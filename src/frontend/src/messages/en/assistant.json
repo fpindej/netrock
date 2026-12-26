@@ -1,4 +1,5 @@
 {
+	"admin_assistant_requires": "Required permissions: {grants}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"meta_adminAssistant_title": "Assistant",
 	"meta_adminAssistant_description": "Turn the read-only help assistant on or off.",

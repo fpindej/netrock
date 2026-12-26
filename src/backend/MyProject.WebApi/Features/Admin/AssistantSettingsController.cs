@@ -48,6 +48,7 @@ public class AssistantSettingsController(
             {
                 Provider = config.Provider,
                 Providers = config.Providers,
+                ModelGrants = config.ModelGrants,
                 SelectedModel = config.SelectedModel,
                 HasKey = config.HasKey,
                 CanRestoreEnvironmentKey = config.CanRestoreEnvironmentKey,

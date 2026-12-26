@@ -1527,6 +1527,12 @@ export interface components {
 			providers: {
 				[key: string]: string[];
 			};
+			/** @description Additional role permissions required for each model. */
+			modelGrants?: null | {
+				[key: string]: {
+					[key: string]: string[];
+				};
+			};
 			/** @description Selected public name. */
 			provider: string;
 			/** @description Selected model, even when disabled. */

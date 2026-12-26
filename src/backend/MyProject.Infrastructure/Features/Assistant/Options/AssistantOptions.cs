@@ -177,7 +177,17 @@ public sealed class AssistantDestination
 
     /// <summary>Require every tier granted to this model, independent of the billing source.</summary>
     internal bool CanUse(string model, IUserContext user) =>
-        Models.Contains(model, StringComparer.Ordinal)
-        && (!PremiumModels.Contains(model) || user.HasPermission(AppPermissions.Assistant.Premium))
-        && (!RestrictedModels.Contains(model) || user.HasPermission(AppPermissions.Assistant.Restricted));
+        Models.Contains(model, StringComparer.Ordinal) && RequiredGrants(model).All(user.HasPermission);
+
+    internal IEnumerable<string> RequiredGrants(string model)
+    {
+        if (PremiumModels.Contains(model))
+        {
+            yield return AppPermissions.Assistant.Premium;
+        }
+        if (RestrictedModels.Contains(model))
+        {
+            yield return AppPermissions.Assistant.Restricted;
+        }
+    }
 }

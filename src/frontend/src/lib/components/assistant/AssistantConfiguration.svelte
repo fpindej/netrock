@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Permissions } from '#lib/utils/permissions.ts';
 	import { untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, getErrorMessage } from '#lib/api';
@@ -30,6 +31,7 @@
 	let busy = $state(false);
 	let names = $derived(Object.keys(config.providers));
 	let models = $derived(names.includes(provider) ? (config.providers[provider] ?? []) : []);
+	let grants = $derived(config.modelGrants?.[provider]?.[model] ?? []);
 	let valid = $derived(models.includes(model));
 	let changed = $derived(provider !== config.provider || model !== config.selectedModel);
 
@@ -108,6 +110,13 @@
 							</Select.Root>
 						</div>
 					</div>
+					{#if valid && config.modelGrants}
+						<p class="[overflow-wrap:anywhere] text-muted-foreground">
+							{m.admin_assistant_requires({
+								grants: [Permissions.Assistant.Use, ...grants].join(' + ')
+							})}
+						</p>
+					{/if}
 					{#if config.hasKey && provider !== config.provider}<p class="text-muted-foreground">
 							{m.admin_assistant_changeWarning()}
 						</p>{/if}
@@ -122,7 +131,7 @@
 						<Button
 							class="h-11"
 							variant="secondary"
-							disabled={busy || changed || settings.availability !== 'Available'}
+							disabled={busy || changed || !config.hasKey || settings.availability !== 'Available'}
 							onclick={() => submit()}
 						>
 							{m.admin_assistant_test()}

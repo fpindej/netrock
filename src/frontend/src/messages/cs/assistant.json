@@ -1,4 +1,5 @@
 {
+	"admin_assistant_requires": "Požadovaná oprávnění: {grants}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"meta_adminAssistant_title": "Asistent",
 	"meta_adminAssistant_description": "Zapněte nebo vypněte asistenta nápovědy, který jen odpovídá.",

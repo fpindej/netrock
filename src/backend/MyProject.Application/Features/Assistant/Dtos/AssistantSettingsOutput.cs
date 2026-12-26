@@ -20,4 +20,8 @@ public sealed record AssistantSettingsOutput(
 /// <summary>Public connection choices and daily deployment usage.</summary>
 public sealed record AssistantConfigurationOutput(
     Dictionary<string, string[]> Providers, string Provider, string? SelectedModel,
-    bool HasKey, bool CanRestoreEnvironmentKey, int UserLimit, int DeploymentLimit, int UsedToday, double TimeoutSeconds, Guid Revision);
+    bool HasKey, bool CanRestoreEnvironmentKey, int UserLimit, int DeploymentLimit, int UsedToday, double TimeoutSeconds, Guid Revision)
+{
+    /// <summary>Additional model permissions by provider and exact model identifier.</summary>
+    public Dictionary<string, Dictionary<string, string[]>>? ModelGrants { get; init; }
+}
