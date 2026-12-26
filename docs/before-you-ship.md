@@ -239,7 +239,7 @@ Run **one API instance**. Each process keeps its own copy of the following state
 | State | With several instances |
 |---|---|
 | Security stamp cache (5 minutes) | Only the instance that makes a change evicts its entry. Another can keep accepting a revoked access token, or reject a new one issued after a password or role change, for up to 5 minutes. |
-| Current user cache (1 minute) | `GET /api/users/me` can return an old profile, roles and permissions. |
+| Current user cache (1 minute) | `GET /api/users/me` can return old profile fields for up to 1 minute, even on one instance if a concurrent read refills the cache before a transaction commits. The response resolves roles and permissions on every read. |
 | OAuth provider cache (5 minutes) | Another instance can continue using old credentials or a disabled provider for up to 5 minutes. |
 | Rate limits | Each instance counts alone, so N instances allow up to N times every limit, sign-in and registration included. |
 | Paused job display | The Jobs page can show an outdated paused state and schedule until that job is changed on the same instance or it restarts. The schedule itself is shared. |

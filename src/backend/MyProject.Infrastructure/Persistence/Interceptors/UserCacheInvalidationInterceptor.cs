@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Hybrid;
@@ -8,7 +7,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 namespace MyProject.Infrastructure.Persistence.Interceptors;
 
 /// <summary>
-/// Interceptor that automatically invalidates user cache when a user or their roles are modified.
+/// Invalidates cached account fields when a user changes. Role grants are resolved separately.
 /// </summary>
 internal class UserCacheInvalidationInterceptor(HybridCache hybridCache) : SaveChangesInterceptor
 {
@@ -31,16 +30,10 @@ internal class UserCacheInvalidationInterceptor(HybridCache hybridCache) : SaveC
         }
 
         var modifiedUsers = context.ChangeTracker.Entries<ApplicationUser>()
-            .Where(e => e.State == EntityState.Modified)
+            .Where(e => e.State is EntityState.Modified or EntityState.Deleted)
             .Select(e => e.Entity.Id);
 
         _userIdsToInvalidate.AddRange(modifiedUsers);
-
-        var modifiedUserRoles = context.ChangeTracker.Entries<IdentityUserRole<Guid>>()
-            .Where(e => e.State is EntityState.Added or EntityState.Deleted or EntityState.Modified)
-            .Select(e => e.Entity.UserId);
-
-        _userIdsToInvalidate.AddRange(modifiedUserRoles);
 
         return await base.SavingChangesAsync(eventData, result, cancellationToken);
     }

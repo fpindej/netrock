@@ -54,11 +54,12 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.User.NotAuthenticated, ErrorType.Unauthorized);
         }
 
-        var cacheKey = CacheKeys.User(userId.Value);
-
-        var output = await hybridCache.GetOrCreateAsync<UserOutput?>(
-            cacheKey,
-            async ct =>
+        // Only stable account data is cached. Roles and permissions are resolved on every call in
+        // this request's own scope (database and tenant), so a warm entry can never serve authority
+        // that was revoked, or that was resolved for another scope.
+        var account = await hybridCache.GetOrCreateAsync<CachedUserAccount?>(
+            CacheKeys.User(userId.Value),
+            async _ =>
             {
                 var user = await userManager.FindByIdAsync(userId.Value.ToString());
 
@@ -67,31 +68,22 @@ internal sealed class UserService(
                     return null;
                 }
 
-                var authority = await roleAuthorityResolver.ResolveAsync(user.Id, tenantContext.Current, ct);
                 var logins = await userManager.GetLoginsAsync(user);
                 var hasPassword = await userManager.HasPasswordAsync(user);
 
-                return new UserOutput(
-                    Id: user.Id,
-                    UserName: user.UserName!,
-                    FirstName: user.FirstName,
-                    LastName: user.LastName,
-                    PhoneNumber: user.PhoneNumber,
-                    Bio: user.Bio,
-                    HasAvatar: user.HasAvatar,
-                    Roles: authority.RoleNames,
-                    Permissions: ToPublicPermissions(authority.Permissions),
-                    IsEmailConfirmed: user.EmailConfirmed,
-                    IsTwoFactorEnabled: user.TwoFactorEnabled,
-                    LinkedProviders: logins.Select(l => l.LoginProvider).ToList(),
-                    HasPassword: hasPassword);
+                return CachedUserAccount.From(user, logins, hasPassword);
             },
             UserCacheOptions,
             cancellationToken: cancellationToken);
 
-        return output is not null
-            ? Result<UserOutput>.Success(output)
-            : Result<UserOutput>.Failure(ErrorMessages.User.NotFound);
+        if (account is null)
+        {
+            return Result<UserOutput>.Failure(ErrorMessages.User.NotFound);
+        }
+
+        var authority = await roleAuthorityResolver.ResolveAsync(account.Id, tenantContext.Current, cancellationToken);
+
+        return Result<UserOutput>.Success(ToOutput(account, authority));
     }
 
     /// <inheritdoc />
@@ -140,22 +132,7 @@ internal sealed class UserService(
         var logins = await userManager.GetLoginsAsync(user);
         var hasPassword = await userManager.HasPasswordAsync(user);
 
-        var output = new UserOutput(
-            Id: user.Id,
-            UserName: user.UserName!,
-            FirstName: user.FirstName,
-            LastName: user.LastName,
-            PhoneNumber: user.PhoneNumber,
-            Bio: user.Bio,
-            HasAvatar: user.HasAvatar,
-            Roles: authority.RoleNames,
-            Permissions: ToPublicPermissions(authority.Permissions),
-            IsEmailConfirmed: user.EmailConfirmed,
-            IsTwoFactorEnabled: user.TwoFactorEnabled,
-            LinkedProviders: logins.Select(l => l.LoginProvider).ToList(),
-            HasPassword: hasPassword);
-
-        return Result<UserOutput>.Success(output);
+        return Result<UserOutput>.Success(ToOutput(CachedUserAccount.From(user, logins, hasPassword), authority));
     }
 
     /// <inheritdoc />
@@ -438,6 +415,25 @@ internal sealed class UserService(
     }
 
     /// <summary>
+    /// Combines stable account data with authority resolved for the current call.
+    /// </summary>
+    private static UserOutput ToOutput(CachedUserAccount account, UserAuthority authority) =>
+        new(
+            Id: account.Id,
+            UserName: account.UserName,
+            FirstName: account.FirstName,
+            LastName: account.LastName,
+            PhoneNumber: account.PhoneNumber,
+            Bio: account.Bio,
+            HasAvatar: account.HasAvatar,
+            Roles: authority.RoleNames,
+            Permissions: ToPublicPermissions(authority.Permissions),
+            IsEmailConfirmed: account.IsEmailConfirmed,
+            IsTwoFactorEnabled: account.IsTwoFactorEnabled,
+            LinkedProviders: account.LinkedProviders,
+            HasPassword: account.HasPassword);
+
+    /// <summary>
     /// Converts an effective permission set into the list exposed to API consumers. A set
     /// holding the wildcard expands to the full permission catalogue so consumers can keep
     /// doing exact membership checks; the wildcard itself is never exposed.
@@ -457,5 +453,52 @@ internal sealed class UserService(
                 u.PhoneNumber != null
                 && u.PhoneNumber == normalizedPhone
                 && u.Id != excludeUserId);
+    }
+
+    /// <summary>
+    /// The account data cached under <see cref="CacheKeys.User"/>: everything the current user
+    /// endpoint returns except roles and permissions, which depend on the caller's scope and are
+    /// never cached. Serialized by <see cref="HybridCache"/>, so it holds only plain values.
+    /// </summary>
+    /// <param name="Id">The user's unique identifier.</param>
+    /// <param name="UserName">The user's username (same as email in this system).</param>
+    /// <param name="FirstName">The user's first name, or <c>null</c> if not set.</param>
+    /// <param name="LastName">The user's last name, or <c>null</c> if not set.</param>
+    /// <param name="PhoneNumber">The user's phone number, or <c>null</c> if not set.</param>
+    /// <param name="Bio">The user's biography text, or <c>null</c> if not set.</param>
+    /// <param name="HasAvatar">Whether the user has an uploaded avatar image.</param>
+    /// <param name="IsEmailConfirmed">Whether the user's email address has been confirmed.</param>
+    /// <param name="IsTwoFactorEnabled">Whether the user has two-factor authentication enabled.</param>
+    /// <param name="LinkedProviders">External OAuth2 providers linked to this account.</param>
+    /// <param name="HasPassword">Whether the user has a password set.</param>
+    private sealed record CachedUserAccount(
+        Guid Id,
+        string UserName,
+        string? FirstName,
+        string? LastName,
+        string? PhoneNumber,
+        string? Bio,
+        bool HasAvatar,
+        bool IsEmailConfirmed,
+        bool IsTwoFactorEnabled,
+        string[] LinkedProviders,
+        bool HasPassword)
+    {
+        /// <summary>
+        /// Captures the account data of <paramref name="user"/>.
+        /// </summary>
+        public static CachedUserAccount From(ApplicationUser user, IList<UserLoginInfo> logins, bool hasPassword) =>
+            new(
+                Id: user.Id,
+                UserName: user.UserName!,
+                FirstName: user.FirstName,
+                LastName: user.LastName,
+                PhoneNumber: user.PhoneNumber,
+                Bio: user.Bio,
+                HasAvatar: user.HasAvatar,
+                IsEmailConfirmed: user.EmailConfirmed,
+                IsTwoFactorEnabled: user.TwoFactorEnabled,
+                LinkedProviders: logins.Select(l => l.LoginProvider).ToArray(),
+                HasPassword: hasPassword);
     }
 }
