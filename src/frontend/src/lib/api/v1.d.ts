@@ -1192,7 +1192,11 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
-		/** Updates the connection, credential or daily request limits. */
+		/**
+		 * Updates the connection, credential, daily limits or personal key switch.
+		 * @description Turning personal keys on is refused when server policy does not allow it. Turning them off keeps saved
+		 *     keys, which owners can still remove, and stops answers in flight on every connection.
+		 */
 		put: operations['AssistantSettings_ConfigureAssistant'];
 		post?: never;
 		delete?: never;
@@ -1706,6 +1710,10 @@ export interface components {
 			revision: string;
 			/** @description Whether the operator can explicitly restore the default environment credential. */
 			canRestoreEnvironmentKey: boolean;
+			/** @description Whether personal keys are on for users, after server policy. */
+			personalKeysEnabled: boolean;
+			/** @description Whether server policy lets the operator turn personal keys on. */
+			canEnablePersonalKeys: boolean;
 		};
 		/** @description A private conversation, including all completed turns in chronological order. */
 		AssistantConversationResponse: {
@@ -2698,6 +2706,8 @@ export interface components {
 			revision?: string;
 			/** @description Explicitly return to the default environment credential. */
 			useEnvironmentKey?: boolean;
+			/** @description Turn personal keys on or off for every user, or null to leave them unchanged. Server policy still applies. */
+			personalKeysEnabled?: null | boolean;
 		};
 		/** @description Request body for turning the assistant on or off. */
 		UpdateAssistantSettingsRequest: {
