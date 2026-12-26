@@ -55,7 +55,11 @@
 	let hasJobs = $derived(audience?.pages.includes('jobs') ?? false);
 	let failures = $derived(resources.jobs.data && jobFailures(resources.jobs.data));
 	let failureCount = $derived(
-		failures?.incomplete && !failures.count ? m.admin_jobs_outcome_unknown() : failures?.count
+		failures?.incomplete
+			? failures.count
+				? `${failures.count}+`
+				: m.admin_jobs_outcome_unknown()
+			: failures?.count
 	);
 	let upcoming = $derived(now ? upcomingJobs(resources.jobs.data ?? [], now) : []);
 	const hints = {
@@ -166,13 +170,7 @@
 					</h1>
 				{/if}
 				<p class="text-sm text-muted-foreground">
-					{#if failures?.count}<a
-							class="text-primary hover:underline"
-							href={resolve(failures.path)}
-						>
-							{m.home_reviewFailed({ count: failures.count })}
-						</a>
-					{:else if user.emailConfirmed && !user.twoFactorEnabled}<a
+					{#if user.emailConfirmed && !user.twoFactorEnabled}<a
 							class="text-primary hover:underline"
 							href={resolve(`${routes.settings}#security`)}
 						>
@@ -196,7 +194,12 @@
 				{#each audience.pages as page (page)}
 					{#if page === 'jobs'}
 						{@render figure(m.home_recurring(), resources.jobs.data?.length, resources.jobs)}
-						{@render figure(m.home_failing(), failureCount, resources.jobs, !!failures?.count)}
+						{@render figure(
+							m.admin_jobs_failingFilter(),
+							failureCount,
+							resources.jobs,
+							!!failures?.count
+						)}
 					{:else if page === 'oauthProviders'}
 						{@render figure(
 							m.home_active(),

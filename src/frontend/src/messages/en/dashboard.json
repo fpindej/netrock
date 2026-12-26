@@ -21,7 +21,6 @@
 	"home_secure": "Set up two-factor authentication to protect your account.",
 	"home_verified": "Your email is verified.",
 	"home_recurring": "Recurring jobs",
-	"home_failing": "Failing jobs",
 	"home_reviewFailed": "Review failing jobs ({count})",
 	"home_active": "Active providers",
 	"home_complete": "Complete",

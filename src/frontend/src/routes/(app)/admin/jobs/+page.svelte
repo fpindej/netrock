@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { isFailingJob } from '#lib/utils/jobs.ts';
-	import { PageHeader } from '#lib/components/common';
+	import { EmptyState, PageHeader } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import * as Dialog from '#lib/components/ui/dialog';
@@ -12,7 +12,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { createCooldown } from '#lib/state';
 	import { hasPermission, Permissions } from '#lib/utils';
-	import { RefreshCw, Loader2 } from '@lucide/svelte';
+	import { RefreshCw, Loader2, SearchX } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
@@ -91,14 +91,14 @@
 		<Card.Content class="p-0">
 			{#if failingOnly}
 				<div class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm">
-					<span class="font-medium">{m.home_failing()} ({jobs.length})</span>
+					<span class="font-medium">{m.admin_jobs_failingFilter()} ({jobs.length})</span>
 					<Button variant="link" href={resolve('admin/jobs')} class="min-h-11">
 						{m.admin_jobs_showAll()}
 					</Button>
 				</div>
 			{/if}
 			{#if failingOnly && !jobs.length}
-				<p class="p-6 text-center text-sm text-muted-foreground">{m.admin_jobs_noFailures()}</p>
+				<EmptyState icon={SearchX} message={m.admin_jobs_noFailures()} />
 			{:else}
 				<JobTable {jobs} />
 			{/if}

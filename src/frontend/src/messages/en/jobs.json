@@ -13,6 +13,7 @@
 	"admin_jobs_restoreConfirm": "Re-register all job definitions? This restores any jobs that were deleted from the dashboard.",
 	"admin_jobs_restoreSuccess": "Jobs restored successfully.",
 	"admin_jobs_restoreError": "Failed to restore jobs.",
+	"admin_jobs_failingFilter": "Failing jobs",
 	"admin_jobs_showAll": "Show all jobs",
 	"admin_jobs_noFailures": "No active jobs are failing.",
 	"admin_jobs_noJobs": "No scheduled jobs found.",
