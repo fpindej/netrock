@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as Card from '#lib/components/ui/card';
 	import * as Alert from '#lib/components/ui/alert';
-	import { RoleManagement, AccountActions, RankRelationBanner } from '#lib/components/admin';
+	import { RoleManagement, RankRelationBanner } from '#lib/components/admin';
 	import { TriangleAlert } from '@lucide/svelte';
 	import type { AdminUser, UserRoleAssignment } from '#lib/types';
 	import type { Cooldown } from '#lib/state';
@@ -34,7 +34,6 @@
 
 		<div>
 			<RoleManagement {user} {assignment} {cooldown} />
-			<AccountActions {user} canManage={assignment?.canManage ?? false} {cooldown} />
 		</div>
 	</Card.Content>
 </Card.Root>

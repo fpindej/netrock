@@ -10,7 +10,7 @@
 	import { adminRoutes } from '#lib/config';
 	import type { Cooldown } from '#lib/state';
 	import * as m from '#lib/paraglide/messages';
-	import { runAdminAction } from './admin-action';
+	import { runAccessAction } from './access-action';
 
 	interface Props {
 		roleId: string;
@@ -18,18 +18,27 @@
 		cooldown: Cooldown;
 		/** The role still has users, so the delete button is shown disabled. */
 		blocked?: boolean;
+		permissionsDirty?: boolean;
 		/** How many users hold the role; named next to the button while it is blocked. */
 		userCount?: number;
 	}
 
-	let { roleId, roleName, cooldown, blocked = false, userCount = 0 }: Props = $props();
+	let {
+		roleId,
+		roleName,
+		cooldown,
+		blocked = false,
+		permissionsDirty = false,
+		userCount = 0
+	}: Props = $props();
 
 	let deleteDialogOpen = $state(false);
 	let deleteDialog = $state<HTMLElement | null>(null);
 	let isDeleting = $state(false);
 
 	async function deleteRole() {
-		const succeeded = await runAdminAction(
+		if (blocked || permissionsDirty) return;
+		const succeeded = await runAccessAction(
 			() => browserClient.DELETE('/api/v1/admin/roles/{id}', { params: { path: { id: roleId } } }),
 			{
 				setBusy: (busy) => (isDeleting = busy),
@@ -53,9 +62,11 @@
 	</Card.Header>
 	<Card.Content>
 		<div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-			{#if blocked}
+			{#if blocked || permissionsDirty}
 				<p id="role-delete-blocked" class="text-sm text-muted-foreground sm:me-auto">
-					{m.admin_roles_deleteBlocked({ count: userCount })}
+					{blocked
+						? m.admin_roles_deleteBlocked({ count: userCount })
+						: m.admin_roles_discardBeforeDelete()}
 				</p>
 			{/if}
 			<AlertDialog.Root bind:open={deleteDialogOpen}>
@@ -65,8 +76,8 @@
 							variant="destructive"
 							class="min-h-11 w-full sm:w-auto"
 							{...props}
-							disabled={blocked}
-							aria-describedby={blocked ? 'role-delete-blocked' : undefined}
+							disabled={blocked || permissionsDirty}
+							aria-describedby={blocked || permissionsDirty ? 'role-delete-blocked' : undefined}
 						>
 							<Trash2 class="me-2 h-4 w-4" />
 							{m.admin_roles_deleteRole()}
@@ -84,7 +95,7 @@
 						<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
 						<AlertDialog.Action
 							class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
-							disabled={isDeleting || cooldown.active}
+							disabled={blocked || permissionsDirty || isDeleting || cooldown.active}
 							onclick={deleteRole}
 						>
 							{#if cooldown.active}

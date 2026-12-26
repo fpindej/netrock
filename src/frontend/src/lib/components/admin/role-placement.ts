@@ -21,10 +21,12 @@ const ROLE_GONE_CODE = 'roles_role_not_found';
 
 /** Loads the places a role can move to, or `null` when they could not be loaded. */
 export async function loadRolePlacements(roleId: string): Promise<RolePlacementOption[] | null> {
-	const { response, data } = await browserClient.GET('/api/v1/admin/roles/{id}/placements', {
-		params: { path: { id: roleId } }
-	});
-	return response.ok && data ? data.options : null;
+	const result = await browserClient
+		.GET('/api/v1/admin/roles/{id}/placements', {
+			params: { path: { id: roleId } }
+		})
+		.catch(() => null);
+	return result?.response.ok ? (result.data?.options ?? null) : null;
 }
 
 /** The outcome of a move. */
@@ -58,13 +60,17 @@ export async function submitRolePlacement(
 	option: RolePlacementOption,
 	cooldown: { start(seconds: number): void }
 ): Promise<RolePlacementResult> {
-	const { response, error } = await browserClient.PUT('/api/v1/admin/roles/{id}/position', {
-		params: { path: { id: roleId } },
-		body: {
-			anchorRoleId: option.placement === 'NoAuthority' ? null : (option.anchorRoleId ?? null),
-			placement: option.placement
-		}
-	});
+	const result = await browserClient
+		.PUT('/api/v1/admin/roles/{id}/position', {
+			params: { path: { id: roleId } },
+			body: {
+				anchorRoleId: option.placement === 'NoAuthority' ? null : (option.anchorRoleId ?? null),
+				placement: option.placement
+			}
+		})
+		.catch(() => null);
+	if (!result) return { status: 'failed', message: m.admin_roles_moveError() };
+	const { response, error } = result;
 	if (response.ok) {
 		await refreshAll();
 		return { status: 'moved' };
@@ -80,11 +86,16 @@ export async function submitRolePlacement(
 	});
 	if (message === undefined) return { status: 'handled' };
 	const code = getErrorCode(error);
-	if (code === ROLE_GONE_CODE) {
+	if (code === ROLE_GONE_CODE || (response.status === 404 && !code)) {
 		await refreshAll();
 		return { status: 'gone', message };
 	}
-	if (code === null || !STALE_PLACEMENT_CODES.has(code)) return { status: 'failed', message };
+	if (response.status === 403) {
+		await refreshAll();
+		return { status: 'stale', message, options: [] };
+	}
+	if (![409, 412].includes(response.status) && (code === null || !STALE_PLACEMENT_CODES.has(code)))
+		return { status: 'failed', message };
 	const [options] = await Promise.all([loadRolePlacements(roleId), refreshAll()]);
 	return { status: 'stale', message, options };
 }

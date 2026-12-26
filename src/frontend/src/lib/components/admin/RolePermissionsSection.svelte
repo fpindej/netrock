@@ -5,9 +5,10 @@
 	import { Button } from '#lib/components/ui/button';
 	import { RolePermissionEditor } from '#lib/components/admin';
 	import { Loader2, Save, TriangleAlert } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { runAccessAction } from './access-action';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
-	import { refreshAll } from '$app/navigation';
+	import { beforeNavigate, refreshAll } from '$app/navigation';
 	import type { Cooldown } from '#lib/state';
 	import type { PermissionGroup, RoleScope } from '#lib/types';
 	import {
@@ -28,6 +29,7 @@
 		roleScope: RoleScope;
 		permissionGroups: PermissionGroup[];
 		selectedPermissions: string[];
+		dirty?: boolean;
 		canEditPermissions: boolean;
 		/** The role implicitly grants every permission: all show checked and stay read-only. */
 		grantsAllPermissions?: boolean;
@@ -53,7 +55,8 @@
 		roleId,
 		roleScope,
 		permissionGroups,
-		selectedPermissions = $bindable(),
+		selectedPermissions,
+		dirty = $bindable(false),
 		canEditPermissions,
 		grantsAllPermissions = false,
 		readOnlyMessage,
@@ -67,32 +70,51 @@
 	// from, so the save action is withheld too.
 	let editable = $derived(canEditPermissions && !grantsAllPermissions && !permissionsLoadFailed);
 	let assignableGroups = $derived(getAssignablePermissionGroups(permissionGroups, roleScope));
+	// Keep the original grants while editing so a refresh cannot silently overwrite a concurrent change.
+	let draft = $state<{ base: string[]; values: string[] } | null>(null);
+	let saved = $derived(getRolePermissionsToSave(selectedPermissions, permissionGroups, roleScope));
+	let selection = $derived(editable && draft ? draft.values : saved);
+	let added = $derived(selection.filter((p) => !saved.includes(p)));
+	let removed = $derived(saved.filter((p) => !selection.includes(p)));
+	let stale = $derived(
+		draft &&
+			(draft.base.length !== saved.length ||
+				draft.base.some((p) => !saved.includes(p)) ||
+				[...added, ...removed].some((p) => !grantable?.has(p)))
+	);
+	$effect(() => {
+		dirty = editable && (added.length > 0 || removed.length > 0);
+		if (!dirty && draft) draft = null;
+	});
+	beforeNavigate(({ cancel, willUnload }) => {
+		if (dirty && (willUnload || !window.confirm(m.admin_roles_leavePermissions()))) cancel();
+	});
+
 	let displayedPermissions = $derived(
-		getDisplayedRolePermissions(selectedPermissions, assignableGroups, grantsAllPermissions)
+		getDisplayedRolePermissions(selection, assignableGroups, grantsAllPermissions)
 	);
 	let hiddenGroups = $derived(getHiddenPlatformGroupNames(permissionGroups, roleScope));
 
 	let isSavingPermissions = $state(false);
 
 	async function savePermissions() {
-		isSavingPermissions = true;
-		const { response, error } = await browserClient.PUT('/api/v1/admin/roles/{id}/permissions', {
-			params: { path: { id: roleId } },
-			body: {
-				permissions: getRolePermissionsToSave(selectedPermissions, permissionGroups, roleScope)
-			}
-		});
-		isSavingPermissions = false;
-
-		if (response.ok) {
-			toast.success(m.admin_roles_permissionsSaved());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+		if (!dirty || stale || isSavingPermissions || cooldown.active) return;
+		const succeeded = await runAccessAction(
+			() =>
+				browserClient.PUT('/api/v1/admin/roles/{id}/permissions', {
+					params: { path: { id: roleId } },
+					body: { permissions: selection }
+				}),
+			{
+				setBusy: (busy) => (isSavingPermissions = busy),
 				cooldown,
 				fallback: m.admin_roles_permissionsSaveError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+		draft = null;
+		toast.success(m.admin_roles_permissionsSaved());
+		await refreshAll();
 	}
 </script>
 
@@ -114,9 +136,9 @@
 		<RolePermissionEditor
 			permissionGroups={assignableGroups}
 			selected={displayedPermissions}
-			disabled={!editable}
+			disabled={!editable || isSavingPermissions || !!stale}
 			grantable={editable ? grantable : null}
-			onchange={(perms) => (selectedPermissions = perms)}
+			onchange={(values) => (draft = { base: saved, values })}
 		/>
 		{#if hiddenGroups.length > 0}
 			<p class="text-xs text-muted-foreground">
@@ -124,10 +146,34 @@
 			</p>
 		{/if}
 		{#if editable}
+			{#if dirty}
+				<div role="status" class="space-y-1 text-sm wrap-anywhere">
+					{#if stale}
+						<p>{m.admin_roles_permissionsStale()}</p>
+					{:else}
+						{#if added.length}<p>
+								{m.admin_roles_grantPreview({ permissions: added.join(', ') })}
+							</p>{/if}
+						{#if removed.length}<p>
+								{m.admin_roles_revokePreview({ permissions: removed.join(', ') })}
+							</p>{/if}
+					{/if}
+				</div>
+			{/if}
 			<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+				{#if dirty}
+					<Button
+						variant="outline"
+						class="min-h-11"
+						disabled={isSavingPermissions}
+						onclick={() => (draft = null)}
+					>
+						{m.common_discardChanges()}
+					</Button>
+				{/if}
 				<Button
 					class="min-h-11 w-full sm:w-auto"
-					disabled={isSavingPermissions || cooldown.active}
+					disabled={!dirty || !!stale || isSavingPermissions || cooldown.active}
 					onclick={savePermissions}
 				>
 					{#if cooldown.active}

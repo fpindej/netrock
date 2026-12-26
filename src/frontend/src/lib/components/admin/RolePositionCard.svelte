@@ -88,6 +88,12 @@
 		<Card.Description>{m.admin_roles_positionDescription()}</Card.Description>
 	</Card.Header>
 	<Card.Content class="space-y-4">
+		{#if !authority}
+			<Alert.Root role="status">
+				<TriangleAlert class="size-4" aria-hidden="true" />
+				<Alert.Description>{m.admin_roles_levelUnavailable()}</Alert.Description>
+			</Alert.Root>
+		{/if}
 		{#if rolesLoadFailed}
 			<Alert.Root>
 				<TriangleAlert class="h-4 w-4" aria-hidden="true" />

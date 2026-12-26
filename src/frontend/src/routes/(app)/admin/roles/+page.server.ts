@@ -16,7 +16,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	// Both endpoints need roles.view, which the page guard above already requires.
 	const [rolesResult, authorityResult] = await Promise.all([
 		client.GET('/api/v1/admin/roles'),
-		client.GET('/api/v1/admin/roles/authority')
+		client.GET('/api/v1/admin/roles/authority').catch(() => null)
 	]);
 
 	if (!rolesResult.response.ok) {
@@ -27,17 +27,17 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 
 	// The caller's authority is secondary: without it the ladder still renders from the per-role
 	// server flags, just without the banner and the "You are here" marker.
-	const authorityLoadFailed = !authorityResult.response.ok;
+	const authorityLoadFailed = !authorityResult?.response.ok || !authorityResult.data;
 	if (authorityLoadFailed) {
 		console.warn(
-			`Failed to load the caller's role authority (HTTP ${authorityResult.response.status}) - ` +
+			`Failed to load the caller's role authority (HTTP ${authorityResult?.response.status ?? 'unavailable'}) - ` +
 				'roles page will render without the authority banner and marker'
 		);
 	}
 
 	return {
 		roles: rolesResult.data,
-		authority: authorityLoadFailed ? null : (authorityResult.data ?? null),
+		authority: authorityLoadFailed ? null : authorityResult.data,
 		authorityLoadFailed
 	};
 };

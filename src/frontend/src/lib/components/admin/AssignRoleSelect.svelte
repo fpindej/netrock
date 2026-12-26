@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button';
 	import * as Select from '#lib/components/ui/select';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { runAccessAction } from './access-action';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { Loader2, Plus } from '@lucide/svelte';
@@ -27,25 +28,26 @@
 
 	let anyAssignable = $derived(hasAssignableRole(roles));
 
-	async function assignRole() {
-		if (!selectedRole) return;
-		isAssigning = true;
-		const { response, error } = await browserClient.POST('/api/v1/admin/users/{id}/roles', {
-			params: { path: { id: userId } },
-			body: { role: selectedRole }
-		});
-		isAssigning = false;
+	let canAssign = $derived(roles.some((role) => role.name === selectedRole && role.canAssign));
 
-		if (response.ok) {
-			toast.success(m.admin_userDetail_roleAssigned());
-			selectedRole = '';
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+	async function assignRole() {
+		if (!canAssign) return;
+		const succeeded = await runAccessAction(
+			() =>
+				browserClient.POST('/api/v1/admin/users/{id}/roles', {
+					params: { path: { id: userId } },
+					body: { role: selectedRole }
+				}),
+			{
+				setBusy: (busy) => (isAssigning = busy),
 				cooldown,
 				fallback: m.admin_userDetail_roleAssignError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+		toast.success(m.admin_userDetail_roleAssigned());
+		selectedRole = '';
+		await refreshAll();
 	}
 </script>
 
@@ -67,7 +69,7 @@
 					class="min-h-11"
 					aria-describedby="role-select-description"
 				>
-					{#if selectedRole}
+					{#if canAssign}
 						<span class="truncate">{selectedRole}</span>
 					{:else}
 						<span class="truncate text-muted-foreground">
@@ -87,7 +89,7 @@
 		</div>
 		<Button
 			class="min-h-11 w-full @sm:w-auto @sm:shrink-0"
-			disabled={!selectedRole || isAssigning || cooldown.active}
+			disabled={!canAssign || isAssigning || cooldown.active}
 			onclick={assignRole}
 		>
 			{#if cooldown.active}

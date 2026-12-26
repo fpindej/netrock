@@ -40,7 +40,9 @@
 	let grantsAllPermissions = $derived(data.role.grantsAllPermissions);
 	let isSystem = $derived(data.role.isSystem);
 	let isPlatform = $derived(isPlatformScope(data.role.scope));
-	let hasRolesManage = $derived(hasPermission(data.user, Permissions.Roles.Manage));
+	let hasRolesManage = $derived(
+		data.authority?.canManageRoles ?? hasPermission(data.user, Permissions.Roles.Manage)
+	);
 	let editor = $derived(
 		getRoleEditorState({
 			hasRolesManage,
@@ -89,7 +91,7 @@
 	});
 	$effect(() => details.persist());
 
-	let selectedPermissions = $state<string[]>(data.role.permissions);
+	let permissionsDirty = $state(false);
 
 	const cooldown = createCooldown();
 
@@ -129,67 +131,71 @@
 	     Move come right after the details on narrow screens. From xl the Position card is a side
 	     column next to details and permissions; the 1fr row takes its extra height, so the details
 	     never get a gap under them. -->
-	<div
-		class="grid gap-4 sm:gap-5 @min-[64rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[64rem]:grid-rows-[auto_1fr]"
-	>
-		<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-1">
-			<RoleDetailsCard
-				roleId={data.role.id}
-				bind:name={details.values.name}
-				bind:description={details.values.description}
-				restored={details.restored}
-				onSaved={details.commit}
-				onDiscard={details.discard}
-				{isSystem}
-				canEditName={editor.canEditName}
-				canEditDescription={editor.canEditDescription}
-				notice={detailsNotice}
-				{cooldown}
-			/>
-		</div>
-
-		<!-- Without the roles list it still names the user count and API rank; Move then stays
-		     hidden, as its preview names the neighbouring levels from that list. -->
+	{#key data.role.id}
 		<div
-			class="min-w-0 @min-[64rem]:col-start-2 @min-[64rem]:row-span-2 @min-[64rem]:row-start-1 @min-[64rem]:self-start"
+			class="grid gap-4 sm:gap-5 @min-[64rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[64rem]:grid-rows-[auto_1fr]"
 		>
-			<RolePositionCard
-				role={data.role}
-				roles={data.roles}
-				rolesLoadFailed={data.rolesLoadFailed}
-				authority={data.authority}
-				userCount={data.role.userCount}
-				canMove={editor.canMove}
-			/>
-		</div>
-
-		<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-2">
-			<RolePermissionsSection
-				roleId={data.role.id}
-				roleScope={data.role.scope}
-				permissionGroups={data.permissionGroups}
-				bind:selectedPermissions
-				canEditPermissions={editor.canEditPermissions}
-				{grantsAllPermissions}
-				readOnlyMessage={permissionsNotice}
-				{cooldown}
-				permissionsLoadFailed={data.permissionsLoadFailed}
-				{grantable}
-			/>
-		</div>
-
-		<!-- Shown for every custom role the caller can manage; while users still hold the role the
-		     button stays disabled and the section says how many. -->
-		{#if editor.showsDelete}
-			<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-3">
-				<RoleDeleteSection
+			<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-1">
+				<RoleDetailsCard
 					roleId={data.role.id}
-					roleName={data.role.name}
+					bind:name={details.values.name}
+					bind:description={details.values.description}
+					restored={details.restored}
+					onSaved={details.commit}
+					onDiscard={details.discard}
+					{isSystem}
+					canEditName={editor.canEditName}
+					canEditDescription={editor.canEditDescription}
+					notice={detailsNotice}
 					{cooldown}
-					blocked={!editor.canDelete}
-					userCount={data.role.userCount}
 				/>
 			</div>
-		{/if}
-	</div>
+
+			<!-- Without the roles list it still names the user count and API rank; Move then stays
+		     hidden, as its preview names the neighbouring levels from that list. -->
+			<div
+				class="min-w-0 @min-[64rem]:col-start-2 @min-[64rem]:row-span-2 @min-[64rem]:row-start-1 @min-[64rem]:self-start"
+			>
+				<RolePositionCard
+					role={data.role}
+					roles={data.roles}
+					rolesLoadFailed={data.rolesLoadFailed}
+					authority={data.authority}
+					userCount={data.role.userCount}
+					canMove={editor.canMove}
+				/>
+			</div>
+
+			<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-2">
+				<RolePermissionsSection
+					roleId={data.role.id}
+					roleScope={data.role.scope}
+					permissionGroups={data.permissionGroups}
+					selectedPermissions={data.role.permissions}
+					bind:dirty={permissionsDirty}
+					canEditPermissions={editor.canEditPermissions}
+					{grantsAllPermissions}
+					readOnlyMessage={permissionsNotice}
+					{cooldown}
+					permissionsLoadFailed={data.permissionsLoadFailed}
+					{grantable}
+				/>
+			</div>
+
+			<!-- Shown for every custom role the caller can manage; while users still hold the role the
+		     button stays disabled and the section says how many. -->
+			{#if editor.showsDelete}
+				<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-3">
+					<RoleDeleteSection
+						roleId={data.role.id}
+						roleName={data.role.name}
+						{cooldown}
+						blocked={!editor.canDelete}
+						permissionsDirty={permissionsDirty && editor.canEditPermissions}
+						userCount={data.role.userCount}
+					/>
+				</div>
+			{/if}
+		</div>
+	{/key}
 </div>

@@ -22,7 +22,7 @@
 	import { InfoItem } from '#lib/components/profile';
 	import { browserClient } from '#lib/api';
 	import { getUserDisplayName } from '#lib/utils';
-	import { runAdminAction } from './admin-action';
+	import { runAccessAction } from './access-action';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import type { AdminUser } from '#lib/types';
@@ -47,7 +47,7 @@
 	let disableDialog = $state<HTMLElement | null>(null);
 
 	async function verifyEmail() {
-		const succeeded = await runAdminAction(
+		const succeeded = await runAccessAction(
 			() =>
 				browserClient.POST('/api/v1/admin/users/{id}/verify-email', {
 					params: { path: { id: user.id } }
@@ -64,7 +64,7 @@
 	}
 
 	async function disableTwoFactor() {
-		const succeeded = await runAdminAction(
+		const succeeded = await runAccessAction(
 			() =>
 				browserClient.POST('/api/v1/admin/users/{id}/disable-2fa', {
 					params: { path: { id: user.id } },

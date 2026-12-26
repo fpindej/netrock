@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge';
 	import { ReadOnlyNotice } from '#lib/components/common';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { runAccessAction } from './access-action';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import type { AdminUser, UserRoleAssignment } from '#lib/types';
@@ -26,24 +27,20 @@
 	let isRemovingRole = $state<string | null>(null);
 
 	async function removeRole(role: string) {
-		isRemovingRole = role;
-		const { response, error } = await browserClient.DELETE(
-			'/api/v1/admin/users/{id}/roles/{role}',
+		const succeeded = await runAccessAction(
+			() =>
+				browserClient.DELETE('/api/v1/admin/users/{id}/roles/{role}', {
+					params: { path: { id: user.id, role } }
+				}),
 			{
-				params: { path: { id: user.id, role } }
-			}
-		);
-		isRemovingRole = null;
-
-		if (response.ok) {
-			toast.success(m.admin_userDetail_roleRemoved());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+				setBusy: (busy) => (isRemovingRole = busy ? role : null),
 				cooldown,
 				fallback: m.admin_userDetail_roleRemoveError()
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+		toast.success(m.admin_userDetail_roleRemoved());
+		await refreshAll();
 	}
 </script>
 

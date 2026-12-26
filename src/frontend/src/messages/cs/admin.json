@@ -56,7 +56,7 @@
 	"admin_users_inviteFirstNamePlaceholder": "Nepovinné",
 	"admin_users_inviteLastName": "Příjmení",
 	"admin_users_inviteLastNamePlaceholder": "Nepovinné",
-	"admin_users_inviteSuccess": "Uživatel byl úspěšně pozván",
+	"admin_users_inviteSuccess": "Účet byl vytvořen a odeslání pozvánky bylo vyžádáno",
 	"admin_users_inviteError": "Nepodařilo se pozvat uživatele",
 
 	"admin_userDetail_accountInfo": "Informace o účtu",
@@ -167,8 +167,9 @@
 	"admin_userDetail_verifyEmailError": "Nepodařilo se ověřit e-mailovou adresu",
 	"admin_userDetail_sendPasswordReset": "Odeslat reset hesla",
 	"admin_userDetail_resetConfirmTitle": "Odeslat reset hesla",
-	"admin_userDetail_resetConfirmDescription": "Uživateli bude odeslán e-mail s odkazem pro nastavení nového hesla.",
-	"admin_userDetail_resetSuccess": "E-mail pro reset hesla byl úspěšně odeslán",
+	"admin_userDetail_invitationHelp": "Pokud platnost pozvánky vypršela, pošlete nový odkaz v e-mailu pro reset hesla.",
+	"admin_userDetail_resetConfirmDescription": "Odeslat uživateli {name} odkaz pro nastavení nového hesla?",
+	"admin_userDetail_resetSuccess": "Odeslání e-mailu pro reset hesla bylo vyžádáno",
 	"admin_userDetail_resetError": "Nepodařilo se odeslat e-mail pro reset hesla",
 
 	"admin_pii_masked": "Skryto",
@@ -201,6 +202,12 @@
 			}
 		}
 	],
+	"admin_roles_grantPreview": "Přidat oprávnění {permissions}",
+	"admin_roles_revokePreview": "Odebrat oprávnění {permissions}",
+	"admin_roles_permissionsStale": "Oprávnění nebo váš přístup se změnily. Zahoďte změny a před uložením zkontrolujte aktuální oprávnění.",
+	"admin_roles_leavePermissions": "Zahodit neuložené změny oprávnění?",
+	"admin_roles_discardBeforeDelete": "Před smazáním role uložte nebo zahoďte změny oprávnění.",
+	"admin_roles_levelUnavailable": "Vaši úroveň se nepodařilo načíst. Vaši pozici lze odhadnout jen podle vašich rolí.",
 	"admin_roles_authorityUnavailable": "Vaši úroveň se nepodařilo načíst, proto se vaše místo v žebříčku nezobrazuje. U každé role stále vidíte, zda ji můžete měnit.",
 	"admin_roles_signedInAs": "Jste přihlášeni jako {roles}",
 	"admin_roles_signedInNoRoles": "Nemáte žádnou roli",

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { beforeNavigate, refreshAll } from '$app/navigation';
 import { browserClient } from '#lib/api';
 import { toast } from '#lib/components/ui/sonner';
 import { createCooldown } from '#lib/state';
@@ -45,6 +46,49 @@ describe('RolePermissionsSection', () => {
 		await expect.element(screen.getByRole('heading', { name: 'Jobs' })).toBeVisible();
 		await expect.element(screen.getByRole('checkbox', { name: 'jobs.view' })).toBeVisible();
 		await expect.element(screen.getByText(/^Platform permission groups/)).not.toBeInTheDocument();
+	});
+
+	it('previews grants and revocations, guards navigation and discards edits', async () => {
+		const screen = await renderSection('Tenant', ['users.view']);
+		const save = screen.getByRole('button', { name: 'Save Permissions' });
+		await expect.element(save).toBeDisabled();
+		await screen.getByRole('checkbox', { name: 'users.view' }).click();
+		await screen.getByRole('checkbox', { name: 'users.manage' }).click();
+		await expect.element(screen.getByText('Grant access to users.manage')).toBeVisible();
+		await expect.element(screen.getByText('Revoke access to users.view')).toBeVisible();
+		const cancel = vi.fn();
+		const navigate = vi.mocked(beforeNavigate).mock.calls.at(-1)?.[0];
+		navigate?.({ cancel, willUnload: true } as never);
+		expect(cancel).toHaveBeenCalledOnce();
+		await screen.getByRole('button', { name: 'Discard changes' }).click();
+		await expect.element(save).toBeDisabled();
+		await expect.element(screen.getByRole('checkbox', { name: 'users.view' })).toBeChecked();
+		navigate?.({ cancel, willUnload: true } as never);
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
+	it('blocks a stale draft until the operator accepts the refreshed permissions', async () => {
+		const screen = await renderSection('Tenant');
+		await screen.getByRole('checkbox', { name: 'users.manage' }).click();
+		await screen.rerender({ selectedPermissions: ['users.view'] });
+		await expect.element(screen.getByText(/^Permissions or your access changed/)).toBeVisible();
+		await expect.element(screen.getByRole('button', { name: 'Save Permissions' })).toBeDisabled();
+		await screen.getByRole('button', { name: 'Discard changes' }).click();
+		await expect.element(screen.getByRole('checkbox', { name: 'users.view' })).toBeChecked();
+		await expect.element(screen.getByRole('checkbox', { name: 'users.manage' })).not.toBeChecked();
+	});
+
+	it('refreshes after a conflict and retains edits when the server grants are unchanged', async () => {
+		vi.spyOn(browserClient, 'PUT').mockResolvedValue({
+			response: new Response(null, { status: 400 }),
+			error: { code: 'roles_permissions_update_conflict' }
+		} as never);
+		vi.mocked(refreshAll).mockClear();
+		const screen = await renderSection('Tenant');
+		await screen.getByRole('checkbox', { name: 'users.manage' }).click();
+		await screen.getByRole('button', { name: 'Save Permissions' }).click();
+		await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+		await expect.element(screen.getByText('Grant access to users.manage')).toBeVisible();
 	});
 
 	it('saves the edited selection of a tenant role without platform permissions', async () => {

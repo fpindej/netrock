@@ -61,7 +61,7 @@
 	<meta name="description" content={m.meta_adminUsers_description()} />
 </svelte:head>
 
-<div class="space-y-6">
+<div class="workspace-canvas">
 	<PageHeader title={m.admin_users_title()} description={m.admin_users_description()}>
 		{#snippet actions()}
 			{#if canManageUsers}

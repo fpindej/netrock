@@ -535,28 +535,6 @@ describe('UserManagementCard', () => {
 		expect(body).not.toContain('You outrank this user');
 		expect(body).not.toContain('Lock Account');
 	});
-
-	it('shows the account actions only when the server allows managing the user', () => {
-		const managed = render(UserManagementCard, {
-			props: {
-				user: USER,
-				assignment: makeAssignment(),
-				cooldown: createCooldown()
-			}
-		});
-		const viewOnly = render(UserManagementCard, {
-			props: {
-				user: USER,
-				assignment: VIEW_ONLY,
-				cooldown: createCooldown()
-			}
-		});
-
-		expect(managed.body).toContain('Lock Account');
-		expect(viewOnly.body).not.toContain('Lock Account');
-		// The locked card is no longer dimmed: the banner explains it instead.
-		expect(viewOnly.body).not.toContain('opacity-60');
-	});
 });
 
 describe('UserDetailCards', () => {
@@ -580,6 +558,13 @@ describe('UserDetailCards', () => {
 			props: { user: TWO_FACTOR_USER, assignment, currentUser: CALLER }
 		}).body;
 	}
+
+	it('separates destructive actions from roles and hides them for a viewer', () => {
+		const managed = renderCards(makeAssignment());
+		expect(managed).toContain('Lock Account');
+		expect(managed).toContain('Danger Zone');
+		expect(renderCards(VIEW_ONLY)).not.toContain('Danger Zone');
+	});
 
 	it('offers to disable 2FA only when the server allows it', () => {
 		expect(renderCards(makeAssignment())).toContain('>Disable<');

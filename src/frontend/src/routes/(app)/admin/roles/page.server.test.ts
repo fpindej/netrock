@@ -77,10 +77,10 @@ describe('admin roles page server load', () => {
 		expect(console.warn).toHaveBeenCalledOnce();
 	});
 
-	it('uses null authority for a successful response without content', async () => {
+	it('warns about missing authority for a successful response without content', async () => {
 		mockApi(200, 204);
 		const result = await load(mockLoadEvent(['roles.view']));
-		expect(result).toEqual({ roles: ROLES, authority: null, authorityLoadFailed: false });
+		expect(result).toEqual({ roles: ROLES, authority: null, authorityLoadFailed: true });
 	});
 
 	it('fails the page when the roles list fails to load', async () => {

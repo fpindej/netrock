@@ -7,12 +7,17 @@ function renderPage(permissions: string[]) {
 	const data = {
 		user: { ...MOCK_USER, roles: [...MOCK_USER.roles], permissions },
 		users: { items: [], totalCount: 0, pageNumber: 1, pageSize: 10, totalPages: 0 },
+		pending: false,
 		search: ''
 	};
 	return render(Page, { props: { data } as never }).body;
 }
 
 describe('admin users page', () => {
+	it('withholds invitations without users.manage', () => {
+		expect(renderPage(['users.view'])).not.toContain('Invite User');
+	});
+
 	it('renders Invite at least 44px tall, like Create Role on the roles page', () => {
 		const body = renderPage(['users.view', 'users.manage']);
 		expect(buttonClassesFor(body, 'Invite User')).toContain('min-h-11');
