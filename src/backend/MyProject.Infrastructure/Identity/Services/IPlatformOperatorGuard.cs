@@ -3,12 +3,10 @@ using MyProject.Shared;
 namespace MyProject.Infrastructure.Identity.Services;
 
 /// <summary>
-/// Enforces the platform-operator lockout invariant: no operation may leave zero users holding
-/// a platform-operator role, otherwise nobody could administer the platform any more.
+/// Removing an operator account or assignment must leave at least one eligible platform operator.
 /// <para>
-/// A remaining operator counts only when the account can recover the platform: its email is
-/// confirmed and it has no pending invitation. An unconfirmed or still-invited operator
-/// assignment never keeps another operator's deletion or role removal possible.
+/// Eligibility requires a confirmed email and no pending invitation. Temporary and administrative
+/// locks currently share a field, so even an administratively locked operator counts (see #600).
 /// </para>
 /// <para>
 /// The guard is two-phase and both phases run inside the caller's transaction. A capture

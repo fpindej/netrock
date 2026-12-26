@@ -182,6 +182,7 @@ public class PlatformOperatorGuardTests : IDisposable
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
+    [InlineData(false, true)]
     public async Task CaptureForUserDeletion_IneligibleOperatorTarget_StillAffectsOperator(bool emailConfirmed,
         bool invitationPending)
     {
@@ -357,6 +358,7 @@ public class PlatformOperatorGuardTests : IDisposable
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
+    [InlineData(false, true)]
     public async Task CaptureForRoleRemoval_OnlyRemainingOperatorIneligible_ReturnsCallerError(bool emailConfirmed,
         bool invitationPending)
     {
@@ -372,6 +374,7 @@ public class PlatformOperatorGuardTests : IDisposable
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
+    [InlineData(false, true)]
     public async Task CaptureForRoleRemoval_IneligibleUserHoldsTwoOperatorRoles_MayNotDropOne(bool emailConfirmed,
         bool invitationPending)
     {

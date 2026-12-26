@@ -13,7 +13,7 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <para>
 /// Check every affected assignment, but count only confirmed accounts without pending invitations
 /// as replacements. Any future operation that reverses confirmation or reopens an invitation must
-/// protect this invariant in the same serializable transaction.
+/// run both guard checks in its serializable transaction on every attempt.
 /// </para>
 /// <para>
 /// LockoutEnd alone cannot distinguish administrative locks from temporary login throttling.

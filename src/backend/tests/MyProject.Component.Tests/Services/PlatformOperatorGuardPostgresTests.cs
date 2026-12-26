@@ -10,8 +10,7 @@ namespace MyProject.Component.Tests.Services;
 
 /// <summary>
 /// Runs <see cref="PlatformOperatorGuard"/> against PostgreSQL: the eligibility join translates to
-/// SQL, and two serializable deletions of the last two eligible operators cannot both commit while a
-/// pending operator remains.
+/// SQL, and concurrent deletions or role removals cannot leave only a pending operator.
 /// </summary>
 public class PlatformOperatorGuardPostgresTests
 {
@@ -41,7 +40,7 @@ public class PlatformOperatorGuardPostgresTests
         Assert.Equal(DeletionError, (await guard.CaptureForUserDeletionAsync(target, DeletionError)).Error);
         Assert.Equal(RemovalError, (await guard.CaptureForRoleRemovalAsync(target, roleId, RemovalError)).Error);
 
-        // Once the invitation is accepted, the formerly pending operator keeps the platform recoverable
+        // Accepting the invitation makes this confirmed operator eligible
         await context.Users.Where(u => u.Id == pending)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.InvitedAt, (DateTime?)null));
 
@@ -49,18 +48,24 @@ public class PlatformOperatorGuardPostgresTests
         Assert.True((await guard.CaptureForRoleRemovalAsync(target, roleId, RemovalError)).IsSuccess);
     }
 
-    [PostgresFact]
-    public async Task ConcurrentDeletions_LastTwoEligibleOperators_OnlyOneCommits()
+    [PostgresTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ConcurrentChanges_LastTwoEligibleOperators_OnlyOneCommits(
+        bool firstRoleOnly, bool secondRoleOnly)
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         Guid first;
         Guid second;
+        Guid roleId;
         string connectionString;
         await using (var setup = database.CreateContext())
         {
             connectionString = setup.Database.GetConnectionString()
                                ?? throw new InvalidOperationException("The test database has no connection string.");
-            var roleId = TestRoles.AddOperatorRole(setup);
+            roleId = TestRoles.AddOperatorRole(setup);
             first = TestUsers.AddOperator(setup, roleId);
             second = TestUsers.AddOperator(setup, roleId);
             TestUsers.AddOperator(setup, roleId, invitedAt: InvitationSentAt);
@@ -75,14 +80,19 @@ public class PlatformOperatorGuardPostgresTests
         var guardOne = new PlatformOperatorGuard(one);
         var guardTwo = new PlatformOperatorGuard(two);
 
+        Task<Result<PlatformOperatorCapture>> CaptureAsync(PlatformOperatorGuard guard, Guid userId, bool roleOnly) =>
+            roleOnly
+                ? guard.CaptureForRoleRemovalAsync(userId, roleId, RemovalError)
+                : guard.CaptureForUserDeletionAsync(userId, DeletionError);
+
         // Each sees the other eligible operator, so both captures pass
-        var captureOne = await guardOne.CaptureForUserDeletionAsync(first, DeletionError);
-        var captureTwo = await guardTwo.CaptureForUserDeletionAsync(second, DeletionError);
+        var captureOne = await CaptureAsync(guardOne, first, firstRoleOnly);
+        var captureTwo = await CaptureAsync(guardTwo, second, secondRoleOnly);
         Assert.True(captureOne.IsSuccess);
         Assert.True(captureTwo.IsSuccess);
 
-        await DeleteUserAsync(one, first);
-        await DeleteUserAsync(two, second);
+        await RemoveOperatorAsync(one, first, firstRoleOnly);
+        await RemoveOperatorAsync(two, second, secondRoleOnly);
 
         Assert.True((await guardOne.RecheckAsync(captureOne.Value)).IsSuccess);
         await txOne.CommitAsync();
@@ -95,22 +105,26 @@ public class PlatformOperatorGuardPostgresTests
         Assert.Equal(PostgresErrorCodes.SerializationFailure, FindPostgresException(conflict)?.SqlState);
 
         await using var verify = database.CreateContext();
-        Assert.False(await verify.Users.AnyAsync(u => u.Id == first));
+        Assert.Equal(firstRoleOnly, await verify.Users.AnyAsync(u => u.Id == first));
+        Assert.False(await verify.UserRoles.AnyAsync(ur => ur.UserId == first));
         Assert.True(await verify.Users.AnyAsync(u => u.Id == second));
         Assert.True(await verify.UserRoles.AnyAsync(ur => ur.UserId == second));
 
         // A fresh attempt, as the retrying strategy would make, now refuses with the stable error
-        var retry = await new PlatformOperatorGuard(verify).CaptureForUserDeletionAsync(second, DeletionError);
-        Assert.Equal(DeletionError, retry.Error);
+        var retry = await CaptureAsync(new PlatformOperatorGuard(verify), second, secondRoleOnly);
+        Assert.Equal(secondRoleOnly ? RemovalError : DeletionError, retry.Error);
     }
 
     private static MyProjectDbContext CreateContextWithoutRetry(string connectionString) =>
         new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(connectionString).Options);
 
-    private static async Task DeleteUserAsync(MyProjectDbContext context, Guid userId)
+    private static async Task RemoveOperatorAsync(MyProjectDbContext context, Guid userId, bool roleOnly)
     {
-        await context.UserRoles.Where(ur => ur.UserId == userId).ExecuteDeleteAsync();
-        await context.Users.Where(u => u.Id == userId).ExecuteDeleteAsync();
+        Assert.Equal(1, await context.UserRoles.Where(ur => ur.UserId == userId).ExecuteDeleteAsync());
+        if (!roleOnly)
+        {
+            Assert.Equal(1, await context.Users.Where(u => u.Id == userId).ExecuteDeleteAsync());
+        }
     }
 
     private static PostgresException? FindPostgresException(Exception? exception)
