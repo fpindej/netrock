@@ -11,21 +11,22 @@
 	 * Sections that have detail pages below them. The trail renders only on a detail page, so only
 	 * the section it links back to needs an entry; the page itself is the dynamic label.
 	 */
-	const usersPath = resolve(adminRoutes.users.path);
 	const sections: Record<string, { label: () => string; href: string }> = {
-		users: { label: m.nav_adminUsers, href: usersPath },
+		users: { label: m.nav_adminUsers, href: resolve(adminRoutes.users.path) },
 		roles: { label: m.nav_adminRoles, href: resolve(adminRoutes.roles.path) },
 		jobs: { label: m.nav_adminJobs, href: resolve(adminRoutes.jobs.path) }
 	};
 
 	// Keep the list filters local to this navigation. Never accept a return URL from the address bar.
-	let userListSearch = $state('');
+	let listSearch = $state('');
 	afterNavigate(({ from, to }) => {
-		if (from?.url.pathname === usersPath && to?.url.pathname.startsWith(usersPath + '/')) {
-			userListSearch = from.url.search;
-		} else if (from?.url.pathname !== to?.url.pathname) {
-			userListSearch = '';
-		}
+		if (from?.url.pathname === to?.url.pathname) return;
+		const section = Object.values(sections).find(({ href }) =>
+			to?.url.pathname.startsWith(href + '/')
+		);
+		if (!section || !from) listSearch = '';
+		else if (from.url.pathname === section.href) listSearch = from.url.search;
+		else if (!from.url.pathname.startsWith(section.href + '/')) listSearch = '';
 	});
 
 	interface Crumb {
@@ -46,7 +47,7 @@
 			if (section)
 				result.push({
 					label: section.label(),
-					href: section.href + (segment === 'users' ? userListSearch : '')
+					href: section.href + listSearch
 				});
 		}
 		const last = segments.at(-1) ?? '';
@@ -58,7 +59,7 @@
 <!-- Breadcrumbs only below a section (detail pages). On a section page the trail would only
      repeat the page title, so nothing renders and the page heading stands alone. -->
 {#if crumbs.length > 0}
-	<Breadcrumb.Root class="mb-3 sm:mb-4">
+	<Breadcrumb.Root class="workspace-canvas mb-3 sm:mb-4">
 		<Breadcrumb.List>
 			{#each crumbs as crumb, i (crumb.href ?? crumb.label)}
 				<Breadcrumb.Item class="min-w-0">

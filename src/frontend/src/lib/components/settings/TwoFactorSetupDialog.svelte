@@ -147,10 +147,7 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class={cn(
-			'max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere sm:max-w-md',
-			recovery.visible && RECOVERY_CODES_DIALOG_CLASS
-		)}
+		class={cn('wrap-anywhere sm:max-w-md', recovery.visible && RECOVERY_CODES_DIALOG_CLASS)}
 		escapeKeydownBehavior={locked ? 'ignore' : 'close'}
 		interactOutsideBehavior="ignore"
 		showCloseButton={false}

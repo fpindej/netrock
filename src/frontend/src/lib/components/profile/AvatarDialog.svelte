@@ -169,7 +169,7 @@
 <Dialog.Root bind:open>
 	<Dialog.Content
 		bind:ref={content}
-		class="max-h-[90dvh] overflow-x-hidden overflow-y-auto wrap-anywhere sm:max-w-md [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal"
+		class="overflow-x-hidden wrap-anywhere sm:max-w-md [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal"
 		escapeKeydownBehavior={isLoading ? 'ignore' : 'close'}
 		interactOutsideBehavior={isLoading ? 'ignore' : 'close'}
 		showCloseButton={!isLoading}

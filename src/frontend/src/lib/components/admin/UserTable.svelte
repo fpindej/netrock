@@ -49,7 +49,12 @@
 					{#if user.roles.length > 0}
 						<div class="mt-1.5 flex flex-wrap gap-1">
 							{#each user.roles as role (role)}
-								<Badge variant="secondary" class="text-xs">{role}</Badge>
+								<Badge
+									variant="secondary"
+									class="max-w-full text-xs wrap-anywhere whitespace-normal"
+								>
+									{role}
+								</Badge>
 							{/each}
 						</div>
 					{/if}
@@ -112,7 +117,12 @@
 						<Table.Cell class="px-4 py-3">
 							<div class="flex flex-wrap gap-1">
 								{#each user.roles as role (role)}
-									<Badge variant="secondary" class="text-xs">{role}</Badge>
+									<Badge
+										variant="secondary"
+										class="max-w-full text-xs wrap-anywhere whitespace-normal"
+									>
+										{role}
+									</Badge>
 								{:else}
 									<span class="text-xs text-muted-foreground">&mdash;</span>
 								{/each}

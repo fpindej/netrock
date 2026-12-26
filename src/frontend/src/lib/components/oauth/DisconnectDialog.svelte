@@ -56,7 +56,7 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class="max-h-[90dvh] overflow-x-hidden overflow-y-auto wrap-anywhere sm:max-w-md"
+		class="overflow-x-hidden wrap-anywhere sm:max-w-md"
 		escapeKeydownBehavior={isLoading ? 'ignore' : 'close'}
 		interactOutsideBehavior={isLoading ? 'ignore' : 'close'}
 		showCloseButton={!isLoading}

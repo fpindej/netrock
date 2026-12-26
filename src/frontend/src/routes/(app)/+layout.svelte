@@ -47,11 +47,11 @@
 						? 'overflow-hidden p-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] sm:p-4 lg:p-9'
 						: 'overflow-y-auto overscroll-contain px-4 pt-5 pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))] sm:px-6 sm:pt-6 lg:px-9 lg:pt-9 2xl:px-12 2xl:pt-12'}"
 				>
+					<ContentHeader />
 					{#key page.url.pathname}
 						<div
-							class="w-full max-w-[160rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
+							class="mx-auto w-full max-w-[160rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
 						>
-							<ContentHeader />
 							{@render children()}
 						</div>
 					{/key}
