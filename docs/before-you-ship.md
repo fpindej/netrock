@@ -238,17 +238,18 @@ Run **one API instance**. Each process keeps its own copy of the following state
 
 | State | With several instances |
 |---|---|
-| Security stamp cache (5 minutes) | Only the instance that makes a change evicts its entry. Another can keep accepting a revoked access token, or reject a new one issued after a password or role change, for up to 5 minutes. |
 | Current user cache (1 minute) | `GET /api/users/me` can return old profile fields for up to 1 minute, even on one instance if a concurrent read refills the cache before a transaction commits. The response resolves roles and permissions on every read. |
 | OAuth provider cache (5 minutes) | Another instance can continue using old credentials or a disabled provider for up to 5 minutes. |
 | Rate limits | Each instance counts alone, so N instances allow up to N times every limit, sign-in and registration included. |
 | Paused job display | The Jobs page can show an outdated paused state and schedule until that job is changed on the same instance or it restarts. The schedule itself is shared. |
 
+JWT validation reads one security stamp from PostgreSQL per authenticated request. Route these reads to the primary. Drain older API instances during upgrade because they can still accept a cached stamp for up to five minutes.
+
 Data Protection keys do not block scaling: every instance reads the same key ring from the database ([Data Protection Keys](#data-protection-keys)).
 
 Before scaling out, address these limits.
 
-1. Set `Caching__Enabled=false`, which reads this data from the database each time (at least one extra query per authenticated request), or add cross-instance invalidation. A shared second-level cache alone is not enough: HybridCache does not clear the in-process copy on other instances.
+1. Set `Caching__Enabled=false`, which reads profiles and provider configuration from the database on demand, or add cross-instance invalidation. A shared second-level cache alone is not enough: HybridCache does not clear the in-process copy on other instances.
 2. Replace the in-memory limiters in `src/backend/MyProject.WebApi/Extensions/RateLimiterExtensions.cs` with ones that share their counters.
 3. Read paused jobs from shared storage or synchronize the local paused-job display across instances.
 

@@ -26,7 +26,7 @@ Persist the deployment mode and singleton workspace ID in a single installation 
 
 These are breaking changes for the coordinated tenant release. Today the unversioned `GET /api/users/me` and JWT describe combined authority. At cutover, the account response will list platform roles and expanded platform permissions only. JWTs identify the account and session, without role, wildcard or permission grants. Clients must load workspace capabilities from `GET /api/v1/t/{tenantId}/authority`. Navigation and forms must use the matching response. Public API consumers need the new contract before deployment.
 
-Replace the five-minute process-local stamp lookup in `ValidateSecurityStampAsync` for protected operations. Check the current database stamp, session state and platform grants as well as workspace access. A revoked operator must not be able to elevate from old claims. Reject tokens missing the new session binding. Invalidate all old refresh families, including rows with a null session ID. Require fresh authentication.
+`ValidateSecurityStampAsync` now reads the current database stamp for every authenticated request. At cutover also check session state, platform grants and workspace access. A revoked operator must not be able to elevate from old claims. Reject tokens missing the new session binding. Invalidate all old refresh families, including rows with a null session ID. Require fresh authentication.
 
 Tenant `users.manage` and `users.manage_2fa` must cease authorizing global actions. Close the old routes before granting tenant administration. Never silently reinterpret a delete as removal.
 

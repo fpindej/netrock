@@ -17,8 +17,8 @@ public static class CacheKeys
     public static string User(Guid userId) => $"user:v2:{userId}";
 
     /// <summary>
-    /// Returns the cache key for a user's hashed security stamp.
-    /// Used to validate JWT tokens against the current security stamp without hitting the database on every request.
+    /// Legacy key retained for invalidating shared entries during upgrades.
+    /// JWT validation always reads the database.
     /// </summary>
     /// <param name="userId">The user's unique identifier.</param>
     /// <returns>A cache key in the format <c>security-stamp:{userId}</c>.</returns>

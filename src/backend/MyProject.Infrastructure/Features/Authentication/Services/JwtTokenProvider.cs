@@ -49,8 +49,9 @@ internal class JwtTokenProvider(
 
         claims.Add(new Claim(_jwtOptions.SecurityStampClaimType, HashHelper.Sha256(user.SecurityStamp)));
 
-        // Single-tenant: every token carries the user's full authority. With multitenancy this
-        // scope becomes the refresh token's active tenant, so a refresh re-mints the same tenant.
+        // The current single-installation token carries the user's full authority. At cutover,
+        // workspace grants must be resolved from membership on each explicitly scoped request.
+        // Access and refresh tokens stay independent of the workspace selected in each tab.
         // A platform-operator role yields a single wildcard permission claim instead of
         // per-permission claims, keeping the token constant-size and never stale when permissions
         // are added. Other roles contribute only the permissions their scope allows.

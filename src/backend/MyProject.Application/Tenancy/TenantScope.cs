@@ -13,9 +13,9 @@ namespace MyProject.Application.Tenancy;
 /// Multitenancy seam: in single-tenant mode requests run in <see cref="SingleTenant"/> and
 /// recurring jobs in <see cref="System"/>. Enqueued background work, such as email delivery, runs
 /// in the default <see cref="SingleTenant"/> scope too, until the enqueuer's scope is carried into
-/// the job. Once tenants exist, request middleware sets a <see cref="ForTenant"/> scope from the
-/// access token's tenant and the request default becomes <see cref="TenantScopeKind.Unresolved"/>;
-/// nothing in the application produces a tenant scope yet.
+/// the job. Workspace requests will start <see cref="TenantScopeKind.Unresolved"/> and use
+/// <see cref="ForTenant"/> only after the server authorizes the target in the request path.
+/// No request selects a workspace yet.
 /// </para>
 /// </summary>
 public readonly record struct TenantScope
