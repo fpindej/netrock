@@ -27,7 +27,7 @@ var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
 
 var postgres = builder.AddPostgres("db", password: pgPassword)
     .WithEndpoint("tcp", e => e.Port = postgresPort)
-    .WithDataVolume("{INIT_PROJECT_SLUG}-db-data");
+    .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-db-data");
 
 // pgAdmin only for local development
 if (builder.ExecutionContext.IsRunMode)
@@ -47,7 +47,7 @@ var storage = builder.AddRustFs("storage",
         port: storagePort,
         consolePort: storageConsolePort)
     .WithImageTag("1.0.7")
-    .WithDataVolume("{INIT_PROJECT_SLUG}-rustfs-data");
+    .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-rustfs-data");
 
 // ── API ─────────────────────────────────────────────────────────────────────
 // Migrations and seeding are handled by the API on startup (development only).

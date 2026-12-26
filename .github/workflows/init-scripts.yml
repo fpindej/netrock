@@ -543,7 +543,11 @@ jobs:
           Check ($dev.Assistant.Providers.OpenAI.Models.Count -gt 0 -and $dev.Assistant.Providers.Anthropic.Models.Count -gt 0) 'development has approved models for both protocols'
 
           $appHost = "src/backend/$name.AppHost/Program.cs"
-          Check ((Test-Exists $appHost) -and (Read-Text $appHost).Contains('"my-project-api-db-data"')) "slug my-project-api in $appHost"
+          $volumeId = $id.Substring('netrock-'.Length, 12).ToLowerInvariant()
+          foreach ($service in 'db', 'rustfs') {
+            $volume = "my-project-api-$volumeId-$service-data"
+            Check ((Read-Text $appHost).Contains('WithDataVolume("' + $volume + '")')) "per-installation $service volume"
+          }
 
           Check (Test-Exists "src/backend/$name.slnx") "solution renamed to $name.slnx"
           foreach ($dir in $pre.ProjectDirs) {

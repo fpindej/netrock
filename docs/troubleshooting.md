@@ -123,7 +123,7 @@ Only for projects created before the switch from MinIO to RustFS.
 <details>
 <summary>Cause and fix</summary>
 
-MinIO kept its data in `<project-slug>-storage-data`; RustFS uses `<project-slug>-rustfs-data`, and old files such as avatars are not migrated. Remove the unused volume:
+MinIO kept its data in `<project-slug>-storage-data`; new installations use `<project-slug>-<installation-id>-rustfs-data`, and old files such as avatars are not migrated. Remove the unused volume:
 
 ```bash
 docker volume rm <project-slug>-storage-data

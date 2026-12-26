@@ -2232,6 +2232,7 @@ function Invoke-ConfigureStep {
         @('{INIT_OTLP_PORT}', [string]($script:BasePort + 9)),
         @('{INIT_RESOURCE_SERVICE_PORT}', [string]($script:BasePort + 10)),
         @('{INIT_PROJECT_SLUG}', $script:Slug),
+        @('{INIT_VOLUME_ID}', $script:UserSecretsId.Substring(0, 12).ToLowerInvariant()),
         @('{INIT_USER_SECRETS_ID}', $script:UserSecretsId),
         @('{INIT_JWT_SECRET}', $jwt),
         @('{INIT_ENCRYPTION_KEY}', $enc)

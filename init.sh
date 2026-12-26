@@ -2140,7 +2140,7 @@ generate_secret() {
 }
 
 step_configure() {
-    local f jwt key script
+    local f jwt key script volume_id
     step_begin 4
     if ! priv_dir_create; then
         problem 'could not create a private temp directory'
@@ -2161,6 +2161,7 @@ step_configure() {
         fail_script_step
     fi
     USER_SECRETS_ID=$SECRET
+    volume_id=$(printf '%s' "${USER_SECRETS_ID:0:12}" | tr '[:upper:]' '[:lower:]')
     SECRET=''
     script="$PRIV_DIR/configure.sed"
     if ! (umask 077 && printf '%s\n' \
@@ -2173,6 +2174,7 @@ step_configure() {
         "s/[{]INIT_OTLP_PORT[}]/$((PORT + 9))/g" \
         "s/[{]INIT_RESOURCE_SERVICE_PORT[}]/$((PORT + 10))/g" \
         "s/[{]INIT_PROJECT_SLUG[}]/$SLUG/g" \
+        "s/[{]INIT_VOLUME_ID[}]/$volume_id/g" \
         "s/[{]INIT_USER_SECRETS_ID[}]/$USER_SECRETS_ID/g" \
         "s/[{]INIT_JWT_SECRET[}]/$jwt/g" \
         "s/[{]INIT_ENCRYPTION_KEY[}]/$key/g" >"$script") 2>/dev/null; then
