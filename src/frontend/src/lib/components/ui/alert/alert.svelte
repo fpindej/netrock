@@ -11,10 +11,8 @@
 				default: 'bg-background text-foreground',
 				destructive:
 					'border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive',
-				// The text stays foreground (a success-colored text on the tint is below AA in the
-				// light theme); the icon carries the color, lightened in the dark theme for contrast.
 				success:
-					'border-success/30 bg-success/10 text-foreground [&>svg]:text-success dark:border-success dark:[&>svg]:text-success-foreground'
+					'border-success/30 bg-success/10 text-foreground [&>svg]:text-success dark:border-success'
 			}
 		},
 		defaultVariants: {

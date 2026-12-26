@@ -60,7 +60,7 @@
 	<ul class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
 		{#if authority.canManageRoles}
 			<li class="flex items-center gap-1.5">
-				<CircleCheck class="size-5 text-success dark:text-success-foreground" aria-hidden="true" />
+				<CircleCheck class="size-5 text-success" aria-hidden="true" />
 				{m.admin_roles_canManage()}
 			</li>
 		{:else}

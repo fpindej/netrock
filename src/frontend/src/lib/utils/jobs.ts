@@ -1,7 +1,7 @@
 import * as m from '#lib/paraglide/messages';
 import { getLocale } from '#lib/paraglide/runtime';
 
-type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
+type BadgeVariant = 'successSoft' | 'secondary' | 'destructive' | 'outline';
 
 /**
  * Format a nullable date string for job-related display, in the app language.
@@ -24,7 +24,7 @@ export function getJobStatusVariant(
 	if (isPaused) return 'outline';
 	switch (status) {
 		case 'Succeeded':
-			return 'default';
+			return 'successSoft';
 		case 'Failed':
 			return 'destructive';
 		case 'Processing':

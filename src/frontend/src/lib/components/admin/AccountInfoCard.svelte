@@ -141,10 +141,7 @@
 			label={m.admin_userDetail_emailConfirmed()}
 		>
 			{#if user.emailConfirmed}
-				<Badge
-					variant="outline"
-					class="border-success/30 bg-success/10 text-success dark:border-success/30 dark:bg-success/10 dark:text-success-foreground"
-				>
+				<Badge variant="outline" class="border-success/30 bg-success/10 text-success">
 					{m.admin_userDetail_yes()}
 				</Badge>
 			{:else}
@@ -176,10 +173,7 @@
 		>
 			{#if user.twoFactorEnabled}
 				<div class="flex items-center gap-2">
-					<Badge
-						variant="outline"
-						class="border-success/30 bg-success/10 text-success dark:border-success/30 dark:bg-success/10 dark:text-success-foreground"
-					>
+					<Badge variant="outline" class="border-success/30 bg-success/10 text-success">
 						{m.admin_userDetail_yes()}
 					</Badge>
 					{#if canManageTwoFactor}

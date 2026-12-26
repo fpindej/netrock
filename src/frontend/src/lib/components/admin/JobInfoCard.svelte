@@ -5,7 +5,7 @@
 	import { InfoItem } from '#lib/components/profile';
 	import * as m from '#lib/paraglide/messages';
 	import type { JobDetail } from '#lib/types';
-	import { formatJobDate, getJobStatusLabel } from '#lib/utils/jobs.ts';
+	import { formatJobDate, getJobStatusLabel, getJobStatusVariant } from '#lib/utils/jobs.ts';
 
 	interface Props {
 		job: JobDetail;
@@ -29,11 +29,9 @@
 		</InfoItem>
 
 		<InfoItem icon={Clock} label={m.admin_jobDetail_schedule()}>
-			{#if job.isPaused}
-				<Badge variant="outline">{m.admin_jobs_status_paused()}</Badge>
-			{:else}
-				<Badge variant="default">{getJobStatusLabel(job.lastStatus, job.isPaused)}</Badge>
-			{/if}
+			<Badge variant={getJobStatusVariant(job.lastStatus, job.isPaused)}>
+				{getJobStatusLabel(job.lastStatus, job.isPaused)}
+			</Badge>
 		</InfoItem>
 
 		<InfoItem icon={History} label={m.admin_jobDetail_lastExecution()}>

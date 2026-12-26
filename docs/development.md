@@ -39,6 +39,19 @@ Use these Claude Code skills; run each as a slash command. For a full feature, c
 
 Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui` builds or polishes a UI surface with real-browser verification, `/create-pr` opens a PR, `/review-pr` reviews one. Type `/` to list them all (19, plus the template-only `/init-verify`). Conventions load from the path-scoped rules in [`.claude/rules/`](../.claude/rules/); see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
 
+## Customize appearance
+
+The [palette registry](../src/frontend/src/lib/config/palettes.ts) controls the choices in Settings → Appearance. Its first entry is the default for new visitors and for browsers that remember a removed palette. Move a different entry to the top to change the default. Keep just one entry to hide the picker and use a single brand. Light, Dark and System remain available.
+
+To add a palette, for example `ocean`:
+
+1. Copy the Pine & Linen light and dark blocks in [themes.css](../src/frontend/src/styles/themes.css). Replace `pine` with `ocean` in all three selectors and adjust the HSL channels. The dark selectors cover both the page and the miniature preview. Keep the shared status colors unless their meaning changes across the product.
+2. Add `settings_appearance_ocean` to both [English](../src/frontend/src/messages/en/auth.json) and [Czech](../src/frontend/src/messages/cs/auth.json) messages.
+3. Add `{ id: 'ocean', label: m.settings_appearance_ocean }` to the registry. Use a unique, stable lowercase slug. The server supplies the IDs to the startup script so it can apply the saved palette before the first paint.
+4. From `src/frontend`, run `pnpm run check` and `pnpm exec vitest run appearance.browser.test.ts`. Check the preview and keyboard focus in both modes.
+
+The browser stores `palette` and `theme` separately in local storage and shares them across tabs on the same origin. These choices apply to all accounts using that browser profile. With storage blocked, changes last until the page reloads.
+
 ## Local Development (Aspire)
 
 From the repository root:

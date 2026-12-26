@@ -1,3 +1,4 @@
+import { defaultPalette, paletteIds } from '#lib/config/palettes.ts';
 import type { Handle, ResolveOptions } from '@sveltejs/kit/hooks';
 import type { RequestEvent } from '@sveltejs/kit';
 
@@ -59,7 +60,8 @@ function mockRequestEvent(pathname: string): RequestEvent {
 /** Creates a mock resolve function that returns a basic HTML response. */
 function mockResolve(): (event: RequestEvent, opts?: ResolveOptions) => Promise<Response> {
 	return vi.fn(async (_event: RequestEvent, opts?: ResolveOptions) => {
-		let html = '<html lang="%lang%"><body>test</body></html>';
+		let html =
+			'<html lang="%lang%" data-palette="%palette%" data-palettes="%palettes%"><body>test</body></html>';
 		if (opts?.transformPageChunk) {
 			html = opts.transformPageChunk({ html, done: true }) as string;
 		}
@@ -192,6 +194,8 @@ describe('hooks.server handle - production mode (dev: false)', () => {
 		const html = await response.text();
 		expect(html).toContain('lang="en"');
 		expect(html).not.toContain('%lang%');
+		expect(html).toContain(`data-palette="${defaultPalette}"`);
+		expect(html).toContain(`data-palettes="${paletteIds.join(' ')}"`);
 	});
 
 	it('page response - sets locals.locale', async () => {

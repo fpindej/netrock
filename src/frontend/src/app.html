@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="%lang%">
+<html lang="%lang%" data-palette="%palette%" data-palettes="%palettes%">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -14,11 +14,15 @@
 				let theme;
 				try {
 					theme = localStorage.getItem('theme');
+					const palette = localStorage.getItem('palette');
+					if (palette && document.documentElement.dataset.palettes.split(' ').includes(palette)) {
+						document.documentElement.dataset.palette = palette;
+					}
 				} catch (e) {
 					// Ignore
 				}
 				const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-				if (theme === 'dark' || ((!theme || theme === 'system') && systemDark)) {
+				if (theme === 'dark' || (theme !== 'light' && systemDark)) {
 					document.documentElement.classList.add('dark');
 				} else {
 					document.documentElement.classList.remove('dark');

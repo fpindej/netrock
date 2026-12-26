@@ -37,7 +37,7 @@
 
 {#if !isDismissed}
 	<div
-		class="flex items-center gap-3 border-b bg-warning/10 px-4 py-2.5 text-sm text-warning-foreground"
+		class="flex items-center gap-3 border-b bg-warning/10 px-4 py-2.5 text-sm text-foreground"
 		role="alert"
 	>
 		<MailWarning class="h-4 w-4 shrink-0" />
@@ -59,7 +59,7 @@
 		<Button
 			variant="ghost"
 			size="icon"
-			class="min-h-11 min-w-11 text-warning-foreground/60 hover:bg-warning/20 hover:text-warning-foreground"
+			class="min-h-11 min-w-11 text-warning hover:bg-warning/20 hover:text-foreground"
 			onclick={() => (isDismissed = true)}
 			aria-label={m.common_close()}
 		>

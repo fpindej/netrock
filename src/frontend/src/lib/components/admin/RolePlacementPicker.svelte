@@ -151,7 +151,7 @@
 		{/if}
 		{#if verifiedHint}
 			<p
-				class="flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2 break-words text-warning-foreground"
+				class="flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2 break-words text-foreground"
 			>
 				<MailWarning class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 				{m.admin_roles_placementVerifiedHint()}
