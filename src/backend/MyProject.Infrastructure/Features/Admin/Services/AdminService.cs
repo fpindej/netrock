@@ -18,6 +18,7 @@ using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Admin.Extensions;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
@@ -39,10 +40,9 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// to ensure consistent enforcement regardless of the consumer (controller, background job, etc.).
 /// </para>
 /// <para>
-/// Lock and 2FA disable revoke all active refresh tokens and rotate the security stamp, ending every
-/// session. Deletion removes the refresh tokens with the user row and evicts the cached security
-/// stamp, so in-flight access tokens fail validation. Role assignment and removal only rotate the
-/// stamp: refresh tokens are kept, so the client can refresh and get a token with the new roles.
+/// Lock and 2FA disable revoke refresh tokens and rotate the security stamp. Lock commits
+/// the lockout and revocation together. Deletion removes the account and its refresh tokens.
+/// Role changes rotate only the stamp, allowing clients to refresh their access tokens.
 /// </para>
 /// </summary>
 internal class AdminService(
@@ -406,41 +406,80 @@ internal class AdminService(
         => dbContext.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.RoleId == roleId, cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// An administrative lock revokes sessions and records the audit event in one transaction.
+    /// Automatic lockouts after failed sign-ins leave existing sessions intact.
+    /// </remarks>
     public async Task<Result> LockUserAsync(Guid callerUserId, Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await userManager.FindByIdAsync(userId.ToString());
-
-        if (user is null)
+        var auditId = Guid.NewGuid();
+        ApplicationUser? lockedUser = null;
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        Result lockResult;
+        try
         {
-            return Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+            lockResult = await strategy.ExecuteAsync(async () =>
+            {
+                dbContext.ChangeTracker.Clear();
+                var token = lockedUser is null ? cancellationToken : CancellationToken.None;
+                await using var transaction = dbContext.Database.IsRelational()
+                    ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token)
+                    : await dbContext.Database.BeginTransactionAsync(token);
+                var user = await dbContext.LockUserRowAsync(userId, token);
+
+                // Wait out any in-flight commit before checking the receipt. An intervening
+                // unlock or stamp change must never cause a successful lock to run twice.
+                if (lockedUser is not null && await dbContext.AuditEvents.AnyAsync(e => e.Id == auditId, token))
+                {
+                    return Result.Success();
+                }
+
+                var authorized = await AuthorizeLockAsync(callerUserId, user, cancellationToken);
+                if (authorized.IsFailure || user is null)
+                {
+                    return authorized;
+                }
+
+                user.LockoutEnd = timeProvider.GetUtcNow().AddYears(100);
+                user.SecurityStamp = SecurityStampRotationExtensions.NewSecurityStamp();
+                user.ConcurrencyStamp = Guid.NewGuid().ToString();
+                dbContext.AuditEvents.Add(new AuditEvent
+                {
+                    Id = auditId,
+                    Action = AuditActions.AdminLockUser,
+                    UserId = callerUserId,
+                    TargetEntityType = AuditTargetTypes.User,
+                    TargetEntityId = userId,
+                    CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+                });
+                await dbContext.SaveChangesAsync(cancellationToken);
+                await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
+                await dbContext.InvalidateTwoFactorChallengesAsync(userId);
+
+                // Revocation can wait on a concurrent token refresh. Recheck grants
+                // after the wait, while all writes can still roll back together.
+                var recheck = await AuthorizeLockAsync(callerUserId, user, cancellationToken);
+                if (recheck.IsFailure)
+                {
+                    return recheck;
+                }
+
+                lockedUser = user;
+                await transaction.CommitAsync(CancellationToken.None);
+                return Result.Success();
+            });
+        }
+        finally
+        {
+            dbContext.ChangeTracker.Clear();
         }
 
-        if (callerUserId == userId)
+        if (lockResult.IsFailure || lockedUser is null)
         {
-            return Result.Failure(ErrorMessages.Admin.LockSelfAction);
+            return lockResult;
         }
 
-        var hierarchyResult = await EnforceHierarchyAsync(callerUserId, user, cancellationToken);
-        if (!hierarchyResult.IsSuccess)
-        {
-            return hierarchyResult;
-        }
-
-        // Set lockout end to 100 years in the future (effectively permanent)
-        var lockoutEnd = timeProvider.GetUtcNow().AddYears(100);
-        var result = await userManager.SetLockoutEndDateAsync(user, lockoutEnd);
-
-        if (!result.Succeeded)
-        {
-            logger.LogWarning("SetLockoutEndDateAsync (lock) failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", result.Errors.Select(e => e.Code)));
-            return Result.Failure(ErrorMessages.Admin.LockFailed);
-        }
-
-        // Audit first (LogAsync never throws), then revoke; the user cache is evicted even if revocation throws.
-        await auditService.LogAsync(AuditActions.AdminLockUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
         logger.LogWarning("User '{TargetUserId}' has been locked out by admin '{CallerUserId}'",
             userId, callerUserId);
 
@@ -448,7 +487,7 @@ internal class AdminService(
         {
             try
             {
-                await RevokeUserSessionsAsync(userId);
+                await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
             }
             finally
             {
@@ -457,8 +496,47 @@ internal class AdminService(
         }
         finally
         {
-            // The lock is committed, so the owner is notified even if revocation or cache eviction throws
-            await SendAdminLockEmailAsync(user);
+            // The owner is notified even if cache eviction throws
+            await SendAdminLockEmailAsync(lockedUser);
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Decides inside the lock transaction, from the locked row and current role data, whether the caller may lock the
+    /// user: the user exists, is not the caller, is outranked by the caller, the caller still holds
+    /// <c>users.manage</c>, and lockout is enabled for the account (as <c>UserManager.SetLockoutEndDateAsync</c>
+    /// requires).
+    /// </summary>
+    private async Task<Result> AuthorizeLockAsync(Guid callerUserId, ApplicationUser? user,
+        CancellationToken cancellationToken)
+    {
+        if (user is null)
+        {
+            return Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+        }
+
+        if (callerUserId == user.Id)
+        {
+            return Result.Failure(ErrorMessages.Admin.LockSelfAction);
+        }
+
+        var hierarchy = await EnforceHierarchyAsync(callerUserId, user, cancellationToken);
+        if (!hierarchy.IsSuccess)
+        {
+            return hierarchy;
+        }
+
+        if (!PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.Users.Manage]))
+        {
+            return Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+        }
+
+        if (!user.LockoutEnabled)
+        {
+            logger.LogWarning("Lock failed for user '{TargetUserId}': lockout is not enabled for the account", user.Id);
+            return Result.Failure(ErrorMessages.Admin.LockFailed);
         }
 
         return Result.Success();

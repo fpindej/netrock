@@ -111,10 +111,44 @@ internal static class RefreshTokenRevocationExtensions
         }
 
         /// <summary>
+        /// Reads the user for the rest of the caller's transaction with a <c>SELECT ... FOR UPDATE</c> row lock, so a
+        /// revocation in that transaction is complete when it commits.
+        /// <para>
+        /// The lock conflicts with the key-share lock the foreign key check of every new refresh token and two-factor
+        /// challenge row takes on the user. A sign-in or refresh that inserted one before the lock was granted has
+        /// committed by the time it is (the lock waits for it), so the invalidation that follows reads its row. One that
+        /// inserts later waits for the commit, and then
+        /// <see cref="SignInIssuanceExtensions.TrySaveIssuedAsync"/> sees the rotated stamp and the lockout and removes
+        /// it again. A plain update of the user row would not block those inserts. The transaction must be READ
+        /// COMMITTED: a SERIALIZABLE snapshot is taken before the lock wait and would miss rows committed during it.
+        /// </para>
+        /// <para>
+        /// Call it first in a transaction and from a clean change tracker, so the returned user is the current row and
+        /// not an instance tracked earlier. The InMemory test provider has no row locks and reads the user plainly.
+        /// </para>
+        /// </summary>
+        /// <param name="userId">The user to lock.</param>
+        /// <param name="cancellationToken">A token to cancel the wait for the lock.</param>
+        /// <returns>The tracked current user, or <c>null</c> if there is none.</returns>
+        public async Task<ApplicationUser?> LockUserRowAsync(Guid userId, CancellationToken cancellationToken)
+        {
+            if (!dbContext.Database.IsRelational())
+            {
+                return await dbContext.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            }
+
+            var rows = await dbContext.Users
+                .FromSql($"""SELECT * FROM auth."Users" WHERE "Id" = {userId} FOR UPDATE""")
+                .ToListAsync(cancellationToken);
+
+            return rows.SingleOrDefault();
+        }
+
+        /// <summary>
         /// Marks every open two-factor challenge of the user as used, so a sign-in that is waiting for its code must
         /// start again. Not cancellable.
         /// </summary>
-        private async Task InvalidateTwoFactorChallengesAsync(Guid userId)
+        public async Task InvalidateTwoFactorChallengesAsync(Guid userId)
         {
             var open = dbContext.TwoFactorChallenges.Where(challenge => challenge.UserId == userId && !challenge.IsUsed);
 
