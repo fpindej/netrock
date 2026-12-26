@@ -83,6 +83,7 @@ jobs:
               # the smoke job asserts on their content. .gitignore decides which
               # files init scans.
               - 'src/backend/MyProject.WebApi/appsettings*.json'
+              - 'src/backend/MyProject.WebApi/MyProject.WebApi.csproj'
               - 'src/frontend/.env.example'
               - 'src/frontend/src/lib/config/server.ts'
               - '.gitignore'
@@ -529,8 +530,24 @@ jobs:
           Check ($enc -cmatch '^[A-Za-z0-9]{64}\z') 'encryption key is 64 alphanumeric characters'
           Check ($jwt -and $jwt -cne $enc) 'JWT key and encryption key differ'
 
+          # Keep the secret out of the workflow output, including failure messages.
+          $project = Get-Path "src/backend/$name.WebApi/$name.WebApi.csproj"
+          $id = ([xml][IO.File]::ReadAllText($project)).Project.PropertyGroup.UserSecretsId
+          Check ($id -cmatch '^netrock-[A-Za-z0-9]{64}\z') 'dedicated development user secrets ID'
+          $json = dotnet user-secrets list --id $id --json | Where-Object { $_ -notmatch '^//' }
+          $local = ($json -join "`n") | ConvertFrom-Json
+          $key = $local.'Assistant:EncryptionKey'
+          Check ($local.'Assistant:Enabled' -eq 'true' -and $key -cmatch '^[A-Za-z0-9]{64}\z') 'development supports assistant setup'
+          Check ($key -and $key -cne $jwt -and $key -cne $enc) 'assistant key is independent'
+          Check ($settings.Assistant.Enabled -eq $false -and !$settings.Assistant.EncryptionKey -and !$dev.Assistant.EncryptionKey) 'no committed assistant key or production opt-in'
+          Check ($dev.Assistant.Providers.OpenAI.Models.Count -gt 0 -and $dev.Assistant.Providers.Anthropic.Models.Count -gt 0) 'development has approved models for both protocols'
+
           $appHost = "src/backend/$name.AppHost/Program.cs"
-          Check ((Test-Exists $appHost) -and (Read-Text $appHost).Contains('"my-project-api-db-data"')) "slug my-project-api in $appHost"
+          $volumeId = $id.Substring('netrock-'.Length, 12).ToLowerInvariant()
+          foreach ($service in 'db', 'rustfs') {
+            $volume = "my-project-api-$volumeId-$service-data"
+            Check ((Read-Text $appHost).Contains('WithDataVolume("' + $volume + '")')) "per-installation $service volume"
+          }
 
           Check (Test-Exists "src/backend/$name.slnx") "solution renamed to $name.slnx"
           foreach ($dir in $pre.ProjectDirs) {

@@ -2217,6 +2217,7 @@ function Get-RandomSecret {
 function Invoke-ConfigureStep {
     $jwt = Get-RandomSecret
     $enc = Get-RandomSecret
+    $script:UserSecretsId = Get-RandomSecret
     if (-not ($jwt -cmatch '^[A-Za-z0-9]{64}\z') -or -not ($enc -cmatch '^[A-Za-z0-9]{64}\z')) {
         $script:StepFailure = Get-ProblemFailure @('secrets: could not generate a secret')
         return
@@ -2231,6 +2232,8 @@ function Invoke-ConfigureStep {
         @('{INIT_OTLP_PORT}', [string]($script:BasePort + 9)),
         @('{INIT_RESOURCE_SERVICE_PORT}', [string]($script:BasePort + 10)),
         @('{INIT_PROJECT_SLUG}', $script:Slug),
+        @('{INIT_VOLUME_ID}', $script:UserSecretsId.Substring(0, 12).ToLowerInvariant()),
+        @('{INIT_USER_SECRETS_ID}', $script:UserSecretsId),
         @('{INIT_JWT_SECRET}', $jwt),
         @('{INIT_ENCRYPTION_KEY}', $enc)
     )
@@ -2713,6 +2716,34 @@ function Invoke-Preflight {
     return @{ Tree = $tree; Plan = $plan }
 }
 
+function Initialize-AssistantSecrets {
+    $id = "netrock-$script:UserSecretsId"
+    $key = Get-RandomSecret
+    if ($key -cnotmatch '^[A-Za-z0-9]{64}\z') { return $false }
+    $json = '{"Assistant:Enabled":"true","Assistant:EncryptionKey":"' + $key + '"}'
+    if (-not $script:OnWindows) {
+        $json | dotnet user-secrets set --id $id *> $null
+        return ($LASTEXITCODE -eq 0)
+    }
+
+    # Windows PowerShell 5.1 cannot reliably pipe the JSON to dotnet. Use the
+    # .NET User Secrets location and never replace an existing project's key.
+    if (-not $env:APPDATA -or -not [IO.Path]::IsPathRooted($env:APPDATA)) { return $false }
+    $dir = [IO.Path]::GetFullPath([IO.Path]::Combine($env:APPDATA, 'Microsoft', 'UserSecrets', $id))
+    $sep = [IO.Path]::DirectorySeparatorChar
+    $root = $script:RepoRoot.TrimEnd($sep) + $sep
+    if (($dir + $sep).StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $null = [IO.Directory]::CreateDirectory($dir)
+    $path = [IO.Path]::Combine($dir, 'secrets.json')
+    $stream = [IO.File]::Open($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        $bytes = $script:Utf8NoBom.GetBytes($json)
+        $stream.Write($bytes, 0, $bytes.Length)
+    }
+    finally { $stream.Dispose() }
+    return $true
+}
+
 function Invoke-Main {
     Read-Argument
     Initialize-Value
@@ -2771,6 +2802,15 @@ function Invoke-Main {
     $script:ExitCode = 0
     Write-InitLog ''
     Write-InitLog 'result: success'
+    # Only after successful initialization. Keep the key out of argv and the step log.
+    try { $configured = Initialize-AssistantSecrets }
+    catch { $configured = $false }
+    if ($configured) {
+        Write-Host 'Development assistant ready for setup in Platform > Assistant. Chat is off.'
+    }
+    else {
+        Write-Host 'Development assistant remains disabled. See docs/assistant.md to set up User Secrets.'
+    }
     Write-Summary
     Invoke-AspireOffer
 }

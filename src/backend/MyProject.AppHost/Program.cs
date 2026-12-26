@@ -27,7 +27,7 @@ var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
 
 var postgres = builder.AddPostgres("db", password: pgPassword)
     .WithEndpoint("tcp", e => e.Port = postgresPort)
-    .WithDataVolume("{INIT_PROJECT_SLUG}-db-data");
+    .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-db-data");
 
 // pgAdmin only for local development
 if (builder.ExecutionContext.IsRunMode)
@@ -47,7 +47,7 @@ var storage = builder.AddRustFs("storage",
         port: storagePort,
         consolePort: storageConsolePort)
     .WithImageTag("1.0.7")
-    .WithDataVolume("{INIT_PROJECT_SLUG}-rustfs-data");
+    .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-rustfs-data");
 
 // ── API ─────────────────────────────────────────────────────────────────────
 // Migrations and seeding are handled by the API on startup (development only).
@@ -69,9 +69,12 @@ var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.
     .WithEnvironment("FileStorage__BucketName", "{INIT_PROJECT_SLUG}-files")
     .WithEnvironment("FileStorage__UseSSL", "false");
 
-// Mailpit only for local development - production uses real SMTP (configured via environment variables)
+// Local development only. Production uses real SMTP and its own provider configuration.
 if (builder.ExecutionContext.IsRunMode)
 {
+    // The Anthropic SDK would otherwise forward headers from unrelated tools in the developer's shell.
+    api.WithEnvironment("ANTHROPIC_CUSTOM_HEADERS", string.Empty);
+
     var mailpit = builder.AddMailPit("mailpit", httpPort: mailpitHttpPort, smtpPort: mailpitSmtpPort);
     api.WaitFor(mailpit)
         .WithEnvironment("Email__Smtp__Host", mailpit.Resource.Host)

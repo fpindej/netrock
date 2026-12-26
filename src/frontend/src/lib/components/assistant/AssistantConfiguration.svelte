@@ -36,6 +36,18 @@
 	let grants = $derived(config.modelGrants?.[provider]?.[model] ?? []);
 	let valid = $derived(models.includes(model));
 	let changed = $derived(provider !== config.provider || model !== config.selectedModel);
+	// The first credential and its exact destination can be saved atomically.
+	let firstConnection = $derived(
+		settings.availability !== 'DisabledByEnvironment' &&
+			names.length > 0 &&
+			!config.provider &&
+			!config.hasKey &&
+			!config.keyProviders?.length
+	);
+	let keyProvider = $derived(firstConnection ? provider : config.provider);
+	let canSaveKey = $derived(
+		valid && (firstConnection || !changed) && settings.availability !== 'DisabledByEnvironment'
+	);
 
 	async function reviewRevocation(name: string) {
 		apiKey = '';
@@ -106,7 +118,7 @@
 							<Label for="assistant-provider">{m.admin_assistant_provider()}</Label>
 							<Select.Root type="single" value={provider} onValueChange={choose} disabled={busy}>
 								<Select.Trigger id="assistant-provider" class="h-11">
-									<span class="truncate">{provider || m.admin_assistant_provider()}</span>
+									<span class="truncate">{provider || m.admin_assistant_chooseProvider()}</span>
 								</Select.Trigger>
 								<Select.Content>
 									{#each names as name (name)}<Select.Item class="min-h-11 break-all" value={name}>
@@ -119,7 +131,7 @@
 							<Label for="assistant-model">{m.admin_assistant_modelLabel()}</Label>
 							<Select.Root type="single" bind:value={model} disabled={busy || !models.length}>
 								<Select.Trigger id="assistant-model" class="h-11">
-									<span class="truncate">{model || m.admin_assistant_modelLabel()}</span>
+									<span class="truncate">{model || m.admin_assistant_chooseModel()}</span>
 								</Select.Trigger>
 								<Select.Content>
 									{#each models as id (id)}<Select.Item class="min-h-11 break-all" value={id}>
@@ -139,23 +151,27 @@
 					{#if config.hasKey && provider !== config.provider}<p class="text-muted-foreground">
 							{m.admin_assistant_changeWarning()}
 						</p>{/if}
-					<div class="flex flex-wrap gap-2">
-						<Button
-							class="h-11"
-							disabled={busy || !valid || !changed}
-							onclick={() => submit({ provider, model })}
-						>
-							{m.admin_assistant_saveConnection()}
-						</Button>
-						<Button
-							class="h-11"
-							variant="secondary"
-							disabled={busy || changed || !config.hasKey || settings.availability !== 'Available'}
-							onclick={() => submit()}
-						>
-							{m.admin_assistant_test()}
-						</Button>
-					</div>
+					{#if !firstConnection}
+						<div class="flex flex-wrap gap-2">
+							<Button
+								class="h-11"
+								disabled={busy || !valid || !changed}
+								onclick={() => submit({ provider, model })}
+							>
+								{m.admin_assistant_saveConnection()}
+							</Button>
+							<Button
+								class="h-11"
+								variant="secondary"
+								disabled={busy ||
+									changed ||
+									!config.hasKey ||
+									settings.availability !== 'Available'}
+								onclick={() => submit()}
+							>
+								{m.admin_assistant_test()}
+							</Button>
+						</div>{/if}
 				{:else}<p>{m.admin_assistant_empty()}</p>{/if}
 			</Card.Content>
 		</Card.Root>
@@ -167,7 +183,11 @@
 					{m.admin_assistant_credentials()}
 				</Card.Title>
 				<Card.Description>
-					{config.hasKey ? m.admin_assistant_hasKey() : m.admin_assistant_noKey()}
+					{firstConnection
+						? m.admin_assistant_firstKey()
+						: config.hasKey
+							? m.admin_assistant_hasKey()
+							: m.admin_assistant_noKey()}
 				</Card.Description>
 			</Card.Header>
 			<Card.Content>
@@ -196,14 +216,20 @@
 						class="space-y-4"
 						onsubmit={(e) => {
 							e.preventDefault();
-							if (apiKey.trim()) void submit({ apiKey: apiKey.trim() });
+							if (canSaveKey && apiKey.trim()) {
+								void submit(
+									firstConnection
+										? { provider, model, apiKey: apiKey.trim() }
+										: { apiKey: apiKey.trim() }
+								);
+							}
 						}}
 					>
 						<div class="space-y-2">
 							<Label class="[overflow-wrap:anywhere]" for="assistant-key">
-								{config.provider
-									? m.admin_assistant_key({ provider: config.provider })
-									: m.admin_assistant_credentials()}
+								{keyProvider
+									? m.admin_assistant_key({ provider: keyProvider })
+									: m.admin_assistant_apiKey()}
 							</Label>
 							<Input
 								class="h-11"
@@ -212,7 +238,7 @@
 								autocomplete="new-password"
 								maxlength={4096}
 								required
-								disabled={busy || changed || !valid}
+								disabled={busy || !canSaveKey}
 								bind:value={apiKey}
 							/>
 						</div>
@@ -220,10 +246,10 @@
 							<Button
 								class="h-11"
 								type="submit"
-								variant="secondary"
-								disabled={busy || changed || !valid || !apiKey.trim()}
+								variant={firstConnection ? 'default' : 'secondary'}
+								disabled={busy || !canSaveKey || !apiKey.trim()}
 							>
-								{m.admin_assistant_rotate()}
+								{firstConnection ? m.admin_assistant_saveFirst() : m.admin_assistant_rotate()}
 							</Button>
 							{#if config.canRestoreEnvironmentKey}
 								<Button

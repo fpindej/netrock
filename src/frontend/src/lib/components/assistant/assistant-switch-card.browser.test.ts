@@ -56,7 +56,7 @@ describe('AssistantSwitchCard', () => {
 	});
 
 	it.each([
-		['NotConfigured', 'Unavailable: no provider key or model is configured on the server.'],
+		['NotConfigured', 'Choose a provider and model, then save an API key to unlock this switch.'],
 		[
 			'DisabledByEnvironment',
 			'Unavailable: the server configuration disables the assistant. This switch cannot override it.'
@@ -90,11 +90,7 @@ describe('AssistantSwitchCard', () => {
 		await toggle.click();
 
 		await expect
-			.element(
-				screen.getByText(
-					'Configure a provider key and model on the server before turning the assistant on.'
-				)
-			)
+			.element(screen.getByText('Save a connection and API key before turning on the assistant.'))
 			.toBeInTheDocument();
 		await expect.element(toggle).not.toBeChecked();
 	});

@@ -15,7 +15,7 @@ Copy the RustFS resource in `src/backend/MyProject.AppHost/Program.cs` (paramete
 
 - Ports derive from the frontend base port: `frontendPort + N`. +3 to +10 are taken (+9 and +10 by Aspire itself), so the next free offset is +11, which widens the port range: follow the port offsets row in FILEMAP.md.
 - Credentials go through `builder.AddParameter(name, secret: true)`, with dev defaults under `Parameters` in `src/backend/MyProject.AppHost/appsettings.json`.
-- Stateful resources use `.WithDataVolume("{INIT_PROJECT_SLUG}-<name>-data")` (init substitutes the slug) and a pinned `.WithImageTag(...)`.
+- Stateful resources use `.WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-<name>-data")` (init substitutes the slug and installation ID) and a pinned `.WithImageTag(...)`.
 - Dev-only resources go inside `if (builder.ExecutionContext.IsRunMode)`, like pgAdmin and MailPit.
 - Wire config into the API with `.WithEnvironment("Section__Key", resource.Resource.X)` and `.WaitFor(resource)`. A resource that fails blocks the whole stack through `WaitFor` (see the comment on the RustFS volume).
 

@@ -199,3 +199,39 @@ it('wraps a retained provider name and returns focus to its revoke button after 
 	await userEvent.keyboard('{Enter}');
 	await expect.element(revoke).toHaveFocus();
 });
+
+it('binds the first key to the chosen provider without enabling chat or contacting it', async () => {
+	const put = vi
+		.spyOn(browserClient, 'PUT')
+		.mockResolvedValue({ response: new Response(null, { status: 204 }) } as Awaited<
+			ReturnType<typeof browserClient.PUT>
+		>);
+	const post = vi.spyOn(browserClient, 'POST');
+	vi.spyOn(toast, 'success').mockReturnValue('toast');
+	const initial = { ...config, provider: '', selectedModel: '', hasKey: false, keyProviders: [] };
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: false, availability: 'NotConfigured', configuration: initial }
+	});
+	await expect.element(screen.getByRole('switch')).toBeDisabled();
+	const picker = screen.getByLabelText('Provider', { exact: true });
+	await picker.click();
+	await userEvent.keyboard('{Home}{Enter}');
+	await screen.getByLabelText('New API key for Gateway').fill('discard-this');
+	await picker.click();
+	await userEvent.keyboard('{End}{Enter}');
+	const input = screen.getByLabelText('New API key for Second');
+	await expect.element(input).toHaveValue('');
+	await input.fill('fixture-key');
+	await screen.getByRole('button', { name: m.admin_assistant_saveFirst() }).click();
+	expect(put).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/assistant/configuration', {
+		body: {
+			provider: 'Second',
+			model: 'second-model',
+			apiKey: 'fixture-key',
+			revision: config.revision
+		}
+	});
+	expect(post).not.toHaveBeenCalled();
+	await expect.element(input).toHaveValue('');
+});
