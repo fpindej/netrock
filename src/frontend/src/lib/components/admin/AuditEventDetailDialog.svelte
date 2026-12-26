@@ -39,7 +39,7 @@
 	{#if linkUsers}
 		<a
 			href={resolve(`admin/users/${id}`)}
-			class="inline-flex min-h-11 items-center font-mono text-xs break-all text-primary underline-offset-4 hover:underline"
+			class="inline-flex min-h-11 items-center font-mono text-xs break-all text-primary underline underline-offset-4 hover:decoration-2"
 			aria-label={`${m.audit_detail_openUser()}: ${id}`}
 		>
 			{id}

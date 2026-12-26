@@ -122,7 +122,6 @@
 						class="h-11 font-mono"
 						autocomplete="off"
 						spellcheck={false}
-						placeholder={m.audit_log_filterIdPlaceholder()}
 						bind:value={targetId}
 						aria-invalid={targetIdError}
 						aria-describedby={targetIdError ? 'audit-target-id-error' : undefined}
@@ -140,7 +139,6 @@
 						class="h-11 font-mono"
 						autocomplete="off"
 						spellcheck={false}
-						placeholder={m.audit_log_filterIdPlaceholder()}
 						bind:value={actor}
 						aria-invalid={actorError}
 						aria-describedby={actorError ? 'audit-actor-error' : undefined}

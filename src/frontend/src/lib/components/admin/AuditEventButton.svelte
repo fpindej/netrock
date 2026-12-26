@@ -28,10 +28,11 @@
 		description={getAuditDescription(event.action, event.metadata)}
 	>
 		{#if showActor}
-			<!-- The full id is in the detail dialog; the first block is enough to tell rows apart -->
-			<p class="mt-1 truncate text-xs text-muted-foreground">
+			<!-- The full id is in the detail dialog. The last block tells rows apart: time-ordered
+			     (version 7) ids share their leading blocks across users created close together. -->
+			<p class="mt-1 truncate text-xs text-muted-foreground" title={event.userId ?? undefined}>
 				{#if event.userId}
-					{m.audit_log_actor({ id: event.userId.slice(0, 8) })}
+					{m.audit_log_actor({ id: event.userId.slice(-12) })}
 				{:else}
 					{m.audit_log_anonymousActor()}
 				{/if}

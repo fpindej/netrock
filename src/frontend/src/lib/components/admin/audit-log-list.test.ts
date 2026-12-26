@@ -30,7 +30,7 @@ describe('AuditLogList', () => {
 			props: { events: EVENTS, filtered: false, linkUsers: true }
 		});
 
-		expect(body).toContain('By 3f2504e0');
+		expect(body).toContain('By 0305e82c3301');
 		expect(body).toContain('Anonymous');
 		expect(body).toContain('Role: Support');
 	});

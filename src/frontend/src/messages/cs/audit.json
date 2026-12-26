@@ -96,7 +96,6 @@
 	"audit_log_filterAnyTarget": "Libovolný cíl",
 	"audit_log_filterActor": "Provedl (ID uživatele)",
 	"audit_log_filterTargetId": "ID cíle",
-	"audit_log_filterIdPlaceholder": "00000000-0000-0000-0000-000000000000",
 	"audit_log_filterFrom": "Od (UTC)",
 	"audit_log_filterTo": "Do (UTC)",
 	"audit_log_apply": "Použít filtry",

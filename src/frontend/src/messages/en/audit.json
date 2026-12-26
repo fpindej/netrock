@@ -96,7 +96,6 @@
 	"audit_log_filterAnyTarget": "Any target",
 	"audit_log_filterActor": "Performed by (user ID)",
 	"audit_log_filterTargetId": "Target ID",
-	"audit_log_filterIdPlaceholder": "00000000-0000-0000-0000-000000000000",
 	"audit_log_filterFrom": "From (UTC)",
 	"audit_log_filterTo": "To (UTC)",
 	"audit_log_apply": "Apply filters",
