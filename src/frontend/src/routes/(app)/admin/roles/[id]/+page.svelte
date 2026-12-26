@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Badge } from '#lib/components/ui/badge';
 	import { PageHeader } from '#lib/components/common';
 	import {
@@ -75,19 +76,16 @@
 	};
 	let StatusIcon = $derived(statusIcons[status.status]);
 
-	const details = createFormRecovery('role-edit', {
+	const roleFields = () => ({
 		name: data.role.name,
 		description: data.role.description ?? ''
 	});
+	const details = createFormRecovery('role-edit', untrack(roleFields));
 	$effect(() => {
-		details.sync(
-			{ userId: data.user.id, resourceId: data.role.id },
-			{ name: data.role.name, description: data.role.description ?? '' },
-			[
-				...(editor.canEditName ? [] : (['name'] as const)),
-				...(editor.canEditDescription ? [] : (['description'] as const))
-			]
-		);
+		details.sync({ userId: data.user.id, resourceId: data.role.id }, roleFields(), [
+			...(editor.canEditName ? [] : (['name'] as const)),
+			...(editor.canEditDescription ? [] : (['description'] as const))
+		]);
 	});
 	$effect(() => details.persist());
 
