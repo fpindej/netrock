@@ -50,6 +50,10 @@ internal class AssistantSetting
     public int UserLimit { get; set; } = 20;
     /// <summary>UTC daily request budget across the deployment.</summary>
     public int DeploymentLimit { get; set; } = 500;
+    /// <summary>
+    /// Administrator choice for personal keys, or null to follow the server default. Server policy always wins.
+    /// </summary>
+    public bool? PersonalKeysEnabled { get; set; }
     /// <summary>Invalidates in-flight requests across changes, including rapid off/on.</summary>
     public Guid Revision { get; set; }
 

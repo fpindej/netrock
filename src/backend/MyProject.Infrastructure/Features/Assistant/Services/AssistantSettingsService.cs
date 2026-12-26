@@ -70,6 +70,8 @@ internal sealed class AssistantSettingsService(
                 used, settings.Timeout.TotalSeconds, setting?.Revision ?? Guid.Empty)
             {
                 KeyProviders = CredentialProviders(setting),
+                PersonalKeysEnabled = options.Value.PersonalKeysOn(setting?.PersonalKeysEnabled),
+                CanEnablePersonalKeys = options.Value.CanEnablePersonalKeys,
                 ModelGrants = catalog.ToDictionary(pair => pair.Key, pair =>
                     pair.Value.Models.ToDictionary(model => model, model => pair.Value.RequiredGrants(model).ToArray()))
             }
@@ -79,7 +81,7 @@ internal sealed class AssistantSettingsService(
     private AssistantAvailability Availability(AssistantSetting? row, bool enabled)
     {
         var configured = options.Value.Enabled && options.Value.Catalog().Any(pair =>
-            options.Value.AllowPersonalKeys || Resolve(row, pair.Key, pair.Value.Models[0]).IsConfigured);
+            options.Value.PersonalKeysOn(row?.PersonalKeysEnabled) || Resolve(row, pair.Key, pair.Value.Models[0]).IsConfigured);
         return AssistantAvailabilityRules.Resolve(options.Value.Enabled, configured, enabled);
     }
 
@@ -94,7 +96,7 @@ internal sealed class AssistantSettingsService(
 
         var models = new Dictionary<string, string[]>();
         var personal = new Dictionary<string, string[]>();
-        var allowPersonal = options.Value.AllowPersonalKeys && user.HasPermission(AppPermissions.Assistant.PersonalKeys);
+        var allowPersonal = options.Value.PersonalKeysOn(row.PersonalKeysEnabled) && user.HasPermission(AppPermissions.Assistant.PersonalKeys);
         foreach (var (name, destination) in options.Value.Catalog())
         {
             var allowed = destination.Models.Where(model => destination.CanUse(model, user)).ToArray();
@@ -270,6 +272,7 @@ internal sealed class AssistantSettingsService(
         var model = input.Model ?? setting.Model ?? options.Value.Model;
         catalog.TryGetValue(provider, out var target);
         var selecting = !input.Revoke && (input.Provider is not null || input.Model is not null);
+        var personalBefore = options.Value.PersonalKeysOn(setting.PersonalKeysEnabled);
         if (setting.Revision != input.Revision)
         {
             return ConfigurationConflict();
@@ -278,7 +281,8 @@ internal sealed class AssistantSettingsService(
         if ((input.Revoke && (input.Model is not null || input.ApiKey is not null || input.UseEnvironmentKey))
             || userLimit > deploymentLimit || (input.ApiKey is not null && !options.Value.Enabled)
             || (input.UseEnvironmentKey && (provider != AssistantOptions.DefaultProvider || !options.Value.IsConfigured))
-            || ((selecting || input.ApiKey is not null) && target?.Models.Contains(model) != true))
+            || ((selecting || input.ApiKey is not null) && target?.Models.Contains(model) != true)
+            || (input.PersonalKeysEnabled == true && !options.Value.CanEnablePersonalKeys))
         {
             return Result.Failure(ErrorMessages.Assistant.InvalidConfiguration, ErrorType.Validation);
         }
@@ -326,7 +330,13 @@ internal sealed class AssistantSettingsService(
             setting.Provider = provider;
             setting.Model = model;
         }
-        if (selecting || input.UseEnvironmentKey || input.Revoke || input.ApiKey is not null)
+        if (input.PersonalKeysEnabled is bool personalChoice)
+        {
+            setting.PersonalKeysEnabled = personalChoice;
+        }
+        var personalAfter = options.Value.PersonalKeysOn(setting.PersonalKeysEnabled);
+        // A new connection revision stops in-flight answers, so off then on cannot resume an earlier request.
+        if (selecting || input.UseEnvironmentKey || input.Revoke || input.ApiKey is not null || personalAfter != personalBefore)
         {
             setting.ConnectionRevision = Guid.NewGuid();
         }
@@ -361,6 +371,7 @@ internal sealed class AssistantSettingsService(
                 userLimit,
                 deploymentLimit,
                 credential = input.UseEnvironmentKey ? "environment" : input.ApiKey is not null ? "rotated" : input.Revoke ? "revoked" : "unchanged",
+                personalKeys = personalAfter != personalBefore ? (personalAfter ? "enabled" : "disabled") : "unchanged",
                 authorityScope = AuditAuthorityScopes.Platform
             }), ct: CancellationToken.None);
         return Result.Success();

@@ -19,6 +19,6 @@ public sealed class UpdateAssistantConfigurationRequestValidator : AbstractValid
             .WithMessage("Choose only one credential action.");
         RuleFor(x => x.Revoke).Equal(false).When(x => x.UseEnvironmentKey);
         RuleFor(x => x).Must(x => x.Provider is not null || x.Revoke || x.ApiKey is not null || x.UseEnvironmentKey
-            || x.UserLimit is not null || x.DeploymentLimit is not null).WithMessage("Supply at least one change.");
+            || x.UserLimit is not null || x.DeploymentLimit is not null || x.PersonalKeysEnabled is not null).WithMessage("Supply at least one change.");
     }
 }

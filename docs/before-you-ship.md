@@ -150,12 +150,14 @@ The assistant, saved conversations and personal provider credentials default to 
 1. Provision a dedicated `Assistant__EncryptionKey` through your API secret manager. Use the same secret and approved provider catalog on every API instance. Existing installations must re-enter credentials previously encrypted using the OAuth configuration.
 2. Approve the HTTPS destinations, protocols and model IDs, then set `Assistant__Enabled=true`. The API supports Anthropic Messages and OpenAI Chat Completions. Check premium and restricted model assignments, including any aliases. See [Assistant deployment](assistant.md#grant-and-test-access).
 3. Grant `assistant_settings.manage` to platform operators and `assistant.use` to the roles that should have chat access. Set daily limits in **Platform → Assistant**, save the connections and credentials, turn on the switch and test with a limited user. Each test consumes quota. Changing the selected provider preserves other saved connections. Setting `Assistant__Enabled=false` overrides the runtime switch.
-4. Decide whether users may save history or supply personal credentials. Each requires a separate deployment setting and permission. Set retention before enabling history and verify deletion. Explain what data goes to the provider, including recent exchanges when continuing a saved conversation, in your privacy notice. See [Security](security.md#ai-help-assistant).
+4. Decide whether users may save history or supply personal credentials. Each requires a separate deployment setting and permission. Operators can turn personal keys off at runtime; `Assistant__AllowPersonalKeys=false` turns them off for good. Set retention before enabling history and verify deletion. Explain what data goes to the provider, including recent exchanges when continuing a saved conversation, in your privacy notice. See [Security](security.md#ai-help-assistant).
 
 <details>
 <summary>Project initialized before the help assistant switch</summary>
 
 Follow the [assistant migration instructions](assistant.md#upgrade-and-rotate-secrets). Projects predating the switch also need `AssistantSettings` and `AssistantUsage`. Preserve any existing switch state and initialize the user and deployment limits to 20 and 500 respectively. Backfill `AssistantUsage.UserId` from each nonzero counter ID that still has an account, remove orphan counters and keep the deployment owner null before applying the cascading foreign key.
+
+Projects initialized before 2.6.3 also need the nullable `AssistantSettings.PersonalKeysEnabled` column. Leave existing rows null to keep current personal key behavior.
 
 </details>
 
