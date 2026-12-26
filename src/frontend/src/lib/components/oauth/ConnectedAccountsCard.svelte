@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import type { components } from '#lib/api/v1';
 	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
@@ -22,6 +22,7 @@
 
 	let availableProviders = $state<Provider[]>([]);
 	let loadFailed = $state(false);
+	let heading = $state<HTMLHeadingElement | null>(null);
 	let pending = $state(false);
 	let loadingProvider = $state<string | null>(null);
 	let disconnectProvider = $state<Provider | null>(null);
@@ -32,6 +33,8 @@
 	onMount(loadProviders);
 
 	async function loadProviders() {
+		if (pending) return;
+		const retry = loadFailed;
 		pending = true;
 		try {
 			const { response, data } = await browserClient.GET('/api/auth/external/providers');
@@ -45,6 +48,10 @@
 			loadFailed = true;
 		} finally {
 			pending = false;
+			if (retry && !loadFailed) {
+				await tick();
+				heading?.focus();
+			}
 		}
 	}
 
@@ -78,13 +85,15 @@
 {#if loadFailed || availableProviders.length > 0}
 	<Card.Root class="card-hover">
 		<Card.Header>
-			<Card.Title>{m.settings_oauth_title()}</Card.Title>
+			<Card.Title bind:ref={heading} tabindex={-1}>{m.settings_oauth_title()}</Card.Title>
 			<Card.Description>{m.settings_oauth_description()}</Card.Description>
 		</Card.Header>
 		<Card.Content>
 			{#if loadFailed}
-				<p role="alert" class="mb-3 text-sm">{m.settings_oauth_loadError()}</p>
-				<Button variant="outline" class="min-h-11" disabled={pending} onclick={loadProviders}>
+				<p role="alert" class="mb-3 text-sm">
+					{pending ? m.nav_loadingPage() : m.settings_oauth_loadError()}
+				</p>
+				<Button variant="outline" class="min-h-11" aria-disabled={pending} onclick={loadProviders}>
 					{#if pending}<Loader2 class="animate-spin" />{/if}
 					{m.error_tryAgain()}
 				</Button>

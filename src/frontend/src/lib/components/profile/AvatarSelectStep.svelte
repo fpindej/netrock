@@ -62,7 +62,7 @@
 </script>
 
 <Dialog.Header>
-	<Dialog.Title>{m.profile_avatar_dialogTitle()}</Dialog.Title>
+	<Dialog.Title tabindex={-1}>{m.profile_avatar_dialogTitle()}</Dialog.Title>
 	<Dialog.Description>
 		{m.profile_avatar_dialogDescription()}
 	</Dialog.Description>

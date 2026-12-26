@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'svelte';
+import { refreshAll } from '$app/navigation';
 import Settings from '../../../routes/(app)/settings/+page.svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -56,6 +57,7 @@ it('retries network and HTTP failures locally and protects the last sign-in meth
 	await button(m.error_tryAgain()).click();
 	await button(m.error_tryAgain()).click();
 	await expect.element(button('Disconnect')).toBeDisabled();
+	await expect.element(page.getByRole('heading', { name: m.settings_oauth_title() })).toHaveFocus();
 	await screen.rerender({ hasPassword: true });
 	await button('Disconnect').click();
 	await button('Cancel').click();
@@ -158,12 +160,16 @@ it('asks before removing an avatar', async () => {
 		initials: 'TU'
 	});
 	await button('Remove Avatar').click();
+	await expect
+		.element(page.getByRole('heading', { name: m.profile_avatar_remove() }))
+		.toHaveFocus();
 	await button('Cancel').click();
 	expect(client.DELETE).not.toHaveBeenCalled();
 	client.DELETE.mockResolvedValue({ response: new Response() });
 	await button('Remove Avatar').click();
 	await button('Remove Avatar').click();
 	expect(client.DELETE).toHaveBeenCalledExactlyOnceWith('/api/users/me/avatar');
+	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('limits repeat verification requests', async () => {
@@ -221,6 +227,7 @@ it('updates password and 2FA controls after local changes and a route refresh', 
 	await expect.element(button('Enable 2FA')).toBeVisible();
 	await expect.element(dialog).not.toBeInTheDocument();
 	await page.viewport(1440, 900);
+	expect(refreshAll).toHaveBeenCalledTimes(2);
 	await screen.rerender({ data: data(false, true) });
 	await expect.element(button('Disable 2FA')).toBeDisabled();
 	await expect.element(button('Delete Account')).toBeDisabled();

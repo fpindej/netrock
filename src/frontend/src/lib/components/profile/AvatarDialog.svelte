@@ -6,7 +6,8 @@
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { createCooldown } from '#lib/state';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { tick } from 'svelte';
+	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { getCroppedBlob } from '#lib/utils';
 	import AvatarSelectStep from './AvatarSelectStep.svelte';
 	import AvatarCropStep from './AvatarCropStep.svelte';
@@ -26,6 +27,7 @@
 
 	let { open = $bindable(), hasAvatar, avatarUrl, displayName, initials }: Props = $props();
 
+	let content = $state<HTMLElement | null>(null);
 	let step: Step = $state('select');
 	let previewUrl: string | null = $state(null);
 	let fileError = $state('');
@@ -76,11 +78,17 @@
 		crop = { x: 0, y: 0 };
 		zoom = 1;
 		pixelCrop = null;
-		step = 'crop';
+		void changeStep('crop');
 	}
 
+	async function changeStep(next: Step) {
+		step = next;
+		await tick();
+		content?.querySelector<HTMLElement>('[data-slot="dialog-title"]')?.focus();
+	}
 	function handleBack() {
-		step = 'select';
+		if (open) void changeStep('select');
+		else step = 'select';
 
 		previewUrl = null;
 		crop = { x: 0, y: 0 };
@@ -113,7 +121,12 @@
 			} else {
 				handleMutationError(response, error, {
 					cooldown,
-					fallback: m.profile_avatar_updateError()
+					fallback: m.profile_avatar_updateError(),
+					onError() {
+						toast.error(m.profile_avatar_updateError(), {
+							description: getErrorMessage(error, '') || undefined
+						});
+					}
 				});
 			}
 		} catch {
@@ -137,7 +150,12 @@
 			} else {
 				handleMutationError(response, error, {
 					cooldown,
-					fallback: m.profile_avatar_removeError()
+					fallback: m.profile_avatar_removeError(),
+					onError() {
+						toast.error(m.profile_avatar_removeError(), {
+							description: getErrorMessage(error, '') || undefined
+						});
+					}
 				});
 			}
 		} catch {
@@ -150,7 +168,8 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class="max-h-[90dvh] overflow-x-hidden overflow-y-auto wrap-anywhere sm:max-w-md [&_button]:min-h-11 [&_button]:whitespace-normal"
+		bind:ref={content}
+		class="max-h-[90dvh] overflow-x-hidden overflow-y-auto wrap-anywhere sm:max-w-md [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal"
 		escapeKeydownBehavior={isLoading ? 'ignore' : 'close'}
 		interactOutsideBehavior={isLoading ? 'ignore' : 'close'}
 		showCloseButton={!isLoading}
@@ -166,11 +185,11 @@
 				cooldownActive={cooldown.active}
 				cooldownRemaining={cooldown.remaining}
 				onfileselect={handleFileSelect}
-				onremove={() => (step = 'remove')}
+				onremove={() => changeStep('remove')}
 			/>
 		{:else if step === 'remove'}
 			<Dialog.Header>
-				<Dialog.Title class="px-6 sm:ps-0">{m.profile_avatar_remove()}</Dialog.Title>
+				<Dialog.Title tabindex={-1} class="px-6 sm:ps-0">{m.profile_avatar_remove()}</Dialog.Title>
 				<Dialog.Description>{m.profile_avatar_removeDescription()}</Dialog.Description>
 			</Dialog.Header>
 			<Dialog.Footer>

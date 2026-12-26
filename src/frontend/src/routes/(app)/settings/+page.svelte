@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refreshAll } from '$app/navigation';
 	import { PageHeader, WorkspaceGrid } from '#lib/components/common';
 	import {
 		AppearanceCard,
@@ -39,12 +40,35 @@
 		{#if hasPassword}
 			<ChangePasswordForm />
 		{:else}
-			<SetPasswordForm onPasswordSet={() => (hasPassword = true)} />
+			<SetPasswordForm
+				onPasswordSet={() => {
+					hasPassword = true;
+					void refreshAll();
+				}}
+			/>
 		{/if}
 		<div id="security" class="scroll-mt-6">
-			<TwoFactorCard bind:twoFactorEnabled {hasPassword} />
+			<TwoFactorCard
+				bind:twoFactorEnabled={
+					() => twoFactorEnabled,
+					(value) => {
+						twoFactorEnabled = value;
+						void refreshAll();
+					}
+				}
+				{hasPassword}
+			/>
 		</div>
-		<ConnectedAccountsCard bind:linkedProviders {hasPassword} />
+		<ConnectedAccountsCard
+			bind:linkedProviders={
+				() => linkedProviders,
+				(value) => {
+					linkedProviders = value;
+					void refreshAll();
+				}
+			}
+			{hasPassword}
+		/>
 	{/snippet}
 	{#snippet belowPrimary()}<div id="activity" class="scroll-mt-6"><ActivityLog /></div>{/snippet}
 	{#snippet belowSecondary()}
