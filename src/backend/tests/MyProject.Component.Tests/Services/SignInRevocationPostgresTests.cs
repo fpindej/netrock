@@ -224,6 +224,24 @@ public class SignInRevocationPostgresTests
     }
 
     [PostgresFact]
+    public async Task TwoFactorLogin_ChallengeClosedWhileTakingAnAttempt_IsRejectedAndAudited()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await SeedChallengeAsync(database);
+        var revoke = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<TwoFactorChallenge>().Any(e => e.State == EntityState.Modified),
+            () => RevokeAsync(database, Revocation.PasswordChange));
+
+        var result = await RunAsync(database,
+            sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, ValidCode, false), revoke);
+
+        Assert.True(revoke.Ran);
+        Assert.Equal(ErrorMessages.TwoFactor.ChallengeNotFound, result.Error);
+        await AssertAuditedAsync(database, AuditActions.TwoFactorLoginFailure, AuditActions.TwoFactorLoginSuccess,
+            "challenge_already_used");
+    }
+
+    [PostgresFact]
     public async Task Login_AfterAPasswordChange_SignsInWithTheNewPassword()
     {
         await using var database = await CreateDatabaseAsync(twoFactorEnabled: false);

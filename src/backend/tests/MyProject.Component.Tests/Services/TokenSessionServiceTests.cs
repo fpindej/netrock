@@ -11,6 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cookies;
 using MyProject.Application.Cookies.Constants;
+using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
@@ -817,6 +818,25 @@ public class TokenSessionServiceTests : IDisposable
         await using var read = CreateContext();
         Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
         await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RevokeUserTokens_RotationFails_StillInvalidatesATokenSavedBeforeItAndRotates()
+    {
+        var failure = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<ApplicationUser>().Any(e => e.State == EntityState.Modified),
+            async () =>
+            {
+                await SeedTokenAsync(PresentedToken);
+                throw new InvalidOperationException("simulated rotation failure");
+            });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateSut(CreateContext(failure)).RevokeUserTokensAsync(_userId));
+
+        await using var read = CreateContext();
+        Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
+        Assert.NotEqual(OriginalStamp, StoredStamp());
     }
 
     [Fact]
