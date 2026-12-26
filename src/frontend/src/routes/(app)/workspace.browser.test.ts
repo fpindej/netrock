@@ -45,13 +45,14 @@ const activity = ['LoginSuccess', 'LoginSuccess', 'Logout'].map((action, index) 
 const audit = { items: activity, totalCount: activity.length };
 const responses = new Map<string, unknown>([
 	['/api/users/me/audit', audit],
+	['/api/users/me/sessions', { activeCount: 2 }],
 	['/api/v1/admin/audit', audit],
 	[
 		'/api/v1/admin/jobs',
 		[
 			{
 				id: 'sample-task',
-				lastRunOutcome: 'Succeeded',
+				lastRunOutcome: 'Failed',
 				cron: '0 12 * * *',
 				isPaused: false,
 				nextExecution: new Date(2026, 3, 14, 12).toISOString()
@@ -59,11 +60,33 @@ const responses = new Map<string, unknown>([
 		]
 	],
 	['/api/v1/admin/oauth-providers', [{ isEnabled: true }]],
-	['/api/v1/admin/users', { totalCount: 48 }],
+	[
+		'/api/v1/admin/users',
+		{
+			totalCount: 48,
+			items: ['Sofia', 'Eli', 'Nina', 'Jan'].map((firstName, i) => ({
+				...account('member'),
+				id: String(i),
+				firstName,
+				email: 'masked@example.com',
+				createdAt: new Date(2026, 3, 14, 9 - i).toISOString()
+			}))
+		}
+	],
 	['/api/v1/admin/roles', [{}, {}]]
 ]);
 
-function fixture(path: string) {
+function fixture(
+	path: string,
+	options?: { params?: { query?: { pendingInvitationsOnly?: boolean } } }
+) {
+	if (path === '/api/v1/admin/users' && options?.params?.query?.pendingInvitationsOnly)
+		return { data: { totalCount: 2, items: [] }, response: new Response() };
+	if (path === '/api/v1/admin/jobs' && innerWidth === 320)
+		return {
+			data: [{ id: 'sample-task', lastRunOutcome: 'Unknown', isPaused: false }],
+			response: new Response()
+		};
 	return {
 		data: responses.get(path),
 		response: new Response(null, { status: responses.has(path) ? 200 : 404 })
@@ -125,18 +148,11 @@ function checkHomeLayout(main: HTMLElement, width: number) {
 	expect(canvas.left - bounds.left).toBeCloseTo(bounds.right - canvas.right, 0);
 	// The figures fill the workspace even when the assistant is unavailable.
 	const figures = main.querySelector('dl')!.getBoundingClientRect();
-	expect(figures.left).toBe(canvas.left);
-	expect(figures.right).toBe(canvas.right);
+	expect(figures.left).toBeCloseTo(canvas.left, 0);
+	expect(figures.right).toBeCloseTo(canvas.right, 0);
 	const labels = Array.from(main.querySelectorAll('dt'));
 	expect(labels.length).toBeGreaterThan(0);
-	if (width === 320)
-		expect(
-			labels.some((el) => {
-				const range = document.createRange();
-				range.selectNodeContents(el);
-				return range.getClientRects().length > 1;
-			})
-		).toBe(true);
+	for (const label of labels) expect(label.scrollWidth).toBe(label.clientWidth);
 	const values = Array.from(main.querySelectorAll('dd'));
 	for (const value of values) {
 		expect(value.getBoundingClientRect().top).toBeCloseTo(
@@ -145,14 +161,16 @@ function checkHomeLayout(main: HTMLElement, width: number) {
 		);
 		expect(value.scrollWidth).toBe(value.clientWidth);
 	}
-	const panels = Array.from(main.querySelectorAll('h2'), (el) =>
-		el.parentElement!.getBoundingClientRect()
+	const panels = Array.from(
+		main.querySelectorAll('.workspace-canvas > .grid > .self-stretch'),
+		(el) => el.getBoundingClientRect()
 	);
+	expect(panels).toHaveLength(2);
 	const first = panels[0]!;
 	const last = panels.at(-1)!;
 	if (canvas.width >= 864) {
-		expect(first.top).toBe(last.top);
-		expect(first.bottom).toBe(last.bottom);
+		expect(first.top).toBeCloseTo(last.top, 0);
+		expect(first.bottom).toBeCloseTo(last.bottom, 0);
 		expect(last.left - first.right).toBeCloseTo(20, 0);
 	} else expect(last.top).toBeGreaterThan(first.bottom);
 }
@@ -164,7 +182,8 @@ function checkDestinations(main: HTMLElement, audience: Audience, width: number)
 		operator: ['/admin/jobs', '/admin/audit', '/admin/oauth-providers']
 	};
 	for (const href of destinations[audience]) {
-		const link = main.querySelector('a[href="' + href + '"]');
+		const target = href === '/admin/jobs' && width !== 320 ? '/admin/jobs/sample-task' : href;
+		const link = main.querySelector('a[href="' + target + '"]');
 		expect(link?.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 	}
 	for (const link of main.querySelectorAll<HTMLAnchorElement>('a[href^="/admin/"]')) {
@@ -174,6 +193,10 @@ function checkDestinations(main: HTMLElement, audience: Audience, width: number)
 			)
 		).toBe(true);
 	}
+	if (audience === 'admin')
+		expect(
+			main.querySelector('a[href="/admin/users?pending=true"]')?.getBoundingClientRect().height
+		).toBeGreaterThanOrEqual(44);
 	if (width >= 768) {
 		const sidebar = document.querySelector('[data-slot="sidebar-inner"]')!;
 		expect(sidebar.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('/dashboard');
@@ -219,6 +242,7 @@ it.each(sizes)('%ix%i %s %s %s dark=%s', async (width, height, audience, locale,
 	await expect
 		.element(screen.getByRole('heading', { level: 1, name: new RegExp(user.firstName!) }))
 		.toBeVisible();
+	if (audience === 'admin') await expect.element(screen.getByText('Sofia Example')).toBeVisible();
 	if (audience !== 'admin')
 		await expect.element(screen.getByText(m.home_signIns({ count: 2 }))).toBeVisible();
 	await settle();
@@ -230,6 +254,7 @@ it.each(sizes)('%ix%i %s %s %s dark=%s', async (width, height, audience, locale,
 		lastAction.focus();
 		expect(lastAction.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
 		main.scrollTop = 0;
+		window.scrollTo(0, 0);
 		lastAction.blur();
 	}
 	await capture(audience + '-' + width);

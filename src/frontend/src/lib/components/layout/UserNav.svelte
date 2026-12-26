@@ -54,7 +54,7 @@
 	}
 </script>
 
-<!-- Decorative beside a visible name (row), the only content of the icon button otherwise. -->
+<!-- Decorative beside a visible name (row), part of the accessible name in icon mode. -->
 {#snippet avatar(decorative: boolean)}
 	<Avatar.Root class="size-6 shrink-0" aria-hidden={decorative ? 'true' : undefined}>
 		{#if avatarUrl}

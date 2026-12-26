@@ -5,7 +5,11 @@
 	import Home from '../dashboard/+page.svelte';
 	import Users from '../admin/users/+page.svelte';
 
-	let { user, rows }: { user: User; rows?: AdminUser[] } = $props();
+	interface Props {
+		user: User;
+		rows?: AdminUser[];
+	}
+	let { user, rows }: Props = $props();
 
 	let data = $derived({
 		user,
@@ -15,6 +19,7 @@
 		locale: getLocale(),
 		apiUrl: undefined,
 		search: '',
+		pending: false,
 		users: {
 			items: rows ?? [],
 			totalCount: rows?.length ?? 0,
