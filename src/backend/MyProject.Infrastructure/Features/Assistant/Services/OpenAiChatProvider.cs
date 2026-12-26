@@ -47,6 +47,7 @@ internal sealed class OpenAiChatProvider(
 
             delivering = true;
             await onText(fragment, token);
+            token.ThrowIfCancellationRequested();
             delivering = false;
         }
 
@@ -73,7 +74,7 @@ internal sealed class OpenAiChatProvider(
             await foreach (var update in client.CompleteChatStreamingAsync(Messages(prompt), options, token))
             {
                 token.ThrowIfCancellationRequested();
-                if (update is null)
+                if (update is null || HasError(update))
                 {
                     return Failure(ErrorMessages.Assistant.ProviderFailed);
                 }
@@ -132,19 +133,31 @@ internal sealed class OpenAiChatProvider(
                 Provider = connection.Provider
             });
         }
-        catch (OperationCanceledException) when (!delivering && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
+            && (!delivering || timeout.IsCancellationRequested))
         {
             logger.LogWarning("Assistant chat provider timed out");
             return Failure(ErrorMessages.Assistant.ProviderTimeout);
         }
-        catch (Exception ex) when (!delivering && ex is (ClientResultException or HttpRequestException or JsonException
-            or IOException or InvalidOperationException or FormatException or ArgumentException))
+        catch (ClientResultException ex) when (!delivering)
         {
             // SDK exceptions can contain raw response bodies and request details.
+            logger.LogWarning("Assistant chat provider returned HTTP {StatusCode}", ex.Status);
+            return Failure(ErrorMessages.Assistant.ProviderFailed);
+        }
+        catch (Exception ex) when (!delivering && ex is (HttpRequestException or JsonException
+            or IOException or InvalidOperationException or FormatException or ArgumentException))
+        {
             logger.LogWarning("Assistant chat provider request failed or stream was invalid");
             return Failure(ErrorMessages.Assistant.ProviderFailed);
         }
     }
+
+    // The SDK exposes unmodeled SSE error envelopes through the raw update patch.
+    // They can arrive after a finish reason, before the final [DONE] marker.
+#pragma warning disable SCME0001
+    private static bool HasError(StreamingChatCompletionUpdate update) => update.Patch.Contains("$.error"u8);
+#pragma warning restore SCME0001
 
     private static IEnumerable<ChatMessage> Messages(AssistantPrompt prompt)
     {

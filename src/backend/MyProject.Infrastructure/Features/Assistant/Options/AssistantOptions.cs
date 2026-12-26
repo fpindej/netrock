@@ -114,6 +114,14 @@ public sealed class AssistantOptions : IValidatableObject
             }
         }
 
+        // The SDK imports process-wide headers even when a client supplies its own key.
+        // Never forward credentials intended for a different application to a configured gateway.
+        if (Enabled && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ANTHROPIC_CUSTOM_HEADERS"))
+            && Catalog().Values.Any(x => x.Protocol == "Anthropic"))
+        {
+            yield return new ValidationResult("Unset ANTHROPIC_CUSTOM_HEADERS for the API process before enabling Anthropic.", [nameof(Providers)]);
+        }
+
         if (ApiKey.Any(c => c < 33 || c > 126))
         {
             yield return new ValidationResult("Invalid assistant credential.", [nameof(ApiKey)]);

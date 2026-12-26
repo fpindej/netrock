@@ -25,7 +25,7 @@ public class OpenAiChatProviderTests
     private readonly CapturingLogger<OpenAiChatProvider> _logger = new();
 
     private OpenAiChatProvider CreateSut(HttpMessageHandler handler) =>
-        new(new HttpClient(new ProviderResponseLimitHandler { InnerHandler = handler }), new AssistantConnection
+        new(new HttpClient(new ProviderResponseLimitHandler(rejectEof: true) { InnerHandler = handler }), new AssistantConnection
         {
             Provider = "Gateway",
             Settings = new AssistantOptions
@@ -69,6 +69,7 @@ public class OpenAiChatProviderTests
         var root = doc.RootElement;
         Assert.Equal("configured", root.GetProperty("model").GetString());
         Assert.True(root.GetProperty("stream").GetBoolean());
+        Assert.True(root.GetProperty("stream_options").GetProperty("include_usage").GetBoolean());
         Assert.False(root.GetProperty("store").GetBoolean());
         Assert.Equal(512, root.GetProperty("max_completion_tokens").GetInt32());
         var messages = root.GetProperty("messages").EnumerateArray().ToArray();
@@ -152,6 +153,18 @@ public class OpenAiChatProviderTests
     }
 
     [Fact]
+    public async Task Complete_ErrorAfterFinishAndBeforeDone_RejectsAnswerWithoutLoggingErrorBody()
+    {
+        var error = Event(new { error = new { message = ApiKey } });
+        var handler = Stream(Chunk("Provisional", "stop") + error + Done);
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.DoesNotContain(_logger.Entries, x => x.Message.Contains(ApiKey) || x.Message.Contains("Provisional"));
+    }
+
+    [Fact]
     public async Task Complete_MissingDone_FailsEvenAfterFinishReason()
     {
         var result = await CreateSut(Stream(Chunk("Provisional", "stop"))).CompleteAsync(Prompt, CancellationToken.None);
@@ -186,6 +199,7 @@ public class OpenAiChatProviderTests
         Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
         Assert.Single(handler.SentRequests);
         var log = Assert.Single(_logger.Entries);
+        Assert.Equal((int)status, Assert.IsType<int>(log.Values.Single(v => v.Key == "StatusCode").Value));
         Assert.DoesNotContain(ApiKey, log.Message);
         Assert.DoesNotContain(Prompt.UserMessage, log.Message);
         Assert.Null(log.Exception);
@@ -216,6 +230,34 @@ public class OpenAiChatProviderTests
 
         Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
         Assert.Single(handler.SentRequests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Complete_TimeoutDuringDelivery_HonorsCallerCancellationFirst(bool cancelCaller)
+    {
+        using var caller = new CancellationTokenSource();
+        var sut = CreateSut(Stream(Chunk("Hello", "stop") + Done));
+
+        var pending = sut.CompleteAsync(Prompt, caller.Token, (_, token) =>
+        {
+            _clock.Advance(TimeSpan.FromSeconds(16));
+            if (cancelCaller)
+            {
+                caller.Cancel();
+            }
+            return Task.FromCanceled(token);
+        });
+
+        if (cancelCaller)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        }
+        else
+        {
+            Assert.Equal(ErrorMessages.Assistant.ProviderTimeout, (await pending).Error);
+        }
     }
 
     [Fact]

@@ -449,8 +449,9 @@
 						</option>{/if}
 					{#each choices as choice, i (JSON.stringify(choice))}
 						<option value={i}>
-							{choice.provider} / {choice.model}
-							{choice.personalKeyRevision ? '· ' + m.assistant_chat_personal() : ''}
+							{choice.personalKeyRevision
+								? m.assistant_chat_personal()
+								: m.assistant_chat_platform()} · {choice.provider} / {choice.model}
 						</option>
 					{/each}
 				</select>

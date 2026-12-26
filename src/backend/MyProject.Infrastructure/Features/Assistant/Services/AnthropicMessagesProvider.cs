@@ -44,11 +44,14 @@ internal sealed class AnthropicMessagesProvider(
         {
             delivering = true;
             await onText!(fragment, token);
+            token.ThrowIfCancellationRequested();
             delivering = false;
         }
 
         try
         {
+            // The typed client is dedicated to this single reservation. Disposing the SDK also
+            // releases this HttpClient, while the factory retains its pooled transport.
             using var client = new AnthropicClient
             {
                 HttpClient = httpClient,
@@ -77,15 +80,14 @@ internal sealed class AnthropicMessagesProvider(
         {
             throw;
         }
-        catch (OperationCanceledException) when (!delivering)
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested || !delivering)
         {
             logger.LogWarning("Assistant provider timed out after {ElapsedMs} ms", Elapsed(started));
             return Failure(ErrorMessages.Assistant.ProviderTimeout);
         }
-        catch (HttpRequestException ex) when (!delivering)
+        catch (AnthropicApiException ex) when (!delivering)
         {
-            logger.LogWarning("Assistant provider request failed ({HttpRequestError}, HTTP {StatusCode})",
-                ex.HttpRequestError, (int?)ex.StatusCode);
+            logger.LogWarning("Assistant provider returned HTTP {StatusCode}", (int)ex.StatusCode);
             return Failure(ErrorMessages.Assistant.ProviderFailed);
         }
         catch (Exception ex) when (!delivering && ex is (AnthropicException or JsonException or IOException or InvalidOperationException or ArgumentException or FormatException))

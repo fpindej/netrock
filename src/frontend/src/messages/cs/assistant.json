@@ -1,4 +1,7 @@
 {
+	"assistant_keys_testConfirm": "Odeslat testovací dotaz na {provider} / {model}? Použije se váš osobní klíč a dotaz se započítá do denního limitu.",
+	"assistant_keys_sendTest": "Odeslat test",
+	"assistant_chat_platform": "Klíč platformy",
 	"assistant_jobs_commands": "zkontroluj úlohy|ukaž stav úloh",
 	"admin_assistant_requires": "Požadovaná oprávnění: {grants}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",

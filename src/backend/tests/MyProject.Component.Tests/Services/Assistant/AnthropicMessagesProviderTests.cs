@@ -326,7 +326,7 @@ public class AnthropicMessagesProviderTests
         Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
         Assert.Equal(ErrorType.DependencyFailed, result.ErrorType);
         Assert.Single(handler.SentRequests);
-        Assert.NotEmpty(_logger.Entries);
+        Assert.Contains(_logger.Entries, e => e.Message.Contains($"HTTP {(int)status}"));
         Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains(ApiKey));
     }
 
@@ -374,6 +374,19 @@ public class AnthropicMessagesProviderTests
 
         Assert.Equal(ErrorMessages.Assistant.ProviderTimeout, result.Error);
         Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task Complete_TimeoutWhileDeliveringText_ReportsProviderTimeout()
+    {
+        var handler = new MockHttpMessageHandler().WithContent(Message("end_turn", new { type = "text", text = "answer" }));
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None, (_, ct) =>
+        {
+            _timeProvider.Advance(TimeSpan.FromMinutes(3));
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        });
+        Assert.Equal(ErrorMessages.Assistant.ProviderTimeout, result.Error);
     }
 
     [Fact]
