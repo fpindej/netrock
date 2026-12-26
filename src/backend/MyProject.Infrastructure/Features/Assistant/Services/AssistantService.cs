@@ -105,9 +105,60 @@ internal sealed class AssistantService(
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         // The watcher and the delivery gate share a scoped settings DbContext.
         using var gate = new SemaphoreSlim(1, 1);
-        var watcher = WatchSwitchAsync(stop, gate);
-        var sanitizer = new AssistantAnswerSanitizer();
+        var lastConfirmed = timeProvider.GetTimestamp();
         var blocked = false;
+        var watcher = WatchSwitchAsync();
+        var sanitizer = new AssistantAnswerSanitizer();
+
+        // Delivery also checks the deadline in case a busy scheduler delays the watcher.
+        // Never use a stale confirmation while a refresh is in flight.
+        async Task CheckSwitchAsync(CancellationToken token)
+        {
+            await gate.WaitAsync(token);
+            try
+            {
+                if (blocked || timeProvider.GetElapsedTime(lastConfirmed) < SwitchRecheckInterval)
+                {
+                    return;
+                }
+
+                if (await settingsService.IsTurnedOnAsync(token))
+                {
+                    Volatile.Write(ref lastConfirmed, timeProvider.GetTimestamp());
+                }
+                else
+                {
+                    blocked = true;
+                    await stop.CancelAsync();
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        async Task WatchSwitchAsync()
+        {
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    var remaining = SwitchRecheckInterval - timeProvider.GetElapsedTime(Volatile.Read(ref lastConfirmed));
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)),
+                            timeProvider, stop.Token);
+                    }
+
+                    await CheckSwitchAsync(stop.Token);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                // The caller cancelled or the provider finished.
+            }
+        }
 
         async Task DeliverAsync(string fragment, CancellationToken token)
         {
@@ -117,25 +168,16 @@ internal sealed class AssistantService(
                 return;
             }
 
-            await gate.WaitAsync(token);
-            try
+            if (timeProvider.GetElapsedTime(Volatile.Read(ref lastConfirmed)) >= SwitchRecheckInterval)
             {
-                blocked = !IsSupportedScope() || !await settingsService.IsTurnedOnAsync(token);
-                if (blocked)
-                {
-                    await stop.CancelAsync();
-                }
-            }
-            finally
-            {
-                gate.Release();
+                await CheckSwitchAsync(token);
             }
 
+            stop.Token.ThrowIfCancellationRequested();
             token.ThrowIfCancellationRequested();
             await onText!(delta, token);
         }
 
-        bool turnedOff;
         Result<AssistantCompletion>? completion = null;
 
         try
@@ -150,43 +192,10 @@ internal sealed class AssistantService(
         {
             // Stop the watcher and wait for it, so the context is never used by two reads at once.
             await stop.CancelAsync();
-            turnedOff = await watcher;
+            await watcher;
         }
 
-        return (completion, turnedOff || blocked);
-    }
-
-    /// <summary>
-    /// Rereads the switch until it reads off or <paramref name="stop"/> is cancelled.
-    /// </summary>
-    /// <returns><c>true</c> when the switch read off and the provider request was cancelled.</returns>
-    private async Task<bool> WatchSwitchAsync(CancellationTokenSource stop, SemaphoreSlim gate)
-    {
-        try
-        {
-            while (true)
-            {
-                await Task.Delay(SwitchRecheckInterval, timeProvider, stop.Token);
-
-                await gate.WaitAsync(stop.Token);
-                try
-                {
-                    if (!await settingsService.IsTurnedOnAsync(stop.Token))
-                    {
-                        await stop.CancelAsync();
-                        return true;
-                    }
-                }
-                finally
-                {
-                    gate.Release();
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
+        return (completion, blocked);
     }
 
     private bool IsSupportedScope() => tenantContext.Current.Kind is TenantScopeKind.SingleTenant;

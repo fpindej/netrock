@@ -24,12 +24,20 @@ internal sealed class AssistantAnswerSanitizer
     }
 
     private readonly StringBuilder _buffer = new();
-    private int _published;
+    internal int Length { get; private set; }
+
+    public override string ToString() => _buffer.ToString(0, Length);
 
     /// <summary>Holds trailing whitespace until more text arrives. CR is stripped even across frames.</summary>
     internal string Append(string fragment)
     {
-        var end = _published;
+        var previous = Length;
+        Accumulate(fragment);
+        return _buffer.ToString(previous, Length - previous);
+    }
+
+    internal void Accumulate(string fragment)
+    {
         foreach (var character in fragment)
         {
             if (_buffer.Length >= MaxAnswerLength)
@@ -46,12 +54,8 @@ internal sealed class AssistantAnswerSanitizer
             _buffer.Append(character);
             if (!char.IsWhiteSpace(character) && !char.IsHighSurrogate(character))
             {
-                end = _buffer.Length;
+                Length = _buffer.Length;
             }
         }
-
-        var delta = _buffer.ToString(_published, end - _published);
-        _published = end;
-        return delta;
     }
 }

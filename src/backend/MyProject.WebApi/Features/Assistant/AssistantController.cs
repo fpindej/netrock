@@ -74,6 +74,7 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
         var stream = Request.GetTypedHeaders().Accept?.Any(value =>
             value.MediaType.Equals(mediaType, StringComparison.OrdinalIgnoreCase) && value.Quality != 0) == true;
 
+        var writing = false;
         async Task WriteFrameAsync(object frame, CancellationToken token)
         {
             if (!Response.HasStarted)
@@ -84,32 +85,48 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
                 HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
             }
 
+            writing = true;
             await Response.WriteAsync(JsonSerializer.Serialize(frame) + "\n", token);
             await Response.Body.FlushAsync(token);
+            writing = false;
         }
 
-        var result = await assistantService.AskAsync(request.ToInput(), cancellationToken,
-            stream ? (delta, token) => WriteFrameAsync(new { delta }, token) : null);
-
-        if (stream && (result.IsSuccess || Response.HasStarted))
+        try
         {
-            if (result.IsSuccess)
+            var result = await assistantService.AskAsync(request.ToInput(), cancellationToken,
+                stream ? (delta, token) => WriteFrameAsync(new { delta }, token) : null);
+
+            if (HttpContext.RequestAborted.IsCancellationRequested)
             {
-                await WriteFrameAsync(new { model = result.Value.Model }, cancellationToken);
-            }
-            else
-            {
-                await WriteFrameAsync(new { code = result.Error!.Code }, cancellationToken);
+                return new EmptyResult();
             }
 
+            if (stream && (result.IsSuccess || Response.HasStarted))
+            {
+                if (result.IsSuccess)
+                {
+                    await WriteFrameAsync(new { model = result.Value.Model }, cancellationToken);
+                }
+                else
+                {
+                    await WriteFrameAsync(new { code = result.Error!.Code }, cancellationToken);
+                }
+
+                return new EmptyResult();
+            }
+
+            if (!result.IsSuccess)
+            {
+                return ProblemFactory.Create(result.Error, result.ErrorType);
+            }
+
+            return Ok(result.Value.ToResponse());
+        }
+        catch (IOException) when (writing)
+        {
+            // The socket may fail before RequestAborted fires. Do not write another frame.
+            HttpContext.Abort();
             return new EmptyResult();
         }
-
-        if (!result.IsSuccess)
-        {
-            return ProblemFactory.Create(result.Error, result.ErrorType);
-        }
-
-        return Ok(result.Value.ToResponse());
     }
 }

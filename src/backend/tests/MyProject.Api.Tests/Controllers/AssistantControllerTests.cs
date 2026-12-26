@@ -1,10 +1,15 @@
-using System.Net;
 using System.Net.Http.Json;
+using System.Net;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
 using MyProject.Api.Tests.Contracts;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity.Constants;
 using MyProject.Shared;
+using MyProject.WebApi.Features.Assistant.Dtos.AskForHelp;
+using MyProject.WebApi.Features.Assistant;
 
 namespace MyProject.Api.Tests.Controllers;
 
@@ -105,6 +110,45 @@ public class AssistantControllerTests : IClassFixture<CustomWebApplicationFactor
     #endregion
 
     #region AskForHelp
+
+    [Fact]
+    public async Task AskForHelp_Stream_WriteFailsBeforeAbort_DoesNotWriteAnotherFrame()
+    {
+        var context = new DefaultHttpContext();
+        var lifetime = Substitute.For<IHttpRequestLifetimeFeature>();
+        context.Features.Set(lifetime);
+        context.Request.Headers.Accept = "application/x-ndjson";
+        using var body = new DisconnectedStream();
+        context.Response.Body = body;
+        var controller = new AssistantController(_factory.AssistantService)
+        {
+            ControllerContext = new ControllerContext { HttpContext = context }
+        };
+        _factory.AssistantService.AskAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>(),
+            Arg.Any<Func<string, CancellationToken, Task>>()).Returns(async call =>
+        {
+            await call.Arg<Func<string, CancellationToken, Task>>()("first", call.Arg<CancellationToken>());
+            return Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput("first", "model"));
+        });
+
+        var result = await controller.AskForHelp(new AskForHelpRequest { Question = "Help", Locale = "en" },
+            context.RequestAborted);
+
+        Assert.IsType<EmptyResult>(result.Result);
+        Assert.Equal(1, body.Attempts);
+        lifetime.Received(1).Abort();
+    }
+
+    private sealed class DisconnectedStream : MemoryStream
+    {
+        public int Attempts { get; private set; }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Attempts++;
+            throw new IOException("Client disconnected");
+        }
+    }
 
     [Theory]
     [InlineData(true)]

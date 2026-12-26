@@ -49,11 +49,63 @@ public class AnthropicMessagesProviderTests
     }
 
     private static string PartialStream() =>
-        Event(new { type = "message_start", message = new { model = "reported" } }) +
+        Event(new { type = "message_start", message = new { model = "reported", usage = new { input_tokens = 42 } } }) +
         Event(new { type = "ping" }) +
         Event(new { type = "content_block_delta", delta = new { type = "thinking_delta", thinking = "hidden" } }) +
         Event(new { type = "content_block_start", content_block = new { type = "text", text = "" } }) +
         Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = "Část" } });
+
+    [Fact]
+    public async Task Complete_OversizedLine_StopsBeforeParsing()
+    {
+        var line = "data: " + new string(' ', ProviderResponseStream.MaxBytes) + "{\"type\":\"ping\"}\n\n";
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(line + PartialStream()));
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None,
+            (_, _) => throw new InvalidOperationException("Text after the limit must not be delivered"));
+
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.Contains(_logger.Entries, e => e.Message.Contains("unreadable"));
+    }
+
+    [Fact]
+    public async Task Complete_BoundsAccumulatedText()
+    {
+        var handler = new MockHttpMessageHandler().WithContent(
+            Message("end_turn", new { type = "text", text = new string('x', 50000) }));
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
+
+        Assert.Equal(AssistantAnswerSanitizer.MaxAnswerLength, result.Value.Text.Length);
+    }
+
+    [Fact]
+    public async Task Complete_ClientWriteFailure_PropagatesWithoutProviderError()
+    {
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(PartialStream()));
+        var failure = new IOException("client disconnected");
+
+        var thrown = await Assert.ThrowsAsync<IOException>(() =>
+            CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None, (_, _) => throw failure));
+
+        Assert.Same(failure, thrown);
+        Assert.Empty(_logger.Entries);
+    }
+
+    [Theory]
+    [InlineData("overloaded_error", "overloaded_error")]
+    [InlineData(ApiKey, "unknown")]
+    public async Task Complete_StreamError_LogsOnlyKnownMetadata(string type, string expected)
+    {
+        var events = PartialStream() + Event(new { type = "error", error = new { type, message = ApiKey } });
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.Contains(_logger.Entries, e => e.Message.Contains(expected));
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains(ApiKey) || e.Message.Contains("Část"));
+    }
 
     [Fact]
     public async Task Complete_ForwardsOnlyTextAndConfirmsReportedModel()
@@ -61,7 +113,7 @@ public class AnthropicMessagesProviderTests
         var events = PartialStream() +
             Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = " dvě" } }) +
             Event(new { type = "content_block_stop" }) +
-            Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" } }) +
+            Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" }, usage = new { output_tokens = 17 } }) +
             Event(new { type = "message_stop" });
         var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
         var received = new List<string>();
@@ -74,6 +126,7 @@ public class AnthropicMessagesProviderTests
 
         Assert.Equal(["Část", " dvě"], received);
         Assert.Equal(new AssistantCompletion("Část dvě", "reported"), result.Value);
+        Assert.Contains(_logger.Entries, e => e.Message.Contains("end_turn, 42 input and 17 output tokens"));
     }
 
     [Fact]

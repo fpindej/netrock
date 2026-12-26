@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using System.Net.ServerSentEvents;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -39,24 +38,31 @@ internal sealed class AnthropicMessagesProvider(
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         using var request = CreateRequest(settings, prompt);
         var started = timeProvider.GetTimestamp();
+        var delivering = false;
+
+        // A downstream write failure must escape the provider's transport error handlers.
+        async Task DeliverAsync(string fragment, CancellationToken token)
+        {
+            delivering = true;
+            await onText!(fragment, token);
+            delivering = false;
+        }
 
         try
         {
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
 
+            await using var stream = new ProviderResponseStream(await response.Content.ReadAsStreamAsync(linked.Token));
             if (!response.IsSuccessStatusCode)
             {
-                var errorType = await ReadErrorTypeAsync(response, linked.Token);
+                var errorType = await ReadErrorTypeAsync(stream, linked.Token);
                 logger.LogWarning(
                     "Assistant provider returned HTTP {StatusCode} ({ErrorType}) after {ElapsedMs} ms",
                     (int)response.StatusCode, errorType, Elapsed(started));
                 return Failure(ErrorMessages.Assistant.ProviderFailed);
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(linked.Token);
-            var result = await ReadStreamAsync(stream, settings.Model, onText, linked.Token);
-            logger.LogInformation("Assistant provider stream finished after {ElapsedMs} ms", Elapsed(started));
-            return result;
+            return await ReadStreamAsync(stream, settings.Model, onText is null ? null : DeliverAsync, started, linked.Token);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -67,15 +73,15 @@ internal sealed class AnthropicMessagesProvider(
             logger.LogWarning("Assistant provider timed out after {ElapsedMs} ms", Elapsed(started));
             return Failure(ErrorMessages.Assistant.ProviderTimeout);
         }
-        catch (HttpRequestException ex)
+        catch (HttpRequestException ex) when (!delivering)
         {
             logger.LogWarning("Assistant provider request failed ({HttpRequestError}, HTTP {StatusCode})",
                 ex.HttpRequestError, (int?)ex.StatusCode);
             return Failure(ErrorMessages.Assistant.ProviderFailed);
         }
-        catch (Exception ex) when (ex is JsonException or IOException)
+        catch (Exception ex) when (!delivering && ex is (JsonException or IOException))
         {
-            logger.LogWarning("Assistant provider returned a body that is not a Messages API response");
+            logger.LogWarning("Assistant provider stream was unreadable or invalid");
             return Failure(ErrorMessages.Assistant.ProviderFailed);
         }
     }
@@ -101,10 +107,13 @@ internal sealed class AnthropicMessagesProvider(
         return request;
     }
 
-    private static async Task<Result<AssistantCompletion>> ReadStreamAsync(
-        Stream stream, string model, Func<string, CancellationToken, Task>? onText, CancellationToken token)
+    private async Task<Result<AssistantCompletion>> ReadStreamAsync(
+        Stream stream, string model, Func<string, CancellationToken, Task>? onText, long startTime,
+        CancellationToken token)
     {
-        var text = new StringBuilder();
+        var text = new AssistantAnswerSanitizer();
+        int? inputTokens = null;
+        int? outputTokens = null;
         var started = false;
         var newBlock = false;
         var inTextBlock = false;
@@ -119,6 +128,7 @@ internal sealed class AnthropicMessagesProvider(
             {
                 case "message_start" when !started:
                     started = true;
+                    inputTokens = frame.Message?.Usage?.InputTokens;
                     if (!string.IsNullOrWhiteSpace(frame.Message?.Model))
                     {
                         model = frame.Message.Model;
@@ -141,17 +151,30 @@ internal sealed class AnthropicMessagesProvider(
                     fragment = frame.Delta.Text;
                     break;
                 case "message_delta":
+                    outputTokens = frame.Usage?.OutputTokens;
                     stopReason = frame.Delta?.StopReason;
                     if (stopReason == "refusal")
                     {
+                        logger.LogInformation("Assistant provider refused the question after {ElapsedMs} ms", Elapsed(startTime));
                         return Failure(ErrorMessages.Assistant.NoAnswer);
                     }
                     continue;
                 case "message_stop" when started && stopReason is not null:
-                    return text.Length == 0
-                        ? Failure(ErrorMessages.Assistant.NoAnswer)
-                        : Result<AssistantCompletion>.Success(new AssistantCompletion(text.ToString(), model));
-                case null or "error" or "message_stop" or "message_start":
+                    if (text.Length == 0)
+                    {
+                        logger.LogWarning("Assistant provider returned no text after {ElapsedMs} ms", Elapsed(startTime));
+                        return Failure(ErrorMessages.Assistant.NoAnswer);
+                    }
+
+                    logger.LogInformation(
+                        "Assistant provider answered in {ElapsedMs} ms ({StopReason}, {InputTokens} input and {OutputTokens} output tokens)",
+                        Elapsed(startTime), SafeStopReason(stopReason), inputTokens, outputTokens);
+                    return Result<AssistantCompletion>.Success(new AssistantCompletion(text.ToString(), model));
+                case "error":
+                    logger.LogWarning("Assistant provider stream failed ({ErrorType}) after {ElapsedMs} ms",
+                        SafeErrorType(frame.Error?.Type), Elapsed(startTime));
+                    return Failure(ErrorMessages.Assistant.ProviderFailed);
+                case null or "message_stop" or "message_start":
                     return Failure(ErrorMessages.Assistant.ProviderFailed);
                 default:
                     // Ignore pings, thinking, tool data and future non-text events.
@@ -169,7 +192,7 @@ internal sealed class AnthropicMessagesProvider(
                 newBlock = false;
             }
 
-            text.Append(fragment);
+            text.Accumulate(fragment);
             if (onText is not null)
             {
                 await onText(fragment, token);
@@ -180,18 +203,30 @@ internal sealed class AnthropicMessagesProvider(
         return Failure(ErrorMessages.Assistant.ProviderFailed);
     }
 
-    /// <summary>
-    /// Reads only the error <c>type</c> of a provider error body for the log; the message is never logged
-    /// because it can echo request details.
-    /// </summary>
-    private static async Task<string> ReadErrorTypeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    // Never log arbitrary strings returned by a gateway, even in metadata fields.
+    private static string SafeStopReason(string reason) => reason switch
+    {
+        "end_turn" or "max_tokens" or "stop_sequence" or "tool_use" or "pause_turn" or
+            "model_context_window_exceeded" => reason,
+        _ => "unknown"
+    };
+
+    private static string SafeErrorType(string? type) => type switch
+    {
+        "invalid_request_error" or "authentication_error" or "permission_error" or "not_found_error" or
+            "request_too_large" or "rate_limit_error" or "api_error" or "overloaded_error" or
+            "billing_error" or "timeout_error" => type,
+        _ => "unknown"
+    };
+
+    private static async Task<string> ReadErrorTypeAsync(Stream stream, CancellationToken cancellationToken)
     {
         try
         {
-            var body = await response.Content.ReadFromJsonAsync<ErrorResponse>(cancellationToken);
-            return body?.Error?.Type ?? "unknown";
+            var body = await JsonSerializer.DeserializeAsync<ErrorResponse>(stream, cancellationToken: cancellationToken);
+            return SafeErrorType(body?.Error?.Type);
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException or HttpRequestException)
+        catch (JsonException)
         {
             return "unknown";
         }
@@ -243,9 +278,17 @@ internal sealed class AnthropicMessagesProvider(
         [property: JsonPropertyName("type")] string? Type,
         [property: JsonPropertyName("message")] MessageStart? Message,
         [property: JsonPropertyName("content_block")] Block? ContentBlock,
-        [property: JsonPropertyName("delta")] Block? Delta);
+        [property: JsonPropertyName("delta")] Block? Delta,
+        [property: JsonPropertyName("usage")] Usage? Usage,
+        [property: JsonPropertyName("error")] ErrorDetail? Error);
 
-    private sealed record MessageStart([property: JsonPropertyName("model")] string? Model);
+    private sealed record MessageStart(
+        [property: JsonPropertyName("model")] string? Model,
+        [property: JsonPropertyName("usage")] Usage? Usage);
+
+    private sealed record Usage(
+        [property: JsonPropertyName("input_tokens")] int? InputTokens,
+        [property: JsonPropertyName("output_tokens")] int? OutputTokens);
 
     private sealed record Block(
         [property: JsonPropertyName("type")] string? Type,

@@ -41,6 +41,24 @@ public class AssistantServiceTests
     private void SwitchOn() => _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true);
 
     [Fact]
+    public async Task Stream_BurstWithinInterval_OnlyReadsSwitchAtStartAndFinish()
+    {
+        _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true, false);
+        _provider.Fragments = Enumerable.Repeat("x", 500).ToArray();
+        var count = 0;
+
+        var result = await CreateSut().AskAsync(Input(), CancellationToken.None, (_, _) =>
+        {
+            count++;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(500, count);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        await _settings.Received(2).IsTurnedOnAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Stream_NormalizesAndCapsAcrossFragments()
     {
         SwitchOn();
@@ -60,14 +78,15 @@ public class AssistantServiceTests
     }
 
     [Fact]
-    public async Task Stream_SwitchOffBeforeNextFragment_BlocksDelivery()
+    public async Task Stream_SwitchOffAtRecheck_BlocksNextFragment()
     {
-        _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true, true, false);
+        _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true, false);
         _provider.Fragments = ["first", "blocked"];
         var received = new List<string>();
 
         var result = await CreateSut().AskAsync(Input(), CancellationToken.None, (delta, _) =>
         {
+            _timeProvider.Advance(AssistantService.SwitchRecheckInterval);
             received.Add(delta);
             return Task.CompletedTask;
         });
