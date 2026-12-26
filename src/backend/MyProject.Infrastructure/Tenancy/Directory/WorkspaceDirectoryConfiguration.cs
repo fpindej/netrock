@@ -1,0 +1,84 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using MyProject.Infrastructure.Features.Authentication.Models;
+
+namespace MyProject.Infrastructure.Tenancy.Directory;
+
+/// <summary>
+/// Maps the workspace directory outside Identity's global role namespace. Composite keys keep
+/// the tenant in both the foreign keys and the predicates EF generates for tracked mutations.
+/// </summary>
+internal sealed class WorkspaceDirectoryConfiguration :
+    IEntityTypeConfiguration<Workspace>,
+    IEntityTypeConfiguration<WorkspaceMembership>,
+    IEntityTypeConfiguration<WorkspaceRole>,
+    IEntityTypeConfiguration<WorkspaceRoleAssignment>,
+    IEntityTypeConfiguration<WorkspaceRolePermission>
+{
+    private const string NonEmptyId = """("Id" <> '00000000-0000-0000-0000-000000000000')""";
+
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<Workspace> builder)
+    {
+        builder.ToTable("Workspaces", "auth", table =>
+        {
+            table.HasCheckConstraint("CK_Workspace_Id", NonEmptyId);
+            table.HasCheckConstraint("CK_Workspace_Name", """btrim("Name") <> ''""");
+            table.HasCheckConstraint("CK_Workspace_Status", """("Status" IN ('Pending', 'Active', 'Suspended'))""");
+        });
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Name).HasMaxLength(128);
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(16)
+            .HasComment("Workspace lifecycle: Pending, Active or Suspended.").IsConcurrencyToken();
+    }
+
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<WorkspaceMembership> builder)
+    {
+        builder.ToTable("WorkspaceMemberships", "auth", table =>
+            table.HasCheckConstraint("CK_WorkspaceMembership_Id", NonEmptyId));
+        builder.HasKey(x => new { x.TenantId, x.Id });
+        builder.HasIndex(x => new { x.UserId, x.TenantId }).IsUnique();
+        builder.Property(x => x.IsOwner).HasColumnName("Owner").IsConcurrencyToken();
+        builder.Property(x => x.IsSuspended).HasColumnName("Suspended").IsConcurrencyToken();
+        builder.HasOne<Workspace>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        // An account deletion must first pass the ownership guard and explicitly remove its memberships.
+        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<WorkspaceRole> builder)
+    {
+        builder.ToTable("WorkspaceRoles", "auth", table =>
+        {
+            table.HasCheckConstraint("CK_WorkspaceRole_Id", NonEmptyId);
+            table.HasCheckConstraint("CK_WorkspaceRole_Name", """btrim("Name") <> '' AND btrim("NormalizedName") <> ''""");
+            table.HasCheckConstraint("CK_WorkspaceRole_Rank", """("Rank" >= 0)""");
+        });
+        builder.HasKey(x => new { x.TenantId, x.Id });
+        builder.Property(x => x.Name).HasMaxLength(256);
+        builder.Property(x => x.NormalizedName).HasMaxLength(256);
+        builder.HasIndex(x => new { x.TenantId, x.NormalizedName }).IsUnique();
+        builder.HasOne<Workspace>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<WorkspaceRoleAssignment> builder)
+    {
+        builder.ToTable("WorkspaceRoleAssignments", "auth");
+        builder.HasKey(x => new { x.TenantId, x.MembershipId, x.RoleId });
+        builder.HasOne<WorkspaceMembership>().WithMany().HasForeignKey(x => new { x.TenantId, x.MembershipId });
+        builder.HasOne<WorkspaceRole>().WithMany().HasForeignKey(x => new { x.TenantId, x.RoleId });
+    }
+
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<WorkspaceRolePermission> builder)
+    {
+        builder.ToTable("WorkspaceRolePermissions", "auth", table =>
+            table.HasCheckConstraint("CK_WorkspaceRolePermission_Value", """btrim("Permission") NOT IN ('', '*')"""));
+        builder.HasKey(x => new { x.TenantId, x.RoleId, x.Permission });
+        builder.Property(x => x.Permission).HasMaxLength(256);
+        builder.HasOne<WorkspaceRole>().WithMany().HasForeignKey(x => new { x.TenantId, x.RoleId });
+    }
+}

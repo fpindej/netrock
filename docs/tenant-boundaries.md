@@ -16,7 +16,7 @@ Use an immutable workspace ID in browser routes (`/t/{tenantId}/...`) and tenant
 
 ### One-workspace installations
 
-Use one schema and one authorization model. The proposed default is a single configured workspace. Compatibility routes may select its ID only when persisted deployment mode permits them. Count-based fallback would silently change routing after a suspension or deletion. Every account still needs an active membership. Enabling multiple workspaces removes implicit selection. Old ambiguous routes must return a documented error.
+Use one schema and one authorization model. New installations will start with one configured workspace. Additional workspaces require explicit multi-workspace activation and a platform operator. Workspace owners cannot provision another workspace. Compatibility routes may select its ID only when persisted deployment mode permits them. Count-based fallback would silently change routing after a suspension or deletion. Every account still needs an active membership. Enabling multiple workspaces removes implicit selection. Old ambiguous routes must return a documented error.
 
 While the legacy implementation exists, deny activation. Introduce the new contract as a coordinated upgrade with all clients and guards ready. Never silently interpret a missing membership as a legacy grant.
 
@@ -47,7 +47,7 @@ Tenant `users.manage` and `users.manage_2fa` must cease authorizing global actio
 | Workspace and member | Private assistant conversations and member usage. Require both identifiers. Membership loss hides history immediately. Rejoining must not silently recover previous membership data. |
 | System | Data protection keys, delivery infrastructure, maintenance and migration state. System context never means unrestricted workspace queries. |
 
-Provision workspaces through platform operators initially. The first owner must be verified before activation. Bind invitations to a recipient, target, permitted role and expiry. Recheck the inviter's authority on redemption and consume each invitation once. Registration in a multi-workspace installation creates no implicit membership. In single-workspace mode, approved registration and its initial membership must commit together. Apply the same rule to first OAuth sign-in, seeds and admin provisioning.
+Provisioning does not give the operator a membership. The first owner must be verified before activation. Bind invitations to a recipient, target, permitted role and expiry. Recheck the inviter's authority on redemption and consume each invitation once. Registration in a multi-workspace installation creates no implicit membership. In single-workspace mode, approved registration and its initial membership must commit together. Apply the same rule to first OAuth sign-in, seeds and admin provisioning.
 
 Keep tenant roles outside the global Identity role store. Global normalized-name lookup cannot distinguish two workspaces' roles named Support. Give every workspace its own built-in role copies and tenant-local unique names. Use composite references from assignments to both membership and role. A role ID alone is insufficient. New templates may initialize new workspaces. Existing roles require explicit review and audit for additional grants. Ignore removed permissions and strip platform grants from tenant roles.
 
