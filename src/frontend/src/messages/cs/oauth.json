@@ -23,6 +23,7 @@
 
 	"settings_oauth_title": "Propojené účty",
 	"settings_oauth_description": "Propojte externí účty pro rychlejší přihlášení.",
+	"settings_oauth_loadError": "Propojené účty se nepodařilo načíst.",
 	"settings_oauth_connected": "Propojeno",
 	"settings_oauth_connect": "Propojit",
 	"settings_oauth_disconnect": "Odpojit",

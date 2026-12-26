@@ -189,6 +189,7 @@ public class TokenSessionServiceTests : IDisposable
         seed.RefreshTokens.Add(new RefreshToken
         {
             Id = id,
+            SessionId = id,
             Token = HashHelper.Sha256(plainToken),
             UserId = _userId,
             CreatedAt = UtcNow.AddHours(-1),
@@ -313,6 +314,19 @@ public class TokenSessionServiceTests : IDisposable
 
     #endregion
 
+    [Fact]
+    public async Task GenerateTokens_SameInstant_AssignsDistinctSessions()
+    {
+        _tokenProvider.GenerateRefreshToken().Returns("first", "second");
+        var sut = CreateSut(CreateContext());
+        Assert.NotNull(await sut.GenerateTokensAsync(_user, useCookies: false, rememberMe: false));
+        Assert.NotNull(await sut.GenerateTokensAsync(_user, useCookies: false, rememberMe: false));
+
+        var tokens = await ReadTokensAsync();
+        Assert.All(tokens, token => Assert.NotNull(token.SessionId));
+        Assert.Equal(2, tokens.Select(token => token.SessionId).Distinct().Count());
+    }
+
     #region Normal rotation
 
     [Fact]
@@ -326,6 +340,7 @@ public class TokenSessionServiceTests : IDisposable
         var original = (await ReadTokensAsync()).Single(t => t.Id == tokenId);
         Assert.True(original.IsUsed);
         Assert.Equal(UtcNow, original.UsedAt);
+        Assert.All(await ReadTokensAsync(), token => Assert.Equal(tokenId, token.SessionId));
     }
 
     [Fact]
@@ -377,6 +392,7 @@ public class TokenSessionServiceTests : IDisposable
         Assert.False(tokens.Single(t => t.Id == otherId).IsInvalidated);
 
         var sibling = tokens.Single(t => t.Token == HashHelper.Sha256("new-refresh"));
+        Assert.Equal(original.SessionId, sibling.SessionId);
         Assert.Equal(originalExpiry, sibling.ExpiredAt);
         Assert.True(sibling.IsPersistent);
         Assert.False(sibling.IsUsed);

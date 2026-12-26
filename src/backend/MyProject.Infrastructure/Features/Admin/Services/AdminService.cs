@@ -67,16 +67,24 @@ internal class AdminService(
 
     /// <inheritdoc />
     public async Task<AdminUserListOutput> GetUsersAsync(int pageNumber, int pageSize, bool canViewPii,
-        string? search = null, CancellationToken cancellationToken = default)
+        string? search = null, AdminUserSort? sort = null, bool pendingInvitationsOnly = false,
+        CancellationToken cancellationToken = default)
     {
         var query = dbContext.Users.AsNoTracking().MatchingAdminSearch(search, canViewPii);
 
+        if (pendingInvitationsOnly)
+        {
+            query = query.Where(user => user.InvitedAt != null);
+        }
+
         var totalCount = await query.CountAsync(cancellationToken);
 
-        var users = await query
-            .OrderedForAdminList(canViewPii)
-            .Paginate(pageNumber, pageSize)
-            .ToListAsync(cancellationToken);
+        var users = sort == AdminUserSort.Newest
+            ? await GetNewestPageAsync(query, pageNumber, pageSize, cancellationToken)
+            : await query
+                .OrderedForAdminList(canViewPii)
+                .Paginate(pageNumber, pageSize)
+                .ToListAsync(cancellationToken);
 
         var userOutputs = await MapUsersToOutputsAsync(users, cancellationToken);
 
@@ -862,7 +870,8 @@ internal class AdminService(
                     EmailConfirmed = true,
                     FirstName = input.FirstName,
                     LastName = input.LastName,
-                    LockoutEnabled = true
+                    LockoutEnabled = true,
+                    InvitedAt = timeProvider.GetUtcNow().UtcDateTime
                 };
 
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -1035,6 +1044,39 @@ internal class AdminService(
     private Task RevokeUserSessionsAsync(Guid userId)
         => dbContext.RevokeUserSessionsAsync(userId, hybridCache, logger);
 
+    /// <summary>
+    /// Reads one page of users, newest first, with accounts of unknown creation time last. PostgreSQL sorts NULL first
+    /// in descending order and cannot use the index when the order moves it last, so the two groups are read
+    /// separately: the first from the index on the creation time, the second only when the first does not fill the page.
+    /// </summary>
+    private static async Task<List<ApplicationUser>> GetNewestPageAsync(IQueryable<ApplicationUser> query,
+        int pageNumber, int pageSize, CancellationToken cancellationToken)
+    {
+        var known = query.Where(u => u.CreatedAt != null);
+        var page = await known
+            .OrderByDescending(u => u.CreatedAt)
+            .ThenByDescending(u => u.Id)
+            .Paginate(pageNumber, pageSize)
+            .ToListAsync(cancellationToken);
+
+        var size = Math.Min(pageSize, PaginationExtensions.MaxPageSize);
+        if (page.Count == size)
+        {
+            return page;
+        }
+
+        var offset = (pageNumber - 1) * size;
+        var skipUnknown = offset > 0 && page.Count == 0 ? offset - await known.CountAsync(cancellationToken) : 0;
+        page.AddRange(await query
+            .Where(u => u.CreatedAt == null)
+            .OrderBy(u => u.Id)
+            .Skip(Math.Max(0, skipUnknown))
+            .Take(size - page.Count)
+            .ToListAsync(cancellationToken));
+
+        return page;
+    }
+
     private async Task<IReadOnlyList<AdminUserOutput>> MapUsersToOutputsAsync(
         IReadOnlyList<ApplicationUser> users, CancellationToken cancellationToken)
     {
@@ -1071,7 +1113,8 @@ internal class AdminService(
                 LockoutEnd: user.LockoutEnd,
                 AccessFailedCount: user.AccessFailedCount,
                 IsLockedOut: isLockedOut,
-                IsTwoFactorEnabled: user.TwoFactorEnabled);
+                IsTwoFactorEnabled: user.TwoFactorEnabled,
+                CreatedAt: user.CreatedAt);
         }).ToList();
     }
 
@@ -1101,7 +1144,8 @@ internal class AdminService(
             LockoutEnd: user.LockoutEnd,
             AccessFailedCount: user.AccessFailedCount,
             IsLockedOut: isLockedOut,
-            IsTwoFactorEnabled: user.TwoFactorEnabled);
+            IsTwoFactorEnabled: user.TwoFactorEnabled,
+            CreatedAt: user.CreatedAt);
     }
 
     private async Task InvalidateUserCacheAsync(Guid userId)

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { PageHeader } from '#lib/components/common';
@@ -88,9 +89,19 @@
 				/>
 			</div>
 
-			<p class="text-sm text-muted-foreground" role="status">
-				{m.admin_users_totalUsers({ count: data.users.totalCount })}
-			</p>
+			{#if data.pending}
+				<div class="flex flex-wrap items-center gap-2">
+					<p class="text-sm text-muted-foreground" role="status">
+						{m.home_pending({ count: data.users.totalCount })}
+					</p>
+					<Button variant="link" href={resolve('admin/users')} class="min-h-11">
+						{m.admin_users_showAll()}
+					</Button>
+				</div>
+			{:else}
+				<p class="text-sm text-muted-foreground" role="status">
+					{m.admin_users_totalUsers({ count: data.users.totalCount })}
+				</p>{/if}
 		</div>
 		<Card.Content class="p-0">
 			<UserTable users={data.users.items} {piiMasked} />

@@ -25,7 +25,6 @@
 	let isLoading = $state(false);
 	let isVerifying = $state(false);
 	let sharedKey = $state('');
-	let authenticatorUri = $state('');
 	let qrDataUrl = $state('');
 	let code = $state('');
 	let keyCopied = $state(false);
@@ -37,33 +36,41 @@
 
 	$effect(() => {
 		if (open) {
-			code = '';
-			sharedKey = '';
-			authenticatorUri = '';
-			qrDataUrl = '';
+			const controller = new AbortController();
+			fetchSetup(controller.signal);
+			return () => controller.abort();
+		} else {
+			clearSetup();
 			recovery.clear();
-			keyCopied = false;
-			fetchSetup();
 		}
 	});
 
-	async function fetchSetup() {
+	function clearSetup() {
+		code = '';
+		sharedKey = '';
+		qrDataUrl = '';
+		keyCopied = false;
+	}
+
+	async function fetchSetup(signal: AbortSignal) {
 		isLoading = true;
 		try {
 			const {
 				response,
 				data,
 				error: apiError
-			} = await browserClient.POST('/api/auth/two-factor/setup');
+			} = await browserClient.POST('/api/auth/two-factor/setup', { signal });
+			signal.throwIfAborted();
 
 			if (response.ok && data) {
-				sharedKey = data.sharedKey;
-				authenticatorUri = data.authenticatorUri;
-				qrDataUrl = await QRCode.toDataURL(authenticatorUri, {
+				const qr = await QRCode.toDataURL(data.authenticatorUri, {
 					width: 192,
 					margin: 2,
 					color: { dark: '#000000', light: '#ffffff' }
 				});
+				signal.throwIfAborted();
+				sharedKey = data.sharedKey;
+				qrDataUrl = qr;
 			} else {
 				toast.error(m.settings_twoFactor_setupError(), {
 					description: getErrorMessage(apiError, '')
@@ -71,10 +78,11 @@
 				open = false;
 			}
 		} catch {
+			if (signal.aborted) return;
 			toast.error(m.settings_twoFactor_setupError());
 			open = false;
 		} finally {
-			isLoading = false;
+			if (!signal.aborted) isLoading = false;
 		}
 	}
 
@@ -101,6 +109,7 @@
 			});
 
 			if (response.ok && data) {
+				clearSetup();
 				recovery.show(data.recoveryCodes);
 				onEnabled();
 			} else {
@@ -138,7 +147,10 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class={cn('sm:max-w-md', recovery.visible && RECOVERY_CODES_DIALOG_CLASS)}
+		class={cn(
+			'max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere sm:max-w-md',
+			recovery.visible && RECOVERY_CODES_DIALOG_CLASS
+		)}
 		escapeKeydownBehavior={locked ? 'ignore' : 'close'}
 		interactOutsideBehavior="ignore"
 		showCloseButton={false}
@@ -212,13 +224,13 @@
 								{#snippet children({ cells })}
 									<InputOTP.Group>
 										{#each cells.slice(0, 3) as cell (cell)}
-											<InputOTP.Slot {cell} class="max-[360px]:w-8" />
+											<InputOTP.Slot {cell} class="max-[380px]:w-8" />
 										{/each}
 									</InputOTP.Group>
 									<InputOTP.Separator />
 									<InputOTP.Group>
 										{#each cells.slice(3, 6) as cell (cell)}
-											<InputOTP.Slot {cell} class="max-[360px]:w-8" />
+											<InputOTP.Slot {cell} class="max-[380px]:w-8" />
 										{/each}
 									</InputOTP.Group>
 								{/snippet}
@@ -226,7 +238,7 @@
 						</div>
 						<Button
 							type="submit"
-							class="w-full"
+							class="h-auto min-h-11 w-full whitespace-normal"
 							disabled={isLoading || cooldown.active || code.length !== 6}
 						>
 							{#if cooldown.active}
@@ -243,9 +255,9 @@
 
 				<Button
 					variant="outline"
-					class="w-full"
+					class="h-auto min-h-11 w-full whitespace-normal"
 					onclick={() => (open = false)}
-					disabled={isLoading}
+					disabled={isVerifying}
 				>
 					{m.common_cancel()}
 				</Button>

@@ -155,7 +155,7 @@ Your team is responsible for the privacy notice, legal basis for processing and 
 
 | Data | When the account is deleted |
 |---|---|
-| Account row in `auth.Users` (name, email, phone, bio, password hash) | Deleted |
+| Account row in `auth.Users` (name, email, phone, bio, password hash, creation time, pending invitation time) | Deleted |
 | Role assignments, linked OAuth logins, 2FA secret, refresh and email tokens in the `auth` schema | Deleted with the account row |
 | Avatar in file storage (`avatars/{userId}.webp`) | A failed deletion leaves the file behind. Check the logs and retry cleanup |
 | Audit events in `audit.AuditEvents` (user ids, actions, times, metadata) | Kept, and no job removes them. Metadata can include the free-text reason an admin gave for disabling 2FA. The API no longer returns the deleted user's trail, but platform operators still see their events in the audit log (`audit.view`) by user id |

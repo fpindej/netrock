@@ -61,5 +61,7 @@ internal class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken
 
         builder.HasIndex(x => x.Token);
         builder.HasIndex(x => x.UserId);
+        builder.HasIndex(x => new { x.UserId, x.ExpiredAt })
+            .HasFilter("\"Used\" = FALSE AND \"Invalidated\" = FALSE");
     }
 }

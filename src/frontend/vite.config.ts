@@ -74,6 +74,7 @@ export default defineConfig({
 						'@lucide/svelte/icons/search',
 						'@lucide/svelte/icons/sliders-horizontal',
 						'@lucide/svelte/icons/x',
+						'axe-core',
 						'bits-ui',
 						'formsnap',
 						'openapi-fetch',

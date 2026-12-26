@@ -33,7 +33,7 @@ describe('Header', () => {
 	it('keeps to the toggle, search and account, with language and theme left to the drawer', () => {
 		const body = renderHeader(true);
 		expect(body).toContain('aria-label="Open command palette"');
-		expect(body).toContain('aria-label="Account menu"');
+		expect(body).toContain('<span class="sr-only">Account menu</span>');
 		expect(body).not.toContain('aria-label="Language"');
 	});
 });

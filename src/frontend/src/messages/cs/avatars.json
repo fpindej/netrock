@@ -9,6 +9,7 @@
 	"profile_avatar_fileTooLarge": "Soubor je příliš velký. Maximální velikost je 5 MB.",
 	"profile_avatar_unsupportedFormat": "Nepodporovaný formát. Použijte JPEG, PNG, WebP nebo GIF.",
 	"profile_avatar_uploading": "Nahrávání...",
+	"profile_avatar_removeDescription": "Odebrat aktuální fotku? Místo ní se zobrazí vaše iniciály.",
 	"profile_avatar_remove": "Odebrat avatar",
 	"profile_avatar_updateSuccess": "Avatar byl úspěšně aktualizován",
 	"profile_avatar_updateError": "Nepodařilo se aktualizovat avatar",

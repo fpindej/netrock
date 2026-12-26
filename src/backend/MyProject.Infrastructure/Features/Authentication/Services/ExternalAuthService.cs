@@ -480,12 +480,17 @@ internal class ExternalAuthService(
                     ErrorMessages.Auth.LoginAccountLocked, ErrorType.Unauthorized);
             }
 
-            // Auto-link by verified email
+            // Auto-link by verified email. This also accepts an invitation, and Identity saves both together. An
+            // invited user can only link here, because linking while signed in takes a password or a login first.
+            var invitedAt = existingUser.InvitedAt;
+            existingUser.InvitedAt = null;
             var addResult = await userManager.AddLoginAsync(existingUser,
                 new UserLoginInfo(provider, externalUser.ProviderKey, provider));
 
             if (!addResult.Succeeded)
             {
+                // Nothing was saved, so a later save on the shared context must not clear the invitation
+                existingUser.InvitedAt = invitedAt;
                 return Result<ExternalCallbackOutput>.Failure(
                     ErrorMessages.ExternalAuth.ProviderError, ErrorType.Validation);
             }

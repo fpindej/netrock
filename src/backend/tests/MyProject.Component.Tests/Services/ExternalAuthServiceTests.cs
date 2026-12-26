@@ -847,6 +847,7 @@ public class ExternalAuthServiceTests : IDisposable
     public async Task HandleCallback_Unauthenticated_ExistingUserVerifiedEmail_AutoLinks()
     {
         var user = CreateTestUser(emailConfirmed: true);
+        user.InvitedAt = DateTime.UnixEpoch;
         var stateToken = await SeedStateAsync();
         SetupProviderExchange(email: user.Email!);
 
@@ -859,6 +860,7 @@ public class ExternalAuthServiceTests : IDisposable
         var result = await _sut.HandleCallbackAsync(input, false, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
+        Assert.Null(user.InvitedAt);
         Assert.False(result.Value.IsNewUser);
         Assert.NotNull(result.Value.Tokens);
     }

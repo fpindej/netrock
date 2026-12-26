@@ -54,7 +54,7 @@
 	}
 </script>
 
-<!-- Decorative beside a visible name (row), the only content of the icon button otherwise. -->
+<!-- Decorative beside a visible name (row), part of the accessible name in icon mode. -->
 {#snippet avatar(decorative: boolean)}
 	<Avatar.Root class="size-6 shrink-0" aria-hidden={decorative ? 'true' : undefined}>
 		{#if avatarUrl}
@@ -89,14 +89,9 @@
 					/>
 				</Button>
 			{:else}
-				<Button
-					variant="ghost"
-					size="icon"
-					class="min-h-11 min-w-11 rounded-full"
-					aria-label={m.nav_accountMenu()}
-					{...props}
-				>
+				<Button variant="ghost" size="icon" class="min-h-11 min-w-11 rounded-full" {...props}>
 					{@render avatar(false)}
+					<span class="sr-only">{m.nav_accountMenu()}</span>
 				</Button>
 			{/if}
 		{/snippet}

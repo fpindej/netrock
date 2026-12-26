@@ -26,6 +26,50 @@ public class UserServicePostgresTests
     private const string Password = "Password1";
 
     [PostgresFact]
+    public async Task GetActiveSessionCount_CountsDistinctRefreshableSignInsForCallerOnly()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var manager = new ScriptedUserManager(context);
+        var user = new ApplicationUser { UserName = "member" };
+        var other = new ApplicationUser { UserName = "other" };
+        context.Users.AddRange(user, other);
+        await context.SaveChangesAsync();
+        var caller = Substitute.For<IUserContext>();
+        caller.UserId.Returns(user.Id);
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var sut = new UserService(manager, caller, Substitute.For<HybridCache>(), context,
+            Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            new PlatformOperatorGuard(context), clock, Substitute.For<ILogger<UserService>>());
+        var now = clock.GetUtcNow().UtcDateTime;
+        var session = Guid.NewGuid();
+        RefreshToken Token(Guid? id) => new()
+        {
+            UserId = user.Id,
+            Token = Guid.NewGuid().ToString(),
+            CreatedAt = now,
+            SessionId = id,
+            ExpiredAt = now.AddDays(1)
+        };
+        var used = Token(Guid.NewGuid());
+        used.IsUsed = true;
+        var revoked = Token(Guid.NewGuid());
+        revoked.IsInvalidated = true;
+        var expired = Token(Guid.NewGuid());
+        expired.ExpiredAt = now.AddSeconds(-1);
+        var another = Token(Guid.NewGuid());
+        another.UserId = other.Id;
+        context.RefreshTokens.AddRange(Token(session), Token(session), Token(Guid.NewGuid()), Token(null), Token(null),
+            used, revoked, expired, another);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(3, (await sut.GetActiveSessionCountAsync()).Value);
+        clock.Advance(TimeSpan.FromDays(2));
+        Assert.Equal(0, (await sut.GetActiveSessionCountAsync()).Value);
+    }
+
+    [PostgresFact]
     public Task DeleteAccount_CommitSucceedsButReportsTransientFailure_CompletesOnce() =>
         AssertDeletionSurvivesAsync(lostAcknowledgement: true);
 
@@ -52,7 +96,7 @@ public class UserServicePostgresTests
         var sut = new UserService(userManager, userContext, hybridCache, context, cookieService, auditService,
             Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
             new RoleAuthorityResolver(context), new TenantContext(), new PlatformOperatorGuard(context),
-            Substitute.For<ILogger<UserService>>());
+            TimeProvider.System, Substitute.For<ILogger<UserService>>());
         interruption.Arm();
 
         var result = await sut.DeleteAccountAsync(new DeleteAccountInput(Password), interruption.RequestToken);

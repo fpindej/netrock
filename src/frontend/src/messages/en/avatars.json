@@ -9,6 +9,7 @@
 	"profile_avatar_fileTooLarge": "File is too large. Maximum size is 5 MB.",
 	"profile_avatar_unsupportedFormat": "Unsupported format. Use JPEG, PNG, WebP, or GIF.",
 	"profile_avatar_uploading": "Uploading...",
+	"profile_avatar_removeDescription": "Remove your current photo? Your initials will appear in its place.",
 	"profile_avatar_remove": "Remove Avatar",
 	"profile_avatar_updateSuccess": "Avatar updated successfully",
 	"profile_avatar_updateError": "Failed to update avatar",

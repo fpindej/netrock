@@ -197,6 +197,11 @@ public class ListUsersRequestValidatorTests
     private readonly ListUsersRequestValidator _validator = new();
 
     [Fact]
+    public void UnknownSort_ShouldFail() =>
+        _validator.TestValidate(new ListUsersRequest { Sort = (AdminUserSort)99 })
+            .ShouldHaveValidationErrorFor(x => x.Sort);
+
+    [Fact]
     public void DefaultValues_ShouldPass() =>
         _validator.TestValidate(new ListUsersRequest()).ShouldNotHaveAnyValidationErrors();
 

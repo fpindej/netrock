@@ -15,23 +15,28 @@ namespace MyProject.Application.Features.Admin;
 public interface IAdminService
 {
     /// <summary>
-    /// Gets a paginated list of all users, optionally filtered by a search term.
+    /// Gets a paginated list of all users, optionally filtered by a search term or to pending invitations.
     /// </summary>
     /// <param name="pageNumber">The page number (1-based).</param>
     /// <param name="pageSize">The number of items per page.</param>
     /// <param name="canViewPii">
     /// Whether the caller may see PII (<c>users.view_pii</c>). When false, the search matches only
-    /// first and last name and the list is ordered by name, so neither the result count nor the
+    /// first and last name and the default order follows names, so neither the result count nor the
     /// order reveals a user's email.
     /// </param>
     /// <param name="search">
     /// Optional search term. Matches first and last name, and the username (the email) only when
     /// <paramref name="canViewPii"/> is true.
     /// </param>
+    /// <param name="sort">The order of the list, or <c>null</c> for the default order.</param>
+    /// <param name="pendingInvitationsOnly">
+    /// Whether to list only users an administrator invited who have not set a password or linked an external login
+    /// yet. An expired invitation link still counts, because the account keeps waiting for its user.
+    /// </param>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A paginated list of users with admin-level details.</returns>
     Task<AdminUserListOutput> GetUsersAsync(int pageNumber, int pageSize, bool canViewPii, string? search = null,
-        CancellationToken cancellationToken = default);
+        AdminUserSort? sort = null, bool pendingInvitationsOnly = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets a single user by ID with full admin-level details.

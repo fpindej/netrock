@@ -1586,6 +1586,7 @@ public class AuthenticationServiceTests : IDisposable
     public async Task ResetPassword_ValidInput_ReturnsSuccess()
     {
         var user = CreateTestUser();
+        user.InvitedAt = DateTime.UnixEpoch;
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
         var rawToken = await SeedEmailTokenAsync(user.Id, "identity-reset-token", EmailTokenPurpose.PasswordReset);
         _userManager.ResetPasswordAsync(user, "identity-reset-token", "NewPass1!")
@@ -1595,6 +1596,7 @@ public class AuthenticationServiceTests : IDisposable
             new ResetPasswordInput(rawToken, "NewPass1!"));
 
         Assert.True(result.IsSuccess);
+        Assert.Null(user.InvitedAt);
     }
 
     [Fact]

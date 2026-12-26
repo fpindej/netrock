@@ -30,7 +30,7 @@
 	let locked = $derived(isLoading || recovery.visible);
 
 	$effect(() => {
-		if (open) {
+		if (!open) {
 			password = '';
 			fieldErrors = {};
 			generalError = '';
@@ -80,13 +80,16 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class={cn('sm:max-w-md', recovery.visible && RECOVERY_CODES_DIALOG_CLASS)}
+		class={cn(
+			'max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto wrap-anywhere sm:max-w-md',
+			recovery.visible && RECOVERY_CODES_DIALOG_CLASS
+		)}
 		escapeKeydownBehavior={locked ? 'ignore' : 'close'}
 		interactOutsideBehavior={locked ? 'ignore' : 'close'}
 		showCloseButton={!locked}
 	>
 		<Dialog.Header>
-			<Dialog.Title>
+			<Dialog.Title class={recovery.visible ? undefined : 'px-6 sm:ps-0'}>
 				{recovery.visible
 					? m.settings_twoFactor_recoveryCodesTitle()
 					: m.settings_twoFactor_regenerateTitle()}
@@ -127,10 +130,12 @@
 						/>
 					</div>
 				</div>
-				<Dialog.Footer class="flex-col-reverse gap-2 sm:flex-row">
+				<Dialog.Footer
+					class="flex-col-reverse gap-2 sm:flex-row [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal"
+				>
 					<Dialog.Close>
 						{#snippet child({ props })}
-							<Button {...props} variant="outline" disabled={isLoading}>
+							<Button {...props} type="button" variant="outline" disabled={isLoading}>
 								{m.common_cancel()}
 							</Button>
 						{/snippet}

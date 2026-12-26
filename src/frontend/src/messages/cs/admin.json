@@ -35,6 +35,7 @@
 	"admin_users_active": "Aktivní",
 	"admin_users_locked": "Zamčený",
 	"admin_users_viewDetails": "Zobrazit detail",
+	"admin_users_showAll": "Zobrazit všechny uživatele",
 	"admin_users_totalUsers": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

@@ -39,6 +39,7 @@
 		"@types/node": "^26.6.12",
 		"@typescript/native": "npm:typescript@7.1.1-rc",
 		"@vitest/browser-playwright": "^5.1.2",
+		"axe-core": "^4.14.1",
 		"eslint": "^10.17.0",
 		"eslint-config-prettier": "^10.2.0",
 		"eslint-plugin-svelte": "^3.24.1",

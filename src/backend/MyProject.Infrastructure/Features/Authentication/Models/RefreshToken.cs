@@ -12,6 +12,11 @@ public class RefreshToken
     public Guid Id { get; set; }
 
     /// <summary>
+    /// Identifies one sign-in across rotation and grace-period siblings. Null for pre-upgrade sessions.
+    /// </summary>
+    public Guid? SessionId { get; set; }
+
+    /// <summary>
     /// Gets or sets the SHA-256 hash of the refresh token value.
     /// </summary>
     public string Token { get; set; } = string.Empty;

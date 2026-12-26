@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { CreateUserDialog } from '#lib/components/admin';
+	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
 	import { jobLabel } from '#lib/utils/jobs.ts';
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -9,7 +11,7 @@
 		ShortcutAction
 	} from '#lib/state/shortcuts.svelte.ts';
 	import { adminPageNav } from '#lib/components/layout';
-	import { ArrowRight, Search, UserRound, Shield, History, Clock } from '@lucide/svelte';
+	import { ArrowRight, Search, UserPlus, UserRound, Shield, History, Clock } from '@lucide/svelte';
 	import { adminRoutes, getAdminSections, routes } from '#lib/config';
 	import {
 		createDashboardResources,
@@ -19,6 +21,7 @@
 		jobFailures,
 		upcomingJobs,
 		formatNextRun,
+		RecentUsers,
 		RecentActivity
 	} from '#lib/components/dashboard';
 	import * as Card from '#lib/components/ui/card';
@@ -35,7 +38,12 @@
 	});
 	let audience = $derived(getAdminSections(user).at(-1));
 	let shared = $derived(audience?.pages.includes('audit') ?? false);
+	let showUsers = $derived(audience?.pages.includes('users') ?? false);
+	let canInvite = $derived(showUsers && hasPermission(user, Permissions.Users.Manage));
+	let inviteOpen = $state(false);
 	$effect(() => {
+		if (!audience) resources.sessions.ensure();
+		if (showUsers) resources.invitations.ensure();
 		for (const page of audience?.pages ?? []) if (page !== 'audit') resources[page].ensure();
 	});
 	let now = $state<Date>();
@@ -126,10 +134,21 @@
 	label: string,
 	value: string | number | undefined,
 	resource?: WidgetResource<unknown>,
-	highlight = false
+	variant?: 'failure' | 'invitations'
 )}
-	<Card.Root class="row-span-2 grid min-w-0 grid-rows-subgrid gap-0 px-2 py-4 sm:p-6">
-		<dt class="text-xs wrap-anywhere text-muted-foreground sm:text-sm">{label}</dt>
+	<Card.Root class="relative row-span-2 grid min-w-0 grid-rows-subgrid gap-0 px-2 py-4 sm:p-6">
+		<dt class="text-xs wrap-anywhere text-muted-foreground sm:text-sm">
+			{#if variant === 'invitations' && typeof value === 'number'}
+				<a
+					class="-my-3 inline-flex min-h-11 items-center gap-1 text-primary after:absolute after:inset-0 hover:underline"
+					href={resolve('admin/users?pending=true')}
+					aria-label={label + ', ' + m.home_pending({ count: value })}
+				>
+					{label}
+					<ArrowRight class="size-3 shrink-0" aria-hidden="true" />
+				</a>
+			{:else}{label}{/if}
+		</dt>
 		<dd
 			class="mt-2 text-base font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-2xl lg:text-3xl"
 		>
@@ -137,7 +156,7 @@
 				<button class="min-h-11 text-sm text-primary" onclick={() => resource.load()}>
 					{m.error_tryAgain()}
 				</button>
-			{:else if highlight}
+			{:else if variant === 'failure'}
 				<span class="text-destructive">{value}</span>
 			{:else}
 				{#if value === undefined}<span class="sr-only">{m.nav_loadingPage()}</span><span
@@ -198,7 +217,7 @@
 							m.admin_jobs_failingFilter(),
 							failureCount,
 							resources.jobs,
-							!!failures?.count
+							failures?.count ? 'failure' : undefined
 						)}
 					{:else if page === 'oauthProviders'}
 						{@render figure(
@@ -207,7 +226,21 @@
 							resources.oauthProviders
 						)}
 					{:else if page === 'users'}
-						{@render figure(m.nav_adminUsers(), resources.users.data?.totalCount, resources.users)}
+						{#if resources.users.status !== 'unavailable'}
+							{@render figure(
+								m.nav_adminUsers(),
+								resources.users.data?.totalCount,
+								resources.users
+							)}
+						{/if}
+						{#if resources.invitations.status !== 'unavailable'}
+							{@render figure(
+								m.home_invitations(),
+								resources.invitations.data?.totalCount,
+								resources.invitations,
+								'invitations'
+							)}
+						{/if}
 					{:else if page === 'roles'}
 						{@render figure(m.nav_adminRoles(), resources.roles.data?.length, resources.roles)}
 					{:else if !hasJobs}
@@ -224,17 +257,27 @@
 					user.firstName && user.lastName ? m.home_complete() : m.home_incomplete()
 				)}
 				{@render figure(m.home_signin(), user.twoFactorEnabled ? m.home_on() : m.home_off())}
-				{@render figure(m.home_email(), user.emailConfirmed ? m.home_yes() : m.home_no())}
+				{#if resources.sessions.status !== 'unavailable'}
+					{@render figure(
+						m.home_sessions(),
+						resources.sessions.data?.activeCount,
+						resources.sessions
+					)}
+				{/if}
 			{/if}
 		</dl>
 	{/snippet}
 	{#snippet primary()}
 		<Card.Root class="min-w-0 px-5 pt-5 pb-2 sm:px-6 sm:pt-6">
-			<RecentActivity
-				activity={shared ? resources.recentAudit : resources.myActivity}
-				{shared}
-				userId={user.id}
-			/>
+			{#if showUsers && resources.users.status !== 'unavailable'}
+				<RecentUsers users={resources.users} />
+			{:else}
+				<RecentActivity
+					activity={shared ? resources.recentAudit : resources.myActivity}
+					{shared}
+					userId={user.id}
+				/>
+			{/if}
 			{#if upcoming.length && now}
 				<h2 class="mt-5 mb-3 font-semibold">{m.home_upcoming()}</h2>
 				{#each upcoming as job (job.id)}
@@ -281,7 +324,36 @@
 						class="size-4 text-primary motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
 					/>
 				</a>
+				{#if action.href === adminRoutes.users.path && canInvite}
+					<button
+						class="group flex min-h-16 flex-1 items-center gap-3 border-t border-border/60 py-4 text-start text-sm hover:text-primary"
+						onclick={() => (inviteOpen = true)}
+					>
+						<span class="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-primary">
+							<UserPlus class="size-4" aria-hidden="true" />
+						</span>
+						<span class="min-w-0 flex-1 font-medium">
+							{m.home_invite()}<span class="mt-1 block text-xs font-normal text-muted-foreground">
+								{m.home_inviteHint()}
+							</span>
+						</span>
+						<ArrowRight
+							class="size-4 text-primary motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
+							aria-hidden="true"
+						/>
+					</button>
+				{/if}
 			{/each}
 		</Card.Root>
 	{/snippet}
 </WorkspaceGrid>
+{#if canInvite}
+	<CreateUserDialog
+		bind:open={inviteOpen}
+		userId={user.id}
+		onCreated={() => {
+			void resources.users.load();
+			void resources.invitations.load();
+		}}
+	/>
+{/if}
