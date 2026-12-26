@@ -72,6 +72,8 @@
 	"audit_action_externalAccountCreated": "Account created via external login",
 	"audit_action_adminUpdateOAuthProvider": "OAuth provider updated",
 	"audit_action_adminTestOAuthProvider": "OAuth provider tested",
+	"audit_action_adminEnableAssistant": "Assistant turned on",
+	"audit_action_adminDisableAssistant": "Assistant turned off",
 	"audit_action_adminTriggerJob": "Job triggered",
 	"audit_action_adminPauseJob": "Job paused",
 	"audit_action_adminResumeJob": "Job resumed",

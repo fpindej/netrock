@@ -35,7 +35,7 @@ internal static class ProblemFactory
         {
             Status = statusCode,
             Title = ReasonPhrases.GetReasonPhrase(statusCode),
-            Type = $"https://tools.ietf.org/html/rfc9110#section-15.5.{statusCode - 399}"
+            Type = ToTypeUri(statusCode)
         };
 
         if (error is not null)
@@ -91,12 +91,20 @@ internal static class ProblemFactory
             : reasonPhrase.Replace(' ', '_').Replace('-', '_').ToLowerInvariant();
     }
 
+    /// <summary>
+    /// Links the RFC section that defines the status: 424 comes from RFC 4918, the others from RFC 9110 15.5.
+    /// </summary>
+    private static string ToTypeUri(int statusCode) => statusCode == StatusCodes.Status424FailedDependency
+        ? "https://www.rfc-editor.org/rfc/rfc4918#section-11.4"
+        : $"https://tools.ietf.org/html/rfc9110#section-15.5.{statusCode - 399}";
+
     private static int ToStatusCode(ErrorType? errorType) => errorType switch
     {
         ErrorType.Validation => StatusCodes.Status400BadRequest,
         ErrorType.Unauthorized => StatusCodes.Status401Unauthorized,
         ErrorType.NotFound => StatusCodes.Status404NotFound,
         ErrorType.Forbidden => StatusCodes.Status403Forbidden,
+        ErrorType.DependencyFailed => StatusCodes.Status424FailedDependency,
         _ => StatusCodes.Status400BadRequest
     };
 }

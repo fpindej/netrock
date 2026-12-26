@@ -26,3 +26,5 @@ export type Job = components['schemas']['RecurringJobResponse'];
 export type JobDetail = components['schemas']['RecurringJobDetailResponse'];
 export type JobExecution = components['schemas']['JobExecutionResponse'];
 export type OAuthProviderConfig = components['schemas']['OAuthProviderConfigResponse'];
+export type AssistantSettings = components['schemas']['AssistantSettingsResponse'];
+export type AssistantAvailability = components['schemas']['AssistantAvailability'];

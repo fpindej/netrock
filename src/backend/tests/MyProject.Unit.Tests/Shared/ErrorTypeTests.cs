@@ -29,10 +29,16 @@ public class ErrorTypeTests
     }
 
     [Fact]
-    public void ShouldHaveExactlyFourValues()
+    public void DependencyFailed_ShouldHaveValue4()
+    {
+        Assert.Equal(4, (int)ErrorType.DependencyFailed);
+    }
+
+    [Fact]
+    public void ShouldHaveExactlyFiveValues()
     {
         var values = Enum.GetValues<ErrorType>();
 
-        Assert.Equal(4, values.Length);
+        Assert.Equal(5, values.Length);
     }
 }

@@ -1,0 +1,51 @@
+{
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+
+	"meta_adminAssistant_title": "Asistent",
+	"meta_adminAssistant_description": "Zapněte nebo vypněte asistenta nápovědy, který jen odpovídá.",
+
+	"nav_adminAssistant": "Asistent",
+
+	"assistant_help_title": "Zeptejte se na nápovědu",
+	"assistant_help_description": "Zeptejte se, jak v aplikaci něco udělat. Odpovědi píše model AI a mohou být chybné.",
+	"assistant_help_questionLabel": "Vaše otázka",
+	"assistant_help_questionPlaceholder": "Například: jak zapnu dvoufázové ověření?",
+	"assistant_help_characterCount": "{count} z {max} znaků",
+	"assistant_help_context": "Stránka: {label}",
+	"assistant_help_removeContext": "Neposílat název stránky",
+	"assistant_help_privacy": "Odesílá se jen vaše otázka, váš jazyk a výše uvedený název stránky. Nic o vašem účtu se nesdílí ani neukládá.",
+	"assistant_help_privacyWithoutContext": "Odesílá se jen vaše otázka a váš jazyk. Nic o vašem účtu se nesdílí ani neukládá.",
+	"assistant_help_ask": "Zeptat se",
+	"assistant_help_asking": "Ptám se...",
+	"assistant_help_cancel": "Zrušit",
+	"assistant_help_cancelled": "Otázka byla zrušena. Odpověď nepřišla.",
+	"assistant_help_answerTitle": "Odpověď",
+	"assistant_help_attribution": "Odpověděl model {model}. Odpovědi AI mohou být chybné, důležité kroky si ověřte.",
+	"assistant_help_error": "Asistent nedokázal odpovědět. Zkuste to prosím znovu.",
+	"assistant_help_errorTitle": "Bez odpovědi",
+
+	"admin_assistant_title": "Asistent",
+	"admin_assistant_description": "Zapněte nebo vypněte asistenta nápovědy pro všechny, bez nového nasazení.",
+	"admin_assistant_switchLabel": "Asistent nápovědy",
+	"admin_assistant_switchDescription": "Uživatelé s oprávněním assistant.use se mohou v Nastavení ptát na nápovědu k aplikaci.",
+	"admin_assistant_status_available": "Zapnuto. Uživatelé s oprávněním se mohou ptát.",
+	"admin_assistant_status_turnedOff": "Vypnuto. Uživatelé asistenta nevidí a poskytovateli se nic neodesílá.",
+	"admin_assistant_status_notConfigured": "Nedostupné: na serveru není nastaven klíč ani model poskytovatele.",
+	"admin_assistant_status_disabledByEnvironment": "Nedostupné: konfigurace serveru asistenta zakazuje. Tento přepínač ji nemůže přebít.",
+	"admin_assistant_switchStoredOn": "Přepínač je zapnutý, ale nemá účinek, dokud konfigurace serveru asistenta nepovolí.",
+	"admin_assistant_model": "Model: {model}",
+	"admin_assistant_lastChanged": "Naposledy změněno {date}",
+	"admin_assistant_dataSent": "Každá otázka posílá poskytovateli jen text otázky, jazyk uživatele a název stránky. Otázky ani odpovědi se neukládají ani nelogují.",
+	"admin_assistant_turnedOn": "Asistent zapnut",
+	"admin_assistant_turnedOff": "Asistent vypnut",
+	"admin_assistant_saveError": "Přepínač asistenta se nepodařilo změnit",
+
+	"error_assistant_notAvailable": "Asistent teď není dostupný.",
+	"error_assistant_providerFailed": "Služba asistenta nedokázala odpovědět. Zkuste to prosím později.",
+	"error_assistant_providerTimeout": "Asistentovi trvala odpověď příliš dlouho. Zkuste to prosím znovu.",
+	"error_assistant_noAnswer": "Asistent na tuto otázku nedokázal odpovědět. Zkuste ji položit jinak.",
+	"error_assistant_disabledByEnvironment": "Konfigurace serveru asistenta zakazuje, proto ho zde nelze zapnout.",
+	"error_assistant_notConfigured": "Před zapnutím asistenta nastavte na serveru klíč a model poskytovatele.",
+
+	"serverError_failedToLoadAssistantSettings": "Nastavení asistenta se nepodařilo načíst"
+}

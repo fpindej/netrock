@@ -496,6 +496,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/assistant/status': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Gets whether the assistant can answer the caller right now.
+		 * @description Reads the server configuration and the runtime switch; never contacts the provider. Clients show
+		 *     no assistant entry point while isAvailable is false.
+		 */
+		get: operations['Assistant_GetStatus'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assistant/help': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Asks the assistant one product help question.
+		 * @description Sends only the question, the locale and the optional route label to the configured provider, with
+		 *     fixed product help instructions. Nothing is stored. The answer is untrusted plain text: render it as
+		 *     text. An answer produced while the assistant was turned off is discarded.
+		 */
+		post: operations['Assistant_AskForHelp'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users': {
 		parameters: {
 			query?: never;
@@ -902,6 +945,32 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/assistant': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Gets the assistant switch and the reason the assistant is unavailable, if any.
+		 * @description The switch is read fresh from the database. A read failure reports the switch as off.
+		 */
+		get: operations['AssistantSettings_GetAssistantSettings'];
+		/**
+		 * Turns the assistant on or off for every user.
+		 * @description Takes effect on the next request on every API instance, and an answer still in flight when the
+		 *     assistant is turned off is discarded. Turning it on is refused while the server configuration
+		 *     disables the assistant or lacks a provider key or model. A change is audited.
+		 */
+		put: operations['AssistantSettings_UpdateAssistantSettings'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/jobs': {
 		parameters: {
 			query?: never;
@@ -1194,6 +1263,15 @@ export interface components {
 			/** @description Whether the user has two-factor authentication enabled. */
 			twoFactorEnabled: boolean;
 		};
+		/** @description A product help question. Carries only what the user chose to send: no account data, page contents or URLs. */
+		AskForHelpRequest: {
+			/** @description The question, 1 to 1000 characters. */
+			question?: string;
+			/** @description The language to answer in, as a BCP 47 tag such as "en" or "cs". */
+			locale?: string;
+			/** @description A short, human-readable name of the page the question is about (for example "Settings"), or null. Never a URL. */
+			routeLabel?: null | string;
+		};
 		/** @description Request to assign a role to a user. */
 		AssignRoleRequest: {
 			/** @description The name of the role to assign. */
@@ -1270,6 +1348,36 @@ export interface components {
 			 *     later versions may add values, so treat a value you do not know as locked.
 			 */
 			lockReason?: null | components['schemas']['RoleAssignmentLockReason'];
+		};
+		/** @description An assistant answer with model attribution. */
+		AssistantAnswerResponse: {
+			/** @description The answer as plain text. Untrusted model output: render it as text, never as HTML or Markdown. */
+			answer: string;
+			/** @description The model that wrote the answer, for attribution. */
+			model: string;
+		};
+		/** @enum {string} */
+		AssistantAvailability: 'Available' | 'DisabledByEnvironment' | 'NotConfigured' | 'TurnedOff';
+		/** @description The runtime assistant switch and why the assistant is or is not available. */
+		AssistantSettingsResponse: {
+			/** @description The stored switch. False when it was never set or cannot be read. */
+			isEnabled: boolean;
+			/** @description The effective availability for users. The environment wins over the switch: DisabledByEnvironment and NotConfigured apply whatever the switch says. */
+			availability: components['schemas']['AssistantAvailability'];
+			/** @description The configured model, or null when no provider is configured. */
+			model?: null | string;
+			/**
+			 * Format: date-time
+			 * @description When the switch last changed (UTC), or null when it was never set.
+			 */
+			updatedAt?: null | string;
+		};
+		/** @description Whether the assistant can answer the caller right now. */
+		AssistantStatusResponse: {
+			/** @description Whether the assistant is available. When false, clients show no assistant entry point. */
+			isAvailable: boolean;
+			/** @description The model that answers when available, for attribution; otherwise null. */
+			model?: null | string;
 		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {
@@ -1989,6 +2097,11 @@ export interface components {
 		TwoFactorVerifySetupResponse: {
 			/** @description The one-time recovery codes. Each code can only be used once. Store them securely. */
 			recoveryCodes: string[];
+		};
+		/** @description Request body for turning the assistant on or off. */
+		UpdateAssistantSettingsRequest: {
+			/** @description Whether the assistant should be on. */
+			isEnabled?: boolean;
 		};
 		/** @description Request body for creating or updating an OAuth provider's configuration. */
 		UpdateOAuthProviderRequest: {
@@ -3695,6 +3808,132 @@ export interface operations {
 			};
 		};
 	};
+	Assistant_GetStatus: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the assistant availability */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantStatusResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	Assistant_AskForHelp: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description The question, locale and optional route label */
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AskForHelpRequest'];
+			};
+		};
+		responses: {
+			/** @description Returns the answer */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantAnswerResponse'];
+				};
+			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the assistant is disabled, not configured or turned off (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer) */
+			424: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
 	Admin_ListUsers: {
 		parameters: {
 			query?: {
@@ -5136,6 +5375,112 @@ export interface operations {
 			};
 			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantSettings_GetAssistantSettings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the assistant settings */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantSettingsResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantSettings_UpdateAssistantSettings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description The new switch state */
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UpdateAssistantSettingsRequest'];
+			};
+		};
+		responses: {
+			/** @description Assistant switch updated */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If validation fails (validation_failed), the server configuration disables the assistant (assistant_disabled_by_environment), or no provider key or model is configured (assistant_not_configured) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
 				headers: {
 					[name: string]: unknown;
 				};

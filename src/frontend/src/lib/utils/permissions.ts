@@ -27,6 +27,12 @@ export const Permissions = {
 	},
 	Audit: {
 		View: 'audit.view'
+	},
+	Assistant: {
+		Use: 'assistant.use'
+	},
+	AssistantSettings: {
+		Manage: 'assistant_settings.manage'
 	}
 } as const;
 

@@ -44,6 +44,7 @@ internal static class RateLimiterExtensions
             AddIpPolicy(opt, RateLimitPolicies.Auth, rateLimitOptions.Auth);
             AddUserPolicy(opt, RateLimitPolicies.Sensitive, rateLimitOptions.Sensitive);
             AddUserPolicy(opt, RateLimitPolicies.AdminMutations, rateLimitOptions.AdminMutations);
+            AddUserPolicy(opt, RateLimitPolicies.Assistant, rateLimitOptions.Assistant);
         });
 
         return services;

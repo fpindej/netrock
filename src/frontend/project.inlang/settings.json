@@ -16,7 +16,8 @@
 			"./src/messages/{locale}/audit.json",
 			"./src/messages/{locale}/2fa.json",
 			"./src/messages/{locale}/oauth.json",
-			"./src/messages/{locale}/avatars.json"
+			"./src/messages/{locale}/avatars.json",
+			"./src/messages/{locale}/assistant.json"
 		]
 	}
 }
