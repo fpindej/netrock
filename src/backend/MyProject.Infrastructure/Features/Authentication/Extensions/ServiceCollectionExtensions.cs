@@ -18,6 +18,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
+using MyProject.Infrastructure.Telemetry;
 
 namespace MyProject.Infrastructure.Features.Authentication.Extensions;
 
@@ -51,6 +52,8 @@ public static class ServiceCollectionExtensions
             services.ConfigureIdentity<TContext>(configuration);
             services.ConfigureJwtAuthentication(configuration);
 
+            services.AddMetrics();
+            services.AddSingleton<AuthenticationMetrics>();
             services.AddScoped<ITokenProvider, JwtTokenProvider>();
             services.AddScoped<ITokenSessionService, TokenSessionService>();
             services.AddScoped<EmailTokenService>();

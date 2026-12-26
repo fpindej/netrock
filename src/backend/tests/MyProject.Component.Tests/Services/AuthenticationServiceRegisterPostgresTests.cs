@@ -14,6 +14,7 @@ using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -146,7 +147,8 @@ public class AuthenticationServiceRegisterPostgresTests
             authOptions,
             emailOptions,
             Substitute.For<ILogger<AuthenticationService>>(),
-            context);
+            context,
+            new AuthenticationMetrics(new TestMeterFactory()));
     }
 
     /// <summary>Asserts on a fresh context that no user, role assignment or email token was left behind.</summary>

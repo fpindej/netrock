@@ -7,6 +7,7 @@ using MyProject.Infrastructure.Features.Jobs.Examples;
 using MyProject.Infrastructure.Features.Jobs.Options;
 using MyProject.Infrastructure.Features.Jobs.RecurringJobs;
 using MyProject.Infrastructure.Features.Jobs.Services;
+using MyProject.Infrastructure.Telemetry;
 
 namespace MyProject.Infrastructure.Features.Jobs.Extensions;
 
@@ -36,6 +37,10 @@ public static class ServiceCollectionExtensions
                 .BindConfiguration(JobSchedulingOptions.SectionName)
                 .ValidateDataAnnotations()
                 .ValidateOnStart();
+
+            // Before the early return, like the options: the dispatcher resolves it whenever it runs a job
+            services.AddMetrics();
+            services.AddSingleton<JobMetrics>();
 
             var options = configuration
                 .GetSection(JobSchedulingOptions.SectionName)

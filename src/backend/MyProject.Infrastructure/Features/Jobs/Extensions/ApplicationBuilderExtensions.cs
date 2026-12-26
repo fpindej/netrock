@@ -11,6 +11,7 @@ using MyProject.Infrastructure.Features.Jobs.Services;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Logging;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Infrastructure.Tenancy;
 using Serilog.Context;
 
@@ -174,6 +175,7 @@ public static class ApplicationBuilderExtensions
     /// the job definition. Recurring jobs are trusted platform work and run outside any request.
     /// Every event logged from then on in the job's async flow, by the dispatcher or the job, carries
     /// <see cref="LogPropertyNames.ActorScope"/> <see cref="ActorScopes.System"/>.
+    /// Each execution of a registered job is recorded in <see cref="JobMetrics"/>.
     /// </summary>
     /// <param name="rootServiceProvider">The root provider to create the job's DI scope from.</param>
     /// <param name="jobId">The job identifier to resolve and execute.</param>
@@ -195,6 +197,9 @@ public static class ApplicationBuilderExtensions
             return;
         }
 
+        // Only a registered definition is measured, so the job_id tag stays within the ids chosen in code
+        var metrics = rootServiceProvider.GetRequiredService<JobMetrics>();
+
         logger.LogInformation("Executing job '{JobId}'", jobId);
         var stopwatch = Stopwatch.StartNew();
 
@@ -202,11 +207,13 @@ public static class ApplicationBuilderExtensions
         {
             await job.ExecuteAsync();
             stopwatch.Stop();
+            metrics.ExecutionFinished(job.JobId, stopwatch.Elapsed, succeeded: true);
             logger.LogInformation("Job '{JobId}' completed in {ElapsedMs}ms", jobId, stopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex)
         {
             stopwatch.Stop();
+            metrics.ExecutionFinished(job.JobId, stopwatch.Elapsed, succeeded: false);
             logger.LogError(ex, "Job '{JobId}' failed after {ElapsedMs}ms", jobId, stopwatch.ElapsedMilliseconds);
             throw;
         }

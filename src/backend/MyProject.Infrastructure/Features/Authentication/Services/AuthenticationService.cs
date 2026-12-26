@@ -17,6 +17,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
@@ -36,7 +37,8 @@ internal class AuthenticationService(
     IOptions<AuthenticationOptions> authenticationOptions,
     IOptions<EmailOptions> emailOptions,
     ILogger<AuthenticationService> logger,
-    MyProjectDbContext dbContext) : IAuthenticationService
+    MyProjectDbContext dbContext,
+    AuthenticationMetrics metrics) : IAuthenticationService
 {
     private readonly AuthenticationOptions.TwoFactorOptions _twoFactorOptions = authenticationOptions.Value.TwoFactor;
     private readonly AuthenticationOptions.EmailTokenOptions _emailTokenOptions = authenticationOptions.Value.EmailToken;
@@ -78,6 +80,7 @@ internal class AuthenticationService(
             // Burn a password verification so response timing does not reveal whether the account exists
             BurnDummyPasswordVerification(password);
 
+            metrics.LoginFailed(LoginFailureReason.UnknownUser);
             await auditService.LogAsync(AuditActions.LoginFailure,
                 metadata: JsonSerializer.Serialize(new { attemptedEmail = PiiMasker.MaskEmail(username) }),
                 ct: CancellationToken.None);
@@ -91,6 +94,7 @@ internal class AuthenticationService(
             // from a wrong-password attempt, then return the same generic failure.
             BurnDummyPasswordVerification(password);
 
+            metrics.LoginFailed(LoginFailureReason.NoPassword);
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
@@ -103,6 +107,7 @@ internal class AuthenticationService(
             // verification keeps the timing of the wrong-password path. The owner was emailed when the lock began.
             BurnDummyPasswordVerification(password);
 
+            metrics.LoginFailed(LoginFailureReason.AccountLocked);
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
                 metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
@@ -120,6 +125,8 @@ internal class AuthenticationService(
         {
             // The account was not locked before this attempt, so this failure tripped the lockout:
             // the one transition that notifies the owner, never each later attempt
+            metrics.LoginFailed(LoginFailureReason.WrongPassword);
+            metrics.LockoutTriggered(LockoutMethod.Password);
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
                 metadata: JsonSerializer.Serialize(new { reason = "lockout_triggered" }), ct: CancellationToken.None);
 
@@ -131,6 +138,7 @@ internal class AuthenticationService(
 
         if (!signInResult.Succeeded)
         {
+            metrics.LoginFailed(LoginFailureReason.WrongPassword);
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
@@ -179,6 +187,7 @@ internal class AuthenticationService(
         // retry with an old password gets.
         async Task<Result<LoginOutput>> RejectChangedAccountAsync()
         {
+            metrics.LoginFailed(LoginFailureReason.AccountChanged);
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
                 metadata: JsonSerializer.Serialize(new { reason = AccountChangedReason }), ct: CancellationToken.None);
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
@@ -189,7 +198,7 @@ internal class AuthenticationService(
     public async Task<Result<AuthenticationOutput>> CompleteTwoFactorLoginAsync(
         string challengeToken, string code, bool useCookies, CancellationToken cancellationToken = default)
     {
-        var challengeResult = await ReserveChallengeAttemptAsync(challengeToken, cancellationToken);
+        var challengeResult = await ReserveChallengeAttemptAsync(challengeToken, TwoFactorMethod.Authenticator, cancellationToken);
         if (!challengeResult.IsSuccess)
         {
             return Result<AuthenticationOutput>.Failure(challengeResult.Error ?? ErrorMessages.TwoFactor.ChallengeNotFound, challengeResult.ErrorType ?? ErrorType.Unauthorized);
@@ -199,12 +208,13 @@ internal class AuthenticationService(
         var user = await userManager.FindByIdAsync(challenge.UserId.ToString());
         if (user is null)
         {
+            metrics.TwoFactorFailed(TwoFactorMethod.Authenticator, TwoFactorFailureReason.UserNotFound);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         if (await userManager.IsLockedOutAsync(user))
         {
-            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.InvalidCode);
+            return await RejectLockedOutTwoFactorAsync(challenge, TwoFactorMethod.Authenticator, ErrorMessages.TwoFactor.InvalidCode);
         }
 
         var isValid = await userManager.VerifyTwoFactorTokenAsync(
@@ -212,20 +222,20 @@ internal class AuthenticationService(
 
         if (!isValid)
         {
-            return await RejectWrongCodeAsync(user, ErrorMessages.TwoFactor.InvalidCode);
+            return await RejectWrongCodeAsync(user, TwoFactorMethod.Authenticator, ErrorMessages.TwoFactor.InvalidCode);
         }
 
         // Not cancellable from here: the code was accepted, so either this request or the one that used the challenge
         // first signs in, and both are audited
         if (!await TryClaimChallengeAsync(challenge))
         {
-            return await RejectChallengeAsync(challenge, "challenge_already_used");
+            return await RejectChallengeAsync(challenge, TwoFactorMethod.Authenticator, TwoFactorFailureReason.ChallengeAlreadyUsed, "challenge_already_used");
         }
 
         var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
         if (tokens is null)
         {
-            return await RejectChallengeAsync(challenge, AccountChangedReason);
+            return await RejectChallengeAsync(challenge, TwoFactorMethod.Authenticator, TwoFactorFailureReason.AccountChanged, AccountChangedReason);
         }
 
         await ResetFailedAttemptsAsync(user);
@@ -238,7 +248,7 @@ internal class AuthenticationService(
     public async Task<Result<AuthenticationOutput>> CompleteTwoFactorRecoveryLoginAsync(
         string challengeToken, string recoveryCode, bool useCookies, CancellationToken cancellationToken = default)
     {
-        var challengeResult = await ReserveChallengeAttemptAsync(challengeToken, cancellationToken);
+        var challengeResult = await ReserveChallengeAttemptAsync(challengeToken, TwoFactorMethod.RecoveryCode, cancellationToken);
         if (!challengeResult.IsSuccess)
         {
             return Result<AuthenticationOutput>.Failure(challengeResult.Error ?? ErrorMessages.TwoFactor.ChallengeNotFound, challengeResult.ErrorType ?? ErrorType.Unauthorized);
@@ -248,12 +258,13 @@ internal class AuthenticationService(
         var user = await userManager.FindByIdAsync(challenge.UserId.ToString());
         if (user is null)
         {
+            metrics.TwoFactorFailed(TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.UserNotFound);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
         if (await userManager.IsLockedOutAsync(user))
         {
-            return await RejectLockedOutTwoFactorAsync(challenge, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
+            return await RejectLockedOutTwoFactorAsync(challenge, TwoFactorMethod.RecoveryCode, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
         }
 
         var redeemResult = await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode);
@@ -267,9 +278,10 @@ internal class AuthenticationService(
             await DiscardUnsavedUserEditAsync(user);
             if (isWrongCode)
             {
-                return await RejectWrongCodeAsync(user, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
+                return await RejectWrongCodeAsync(user, TwoFactorMethod.RecoveryCode, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
             }
 
+            metrics.TwoFactorFailed(TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.CodeNotSaved);
             await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.RecoveryCodeInvalid, ErrorType.Unauthorized);
         }
@@ -279,13 +291,13 @@ internal class AuthenticationService(
 
         if (!await TryClaimChallengeAsync(challenge))
         {
-            return await RejectChallengeAsync(challenge, "challenge_already_used");
+            return await RejectChallengeAsync(challenge, TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.ChallengeAlreadyUsed, "challenge_already_used");
         }
 
         var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
         if (tokens is null)
         {
-            return await RejectChallengeAsync(challenge, AccountChangedReason);
+            return await RejectChallengeAsync(challenge, TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.AccountChanged, AccountChangedReason);
         }
 
         await ResetFailedAttemptsAsync(user);
@@ -768,7 +780,8 @@ internal class AuthenticationService(
     /// attempt before the code is checked, so that parallel requests cannot check more codes than the limit allows.
     /// Returns a distinct error for each rejection reason.
     /// </summary>
-    private async Task<Result<TwoFactorChallenge>> ReserveChallengeAttemptAsync(string plainToken, CancellationToken cancellationToken)
+    private async Task<Result<TwoFactorChallenge>> ReserveChallengeAttemptAsync(
+        string plainToken, TwoFactorMethod method, CancellationToken cancellationToken)
     {
         var hashedToken = HashHelper.Sha256(plainToken);
         var challenge = await dbContext.TwoFactorChallenges
@@ -782,6 +795,10 @@ internal class AuthenticationService(
                 || challenge.IsUsed
                 || challenge.ExpiresAt < timeProvider.GetUtcNow().UtcDateTime)
             {
+                metrics.TwoFactorFailed(method, challenge is { IsUsed: true }
+                    ? TwoFactorFailureReason.ChallengeAlreadyUsed
+                    : TwoFactorFailureReason.ChallengeInvalid);
+
                 if (challenge is { IsUsed: true })
                 {
                     // Also after a revocation closed the challenge: whoever holds it knew the password
@@ -795,6 +812,7 @@ internal class AuthenticationService(
 
             if (challenge.FailedAttempts >= _twoFactorOptions.MaxChallengeAttempts)
             {
+                metrics.TwoFactorFailed(method, TwoFactorFailureReason.ChallengeLocked);
                 await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId, ct: CancellationToken.None);
                 return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeLocked, ErrorType.Unauthorized);
             }
@@ -847,8 +865,10 @@ internal class AuthenticationService(
 
     // The code was accepted, but the challenge was already used (or deleted) when this request tried to claim it, or the
     // account changed before the tokens were saved. Either way the user has to sign in again.
-    private async Task<Result<AuthenticationOutput>> RejectChallengeAsync(TwoFactorChallenge challenge, string reason)
+    private async Task<Result<AuthenticationOutput>> RejectChallengeAsync(
+        TwoFactorChallenge challenge, TwoFactorMethod method, TwoFactorFailureReason metricReason, string reason)
     {
+        metrics.TwoFactorFailed(method, metricReason);
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
             metadata: JsonSerializer.Serialize(new { reason }), ct: CancellationToken.None);
         return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
@@ -856,9 +876,16 @@ internal class AuthenticationService(
 
     // A wrong code counts towards the account lockout like a wrong password, or signing in again with a known password
     // would give an unlimited number of guesses. The answer never tells that the account is now locked.
-    private async Task<Result<AuthenticationOutput>> RejectWrongCodeAsync(ApplicationUser user, Error invalidCodeError)
+    private async Task<Result<AuthenticationOutput>> RejectWrongCodeAsync(
+        ApplicationUser user, TwoFactorMethod method, Error invalidCodeError)
     {
         var lockoutBegan = (await CountFailedAttemptAsync(user)).IsLockedOut;
+        metrics.TwoFactorFailed(method, TwoFactorFailureReason.WrongCode);
+        if (lockoutBegan)
+        {
+            metrics.LockoutTriggered(method == TwoFactorMethod.RecoveryCode ? LockoutMethod.RecoveryCode : LockoutMethod.Authenticator);
+        }
+
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id,
             metadata: lockoutBegan ? JsonSerializer.Serialize(new { reason = "lockout_triggered" }) : null,
             ct: CancellationToken.None);
@@ -873,8 +900,9 @@ internal class AuthenticationService(
 
     // Answers and audits like a wrong code. The attempt is already counted, so the challenge limit cannot reveal lockout.
     private async Task<Result<AuthenticationOutput>> RejectLockedOutTwoFactorAsync(
-        TwoFactorChallenge challenge, Error invalidCodeError)
+        TwoFactorChallenge challenge, TwoFactorMethod method, Error invalidCodeError)
     {
+        metrics.TwoFactorFailed(method, TwoFactorFailureReason.AccountLocked);
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
             metadata: JsonSerializer.Serialize(new { reason = "account_locked" }), ct: CancellationToken.None);
         return Result<AuthenticationOutput>.Failure(invalidCodeError, ErrorType.Unauthorized);
