@@ -53,7 +53,7 @@
 			!!confirming ||
 			userLimit !== config.userLimit ||
 			deploymentLimit !== config.deploymentLimit ||
-			(!firstConnection && changed)
+			changed
 	);
 	let keyProvider = $derived(firstConnection ? provider : config.provider);
 	let canSaveKey = $derived(
@@ -194,7 +194,7 @@
 						</div>{/if}
 				</div>
 				<ModelCostWarning {model} />
-				{#if firstConnection && valid}{@render keyForm()}{/if}
+				{#if firstConnection && valid}{@render keyForm()}{:else if firstConnection && provider}{@render cancelSetup()}{/if}
 				{#if valid && config.modelGrants && (!setup || grants.length)}
 					<p class="[overflow-wrap:anywhere] text-muted-foreground">
 						{m.admin_assistant_requires({
@@ -226,6 +226,21 @@
 			{:else}<p>{m.admin_assistant_empty()}</p>{/if}
 		</Card.Content>
 	</Card.Root>
+{/snippet}
+
+{#snippet cancelSetup()}
+	<Button
+		type="button"
+		class="h-11"
+		variant="outline"
+		disabled={busy}
+		onclick={() => {
+			choose('');
+			document.getElementById('assistant-provider')?.focus();
+		}}
+	>
+		{m.common_cancel()}
+	</Button>
 {/snippet}
 
 {#snippet keyForm()}
@@ -270,6 +285,7 @@
 			>
 				{firstConnection ? m.admin_assistant_saveFirst() : m.admin_assistant_rotate()}
 			</Button>
+			{#if firstConnection}{@render cancelSetup()}{/if}
 			{#if config.canRestoreEnvironmentKey}
 				<Button
 					variant="secondary"

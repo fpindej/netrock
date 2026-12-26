@@ -395,6 +395,39 @@ it.each([false, true])(
 	}
 );
 
+it('preserves the saved personal-key policy after a conflict', async () => {
+	vi.spyOn(browserClient, 'PUT').mockResolvedValue({
+		response: new Response(null, { status: 409 }),
+		error: { status: 409, code: 'assistant_configuration_conflict' }
+	} as Awaited<ReturnType<typeof browserClient.PUT>>);
+	const error = vi.spyOn(toast, 'error').mockReturnValue('error');
+	const screen = await show();
+	const toggle = screen.getByRole('switch', { name: m.admin_assistant_personalToggle() });
+	await toggle.click();
+	expect(error).toHaveBeenCalledWith(m.error_assistant_configurationConflict());
+	await expect.element(toggle).toHaveAttribute('aria-checked', 'false');
+	await expect.element(toggle).toBeEnabled();
+});
+
+it('protects the first provider selection until the administrator cancels', async () => {
+	const put = vi.spyOn(browserClient, 'PUT');
+	const initial = { ...config, provider: '', selectedModel: '', hasKey: false, keyProviders: [] };
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: false, availability: 'NotConfigured', configuration: initial }
+	});
+	const picker = screen.getByLabelText(m.admin_assistant_provider(), { exact: true });
+	await picker.click();
+	await userEvent.keyboard('{Home}{Enter}');
+	const toggle = screen.getByRole('switch', { name: m.admin_assistant_personalToggle() });
+	await expect.element(toggle).toBeDisabled();
+	await expect.element(toggle).toHaveAccessibleDescription(m.admin_assistant_personalPending());
+	await screen.getByRole('button', { name: m.common_cancel() }).click();
+	await expect.element(picker).toHaveFocus();
+	await expect.element(toggle).toBeEnabled();
+	expect(put).not.toHaveBeenCalled();
+});
+
 it('explains the server restriction on personal credentials', async () => {
 	const initial = { ...config, canEnablePersonalKeys: false };
 	const screen = await render(AssistantConfiguration, {

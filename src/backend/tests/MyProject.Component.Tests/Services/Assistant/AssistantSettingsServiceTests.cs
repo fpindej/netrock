@@ -455,6 +455,24 @@ public class AssistantSettingsServiceTests : IDisposable
         }, default);
 
     [Fact]
+    public async Task PersonalKeysSwitch_Off_StopsInFlightDeploymentAnswer()
+    {
+        var sut = CreateSut(new AssistantOptions
+        {
+            Enabled = true,
+            AllowPersonalKeys = true,
+            ApiKey = "shared-key",
+            Model = "standard"
+        });
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        Assert.True((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
+        Assert.True(await sut.IsTurnedOnAsync(default));
+
+        Assert.True((await SetPersonalKeysAsync(sut, false)).IsSuccess);
+        Assert.False(await sut.IsTurnedOnAsync(default));
+    }
+
+    [Fact]
     public async Task PersonalKeysSwitch_RapidOffOn_StopsInFlightPersonalAnswerAndAuditsWithoutSecrets()
     {
         var (sut, personal) = PersonalOnly(true);
@@ -525,7 +543,9 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.True((await SetPersonalKeysAsync(sut, true)).IsSuccess);
         Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
         Assert.True((await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
-        Assert.Equal(["standard"], (await sut.GetStatusAsync(default)).PersonalModels?["Default"]);
+        var models = (await sut.GetStatusAsync(default)).PersonalModels;
+        Assert.NotNull(models);
+        Assert.Equal(["standard"], models["Default"]);
     }
 
     [Fact]
