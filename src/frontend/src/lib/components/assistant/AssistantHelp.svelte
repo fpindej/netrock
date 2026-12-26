@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ModelCostWarning from './ModelCostWarning.svelte';
 	import { Button } from '#lib/components/ui/button';
 	import { Label } from '#lib/components/ui/label';
 	import { Textarea } from '#lib/components/ui/textarea';
@@ -468,6 +469,7 @@
 					{m.assistant_chat_usage({ used: usedToday ?? status.usedToday, limit: status.userLimit })}
 				</span>
 			</div>
+			<ModelCostWarning model={choices[modelIndex]?.model} />
 			{#if failure && !last}<p role="alert" class="text-destructive">{failure}</p>{/if}
 		{/if}
 

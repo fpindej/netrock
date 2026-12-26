@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ModelCostWarning from './ModelCostWarning.svelte';
 	import { Permissions } from '#lib/utils/permissions.ts';
 	import { tick, untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
@@ -168,6 +169,7 @@
 							</Select.Root>
 						</div>{/if}
 				</div>
+				<ModelCostWarning {model} />
 				{#if setup && valid}{@render keyForm()}{/if}
 				{#if valid && config.modelGrants && (!setup || grants.length)}
 					<p class="[overflow-wrap:anywhere] text-muted-foreground">

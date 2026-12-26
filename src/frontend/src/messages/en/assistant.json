@@ -71,6 +71,7 @@
 	"admin_assistant_chooseProvider": "Select a provider",
 	"admin_assistant_chooseModel": "Select a model",
 	"admin_assistant_apiKey": "API key",
+	"assistant_model_costWarning": "This model can cost more per token than smaller models. Check pricing before sending.",
 	"admin_assistant_setupTitle": "Set up the assistant",
 	"admin_assistant_setupHint": "Choose a provider to see its models and enter your API key. After saving, you can turn on the assistant.",
 	"admin_assistant_firstKey": "This key is encrypted before storage. Saving it leaves chat off.",

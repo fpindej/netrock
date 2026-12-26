@@ -273,3 +273,26 @@ describe('AssistantHelp', () => {
 			.toBeInTheDocument();
 	});
 });
+
+it('warns about a higher-cost selection before sending and clears the warning for mini', async () => {
+	const screen = await render(AssistantHelp, {
+		status: {
+			isAvailable: true,
+			provider: 'OpenAI',
+			model: 'gpt-5.4-mini',
+			models: { OpenAI: ['gpt-5.4-mini', 'gpt-5.4'] },
+			usedToday: 0,
+			userLimit: 20,
+			historyEnabled: false,
+			toolsEnabled: false,
+			actionsEnabled: false
+		}
+	});
+	const picker = screen.getByRole('combobox', { name: 'Model' });
+	const warning = screen.getByText(/cost more per token/);
+	expect(warning.query()).toBeNull();
+	await picker.selectOptions('1');
+	await expect.element(warning).toBeVisible();
+	await picker.selectOptions('0');
+	expect(warning.query()).toBeNull();
+});
