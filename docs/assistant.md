@@ -58,3 +58,11 @@ Earlier releases derived the operator credential key from `Authentication__Exter
 Operator credentials, personal keys and conversation data use AES-256-GCM with separate HKDF purposes. Ownership, revision, timestamps and usage counters remain available for authorization, retention and quotas. Encryption protects stored content. A running API instance with the secret can decrypt it.
 
 **Changing the assistant encryption secret does not re-encrypt stored data.** Before rotating it, plan a tested migration of saved conversations and credentials or explicitly agree to discard them. Preserve the previous secret for rollback and recovery of older backups. Drain old API instances before switching secrets. Re-entering provider keys alone cannot recover saved history.
+
+## Local navigation and job controls
+
+Type “Open Settings” or “Take me to Jobs” to open a page available to your account. The assistant matches these commands locally. Page context for questions is the visible page label, which you can remove before sending. The model cannot follow links or execute commands.
+
+To inspect scheduled jobs, enable scheduling and set `Assistant__AllowTools=true`. Grant `assistant.use`, `assistant.tools` and `jobs.view`. Open the clock button in the assistant or type “inspect jobs”. The assistant lists up to 100 recurring jobs. Selecting a job shows its schedule, state and up to ten recent runs. Job data stays outside the model request and chat history.
+
+To allow pause and resume, also set `Assistant__AllowActions=true` and grant `assistant.actions` and `jobs.manage`. Both environment options default to off. Include the `AssistantActionApprovals` table in the upgrade migration. Review the job ID and effect before confirming. Cancelling leaves the schedule unchanged. Only the latest proposal for a user can be confirmed, once, within five minutes. The API checks the user, scope, connection revision, permissions and job state before execution. Audit events record the operation, job and outcome without the approval token.
