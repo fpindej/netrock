@@ -39,6 +39,10 @@ Use these Claude Code skills; run each as a slash command. For a full feature, c
 
 Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui` builds or polishes a UI surface with real-browser verification, `/create-pr` opens a PR, `/review-pr` reviews one. Type `/` to list them all (19, plus the template-only `/init-verify`). Conventions load from the path-scoped rules in [`.claude/rules/`](../.claude/rules/); see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
 
+## Design reference
+
+[docs/design/SPEC.md](design/SPEC.md) is the approved visual reference for every page: canvas, cards, page titles, sidebar, Home and the assistant. [workspace-study.html](design/workspace-study.html) is the study it describes, rendered in the four `study-*.png` images next to it with sample data only. Build new pages from the shared pieces that carry it (`PageHeader`, `ui/card`, `ui/button`, the semantic tokens in `themes.css`) and compare your screenshots with the study at 1440 before you call a page done.
+
 ## Customize appearance
 
 The [palette registry](../src/frontend/src/lib/config/palettes.ts) controls the choices in Settings → Appearance. Its first entry is the default for new visitors and for browsers that remember a removed palette. Move a different entry to the top to change the default. Keep just one entry to hide the picker and use a single brand. Light, Dark and System remain available.

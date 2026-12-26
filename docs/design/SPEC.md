@@ -2,6 +2,12 @@
 
 Use [the interactive study](workspace-study.html) to review the three permission levels and the assistant. The study uses sample data. Compare the running screen with the corresponding reference at 1440px, then check short viewports, narrow phones, both languages and both modes. Keep 14px body text and 44px touch targets.
 
+| Reference | What to check |
+| --- | --- |
+| [Member](study-member.png) · [Administrator](study-administrator.png) · [Operator](study-platform-operator.png) | Target content and proportions for each permission set |
+| [Assistant study](study-assistant.png) | Optional panel with sample data |
+| [Desktop](preview/home.png) · [Dark](preview/dark.png) · [Phone](preview/mobile.png) · [Sign-in](preview/login.png) | Current implementation with a local test account and the assistant disabled |
+
 ## Implementation order
 
 1. Review the sidebar, Home and sign-in together. Keep the approved layout stable as live data replaces the study figures.
@@ -34,7 +40,7 @@ Until #780 exposes the last job outcome, show paused jobs with a neutral value. 
 ## Home
 
 - Header: date in small muted text; "Good morning / afternoon / evening, {first name}"; one summary line with the most important true statement for this user. At the right, a white pill "Ask a question", only when the assistant is enabled for this user. The greeting must not visibly change after load.
-- Exactly three figure cards in one row (label, large value). No sparklines, icons or helper paragraphs.
+- Aim for three authorized figure cards in one row (label, large value). No sparklines, icons or helper paragraphs.
 - Then two cards, about 1.4 to 1: a recent list (four or five rows, text left, time right) and an action list (three or four rows with an accent arrow).
 
 | Audience | Summary (first that is true) | Figures | List | Actions |
@@ -44,9 +50,9 @@ Until #780 exposes the last job outcome, show paused jobs with a neutral value. 
 | Platform operator | a failing recurring job | Recurring jobs, Last run failed (red above 0), Providers | Recent activity (audit) | Platform: Review failed job, Open audit log, Manage providers |
 
 - The view follows permissions, never role names: platform permissions first, then administration, then member. Show one view per person. Keep additional destinations in the sidebar. With partial permissions, missing figures and actions are dropped and the rest fill the row.
-- An open account step (for example two-factor off) appears as the summary line with a link, with the same destination available from the account actions. There is no separate next-steps checklist.
+- An open account step (for example two-factor off) appears as the summary line with a link to the relevant setting. There is no separate next-steps checklist.
 - Real data only. A figure the API cannot supply is left out, never guessed from one page of results.
-- On phones: figures stay three across in compact form, then list, then actions. On wide screens cards grow and further rows sit beside each other; rows never stretch so far that label and value lose each other.
+- On phones: figures stay three across in compact form, then list, then actions. On wide screens cap the Home content at 76rem; rows never stretch so far that label and value lose each other.
 
 ## Other pages
 
@@ -57,3 +63,20 @@ Until #780 exposes the last job outcome, show paused jobs with a neutral value. 
 ## Assistant
 
 - Floating panel at the bottom right on desktop (about 400px wide, card radius, stronger shadow), full screen on phones. Header with mark, title, expand and close; muted disclosure line; the answer; suggested questions as grey pills; composer with accent border, a removable page chip on the left and "Read only" on the right.
+
+
+The platform switch defaults to off. Only an authorized operator can change it at runtime. Check access on the server for every request and stop active responses when disabled. This applies to personal credentials too. Search, navigation and native workflows remain usable independently.
+
+## Review a new workflow
+
+Before implementation, sketch the primary task at desktop and phone widths. Identify the data source, permission checks, empty view and recovery path. Reuse an existing pattern where it fits. Record unresolved product decisions on the issue.
+
+| Workflow | First view | Detail and recovery |
+| --- | --- | --- |
+| Users | Search, one invitation action, results and pagination | Preserve list position on return. Separate account details, roles, history and destructive actions. |
+| Roles | Ordered levels with ties and scope visible | Preview consequences before save. Support keyboard placement and recovery from stale edits. |
+| Platform | Jobs, audit and providers each have a focused list | Keep filters and scroll position. Distinguish current state from last outcome. |
+| Account | Profile, appearance, security and activity grouped by task | Support direct links to security and activity. Keep deletion separate. |
+| Authentication | Stable brand row and one form | Allow scrolling on short phones. Keep errors near fields and preserve safe input on retry. |
+
+Compare the implementation with the study at 1440px and attach sanitized evidence to the pull request. Include a narrow phone, a short landscape viewport and a dark example. Check English and Czech, keyboard focus, touch, reduced motion and all three palettes. Show the empty, failure and restricted-access cases relevant to the task. Record any unverified cases explicitly.
