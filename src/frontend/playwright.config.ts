@@ -16,6 +16,7 @@ export default defineConfig({
 	expect: { timeout: 10_000 },
 	reporter: process.env.CI ? [['list'], ['github']] : 'list',
 	use: {
+		actionTimeout: 15_000,
 		baseURL: environment.baseUrl,
 		locale: 'en-US',
 		contextOptions: { reducedMotion: 'reduce' },
