@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { TimelineContent } from '#lib/components/ui/timeline';
+	import * as m from '#lib/paraglide/messages';
 	import type { AuditEvent } from '#lib/types';
 	import { formatAuditDate, getAuditActionLabel, getAuditDescription } from '#lib/utils/audit.ts';
 
 	interface Props {
 		event: AuditEvent;
 		onclick: () => void;
+		/** Adds who performed the event, for lists that span users (the audit log). */
+		showActor?: boolean;
 	}
 
-	let { event, onclick }: Props = $props();
+	let { event, onclick, showActor = false }: Props = $props();
 </script>
 
 <!-- An audit trail row that opens the event detail. min-h-11 keeps a row without a description
@@ -23,5 +26,17 @@
 		title={getAuditActionLabel(event.action)}
 		timestamp={formatAuditDate(event.createdAt)}
 		description={getAuditDescription(event.action, event.metadata)}
-	/>
+	>
+		{#if showActor}
+			<!-- The full id is in the detail dialog. The last block tells rows apart: time-ordered
+			     (version 7) ids share their leading blocks across users created close together. -->
+			<p class="mt-1 truncate text-xs text-muted-foreground" title={event.userId ?? undefined}>
+				{#if event.userId}
+					{m.audit_log_actor({ id: event.userId.slice(-12) })}
+				{:else}
+					{m.audit_log_anonymousActor()}
+				{/if}
+			</p>
+		{/if}
+	</TimelineContent>
 </button>

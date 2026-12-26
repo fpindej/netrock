@@ -9,6 +9,74 @@ type TimelineVariant = 'default' | 'success' | 'destructive' | 'warning';
  */
 const HIDDEN_METADATA_KEYS: ReadonlySet<string> = new Set(['authorityScope']);
 
+/**
+ * Every audit action the backend writes, in the order the action filter lists them. Pinned to
+ * `AuditActions.cs` by `audit.test.ts`, so an action added there must be added here too.
+ */
+export const AUDIT_ACTIONS: readonly string[] = [
+	'LoginSuccess',
+	'LoginFailure',
+	'Logout',
+	'Register',
+	'PasswordChange',
+	'PasswordResetRequest',
+	'PasswordReset',
+	'EmailVerification',
+	'ResendVerificationEmail',
+	'ProfileUpdate',
+	'AccountDeletion',
+	'AdminCreateUser',
+	'AdminLockUser',
+	'AdminUnlockUser',
+	'AdminDeleteUser',
+	'AdminVerifyEmail',
+	'AdminSendPasswordReset',
+	'AdminAssignRole',
+	'AdminRemoveRole',
+	'AdminCreateRole',
+	'AdminUpdateRole',
+	'AdminDeleteRole',
+	'AdminSetRolePermissions',
+	'SystemRevokePlatformPermissions',
+	'AvatarUpload',
+	'AvatarRemove',
+	'TwoFactorEnabled',
+	'TwoFactorDisabled',
+	'TwoFactorLoginSuccess',
+	'TwoFactorLoginFailure',
+	'TwoFactorRecoveryCodesRegenerated',
+	'TwoFactorRecoveryCodeUsed',
+	'ExternalLoginSuccess',
+	'ExternalLoginFailure',
+	'ExternalAccountLinked',
+	'ExternalAccountUnlinked',
+	'ExternalAccountCreated',
+	'AdminUpdateOAuthProvider',
+	'AdminTestOAuthProvider',
+	'AdminTriggerJob',
+	'AdminPauseJob',
+	'AdminResumeJob',
+	'AdminRemoveJob',
+	'AdminRestoreJobs',
+	'AdminDisableTwoFactor',
+	'PasswordSet'
+];
+
+/** Every audit target type the backend writes (`AuditTargetTypes.cs`). */
+export const AUDIT_TARGET_TYPES: readonly string[] = ['User', 'Role'];
+
+/** Label of an audit target type, or the raw value for a type this client does not know. */
+export function getAuditTargetTypeLabel(targetType: string): string {
+	switch (targetType) {
+		case 'User':
+			return m.audit_targetType_user();
+		case 'Role':
+			return m.audit_targetType_role();
+		default:
+			return targetType;
+	}
+}
+
 export function getAuditActionLabel(action: string): string {
 	switch (action) {
 		case 'LoginSuccess':

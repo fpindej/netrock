@@ -1,0 +1,75 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Features.Audit;
+using MyProject.Application.Features.Audit.Dtos;
+using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Features.Audit.Services;
+
+namespace MyProject.Component.Tests.Services;
+
+/// <summary>
+/// The audit log query against a real PostgreSQL database, because InMemory neither translates the filters nor
+/// rejects a non-UTC <see cref="DateTime"/> for a <c>timestamptz</c> column.
+/// </summary>
+public class AuditServicePostgresTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+    [PostgresFact]
+    public async Task ListAuditEventsAsync_CombinedFiltersAndInclusiveRange_TranslateOnPostgres()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var time = new FakeTimeProvider(Start);
+        var sut = new AuditService(context, time, Substitute.For<ILogger<AuditService>>());
+        var actor = Guid.NewGuid();
+        var role = Guid.NewGuid();
+
+        for (var minute = 0; minute <= 3; minute++)
+        {
+            time.SetUtcNow(Start.AddMinutes(minute));
+            await sut.LogAsync(AuditActions.AdminSetRolePermissions, actor, AuditTargetTypes.Role, role);
+            await sut.LogAsync(AuditActions.AdminUpdateRole, actor, AuditTargetTypes.Role, role);
+        }
+
+        var result = await sut.ListAuditEventsAsync(new AuditEventFilterInput
+        {
+            ActorUserId = actor,
+            Action = AuditActions.AdminSetRolePermissions,
+            TargetEntityType = AuditTargetTypes.Role,
+            TargetEntityId = role,
+            From = Start.AddMinutes(1).UtcDateTime,
+            To = Start.AddMinutes(2).UtcDateTime,
+            PageNumber = 1,
+            PageSize = 10
+        });
+
+        Assert.Equal(2, result.TotalCount);
+        Assert.Equal(
+            [Start.AddMinutes(2).UtcDateTime, Start.AddMinutes(1).UtcDateTime],
+            result.Events.Select(e => e.CreatedAt));
+    }
+
+    [PostgresFact]
+    public async Task ListAuditEventsAsync_EqualTimestamps_PagesWithoutOverlap()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var sut = new AuditService(context, new FakeTimeProvider(Start), Substitute.For<ILogger<AuditService>>());
+
+        for (var i = 0; i < 5; i++)
+        {
+            await sut.LogAsync(AuditActions.Logout, Guid.NewGuid());
+        }
+
+        var seen = new List<Guid>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var result = await sut.ListAuditEventsAsync(new AuditEventFilterInput { PageNumber = page, PageSize = 2 });
+            seen.AddRange(result.Events.Select(e => e.Id));
+        }
+
+        Assert.Equal(5, seen.Distinct().Count());
+        Assert.Equal(seen.OrderDescending(), seen);
+    }
+}

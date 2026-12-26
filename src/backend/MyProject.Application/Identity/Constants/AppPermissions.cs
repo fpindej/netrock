@@ -102,6 +102,19 @@ public static class AppPermissions
     }
 
     /// <summary>
+    /// Audit log permissions.
+    /// </summary>
+    [PermissionScope(RoleScope.Platform)]
+    public static class Audit
+    {
+        /// <summary>
+        /// View the audit log across all users. Platform scope: the log spans every account, so it
+        /// bypasses the per-user rank check that guards a single user's audit trail.
+        /// </summary>
+        public const string View = "audit.view";
+    }
+
+    /// <summary>
     /// Every permission discovered from the nested classes. Declared before the members derived
     /// from it, because static field initializers run in textual order.
     /// </summary>

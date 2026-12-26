@@ -1,4 +1,4 @@
-import { Clock, KeyRound, Shield, Users, type LucideIcon } from '@lucide/svelte';
+import { Clock, KeyRound, ScrollText, Shield, Users, type LucideIcon } from '@lucide/svelte';
 import type { AdminRouteKey } from '#lib/config';
 import * as m from '#lib/paraglide/messages';
 
@@ -17,5 +17,6 @@ export const adminPageNav: Record<AdminRouteKey, AdminPageNav> = {
 	users: { label: m.nav_adminUsers, icon: Users },
 	roles: { label: m.nav_adminRoles, icon: Shield },
 	jobs: { label: m.nav_adminJobs, icon: Clock },
-	oauthProviders: { label: m.nav_adminOAuthProviders, icon: KeyRound }
+	oauthProviders: { label: m.nav_adminOAuthProviders, icon: KeyRound },
+	audit: { label: m.nav_adminAudit, icon: ScrollText }
 };

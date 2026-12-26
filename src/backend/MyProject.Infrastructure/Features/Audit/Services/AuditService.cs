@@ -111,4 +111,60 @@ internal class AuditService(
 
         return new AuditEventListOutput(events, totalCount, pageNumber, pageSize);
     }
+
+    /// <inheritdoc />
+    public async Task<AuditEventListOutput> ListAuditEventsAsync(
+        AuditEventFilterInput input,
+        CancellationToken ct = default)
+    {
+        var query = dbContext.AuditEvents.AsNoTracking();
+
+        if (input.ActorUserId is { } actorUserId)
+        {
+            query = query.Where(e => e.UserId == actorUserId);
+        }
+
+        if (input.Action is { } action)
+        {
+            query = query.Where(e => e.Action == action);
+        }
+
+        if (input.TargetEntityType is { } targetEntityType)
+        {
+            query = query.Where(e => e.TargetEntityType == targetEntityType);
+        }
+
+        if (input.TargetEntityId is { } targetEntityId)
+        {
+            query = query.Where(e => e.TargetEntityId == targetEntityId);
+        }
+
+        if (input.From is { } from)
+        {
+            query = query.Where(e => e.CreatedAt >= from);
+        }
+
+        if (input.To is { } to)
+        {
+            query = query.Where(e => e.CreatedAt <= to);
+        }
+
+        var totalCount = await query.CountAsync(ct);
+
+        var events = await query
+            .OrderByDescending(e => e.CreatedAt)
+            .ThenByDescending(e => e.Id)
+            .Paginate(input.PageNumber, input.PageSize)
+            .Select(e => new AuditEventOutput(
+                e.Id,
+                e.UserId,
+                e.Action,
+                e.TargetEntityType,
+                e.TargetEntityId,
+                e.Metadata,
+                e.CreatedAt))
+            .ToListAsync(ct);
+
+        return new AuditEventListOutput(events, totalCount, input.PageNumber, input.PageSize);
+    }
 }

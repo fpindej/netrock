@@ -1,22 +1,17 @@
 <script lang="ts">
 	import { AuditLoadMoreButton, EmptyState, LoadingSpinner } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
-	import * as Dialog from '#lib/components/ui/dialog';
 	import { Button } from '#lib/components/ui/button';
-	import { Badge } from '#lib/components/ui/badge';
 	import { Timeline, TimelineItem } from '#lib/components/ui/timeline';
 	import { browserClient } from '#lib/api';
 	import { createAuditTimeline } from '#lib/state';
 	import { History, Lock, TriangleAlert, UserX } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import type { AuditEvent } from '#lib/types';
-	import {
-		getAuditActionLabel,
-		getAuditActionVariant,
-		formatAuditDateFull
-	} from '#lib/utils/audit.ts';
+	import { getAuditActionVariant } from '#lib/utils/audit.ts';
 	import { getAuditTrailRestriction, type AuditTrailRestriction } from '#lib/utils/roles.ts';
 	import AuditEventButton from './AuditEventButton.svelte';
+	import AuditEventDetailDialog from './AuditEventDetailDialog.svelte';
 
 	interface Props {
 		userId: string;
@@ -57,16 +52,6 @@
 	function openDetail(event: AuditEvent): void {
 		selectedEvent = event;
 		dialogOpen = true;
-	}
-
-	function formatMetadata(metadata: string | null | undefined): string | null {
-		if (!metadata) return null;
-		try {
-			const parsed = JSON.parse(metadata);
-			return JSON.stringify(parsed, null, 2);
-		} catch {
-			return metadata;
-		}
 	}
 
 	$effect(() => {
@@ -126,54 +111,4 @@
 	</Card.Content>
 </Card.Root>
 
-<Dialog.Root bind:open={dialogOpen}>
-	<Dialog.Content class="max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>{m.audit_detail_title()}</Dialog.Title>
-		</Dialog.Header>
-
-		{#if selectedEvent}
-			<div class="space-y-4">
-				<div class="flex items-center justify-between">
-					<span class="text-sm text-muted-foreground">{m.audit_detail_action()}</span>
-					<Badge variant={getAuditActionVariant(selectedEvent.action)}>
-						{getAuditActionLabel(selectedEvent.action)}
-					</Badge>
-				</div>
-
-				<div class="flex items-center justify-between">
-					<span class="text-sm text-muted-foreground">{m.audit_detail_timestamp()}</span>
-					<span class="text-sm">{formatAuditDateFull(selectedEvent.createdAt)}</span>
-				</div>
-
-				{#if selectedEvent.targetEntityType}
-					<div class="flex items-center justify-between">
-						<span class="text-sm text-muted-foreground">{m.audit_detail_targetType()}</span>
-						<span class="text-sm">{selectedEvent.targetEntityType}</span>
-					</div>
-				{/if}
-
-				{#if selectedEvent.targetEntityId}
-					<div class="flex items-center justify-between">
-						<span class="text-sm text-muted-foreground">{m.audit_detail_targetId()}</span>
-						<span class="font-mono text-xs">{selectedEvent.targetEntityId}</span>
-					</div>
-				{/if}
-
-				{#if selectedEvent.metadata}
-					<div>
-						<span class="text-sm text-muted-foreground">{m.audit_detail_metadata()}</span>
-						<pre class="mt-1 overflow-x-auto rounded-md bg-muted p-2 text-xs">{formatMetadata(
-								selectedEvent.metadata
-							)}</pre>
-					</div>
-				{/if}
-
-				<div class="flex items-center justify-between border-t pt-4">
-					<span class="text-sm text-muted-foreground">{m.audit_detail_eventId()}</span>
-					<span class="font-mono text-xs">{selectedEvent.id}</span>
-				</div>
-			</div>
-		{/if}
-	</Dialog.Content>
-</Dialog.Root>
+<AuditEventDetailDialog event={selectedEvent} bind:open={dialogOpen} />

@@ -44,4 +44,16 @@ public interface IAuditService
         int pageNumber,
         int pageSize,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Gets a paginated list of audit events across all users, filtered by <paramref name="input"/>
+    /// (every set filter must match), ordered by most recent first with the event id breaking ties so
+    /// pages stay stable. Performs no authorization and no masking.
+    /// </summary>
+    /// <param name="input">The filters and paging.</param>
+    /// <param name="ct">A cancellation token.</param>
+    /// <returns>A paginated list of audit events.</returns>
+    Task<AuditEventListOutput> ListAuditEventsAsync(
+        AuditEventFilterInput input,
+        CancellationToken ct = default);
 }
