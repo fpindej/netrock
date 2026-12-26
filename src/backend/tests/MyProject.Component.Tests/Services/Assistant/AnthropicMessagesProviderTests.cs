@@ -202,6 +202,9 @@ public class AnthropicMessagesProviderTests
     public async Task Complete_StreamsBeforeEofAndCancelsDuringRead()
     {
         var pipe = new System.IO.Pipelines.Pipe();
+        // Make the first event immediately readable, then keep the writer open so the next
+        // read must wait for cancellation. No worker scheduling is needed to publish the event.
+        await pipe.Writer.WriteAsync(System.Text.Encoding.UTF8.GetBytes(PartialStream()));
         var handler = new MockHttpMessageHandler().WithContent(new StreamContent(pipe.Reader.AsStream()));
         using var caller = new CancellationTokenSource();
         var first = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -211,7 +214,6 @@ public class AnthropicMessagesProviderTests
             return Task.CompletedTask;
         });
 
-        await pipe.Writer.WriteAsync(System.Text.Encoding.UTF8.GetBytes(PartialStream()));
         Assert.Equal("Část", await first.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.False(pending.IsCompleted);
         await caller.CancelAsync();
