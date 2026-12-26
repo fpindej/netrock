@@ -58,7 +58,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Self-delete, admin delete and role removal never remove the last platform operator, even under concurrent requests |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
-| Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*`, `oauth_providers.*` and `audit.*` are platform); a tenant role never grants a platform permission |
+| Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*`, `oauth_providers.*`, `audit.*` and `assistant_settings.*` are platform); a tenant role never grants a platform permission |
 | Admin navigation split | `adminRoutes` in `#lib/config/routes.ts` | Administration (users, roles) and Platform (jobs, OAuth providers, audit log) sections, by the scope of each page's gating permission |
 | Rankable custom roles | `RoleRankRules`, `RoleManagementService` | An admin can place a custom role below their own level and every platform role, such as a "Support" role above `User` but below `Admin` |
 | Actor tags on logs | Request and recurring job logs | `ActorScope` (`user`, `anonymous` or `system`) and, when authenticated, `UserId`, never an email or username; the tenant id joins them later ([PII Compliance](security.md#pii-compliance)) |
@@ -151,7 +151,7 @@ dotnet ef migrations add AddRoleScope \
 
 1. Converges `Superuser`, and any role whose definition you marked `Platform`, to `Platform` scope and rotates their holders' security stamps.
 2. Converges built-in ranks to 300, 200 and 100. Custom roles keep their stored rank (0 until set). Rank is in no token, so nobody is signed out.
-3. Revokes platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`, your `Platform` classes) from every tenant role and rotates those holders' stamps. Per role it writes one `SystemRevokePlatformPermissions` row to `audit.AuditEvents` (no actor, targets a role, so only a table query shows it) and logs one Warning with the role id and revoked permissions.
+3. Revokes platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`, `assistant_settings.*`, your `Platform` classes) from every tenant role and rotates those holders' stamps. Per role it writes one `SystemRevokePlatformPermissions` row to `audit.AuditEvents` (no actor, targets a role, so only a table query shows it) and logs one Warning with the role id and revoked permissions.
 
 Users affected by step 1 or 3 get one 401 (`auth_not_authenticated`); their refresh token still works, so the client refreshes into the new permissions (the bundled frontend does this silently). Nobody else notices, and later starts change nothing.
 
