@@ -800,7 +800,8 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <remarks>
     /// Callers may read their own trail; for other users the caller must have a strictly higher role rank
-    /// than the target.
+    /// than the target. In another user's trail, <c>metadata</c> of <c>AdminDisableTwoFactor</c> events (the reason
+    /// an admin typed) is null unless the caller holds <c>users.view_pii</c>.
     /// </remarks>
     /// <param name="id">The user ID</param>
     /// <param name="request">Pagination parameters</param>
@@ -831,6 +832,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
             return ProblemFactory.Create(result.Error, result.ErrorType);
         }
 
-        return Ok(result.Value.ToResponse());
+        var response = result.Value.ToResponse();
+
+        if (id != callerUserId && !userContext.HasPermission(AppPermissions.Users.ViewPii))
+        {
+            response = response.WithMaskedPii();
+        }
+
+        return Ok(response);
     }
 }

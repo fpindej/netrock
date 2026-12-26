@@ -1,3 +1,4 @@
+using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Audit.Dtos;
 using MyProject.WebApi.Features.Audit.Dtos;
 using MyProject.WebApi.Features.Audit.Dtos.ListAuditEvents;
@@ -32,5 +33,28 @@ internal static class AuditMapper
         TotalCount = output.TotalCount,
         PageNumber = output.PageNumber,
         PageSize = output.PageSize
+    };
+
+    /// <summary>
+    /// Returns a copy without metadata an administrator typed as free text (the reason for disabling
+    /// two-factor authentication), which can contain anyone's personal data. For callers without
+    /// <c>users.view_pii</c>. All other metadata is built by the server from codes, names and masked emails.
+    /// </summary>
+    public static ListAuditEventsResponse WithMaskedPii(this ListAuditEventsResponse response) => new()
+    {
+        Items = response.Items.Select(e => e.Action == AuditActions.AdminDisableTwoFactor
+            ? new AuditEventResponse
+            {
+                Id = e.Id,
+                UserId = e.UserId,
+                Action = e.Action,
+                TargetEntityType = e.TargetEntityType,
+                TargetEntityId = e.TargetEntityId,
+                CreatedAt = e.CreatedAt
+            }
+            : e).ToList(),
+        TotalCount = response.TotalCount,
+        PageNumber = response.PageNumber,
+        PageSize = response.PageSize
     };
 }

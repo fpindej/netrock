@@ -188,6 +188,7 @@ Nobody outranks the Superuser, so the API never assigns it: operators come from 
 
 - **Server-side masking.** Email and phone are visible only with `users.view_pii`; everyone else gets masked values (`j***@g***.com`, `***`). Users always see their own data.
 - **No PII oracles.** Without `users.view_pii`, admin user search matches only first and last name and orders by last name, first name and id, so neither count nor order reveals whether an email has an account (`AdminUserQueryExtensions`).
+- **Free-text audit reasons.** The reason an admin types when disabling someone's two-factor authentication can contain personal data, so the user audit trail returns that event without `metadata` unless the caller holds `users.view_pii` or reads their own trail.
 - **Logs.** The request-completion log omits the query string (it can carry PII such as an admin search term), and log events name the acting user by id only. See [Actors in logs](#actors-in-logs).
 - **Tokens.** The access token carries the user's email claim.
 
