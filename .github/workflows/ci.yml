@@ -235,12 +235,139 @@ jobs:
             exit 1
           fi
 
+  # The Playwright smoke suite against the whole stack: AppHost, Postgres, API, Mailpit and frontend.
+  # The credentials are generated for this run and the stack is gone after it, so neither the log nor
+  # an uploaded trace can hold a real secret. Keep it that way: never pass a repository secret here.
+  e2e:
+    name: E2E smoke
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Restore only: this job needs a subset of the packages backend-build saves under this key.
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: src/frontend/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: src/frontend/pnpm-lock.yaml
+
+      # Same as backend-build, which saves this cache.
+      - name: Read Aspire version
+        id: aspire
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/.*Include="Aspire\.Hosting\.AppHost" Version="\([^"]*\)".*/\1/p' src/backend/Directory.Packages.props)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Aspire.Hosting.AppHost needs a literal version in Directory.Packages.props (got '${version}')"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.aspire
+          key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
+
+      - name: Provision Aspire CLI bundle
+        run: dotnet dnx --yes "aspire.cli@${{ steps.aspire.outputs.version }}" -- setup
+
+      # The uninitialized template has no migrations and no valid settings, so it cannot start.
+      # An initialized project has no init script and skips this step.
+      - name: Initialize the template
+        if: hashFiles('init.sh') != ''
+        run: ./init.sh --name SmokeApp --yes --no-commit --no-build --no-aspire
+
+      - name: Install frontend dependencies
+        working-directory: src/frontend
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('src/frontend/pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        working-directory: src/frontend
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      # The API reads Seed__* over its settings files; the AppHost passes its environment on.
+      - name: Generate superuser credentials
+        run: |
+          set -euo pipefail
+          email=e2e-superuser@example.com
+          password="E2e-$(openssl rand -hex 16)-Aa1"
+          echo "::add-mask::$password"
+          {
+            echo "E2E_SUPERUSER_EMAIL=$email"
+            echo "E2E_SUPERUSER_PASSWORD=$password"
+            echo "Seed__Users__0__Email=$email"
+            echo "Seed__Users__0__Password=$password"
+            echo "Seed__Users__0__Role=Superuser"
+          } >> "$GITHUB_ENV"
+
+      # Release reuses what init built. The http profile needs no development certificate.
+      - name: Start the stack
+        env:
+          ASPIRE_SUPPRESS_CLI_RUN_HOOK: 1
+        run: |
+          set -euo pipefail
+          apphost=$(echo src/backend/*.AppHost)
+          url="http://localhost:$(jq -r .Ports.Frontend "$apphost/appsettings.json")"
+          log="$RUNNER_TEMP/apphost.log"
+          nohup dotnet run --project "$apphost" -c Release --launch-profile http > "$log" 2>&1 &
+          pid=$!
+          deadline=$((SECONDS + 300))
+          until curl -sf -o /dev/null --max-time 5 "$url/api/health"; do
+            if ! kill -0 "$pid" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::The stack did not become healthy at $url"
+              cat "$log"
+              docker ps --all
+              exit 1
+            fi
+            sleep 1
+          done
+          echo "Healthy at $url after ${SECONDS}s"
+
+      - name: Test
+        working-directory: src/frontend
+        run: pnpm run test:e2e
+
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-traces
+          path: src/frontend/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   # changes must stay in needs: if it fails, every area job is skipped and the
   # gate would otherwise pass with nothing run.
   ci-passed:
     name: CI passed
     if: always()
-    needs: [changes, backend-build, frontend-checks, api-types]
+    needs: [changes, backend-build, frontend-checks, api-types, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
