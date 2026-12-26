@@ -139,6 +139,7 @@ public class AssistantSettingsController(
     /// <response code="424">Provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer)</response>
     /// <response code="409">Retry a busy quota reservation (assistant_reservation_conflict)</response>
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    // This platform operation still reserves the calling user's assistant quota.
     [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("assistant/test")]
     [RequirePermission(AppPermissions.AssistantSettings.Manage)]

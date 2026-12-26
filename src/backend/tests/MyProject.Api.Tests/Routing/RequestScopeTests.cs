@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApplicationModels;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
@@ -47,6 +49,11 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
         Reject(account, platform, auth);
         Reject(account);
         Reject(account, users);
+        Reject(platform, new RequirePermissionAttribute("unknown.permission"));
+        Reject(new RequestScopeAttribute(RequestScopeKind.Legacy), new AuthorizeAttribute { AuthenticationSchemes = "other" });
+        Reject(new RequestScopeAttribute(RequestScopeKind.Public), jobs, new AllowAnonymousAttribute());
+        RequestScopeValidation.Validate(new Endpoint(null, new EndpointMetadataCollection(
+            new RequestScopeAttribute(RequestScopeKind.Public), auth, new AllowAnonymousAttribute()), "Public.Action"));
         Reject(platform, auth);
         Reject(platform, jobs, users);
         Reject(platform, jobs, new AllowAnonymousAttribute());
@@ -58,6 +65,39 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
             var endpoint = new Endpoint(null, new EndpointMetadataCollection(metadata), "Example.Action");
             var error = Assert.Throws<InvalidOperationException>(() => RequestScopeValidation.Validate(endpoint));
             Assert.Contains("Example.Action", error.Message);
+        }
+    }
+
+    [Fact]
+    public async Task Startup_RejectsAmbiguousActionBeforeDatabaseInitialization()
+    {
+        var conflict = new ConflictingScopeConvention();
+        var databaseRequested = false;
+        await using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.Configure<MvcOptions>(options => options.Conventions.Add(conflict));
+            services.AddScoped<MyProjectDbContext>(_ =>
+            {
+                databaseRequested = true;
+                throw new InvalidOperationException("The startup check ran too late.");
+            });
+        }));
+
+        Assert.ThrowsAny<Exception>(() => host.CreateClient());
+        Assert.True(conflict.Applied);
+        Assert.False(databaseRequested);
+    }
+
+    private sealed class ConflictingScopeConvention : IApplicationModelConvention
+    {
+        public bool Applied { get; private set; }
+
+        public void Apply(ApplicationModel model)
+        {
+            var action = model.Controllers.Single(c => c.ControllerName == "Auth")
+                .Actions.Single(a => a.ActionName == "Login");
+            action.Selectors.Single().EndpointMetadata.Add(new RequestScopeAttribute(RequestScopeKind.Account));
+            Applied = true;
         }
     }
 
@@ -91,6 +131,29 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
         Assert.Contains("/health/live", routes);
         Assert.Contains(routes, r => r?.Contains("openapi", StringComparison.OrdinalIgnoreCase) == true);
         Assert.Contains(routes, r => r?.Contains("scalar", StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    [Fact]
+    public void OnlyKnownMixedOperationsUseLegacyAuthority()
+    {
+        // Keep this list shrinking as mixed actions move to account, platform or workspace routes.
+        foreach (var endpoint in _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints)
+        {
+            if (endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is not { } action)
+            {
+                continue;
+            }
+
+            var legacy = action.ControllerName switch
+            {
+                "Admin" or "Assistant" or "AssistantHistory" or "AssistantPersonalKeys" or "AssistantTools" => true,
+                "AssistantSettings" => action.ActionName == "TestAssistantConnection",
+                "Users" => action.ActionName is "GetCurrentUser" or "UpdateCurrentUser" or "UploadAvatar"
+                    or "RemoveAvatar" or "GetAvatar",
+                _ => false
+            };
+            Assert.Equal(legacy, RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Legacy);
+        }
     }
 
     [Theory]

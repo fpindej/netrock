@@ -9,26 +9,30 @@ namespace MyProject.Infrastructure.Tenancy.Extensions;
 /// <summary>Resolves the request boundary between authentication and authorization.</summary>
 public static class RequestScopeExtensions
 {
-    /// <summary>
-    /// Only authenticated legacy operations can enter the single-installation scope. Leave the
-    /// framework's unmatched requests and synthetic method rejections to the routing pipeline.
-    /// </summary>
-    public static IApplicationBuilder UseRequestScope(this IApplicationBuilder app) =>
-        app.Use(async (context, next) =>
-        {
-            if (context.GetEndpoint() is RouteEndpoint endpoint
-                && RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Legacy
-                && context.User.Identity?.IsAuthenticated == true)
+    /// <param name="app">The application pipeline after authentication.</param>
+    extension(IApplicationBuilder app)
+    {
+        /// <summary>
+        /// Only authenticated legacy operations can enter the single-installation scope. Leave the
+        /// framework's unmatched requests and synthetic method rejections to the routing pipeline.
+        /// </summary>
+        public IApplicationBuilder UseRequestScope() =>
+            app.Use(async (context, next) =>
             {
-                var tenant = context.RequestServices.GetRequiredService<ITenantContext>();
-                if (tenant is not ITenantScopeSetter setter)
+                if (context.GetEndpoint() is RouteEndpoint endpoint
+                    && RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Legacy
+                    && context.User.Identity?.IsAuthenticated == true)
                 {
-                    throw new InvalidOperationException("The registered ITenantContext cannot enter the request scope.");
+                    var tenant = context.RequestServices.GetRequiredService<ITenantContext>();
+                    if (tenant is not ITenantScopeSetter setter)
+                    {
+                        throw new InvalidOperationException("The registered ITenantContext cannot enter the request scope.");
+                    }
+
+                    setter.SetScope(TenantScope.SingleTenant);
                 }
 
-                setter.SetScope(TenantScope.SingleTenant);
-            }
-
-            await next(context);
-        });
+                await next(context);
+            });
+    }
 }

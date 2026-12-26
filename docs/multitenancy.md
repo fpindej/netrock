@@ -56,10 +56,10 @@ Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The 
 
 | Kind | Use for | Required protection |
 | --- | --- | --- |
-| `Public` | Login, refresh, registration, OAuth exchanges, health and non-production API docs | No authorization requirement. Credential exchanges still verify their inputs. |
+| `Public` | Login, refresh, registration, OAuth exchanges, health and non-production API docs | No authorization requirement. On a controller with plain `[Authorize]`, also declare `[AllowAnonymous]` on the public action. Credential exchanges still verify their inputs. |
 | `Account` | The caller's sessions, security settings and account deletion | Authentication and ownership checks. No role permission. |
 | `Platform` | Jobs, audit, OAuth provider configuration and shared assistant settings | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
-| `Legacy` | Single-installation operations that still combine authority, including user and role administration, profile responses with grants, assistant chats and connection tests | Authentication plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
+| `Legacy` | Single-installation operations that still combine authority, including user and role administration, profile responses with grants, assistant chats and connection tests | Default authentication scheme plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
 
 A classification grants no permission. Authentication runs first. An unauthenticated request still reaches the normal authorization challenge so clients can refresh. The tenant context starts unresolved and stays that way on public, account and platform requests. Only the recurring job dispatcher can enter `System`. Middleware such as the development Hangfire dashboard runs outside MVC and keeps its own access checks.
 
