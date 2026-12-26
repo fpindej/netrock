@@ -18,13 +18,9 @@ namespace MyProject.Application.Identity;
 /// <see cref="HoldsAll"/> pass it in directly.
 /// </para>
 /// <para>
-/// Multitenancy seam: this stays the single decision point. Once the resolver filters roles by the
-/// active tenant, the evaluator decides on that tenant's permissions with no change here or at its
-/// callers. Today the wildcard covers every permission; with tenants, a platform operator needs an
-/// explicit, audited "acting in tenant X" elevation before the wildcard applies inside a tenant.
-/// That elevation belongs here, never in individual services. The same elevation for platform ranks
-/// and for the tenant-scope permissions of other platform roles belongs in the resolver, because
-/// those permissions reach this class merged with every other grant.
+/// This evaluator accepts global claims in the single-installation API. Never pass a global
+/// wildcard to a workspace authorization check. Workspace grants come from active membership
+/// or a separate, bounded and audited elevation.
 /// </para>
 /// </summary>
 public static class PermissionEvaluator

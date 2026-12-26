@@ -118,6 +118,7 @@ The app runs as a single tenant, with seams for a tenancy layer.
 
 | Type | Layer | Role |
 |---|---|---|
+| `WorkspaceAuthorityReader` | Infrastructure | Reads active membership, rank and grants for one explicit workspace. No request path uses it until activation. |
 | `IRoleAuthorityResolver` | Infrastructure | Turns role assignments into roles, rank and permissions. Tokens, `/users/me`, hierarchy checks and role management read it. |
 | `PermissionEvaluator` | Application | Decides every permission check. |
 | `PermissionEscalationGuard`, `IPlatformOperatorGuard` | Infrastructure | Enforce the invariants. |

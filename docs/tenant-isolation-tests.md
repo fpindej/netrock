@@ -23,3 +23,7 @@ For each operation prove an allowed action, an absent object, and an existing bu
 | Assistant | Distinguish shared credentials, private keys, provider grants, saved history and quotas. Reject foreign conversations and wrong-scope billing. Switch or revoke mid-stream. Test concurrent quota exhaustion with a fake provider. |
 | UX | Keyboard and screen reader checks, mobile through ultrawide, all palettes, both modes, English and Czech. No flash of the prior workspace, including errors and disconnected states. |
 | Upgrade | Fresh init and populated v2.6.3 migration with overlapping roles, stale sessions, pending invites, saved credentials and ambiguous ownership. Verify row counts, access deltas, interrupted upgrade, restart and restore from backup. Never silently assign authority. |
+
+## Verified storage and authority checks
+
+[Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryPostgresTests.cs) cover composite references, scoped uniqueness and grant removal. [Authority tests](../src/backend/tests/MyProject.Component.Tests/Services/WorkspaceAuthorityPostgresTests.cs) use matching role and membership IDs across workspaces. They verify scoped permissions, one database command per read, and rejection after suspension or removal. Endpoint, transaction and elevation checks remain required before activation.

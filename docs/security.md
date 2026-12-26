@@ -468,10 +468,11 @@ The API records its own counters on the `MyProject` meter, next to the built-in 
 
 ### Multitenancy seam
 
-The app runs as a single tenant, but a tenancy layer can scope authority at a few sites without changing their callers. Status and roadmap: [Multitenancy](multitenancy.md). Every authority decision goes through one of these sites:
+The app still serves one installation. Workspace authority is separate from the current API. Status and roadmap: [Multitenancy](multitenancy.md). Every authority decision goes through one of these sites:
 
 | Site | Decides |
 |---|---|
+| `WorkspaceAuthorityReader` | Requires an explicit workspace and an active membership in an active workspace. Checks only that membership's roles and grants. `EffectiveForWorkspace` currently admits only `roles.view` and `assistant.use`. Review additional permissions alongside their scoped operations. Ownership conveys no wildcard. |
 | `IRoleAuthorityResolver` | A user's roles, rank and permissions in a `TenantScope`, joining assignments to roles by id, never by name. Read by tokens, `/users/me`, hierarchy checks, the escalation guard and role management. Scopes other than single-tenant or system resolve no authority. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |
 | Escalation guards | `PermissionEscalationGuard` (grant only what you hold); the user assignment rule in `UserAssignmentAuthority` (act only on users you outrank, assign only roles below you whose permissions you hold), which `AdminService` enforces on every user mutation; the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
@@ -482,7 +483,7 @@ The app runs as a single tenant, but a tenancy layer can scope authority at a fe
 Rules across them:
 
 - **One operator test.** `RoleAuthorityRules.IsPlatformOperatorRole` (`Platform` scope and `GrantsAllPermissions`) is the only definition; `GrantsAllPermissions` alone grants nothing.
-- **Scopes are asymmetric.** A platform permission is effective only on a platform role; a tenant permission works on either. Platform scope stays global; tenant scope becomes per tenant.
+- **Single-installation scopes are asymmetric.** A platform permission is effective only on a platform role; a tenant permission works on either. Platform scope stays global; tenant scope becomes per tenant.
 - **Wildcard.** `*` is synthesized only for the operator role and never stored. Only the access token carries it: `/users/me` expands it and no role response contains it, so the frontend's exact-match check never sees it.
 - **Rank.** Today a user's rank is the highest across all platform and tenant roles. #601 separates them before workspace activation.
 - **User audit trail.** `GET /api/v1/admin/users/{id}/audit` (`users.view`) returns 404 (`admin_user_not_found`) for an unknown or deleted user, always allows your own trail, and otherwise requires a rank strictly above the user's (403, `admin_hierarchy_insufficient`).

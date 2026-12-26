@@ -32,6 +32,22 @@ internal static class RolePermissionPolicy
 
     private static readonly FrozenSet<string> PlatformScoped = AppPermissions.Platform.ToFrozenSet(StringComparer.Ordinal);
 
+    // Legacy users.* grants operate on global accounts. New permissions must be reviewed
+    // for workspace use even when the single-installation catalogue calls them tenant-scoped.
+    private static readonly FrozenSet<string> WorkspaceGrants = new[]
+    {
+        AppPermissions.Roles.View,
+        AppPermissions.Assistant.Use
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>Returns only defined, tenant-scoped grants explicitly enabled for workspaces.</summary>
+    /// <param name="storedPermissions">Permission codes read from workspace roles.</param>
+    /// <returns>Distinct grants with ordinal matching. Unknown codes and wildcards are inert.</returns>
+    public static FrozenSet<string> EffectiveForWorkspace(IEnumerable<string?> storedPermissions)
+        => Effective(RoleScope.Tenant, storedPermissions)
+            .Where(WorkspaceGrants.Contains)
+            .ToFrozenSet(StringComparer.Ordinal);
+
     /// <summary>
     /// Returns the stored permission values that are effective for a role of the given scope, in
     /// stored order.

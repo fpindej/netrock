@@ -7,7 +7,7 @@ namespace MyProject.Architecture.Tests;
 /// Pins every method that reads stored role claims raw. Stored claims can hold values a role cannot
 /// grant (platform-scope permissions on a tenant-scope role, permissions removed in a later
 /// version), so every reader that feeds authority or the API must pass them through
-/// <c>RolePermissionPolicy.Effective</c>. The lists name methods, not types: a new raw read fails
+/// the corresponding method of <c>RolePermissionPolicy</c>. The lists name methods, not types: a new raw read fails
 /// here until its method is added to the right list below, even in a type that already has one.
 /// </summary>
 public class RoleClaimReaderTests
@@ -25,6 +25,11 @@ public class RoleClaimReaderTests
         "MyProject.Infrastructure.Features.Admin.Extensions.RoleManagerExtensions.GetGrantedPermissionsAsync",
         "MyProject.Infrastructure.Features.Admin.Services.RoleCatalogReader.LoadAsync",
         "MyProject.Infrastructure.Identity.Services.RoleAuthorityResolver.ResolveAsync"
+    ];
+
+    private static readonly string[] WorkspaceReaders =
+    [
+        "MyProject.Infrastructure.Tenancy.Directory.WorkspaceAuthorityReader.ReadWorkspaceAuthorityAsync"
     ];
 
     /// <summary>
@@ -58,6 +63,12 @@ public class RoleClaimReaderTests
         // Exact match: a new raw reader fails the test, and so does a scan that stops finding a
         // known one, so the check can never pass vacuously.
         Assert.Equal(FilteringReaders.Concat(Writers).Order(StringComparer.Ordinal), rawAccessors);
+
+        var workspaceAccessors = assemblies
+            .SelectMany(a => IlScanner.FindMethodsReferencing(a.Location, IsWorkspaceGrantAccess))
+            .Distinct()
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(WorkspaceReaders.Order(StringComparer.Ordinal), workspaceAccessors);
     }
 
     [Fact]
@@ -67,12 +78,26 @@ public class RoleClaimReaderTests
             method.Name == "Effective" && IlScanner.DeclaringTypeName(method) == PolicyTypeName);
 
         Assert.All(FilteringReaders, reader => Assert.Contains(reader, policyUsers));
+
+        var workspacePolicyUsers = IlScanner.FindMethodsReferencing(InfrastructureAssembly.Location, method =>
+            method.Name == "EffectiveForWorkspace" && IlScanner.DeclaringTypeName(method) == PolicyTypeName);
+        Assert.All(WorkspaceReaders, reader => Assert.Contains(reader, workspacePolicyUsers));
+    }
+
+    private static bool IsWorkspaceGrantAccess(MethodReference method)
+    {
+        const string grant = "MyProject.Infrastructure.Tenancy.Directory.WorkspaceRolePermission";
+        return (method.Name == "Set" && method is GenericInstanceMethod generic
+                && generic.GenericArguments.Any(a => a.GetElementType().FullName == grant))
+            || (method.Name.StartsWith("get_", StringComparison.Ordinal)
+                && method.ReturnType is GenericInstanceType collection
+                && collection.GenericArguments.Any(a => a.GetElementType().FullName == grant));
     }
 
     /// <summary>
     /// The ways code can read stored role claims: the <c>RoleClaims</c> set of the Identity
-    /// context, <c>Set&lt;IdentityRoleClaim&gt;</c>, and <c>GetClaimsAsync</c> of the role manager
-    /// or a role claim store.
+    /// context, the raw claim set, and <c>GetClaimsAsync</c> of the
+    /// role manager or a role claim store.
     /// </summary>
     private static bool IsRawRoleClaimAccess(MethodReference method)
         => method.Name switch

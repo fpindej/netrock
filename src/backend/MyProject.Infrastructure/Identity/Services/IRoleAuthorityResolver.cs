@@ -3,7 +3,7 @@ using MyProject.Application.Tenancy;
 namespace MyProject.Infrastructure.Identity.Services;
 
 /// <summary>
-/// The single seam that turns a user's role assignments into effective authority.
+/// Resolves the single-installation API's Identity roles separately from workspace memberships.
 /// <para>
 /// Roles are always matched to assignments by role id, never by role name, so a role that
 /// shares a (normalized) name with another role can never contribute claims the user was
@@ -19,7 +19,7 @@ internal interface IRoleAuthorityResolver
     /// <param name="scope">
     /// The tenant scope to resolve in. Only <see cref="TenantScopeKind.SingleTenant"/> and
     /// <see cref="TenantScopeKind.System"/> resolve roles; any other kind (including
-    /// <see cref="TenantScopeKind.Unresolved"/> and, until tenant filtering exists,
+    /// <see cref="TenantScopeKind.Unresolved"/> and
     /// <see cref="TenantScopeKind.Tenant"/>) yields <see cref="UserAuthority.Empty"/>.
     /// </param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
