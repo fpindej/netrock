@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Identity;
+using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Shared;
@@ -18,6 +20,7 @@ internal class TwoFactorService(
     UserManager<ApplicationUser> userManager,
     IUserContext userContext,
     IAuditService auditService,
+    HybridCache hybridCache,
     IOptions<AuthenticationOptions> authenticationOptions,
     ILogger<TwoFactorService> logger) : ITwoFactorService
 {
@@ -40,7 +43,9 @@ internal class TwoFactorService(
 
         // Intentionally reset on every setup call - ensures each setup attempt uses a fresh key,
         // preventing partial-setup attacks where a previous key was exposed but not yet confirmed.
+        // Identity rotates the security stamp with the key, so the cached one is evicted.
         await userManager.ResetAuthenticatorKeyAsync(user);
+        await hybridCache.EvictUserAuthCachesAsync([user.Id]);
         var key = await userManager.GetAuthenticatorKeyAsync(user);
 
         if (string.IsNullOrEmpty(key))
@@ -95,6 +100,9 @@ internal class TwoFactorService(
 
         await auditService.LogAsync(AuditActions.TwoFactorEnabled, userId: user.Id, ct: CancellationToken.None);
 
+        // Identity rotated the security stamp: access tokens issued before must stop working at once
+        await hybridCache.EvictUserAuthCachesAsync([user.Id]);
+
         return Result<TwoFactorVerifySetupOutput>.Success(
             new TwoFactorVerifySetupOutput(codes.ToList()));
     }
@@ -129,7 +137,15 @@ internal class TwoFactorService(
         // Audit first (LogAsync never throws): resetting the key can still fail
         await auditService.LogAsync(AuditActions.TwoFactorDisabled, userId: user.Id, ct: CancellationToken.None);
 
-        await userManager.ResetAuthenticatorKeyAsync(user);
+        try
+        {
+            await userManager.ResetAuthenticatorKeyAsync(user);
+        }
+        finally
+        {
+            // Identity rotated the security stamp: access tokens issued before must stop working at once
+            await hybridCache.EvictUserAuthCachesAsync([user.Id]);
+        }
 
         return Result.Success();
     }

@@ -1123,6 +1123,7 @@ public class ExternalAuthServiceTests : IDisposable
         var result = await _sut.UnlinkProviderAsync("Google", CancellationToken.None);
 
         Assert.True(result.IsSuccess);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(user.Id), CancellationToken.None);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(user.Id), Arg.Any<CancellationToken>());
         await _auditService.Received(1).LogAsync(
             AuditActions.ExternalAccountUnlinked,
@@ -1226,6 +1227,7 @@ public class ExternalAuthServiceTests : IDisposable
         var result = await _sut.SetPasswordAsync(input, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(user.Id), CancellationToken.None);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(user.Id), Arg.Any<CancellationToken>());
         await _auditService.Received(1).LogAsync(
             AuditActions.PasswordSet,
