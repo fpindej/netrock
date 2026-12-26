@@ -1,3 +1,4 @@
+export { default as AppearanceCard } from './AppearanceCard.svelte';
 export { default as ChangePasswordForm } from './ChangePasswordForm.svelte';
 export { default as DeleteAccountDialog } from './DeleteAccountDialog.svelte';
 export { default as ActivityLog } from './ActivityLog.svelte';

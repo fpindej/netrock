@@ -2,6 +2,25 @@ import { browser } from '$app/env';
 
 type Theme = 'light' | 'dark' | 'system';
 
+export const palettes = ['iris', 'pine', 'lagoon'] as const;
+export type Palette = (typeof palettes)[number];
+let palette = $state<Palette>('iris');
+
+export function getPalette() {
+	return palette;
+}
+
+export function setPalette(value: Palette) {
+	if (!browser) return;
+	palette = value;
+	document.documentElement.dataset.palette = value;
+	try {
+		localStorage.setItem('palette', value);
+	} catch {
+		// Still apply the choice for this visit when storage is disabled.
+	}
+}
+
 let theme = $state<Theme>('system');
 
 export function getTheme() {
@@ -56,13 +75,19 @@ export function initTheme() {
 	if (!browser) return;
 
 	try {
+		const savedPalette = localStorage.getItem('palette');
+		palette = palettes.find((id) => id === savedPalette) ?? 'iris';
 		const saved = localStorage.getItem('theme');
 		if (saved === 'light' || saved === 'dark' || saved === 'system') {
 			theme = saved;
+		} else {
+			theme = 'system';
 		}
 	} catch {
 		theme = 'system';
+		palette = 'iris';
 	}
+	document.documentElement.dataset.palette = palette;
 	applyTheme(theme);
 
 	const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');

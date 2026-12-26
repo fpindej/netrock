@@ -24,10 +24,7 @@
 			{#each rules as rule (rule.label)}
 				<li class="flex items-start gap-1.5">
 					{#if rule.met}
-						<Check
-							class="mt-0.5 size-3 shrink-0 text-success dark:text-success-foreground"
-							aria-hidden="true"
-						/>
+						<Check class="mt-0.5 size-3 shrink-0 text-success" aria-hidden="true" />
 					{:else}
 						<Circle class="mt-0.5 size-3 shrink-0" aria-hidden="true" />
 					{/if}

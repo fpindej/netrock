@@ -5,7 +5,7 @@
 
 @layer base {
 	:where(*, ::before, ::after) {
-		@apply border-border outline-ring/50;
+		@apply border-border outline-ring;
 	}
 
 	body {
@@ -13,7 +13,7 @@
 	}
 
 	:focus-visible {
-		@apply outline-2 outline-ring/50;
+		@apply outline-2 outline-ring;
 	}
 
 	#main-content:focus-visible {

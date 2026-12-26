@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { PageHeader } from '#lib/components/common';
 	import {
+		AppearanceCard,
 		ChangePasswordForm,
 		PasswordRequiredHint,
 		SetPasswordForm,
@@ -32,6 +33,8 @@
 <div class="space-y-6">
 	<PageHeader title={m.settings_title()} description={m.settings_description()} />
 	<div class="space-y-8">
+		<AppearanceCard />
+
 		{#if hasPassword}
 			<ChangePasswordForm />
 		{:else}

@@ -22,6 +22,6 @@ describe('Alert', () => {
 
 		expect(body).toContain('bg-success/10');
 		expect(body).toContain('text-foreground');
-		expect(body).toContain('dark:[&amp;>svg]:text-success-foreground');
+		expect(body).toContain('[&amp;>svg]:text-success');
 	});
 });
