@@ -31,7 +31,7 @@
 	<EmptyState icon={Users} message={m.admin_users_noResults()} />
 {:else}
 	<!-- Mobile: card list -->
-	<div class="divide-y md:hidden">
+	<div class="divide-y @min-[44rem]:hidden">
 		{#each users as user (user.id)}
 			<div class="relative flex items-center gap-3 p-4 transition-colors hover:bg-muted/50">
 				<div class="min-w-0 flex-1">
@@ -41,9 +41,11 @@
 							<Badge variant="destructive" class="shrink-0 text-xs">{m.admin_users_locked()}</Badge>
 						{/if}
 					</div>
-					<p class="mt-0.5 truncate text-xs text-muted-foreground" class:italic={piiMasked}>
-						{user.email}
-					</p>
+					{#if getUserDisplayName(user) !== user.email}
+						<p class="mt-0.5 truncate text-xs text-muted-foreground" class:italic={piiMasked}>
+							{user.email}
+						</p>
+					{/if}
 					{#if user.roles.length > 0}
 						<div class="mt-1.5 flex flex-wrap gap-1">
 							{#each user.roles as role (role)}
@@ -58,16 +60,13 @@
 	</div>
 
 	<!-- Desktop: table -->
-	<div class="hidden md:block">
+	<div class="hidden @min-[44rem]:block">
 		<Table.Root>
 			<Table.Header>
-				<Table.Row class="bg-muted/50">
-					<Table.Head class="px-4 py-3 text-xs tracking-wide">
-						{m.admin_users_name()}
-					</Table.Head>
+				<Table.Row class="bg-muted/40">
 					<Table.Head class="px-4 py-3 text-xs tracking-wide">
 						<span class="inline-flex items-center gap-1.5">
-							{m.admin_users_email()}
+							{m.common_user()}
 							{#if piiMasked}
 								<Tooltip.Root>
 									<Tooltip.Trigger
@@ -88,7 +87,7 @@
 					<Table.Head class="px-4 py-3 text-xs tracking-wide">
 						{m.admin_users_roles()}
 					</Table.Head>
-					<Table.Head class="hidden px-4 py-3 text-xs tracking-wide lg:table-cell">
+					<Table.Head class="px-4 py-3 text-xs tracking-wide">
 						{m.admin_users_status()}
 					</Table.Head>
 					<Table.Head class="w-10 px-4 py-3">
@@ -99,11 +98,16 @@
 			<Table.Body>
 				{#each users as user (user.id)}
 					<Table.Row class="relative">
-						<Table.Cell class="max-w-48 px-4 py-3 font-medium">
+						<Table.Cell class="max-w-64 px-4 py-4">
 							{@render userLink(user)}
-						</Table.Cell>
-						<Table.Cell class="max-w-56 px-4 py-3 text-muted-foreground">
-							<span class="block truncate" class:italic={piiMasked}>{user.email}</span>
+							{#if getUserDisplayName(user) !== user.email}
+								<span
+									class="mt-1 block truncate text-xs text-muted-foreground"
+									class:italic={piiMasked}
+								>
+									{user.email}
+								</span>
+							{/if}
 						</Table.Cell>
 						<Table.Cell class="px-4 py-3">
 							<div class="flex flex-wrap gap-1">
@@ -114,7 +118,7 @@
 								{/each}
 							</div>
 						</Table.Cell>
-						<Table.Cell class="hidden px-4 py-3 lg:table-cell">
+						<Table.Cell class="px-4 py-3">
 							{#if user.isLockedOut}
 								<Badge variant="destructive" class="text-xs">{m.admin_users_locked()}</Badge>
 							{:else}

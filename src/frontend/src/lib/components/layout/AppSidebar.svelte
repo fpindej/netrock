@@ -1,42 +1,38 @@
 <script lang="ts">
 	import * as Sidebar from '#lib/components/ui/sidebar';
+	import { Button } from '#lib/components/ui/button';
 	import { page } from '$app/state';
+	import { beforeNavigate } from '$app/navigation';
+	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { resolve } from '$app/paths';
 	import { adminRoutes, getAdminSections, routes } from '#lib/config';
-	import { LayoutDashboard, Package2, CircleHelp, Search, type LucideIcon } from '@lucide/svelte';
+	import { House, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
-	import { ThemeToggle, LanguageSelector, UserNav } from '#lib/components/layout';
+	import { UserNav } from '#lib/components/layout';
 	import { adminPageNav } from './admin-nav';
 	import { isNavPathActive } from './nav-active';
-	import {
-		shortcutsState,
-		ShortcutAction,
-		getShortcutSymbol
-	} from '#lib/state/shortcuts.svelte.ts';
-	import type { RoleScope, User } from '#lib/types';
+	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
+	import type { RoleScope, User as UserType } from '#lib/types';
 	import type { Path } from '$app/types';
 
 	interface Props {
-		user: User | null | undefined;
+		user: UserType | null | undefined;
 	}
 
 	let { user }: Props = $props();
 
 	const sidebar = Sidebar.useSidebar();
-	let collapsed = $derived(sidebar.state === 'collapsed');
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
 	type NavItem = { title: () => string; path: Path; icon: LucideIcon; exact?: boolean };
 	type NavSection = { scope: RoleScope; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
-		{
-			title: m.nav_dashboard,
-			path: routes.dashboard,
-			icon: LayoutDashboard,
-			exact: true
-		}
+		{ title: m.nav_dashboard, path: routes.dashboard, icon: House, exact: true },
+		{ title: m.nav_profile, path: routes.profile, icon: User }
 	];
+
+	const settingsItem: NavItem = { title: m.nav_settings, path: routes.settings, icon: Settings };
 
 	const sectionLabels: Record<RoleScope, () => string> = {
 		Tenant: m.nav_admin,
@@ -59,140 +55,111 @@
 		return isNavPathActive(page.url.pathname, item.path, item.exact);
 	}
 
-	function handleNavigate() {
-		if (sidebar.isMobile) {
-			sidebar.setOpenMobile(false);
-		}
+	// The one place the mobile drawer closes for navigation, whatever started it (a link, the
+	// account menu, a shortcut). Focus then moves to the new page instead of the drawer trigger.
+	beforeNavigate(({ willUnload }) => {
+		if (!willUnload && sidebar.openMobile) sidebar.closeMobileThen(focusPage);
+	});
+
+	/** Dialogs opened from the drawer open after it closes, so they return focus to its trigger. */
+	function openFromSidebar(open: () => void) {
+		sidebar.closeMobileThen(open);
 	}
+
+	/**
+	 * Rows as in docs/design/SPEC.md: about 40px (44px on touch), muted icons; the current page gets
+	 * the neutral --sidebar-accent fill, a semibold label and the accent icon. No bar, no accent fill.
+	 */
+	const itemClass =
+		'h-10 rounded-lg [&>svg]:text-muted-foreground data-[active=true]:font-semibold data-[active=true]:[&>svg]:text-primary';
+	/** Icon buttons in the brand row: 44px squares, 32px in the rail for a fine pointer. */
+	const headerButtonClass =
+		'size-11 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:pointer-coarse:size-11';
 </script>
 
+{#snippet navLink(item: NavItem)}
+	<Sidebar.MenuItem>
+		<Sidebar.MenuButton tooltipContent={item.title()} isActive={isActive(item)} class={itemClass}>
+			{#snippet child({ props })}
+				<a href={resolve(item.path)} aria-current={isActive(item) ? 'page' : undefined} {...props}>
+					<item.icon />
+					<span class="min-w-0 flex-1 truncate">{item.title()}</span>
+				</a>
+			{/snippet}
+		</Sidebar.MenuButton>
+	</Sidebar.MenuItem>
+{/snippet}
+
 <Sidebar.Root collapsible="icon">
-	<Sidebar.Header>
-		<Sidebar.Menu>
+	<!-- Brand, search and collapse share one row; in the collapsed rail they stack, so search and
+	     expanding again stay in reach of the pointer as well as their shortcuts. -->
+	<Sidebar.Header
+		class="flex-row items-center gap-0.5 pt-[max(1rem,env(safe-area-inset-top,0px))] group-data-[collapsible=icon]:flex-col"
+	>
+		<Sidebar.Menu class="min-w-0 flex-1">
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton size="lg" onclick={handleNavigate}>
+				<Sidebar.MenuButton size="lg" class="hover:bg-transparent">
 					{#snippet child({ props })}
 						<a href={resolve(routes.dashboard)} {...props}>
-							<div
-								class="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"
+							<span
+								class="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"
 							>
-								<Package2 class="size-4" />
-							</div>
-							<span class="truncate font-semibold">{m.app_name()}</span>
+								<span aria-hidden="true">{m.app_name().charAt(0)}</span>
+							</span>
+							<span class="truncate font-semibold tracking-tight">{m.app_name()}</span>
 						</a>
 					{/snippet}
 				</Sidebar.MenuButton>
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
+		<Button
+			variant="ghost"
+			size="icon"
+			class={headerButtonClass}
+			aria-label={m.shortcuts_commandPalette()}
+			onclick={() => openFromSidebar(() => (shortcutsState.isCommandPaletteOpen = true))}
+		>
+			<Search class="size-4" />
+		</Button>
+		<Sidebar.Trigger class={headerButtonClass} />
 	</Sidebar.Header>
 	<Sidebar.Content>
-		<Sidebar.Group class="py-0">
-			<Sidebar.GroupContent>
-				<Sidebar.Menu>
-					<Sidebar.MenuItem>
-						<Sidebar.MenuButton
-							tooltipContent={m.shortcuts_commandPalette()}
-							onclick={() => {
-								shortcutsState.isCommandPaletteOpen = true;
-								if (sidebar.isMobile) sidebar.setOpenMobile(false);
-							}}
-						>
-							<Search />
-							<span class="flex-1 truncate text-muted-foreground">{m.commandPalette_search()}</span>
-							<kbd
-								class="pointer-events-none ms-auto inline-flex h-5 shrink-0 items-center rounded border bg-muted px-1 font-mono text-[10px] font-medium text-muted-foreground select-none group-data-[collapsible=icon]:hidden"
-							>
-								{getShortcutSymbol(ShortcutAction.CommandPalette)}
-							</kbd>
-						</Sidebar.MenuButton>
-					</Sidebar.MenuItem>
-				</Sidebar.Menu>
-			</Sidebar.GroupContent>
-		</Sidebar.Group>
-		<Sidebar.Separator />
 		<Sidebar.Group>
 			<Sidebar.GroupContent>
-				<Sidebar.Menu>
+				<Sidebar.Menu class="gap-0.5">
 					{#each items as item (item.path)}
-						<Sidebar.MenuItem>
-							<Sidebar.MenuButton
-								tooltipContent={item.title()}
-								isActive={isActive(item)}
-								onclick={handleNavigate}
-							>
-								{#snippet child({ props })}
-									<a
-										href={resolve(item.path)}
-										aria-current={isActive(item) ? 'page' : undefined}
-										{...props}
-									>
-										<item.icon />
-										<span>{item.title()}</span>
-									</a>
-								{/snippet}
-							</Sidebar.MenuButton>
-						</Sidebar.MenuItem>
+						{@render navLink(item)}
 					{/each}
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
+		<!-- Each admin section starts below a hairline, as in the study. -->
 		{#each adminSections as section (section.scope)}
-			<Sidebar.Group>
+			<Sidebar.Group class="pt-0">
+				<Sidebar.Separator class="mx-2 mb-2 data-[orientation=horizontal]:w-auto" />
 				<Sidebar.GroupLabel>{section.label()}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
-					<Sidebar.Menu>
+					<Sidebar.Menu class="gap-0.5">
 						{#each section.items as item (item.path)}
-							<Sidebar.MenuItem>
-								<Sidebar.MenuButton
-									tooltipContent={item.title()}
-									isActive={isActive(item)}
-									onclick={handleNavigate}
-								>
-									{#snippet child({ props })}
-										<a
-											href={resolve(item.path)}
-											aria-current={isActive(item) ? 'page' : undefined}
-											{...props}
-										>
-											<item.icon />
-											<span>{item.title()}</span>
-										</a>
-									{/snippet}
-								</Sidebar.MenuButton>
-							</Sidebar.MenuItem>
+							{@render navLink(item)}
 						{/each}
 					</Sidebar.Menu>
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
 		{/each}
 	</Sidebar.Content>
-	<Sidebar.Footer class="pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
-		{#if !sidebar.isMobile}
-			<div class="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
-				<LanguageSelector />
-				<ThemeToggle {collapsed} />
-				<div class="flex-1 group-data-[collapsible=icon]:hidden"></div>
-				{#if user}
-					<UserNav {user} />
-				{/if}
-			</div>
-			<Sidebar.Separator />
-			<Sidebar.Menu>
-				<Sidebar.MenuItem>
-					<Sidebar.MenuButton
-						tooltipContent={m.shortcuts_help()}
-						onclick={() => (shortcutsState.isHelpOpen = true)}
-					>
-						<CircleHelp />
-						<span class="flex-1 truncate">{m.shortcuts_help()}</span>
-						<kbd
-							class="pointer-events-none ms-auto inline-flex h-5 shrink-0 items-center rounded border bg-muted px-1 font-mono text-[10px] font-medium text-muted-foreground select-none group-data-[collapsible=icon]:hidden"
-						>
-							{getShortcutSymbol(ShortcutAction.Help)}
-						</kbd>
-					</Sidebar.MenuButton>
-				</Sidebar.MenuItem>
-			</Sidebar.Menu>
+	<!-- Settings alone at the bottom, then the account: its menu holds email, language, theme,
+	     keyboard shortcuts and log out. -->
+	<Sidebar.Footer class="gap-1 border-t pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+		<Sidebar.Menu>
+			{@render navLink(settingsItem)}
+		</Sidebar.Menu>
+		{#if user}
+			<UserNav
+				{user}
+				variant="row"
+				onOpenHelp={() => openFromSidebar(() => (shortcutsState.isHelpOpen = true))}
+			/>
 		{/if}
 	</Sidebar.Footer>
 </Sidebar.Root>

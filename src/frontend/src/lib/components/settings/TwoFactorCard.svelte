@@ -24,9 +24,9 @@
 	let regenerateDialogOpen = $state(false);
 </script>
 
-<Card.Root class="card-hover">
+<Card.Root>
 	<Card.Header>
-		<div class="flex items-center justify-between">
+		<div class="flex items-start justify-between gap-3">
 			<div class="space-y-1">
 				<Card.Title>{m.settings_twoFactor_title()}</Card.Title>
 				<Card.Description>{m.settings_twoFactor_description()}</Card.Description>
@@ -51,7 +51,7 @@
 					? m.settings_twoFactor_statusEnabled()
 					: m.settings_twoFactor_statusDisabled()}
 			</p>
-			<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+			<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
 				{#if twoFactorEnabled}
 					<Button
 						variant="outline"
@@ -72,7 +72,11 @@
 						{m.settings_twoFactor_disable()}
 					</Button>
 				{:else}
-					<Button class="w-full sm:w-auto" onclick={() => (setupDialogOpen = true)}>
+					<Button
+						variant="outline"
+						class="min-h-11 w-full sm:w-auto"
+						onclick={() => (setupDialogOpen = true)}
+					>
 						{m.settings_twoFactor_enable()}
 					</Button>
 				{/if}

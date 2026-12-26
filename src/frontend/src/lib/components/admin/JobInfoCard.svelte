@@ -23,7 +23,7 @@
 		<Card.Title>{m.admin_jobDetail_info()}</Card.Title>
 		<Card.Description>{m.admin_jobDetail_infoDescription()}</Card.Description>
 	</Card.Header>
-	<Card.Content class="grid gap-4 sm:grid-cols-2">
+	<Card.Content class="divide-y">
 		<InfoItem icon={Code} label={m.admin_jobDetail_cronExpression()}>
 			<code class="text-xs">{job.cron}</code>
 		</InfoItem>

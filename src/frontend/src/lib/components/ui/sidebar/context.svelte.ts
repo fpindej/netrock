@@ -32,6 +32,13 @@ class SidebarState {
 		this.setOpen = props.setOpen;
 		this.#isMobile = new IsMobile();
 		this.props = props;
+		// Desktop unmounts the sheet without necessarily firing its close callback.
+		$effect(() => {
+			if (!this.isMobile) {
+				this.openMobile = false;
+				this.#afterMobileClose = null;
+			}
+		});
 	}
 
 	// Convenience getter for checking if the sidebar is mobile
@@ -50,6 +57,27 @@ class SidebarState {
 
 	setOpenMobile = (value: boolean) => {
 		this.openMobile = value;
+	};
+
+	// Project divergence from upstream: close the mobile sheet, then run `then` once the sheet has
+	// restored focus to its trigger. Navigation uses it to move focus to the new page, and dialogs
+	// opened from the sheet (help, search) open only then, so they return focus to the trigger.
+	#afterMobileClose: (() => void) | null = null;
+
+	closeMobileThen = (then: () => void) => {
+		if (!this.openMobile) {
+			then();
+			return;
+		}
+		this.#afterMobileClose = then;
+		this.openMobile = false;
+	};
+
+	/** `onCloseAutoFocus` of the mobile sheet: lets the default focus restore run, then the callback. */
+	handleMobileCloseAutoFocus = () => {
+		const then = this.#afterMobileClose;
+		this.#afterMobileClose = null;
+		if (then) setTimeout(then);
 	};
 
 	toggle = () => {

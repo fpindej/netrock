@@ -8,3 +8,4 @@ export * from './recovery-codes.svelte';
 export * from './shake.svelte';
 export * from './shortcuts.svelte';
 export * from './theme.svelte';
+export * from './widget-resource.svelte';

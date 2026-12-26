@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { PageHeader } from '#lib/components/common';
@@ -14,9 +14,11 @@
 
 	let { data }: { data: PageData } = $props();
 
-	let searchInput = $state(data.search);
+	let searchInput = $derived(data.search);
 	let searchTimeout: ReturnType<typeof setTimeout>;
 	let inviteDialogOpen = $state(false);
+
+	beforeNavigate(() => clearTimeout(searchTimeout));
 
 	let canManageUsers = $derived(hasPermission(data.user, Permissions.Users.Manage));
 	let piiMasked = $derived(!hasPermission(data.user, Permissions.Users.ViewPii));
@@ -59,37 +61,37 @@
 </svelte:head>
 
 <div class="space-y-6">
-	<PageHeader title={m.admin_users_title()} description={m.admin_users_description()} />
-
-	<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-		<div class="relative max-w-sm flex-1">
-			<Search class="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-			<Input
-				type="search"
-				placeholder={searchLabel}
-				aria-label={searchLabel}
-				class="h-11 ps-9"
-				value={searchInput}
-				oninput={(e) => {
-					searchInput = e.currentTarget.value;
-					handleSearch(searchInput);
-				}}
-			/>
-		</div>
-		<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
-			<p class="text-sm text-muted-foreground">
-				{m.admin_users_totalUsers({ count: data.users.totalCount })}
-			</p>
+	<PageHeader title={m.admin_users_title()} description={m.admin_users_description()}>
+		{#snippet actions()}
 			{#if canManageUsers}
 				<Button class="min-h-11 w-full sm:w-auto" onclick={() => (inviteDialogOpen = true)}>
 					<UserPlus class="me-2 h-4 w-4" />
 					{m.admin_users_inviteUser()}
 				</Button>
 			{/if}
-		</div>
-	</div>
+		{/snippet}
+	</PageHeader>
+	<Card.Root class="@container overflow-hidden">
+		<div class="flex flex-col gap-3 border-b p-4 @lg:flex-row @lg:items-center @lg:justify-between">
+			<div class="relative w-full @lg:max-w-md">
+				<Search class="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+				<Input
+					type="search"
+					placeholder={searchLabel}
+					aria-label={searchLabel}
+					class="h-11 ps-9"
+					value={searchInput}
+					oninput={(e) => {
+						searchInput = e.currentTarget.value;
+						handleSearch(searchInput);
+					}}
+				/>
+			</div>
 
-	<Card.Root>
+			<p class="text-sm text-muted-foreground" role="status">
+				{m.admin_users_totalUsers({ count: data.users.totalCount })}
+			</p>
+		</div>
 		<Card.Content class="p-0">
 			<UserTable users={data.users.items} {piiMasked} />
 		</Card.Content>

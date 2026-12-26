@@ -46,7 +46,7 @@
 		{#if hasPaletteChoice}
 			<fieldset class="min-w-0">
 				<legend class="mb-2 text-sm font-medium">{m.settings_appearance_palette()}</legend>
-				<div class="grid gap-3 @xl:grid-cols-3">
+				<div class="grid gap-3 @lg:grid-cols-3">
 					{#each palettes as { id, label } (id)}
 						<label class="relative flex cursor-pointer">
 							<input
@@ -58,7 +58,7 @@
 								onchange={() => setPalette(id)}
 							/>
 							<span
-								class="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-input p-2.5 peer-checked:border-primary peer-checked:ring-1 peer-checked:ring-primary peer-hover:border-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring @xl:flex-col"
+								class="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-input p-2.5 peer-checked:border-primary peer-checked:ring-1 peer-checked:ring-primary peer-hover:border-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring @lg:flex-col"
 							>
 								<PalettePreview {id} />
 								<span

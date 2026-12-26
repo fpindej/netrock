@@ -4,7 +4,7 @@
 	"meta_adminOAuthProviders_title": "OAuth poskytovatelé",
 	"meta_adminOAuthProviders_description": "Správa konfigurace OAuth poskytovatelů.",
 
-	"nav_adminOAuthProviders": "OAuth",
+	"nav_adminOAuthProviders": "Poskytovatelé",
 
 	"oauth_orContinueWith": "nebo pokračujte přes",
 	"oauth_continueWith": "Pokračovat přes {provider}",

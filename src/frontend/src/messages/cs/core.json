@@ -6,7 +6,7 @@
 	"meta_titleTemplate": "{title} | MyProject",
 	"meta_description": "Produkční šablona webové aplikace.",
 
-	"nav_dashboard": "Nástěnka",
+	"nav_dashboard": "Domů",
 	"nav_profile": "Profil",
 	"nav_settings": "Nastavení",
 	"nav_logout": "Odhlásit se",

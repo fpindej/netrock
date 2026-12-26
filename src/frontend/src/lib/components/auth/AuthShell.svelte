@@ -15,47 +15,31 @@
 	let { children, extras, cardClass, success = false }: Props = $props();
 </script>
 
-<main class="flex min-h-svh flex-col items-center justify-center bg-muted p-6 md:p-10">
-	{#if extras}
-		{@render extras()}
-	{/if}
-
+<main class="relative flex min-h-svh flex-col items-center bg-background px-4 py-6 sm:py-10">
 	<div
-		class={cn(
-			'flex w-full max-w-sm flex-col gap-6 lg:max-w-3xl',
-			success ? 'animate-auth-exit' : 'animate-auth-enter'
-		)}
+		class={cn('my-auto w-full max-w-[27rem]', success ? 'animate-auth-exit' : 'animate-auth-enter')}
 	>
-		<div class="flex items-center justify-end gap-2">
-			<LanguageSelector />
-			<ThemeToggle />
+		<div class="mb-4 flex items-center justify-between gap-2">
+			<div class="flex min-w-0 items-center gap-2 font-semibold tracking-tight">
+				<span
+					aria-hidden="true"
+					class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground"
+				>
+					{m.app_name().charAt(0)}
+				</span><span class="truncate">{m.app_name()}</span>
+			</div>
+			<div class="flex"><LanguageSelector /><ThemeToggle /></div>
 		</div>
 		<div
+			id={MAIN_CONTENT_ID}
+			tabindex="-1"
 			class={cn(
-				'overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm transition-colors duration-300',
+				'min-w-0 rounded-xl border bg-card p-5 text-card-foreground shadow-card sm:p-8 [&_button[type=submit]]:min-h-11 [&_h1]:text-[1.75rem] [&_h1]:leading-tight [&_h1]:tracking-[-0.035em] [&_input]:min-h-11',
 				cardClass
 			)}
 		>
-			<div class="grid lg:grid-cols-2">
-				<div id={MAIN_CONTENT_ID} tabindex="-1" class="min-w-0 p-6 lg:p-8">
-					{@render children()}
-				</div>
-				<div class="relative hidden overflow-hidden bg-primary/5 lg:block" aria-hidden="true">
-					<div class="pointer-events-none absolute inset-0">
-						<div class="dot-grid-fade"></div>
-						<div class="glow-xl-top-end"></div>
-						<div class="glow-xl-bottom-start"></div>
-					</div>
-					<div class="flex h-full flex-col items-center justify-center gap-2 p-8 text-center">
-						<h2 class="text-2xl font-bold tracking-tight text-foreground/80">
-							{m.app_name()}
-						</h2>
-						<p class="text-sm text-balance text-muted-foreground">
-							{m.auth_shell_tagline()}
-						</p>
-					</div>
-				</div>
-			</div>
+			{@render children()}
 		</div>
 	</div>
+	{@render extras?.()}
 </main>

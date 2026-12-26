@@ -80,7 +80,7 @@
 	}
 </script>
 
-<Card.Root class="card-hover">
+<Card.Root>
 	<Card.Header>
 		<Card.Title>{m.settings_setPassword_title()}</Card.Title>
 		<Card.Description>{m.settings_setPassword_description()}</Card.Description>

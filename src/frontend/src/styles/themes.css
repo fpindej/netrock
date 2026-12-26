@@ -1,7 +1,8 @@
 /* Palette values are HSL channels. The same scopes paint the Settings previews.
    The server sets data-palette on the root before scripts run. */
 :root {
-	--radius: 0.5rem;
+	/* 12px controls (rounded-lg), 16px cards (rounded-xl), per docs/design/SPEC.md. */
+	--radius: 0.75rem;
 }
 
 :root,
@@ -13,12 +14,14 @@
 	--secondary-foreground: var(--foreground);
 	--accent-foreground: var(--primary);
 	--ring: var(--primary);
-	--sidebar-background: var(--card);
+	/* The sidebar sits on the page canvas behind a hairline. Hover tints rows with --muted; the
+	   current item takes --sidebar-accent, a neutral fill between --muted and --border set per
+	   palette below, with a semibold label and an accent icon (AppSidebar). */
+	--sidebar-background: var(--background);
 	--sidebar-foreground: var(--foreground);
 	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: var(--primary-foreground);
-	--sidebar-accent: var(--accent);
-	--sidebar-accent-foreground: var(--primary);
+	--sidebar-accent-foreground: var(--foreground);
 	--sidebar-border: var(--border);
 	--sidebar-ring: var(--ring);
 	--primary-foreground: 0 0% 100%;
@@ -53,6 +56,7 @@
 	--accent: 244 100% 95%;
 	--border: 230 26% 87%;
 	--input: 229 14% 53%;
+	--sidebar-accent: 230 28% 91%;
 }
 
 .dark[data-palette='iris'],
@@ -67,6 +71,7 @@
 	--accent: 245 32% 26%;
 	--border: 234 19% 27%;
 	--input: 232 16% 53%;
+	--sidebar-accent: 233 20% 24%;
 }
 
 /* Pine & Linen */
@@ -80,6 +85,7 @@
 	--accent: 124 30% 90%;
 	--border: 72 16% 83%;
 	--input: 151 9% 47%;
+	--sidebar-accent: 68 18% 87%;
 }
 
 .dark[data-palette='pine'],
@@ -94,6 +100,7 @@
 	--accent: 144 23% 22%;
 	--border: 151 15% 25%;
 	--input: 150 12% 51%;
+	--sidebar-accent: 153 16% 22%;
 }
 
 /* Midnight & Lagoon */
@@ -107,6 +114,7 @@
 	--accent: 189 67% 88%;
 	--border: 201 29% 84%;
 	--input: 202 20% 47%;
+	--sidebar-accent: 200 34% 88%;
 }
 
 .dark[data-palette='lagoon'],
@@ -121,4 +129,5 @@
 	--accent: 197 65% 20%;
 	--border: 208 36% 26%;
 	--input: 203 26% 52%;
+	--sidebar-accent: 207 42% 23%;
 }

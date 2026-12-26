@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/components/common';
+	import { PageHeader, WorkspaceGrid } from '#lib/components/common';
 	import {
 		AppearanceCard,
 		ChangePasswordForm,
@@ -10,7 +10,7 @@
 		TwoFactorCard
 	} from '#lib/components/settings';
 	import { ConnectedAccountsCard } from '#lib/components/oauth';
-	import * as Card from '#lib/components/ui/card';
+
 	import { Button } from '#lib/components/ui/button';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -30,60 +30,50 @@
 	<meta name="description" content={m.meta_settings_description()} />
 </svelte:head>
 
-<div class="space-y-6">
-	<PageHeader title={m.settings_title()} description={m.settings_description()} />
-	<div class="space-y-8">
-		<AppearanceCard />
-
+<WorkspaceGrid>
+	{#snippet header()}
+		<PageHeader title={m.settings_title()} description={m.settings_description()} />
+	{/snippet}
+	{#snippet primary()}<AppearanceCard />{/snippet}
+	{#snippet secondary()}
 		{#if hasPassword}
 			<ChangePasswordForm />
 		{:else}
 			<SetPasswordForm onPasswordSet={() => (hasPassword = true)} />
 		{/if}
-
-		<TwoFactorCard bind:twoFactorEnabled {hasPassword} />
-
-		<ConnectedAccountsCard bind:linkedProviders {hasPassword} />
-
-		<ActivityLog />
-
-		<div class="space-y-4">
-			<h4 class="text-sm font-medium text-destructive">{m.common_dangerZone()}</h4>
-			<Card.Root class="border-destructive/50">
-				<Card.Header>
-					<Card.Title class="text-destructive">{m.settings_deleteAccount_title()}</Card.Title>
-					<Card.Description>
-						{m.settings_deleteAccount_dangerDescription()}
-					</Card.Description>
-				</Card.Header>
-				<Card.Content class="space-y-3">
-					<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-						<div>
-							<p class="text-sm font-medium">{m.settings_deleteAccount_title()}</p>
-							<p class="text-sm text-muted-foreground">
-								{m.settings_deleteAccount_description()}
-							</p>
-						</div>
-						<Button
-							variant="destructive"
-							class="w-full sm:w-auto"
-							disabled={!hasPassword}
-							aria-describedby={hasPassword ? undefined : deletePasswordHintId}
-							onclick={() => (deleteDialogOpen = true)}
-						>
-							{m.settings_deleteAccount_title()}
-						</Button>
-					</div>
-					{#if !hasPassword}
-						<PasswordRequiredHint
-							id={deletePasswordHintId}
-							message={m.settings_deleteAccount_passwordRequiredHint()}
-						/>
-					{/if}
-				</Card.Content>
-			</Card.Root>
+		<div id="security" class="scroll-mt-6">
+			<TwoFactorCard bind:twoFactorEnabled {hasPassword} />
 		</div>
-	</div>
-</div>
+		<ConnectedAccountsCard bind:linkedProviders {hasPassword} />
+	{/snippet}
+	{#snippet belowPrimary()}<div id="activity" class="scroll-mt-6"><ActivityLog /></div>{/snippet}
+	{#snippet belowSecondary()}
+		<section
+			class="flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-card sm:p-6 @min-[68rem]:flex-row @min-[68rem]:items-center @min-[68rem]:justify-between"
+		>
+			<div class="space-y-1">
+				<h2 class="font-semibold">{m.settings_deleteAccount_title()}</h2>
+				<p class="text-sm text-muted-foreground">
+					{m.settings_deleteAccount_dangerDescription()}
+				</p>
+				{#if !hasPassword}
+					<PasswordRequiredHint
+						id={deletePasswordHintId}
+						message={m.settings_deleteAccount_passwordRequiredHint()}
+					/>
+				{/if}
+			</div>
+			<Button
+				variant="outline"
+				class="min-h-11 w-full text-destructive hover:text-destructive @min-[68rem]:w-auto"
+				disabled={!hasPassword}
+				aria-describedby={hasPassword ? undefined : deletePasswordHintId}
+				onclick={() => (deleteDialogOpen = true)}
+			>
+				{m.settings_deleteAccount_title()}
+			</Button>
+		</section>
+	{/snippet}
+</WorkspaceGrid>
 
 <DeleteAccountDialog bind:open={deleteDialogOpen} />

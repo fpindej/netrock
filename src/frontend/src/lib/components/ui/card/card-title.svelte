@@ -13,7 +13,7 @@
 
 <h3
 	bind:this={ref}
-	class={cn('leading-none font-semibold tracking-tight', className)}
+	class={cn('text-base leading-tight font-semibold tracking-tight', className)}
 	{...restProps}
 >
 	{@render children?.()}

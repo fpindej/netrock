@@ -73,7 +73,13 @@ describe('UserTable', () => {
 		}
 	});
 
-	it('keeps the masked email out of the link and italic in its own cell', () => {
+	it('shows the email once per layout when there is no personal name', () => {
+		const user = { ...JANE, firstName: null, lastName: null };
+		const { body } = render(UserTable, { props: { users: [user] } });
+		expect(textOf(body).split(user.email)).toHaveLength(3);
+	});
+
+	it('keeps the masked email outside the link and italic', () => {
 		const { body } = render(MaskedUserTable, { props: { users: [MASKED] } });
 
 		for (const { attributes, content } of linksIn(body)) {

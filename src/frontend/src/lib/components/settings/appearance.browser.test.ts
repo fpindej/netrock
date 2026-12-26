@@ -169,6 +169,18 @@ describe.each(paletteIds)('%s contrast', (palette) => {
 		for (const fill of ['primary', 'destructive', 'warning', 'success', 'sidebar-accent']) {
 			check(`${fill}-foreground`, fill);
 		}
+		// Sidebar: the current item's label and accent icon stay legible on its fill, and the fill
+		// reads as selected: stronger than the hover tint (--muted), softer than a hairline.
+		check('sidebar-foreground', 'sidebar-accent');
+		check('primary', 'sidebar-accent', 3);
+		const canvas = luminance(token('sidebar-background'));
+		const fill = contrast(luminance(token('sidebar-accent')), canvas);
+		expect(fill, 'current item fill against hover tint').toBeGreaterThan(
+			contrast(luminance(token('muted')), canvas)
+		);
+		expect(fill, 'current item fill against hairline').toBeLessThan(
+			contrast(luminance(token('border')), canvas)
+		);
 	});
 
 	it.each(['light', 'dark'] as const)(

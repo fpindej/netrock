@@ -37,7 +37,7 @@
 
 {#if !isDismissed}
 	<div
-		class="flex items-center gap-3 border-b bg-warning/10 px-4 py-2.5 text-sm text-foreground"
+		class="flex items-center gap-3 border-b bg-warning/10 px-4 py-2.5 text-sm text-foreground sm:px-6 lg:px-10"
 		role="alert"
 	>
 		<MailWarning class="h-4 w-4 shrink-0" />

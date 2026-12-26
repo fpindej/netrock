@@ -88,13 +88,14 @@
 	}
 </script>
 
-<Card.Root class="card-hover">
+<Card.Root>
 	<Card.Header>
 		<Card.Title>{m.settings_changePassword_title()}</Card.Title>
 		<Card.Description>{m.settings_changePassword_description()}</Card.Description>
 	</Card.Header>
 	<Card.Content>
 		<form onsubmit={handleSubmit}>
+			<!-- Fields keep a password-sized width; the notice and button row span the card. -->
 			<div class="grid gap-4">
 				<div class="grid gap-2">
 					<Label for="currentPassword">{m.settings_changePassword_currentPassword()}</Label>

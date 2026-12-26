@@ -5,12 +5,6 @@
 	import * as m from '#lib/paraglide/messages';
 	import * as Tooltip from '#lib/components/ui/tooltip';
 
-	interface Props {
-		collapsed?: boolean;
-	}
-
-	let { collapsed = false }: Props = $props();
-
 	const themeLabels = {
 		light: m.theme_light,
 		dark: m.theme_dark,
@@ -36,7 +30,7 @@
 			</Button>
 		{/snippet}
 	</Tooltip.Trigger>
-	<Tooltip.Content side={collapsed ? 'right' : 'top'}>
+	<Tooltip.Content side="top">
 		{m.common_theme()} ({themeLabels[getTheme()]()})
 	</Tooltip.Content>
 </Tooltip.Root>

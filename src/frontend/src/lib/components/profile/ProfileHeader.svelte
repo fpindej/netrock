@@ -54,7 +54,7 @@
 <div class="flex flex-col items-center gap-4 sm:flex-row">
 	<button
 		type="button"
-		class="group relative h-24 w-24 cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+		class="group relative h-24 w-24 shrink-0 cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
 		aria-label={m.profile_avatar_change()}
 		onclick={() => (avatarDialogOpen = true)}
 	>
@@ -79,13 +79,13 @@
 			<Camera class="text-background" size={24} />
 		</div>
 	</button>
-	<div class="flex flex-col gap-1 text-center sm:text-start">
-		<h3 class="text-lg font-medium">{displayName}</h3>
-		<p class="text-sm text-muted-foreground">{user?.email ?? ''}</p>
+	<div class="flex max-w-full min-w-0 flex-col gap-1 text-center wrap-anywhere sm:text-start">
+		<h3 class="text-base font-semibold">{displayName}</h3>
+
 		<Button
 			variant="outline"
 			size="sm"
-			class="mt-2 w-full sm:w-auto"
+			class="mt-2 min-h-11 w-full sm:w-fit"
 			onclick={() => (avatarDialogOpen = true)}
 		>
 			{m.profile_avatar_change()}
