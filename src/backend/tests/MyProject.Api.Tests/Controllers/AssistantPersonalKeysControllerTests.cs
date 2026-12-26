@@ -21,11 +21,11 @@ public class AssistantPersonalKeysControllerTests(CustomWebApplicationFactory fa
     [InlineData("GET")]
     [InlineData("PUT")]
     [InlineData("DELETE")]
-    public async Task PersonalKeys_RequireBothPermissions(string method)
+    public async Task PersonalKeys_RequireAssistantAccess(string method)
     {
         using var client = factory.CreateClient();
         var url = method == "DELETE" ? $"{Url}/{Guid.NewGuid()}" : Url;
-        foreach (var permission in new[] { null, Use, PersonalKeys, AppPermissions.AssistantSettings.Manage })
+        foreach (var permission in new[] { null, PersonalKeys, AppPermissions.AssistantSettings.Manage })
         {
             using var request = new HttpRequestMessage(new HttpMethod(method), url);
             if (permission is not null)
@@ -104,9 +104,10 @@ public class AssistantPersonalKeysControllerTests(CustomWebApplicationFactory fa
             await db.SaveChangesAsync();
         }
 
+        var ownerId = Guid.NewGuid();
         using var owner = host.CreateClient();
         owner.DefaultRequestHeaders.TryAddWithoutValidation("Authorization",
-            TestAuth.WithUserAndPermissions(Guid.NewGuid(), Use, PersonalKeys));
+            TestAuth.WithUserAndPermissions(ownerId, Use, PersonalKeys));
         using var other = host.CreateClient();
         other.DefaultRequestHeaders.TryAddWithoutValidation("Authorization",
             TestAuth.WithUserAndPermissions(Guid.NewGuid(), Use, PersonalKeys));
@@ -129,7 +130,17 @@ public class AssistantPersonalKeysControllerTests(CustomWebApplicationFactory fa
         Assert.Empty((await other.GetFromJsonAsync<JsonElement>(Url)).GetProperty("keys").EnumerateArray());
         Assert.Equal(HttpStatusCode.Conflict, (await other.DeleteAsync($"{Url}/{revision}")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync(Url, input)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"{Url}/{revision}")).StatusCode);
+        using var removalOnly = host.CreateClient();
+        removalOnly.DefaultRequestHeaders.TryAddWithoutValidation("Authorization",
+            TestAuth.WithUserAndPermissions(ownerId, Use));
+        var inventory = await removalOnly.GetFromJsonAsync<JsonElement>(Url);
+        Assert.False(inventory.GetProperty("allowed").GetBoolean());
+        var retained = Assert.Single(inventory.GetProperty("keys").EnumerateArray());
+        Assert.Equal(revision, retained.GetProperty("revision").GetGuid());
+        Assert.False(retained.GetProperty("usable").GetBoolean());
+        using var rotate = await removalOnly.PutAsJsonAsync(Url, input with { revision = revision });
+        Assert.Equal(HttpStatusCode.Forbidden, rotate.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await removalOnly.DeleteAsync($"{Url}/{revision}")).StatusCode);
         Assert.Empty((await owner.GetFromJsonAsync<JsonElement>(Url)).GetProperty("keys").EnumerateArray());
     }
 }

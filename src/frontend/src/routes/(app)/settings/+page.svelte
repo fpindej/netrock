@@ -62,9 +62,11 @@
 				{hasPassword}
 			/>
 		</div>
-		{#if hasPermission(data.user, Permissions.Assistant.Use) && hasPermission(data.user, Permissions.Assistant.PersonalKeys)}
+		{#if hasPermission(data.user, Permissions.Assistant.Use)}
 			{#key data.user.id}<AssistantPersonalKeys
-					providers={Object.keys(data.assistantStatus?.personalModels ?? {})}
+					providers={hasPermission(data.user, Permissions.Assistant.PersonalKeys)
+						? Object.keys(data.assistantStatus?.personalModels ?? {})
+						: []}
 				/>{/key}
 		{/if}
 		<ConnectedAccountsCard

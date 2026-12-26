@@ -39,7 +39,10 @@ internal sealed class AssistantHistoryService(
     private const int MaxTitleLength = 100;
 
     private sealed record Destination(string Provider, string Model, string BaseUrl, string Protocol, bool Personal);
-    private sealed record Metadata(string Title, Destination? Target);
+    // A rename rotates the EF concurrency token but preserves the version of the completed turns.
+    // Unrenamed and legacy rows use the row revision itself. Only a new turn resets this binding.
+    private sealed record ContentVersion(Guid Revision, int TurnCount);
+    private sealed record Metadata(string Title, Destination? Target, ContentVersion? Content = null);
     private sealed record Envelope<T>(Guid UserId, Guid ConversationId, int Sequence, T Value);
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
@@ -85,6 +88,10 @@ internal sealed class AssistantHistoryService(
     private Metadata? ReadMetadata(AssistantConversation row)
     {
         var metadata = Open<Metadata>(row, row.EncryptedMetadata);
+        if (metadata?.Content is { } content && content.TurnCount != row.TurnCount)
+        {
+            return null;
+        }
         // An empty chat has no provider binding. Never let replaying that title reset an
         // existing chat's destination and expose earlier messages to a different provider.
         return (metadata?.Target is null) == (row.TurnCount == 0) ? metadata : null;
@@ -199,7 +206,11 @@ internal sealed class AssistantHistoryService(
             return Unavailable();
         }
         db.Attach(row);
-        row.EncryptedMetadata = Seal(row, metadata with { Title = title.Trim() });
+        row.EncryptedMetadata = Seal(row, metadata with
+        {
+            Title = title.Trim(),
+            Content = metadata.Content ?? new ContentVersion(row.Revision, row.TurnCount)
+        });
         row.Revision = Guid.NewGuid();
         return await SaveAsync(ct);
     }
@@ -235,7 +246,8 @@ internal sealed class AssistantHistoryService(
         var turns = await ReadTurnsAsync(row, forPrompt: true, ct);
         return turns is null
             ? Unavailable<AssistantHistoryContext>()
-            : Result<AssistantHistoryContext>.Success(new(row.Id, owner.Value, row.Revision, provider, model, personal, turns));
+            : Result<AssistantHistoryContext>.Success(new(row.Id, owner.Value,
+                metadata.Content?.Revision ?? row.Revision, provider, model, personal, turns));
     }
 
     private async Task<List<AssistantHistoryTurn>?> ReadTurnsAsync(AssistantConversation row, bool forPrompt, CancellationToken ct)
@@ -271,7 +283,11 @@ internal sealed class AssistantHistoryService(
         return turns;
     }
 
-    public async Task<Result> AppendAsync(AssistantHistoryContext context, string question, AssistantAnswerOutput output, CancellationToken ct)
+    public Task<Result> AppendAsync(AssistantHistoryContext context, string question, AssistantAnswerOutput output, CancellationToken ct) =>
+        AppendAsync(context, question, output, retryRename: true, ct);
+
+    private async Task<Result> AppendAsync(AssistantHistoryContext context, string question, AssistantAnswerOutput output,
+        bool retryRename, CancellationToken ct)
     {
         var owner = await OwnerAsync(ct);
         if (!owner.IsSuccess)
@@ -285,8 +301,8 @@ internal sealed class AssistantHistoryService(
 
         var row = await Owned(owner.Value).SingleOrDefaultAsync(x => x.Id == context.Id, ct);
         var target = Resolve(context.Provider, context.Model, context.Personal);
-        if (row is null || row.Revision != context.Revision || row.TurnCount >= MaxTurns
-            || ReadMetadata(row) is not { } metadata || target is null
+        if (row is null || row.TurnCount >= MaxTurns || ReadMetadata(row) is not { } metadata
+            || (metadata.Content?.Revision ?? row.Revision) != context.Revision || target is null
             || (metadata.Target is not null && metadata.Target != target))
         {
             return Conflict();
@@ -314,7 +330,12 @@ internal sealed class AssistantHistoryService(
             Sequence = row.TurnCount,
             EncryptedTurn = Seal(row, turn, row.TurnCount)
         });
-        return await SaveAsync(ct);
+        // A rename can also win between the read and the write. Reload once, validating the
+        // original snapshot again. A competing turn or deletion must still conflict.
+        var saved = await SaveAsync(ct);
+        return retryRename && saved.ErrorType == ErrorType.Conflict
+            ? await AppendAsync(context, question, output, retryRename: false, ct)
+            : saved;
     }
 
     private async Task<Result> SaveAsync(CancellationToken ct)

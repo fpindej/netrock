@@ -321,6 +321,26 @@ public class AssistantSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RevokeOtherProvider_LeavesDefaultUnchangedAndSuppressesEnvironmentFallback()
+    {
+        var sut = CreateSut(MultiProvider());
+        await SelectAsync(sut, "Default", "standard", "operator-override");
+        await SelectAsync(sut, "Gateway", "standard", "gateway-secret");
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        var config = (await sut.GetAsync(default)).Configuration!;
+        Assert.Equal(["Default", "Gateway"], config.KeyProviders!);
+        var revoke = new AssistantConfigurationInput { Revision = config.Revision, Provider = "Default", Revoke = true };
+        Assert.True((await sut.ConfigureAsync(_callerId, revoke, default)).IsSuccess);
+        _dbContext.ChangeTracker.Clear();
+        var after = (await sut.GetAsync(default)).Configuration!;
+        Assert.Equal("Gateway", after.Provider);
+        Assert.Equal(["Gateway"], after.KeyProviders!);
+        Assert.False((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
+        Assert.True((await sut.ReserveAsync(default)).IsSuccess);
+        Assert.Equal("gateway-secret", _connection.Settings?.ApiKey);
+    }
+
+    [Fact]
     public async Task SwitchProviders_PreservesIndependentCredentialsAndRevocationAcrossDefaultChanges()
     {
         var sut = CreateSut(MultiProvider());
