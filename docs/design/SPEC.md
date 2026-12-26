@@ -18,12 +18,21 @@ Home, Profile and Settings use the same `WorkspaceGrid`. Center the content with
 - [Home on wide screens](preview/home-wide.png) keeps figures in a single row across the grid. The two lower panels share a baseline. Group consecutive sign-ins by actor and local day, retaining individual times. Upcoming jobs link to their detail pages. Workspace search opens the command palette independently of the assistant.
 - [Users on desktop](preview/users-desktop.png) keeps the invitation action beside the heading and search inside the results card. Below 44rem of results width, [switch to rows](preview/users-mobile.png). A user without a name needs only one visible email address.
 
-## Implementation order
+## Interaction checks
 
-1. Review the sidebar, Home and sign-in together. Keep the approved layout stable as live data replaces the study figures.
-2. Apply the same spacing and hierarchy to user search, invitations and account details. Check long names, empty results, errors and restricted permissions before extending the layout to roles, jobs and providers.
-3. Group profile and settings around account tasks. Preserve security and activity deep links.
-4. Integrate the assistant only when the server reports it available to the user. Disabling it must remove all entry points, including the Home prompt.
+Use the [workspace browser checks](../../src/frontend/README.md#workspace-browser-checks) with synthetic data. Review the real routes alongside the fixtures. Keep account data, provider secrets and chat content out of screenshots.
+
+| Workflow | What to check | Visual reference |
+| --- | --- | --- |
+| Sign-in, registration, recovery, verification and OAuth callback | Exercise missing and expired links, failed verification loads and mismatched passwords. Keep the error beside the field and clear it once corrected. A long invitation address must wrap at 320px. | Reset [before](preview/polish/reset-before.png) and [after](preview/polish/reset-after.png) |
+| Home, Profile and Settings | Navigate the sidebar, account menu and command palette by keyboard. Check both the avatar and initials. Keep phone controls aligned with other fields. Escape returns focus to the country picker. | [Profile with touch input](preview/polish/profile-touch.png) |
+| Users, Roles, Jobs, Audit and Providers | Follow a filtered list into a detail page and back. Try a long role name, an 820px tablet with the sidebar open and an invitation in landscape. Keep confirmation and cancellation reachable by scrolling the dialog. | Invitation [before](preview/polish/invite-before.png) and [after](preview/polish/invite-after.png) |
+| Assistant, history and provider settings | Test the panel and tab with long messages. Rename and delete a saved chat by keyboard. Check pending and revoked keys, long provider labels and access loss during a response. | Landscape chat [before](preview/polish/chat-before.png) and [after](preview/polish/chat-after.png) |
+| Public and signed-in error boundaries | Read the recovery action in both languages and follow it with the keyboard. Check that the signed-in navigation remains usable. | |
+
+Check English and Czech with Iris, Pine and Lagoon in both modes. Include a narrow phone (320px), short landscape (568 by 320), tablet (768 to 820px), desktop (1440px) and wide desktop (2560px). Vary permissions independently of role names. Include a member, a limited administrator, a read-only viewer and an operator. Check disabled features and denied access separately from empty data.
+
+Use one page h1, h2 for sections and h3 for subsections. Preserve the named navigation landmark. Inputs, menu rows and command results have a 44px minimum height on coarse pointers. Keep these changes when regenerating shadcn components. Verify keyboard focus and reduced motion in the browser.
 
 ## Current data limits
 
@@ -31,7 +40,7 @@ Count active failed and retrying jobs separately from paused jobs. Link a single
 
 ## Look
 
-- Canvas: `--background`, sidebar on the same canvas behind one hairline. White (`--card`) surfaces only for content.
+- Canvas: `--background`, sidebar on the same canvas behind one hairline. Use `--card` for content surfaces.
 - Cards: radius about 14 to 16px, hairline border, very soft shadow (`0 3px 8px` at 2 to 3 percent), padding about 20 to 24px, gap 12 to 16px. The same card everywhere.
 - Page title: about 30 to 32px, semibold to bold, tight tracking (-0.03em or tighter). One muted line under it. No rules under headers.
 - Card title: 15 to 16px, semibold. Rows inside cards: label left, muted time or value right, hairline between rows, 44px or taller.
@@ -42,27 +51,24 @@ Count active failed and retrying jobs separately from paused jobs. Link a single
 
 ## Sidebar
 
-- Order: brand; Home, Profile, Assistant (only when available to this user); hairline, "Administration": Users, Roles; hairline, "Platform": Jobs, Audit log, Providers; Settings alone at the bottom. Existing permission checks decide what appears.
+- Start with the brand, Home and Profile. Show Assistant when the user has access. It opens the panel or returns to the expanded tab. Group Users and Roles under Administration. Group Jobs, Audit log, Providers and assistant settings under Platform. Keep Settings at the bottom. Permission to manage assistant settings is independent of permission to chat.
 - Item: icon plus label, about 40px high (44px on touch), radius about 10 to 12px. Current item: quiet neutral fill, semibold label, accent icon. No start bar, no accent-coloured fill. It must still read as selected at a glance: fill clearly visible on the canvas and stronger than hover.
 - "Dashboard" becomes "Home" ("Domů" in Czech) with a house icon. The /dashboard URL stays.
 - The study leaves out search, account, language and theme. Keep them reachable without adding visual weight: search is an icon button in the brand row next to the collapse button (Cmd/Ctrl+K unchanged); the account is one row under Settings, and its menu holds email, language, light/dark, keyboard shortcuts and log out.
 
 ## Home
 
-- Header: date in small muted text; "Good morning / afternoon / evening, {first name}"; one summary line with the most important true statement for this user. At the right, a white pill "Ask a question", only when the assistant is enabled for this user. The greeting must not visibly change after load.
-- Aim for three authorized figure cards in one row (label, large value). No sparklines, icons or helper paragraphs.
-- Then two equal panels with recent activity and upcoming runs on the left and authorized actions on the right.
+- Show the local date and a time-of-day greeting. Include the first name when available. Reserve the greeting's height during loading. On desktop keep the search shortcut on the right. Show the assistant trigger only when available to this user.
+- Keep the account summary for every audience. Prioritize email verification, then link to two-factor setup if needed. Otherwise confirm the verified email.
+- Show a compact row of figures above the two panels. Keep the numbers aligned and omit figures the user cannot access. On phones keep the figures in one row, followed by the list and actions.
 
-| Audience | Summary (first that is true) | Figures | List | Actions |
-|---|---|---|---|---|
-| Member | an open setup step; else "Your email is verified" | Profile, Sign-in (2FA on/off), Sessions | Your activity | Your account: Edit profile, Manage security, View activity |
-| Administrator | pending invitations | Users, Invitations, Roles | Recent users | Administration: Find a user, Invite a user, Review roles |
-| Platform operator | a failing recurring job | Recurring jobs, Last run failed (red above 0), Providers | Recent activity (audit) | Platform: Review failed job, Open audit log, Manage providers |
+| Audience | Figures | List | Actions |
+| --- | --- | --- | --- |
+| Member | Profile completeness, two-factor status, active sessions | Personal activity | Edit profile, manage security, view activity |
+| Administrator | Users, pending invitations, roles | Recent users | Find a user, invite a user, review roles |
+| Platform operator | Recurring jobs, failing jobs, active providers | Recent activity and upcoming runs | Review jobs, open audit log, manage providers |
 
-- The view follows permissions, never role names: platform permissions first, then administration, then member. Show one view per person. Keep additional destinations in the sidebar. With partial permissions, missing figures and actions are dropped and the rest fill the row.
-- An open account step (for example two-factor off) appears as the summary line with a link to the relevant setting. There is no separate next-steps checklist.
-- Real data only. A figure the API cannot supply is left out, never guessed from one page of results.
-- On phones: figures stay three across in compact form, then list, then actions. Keep the same outer grid as Settings on wide screens.
+Choose one view from the user's permitted destinations. Check platform operations first, then administration, then personal tasks. Keep other authorized destinations in the sidebar. Assistant configuration alone does not select the platform view. See [current data limits](#current-data-limits) for partial access and unavailable results.
 
 ## Other pages
 
@@ -72,7 +78,8 @@ Count active failed and retrying jobs separately from paused jobs. Link a single
 
 ## Assistant
 
-- Floating panel at the bottom right on desktop (about 400px wide, card radius, stronger shadow), full screen on phones. Header with mark, title, expand and close; muted disclosure line; the answer; suggested questions as grey pills; composer with accent border, a removable page chip on the left and "Read only" on the right.
+- Use a floating panel about 400px wide on desktop and a full screen on phones. Show the selected provider and model when configured. Start the transcript with the privacy disclosure. Let users remove attached page context before sending.
+- Measure the space inside the dialog. Below 30rem of available height, let the entire conversation scroll together so the header and composer cannot squeeze out the transcript. In taller panels the transcript scrolls independently. Keep the underlying workspace still.
 - Expand opens the [Assistant tab](preview/assistant-shell-1440.png) inside the workspace. The sidebar stays available, and [phones](preview/assistant-shell-375.png) keep the navigation bar. Switching pages keeps the chat and draft in memory. Closing the tab returns to the original page.
 
 The platform switch defaults to off. Only an authorized operator can change it at runtime. Check access on the server for every request and stop active responses when disabled. This applies to personal credentials too. Search, navigation and native workflows remain usable independently.
