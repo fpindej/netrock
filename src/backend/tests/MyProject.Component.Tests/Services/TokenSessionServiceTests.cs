@@ -55,7 +55,7 @@ public class TokenSessionServiceTests : IDisposable
             UserName = "concurrent@test.com",
             SecurityStamp = OriginalStamp
         };
-        _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>()).Returns("new-access");
+        _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
         _reuseDetections = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.refresh_token.reuse_detected");
 
@@ -327,7 +327,7 @@ public class TokenSessionServiceTests : IDisposable
         foreach (var token in tokens)
         {
             Assert.NotNull(token.SessionId);
-            await _tokenProvider.Received(1).GenerateAccessToken(_user, token.SessionId);
+            await _tokenProvider.Received(1).GenerateAccessToken(_user, token.SessionId, Arg.Any<AccessTokenWindow>());
         }
 
         Assert.Equal(2, tokens.Select(token => token.SessionId).Distinct().Count());
@@ -349,7 +349,7 @@ public class TokenSessionServiceTests : IDisposable
         var original = Assert.Single(await ReadTokensAsync());
         Assert.Equal(used, original.IsUsed);
         Assert.Equal(0, original.ReissueCount);
-        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>());
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>());
     }
 
     #region Normal rotation
@@ -380,7 +380,7 @@ public class TokenSessionServiceTests : IDisposable
         Assert.True(first.IsSuccess);
         Assert.True(second.IsSuccess);
         AssertNoRevocation();
-        await _tokenProvider.Received(2).GenerateAccessToken(Arg.Is<ApplicationUser>(u => u.Id == _userId), sessionId);
+        await _tokenProvider.Received(2).GenerateAccessToken(Arg.Is<ApplicationUser>(u => u.Id == _userId), sessionId, Arg.Any<AccessTokenWindow>());
 
         var tokens = await ReadTokensAsync();
         Assert.Equal(3, tokens.Count);

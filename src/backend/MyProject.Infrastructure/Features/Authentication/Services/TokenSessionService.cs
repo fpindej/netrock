@@ -57,19 +57,6 @@ internal interface ITokenSessionService
     Task RevokeUserTokensAsync(Guid userId);
 
     /// <summary>
-    /// Sets access and refresh token cookies. When <paramref name="persistent"/> is true,
-    /// cookies receive explicit expiry dates so they survive browser restarts.
-    /// When false, session cookies are used (no <c>Expires</c> header).
-    /// </summary>
-    /// <param name="accessToken">The JWT access token value.</param>
-    /// <param name="refreshToken">The refresh token value.</param>
-    /// <param name="persistent">Whether to set persistent cookies with explicit expiry.</param>
-    /// <param name="utcNow">The current UTC time for computing access token cookie expiry.</param>
-    /// <param name="refreshTokenExpiry">The absolute expiry for the refresh token cookie.</param>
-    void SetAuthCookies(string accessToken, string refreshToken, bool persistent,
-        DateTimeOffset utcNow, DateTimeOffset refreshTokenExpiry);
-
-    /// <summary>
     /// Deletes access and refresh token cookies from the response.
     /// </summary>
     void DeleteAuthCookies();
@@ -106,13 +93,18 @@ internal class TokenSessionService(
         ApplicationUser user, bool useCookies, bool rememberMe)
     {
         var sessionId = Guid.NewGuid();
-        var accessToken = await tokenProvider.GenerateAccessToken(user, sessionId);
-        var refreshTokenString = tokenProvider.GenerateRefreshToken();
         var utcNow = timeProvider.GetUtcNow();
 
         var refreshLifetime = rememberMe
             ? _jwtOptions.RefreshToken.PersistentLifetime
             : _jwtOptions.RefreshToken.SessionLifetime;
+        var familyExpiresAt = utcNow.UtcDateTime.Add(refreshLifetime);
+
+        // Unreachable while the shortest refresh lifetime exceeds a second; never issue a dead token.
+        var window = ResolveAccessTokenWindow(familyExpiresAt, utcNow)
+            ?? throw new InvalidOperationException("A new refresh family must outlive the second it is issued in.");
+        var accessToken = await tokenProvider.GenerateAccessToken(user, sessionId, window);
+        var refreshTokenString = tokenProvider.GenerateRefreshToken();
 
         var refreshTokenEntity = new RefreshToken
         {
@@ -120,7 +112,7 @@ internal class TokenSessionService(
             Token = HashHelper.Sha256(refreshTokenString),
             UserId = user.Id,
             CreatedAt = utcNow.UtcDateTime,
-            ExpiredAt = utcNow.UtcDateTime.Add(refreshLifetime),
+            ExpiredAt = familyExpiresAt,
             SessionId = sessionId,
             IsUsed = false,
             IsInvalidated = false,
@@ -136,8 +128,8 @@ internal class TokenSessionService(
 
         if (useCookies)
         {
-            SetAuthCookies(accessToken, refreshTokenString, rememberMe, utcNow,
-                utcNow.Add(refreshLifetime));
+            SetAuthCookies(accessToken, window.ExpiresAt, refreshTokenString, rememberMe,
+                new DateTimeOffset(familyExpiresAt, TimeSpan.Zero));
         }
 
         return new AuthenticationOutput(AccessToken: accessToken, RefreshToken: refreshTokenString);
@@ -194,7 +186,8 @@ internal class TokenSessionService(
 
         var utcNow = timeProvider.GetUtcNow();
 
-        if (storedToken.ExpiredAt < utcNow.UtcDateTime)
+        // At or effectively past the family deadline no access token can be issued: the family is expired.
+        if (ResolveAccessTokenWindow(storedToken.ExpiredAt, utcNow) is not { } window)
         {
             storedToken.IsInvalidated = true;
             try
@@ -220,7 +213,7 @@ internal class TokenSessionService(
         // IsUsed transition, and a revocation can never commit between the claim and the successor.
         storedToken.IsUsed = true;
         storedToken.UsedAt = utcNow.UtcDateTime;
-        var issued = await PrepareLineageTokenAsync(storedToken, user, utcNow);
+        var issued = await PrepareLineageTokenAsync(storedToken, user, window);
 
         try
         {
@@ -251,7 +244,7 @@ internal class TokenSessionService(
             return await HandleUsedTokenAsync(storedToken, useCookies);
         }
 
-        return Result<AuthenticationOutput>.Success(CompleteIssuance(issued, storedToken, useCookies, utcNow));
+        return Result<AuthenticationOutput>.Success(CompleteIssuance(issued, useCookies));
     }
 
     /// <inheritdoc />
@@ -262,14 +255,14 @@ internal class TokenSessionService(
     public Task RevokeUserTokensAsync(Guid userId)
         => dbContext.RevokeUserSessionsAsync(userId, hybridCache, timeProvider, logger);
 
-    /// <inheritdoc />
-    public void SetAuthCookies(string accessToken, string refreshToken, bool persistent,
-        DateTimeOffset utcNow, DateTimeOffset refreshTokenExpiry)
+    /// <summary>Persistent cookies follow the expiry of the corresponding credentials.</summary>
+    private void SetAuthCookies(string accessToken, DateTimeOffset accessTokenExpiry, string refreshToken,
+        bool persistent, DateTimeOffset refreshTokenExpiry)
     {
         cookieService.SetSecureCookie(
             key: CookieNames.AccessToken,
             value: accessToken,
-            expires: persistent ? utcNow.Add(_jwtOptions.AccessTokenLifetime) : null);
+            expires: persistent ? accessTokenExpiry : null);
 
         cookieService.SetSecureCookie(
             key: CookieNames.RefreshToken,
@@ -341,7 +334,8 @@ internal class TokenSessionService(
             return await RevokeForReuseAsync(storedToken, useCookies);
         }
 
-        if (storedToken.ExpiredAt < utcNow.UtcDateTime)
+        // A sibling never outlives the family either; at or effectively past its deadline it is expired, not stolen.
+        if (ResolveAccessTokenWindow(storedToken.ExpiredAt, utcNow) is not { } window)
         {
             return Fail(ErrorMessages.Auth.TokenExpired, useCookies);
         }
@@ -353,7 +347,7 @@ internal class TokenSessionService(
         }
 
         storedToken.ReissueCount++;
-        var issued = await PrepareLineageTokenAsync(storedToken, user, utcNow);
+        var issued = await PrepareLineageTokenAsync(storedToken, user, window);
 
         try
         {
@@ -385,7 +379,7 @@ internal class TokenSessionService(
             "Refresh token {TokenId} for user {TargetUserId} re-presented within the reuse grace period, issued sibling token",
             storedToken.Id, storedToken.UserId);
 
-        return Result<AuthenticationOutput>.Success(CompleteIssuance(issued, storedToken, useCookies, utcNow));
+        return Result<AuthenticationOutput>.Success(CompleteIssuance(issued, useCookies));
     }
 
     /// <summary>
@@ -426,15 +420,22 @@ internal class TokenSessionService(
     }
 
     /// <summary>
+    /// Resolves the access token window for a family ending at <paramref name="familyExpiresAt"/>, so the JWT
+    /// <c>exp</c> and the persistent access cookie never outlive the family. Null means the family is expired.
+    /// </summary>
+    private AccessTokenWindow? ResolveAccessTokenWindow(DateTime familyExpiresAt, DateTimeOffset utcNow)
+        => AccessTokenWindow.TryCreate(utcNow, _jwtOptions.AccessTokenLifetime, familyExpiresAt);
+
+    /// <summary>
     /// Generates a new access token and a new refresh token continuing the lineage of <paramref name="parent"/>
     /// (same absolute <see cref="RefreshToken.ExpiredAt"/> and <see cref="RefreshToken.IsPersistent"/>) and adds
     /// the refresh token entity to the change tracker without saving, so the caller can persist it in the same
     /// <c>SaveChanges</c> as the parent update.
     /// </summary>
     private async Task<IssuedLineageToken> PrepareLineageTokenAsync(
-        RefreshToken parent, ApplicationUser user, DateTimeOffset utcNow)
+        RefreshToken parent, ApplicationUser user, AccessTokenWindow window)
     {
-        var accessToken = await tokenProvider.GenerateAccessToken(user, parent.SessionId);
+        var accessToken = await tokenProvider.GenerateAccessToken(user, parent.SessionId, window);
         var refreshTokenString = tokenProvider.GenerateRefreshToken();
 
         var entity = new RefreshToken
@@ -442,7 +443,7 @@ internal class TokenSessionService(
             Id = Guid.NewGuid(),
             Token = HashHelper.Sha256(refreshTokenString),
             UserId = user.Id,
-            CreatedAt = utcNow.UtcDateTime,
+            CreatedAt = window.IssuedAt.UtcDateTime,
             ExpiredAt = parent.ExpiredAt,
             SessionId = parent.SessionId,
             IsUsed = false,
@@ -451,19 +452,18 @@ internal class TokenSessionService(
         };
         dbContext.RefreshTokens.Add(entity);
 
-        return new IssuedLineageToken(entity, accessToken, refreshTokenString);
+        return new IssuedLineageToken(entity, accessToken, window.ExpiresAt, refreshTokenString);
     }
 
     /// <summary>
     /// Sets authentication cookies for a persisted lineage token (when cookie mode is in use) and builds the output.
     /// </summary>
-    private AuthenticationOutput CompleteIssuance(
-        IssuedLineageToken issued, RefreshToken parent, bool useCookies, DateTimeOffset utcNow)
+    private AuthenticationOutput CompleteIssuance(IssuedLineageToken issued, bool useCookies)
     {
         if (useCookies)
         {
-            SetAuthCookies(issued.AccessToken, issued.PlainRefreshToken, parent.IsPersistent, utcNow,
-                new DateTimeOffset(parent.ExpiredAt, TimeSpan.Zero));
+            SetAuthCookies(issued.AccessToken, issued.AccessTokenExpiresAt, issued.PlainRefreshToken,
+                issued.Entity.IsPersistent, new DateTimeOffset(issued.Entity.ExpiredAt, TimeSpan.Zero));
         }
 
         return new AuthenticationOutput(AccessToken: issued.AccessToken, RefreshToken: issued.PlainRefreshToken);
@@ -528,6 +528,8 @@ internal class TokenSessionService(
     /// </summary>
     /// <param name="Entity">The tracked refresh token entity (hashed).</param>
     /// <param name="AccessToken">The newly generated JWT access token.</param>
+    /// <param name="AccessTokenExpiresAt">The access token's <c>exp</c>, capped at the family deadline.</param>
     /// <param name="PlainRefreshToken">The plaintext refresh token returned to the client.</param>
-    private sealed record IssuedLineageToken(RefreshToken Entity, string AccessToken, string PlainRefreshToken);
+    private sealed record IssuedLineageToken(
+        RefreshToken Entity, string AccessToken, DateTimeOffset AccessTokenExpiresAt, string PlainRefreshToken);
 }

@@ -2,6 +2,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -258,18 +259,30 @@ public sealed class SessionRevocationPostgresTests : IDisposable
         }
     }
 
-    [PostgresFact]
-    public async Task Refresh_ReuseOutsideTheGracePeriod_MarksEverySessionOfTheAccount()
+    [PostgresTheory]
+    [InlineData(3600, 0, false, "reuse")]
+    [InlineData(60, 0, true, "reuse")]
+    [InlineData(5, TokenSessionService.MaxReissuesPerToken, true, "reissue_cap")]
+    public async Task Refresh_ReuseRevokesAllAccountSessionsEvenAfterExpiry(
+        int secondsSinceUse, int reissues, bool expired, string reason)
     {
+        using var detections = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.refresh_token.reuse_detected");
         await using var database = await CreateDatabaseAsync();
         var other = await SeedFamilyAsync(database, _userId);
         var replayed = Guid.NewGuid();
         await using (var seed = database.CreateContext())
         {
-            seed.Add(NewSession(_userId, replayed));
             var token = NewToken(_userId, replayed, "replayed");
+            token.CreatedAt = UtcNow.AddHours(-2);
+            if (expired)
+            {
+                token.ExpiredAt = UtcNow.AddSeconds(-1);
+            }
+
+            seed.Add(NewSession(_userId, replayed, token.ExpiredAt));
             token.IsUsed = true;
-            token.UsedAt = UtcNow.AddHours(-1);
+            token.UsedAt = UtcNow.AddSeconds(-secondsSinceUse);
+            token.ReissueCount = reissues;
             seed.RefreshTokens.Add(token);
             await seed.SaveChangesAsync();
         }
@@ -278,7 +291,12 @@ public sealed class SessionRevocationPostgresTests : IDisposable
         var result = await CreateTokenSessionService(context).RefreshTokenAsync("replayed", false, CancellationToken.None);
 
         Assert.Equal(ErrorMessages.Auth.TokenReused, result.Error);
+        var measurement = Assert.Single(detections.GetMeasurementSnapshot());
+        Assert.Equal(1, measurement.Value);
+        Assert.Equal(reason, Assert.Single(measurement.Tags, tag => tag.Key == "reason").Value);
         await using var verify = database.CreateContext();
+        Assert.NotEqual(Stamp, (await verify.Users.SingleAsync(u => u.Id == _userId)).SecurityStamp);
+        Assert.False(await verify.RefreshTokens.AnyAsync(t => t.UserId == _userId && !t.IsInvalidated));
         Assert.Equal(UtcNow, (await verify.Set<UserSession>().SingleAsync(s => s.Id == replayed)).RevokedAt);
         Assert.Equal(UtcNow, (await verify.Set<UserSession>().SingleAsync(s => s.Id == other)).RevokedAt);
         Assert.Null((await verify.Set<UserSession>().SingleAsync(s => s.UserId == _otherUserId)).RevokedAt);
@@ -357,7 +375,7 @@ public sealed class SessionRevocationPostgresTests : IDisposable
     private TokenSessionService CreateTokenSessionService(MyProjectDbContext context)
     {
         var tokenProvider = Substitute.For<ITokenProvider>();
-        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>()).Returns("access");
+        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access");
         tokenProvider.GenerateRefreshToken().Returns(_ => Guid.NewGuid().ToString("N"));
         var options = new AuthenticationOptions
         {

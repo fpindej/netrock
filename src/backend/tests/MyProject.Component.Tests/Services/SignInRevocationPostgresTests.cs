@@ -408,7 +408,7 @@ public sealed class SignInRevocationPostgresTests : IDisposable
             }
         });
         var tokenProvider = Substitute.For<ITokenProvider>();
-        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>()).Returns("access-token");
+        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access-token");
         tokenProvider.GenerateRefreshToken().Returns(_ => Guid.NewGuid().ToString());
         var userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(signedInUserId);
