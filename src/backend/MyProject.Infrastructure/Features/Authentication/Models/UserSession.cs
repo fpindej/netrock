@@ -2,9 +2,8 @@ namespace MyProject.Infrastructure.Features.Authentication.Models;
 
 /// <summary>
 /// One sign-in, keyed by the session ID that its refresh token family and access tokens (<c>sid</c>) carry.
-/// Saved with the first refresh token. Account-wide revocations mark this record, but older
-/// revocations and natural expiry do not. Authorization still uses tokens and the account stamp.
-/// Legacy families can have no record.
+/// Saved with the first refresh token. Access and refresh require the matching live record.
+/// Legacy families without a record require a new sign-in.
 /// </summary>
 internal sealed class UserSession
 {

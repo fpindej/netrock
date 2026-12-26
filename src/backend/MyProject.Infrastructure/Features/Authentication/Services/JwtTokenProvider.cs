@@ -23,7 +23,7 @@ internal class JwtTokenProvider(
     private readonly AuthenticationOptions.JwtOptions _jwtOptions = authenticationOptions.Value.Jwt;
 
     /// <inheritdoc />
-    public async Task<string> GenerateAccessToken(ApplicationUser user, Guid? sessionId, AccessTokenWindow window)
+    public async Task<string> GenerateAccessToken(ApplicationUser user, Guid sessionId, AccessTokenWindow window)
     {
         // JWT dates are whole seconds. A token whose exp is not after its nbf second is dead on arrival.
         if (window.ExpiresAt.ToUnixTimeSeconds() <= window.IssuedAt.ToUnixTimeSeconds())
@@ -47,10 +47,7 @@ internal class JwtTokenProvider(
             throw new ArgumentException("Session ID cannot be empty.", nameof(sessionId));
         }
 
-        if (sessionId is { } id)
-        {
-            claims.Add(new Claim(JwtRegisteredClaimNames.Sid, id.ToString()));
-        }
+        claims.Add(new Claim(JwtRegisteredClaimNames.Sid, sessionId.ToString()));
 
         if (string.IsNullOrEmpty(user.SecurityStamp))
         {

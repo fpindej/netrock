@@ -135,7 +135,9 @@ Generate and review the additive migration in your initialized application, subs
 dotnet ef migrations add AddUserSessions --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-This creates the empty `auth.Sessions` table and its indexes. Sign-ins fail if the new API runs without this table. Do not backfill it. New sign-ins add a record. Existing refresh token families, with or without a session ID, keep working without one until they expire.
+Schedule a maintenance window and tell users they must sign in again. Stop all older API instances before enabling the new version. Apply the migration to create the empty `auth.Sessions` table and its indexes. Never backfill it from existing refresh tokens. Version 2.6.3 already stored some family IDs without recording a sign-in. Those credentials cannot establish an active session.
+
+Verify that an old access token and an old refresh token both return 401. A fresh sign-in should create a session and a refresh token together. Verify that sign-in, refresh and logout all work before restoring traffic. Keep older instances offline because they can still accept unbound credentials.
 
 </details>
 

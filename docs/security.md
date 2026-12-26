@@ -23,11 +23,15 @@ Full production checklist: [Before You Ship](before-you-ship.md).
 
 A session is a short-lived access token plus a refresh token that rotates on every use.
 
-`GET /api/users/me/sessions` returns the caller's uncached `activeCount`. Each sign-in gets a session ID. Rotation and grace-period siblings inherit it, the absolute expiry and persistence. The count uses distinct combinations of those fields among unused, unrevoked refresh tokens whose expiry has not passed. Clearing cookies locally cannot revoke a server-side session. For older tokens with no ID, two sign-ins with identical persistence and expiry down to the microsecond count once until they expire.
+`GET /api/users/me/sessions` returns the caller's uncached `activeCount`. A session counts once when it is unrevoked and has at least one unused, unrevoked refresh token matching its ID, account, persistence and absolute expiry. The deadline must reach the next whole UTC second. Concurrent tabs may hold different refresh tokens for the same session. Clearing cookies locally cannot revoke a server-side session.
 
-New access tokens carry the refresh family's session ID in `sid`. Each rotation issues a new `jti` and keeps the same `sid`. Legacy families without a session ID omit the claim until they expire. The bearer handler requires one account identifier and one security stamp. When present, `sid` must be a single nonzero UUID in lowercase hyphenated form. Ambiguous, malformed or aliased session claims require a fresh sign-in. Keep the security stamp claim name distinct from `sid`, `ClaimTypes.Sid`, `sub`, `nameid` and `ClaimTypes.NameIdentifier`. Session IDs identify a sign-in only. They grant no workspace access. Revocation still uses the account security stamp across all sessions.
+Each sign-in writes an `auth.Sessions` row and its first refresh token together. A retry after a lost commit response must match the stored account, session ID, token ID and token hash before returning credentials. Refresh preserves the session ID (`sid`) and changes the token ID (`jti`). Refresh checks the binding again after a lost claim race. The hourly cleanup removes session rows more than one hour past absolute expiry, including revoked sessions.
 
-Each new sign-in writes an `auth.Sessions` row and its first refresh token together. The row records the account, issue time, absolute expiry and persistence. A replay after a lost commit response must match the stored account, session ID, token ID and token hash before returning credentials. Existing families without a row keep working. Rotation leaves the row unchanged. The hourly cleanup removes sessions more than one hour past absolute expiry, including revoked sessions. Account-wide revocation marks all of the account's session records, preserving the first `RevokedAt` timestamp. This includes logout, password changes and resets, refresh token theft, administrative 2FA disable and administrative lock. Self-service 2FA disable rotates the stamp but retains refresh tokens and session records. Earlier revocations were never recorded. Authorization still uses tokens and the account stamp. A missing `RevokedAt` alone cannot establish that a session is active.
+Bearer and cookie authentication require one account identifier, one current security stamp and one nonzero `sid` in lowercase hyphenated UUID form. The server reads the account stamp and bound session together on every request. Missing, revoked, expired or mismatched sessions fail authentication. Keep the stamp claim name distinct from `sid`, `ClaimTypes.Sid`, `sub`, `nameid` and `ClaimTypes.NameIdentifier`. A session grants no workspace access on its own.
+
+**Upgrade requires fresh sign-in.** Older refresh families with no matching session record are rejected, even if they already have a session ID. Never synthesize a record from old tokens. Follow the [deployment checklist](before-you-ship.md) before starting the API.
+
+Account-wide revocation records the first `RevokedAt` timestamp on all sessions. This includes logout, password changes and resets, refresh token theft, administrative 2FA disable and administrative lock. Self-service 2FA disable rotates the stamp but retains refresh tokens and session records. Automatic lockouts after failed attempts prevent new sign-ins and leave existing sessions intact.
 
 ### Home data and schema upgrade
 
@@ -55,17 +59,18 @@ sequenceDiagram
 
     B->>P: POST /api/auth/login
     P->>A: forward
-    A->>D: store refresh token (hashed)
+    A->>D: store session and hashed refresh token together
     A-->>P: access + refresh cookies
     P-->>B: forward response
 
     B->>P: any API call
     P->>A: forward cookies
-    A->>D: read current stamp by account ID
-    Note over A: stamp differs: 401
+    A->>D: read current stamp and session by account and session ID
+    Note over A: invalid session or stale stamp returns 401
 
     B->>P: POST /api/auth/refresh
     P->>A: forward refresh cookie
+    A->>D: verify token binding to unrevoked session
     alt not used yet
         A->>D: mark used + insert successor (one save)
         A-->>P: new cookies
@@ -378,7 +383,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 
 ### Security stamp validation
 
-- The access token carries a SHA-256 hash of the security stamp. JWT validation reads the current stamp from PostgreSQL by account ID on each authenticated request. A missing account or empty stamp fails authentication. A rotation committed before this read invalidates earlier access tokens on every updated instance.
+- The access token carries a SHA-256 hash of the security stamp and the sign-in's session ID. On each authenticated request, one PostgreSQL query checks the account's current stamp and its unexpired, unrevoked session. A missing account or session, an empty stamp or a mismatch fails authentication. A rotation committed before this read invalidates earlier access tokens on every updated instance.
 - Changing a role's permissions or scope rotates its holders' stamps in the same transaction.
 - Holders rotate in chunks, each read right before saving, so routine concurrent row changes (a failed login, for example) only retry that chunk and cannot block a change to a widely held role.
 - Persistent conflicts retry the whole change from fresh rows. After the last attempt, set-permissions returns `roles_permissions_update_conflict` with nothing changed, and the startup seeder aborts naming the role.
@@ -388,7 +393,9 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 <details>
 <summary>How rotation and revocation stay correct under concurrent requests</summary>
 
-- Claiming a token and inserting its successor share one transaction guarded by optimistic concurrency (`Used`, `Invalidated`, `ReissueCount`), so two refreshes cannot both rotate a token and a concurrent revocation cannot miss the successor.
+- Claiming a token and inserting its successor share one transaction. Optimistic concurrency checks on `Used`, `Invalidated` and `ReissueCount` prevent two requests from both claiming the same token. Before commit, PostgreSQL takes a shared lock on the session. A changed binding or a revoked session rolls back both writes. Keep the token-before-session lock order when adding revocation paths.
+- After losing a claim, the server reloads the parent and checks the session binding again before deciding whether to issue a sibling or revoke sessions for theft. Replaying a token without a matching session cannot sign the user out of a newer session.
+- A lost commit response triggers a check for the exact successor, including its hash, account and session ID. An already committed successor does not consume another sibling slot. The server withholds credentials if verification finds that the successor or session is no longer usable.
 - Revocation cannot be aborted by a client disconnect: it observes no cancellation token and rotates the stamp on the database context, not through `UserManager` (which does not retry conflicts, and cancels on `RequestAborted` if you register `AspNetUserManager`).
 - Stamp rotation runs even if token invalidation fails, retries on conflicts, and fails loudly (logged and thrown). A request already past token validation needs separate checks before sensitive work.
 - A sign-in saves its token, then reads the account again and removes the token if the stamp changed or the account is locked. Revocation invalidates tokens both before and after it rotates the stamp, so a token saved just before the rotation is found too.

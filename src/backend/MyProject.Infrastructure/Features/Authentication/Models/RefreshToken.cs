@@ -12,7 +12,8 @@ public class RefreshToken
     public Guid Id { get; set; }
 
     /// <summary>
-    /// Identifies one sign-in across rotation and grace-period siblings. Null for pre-upgrade sessions.
+    /// Identifies one sign-in across rotation and grace-period siblings. Legacy tokens with a null ID
+    /// or no matching session record cannot be refreshed.
     /// </summary>
     public Guid? SessionId { get; set; }
 
