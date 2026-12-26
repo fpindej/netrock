@@ -6,6 +6,15 @@ namespace MyProject.Component.Tests.Services;
 public class RolePermissionPolicyTests
 {
     [Fact]
+    public void EffectiveForWorkspace_OnlyReviewedPermissionsAreEligible()
+    {
+        var grants = RolePermissionPolicy.EffectiveForWorkspace(
+            [.. AppPermissions.All, AppPermissions.Wildcard, "ROLES.VIEW", "legacy.permission", null]);
+
+        Assert.True(grants.SetEquals([AppPermissions.Roles.View, AppPermissions.Assistant.Use]));
+    }
+
+    [Fact]
     public void Effective_TenantRole_DropsPlatformPermissions()
     {
         var effective = RolePermissionPolicy.Effective(RoleScope.Tenant,

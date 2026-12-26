@@ -37,14 +37,7 @@ internal static class RolePermissionPolicy
     private static readonly FrozenSet<string> WorkspaceGrants = new[]
     {
         AppPermissions.Roles.View,
-        AppPermissions.Roles.Manage,
-        AppPermissions.Assistant.Use,
-        AppPermissions.Assistant.History,
-        AppPermissions.Assistant.PersonalKeys,
-        AppPermissions.Assistant.Premium,
-        AppPermissions.Assistant.Restricted,
-        AppPermissions.Assistant.Tools,
-        AppPermissions.Assistant.Actions
+        AppPermissions.Assistant.Use
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Returns only defined, tenant-scoped grants explicitly enabled for workspaces.</summary>

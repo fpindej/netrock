@@ -63,7 +63,7 @@ public sealed class WorkspaceAuthorityPostgresTests
             new WorkspaceRole { TenantId = _a, Id = extra, Name = "Lead", NormalizedName = "LEAD", Rank = 60 },
             new WorkspaceRoleAssignment { TenantId = _a, MembershipId = other, RoleId = extra },
             new WorkspaceRolePermission { TenantId = _a, RoleId = extra, Permission = AppPermissions.Roles.View },
-            new WorkspaceRolePermission { TenantId = _a, RoleId = extra, Permission = AppPermissions.Roles.Manage });
+            new WorkspaceRolePermission { TenantId = _a, RoleId = extra, Permission = AppPermissions.Assistant.Use });
         await writer.SaveChangesAsync();
 
         var counter = new CommandCounter();
@@ -71,7 +71,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         var scope = TenantScope.ForTenant(_a);
         var initial = await db.ReadWorkspaceAuthorityAsync(_user, scope);
         Assert.NotNull(initial);
-        Assert.DoesNotContain(AppPermissions.Roles.Manage, Grants(initial));
+        Assert.DoesNotContain(AppPermissions.Assistant.Use, Grants(initial));
         writer.Add(new WorkspaceRoleAssignment { TenantId = _a, MembershipId = _member, RoleId = extra });
         await writer.SaveChangesAsync();
 
@@ -79,7 +79,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         Assert.NotNull(promoted);
         Assert.Equal(60, promoted.Rank);
         Assert.True(promoted.RoleIds.SetEquals([_role, extra]));
-        Assert.True(Grants(promoted).SetEquals([AppPermissions.Roles.View, AppPermissions.Roles.Manage]));
+        Assert.True(Grants(promoted).SetEquals([AppPermissions.Roles.View, AppPermissions.Assistant.Use]));
         await writer.Set<WorkspaceRoleAssignment>()
             .Where(a => a.TenantId == _a && a.RoleId == extra && a.MembershipId == _member)
             .ExecuteDeleteAsync();

@@ -30,7 +30,7 @@ internal sealed class WorkspaceAuthority(Guid tenantId, Guid userId, Guid member
     /// <summary>Checks an exact grant for the requesting account and membership in the target workspace.</summary>
     /// <param name="workspaceId">Workspace targeted by the operation.</param>
     /// <param name="accountId">Account established by authentication.</param>
-    /// <param name="memberId">Membership bound to the operation.</param>
+    /// <param name="memberId">Membership bound to the operation before revalidation. A rejoin must not revive the original operation.</param>
     /// <param name="permission">Required workspace permission.</param>
     /// <returns>True only for a matching identity with the requested grant.</returns>
     public bool HasPermission(Guid workspaceId, Guid accountId, Guid memberId, string permission)

@@ -472,7 +472,7 @@ The app still serves one installation. Workspace authority is separate from the 
 
 | Site | Decides |
 |---|---|
-| `WorkspaceAuthorityReader` | Requires an explicit workspace and an active membership in an active workspace. Checks only that membership's roles and grants. `EffectiveForWorkspace` currently admits explicit role and assistant permissions. Every `users.*` grant remains excluded. Ownership conveys no wildcard. |
+| `WorkspaceAuthorityReader` | Requires an explicit workspace and an active membership in an active workspace. Checks only that membership's roles and grants. `EffectiveForWorkspace` currently admits only `roles.view` and `assistant.use`. Review additional permissions alongside their scoped operations. Ownership conveys no wildcard. |
 | `IRoleAuthorityResolver` | A user's roles, rank and permissions in a `TenantScope`, joining assignments to roles by id, never by name. Read by tokens, `/users/me`, hierarchy checks, the escalation guard and role management. Scopes other than single-tenant or system resolve no authority. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |
 | Escalation guards | `PermissionEscalationGuard` (grant only what you hold); the user assignment rule in `UserAssignmentAuthority` (act only on users you outrank, assign only roles below you whose permissions you hold), which `AdminService` enforces on every user mutation; the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
