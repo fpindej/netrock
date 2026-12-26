@@ -403,6 +403,37 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         Assert.Equal(sibling && conflict ? 1 : 0, parent.ReissueCount);
     }
 
+    [PostgresFact]
+    public async Task Refresh_ClaimedDuringSlowLookup_IsConcurrentEvenWhenTheReadFinishesAfterGrace()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateContext();
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        Assert.NotNull(signIn);
+        var hold = new HeldCommand("FROM auth.\"RefreshTokens\"");
+        await using var slow = database.CreateContext(hold);
+        var pending = CreateSut(slow).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+        try
+        {
+            await hold.Reached.WaitAsync(TimeSpan.FromSeconds(30));
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
+            await using var winner = database.CreateContext();
+            var rotated = await CreateSut(winner).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+            Assert.True(rotated.IsSuccess);
+            _timeProvider.Advance(_options.Jwt.RefreshToken.ReuseGracePeriod + TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            hold.Release();
+            await pending.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        Assert.True((await pending).IsSuccess);
+        await using var read = database.CreateContext();
+        Assert.Equal(1, (await read.RefreshTokens.SingleAsync(t => t.IsUsed)).ReissueCount);
+        Assert.Equal(Stamp, (await ReadUserAsync(read)).SecurityStamp);
+    }
+
     [PostgresTheory]
     [InlineData(false, false)]
     [InlineData(true, false)]
