@@ -1,0 +1,330 @@
+#!/usr/bin/env bash
+# Template repo only. Rehearses the schema upgrade of an initialized application from a released
+# tag to a candidate commit, on throwaway copies and a disposable PostgreSQL 18 container.
+#
+#   .claude/skills/init-verify/scripts/upgrade-verify.sh [--from <tag>] [--to <ref>] [--evidence <dir>]
+#
+# --from      released tag the application was initialized from (default v2.6.3)
+# --to        committed candidate (default HEAD); uncommitted changes are not exported
+# --evidence  new directory to copy the non-secret results into (migration, fingerprints, schemas)
+#
+# Steps: export both refs with git archive into a private temp dir, initialize each with the same
+# synthetic name, generate the candidate's fresh Initial migration, then swap in the old
+# migration history and let EF generate the upgrade migration from the old snapshot. The SQL that
+# EF generates is applied with psql inside the container: the old Initial plus a populated
+# fixture, a backup, the upgrade, then a fresh database from the candidate and a restore of the
+# backup. Exit 0 means every check passed.
+#
+# Boundaries: no dev or production database (the container publishes no port); no change to the
+# source checkout, git config or user secrets (git, APPDATA and TMPDIR point into the temp dir);
+# shared NuGet and Docker image caches can be populated. The app is not booted, so the
+# startup role seeder is not exercised (see the seeder guard below).
+set -euo pipefail
+umask 077
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
+FROM=v2.6.3
+TO=HEAD
+EVIDENCE=''
+NAME=UpgradeCheck
+MIGRATION=Upgrade
+while [ $# -gt 0 ]; do
+    case $1 in
+        --from) FROM=${2:?--from needs a tag}; shift 2 ;;
+        --to) TO=${2:?--to needs a ref}; shift 2 ;;
+        --evidence) EVIDENCE=${2:?--evidence needs a directory}; shift 2 ;;
+        -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+
+HERE=$(cd -P "$(dirname "$0")" && pwd -P)
+FIXTURE="$HERE/upgrade-fixture.sql"
+REPO=$(git -C "$HERE" rev-parse --show-toplevel)
+FROM_SHA=$(git -C "$REPO" rev-parse --verify -q --end-of-options "$FROM^{commit}") || { echo "Unknown ref: $FROM" >&2; exit 2; }
+TO_SHA=$(git -C "$REPO" rev-parse --verify -q --end-of-options "$TO^{commit}") || { echo "Unknown ref: $TO" >&2; exit 2; }
+for tool in docker dotnet git tar lsof openssl; do
+    command -v "$tool" >/dev/null || { echo "$tool not found" >&2; exit 2; }
+done
+docker info >/dev/null 2>&1 || { echo 'Docker is not running' >&2; exit 2; }
+if [ -n "$EVIDENCE" ]; then
+    mkdir "$EVIDENCE"
+    EVIDENCE=$(cd -P "$EVIDENCE" && pwd -P)
+fi
+
+# --- Isolation and cleanup -------------------------------------------------------------------
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/upgrade-verify.XXXXXX")
+chmod 700 "$WORK"
+CONTAINER=''
+VOLUMES=()
+SECRET_IDS=()
+LOG="$WORK/step.log"
+cleanup() {
+    local rc=$? id
+    if [ -n "$CONTAINER" ]; then docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true; fi
+    case $WORK in */upgrade-verify.??????) rm -rf -- "$WORK" ;; esac
+    local left=()
+    [ -e "$WORK" ] && left+=("$WORK")
+    [ -n "$CONTAINER" ] && docker inspect "$CONTAINER" >/dev/null 2>&1 && left+=("container $CONTAINER")
+    for id in ${VOLUMES[@]+"${VOLUMES[@]}"}; do
+        docker volume inspect "$id" >/dev/null 2>&1 && left+=("volume $id")
+    done
+    if [ ${#left[@]} -gt 0 ]; then
+        echo "CLEANUP INCOMPLETE: ${left[*]}" >&2
+        rc=1
+    else
+        echo "cleanup: verified gone: temp dir, ${#SECRET_IDS[@]} synthetic user-secrets stores${CONTAINER:+, container ${CONTAINER:0:12} and ${#VOLUMES[@]} volume(s)}"
+    fi
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'echo "FAIL: line $LINENO" >&2' ERR
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir "$WORK/tmp" "$WORK/appdata" "$WORK/home"
+printf '[user]\n\tname = Upgrade Verify\n\temail = upgrade-verify@example.invalid\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n' >"$WORK/gitconfig"
+export GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_CONFIG_NOSYSTEM=1
+export APPDATA="$WORK/appdata" TMPDIR="$WORK/tmp"
+
+step() { printf '\n== %s\n' "$*"; }
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+# Runs a command with its output in $LOG; on failure shows the tail of that log.
+run() {
+    local rc=0
+    "$@" >"$LOG" 2>&1 || rc=$?
+    [ "$rc" = 0 ] || { tail -n 40 "$LOG" >&2; fail "$* (exit $rc)"; }
+}
+
+# --- Exports and init ------------------------------------------------------------------------
+
+free_base() {
+    local base=23000 p busy
+    while [ "$base" -le 60000 ]; do
+        busy=0
+        for ((p = base; p <= base + 10; p++)); do
+            if lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1; then busy=1; break; fi
+        done
+        [ "$busy" = 0 ] && { echo "$base"; return 0; }
+        base=$((base + 20))
+    done
+    return 1
+}
+
+# Do not pass application settings, credentials or database connection strings to init or EF.
+isolated() {
+    env -i PATH="$PATH" HOME="$WORK/home" TMPDIR="$TMPDIR" APPDATA="$APPDATA" \
+        GIT_CONFIG_GLOBAL="$GIT_CONFIG_GLOBAL" GIT_CONFIG_NOSYSTEM=1 \
+        NUGET_PACKAGES="${NUGET_PACKAGES:-$HOME/.nuget/packages}" \
+        MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 UseSharedCompilation=false \
+        DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 NO_COLOR=1 "$@"
+}
+
+ef() {
+    isolated dotnet ef "$@" --project "src/backend/$NAME.Infrastructure" --startup-project "src/backend/$NAME.WebApi" \
+        --configuration Release
+}
+
+init_export() {
+    local ref=$1 dir=$2 port password id
+    mkdir "$dir"
+    git -C "$REPO" archive --format=tar "$ref" | tar -x -C "$dir"
+    (cd "$dir" && isolated git init -q && isolated git add -A && isolated git commit -qm "export $ref")
+    port=$(free_base) || fail 'no free port range for init preflight'
+    password="Uv1-$(openssl rand -hex 24)"
+    (cd "$dir" && isolated NETROCK_INIT_PASSWORD="$password" ./init.sh --name "$NAME" --port "$port" \
+        --email upgrade-verify@example.test --yes --no-build --no-commit --no-aspire) >"$LOG" 2>&1 ||
+        { tail -n 40 "$LOG" >&2; fail "init of $ref"; }
+    # Releases before user secrets have no ID.
+    id=$(sed -n 's:.*<UserSecretsId>\(.*\)</UserSecretsId>.*:\1:p' "$dir/src/backend/$NAME.WebApi/$NAME.WebApi.csproj")
+    [ -z "$id" ] || SECRET_IDS+=("$id")
+}
+
+OLD="$WORK/old"
+NEW="$WORK/new"
+SQL="$WORK/sql"
+mkdir "$SQL"
+MIGRATIONS="src/backend/$NAME.Infrastructure/Persistence/Migrations"
+
+step "Export and initialize $FROM (${FROM_SHA:0:9}) and $TO (${TO_SHA:0:9}) as $NAME"
+init_export "$FROM_SHA" "$OLD"
+init_export "$TO_SHA" "$NEW"
+if [ ${#SECRET_IDS[@]} = 2 ] && [ "${SECRET_IDS[0]}" = "${SECRET_IDS[1]}" ]; then
+    fail 'both exports share one UserSecretsId'
+fi
+for id in ${SECRET_IDS[@]+"${SECRET_IDS[@]}"}; do
+    [ -f "$APPDATA/Microsoft/UserSecrets/$id/secrets.json" ] || fail "init stored no user secrets under APPDATA for $id"
+done
+echo "ok: both initialized; ${#SECRET_IDS[@]} distinct user-secrets store(s), only under the temp dir"
+
+step 'Generate SQL with EF tools'
+# init builds before it adds Initial, so ef must build again to see the migration.
+(cd "$OLD" && run ef migrations script -o "$SQL/old-initial.sql")
+initial=("$OLD/$MIGRATIONS"/*_Initial.cs)
+[ ${#initial[@]} = 1 ] && [ -f "${initial[0]}" ] || fail "expected one Initial migration in the $FROM export"
+OLD_INITIAL=$(basename "${initial[0]}" .cs)
+(cd "$NEW" && run ef migrations script -o "$SQL/fresh.sql")
+rm -rf "${NEW:?}/$MIGRATIONS"
+cp -R "$OLD/$MIGRATIONS" "$NEW/$MIGRATIONS"
+(cd "$NEW" && run ef migrations add "$MIGRATION" --output-dir Persistence/Migrations)
+(cd "$NEW" && run ef migrations has-pending-model-changes)
+(cd "$NEW" && run ef migrations script "$OLD_INITIAL" -o "$SQL/upgrade.sql")
+upgrade=("$NEW/$MIGRATIONS"/*_"$MIGRATION".cs)
+UPGRADE_CS=${upgrade[0]}
+[ -f "$UPGRADE_CS" ] || fail 'EF generated no upgrade migration'
+echo "old Initial: $OLD_INITIAL; upgrade: $(basename "$UPGRADE_CS" .cs)"
+
+step 'Upgrade migration is additive'
+UP_OPS=$(sed -n '/override void Up(/,/override void Down(/p' "$UPGRADE_CS" |
+    grep -o 'migrationBuilder\.[A-Za-z]*' | sed 's/migrationBuilder\.//' | sort | uniq -c)
+echo "$UP_OPS"
+echo "$UP_OPS" | awk '$2 != "CreateTable" && $2 != "CreateIndex" { bad = 1 } END { exit bad }' ||
+    fail 'Up() contains operations other than CreateTable/CreateIndex'
+if grep -Eiq '(^|[^[:alnum:]_"])(DROP|RENAME)[[:space:]]' "$SQL/upgrade.sql"; then
+    fail 'upgrade SQL drops or renames objects'
+fi
+echo 'ok: only CreateTable/CreateIndex; no pending model changes'
+
+# --- Database --------------------------------------------------------------------------------
+
+step 'Start a disposable PostgreSQL 18 container (no published port)'
+pg_password=$(openssl rand -hex 24)
+CONTAINER=$(POSTGRES_PASSWORD=$pg_password docker run --network none -d -e POSTGRES_PASSWORD \
+    --label netrock.upgrade-verify=1 postgres:18) || fail 'docker run'
+pg_password=''
+read -r -a VOLUMES <<<"$(docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$CONTAINER")"
+for ((i = 0; i < 60; i++)); do
+    docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres -q && break
+    sleep 1
+done
+docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres -q || fail 'PostgreSQL did not start'
+docker exec "$CONTAINER" postgres --version
+
+psql_db() { docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }
+query() { psql_db "$1" -At -c "$2"; }
+# EF writes a UTF-8 BOM that psql rejects.
+apply_sql() {
+    LC_ALL=C sed $'1s/^\xef\xbb\xbf//' "$2" | psql_db "$1" >"$LOG" 2>&1 || { tail -n 40 "$LOG" >&2; fail "apply $(basename "$2") to $1"; }
+}
+for db in upgraded fresh restored; do query postgres "CREATE DATABASE $db" >/dev/null; done
+
+# Row count and content hash of every table except the migration history, one line each.
+fingerprint() {
+    psql_db "$1" -At <<'SQL'
+SELECT format('SELECT %L || '' rows='' || count(*) || '' md5='' || coalesce(md5(string_agg(t::text, E''\n'' ORDER BY t::text)), ''-'') FROM %I.%I t',
+              schemaname || '.' || tablename, schemaname, tablename)
+FROM pg_tables
+WHERE schemaname NOT IN ('pg_catalog', 'information_schema') AND tablename <> '__EFMigrationsHistory'
+ORDER BY schemaname, tablename
+\gexec
+SQL
+}
+# Stored assignments and permission claims: user, role (scope, rank, system) and permission ('*' for grants-all).
+grants() {
+    query "$1" "SELECT DISTINCT u.\"NormalizedUserName\" || ' ' || r.\"Name\" || ' ' || r.\"Scope\" || ' ' || r.\"Rank\" || ' ' || r.\"System\" || ' ' ||
+        coalesce(CASE WHEN r.\"GrantsAllPermissions\" THEN '*' END, rc.\"ClaimValue\", '(none)') AS g
+        FROM auth.\"UserRoles\" ur JOIN auth.\"Users\" u ON u.\"Id\" = ur.\"UserId\" JOIN auth.\"Roles\" r ON r.\"Id\" = ur.\"RoleId\"
+        LEFT JOIN auth.\"RoleClaims\" rc ON rc.\"RoleId\" = r.\"Id\" AND rc.\"ClaimType\" = 'permission' ORDER BY g"
+}
+history() { query "$1" 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY 1' | paste -sd' ' -; }
+schema() {
+    docker exec "$CONTAINER" pg_dump -U postgres -d "$1" --schema-only --no-owner --no-privileges \
+        --restrict-key=upgradeverify
+}
+null_sessions() { query "$1" 'SELECT count(*) FROM auth."RefreshTokens" WHERE "SessionId" IS NULL'; }
+
+R="$WORK/results"
+mkdir "$R"
+
+step "Apply $FROM Initial and the populated fixture"
+apply_sql upgraded "$SQL/old-initial.sql"
+apply_sql upgraded "$FIXTURE"
+fingerprint upgraded >"$R/before.txt"
+grants upgraded >"$R/grants-before.txt"
+cat "$R/before.txt"
+NULL_SESSIONS=$(null_sessions upgraded)
+[ "$NULL_SESSIONS" -gt 0 ] || fail 'the fixture has no refresh token without a session'
+echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens without a session: $NULL_SESSIONS"
+
+step 'Back up before migrating'
+docker exec "$CONTAINER" pg_dump -U postgres -d upgraded -Fc -f /tmp/before-upgrade.dump
+echo "backup: $(docker exec "$CONTAINER" stat -c %s /tmp/before-upgrade.dump) bytes"
+
+step "Apply the upgrade migration ($MIGRATION)"
+apply_sql upgraded "$SQL/upgrade.sql"
+fingerprint upgraded >"$R/after.txt"
+grants upgraded >"$R/grants-after.txt"
+echo "history: $(history upgraded)"
+[ "$(history upgraded)" = "$OLD_INITIAL $(basename "$UPGRADE_CS" .cs)" ] || fail 'unexpected migration history'
+
+step 'Retained data and stored grants'
+diff "$R/before.txt" "$R/after.txt" >"$WORK/table.diff" || [ "$?" = 1 ] || fail 'could not compare table fingerprints'
+CHANGED=$(sed -n 's/^< //p' "$WORK/table.diff")
+[ -z "$CHANGED" ] || fail "pre-existing tables changed or vanished:
+$CHANGED"
+echo "ok: all $(wc -l <"$R/before.txt" | tr -d ' ') pre-existing tables keep their row count and content hash"
+grep -E '^auth\.(Users|Roles|RoleClaims|UserRoles|RefreshTokens) ' "$R/after.txt"
+diff "$R/grants-before.txt" "$R/grants-after.txt" >/dev/null || fail 'stored grants changed'
+echo "ok: stored grants identical ($(wc -l <"$R/grants-after.txt" | tr -d ' ') user/permission rows, no new grant)"
+[ "$(null_sessions upgraded)" = "$NULL_SESSIONS" ] || fail 'refresh tokens without a session changed'
+echo "ok: all $NULL_SESSIONS refresh tokens without a session retained (no backfill, no invalidation)"
+
+step 'New tables are empty'
+ADDED=$(sed -n 's/^> //p' "$WORK/table.diff")
+[ -n "$ADDED" ] || fail 'the upgrade added no table'
+echo "$ADDED"
+if echo "$ADDED" | grep -qv ' rows=0 '; then fail 'a new table has rows'; fi
+CREATED=$(grep -c 'migrationBuilder.CreateTable' "$UPGRADE_CS")
+[ "$(echo "$ADDED" | wc -l | tr -d ' ')" = "$CREATED" ] || fail "added tables do not match the $CREATED CreateTable calls"
+echo "ok: $CREATED new tables, all empty"
+
+step 'Schema parity: upgraded vs fresh candidate'
+apply_sql fresh "$SQL/fresh.sql"
+schema upgraded >"$R/schema-upgraded.sql"
+schema fresh >"$R/schema-fresh.sql"
+if ! diff -u "$R/schema-fresh.sql" "$R/schema-upgraded.sql" >"$R/schema.diff"; then
+    cat "$R/schema.diff"
+    fail 'upgraded schema differs from a fresh install of the candidate'
+fi
+echo "ok: pg_dump --schema-only identical ($(wc -l <"$R/schema-fresh.sql" | tr -d ' ') lines)"
+
+step 'Backup recovery'
+docker exec "$CONTAINER" pg_restore -U postgres -d restored --exit-on-error --no-owner /tmp/before-upgrade.dump ||
+    fail 'pg_restore'
+fingerprint restored >"$R/restored.txt"
+diff "$R/before.txt" "$R/restored.txt" >/dev/null || fail 'restored data differs from the pre-upgrade fingerprint'
+[ "$(history restored)" = "$OLD_INITIAL" ] || fail 'restored migration history is not the old one'
+echo "ok: restore matches the pre-upgrade fingerprint; history: $(history restored)"
+apply_sql restored "$SQL/upgrade.sql"
+fingerprint restored | diff "$R/after.txt" - >/dev/null || fail 're-upgraded restore differs from the upgraded database'
+echo 'ok: re-running the upgrade on the restore gives the same result'
+
+step "Seeder guard ($FROM..$TO)"
+# The startup seeder adds missing default permissions to built-in roles. This harness does not
+# boot the app, so changes here require additional runtime review.
+SEEDER_PATHS=(
+    src/backend/MyProject.Application/Identity/Constants/AppRoles.cs
+    src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
+    src/backend/MyProject.Infrastructure/Persistence/Extensions/ApplicationBuilderExtensions.cs
+)
+for path in "${SEEDER_PATHS[@]}"; do
+    for sha in "$FROM_SHA" "$TO_SHA"; do
+        git -C "$REPO" cat-file -e "$sha:$path" 2>/dev/null || fail "seeder guard: $path is missing in ${sha:0:9}"
+    done
+done
+if git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"; then
+    echo 'ok: role definitions, permissions and startup seeding unchanged between the refs'
+else
+    git -C "$REPO" diff --stat "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"
+    fail 'seeder inputs changed: boot the candidate on the upgraded data and audit the grant delta'
+fi
+
+if [ -n "$EVIDENCE" ]; then
+    cp "$R"/* "$UPGRADE_CS" "$SQL/upgrade.sql" "$EVIDENCE/"
+    echo "evidence: $EVIDENCE"
+fi
+printf '\nPASS: %s -> %s upgrade verified\n' "$FROM" "$TO"
