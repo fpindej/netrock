@@ -3,7 +3,14 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { adminRoutes, getAdminSections, routes } from '#lib/config';
-	import { LayoutDashboard, Package2, CircleHelp, Search, type LucideIcon } from '@lucide/svelte';
+	import {
+		LayoutDashboard,
+		Package2,
+		CircleHelp,
+		Search,
+		Settings,
+		type LucideIcon
+	} from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { ThemeToggle, LanguageSelector, UserNav } from '#lib/components/layout';
 	import { adminPageNav } from './admin-nav';
@@ -11,6 +18,7 @@
 	import {
 		shortcutsState,
 		ShortcutAction,
+		type ShortcutActionType,
 		getShortcutSymbol
 	} from '#lib/state/shortcuts.svelte.ts';
 	import type { RoleScope, User } from '#lib/types';
@@ -26,7 +34,13 @@
 	let collapsed = $derived(sidebar.state === 'collapsed');
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
-	type NavItem = { title: () => string; path: Path; icon: LucideIcon; exact?: boolean };
+	type NavItem = {
+		title: () => string;
+		path: Path;
+		icon: LucideIcon;
+		exact?: boolean;
+		shortcut?: ShortcutActionType;
+	};
 	type NavSection = { scope: RoleScope; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
@@ -37,6 +51,13 @@
 			exact: true
 		}
 	];
+
+	const settingsItem: NavItem = {
+		title: m.nav_settings,
+		path: routes.settings,
+		icon: Settings,
+		shortcut: ShortcutAction.Settings
+	};
 
 	const sectionLabels: Record<RoleScope, () => string> = {
 		Tenant: m.nav_admin,
@@ -64,26 +85,59 @@
 			sidebar.setOpenMobile(false);
 		}
 	}
+
+	/** The current page keeps the accent on its icon only; the row itself stays a quiet tint. */
+	const itemClass = 'data-[active=true]:[&>svg]:text-primary';
+	const kbdClass =
+		'pointer-events-none ms-auto inline-flex h-5 shrink-0 items-center rounded border bg-background px-1 font-mono text-xs text-muted-foreground select-none group-data-[collapsible=icon]:hidden';
 </script>
 
+{#snippet navLink(item: NavItem)}
+	<Sidebar.MenuItem>
+		<Sidebar.MenuButton
+			tooltipContent={item.title()}
+			isActive={isActive(item)}
+			class={itemClass}
+			onclick={handleNavigate}
+		>
+			{#snippet child({ props })}
+				<a href={resolve(item.path)} aria-current={isActive(item) ? 'page' : undefined} {...props}>
+					<item.icon />
+					<span class="min-w-0 flex-1 truncate">{item.title()}</span>
+					{#if item.shortcut}
+						<kbd class={kbdClass}>{getShortcutSymbol(item.shortcut)}</kbd>
+					{/if}
+				</a>
+			{/snippet}
+		</Sidebar.MenuButton>
+	</Sidebar.MenuItem>
+{/snippet}
+
 <Sidebar.Root collapsible="icon">
-	<Sidebar.Header>
-		<Sidebar.Menu>
+	<!-- Brand and the collapse control share one row; in the collapsed rail they stack, so the
+	     control to expand again stays in reach of the pointer as well as the shortcut. -->
+	<Sidebar.Header
+		class="flex-row items-center gap-1 pt-[max(0.5rem,env(safe-area-inset-top,0px))] group-data-[collapsible=icon]:flex-col"
+	>
+		<Sidebar.Menu class="min-w-0 flex-1">
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton size="lg" onclick={handleNavigate}>
+				<Sidebar.MenuButton size="lg" class="hover:bg-transparent" onclick={handleNavigate}>
 					{#snippet child({ props })}
 						<a href={resolve(routes.dashboard)} {...props}>
-							<div
-								class="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"
+							<span
+								class="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground"
 							>
-								<Package2 class="size-4" />
-							</div>
-							<span class="truncate font-semibold">{m.app_name()}</span>
+								<Package2 class="size-4" aria-hidden="true" />
+							</span>
+							<span class="truncate font-semibold tracking-tight">{m.app_name()}</span>
 						</a>
 					{/snippet}
 				</Sidebar.MenuButton>
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
+		<Sidebar.Trigger
+			class="size-11 shrink-0 text-muted-foreground group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:pointer-coarse:size-11"
+		/>
 	</Sidebar.Header>
 	<Sidebar.Content>
 		<Sidebar.Group class="py-0">
@@ -92,6 +146,7 @@
 					<Sidebar.MenuItem>
 						<Sidebar.MenuButton
 							tooltipContent={m.shortcuts_commandPalette()}
+							class="border bg-background shadow-xs group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:shadow-none hover:bg-background"
 							onclick={() => {
 								shortcutsState.isCommandPaletteOpen = true;
 								if (sidebar.isMobile) sidebar.setOpenMobile(false);
@@ -99,39 +154,17 @@
 						>
 							<Search />
 							<span class="flex-1 truncate text-muted-foreground">{m.commandPalette_search()}</span>
-							<kbd
-								class="pointer-events-none ms-auto inline-flex h-5 shrink-0 items-center rounded border bg-muted px-1 font-mono text-[10px] font-medium text-muted-foreground select-none group-data-[collapsible=icon]:hidden"
-							>
-								{getShortcutSymbol(ShortcutAction.CommandPalette)}
-							</kbd>
+							<kbd class={kbdClass}>{getShortcutSymbol(ShortcutAction.CommandPalette)}</kbd>
 						</Sidebar.MenuButton>
 					</Sidebar.MenuItem>
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
-		<Sidebar.Separator />
 		<Sidebar.Group>
 			<Sidebar.GroupContent>
 				<Sidebar.Menu>
 					{#each items as item (item.path)}
-						<Sidebar.MenuItem>
-							<Sidebar.MenuButton
-								tooltipContent={item.title()}
-								isActive={isActive(item)}
-								onclick={handleNavigate}
-							>
-								{#snippet child({ props })}
-									<a
-										href={resolve(item.path)}
-										aria-current={isActive(item) ? 'page' : undefined}
-										{...props}
-									>
-										<item.icon />
-										<span>{item.title()}</span>
-									</a>
-								{/snippet}
-							</Sidebar.MenuButton>
-						</Sidebar.MenuItem>
+						{@render navLink(item)}
 					{/each}
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
@@ -142,24 +175,7 @@
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
 						{#each section.items as item (item.path)}
-							<Sidebar.MenuItem>
-								<Sidebar.MenuButton
-									tooltipContent={item.title()}
-									isActive={isActive(item)}
-									onclick={handleNavigate}
-								>
-									{#snippet child({ props })}
-										<a
-											href={resolve(item.path)}
-											aria-current={isActive(item) ? 'page' : undefined}
-											{...props}
-										>
-											<item.icon />
-											<span>{item.title()}</span>
-										</a>
-									{/snippet}
-								</Sidebar.MenuButton>
-							</Sidebar.MenuItem>
+							{@render navLink(item)}
 						{/each}
 					</Sidebar.Menu>
 				</Sidebar.GroupContent>
@@ -167,32 +183,31 @@
 		{/each}
 	</Sidebar.Content>
 	<Sidebar.Footer class="pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
-		{#if !sidebar.isMobile}
-			<div class="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
-				<LanguageSelector />
-				<ThemeToggle {collapsed} />
-				<div class="flex-1 group-data-[collapsible=icon]:hidden"></div>
-				{#if user}
-					<UserNav {user} />
-				{/if}
-			</div>
-			<Sidebar.Separator />
-			<Sidebar.Menu>
-				<Sidebar.MenuItem>
-					<Sidebar.MenuButton
-						tooltipContent={m.shortcuts_help()}
-						onclick={() => (shortcutsState.isHelpOpen = true)}
-					>
-						<CircleHelp />
-						<span class="flex-1 truncate">{m.shortcuts_help()}</span>
-						<kbd
-							class="pointer-events-none ms-auto inline-flex h-5 shrink-0 items-center rounded border bg-muted px-1 font-mono text-[10px] font-medium text-muted-foreground select-none group-data-[collapsible=icon]:hidden"
-						>
-							{getShortcutSymbol(ShortcutAction.Help)}
-						</kbd>
-					</Sidebar.MenuButton>
-				</Sidebar.MenuItem>
-			</Sidebar.Menu>
-		{/if}
+		<Sidebar.Menu>
+			{@render navLink(settingsItem)}
+			<Sidebar.MenuItem>
+				<Sidebar.MenuButton
+					tooltipContent={m.shortcuts_help()}
+					onclick={() => {
+						shortcutsState.isHelpOpen = true;
+						if (sidebar.isMobile) sidebar.setOpenMobile(false);
+					}}
+				>
+					<CircleHelp />
+					<span class="min-w-0 flex-1 truncate">{m.shortcuts_help()}</span>
+					<kbd class={kbdClass}>{getShortcutSymbol(ShortcutAction.Help)}</kbd>
+				</Sidebar.MenuButton>
+			</Sidebar.MenuItem>
+		</Sidebar.Menu>
+		<Sidebar.Separator class="mx-0" />
+		<div class="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+			{#if user}
+				<div class="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
+					<UserNav {user} variant="row" />
+				</div>
+			{/if}
+			<LanguageSelector />
+			<ThemeToggle {collapsed} />
+		</div>
 	</Sidebar.Footer>
 </Sidebar.Root>

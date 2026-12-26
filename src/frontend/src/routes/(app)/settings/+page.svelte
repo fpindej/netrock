@@ -30,7 +30,7 @@
 	<meta name="description" content={m.meta_settings_description()} />
 </svelte:head>
 
-<div class="space-y-6">
+<div class="max-w-5xl space-y-6">
 	<PageHeader title={m.settings_title()} description={m.settings_description()} />
 	<div class="space-y-8">
 		<AppearanceCard />

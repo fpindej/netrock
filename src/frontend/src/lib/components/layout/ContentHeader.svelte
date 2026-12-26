@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { SidebarTrigger } from '#lib/components/ui/sidebar';
-	import { Separator } from '#lib/components/ui/separator';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -72,22 +70,25 @@
 	});
 </script>
 
-<header
-	class={isDetailPage
-		? 'flex h-10 shrink-0 items-center gap-2 border-b bg-background px-4 md:h-12'
-		: 'hidden h-12 shrink-0 items-center gap-2 border-b bg-background px-4 md:flex'}
->
-	<SidebarTrigger class="-ms-2 hidden size-11 md:inline-flex" />
-	<Separator orientation="vertical" class="hidden h-4 md:block" />
+<!-- Breadcrumbs only below a section (detail pages). On a section page the trail would only
+     repeat the page title, so nothing renders and the page heading stands alone. -->
+{#if isDetailPage}
 	{#key page.url.pathname}
-		<Breadcrumb.Root class="motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in">
+		<Breadcrumb.Root
+			class="mb-3 motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in sm:mb-4"
+		>
 			<Breadcrumb.List>
 				{#each crumbs as crumb, i (crumb.href ?? crumb.label)}
-					<Breadcrumb.Item>
+					<Breadcrumb.Item class="min-w-0">
 						{#if crumb.href}
-							<Breadcrumb.Link href={crumb.href}>{crumb.label}</Breadcrumb.Link>
+							<Breadcrumb.Link
+								href={crumb.href}
+								class="inline-flex items-center pointer-coarse:min-h-11"
+							>
+								{crumb.label}
+							</Breadcrumb.Link>
 						{:else}
-							<Breadcrumb.Page>{crumb.label}</Breadcrumb.Page>
+							<Breadcrumb.Page class="truncate">{crumb.label}</Breadcrumb.Page>
 						{/if}
 					</Breadcrumb.Item>
 					{#if i < crumbs.length - 1}
@@ -97,4 +98,4 @@
 			</Breadcrumb.List>
 		</Breadcrumb.Root>
 	{/key}
-</header>
+{/if}

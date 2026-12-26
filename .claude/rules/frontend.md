@@ -40,7 +40,7 @@ Mobile-first: base styles at 320px, then `sm:`/`md:`/`lg:`/`xl:`. Verify at 320,
 
 ## Layout and styling
 
-- `h-dvh`, not `h-screen`. Page content `max-w-7xl mx-auto`; content grids `lg:grid-cols-2` (not `xl:`); dialog grids start `grid-cols-1`. Padding scales `p-4 sm:p-6 lg:p-8`, gaps `gap-2 sm:gap-3 lg:gap-4`. `min-w-0` on text flex children, `shrink-0` on icons and badges.
+- `h-dvh`, not `h-screen`. The `(app)` shell gives pages the full canvas width (capped at `max-w-[120rem]`) and no title bar: every page opens with `PageHeader` (`#lib/components/common`, the only `h1`; badges and other rich lines go in its `meta` snippet), and detail pages get breadcrumbs above it from `ContentHeader`. Tables and operational views use the width; form and reading pages cap themselves with `max-w-5xl` on their root; content grids `lg:grid-cols-2` (not `xl:`); dialog grids start `grid-cols-1`. Padding scales `p-4 sm:p-6 lg:p-8`, gaps `gap-2 sm:gap-3 lg:gap-4`. `min-w-0` on text flex children, `shrink-0` on icons and badges.
 - Action buttons: default size (no `size="sm"`/`"lg"`), `w-full sm:w-auto`, wrapper `flex flex-col gap-2 sm:flex-row sm:justify-end`.
 - Dialogs: keep the shadcn `dialog-content` width (`max-w-[calc(100%-2rem)] sm:max-w-lg`); fit content instead of `overflow-y-auto`.
 - Colors only from semantic tokens (`bg-background`, `bg-muted`, `text-muted-foreground`, `text-primary`, `text-destructive`, `border`, `border-destructive`, `ring`; defined in `src/styles/themes.css`), never `text-gray-*`, `bg-white` or hex. Muted backgrounds use `/40`-style opacity.

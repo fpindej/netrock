@@ -13,12 +13,14 @@
 	--secondary-foreground: var(--foreground);
 	--accent-foreground: var(--primary);
 	--ring: var(--primary);
-	--sidebar-background: var(--card);
+	/* The sidebar sits on the page canvas behind a hairline; the current item gets a quiet tint
+	   and keeps the accent for its icon (AppSidebar), so accent stays rare. */
+	--sidebar-background: var(--background);
 	--sidebar-foreground: var(--foreground);
 	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: var(--primary-foreground);
-	--sidebar-accent: var(--accent);
-	--sidebar-accent-foreground: var(--primary);
+	--sidebar-accent: var(--muted);
+	--sidebar-accent-foreground: var(--foreground);
 	--sidebar-border: var(--border);
 	--sidebar-ring: var(--ring);
 	--primary-foreground: 0 0% 100%;
