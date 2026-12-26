@@ -43,8 +43,8 @@ internal class AuthenticationService(
     private readonly EmailOptions _emailOptions = emailOptions.Value;
 
     /// <summary>
-    /// How often a wrong password is counted again after another save of the same user got in first. Each conflict
-    /// means another save succeeded, and the lockout threshold ends a burst of wrong passwords well before this.
+    /// How often a wrong password or code is counted again after another save of the same user got in first. Each conflict
+    /// means another save succeeded, and the lockout threshold ends a burst of wrong attempts well before this.
     /// </summary>
     private const int MaxCountAttempts = 20;
 
@@ -222,8 +222,8 @@ internal class AuthenticationService(
             return await RejectChallengeAsync(challenge, AccountChangedReason);
         }
 
-        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
         await ResetFailedAttemptsAsync(user);
+        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
         return Result<AuthenticationOutput>.Success(tokens);
     }
@@ -253,11 +253,13 @@ internal class AuthenticationService(
         var redeemResult = await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode);
         if (!redeemResult.Succeeded)
         {
-            var codeWasAccepted = LostUserSaveToAnotherRequest(user);
+            // Any other failure means that the code was right, but Identity could not save its use
+            var isWrongCode = redeemResult.Errors.Any(e => string.Equals(
+                e.Code, nameof(IdentityErrorDescriber.RecoveryCodeRedemptionFailed), StringComparison.Ordinal));
 
             // A parallel use of the same code leaves this one's edit unsaved, which would fail the audit save too
             await DiscardUnsavedUserEditAsync(user);
-            if (!codeWasAccepted)
+            if (isWrongCode)
             {
                 return await RejectWrongCodeAsync(user, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
             }
@@ -280,8 +282,8 @@ internal class AuthenticationService(
             return await RejectChallengeAsync(challenge, AccountChangedReason);
         }
 
-        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
         await ResetFailedAttemptsAsync(user);
+        await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
 
         return Result<AuthenticationOutput>.Success(tokens);
     }
@@ -680,16 +682,11 @@ internal class AuthenticationService(
                 return SignInResult.Failed;
             }
 
+            // When Identity's validation refuses the save, the count stays tracked and is saved with the audit event
             var countResult = await userManager.AccessFailedAsync(user);
-            if (countResult.Succeeded)
+            if (countResult.Succeeded || !LostUserSaveToAnotherRequest(user))
             {
                 return await userManager.IsLockedOutAsync(user) ? SignInResult.LockedOut : SignInResult.Failed;
-            }
-
-            if (!LostUserSaveToAnotherRequest(user))
-            {
-                // Refused by Identity's validation: the count stays tracked and is saved with the audit event
-                return SignInResult.Failed;
             }
 
             await DiscardUnsavedUserEditAsync(user);
@@ -702,14 +699,25 @@ internal class AuthenticationService(
     /// <summary>
     /// Clears the failed attempts after a completed two-factor sign-in. Identity does this itself only for a sign-in
     /// that needs no second factor. Runs after the tokens are issued, because a lost save reloads the user, which
-    /// would hide a changed security stamp. The count then stays for the next sign-in to clear.
+    /// would hide a changed security stamp. The count then stays for the next sign-in to clear. Never throws, because the
+    /// sign-in is already complete.
     /// </summary>
     private async Task ResetFailedAttemptsAsync(ApplicationUser user)
     {
-        var resetResult = await userManager.ResetAccessFailedCountAsync(user);
-        if (!resetResult.Succeeded)
+        try
         {
-            await DiscardUnsavedUserEditAsync(user);
+            await userManager.ResetAccessFailedCountAsync(user);
+            if (LostUserSaveToAnotherRequest(user))
+            {
+                await DiscardUnsavedUserEditAsync(user);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed sign-in attempts of user {TargetUserId} could not be cleared", user.Id);
+
+            // An edit left pending would fail the save of the audit event
+            dbContext.Entry(user).State = EntityState.Detached;
         }
     }
 
