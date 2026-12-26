@@ -411,6 +411,7 @@ public class UserServiceTests : IDisposable
 
         TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
         var otherOperatorId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, otherOperatorId);
         TestRoles.SeedAssigned(_dbContext, otherOperatorId, AppRoles.Superuser);
 
         _userManager.DeleteAsync(user).Returns(_ =>
@@ -424,6 +425,8 @@ public class UserServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.User.LastPlatformOperatorCannotDelete, result.Error);
+        // The capture passed and the delete ran, so the failure came from the recheck
+        await _userManager.Received(1).DeleteAsync(user);
         await _auditService.DidNotReceive().LogAsync(
             Arg.Any<string>(),
             userId: Arg.Any<Guid?>(),
@@ -466,12 +469,39 @@ public class UserServiceTests : IDisposable
 
         // A second user holding a platform-operator role satisfies the lockout invariant.
         var superuserRole = TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
-        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = superuserRole.Id, UserId = Guid.NewGuid() });
+        var secondOperatorId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, secondOperatorId);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = superuserRole.Id, UserId = secondOperatorId });
         await _dbContext.SaveChangesAsync();
 
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
 
         Assert.True(result.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task DeleteAccount_SuperuserWithOnlyIneligibleSecondOperator_ReturnsLastPlatformOperatorCannotDelete(
+        bool emailConfirmed, bool invitationPending)
+    {
+        // An unconfirmed or still-invited operator cannot recover the platform, so it does not count
+        var user = new ApplicationUser { Id = _userId, UserName = "superuser@example.com" };
+        _userContext.UserId.Returns(_userId);
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
+        _userManager.CheckPasswordAsync(user, "correct").Returns(true);
+
+        var superuserRole = TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        var secondOperatorId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, secondOperatorId, emailConfirmed,
+            invitationPending ? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = superuserRole.Id, UserId = secondOperatorId });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
+
+        Assert.Equal(ErrorMessages.User.LastPlatformOperatorCannotDelete, result.Error);
+        await _userManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationUser>());
     }
 
     [Fact]

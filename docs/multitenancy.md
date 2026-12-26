@@ -73,7 +73,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 |---|---|---|
 | Workspace authority | `WorkspaceAuthorityReader` | Loads a single active membership and its local roles in one query. No workspace routes are enabled. |
 | Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Authenticated legacy requests run in `SingleTenant`, recurring jobs in `System` |
-| Platform operator lockout guard | `IPlatformOperatorGuard` | Self-delete, admin delete and role removal never remove the last platform operator, even under concurrent requests |
+| Platform operator lockout guard | `IPlatformOperatorGuard` | Deleting an operator account or removing an operator role assignment must leave an operator with confirmed email and no pending invitation. Administratively locked operators still count (#600). |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
 | Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*`, `oauth_providers.*`, `audit.*` and `assistant_settings.*` are platform); a tenant role never grants a platform permission |

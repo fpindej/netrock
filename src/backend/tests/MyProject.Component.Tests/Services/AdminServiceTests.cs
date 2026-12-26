@@ -765,7 +765,9 @@ public class AdminServiceTests : IDisposable
         _dbContext.Roles.Add(ownerRole);
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
         await _dbContext.SaveChangesAsync();
-        TestRoles.SeedAssigned(_dbContext, Guid.NewGuid(), AppRoles.Superuser);
+        var secondHolderId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, secondHolderId);
+        TestRoles.SeedAssigned(_dbContext, secondHolderId, AppRoles.Superuser);
 
         _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
 
@@ -787,6 +789,7 @@ public class AdminServiceTests : IDisposable
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
         await _dbContext.SaveChangesAsync();
         var otherOperatorId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, otherOperatorId);
         TestRoles.SeedAssigned(_dbContext, otherOperatorId, AppRoles.Superuser);
 
         _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
@@ -800,6 +803,32 @@ public class AdminServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.LastRoleHolder, result.Error);
+        // The capture passed and the removal ran, so the failure came from the recheck
+        await _userManager.Received(1).UpdateAsync(target);
+    }
+
+    [Fact]
+    public async Task RemoveRole_PlatformOperatorRole_OnlyOtherHolderPendingInvitation_ReturnsLastRoleHolder()
+    {
+        // A still-invited operator cannot recover the platform, so it does not unblock the removal
+        SetupCallerAsAdmin();
+        SetupTargetAsUser();
+
+        var ownerRole = CreatePlatformOperatorOwnerRole();
+        _dbContext.Roles.Add(ownerRole);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { RoleId = ownerRole.Id, UserId = _targetId });
+        await _dbContext.SaveChangesAsync();
+        var invitedId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, invitedId, invitedAt: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        TestRoles.SeedAssigned(_dbContext, invitedId, AppRoles.Superuser);
+
+        _roleManager.FindByNameAsync("Owner").Returns(ownerRole);
+
+        var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "Owner");
+
+        Assert.Equal(ErrorMessages.Admin.LastRoleHolder, result.Error);
+        Assert.True(await TargetHoldsAsync(ownerRole.Id));
+        await _userManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationUser>());
     }
 
     [Fact]
@@ -1484,6 +1513,7 @@ public class AdminServiceTests : IDisposable
         // A second platform operator unblocks deleting a platform operator. The caller is a
         // Superuser (the second operator); the target holds a rank-0 platform-operator role so
         // the hierarchy check passes. Ranks are resolved from the database.
+        TestUsers.Seed(_dbContext, _callerId);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
@@ -1502,6 +1532,7 @@ public class AdminServiceTests : IDisposable
     {
         // Proves the in-transaction recheck is wired: the pre-check passes with two operators,
         // then the other operator disappears while the delete runs.
+        TestUsers.Seed(_dbContext, _callerId);
         TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
@@ -1519,6 +1550,28 @@ public class AdminServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
+        // The capture passed and the delete ran, so the failure came from the recheck
+        await _userManager.Received(1).DeleteAsync(target);
+    }
+
+    [Fact]
+    public async Task DeleteUser_OnlyOtherOperatorUnconfirmed_ReturnsLastPlatformOperatorCannotDelete()
+    {
+        // The caller outranks the rank-0 operator target through a non-operator role, and the only
+        // other operator has an unconfirmed email, so nobody could recover the platform afterwards
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
+        var unconfirmedId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, unconfirmedId, emailConfirmed: false);
+        TestRoles.SeedAssigned(_dbContext, unconfirmedId, AppRoles.Superuser);
+
+        var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        SeedAssignedPlatformOperatorCustomRole(_targetId);
+
+        var result = await _sut.DeleteUserAsync(_callerId, _targetId);
+
+        Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
+        await _userManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationUser>());
     }
 
     #endregion

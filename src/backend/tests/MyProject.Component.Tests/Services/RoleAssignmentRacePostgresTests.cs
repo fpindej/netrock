@@ -31,6 +31,7 @@ public class RoleAssignmentRacePostgresTests
 {
     private const string SupportName = "Support";
     private const string HelpdeskName = "Helpdesk";
+    private static readonly DateTime InvitationSentAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     private readonly Guid _callerId = Guid.NewGuid();
     private readonly Guid _targetId = Guid.NewGuid();
@@ -180,6 +181,53 @@ public class RoleAssignmentRacePostgresTests
 
         Assert.Equal(ErrorMessages.Admin.RoleNotAssigned, result.Error);
         Assert.Equal([helpdeskId], await StoredRoleIdsOfTargetAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task RemoveById_PlatformOperatorRoleWithOnlyIneligibleOtherHolders_ReturnsLastRoleHolder()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var setup = database.CreateContext();
+        var operatorRole = TestRoles.AddOperatorRole(setup, _targetId);
+        TestUsers.AddOperator(setup, operatorRole, invitedAt: InvitationSentAt);
+        TestUsers.AddOperator(setup, operatorRole, emailConfirmed: false);
+        await setup.SaveChangesAsync();
+
+        await using var requestContext = database.CreateContext();
+        var result = await CreateAdminService(requestContext).RemoveRoleByIdAsync(_callerId, _targetId, operatorRole);
+
+        Assert.Equal(ErrorMessages.Admin.LastRoleHolder, result.Error);
+        Assert.Contains(operatorRole, await StoredRoleIdsOfTargetAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task RemoveById_OtherEligibleOperatorDeletedBeforeRetry_ReturnsLastRoleHolder()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var setup = database.CreateContext();
+        var operatorRole = TestRoles.AddOperatorRole(setup, _targetId);
+        var eligibleId = TestUsers.AddOperator(setup, operatorRole);
+        TestUsers.AddOperator(setup, operatorRole, invitedAt: InvitationSentAt);
+        await setup.SaveChangesAsync();
+        var conflict = new RunOnceBeforeSaveInterceptor(
+            db => db.ChangeTracker.Entries<IdentityUserRole<Guid>>().Any(e => e.State == EntityState.Deleted),
+            async () =>
+            {
+                await using var writer = database.CreateContext();
+                Assert.Equal(1, await writer.Users.Where(u => u.Id == eligibleId).ExecuteDeleteAsync());
+                // Force the same retry path as a PostgreSQL serializable conflict.
+                throw new PostgresException("Retry after concurrent deletion", "ERROR", "ERROR",
+                    PostgresErrorCodes.SerializationFailure);
+            });
+
+        await using var request = database.CreateContext(conflict);
+        var result = await CreateAdminService(request).RemoveRoleByIdAsync(_callerId, _targetId, operatorRole);
+
+        Assert.True(conflict.Ran);
+        Assert.Equal(ErrorMessages.Admin.LastRoleHolder, result.Error);
+        Assert.Contains(operatorRole, await StoredRoleIdsOfTargetAsync(database));
     }
 
     /// <summary>
