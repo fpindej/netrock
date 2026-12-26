@@ -20,20 +20,71 @@ using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
+using Npgsql;
 
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
-/// Exercises concurrent renames through real Identity stores. Assignment checks the role
+/// Exercises role changes and retries through real Identity stores. Assignment checks the role
 /// stamp and removal targets the original ID even when two roles exchange names.
 /// </summary>
-public class RoleAssignmentRenameRacePostgresTests
+public class RoleAssignmentRacePostgresTests
 {
     private const string SupportName = "Support";
     private const string HelpdeskName = "Helpdesk";
 
     private readonly Guid _callerId = Guid.NewGuid();
     private readonly Guid _targetId = Guid.NewGuid();
+
+    [PostgresFact]
+    public async Task RemoveById_CallerDemotedOnRetry_RechecksHierarchyAndKeepsAssignment()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var (supportId, _) = await SeedAsync(database, assignBoth: true);
+        var demotion = new RunOnceBeforeSaveInterceptor(
+            db => db.ChangeTracker.Entries<IdentityUserRole<Guid>>().Any(e => e.State == EntityState.Deleted),
+            async () =>
+            {
+                await using var writer = database.CreateContext();
+                await writer.UserRoles.Where(ur => ur.UserId == _callerId).ExecuteDeleteAsync();
+                // Force the same retry path as a PostgreSQL serializable conflict.
+                throw new PostgresException("Retry after demotion", "ERROR", "ERROR", PostgresErrorCodes.SerializationFailure);
+            });
+        await using var request = database.CreateContext(demotion);
+        var result = await CreateAdminService(request).RemoveRoleByIdAsync(_callerId, _targetId, supportId);
+
+        Assert.True(demotion.Ran);
+        Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+        Assert.Contains(supportId, await StoredRoleIdsOfTargetAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task AssignById_SystemRoleGainsPermissionBeforeSave_RejectsStaleGrant()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        var change = new RunOnceBeforeSaveInterceptor(
+            db => db.ChangeTracker.Entries<IdentityUserRole<Guid>>().Any(e => e.State == EntityState.Added),
+            async () =>
+            {
+                await using var writer = database.CreateContext();
+                var role = await writer.Roles.SingleAsync(r => r.Id == database.UserRoleId);
+                role.ConcurrencyStamp = Guid.NewGuid().ToString();
+                writer.RoleClaims.Add(new IdentityRoleClaim<Guid>
+                {
+                    RoleId = role.Id,
+                    ClaimType = AppPermissions.ClaimType,
+                    ClaimValue = AppPermissions.Users.Manage
+                });
+                await writer.SaveChangesAsync();
+            });
+        await using var request = database.CreateContext(change);
+        var result = await CreateAdminService(request).AssignRoleByIdAsync(_callerId, _targetId, database.UserRoleId);
+
+        Assert.True(change.Ran);
+        Assert.Equal(ErrorMessages.Admin.RoleAssignFailed, result.Error);
+        Assert.Empty(await StoredRoleIdsOfTargetAsync(database));
+    }
 
     [PostgresFact]
     public async Task AssignById_NamesSwappedBeforeTheRequest_AssignsTheOriginalId()

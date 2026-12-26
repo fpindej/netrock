@@ -209,20 +209,10 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.EmailVerificationRequired);
         }
 
-        if (!role.IsSystem)
-        {
-            // The rank and email checks above read a custom role's rank, which can change at runtime
-            // (RoleManagementService.UpdateRoleAsync). A new concurrency stamp on the tracked role is
-            // saved with the assignment, so a concurrent re-rank, which saves against the stamp it
-            // read, either sees this holder or fails on the stamp, and an assignment racing a
-            // committed re-rank fails here on the stale stamp instead. Without it a role raised to or
-            // above the caller's rank, or above 0 for an unverified user, could still be handed out.
-            // The same stamp makes the save fail when the role was renamed, re-permissioned or
-            // deleted after it was read, so the row only lands on the role every check above saw.
-            // A system role's rank and name are fixed, so its assignments need no stamp and never
-            // conflict.
-            role.ConcurrencyStamp = Guid.NewGuid().ToString();
-        }
+        // Save the role stamp with the assignment. Even a built-in role with a fixed rank
+        // can gain permissions between the escalation check and this write. A concurrent
+        // change must invalidate the checked grant and require a fresh decision.
+        role.ConcurrencyStamp = Guid.NewGuid().ToString();
 
         var assignment = new IdentityUserRole<Guid> { UserId = userId, RoleId = role.Id };
         dbContext.UserRoles.Add(assignment);
@@ -352,19 +342,19 @@ internal class AdminService(
                 return;
             }
 
-            var operatorCapture = await platformOperatorGuard.CaptureForRoleRemovalAsync(userId, roleId,
-                ErrorMessages.Admin.LastRoleHolder, cancellationToken);
-            if (operatorCapture.IsFailure)
-            {
-                removalResult = operatorCapture;
-                return;
-            }
-
             var assignment = await dbContext.UserRoles
                 .SingleOrDefaultAsync(ur => ur.UserId == userId && ur.RoleId == roleId, cancellationToken);
             if (assignment is null)
             {
                 removalResult = Result.Failure(ErrorMessages.Admin.RoleNotAssigned);
+                return;
+            }
+
+            var operatorCapture = await platformOperatorGuard.CaptureForRoleRemovalAsync(userId, roleId,
+                ErrorMessages.Admin.LastRoleHolder, cancellationToken);
+            if (operatorCapture.IsFailure)
+            {
+                removalResult = operatorCapture;
                 return;
             }
 

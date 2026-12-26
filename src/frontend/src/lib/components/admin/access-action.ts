@@ -9,6 +9,8 @@ const staleDecisions = new Set([
 	'admin_role_assign_above_rank',
 	'admin_role_remove_above_rank',
 	'admin_role_assign_escalation',
+	'admin_role_assign_failed',
+	'admin_role_remove_failed',
 	'admin_role_not_found',
 	'admin_role_already_assigned',
 	'admin_role_not_assigned',

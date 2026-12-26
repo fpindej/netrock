@@ -412,7 +412,7 @@ On top of the [error code table](#authorization-error-codes):
 
 - **Description-only edits** of a role you hold skip the level and permission checks; renames and rank changes never do.
 - **A role at the lowest level** needs only `roles.manage` to create, because it grants nothing.
-- **Assignment and re-rank race.** Assigning a custom role writes its concurrency stamp, so a concurrent assignment and re-rank cannot both succeed and an unverified user cannot slip past the check.
+- **Concurrent role changes.** An admin assignment writes the role's concurrency stamp with the grant. A change to rank or permissions after the checks forces the administrator to retry. This includes permission changes to built-in roles.
 - **Rank is never cached.** It is read from the database on every request and lives in no token, so a rank change rotates no stamps and applies on the next request.
 - **System roles** (`IsSystem`) cannot be deleted or renamed; the Superuser's permission set cannot be edited.
 - You cannot grant a permission you do not hold.

@@ -421,15 +421,11 @@ public class AdminServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    public async Task AssignRole_WritesRoleStampOnlyForCustomRole(bool emailConfirmed, bool isSystem,
-        bool expectStampChange)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AssignRole_ChecksTheStampForEveryRole(bool emailConfirmed, bool isSystem)
     {
-        // A custom role's rank can change at runtime; the new role stamp, saved with the assignment,
-        // makes a concurrent re-rank and the assignment conflict, verified target or not. A system
-        // role's rank is fixed, so its assignments write no stamp and never conflict.
         SetupCallerAsAdmin();
         var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = emailConfirmed };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
@@ -439,7 +435,7 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("CustomRole"));
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(expectStampChange, role.ConcurrencyStamp != "original-stamp");
+        Assert.NotEqual("original-stamp", role.ConcurrencyStamp);
     }
 
     [Fact]
