@@ -224,6 +224,45 @@ public sealed class WorkspaceRowSecurityPostgresTests
     [PostgresTheory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task MixedWorkspaceInsert_RejectsEntireStatement(bool scopeA)
+    {
+        await using var database = await CreateSeededAsync();
+        var (tenant, foreign) = scopeA ? (_a, _b) : (_b, _a);
+        var error = await RejectInScopeAsync(database.CreateRuntimeDataSource(), tenant, """
+            INSERT INTO app.documents (tenant_id, id, title)
+            VALUES (@own, @id, 'permitted'), (@foreign, @id, 'forbidden')
+            """, ("own", tenant), ("foreign", foreign), ("id", Guid.NewGuid()));
+
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+        Assert.Equal(SeedRows(), await CommittedRowsAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task BinaryCopyIntoProtectedTable_IsRejectedEvenWithValidScope()
+    {
+        await using var database = await CreateSeededAsync();
+        await using var connection = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        await using var transaction = await BeginScopedAsync(connection, _a);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(async () =>
+        {
+            await using var importer = await connection.BeginBinaryImportAsync(
+                "COPY app.documents (tenant_id, id, title) FROM STDIN (FORMAT BINARY)");
+            await importer.StartRowAsync();
+            await importer.WriteAsync(_a);
+            await importer.WriteAsync(Guid.NewGuid());
+            await importer.WriteAsync("own");
+            await importer.CompleteAsync();
+        });
+
+        Assert.Equal(PostgresErrorCodes.FeatureNotSupported, error.SqlState);
+        await transaction.RollbackAsync();
+        Assert.Equal(SeedRows(), await CommittedRowsAsync(database));
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task ScopedTransaction_BulkUpdateAndDeleteWithoutPredicate_AffectOnlyScopedTenant(bool scopeA)
     {
         await using var database = await CreateSeededAsync();

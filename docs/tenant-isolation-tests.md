@@ -30,6 +30,8 @@ For each operation prove an allowed action, an absent object, and an existing bu
 
 ### Row security prototype
 
-[Row security prototype tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceRowSecurityPostgresTests.cs) use a test-only table with a composite key under forced row security. They connect as a non-owner, non-superuser login without bypass rights and set transaction-local scope. They cover pooled connection reuse on one server process, prepared generic plans, rollback, retry, cancellation, missing or malformed scope, foreign IDs, reparenting, bulk writes and direct SQL.
+[Row security prototype tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceRowSecurityPostgresTests.cs) use a test-only table with a composite key under forced row security. They connect as a non-owner, non-superuser login without bypass rights and set transaction-local scope. They cover pooled connection reuse on one server process, prepared generic plans, rollback, retry, cancellation, missing or malformed scope, foreign IDs, reparenting, set-based updates and deletes, and direct SQL.
+
+A multi-row insert with a foreign row fails as a whole. PostgreSQL also rejects binary `COPY FROM` for the restricted role even when the scope matches. Use policy-checked inserts for imports.
 
 The negative control deliberately uses a session setting with pool resets disabled. The next checkout sees the previous workspace. Use only a transaction-local setting after verifying the caller and target. Reapply it inside each retry. The runtime login can choose a setting, so the policy protects against missing predicates but cannot authenticate membership. No application table uses row security yet. Production role provisioning, endpoint authorization, transaction boundaries and elevation still need separate tests before activation.

@@ -174,7 +174,7 @@ internal sealed class PostgresRestrictedRoleDatabase : IAsyncDisposable
         }
     }
 
-    // Reject ambiguous targets before opening a connection. Different commands must never pick different hosts.
+    /// <summary>Rejects unmarked databases and ambiguous hosts before opening a connection.</summary>
     internal static void ValidateTarget(string admin)
     {
         var target = new NpgsqlConnectionStringBuilder(admin);
