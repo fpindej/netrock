@@ -15,9 +15,10 @@
 		open: boolean;
 		/** The signed-in user, who owns the unsaved input. */
 		userId: string;
+		onCreated?: () => void;
 	}
 
-	let { open = $bindable(), userId }: Props = $props();
+	let { open = $bindable(), userId, onCreated }: Props = $props();
 
 	const emptyValues = { email: '', firstName: '', lastName: '' };
 	const recovery = createFormRecovery('user-invite', emptyValues);
@@ -63,6 +64,7 @@
 			toast.success(m.admin_users_inviteSuccess());
 			resetForm();
 			open = false;
+			onCreated?.();
 			await refreshAll();
 		} else {
 			handleMutationError(response, error, {

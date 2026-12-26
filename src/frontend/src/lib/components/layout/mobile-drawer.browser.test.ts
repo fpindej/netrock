@@ -36,6 +36,11 @@ describe('mobile drawer', () => {
 		document.body.innerHTML = '';
 	});
 
+	it('includes the visible initials in the mobile account button name', async () => {
+		const screen = await render(MobileShell, { user });
+		await expect.element(screen.getByRole('button', { name: /^AE\s*Account menu$/ })).toBeVisible();
+	});
+
 	async function openDrawer() {
 		const screen = await render(MobileShell, { user });
 		const trigger = screen.getByRole('button', { name: 'Toggle sidebar' }).first();

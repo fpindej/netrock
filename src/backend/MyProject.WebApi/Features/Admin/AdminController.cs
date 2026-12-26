@@ -28,9 +28,9 @@ namespace MyProject.WebApi.Features.Admin;
 public class AdminController(IAdminService adminService, IRoleManagementService roleManagementService, IUserContext userContext) : ApiController
 {
     /// <summary>
-    /// Gets a paginated list of all users, optionally filtered by a search term.
+    /// Gets a paginated list of all users, optionally filtered and ordered.
     /// </summary>
-    /// <param name="request">Pagination and search parameters</param>
+    /// <param name="request">Pagination, filter and order parameters</param>
     /// <returns>A paginated list of users with admin-level details</returns>
     /// <response code="200">Returns the paginated user list</response>
     /// <response code="400">If validation fails (validation_failed)</response>
@@ -49,7 +49,8 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
         var canViewPii = userContext.HasPermission(AppPermissions.Users.ViewPii);
 
         var result = await adminService.GetUsersAsync(
-            request.PageNumber, request.PageSize, canViewPii, request.Search, cancellationToken);
+            request.PageNumber, request.PageSize, canViewPii, request.Search, request.Sort,
+            request.PendingInvitationsOnly, cancellationToken);
 
         var response = result.ToResponse();
 

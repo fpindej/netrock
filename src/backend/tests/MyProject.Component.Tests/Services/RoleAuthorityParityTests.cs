@@ -877,7 +877,7 @@ public class RoleAuthorityParityTests : IDisposable
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(),
             Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
             new RoleAuthorityResolver(_dbContext), new TenantContext(), new PlatformOperatorGuard(_dbContext),
-            Substitute.For<ILogger<UserService>>());
+            TimeProvider.System, Substitute.For<ILogger<UserService>>());
 
     private RoleManager<ApplicationRole> CreateRoleManager() => new(
         new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(_dbContext),

@@ -20,7 +20,7 @@ describe('UserNav', () => {
 			}
 		});
 
-		expect(body).toMatch(/<button[^>]*aria-label="Account menu"/);
+		expect(body).toContain('<span class="sr-only">Account menu</span>');
 	});
 
 	it('translates the trigger name', () => {

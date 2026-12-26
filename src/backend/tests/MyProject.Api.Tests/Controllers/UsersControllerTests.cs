@@ -65,6 +65,25 @@ public class UsersControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     }
 
 
+    [Fact]
+    public async Task GetMySessions_Authenticated_ReturnsZero()
+    {
+        _factory.UserService.GetActiveSessionCountAsync(Arg.Any<CancellationToken>()).Returns(Result<int>.Success(0));
+        var response = await _client.SendAsync(Get("/api/users/me/sessions", TestAuth.User()));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<Dictionary<string, int>>();
+        Assert.NotNull(body);
+        Assert.Equal(0, body["activeCount"]);
+    }
+
+    [Fact]
+    public async Task GetMySessions_Anonymous_Returns401()
+    {
+        var response = await _client.GetAsync("/api/users/me/sessions");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
     #region GetMe
 
     [Fact]

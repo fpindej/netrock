@@ -168,6 +168,14 @@ import Header from '#lib/components/layout/Header.svelte';
 ✅ Import barrels and generated modules by name (`#lib/api`, `#lib/components/layout`, `#lib/paraglide/messages`); the `imports` map in `package.json` points them at `index.ts` or the generated file. A new barrel folder directly under `src/lib` needs its own key there; component folders are covered by the `#lib/components/*` pattern  
 ❌ Don't import `.svelte` files from a component folder; use its barrel
 
+## Workspace browser checks
+
+Run `pnpm exec vitest run workspace.browser` to mount the app layout with Home and Users in Chromium. The tests use a fixed local clock, synthetic accounts and a stubbed API client. They need no AppHost or credentials. All accounts share one role name so that navigation and actions must follow permissions.
+
+Set `VITE_WORKSPACE_SCREENSHOTS=1` for the same command to save fixture-only PNGs in `test-results/workspace/`. Compare the three 1440px views with the [design studies](../../docs/design/SPEC.md) and review the narrow, landscape, collapsed, empty, restricted and error views. The tests check element geometry and serious or critical axe findings across representative combinations of both languages, both modes and all three palettes. The generated directory stays ignored. Reviewed examples live under `docs/design/preview`.
+
+Manual coverage still includes real screen readers, physical touch devices, browser zoom, other browser engines and server-side permission changes. Once the assistant is available, check that disabling it during a response stops the stream, removes all entry points and leaves workspace search usable.
+
 ## End-to-end smoke tests
 
 `e2e/` holds a small Playwright suite for the flows that must never break: registration, password recovery, login, two-factor sign-in, admin role assignment and the invitation email. It drives Chromium against the real stack (frontend, API proxy, API, PostgreSQL, MailPit) and fails on serious or critical [axe](https://github.com/dequelabs/axe-core) violations on the pages it visits.

@@ -64,6 +64,27 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/users/me/sessions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Gets how many active sessions the current user has.
+		 * @description Counts sign-ins that could still be refreshed now, the calling one included. Signing out, a password change or
+		 *     an admin lock ends every session. A browser that only cleared its cookies counts until its session expires.
+		 */
+		get: operations['Users_GetMySessions'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/users/me/audit': {
 		parameters: {
 			query?: never;
@@ -503,7 +524,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets a paginated list of all users, optionally filtered by a search term. */
+		/** Gets a paginated list of all users, optionally filtered and ordered. */
 		get: operations['Admin_ListUsers'];
 		put?: never;
 		/**
@@ -1193,7 +1214,14 @@ export interface components {
 			isLockedOut: boolean;
 			/** @description Whether the user has two-factor authentication enabled. */
 			twoFactorEnabled: boolean;
+			/**
+			 * Format: date-time
+			 * @description When the account was created (UTC), or null if it is unknown because the account is older than this field.
+			 */
+			createdAt?: null | string;
 		};
+		/** @enum {string} */
+		AdminUserSort: 'Newest';
 		/** @description Request to assign a role to a user. */
 		AssignRoleRequest: {
 			/** @description The name of the role to assign. */
@@ -2148,6 +2176,15 @@ export interface components {
 			 */
 			assignableRoles: components['schemas']['AssignableRoleResponse'][];
 		};
+		/** @description The current user's sessions. */
+		UserSessionsResponse: {
+			/**
+			 * Format: int32
+			 * @description How many sign-ins could still be refreshed now, the calling one included. Each sign-in counts once,
+			 *     however often it was refreshed.
+			 */
+			activeCount: number;
+		};
 		/** @description Represents a request to verify an email address using an opaque email token. */
 		VerifyEmailRequest: {
 			/** @description The opaque token received via the email verification email. */
@@ -2489,6 +2526,44 @@ export interface operations {
 			};
 			/** @description If no user has this ID or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	Users_GetMySessions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the number of active sessions */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['UserSessionsResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID) */
+			401: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -3737,6 +3812,17 @@ export interface operations {
 				 *     when the caller has the users.view_pii permission.
 				 */
 				search?: string;
+				/**
+				 * @description Newest lists the newest accounts first, with accounts of unknown creation time last. Without it,
+				 *     users are ordered by email, or by name when the caller lacks the users.view_pii permission.
+				 */
+				sort?: components['schemas']['AdminUserSort'];
+				/**
+				 * @description When true, only users an administrator invited who have not set a password or linked an external
+				 *     login yet, even if the invitation link expired. totalCount is then the
+				 *     number of pending invitations.
+				 */
+				pendingInvitationsOnly?: boolean;
 				/** @description The page number to retrieve (1-based). */
 				pageNumber?: number;
 				/** @description The number of items per page (maximum 100). */

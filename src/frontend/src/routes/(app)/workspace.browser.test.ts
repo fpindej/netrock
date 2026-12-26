@@ -1,0 +1,414 @@
+import axe from 'axe-core';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import { page as route } from '$app/state';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
+import * as m from '#lib/paraglide/messages';
+import type { User, AdminUser } from '#lib/types';
+import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
+import Workspace from './test-fixtures/Workspace.svelte';
+import '../../styles/index.css';
+
+const get = vi.hoisted(() => vi.fn());
+vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET: get } }));
+
+const permissions = {
+	member: [],
+	admin: ['users.view', 'roles.view'],
+	operator: ['users.view', 'jobs.view', 'audit.view', 'oauth_providers.view']
+};
+type Audience = keyof typeof permissions;
+function account(audience: Audience): User {
+	return {
+		id: '00000000-0000-0000-0000-000000000001',
+		firstName: 'Ada',
+		lastName: 'Example',
+		email: 'ada@example.com',
+		username: 'ada@example.com',
+		roles: ['Member'],
+		permissions: [...permissions[audience]],
+		hasAvatar: false,
+		emailConfirmed: true,
+		twoFactorEnabled: true,
+		hasPassword: true,
+		linkedProviders: []
+	};
+}
+
+const activity = ['LoginSuccess', 'LoginSuccess', 'Logout'].map((action, index) => ({
+	action,
+	id: String(index),
+	userId: account('member').id,
+	createdAt: new Date(2026, 3, 14, 9 - index).toISOString()
+}));
+const audit = { items: activity, totalCount: activity.length };
+const responses = new Map<string, unknown>([
+	['/api/users/me/audit', audit],
+	['/api/users/me/sessions', { activeCount: 2 }],
+	['/api/v1/admin/audit', audit],
+	[
+		'/api/v1/admin/jobs',
+		[
+			{
+				id: 'sample-task',
+				lastRunOutcome: 'Failed',
+				cron: '0 12 * * *',
+				isPaused: false,
+				nextExecution: new Date(2026, 3, 14, 12).toISOString()
+			}
+		]
+	],
+	['/api/v1/admin/oauth-providers', [{ isEnabled: true }]],
+	[
+		'/api/v1/admin/users',
+		{
+			totalCount: 48,
+			items: ['Sofia', 'Eli', 'Nina', 'Jan'].map((firstName, i) => ({
+				...account('member'),
+				id: String(i),
+				firstName,
+				email: 'masked@example.com',
+				createdAt: new Date(2026, 3, 14, 9 - i).toISOString()
+			}))
+		}
+	],
+	['/api/v1/admin/roles', [{}, {}]]
+]);
+
+function fixture(
+	path: string,
+	options?: { params?: { query?: { pendingInvitationsOnly?: boolean } } }
+) {
+	if (path === '/api/v1/admin/users' && options?.params?.query?.pendingInvitationsOnly)
+		return { data: { totalCount: 2, items: [] }, response: new Response() };
+	if (path === '/api/v1/admin/jobs' && innerWidth === 320)
+		return {
+			data: [{ id: 'sample-task', lastRunOutcome: 'Unknown', isPaused: false }],
+			response: new Response()
+		};
+	return {
+		data: responses.get(path),
+		response: new Response(null, { status: responses.has(path) ? 200 : 404 })
+	};
+}
+
+const originalLocale = getLocale;
+const root = document.documentElement;
+beforeEach(() => {
+	vi.setSystemTime(new Date(2026, 3, 14, 10));
+	route.url = new URL('http://localhost/dashboard');
+	overwriteGetLocale(() => 'en');
+	get.mockReset().mockImplementation(fixture);
+});
+afterEach(() => {
+	vi.useRealTimers();
+	overwriteGetLocale(originalLocale);
+	root.classList.remove('dark');
+	delete root.dataset.palette;
+});
+
+function content() {
+	return document.getElementById(MAIN_CONTENT_ID)!;
+}
+
+// A partially transparent entrance animation produces spurious axe contrast failures.
+async function settle() {
+	await document.fonts.ready;
+	await Promise.allSettled(
+		document
+			.getAnimations()
+			.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+			.map((a) => a.finished)
+	);
+}
+
+async function capture(name: string) {
+	if (import.meta.env.VITE_WORKSPACE_SCREENSHOTS === '1') {
+		await settle();
+		await page.screenshot({ path: '../../../test-results/workspace/' + name + '.png' });
+	}
+}
+
+async function checkAccessibility() {
+	const { violations } = await axe.run(document.querySelector('[data-slot="sidebar-wrapper"]')!);
+	expect(
+		violations
+			.filter((v) => v.impact === 'critical' || v.impact === 'serious')
+			.map((v) => [v.id, v.nodes.map((n) => [n.target, n.failureSummary])])
+	).toEqual([]);
+}
+
+function checkHomeLayout(main: HTMLElement, width: number) {
+	expect(main.scrollWidth).toBe(main.clientWidth);
+	expect(root.scrollWidth).toBe(width);
+	const canvas = main.querySelector('.workspace-canvas')!.getBoundingClientRect();
+	expect(canvas.width).toBeLessThanOrEqual(1600);
+	const bounds = main.getBoundingClientRect();
+	expect(canvas.left - bounds.left).toBeCloseTo(bounds.right - canvas.right, 0);
+	// The figures fill the workspace even when the assistant is unavailable.
+	const figures = main.querySelector('dl')!.getBoundingClientRect();
+	expect(figures.left).toBeCloseTo(canvas.left, 0);
+	expect(figures.right).toBeCloseTo(canvas.right, 0);
+	const labels = Array.from(main.querySelectorAll('dt'));
+	expect(labels.length).toBeGreaterThan(0);
+	for (const label of labels) expect(label.scrollWidth).toBe(label.clientWidth);
+	const values = Array.from(main.querySelectorAll('dd'));
+	for (const value of values) {
+		expect(value.getBoundingClientRect().top).toBeCloseTo(
+			values[0]!.getBoundingClientRect().top,
+			0
+		);
+		expect(value.scrollWidth).toBe(value.clientWidth);
+	}
+	const panels = Array.from(
+		main.querySelectorAll('.workspace-canvas > .grid > .self-stretch'),
+		(el) => el.getBoundingClientRect()
+	);
+	expect(panels).toHaveLength(2);
+	const first = panels[0]!;
+	const last = panels.at(-1)!;
+	if (canvas.width >= 864) {
+		expect(first.top).toBeCloseTo(last.top, 0);
+		expect(first.bottom).toBeCloseTo(last.bottom, 0);
+		expect(last.left - first.right).toBeCloseTo(20, 0);
+	} else expect(last.top).toBeGreaterThan(first.bottom);
+}
+
+function checkDestinations(main: HTMLElement, audience: Audience, width: number) {
+	const destinations = {
+		member: ['/profile', '/settings#security'],
+		admin: ['/admin/users', '/admin/roles'],
+		operator: ['/admin/jobs', '/admin/audit', '/admin/oauth-providers']
+	};
+	for (const href of destinations[audience]) {
+		const target = href === '/admin/jobs' && width !== 320 ? '/admin/jobs/sample-task' : href;
+		const link = main.querySelector('a[href="' + target + '"]');
+		expect(link?.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+	}
+	for (const link of main.querySelectorAll<HTMLAnchorElement>('a[href^="/admin/"]')) {
+		expect(
+			destinations[audience].some(
+				(path) => link.pathname === path || link.pathname.startsWith(path + '/')
+			)
+		).toBe(true);
+	}
+	if (audience === 'admin')
+		expect(
+			main.querySelector('a[href="/admin/users?pending=true"]')?.getBoundingClientRect().height
+		).toBeGreaterThanOrEqual(44);
+	if (width >= 768) {
+		const sidebar = document.querySelector('[data-slot="sidebar-inner"]')!;
+		expect(sidebar.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe('/dashboard');
+		const adminLinks = Array.from(sidebar.querySelectorAll('a[href^="/admin/"]'), (a) =>
+			a.getAttribute('href')
+		);
+		const expected = {
+			member: [],
+			admin: ['/admin/users', '/admin/roles'],
+			operator: ['/admin/users', '/admin/jobs', '/admin/audit', '/admin/oauth-providers']
+		};
+		expect(adminLinks).toEqual(expected[audience]);
+	} else {
+		for (const button of document.querySelectorAll('main > header button')) {
+			expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		}
+	}
+	const requests = get.mock.calls.map(([path]) => path);
+	if (audience === 'member')
+		expect(requests.some((path) => path.startsWith('/api/v1/admin/'))).toBe(false);
+	if (audience !== 'operator') expect(requests).not.toContain('/api/v1/admin/audit');
+}
+
+const sizes = [
+	[320, 640, 'operator', 'cs', 'pine', true],
+	[375, 812, 'member', 'en', 'iris', false],
+	[667, 320, 'admin', 'cs', 'lagoon', false],
+	[768, 1024, 'operator', 'cs', 'iris', true],
+	[1024, 768, 'admin', 'en', 'pine', false],
+	[1440, 900, 'member', 'en', 'lagoon', true],
+	[1440, 900, 'admin', 'cs', 'iris', false],
+	[1440, 900, 'operator', 'en', 'pine', false],
+	[2560, 1440, 'operator', 'cs', 'lagoon', true]
+] as const;
+it.each(sizes)('%ix%i %s %s %s dark=%s', async (width, height, audience, locale, palette, dark) => {
+	await page.viewport(width, height);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = palette;
+	root.classList.toggle('dark', dark);
+	const user = account(audience);
+	if (width === 320) user.firstName = 'AlexandraKateřinaMaxmiliána';
+	const screen = await render(Workspace, { user });
+	await expect
+		.element(screen.getByRole('heading', { level: 1, name: new RegExp(user.firstName!) }))
+		.toBeVisible();
+	if (audience === 'admin') await expect.element(screen.getByText('Sofia Example')).toBeVisible();
+	if (audience !== 'admin')
+		await expect.element(screen.getByText(m.home_signIns({ count: 2 }))).toBeVisible();
+	await settle();
+	const main = content();
+	checkHomeLayout(main, width);
+	checkDestinations(main, audience, width);
+	if (width === 667) {
+		const lastAction = main.querySelector<HTMLAnchorElement>('a[href="/admin/roles"]')!;
+		lastAction.focus();
+		expect(lastAction.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+		main.scrollTop = 0;
+		window.scrollTo(0, 0);
+		lastAction.blur();
+	}
+	await capture(audience + '-' + width);
+	await checkAccessibility();
+});
+
+it('renders a zero session count without hiding the figure', async () => {
+	get.mockImplementation((path: string) =>
+		path === '/api/users/me/sessions'
+			? { data: { activeCount: 0 }, response: new Response() }
+			: fixture(path)
+	);
+	const screen = await render(Workspace, { user: account('member') });
+	const label = screen.getByText(m.home_sessions(), { exact: true });
+	await expect.element(label).toBeVisible();
+	await vi.waitFor(() => expect(label.element().nextElementSibling?.textContent.trim()).toBe('0'));
+});
+
+it('retries failed activity with the keyboard and shows an empty result', async () => {
+	await page.viewport(375, 812);
+	let attempts = 0;
+	get.mockImplementation((path: string) => {
+		if (path !== '/api/users/me/audit') return fixture(path);
+		return ++attempts === 1
+			? { response: new Response(null, { status: 503 }) }
+			: { response: new Response(), data: { items: [], totalCount: 0 } };
+	});
+	const screen = await render(Workspace, { user: account('member') });
+	const retry = screen.getByRole('button', { name: m.error_tryAgain() });
+	await expect.element(retry).toBeVisible();
+	await capture('activity-failure');
+	(retry.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Enter}');
+	await expect.element(screen.getByText(m.home_empty())).toBeVisible();
+	await expect.element(retry).not.toBeInTheDocument();
+	expect(attempts).toBe(2);
+});
+
+it('keeps the rest of Home usable when activity access is denied', async () => {
+	await page.viewport(375, 812);
+	get.mockImplementation((path: string) =>
+		path === '/api/users/me/audit'
+			? { response: new Response(null, { status: 403 }) }
+			: fixture(path)
+	);
+	const screen = await render(Workspace, { user: account('member') });
+	await expect.element(screen.getByText(m.settings_activityLog_loadError())).toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: m.error_tryAgain() }))
+		.not.toBeInTheDocument();
+	expect(content().querySelector('a[href="/profile"]')).toBeVisible();
+	await capture('activity-denied');
+});
+
+it('removes platform actions, navigation and shared activity after access changes', async () => {
+	await page.viewport(1440, 900);
+	const screen = await render(Workspace, { user: account('operator') });
+	await expect
+		.element(screen.getByRole('link', { name: m.nav_adminAudit(), exact: true }))
+		.toBeVisible();
+	await expect.element(screen.getByRole('heading', { name: m.home_recent() })).toBeVisible();
+	get.mockClear();
+	await screen.rerender({ user: account('member') });
+	await expect.element(screen.getByRole('heading', { name: m.home_personal() })).toBeVisible();
+	expect(document.querySelector('a[href^="/admin/"]')).toBeNull();
+	expect(get.mock.calls.some(([path]) => path.startsWith('/api/v1/admin/'))).toBe(false);
+});
+
+it('keeps drawer links touch-sized on a narrow phone', async () => {
+	await page.viewport(320, 640);
+	await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true });
+	try {
+		const screen = await render(Workspace, { user: account('operator') });
+		await screen.getByRole('button', { name: m.shortcuts_toggleSidebar() }).click();
+		const drawer = screen.getByRole('dialog', { name: m.commandPalette_navigation() });
+		await expect
+			.element(drawer.getByRole('link', { name: m.nav_adminJobs(), exact: true }))
+			.toBeVisible();
+		await settle();
+		for (const link of drawer.element().querySelectorAll('a[href]')) {
+			expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		}
+		await userEvent.keyboard('{Escape}');
+		await expect.element(drawer).not.toBeInTheDocument();
+	} finally {
+		await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+	}
+});
+
+it('keeps search keyboard accessible with a collapsed sidebar and reduced motion', async () => {
+	await page.viewport(1024, 768);
+	await cdp().send('Emulation.setEmulatedMedia', {
+		features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+	});
+	try {
+		const screen = await render(Workspace, { user: account('admin') });
+		expect(getComputedStyle(content().firstElementChild!).animationName).toBe('none');
+		const trigger = screen.getByRole('button', { name: m.shortcuts_toggleSidebar() });
+		(trigger.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
+		await settle();
+		expect(content().clientWidth).toBeGreaterThan(864);
+		await capture('collapsed');
+		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+		const search = screen.getByRole('button', { name: m.shortcuts_commandPalette() });
+		await expect.element(search).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		const dialog = screen.getByRole('dialog');
+		await expect.element(dialog.getByRole('combobox')).toHaveFocus();
+		await expect.element(dialog.getByText(m.nav_adminUsers())).toBeVisible();
+		await expect.element(dialog.getByText(m.nav_adminJobs())).not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(search).toHaveFocus();
+	} finally {
+		await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+	}
+});
+
+it.each([375, 1440])('keeps a large read-only Users result usable at %i px', async (width) => {
+	await page.viewport(width, 812);
+	route.url = new URL('http://localhost/admin/users');
+	overwriteGetLocale(() => 'cs');
+	const rows: AdminUser[] = Array.from({ length: 50 }, (_, i) => ({
+		...account('member'),
+		id: String(i),
+		firstName: 'AlexandraKateřinaMaxmiliána',
+		lastName: 'Nováková ' + i,
+		username: 'masked@example.com',
+		email: 'masked@example.com',
+		isLockedOut: i === 0,
+		lockoutEnabled: true,
+		accessFailedCount: 0
+	}));
+	const user = account('admin');
+	const screen = await render(Workspace, { user, rows });
+	await expect
+		.element(screen.getByRole('searchbox', { name: m.admin_users_searchByNamePlaceholder() }))
+		.toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: m.admin_users_inviteUser() }))
+		.not.toBeInTheDocument();
+	expect(content().scrollWidth).toBe(content().clientWidth);
+	expect(content().querySelector('table')!.checkVisibility()).toBe(width === 1440);
+	await settle();
+	await checkAccessibility();
+	await capture('users-' + width);
+	const last = screen.getByRole('link', { name: /Nováková 49$/ });
+	await expect.element(last).toBeVisible();
+	(last.element() as HTMLElement).focus();
+	await expect.element(last).toHaveFocus();
+	expect(last.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight);
+	await screen.rerender({ user, rows: [] });
+	await expect.element(screen.getByText(m.admin_users_noResults())).toBeVisible();
+	await expect.element(last).not.toBeInTheDocument();
+	await capture('empty-' + width);
+});

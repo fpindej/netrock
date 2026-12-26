@@ -17,6 +17,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// <param name="AccessFailedCount">The number of consecutive failed login attempts.</param>
 /// <param name="IsLockedOut">Whether the user is currently locked out (computed by the service using <see cref="TimeProvider"/>).</param>
 /// <param name="IsTwoFactorEnabled">Whether the user has two-factor authentication enabled.</param>
+/// <param name="CreatedAt">The UTC timestamp when the account was created, or <c>null</c> if it is unknown.</param>
 public record AdminUserOutput(
     Guid Id,
     string UserName,
@@ -31,7 +32,8 @@ public record AdminUserOutput(
     DateTimeOffset? LockoutEnd,
     int AccessFailedCount,
     bool IsLockedOut,
-    bool IsTwoFactorEnabled
+    bool IsTwoFactorEnabled,
+    DateTime? CreatedAt = null
 )
 {
     /// <summary>

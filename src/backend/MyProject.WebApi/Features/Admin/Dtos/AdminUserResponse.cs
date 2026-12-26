@@ -81,4 +81,9 @@ public class AdminUserResponse
     /// Whether the user has two-factor authentication enabled.
     /// </summary>
     public bool TwoFactorEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
+
+    /// <summary>
+    /// When the account was created (UTC), or null if it is unknown because the account is older than this field.
+    /// </summary>
+    public DateTime? CreatedAt { [UsedImplicitly] get; [UsedImplicitly] init; }
 }

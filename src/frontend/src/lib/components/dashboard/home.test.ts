@@ -1,10 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { MOCK_USER } from '../../../test-utils';
 import { getDayPart } from './home-time';
+import * as dashboard from '#lib/components/dashboard';
+import { createDashboardResources, type DashboardResources } from './resources';
+import type { AdminUserPage } from '#lib/types';
 import Home from '../../../routes/(app)/dashboard/+page.svelte';
 
-function home(permissions: string[]) {
+function home(permissions: string[], overrides?: Partial<DashboardResources>) {
 	const user = {
 		...MOCK_USER,
 		roles: [],
@@ -14,6 +17,12 @@ function home(permissions: string[]) {
 		linkedProviders: [],
 		hasPassword: true
 	};
+	if (overrides) {
+		vi.spyOn(dashboard, 'createDashboardResources').mockReturnValueOnce({
+			...createDashboardResources(user),
+			...overrides
+		});
+	}
 	return render(Home, {
 		props: {
 			data: {
@@ -27,7 +36,73 @@ function home(permissions: string[]) {
 		}
 	}).body;
 }
+const emptyPage: AdminUserPage = {
+	items: [],
+	totalCount: 0,
+	pageNumber: 1,
+	pageSize: 1,
+	totalPages: 0,
+	hasNextPage: false,
+	hasPreviousPage: false
+};
+const ready = <T>(data: T) => ({ status: 'ready' as const, data, ensure: vi.fn(), load: vi.fn() });
+const unavailable = { ...ready(null), status: 'unavailable' as const };
+
 describe('Home', () => {
+	it('drops an unavailable session figure', () => {
+		expect(home([], { sessions: unavailable })).not.toContain('Sessions');
+	});
+	it('shows dated, masked rows only and keeps zero invitations distinct from unavailable', () => {
+		const masked = {
+			...MOCK_USER,
+			id: 'recent',
+			roles: [],
+			username: 'm***@e***.com',
+			email: 'm***@e***.com',
+			createdAt: '2026-01-01T00:00:00Z',
+			hasAvatar: false,
+			lockoutEnabled: true,
+			accessFailedCount: 0,
+			isLockedOut: false,
+			twoFactorEnabled: false
+		};
+		const users = ready({
+			...emptyPage,
+			totalCount: 23,
+			items: [masked, { ...masked, id: 'historic', createdAt: null }]
+		});
+		const html = home(['users.view'], { users, invitations: ready(emptyPage) });
+		expect(html).toContain('0 pending invitations');
+		expect(html).toContain('settings#security');
+		expect(html).toContain('23');
+		expect(html).toContain('m***@e***.com');
+		expect(html).toContain('admin/users/recent');
+		expect(html).not.toContain('admin/users/historic');
+		expect(html).not.toContain('Invite a user');
+		const partial = home(['users.view'], { users, invitations: unavailable });
+		expect(partial).not.toContain('Invitations');
+		expect(partial).not.toContain('pending invitations');
+		expect(partial).toContain('admin/users/recent');
+	});
+	it('requires users.view for the list and users.manage for inviting', () => {
+		const roles = home(['roles.view', 'users.manage']);
+		expect(roles).not.toContain('Recent users');
+		expect(roles).not.toContain('Invitations');
+		expect(roles).toContain('Your activity');
+		const html = home(['users.view', 'users.manage'], { users: ready(emptyPage) });
+		expect(html).toContain('Invite a user');
+		expect(html).toContain('No users with a known creation date');
+	});
+	it('keeps the invitation count when the users request is unavailable', () => {
+		const html = home(['users.view'], {
+			users: unavailable,
+			invitations: ready({ ...emptyPage, totalCount: 1 })
+		});
+		expect(html).toContain('1 pending invitation');
+		expect(html).toContain('admin/users?pending=true');
+		expect(html).not.toContain('Recent users');
+		expect(html).toContain('Your activity');
+	});
 	it('shows personal actions without management links to members', () => {
 		const html = home([]);
 		expect(html).toContain('Your activity');

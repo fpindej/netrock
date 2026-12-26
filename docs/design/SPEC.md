@@ -27,7 +27,7 @@ Home, Profile and Settings use the same `WorkspaceGrid`. Center the content with
 
 ## Current data limits
 
-Count active failed and retrying jobs separately from paused jobs. Link a single failure to its detail and multiple failures to the filtered list. When results are unavailable, show unknown instead of reporting zero. Show the audit total only for operators with audit access but no job access. Until #781 supplies sessions, invitations and recent users, members see email verification, administrators see user and role totals, and the activity list stays personal without audit access. Keep the account summary when no reliable operational summary is available.
+Count active failed and retrying jobs separately from paused jobs. Link a single failure to its detail and multiple failures to the filtered list. When results are unavailable, show unknown instead of reporting zero. Show the audit total only for operators with audit access but no job access. Show recent users and invitations with `users.view`, and the invitation action only with `users.manage` as well. Omit accounts with unknown creation dates from recent users. Fall back to personal activity when neither recent users nor shared activity is available. Keep the account summary when no reliable operational summary is available.
 
 ## Look
 
@@ -96,3 +96,7 @@ Compare the implementation with the study at 1440px and attach sanitized evidenc
 Use the same centered 100rem workspace for these routes and Home. Choose columns from the space remaining beside the sidebar. At 64rem, [Roles](preview/roles.png) places authority and rank guidance in a 22rem rail. On narrower screens, show the operator first and keep the rules after the ladder.
 
 [Job detail](preview/job-detail.png) reserves a rail for operators who can act. Hide that rail for viewers. [Phone rows](preview/jobs-phone.png) retain the schedule, last run, next run and status. [Audit](preview/audit.png) opens filters for a filtered URL. [Providers](preview/providers.png) keeps saved status visible while credentials are collapsed. Opening a row must never change its configuration.
+
+## Home regression examples
+
+Chromium renders these [workspace fixtures](../../src/frontend/README.md) with a fixed local clock, synthetic accounts and stubbed responses. Compare the [member](preview/home-member-1440.png), [limited administrator](preview/home-admin-1440.png), [operator with a failed job](preview/home-operator-1440.png) and [320px operator with an unknown outcome](preview/home-operator-320.png). The invitation count opens the pending subset of Users. Account guidance stays visible even when the count is zero.

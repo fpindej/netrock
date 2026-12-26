@@ -22,15 +22,12 @@
 	"home_verified": "Váš e-mail je ověřený.",
 	"home_recurring": "Opakované úlohy",
 	"home_reviewFailed": "Zobrazit selhávající úlohy ({count})",
-	"home_active": "Aktivní poskytovatelé",
+	"home_active": "Aktivní poskyto\u00advatelé",
 	"home_complete": "Úplný",
 	"home_incomplete": "Neúplný",
 	"home_signin": "Přihlášení",
 	"home_on": "2FA zap.",
 	"home_off": "2FA vyp.",
-	"home_email": "E-mail",
-	"home_yes": "Ověřený",
-	"home_no": "Neověřený",
 	"home_account": "Váš účet",
 	"home_search": "Prohledat aplikaci",
 	"home_upcoming": "Nejbližší spuštění",
@@ -48,5 +45,23 @@
 	"home_signIns": "Počet nedávných přihlášení: {count}",
 	"home_refreshCleanup": "Úklid prošlých relací",
 	"home_emailCleanup": "Úklid prošlých e-mailových tokenů",
-	"home_twoFactorCleanup": "Úklid prošlých výzev dvoufázového ověření"
+	"home_twoFactorCleanup": "Úklid prošlých výzev dvoufázového ověření",
+	"home_sessions": "Relace",
+	"home_invitations": "Pozvánky",
+	"home_recentUsers": "Nejnovější uživatelé",
+	"home_noRecentUsers": "Zatím nejsou žádní uživatelé se známým datem vytvoření.",
+	"home_invite": "Pozvat uživatele",
+	"home_inviteHint": "Odeslat odkaz pro nastavení hesla",
+	"home_pending": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} nevyřízená pozvánka",
+				"countPlural=few": "{count} nevyřízené pozvánky",
+				"countPlural=many": "{count} nevyřízené pozvánky",
+				"countPlural=other": "{count} nevyřízených pozvánek"
+			}
+		}
+	]
 }

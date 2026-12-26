@@ -1,7 +1,15 @@
 import { browserClient } from '#lib/api/client.ts';
 import { createWidgetResource, type WidgetResource } from '#lib/state';
 import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
-import type { AdminRole, AuditEventPage, Job, OAuthProviderConfig, User } from '#lib/types';
+import type {
+	AdminRole,
+	AdminUserPage,
+	UserSessions,
+	AuditEventPage,
+	Job,
+	OAuthProviderConfig,
+	User
+} from '#lib/types';
 
 /** Fetch a bounded window before grouping repeated sign-ins. */
 export const HOME_LIST_ROWS = 12;
@@ -18,8 +26,10 @@ export interface DashboardResources {
 	recentAudit: WidgetResource<AuditEventPage>;
 	/** Every recurring job (`jobs.view`); the list is not paged. */
 	jobs: WidgetResource<Job[]>;
-	/** Users, for their server-side total (`users.view`). */
-	users: WidgetResource<{ totalCount: number }>;
+	/** Newest users and server-side total (`users.view`). */
+	users: WidgetResource<AdminUserPage>;
+	invitations: WidgetResource<AdminUserPage>;
+	sessions: WidgetResource<UserSessions>;
 	/** Every role (`roles.view`); the list is not paged. */
 	roles: WidgetResource<AdminRole[]>;
 	/** Every OAuth provider configuration (`oauth_providers.view`); the list is not paged. */
@@ -49,10 +59,20 @@ export function createDashboardResources(user: User): DashboardResources {
 		jobs: createWidgetResource(() => browserClient.GET('/api/v1/admin/jobs'), {
 			allowed: can(Permissions.Jobs.View)
 		}),
+		sessions: createWidgetResource(() => browserClient.GET('/api/users/me/sessions'), {
+			allowed: true
+		}),
 		users: createWidgetResource(
 			() =>
 				browserClient.GET('/api/v1/admin/users', {
-					params: { query: { pageNumber: 1, pageSize: 1 } }
+					params: { query: { pageNumber: 1, pageSize: 4, sort: 'Newest' } }
+				}),
+			{ allowed: can(Permissions.Users.View) }
+		),
+		invitations: createWidgetResource(
+			() =>
+				browserClient.GET('/api/v1/admin/users', {
+					params: { query: { pageNumber: 1, pageSize: 1, pendingInvitationsOnly: true } }
 				}),
 			{ allowed: can(Permissions.Users.View) }
 		),

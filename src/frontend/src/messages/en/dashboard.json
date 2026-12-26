@@ -28,9 +28,6 @@
 	"home_signin": "Sign-in",
 	"home_on": "2FA on",
 	"home_off": "2FA off",
-	"home_email": "Email",
-	"home_yes": "Verified",
-	"home_no": "Pending",
 	"home_account": "Your account",
 	"home_search": "Search workspace",
 	"home_upcoming": "Upcoming runs",
@@ -48,5 +45,21 @@
 	"home_signIns": "Latest {count} sign-ins",
 	"home_refreshCleanup": "Expired session cleanup",
 	"home_emailCleanup": "Expired email token cleanup",
-	"home_twoFactorCleanup": "Expired two-factor challenge cleanup"
+	"home_twoFactorCleanup": "Expired two-factor challenge cleanup",
+	"home_sessions": "Sessions",
+	"home_invitations": "Invitations",
+	"home_recentUsers": "Recent users",
+	"home_noRecentUsers": "No users with a known creation date yet.",
+	"home_invite": "Invite a user",
+	"home_inviteHint": "Send a link to set a password",
+	"home_pending": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} pending invitation",
+				"countPlural=other": "{count} pending invitations"
+			}
+		}
+	]
 }

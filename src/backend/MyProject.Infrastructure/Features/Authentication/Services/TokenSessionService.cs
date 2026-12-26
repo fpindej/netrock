@@ -120,6 +120,7 @@ internal class TokenSessionService(
             UserId = user.Id,
             CreatedAt = utcNow.UtcDateTime,
             ExpiredAt = utcNow.UtcDateTime.Add(refreshLifetime),
+            SessionId = Guid.NewGuid(),
             IsUsed = false,
             IsInvalidated = false,
             IsPersistent = rememberMe
@@ -441,6 +442,7 @@ internal class TokenSessionService(
             UserId = user.Id,
             CreatedAt = utcNow.UtcDateTime,
             ExpiredAt = parent.ExpiredAt,
+            SessionId = parent.SessionId,
             IsUsed = false,
             IsInvalidated = false,
             IsPersistent = parent.IsPersistent

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using MyProject.Application.Identity;
 using MyProject.Domain.Entities;
+using MyProject.Infrastructure.Features.Authentication.Models;
 
 namespace MyProject.Infrastructure.Persistence.Interceptors;
 
@@ -15,6 +16,8 @@ namespace MyProject.Infrastructure.Persistence.Interceptors;
 ///     <item><description>Soft-deleted entities: Sets <c>DeletedAt</c> and <c>DeletedBy</c></description></item>
 ///     <item><description>Restored entities: Clears <c>DeletedAt</c> and <c>DeletedBy</c></description></item>
 /// </list>
+/// Added <see cref="ApplicationUser"/> entities, which cannot extend <see cref="BaseEntity"/>, get their
+/// <c>CreatedAt</c> here too, so every way of creating an account records it.
 /// </summary>
 /// <remarks>
 /// The <c>*By</c> fields will be <c>null</c> when no user is authenticated (e.g., background jobs, system operations).
@@ -47,6 +50,11 @@ internal class AuditingInterceptor(
         var userId = userContext.UserId;
 
         foreach (var entry in context.ChangeTracker.Entries<BaseEntity>()) ApplyAuditingFields(entry, utcNow, userId);
+
+        foreach (var entry in context.ChangeTracker.Entries<ApplicationUser>().Where(e => e.State == EntityState.Added))
+        {
+            entry.Property(u => u.CreatedAt).CurrentValue = utcNow;
+        }
     }
 
     private static void ApplyAuditingFields(EntityEntry<BaseEntity> entry, DateTime utcNow, Guid? userId)
