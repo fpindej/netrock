@@ -1,4 +1,5 @@
 import type { Handle } from '@sveltejs/kit/hooks';
+import { defaultPalette, paletteIds } from '#lib/config/palettes.ts';
 import { dev } from '$app/env';
 import { paraglideMiddleware } from '#lib/paraglide/server';
 
@@ -29,7 +30,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 		event.locals.user = null;
 
 		const response = await resolve(event, {
-			transformPageChunk: ({ html }) => html.replace('%lang%', locale)
+			transformPageChunk: ({ html }) =>
+				html
+					.replace('%lang%', locale)
+					.replace('%palette%', defaultPalette)
+					.replace('%palettes%', paletteIds.join(' '))
 		});
 
 		for (const [header, value] of Object.entries(SECURITY_HEADERS)) {

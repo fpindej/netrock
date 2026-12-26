@@ -1,5 +1,5 @@
 /* Palette values are HSL channels. The same scopes paint the Settings previews.
-   Keep the default on :root so a fresh visit needs no script or storage. */
+   The server sets data-palette on the root before scripts run. */
 :root {
 	--radius: 0.5rem;
 }
@@ -43,7 +43,6 @@
 }
 
 /* Ink & Iris */
-:root,
 [data-palette='iris'] {
 	--background: 230 33% 97%;
 	--card: 0 0% 100%;
@@ -56,7 +55,7 @@
 	--input: 229 14% 53%;
 }
 
-.dark,
+.dark[data-palette='iris'],
 .dark [data-palette='iris'] {
 	--background: 234 28% 10%;
 	--card: 235 24% 15%;

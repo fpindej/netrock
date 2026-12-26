@@ -1,105 +1,91 @@
 import { browser } from '$app/env';
+import { defaultPalette, paletteIds, type Palette } from '#lib/config/palettes.ts';
 
 type Theme = 'light' | 'dark' | 'system';
-
-export const palettes = ['iris', 'pine', 'lagoon'] as const;
-export type Palette = (typeof palettes)[number];
-let palette = $state<Palette>('iris');
-
-export function getPalette() {
-	return palette;
-}
-
-export function setPalette(value: Palette) {
-	if (!browser) return;
-	palette = value;
-	document.documentElement.dataset.palette = value;
-	try {
-		localStorage.setItem('palette', value);
-	} catch {
-		// Still apply the choice for this visit when storage is disabled.
-	}
-}
+type Preference = 'theme' | 'palette';
 
 let theme = $state<Theme>('system');
+let palette = $state<Palette>(defaultPalette);
 
 export function getTheme() {
 	return theme;
 }
 
-export function setTheme(newTheme: Theme) {
-	theme = newTheme;
-	if (browser) {
-		try {
-			localStorage.setItem('theme', newTheme);
-		} catch {
-			// Ignore write errors
-		}
-		applyTheme(newTheme);
+export function getPalette() {
+	return palette;
+}
+
+function applyMode() {
+	const dark =
+		theme === 'dark' ||
+		(theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+	document.documentElement.classList.toggle('dark', dark);
+}
+
+function apply(key: Preference, value: string | null) {
+	if (key === 'palette') {
+		palette = paletteIds.find((id) => id === value) ?? defaultPalette;
+		document.documentElement.dataset.palette = palette;
+	} else {
+		theme = value === 'light' || value === 'dark' ? value : 'system';
+		applyMode();
 	}
+}
+
+function restore(key: Preference) {
+	let value = null;
+	try {
+		value = localStorage.getItem(key);
+	} catch {
+		// Storage can be blocked even for reads.
+	}
+	apply(key, value);
+}
+
+function save(key: Preference, value: string) {
+	if (!browser) return;
+	apply(key, value);
+	try {
+		localStorage.setItem(key, value);
+	} catch {
+		// Keep the choice for this visit.
+	}
+}
+
+export function setPalette(value: Palette) {
+	save('palette', value);
+}
+
+export function setTheme(value: Theme) {
+	save('theme', value);
 }
 
 export function toggleTheme() {
-	if (!browser) return;
-
-	const current = getTheme();
-	if (current === 'light') {
-		setTheme('dark');
-	} else if (current === 'dark') {
-		setTheme('light');
-	} else {
-		// system
-		if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-			setTheme('light');
-		} else {
-			setTheme('dark');
-		}
-	}
-}
-
-function applyTheme(t: Theme) {
-	if (!browser) return;
-
-	const root = document.documentElement;
-	const isDark =
-		t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-
-	if (isDark) {
-		root.classList.add('dark');
-	} else {
-		root.classList.remove('dark');
-	}
+	if (browser) setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
 }
 
 export function initTheme() {
 	if (!browser) return;
 
-	try {
-		const savedPalette = localStorage.getItem('palette');
-		palette = palettes.find((id) => id === savedPalette) ?? 'iris';
-		const saved = localStorage.getItem('theme');
-		if (saved === 'light' || saved === 'dark' || saved === 'system') {
-			theme = saved;
-		} else {
-			theme = 'system';
-		}
-	} catch {
-		theme = 'system';
-		palette = 'iris';
+	restore('theme');
+	restore('palette');
+
+	const media = window.matchMedia('(prefers-color-scheme: dark)');
+	function onSystemChange() {
+		if (theme === 'system') applyMode();
 	}
-	document.documentElement.dataset.palette = palette;
-	applyTheme(theme);
 
-	const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-	const handleChange = () => {
-		if (theme === 'system') {
-			applyTheme('system');
-		}
-	};
+	// Re-read the latest value without writing it back. A null key means another tab cleared storage.
+	function onStorage(event: StorageEvent) {
+		if (event.storageArea !== localStorage) return;
+		if (event.key === null || event.key === 'theme') restore('theme');
+		if (event.key === null || event.key === 'palette') restore('palette');
+	}
 
-	mediaQuery.addEventListener('change', handleChange);
-
+	media.addEventListener('change', onSystemChange);
+	window.addEventListener('storage', onStorage);
 	return () => {
-		mediaQuery.removeEventListener('change', handleChange);
+		media.removeEventListener('change', onSystemChange);
+		window.removeEventListener('storage', onStorage);
 	};
 }
