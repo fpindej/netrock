@@ -1,6 +1,6 @@
+<!-- The assistant as a page card, for pages that offer help inline. -->
 <script lang="ts">
 	import * as Card from '#lib/components/ui/card';
-	import * as m from '#lib/paraglide/messages';
 	import AssistantHelp from './AssistantHelp.svelte';
 
 	interface Props {
@@ -11,12 +11,6 @@
 	let { routeLabel }: Props = $props();
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title>{m.assistant_help_title()}</Card.Title>
-		<Card.Description>{m.assistant_help_description()}</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<AssistantHelp {routeLabel} />
-	</Card.Content>
+<Card.Root class="p-5 sm:p-6">
+	<AssistantHelp {routeLabel} />
 </Card.Root>

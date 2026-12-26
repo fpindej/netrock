@@ -1,29 +1,29 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-
 	"meta_adminAssistant_title": "Asistent",
 	"meta_adminAssistant_description": "Zapněte nebo vypněte asistenta nápovědy, který jen odpovídá.",
-
 	"nav_adminAssistant": "Asistent",
-
-	"assistant_help_title": "Zeptejte se na nápovědu",
-	"assistant_help_description": "Zeptejte se, jak v aplikaci něco udělat. Odpovědi píše model AI a mohou být chybné.",
+	"assistant_help_title": "Asistent",
+	"assistant_help_close": "Zavřít asistenta",
 	"assistant_help_questionLabel": "Vaše otázka",
-	"assistant_help_questionPlaceholder": "Například: jak zapnu dvoufázové ověření?",
+	"assistant_help_questionPlaceholder": "Zeptejte se, jak v aplikaci něco udělat...",
 	"assistant_help_characterCount": "{count} z {max} znaků",
-	"assistant_help_context": "Stránka: {label}",
+	"assistant_help_context": "Stránka odeslaná s otázkou: {label}",
 	"assistant_help_removeContext": "Neposílat název stránky",
-	"assistant_help_privacy": "Odesílá se jen vaše otázka, váš jazyk a výše uvedený název stránky. Nic o vašem účtu se nesdílí ani neukládá.",
-	"assistant_help_privacyWithoutContext": "Odesílá se jen vaše otázka a váš jazyk. Nic o vašem účtu se nesdílí ani neukládá.",
+	"assistant_help_privacy": "Nápověda jen pro čtení. Odesílá se jen vaše otázka, váš jazyk a název stránky.",
+	"assistant_help_privacyWithoutContext": "Nápověda jen pro čtení. Odesílá se jen vaše otázka a váš jazyk.",
+	"assistant_help_empty": "Zeptejte se, jak v aplikaci něco udělat, nebo vyberte otázku níže. Odpovědi píše model AI a mohou být chybné.",
+	"assistant_help_suggestionsLabel": "Navrhované otázky",
+	"assistant_help_suggestion_twoFactor": "Jak zapnu dvoufázové ověření?",
+	"assistant_help_suggestion_password": "Jak změním heslo?",
+	"assistant_help_suggestion_activity": "Kde najdu svou nedávnou aktivitu?",
+	"assistant_help_readOnly": "Jen pro čtení",
 	"assistant_help_ask": "Zeptat se",
 	"assistant_help_asking": "Ptám se...",
 	"assistant_help_cancel": "Zrušit",
 	"assistant_help_cancelled": "Otázka byla zrušena. Odpověď nepřišla.",
-	"assistant_help_answerTitle": "Odpověď",
 	"assistant_help_attribution": "Odpověděl model {model}. Odpovědi AI mohou být chybné, důležité kroky si ověřte.",
 	"assistant_help_error": "Asistent nedokázal odpovědět. Zkuste to prosím znovu.",
-	"assistant_help_errorTitle": "Bez odpovědi",
-
 	"admin_assistant_title": "Asistent",
 	"admin_assistant_description": "Zapněte nebo vypněte asistenta nápovědy pro všechny, bez nového nasazení.",
 	"admin_assistant_switchLabel": "Asistent nápovědy",
@@ -39,13 +39,11 @@
 	"admin_assistant_turnedOn": "Asistent zapnut",
 	"admin_assistant_turnedOff": "Asistent vypnut",
 	"admin_assistant_saveError": "Přepínač asistenta se nepodařilo změnit",
-
 	"error_assistant_notAvailable": "Asistent teď není dostupný.",
 	"error_assistant_providerFailed": "Služba asistenta nedokázala odpovědět. Zkuste to prosím později.",
 	"error_assistant_providerTimeout": "Asistentovi trvala odpověď příliš dlouho. Zkuste to prosím znovu.",
 	"error_assistant_noAnswer": "Asistent na tuto otázku nedokázal odpovědět. Zkuste ji položit jinak.",
 	"error_assistant_disabledByEnvironment": "Konfigurace serveru asistenta zakazuje, proto ho zde nelze zapnout.",
 	"error_assistant_notConfigured": "Před zapnutím asistenta nastavte na serveru klíč a model poskytovatele.",
-
 	"serverError_failedToLoadAssistantSettings": "Nastavení asistenta se nepodařilo načíst"
 }

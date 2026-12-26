@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { userEvent } from 'vitest/browser';
 import { browserClient } from '#lib/api';
 import { AssistantHelp } from '#lib/components/assistant';
 
@@ -66,7 +67,9 @@ describe('AssistantHelp', () => {
 		const screen = await render(AssistantHelp, { routeLabel: 'Settings' });
 
 		await screen.getByRole('button', { name: 'Do not send the page name' }).click();
-		await expect.element(screen.getByText('Page: Settings')).not.toBeInTheDocument();
+		await expect
+			.element(screen.getByText('Page sent with your question: Settings'))
+			.not.toBeInTheDocument();
 		await ask(screen, 'Question');
 
 		await expect.element(screen.getByText('ok', { exact: true })).toBeInTheDocument();
@@ -118,6 +121,52 @@ describe('AssistantHelp', () => {
 			.element(screen.getByText('Question cancelled. Nothing was answered.'))
 			.toBeInTheDocument();
 		await expect.element(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
+	});
+
+	it('asks a suggested question with one click', async () => {
+		post.mockResolvedValue(answered('Open Settings.'));
+		const screen = await render(AssistantHelp, {
+			routeLabel: 'Settings',
+			suggestions: ['How do I change my password?']
+		});
+
+		await screen.getByRole('button', { name: 'How do I change my password?' }).click();
+
+		await expect.element(screen.getByText('Open Settings.')).toBeInTheDocument();
+		expect(postCall(post, 0).init?.body).toEqual({
+			question: 'How do I change my password?',
+			locale: 'en',
+			routeLabel: 'Settings'
+		});
+	});
+
+	it('sends with Enter and keeps Shift+Enter for a new line', async () => {
+		post.mockResolvedValue(answered('ok'));
+		const screen = await render(AssistantHelp, {});
+		const input = screen.getByLabelText('Your question');
+
+		await input.fill('First line');
+		await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+		expect(post).not.toHaveBeenCalled();
+		await userEvent.keyboard('{Enter}');
+
+		await expect.element(screen.getByText('ok', { exact: true })).toBeInTheDocument();
+		expect(post).toHaveBeenCalledOnce();
+	});
+
+	it('shows a close button only when the host can close it', async () => {
+		const onClose = vi.fn();
+		const closable = await render(AssistantHelp, { onClose, idPrefix: 'panel' });
+
+		await closable.getByRole('button', { name: 'Close assistant' }).click();
+		expect(onClose).toHaveBeenCalledOnce();
+		closable.unmount();
+
+		const inline = await render(AssistantHelp, {});
+		await expect.element(inline.getByRole('heading', { name: 'Assistant' })).toBeInTheDocument();
+		await expect
+			.element(inline.getByRole('button', { name: 'Close assistant' }))
+			.not.toBeInTheDocument();
 	});
 
 	it('keeps Ask disabled until there is a question', async () => {
