@@ -14,13 +14,16 @@
 	import { getLocale } from '#lib/paraglide/runtime';
 	import * as m from '#lib/paraglide/messages';
 	import { ArrowUp, Maximize2, CircleAlert, Loader2, Sparkles, X } from '@lucide/svelte';
-	import { History, ArrowLeft } from '@lucide/svelte';
+	import AssistantJobs from './AssistantJobs.svelte';
+	import { History, ArrowLeft, Clock3 } from '@lucide/svelte';
 	import AssistantConversations from './AssistantConversations.svelte';
 	import type { AssistantStatus, AssistantConversation } from '#lib/types';
 	import { onDestroy, tick } from 'svelte';
 
 	interface Props {
 		status?: AssistantStatus;
+		visible?: boolean;
+		usedToday?: number;
 		navigate?: (question: string) => Promise<string>;
 		/** Localized name of the current page, sent as context unless the user removes it. */
 		routeLabel?: string;
@@ -33,8 +36,18 @@
 		onDenied?: () => void;
 	}
 
-	let { status, navigate, routeLabel, suggestions, onClose, onExpand, verify, onDenied }: Props =
-		$props();
+	let {
+		status,
+		visible = true,
+		usedToday,
+		navigate,
+		routeLabel,
+		suggestions,
+		onClose,
+		onExpand,
+		verify,
+		onDenied
+	}: Props = $props();
 
 	const MAX_QUESTION_LENGTH = 1000;
 	/** The counter appears only near the limit, to keep the composer quiet. */
@@ -70,7 +83,10 @@
 	let bound = $state(false);
 	let chosen = $state<Selection>();
 	let keyList = $state<Record<string, string>>({});
-	let used = $state(0);
+	let jobs = $state(false);
+	$effect(() => {
+		if (!visible || !status?.toolsEnabled) jobs = false;
+	});
 	let loadingKeys = $state(false);
 	let choices = $derived.by(() => {
 		const rows: Selection[] = [];
@@ -184,6 +200,21 @@
 		}
 	) {
 		if (busy) return;
+		if (
+			/^(?:inspect jobs|check jobs|show job status|zkontroluj úlohy|ukaž stav úloh)[.!?]?$/iu.test(
+				text.trim()
+			)
+		) {
+			last = undefined;
+			if (!status?.toolsEnabled) {
+				failure = m.assistant_jobs_unavailable();
+				return;
+			}
+			failure = null;
+			question = '';
+			jobs = true;
+			return;
+		}
 		if (navigate) {
 			try {
 				pending = true;
@@ -255,7 +286,7 @@
 				}
 				if (verify && !(await verify())) return;
 				request.signal.throwIfAborted();
-				used++;
+
 				if (conversationId) {
 					bound = true;
 					chosen = selection;
@@ -331,14 +362,29 @@
 	<header class="flex min-h-11 shrink-0 items-center gap-2">
 		<Sparkles class="size-4 shrink-0 text-primary" aria-hidden="true" />
 		<h2 id={titleId} class="min-w-0 truncate text-base font-semibold">
-			{conversations
-				? m.assistant_chat_history()
-				: conversationId
-					? m.assistant_chat_saved()
-					: m.assistant_help_title()}
+			{jobs
+				? m.nav_adminJobs()
+				: conversations
+					? m.assistant_chat_history()
+					: conversationId
+						? m.assistant_chat_saved()
+						: m.assistant_help_title()}
 		</h2>
 		<div class="ms-auto flex">
-			{#if status?.historyEnabled}
+			{#if status?.toolsEnabled && !conversations}
+				<Button
+					variant="ghost"
+					size="icon"
+					class="size-11"
+					disabled={pending}
+					aria-label={jobs ? m.assistant_chat_back() : m.nav_adminJobs()}
+					title={jobs ? m.assistant_chat_back() : m.nav_adminJobs()}
+					onclick={() => (jobs = !jobs)}
+				>
+					{#if jobs}<ArrowLeft />{:else}<Clock3 />{/if}
+				</Button>
+			{/if}
+			{#if status?.historyEnabled && !jobs}
 				<Button
 					variant="ghost"
 					size="icon"
@@ -376,7 +422,9 @@
 			{/if}
 		</div>
 	</header>
-	{#if conversations}
+	{#if jobs && visible && status?.toolsEnabled}
+		<AssistantJobs {verify} canAct={status.actionsEnabled} />
+	{:else if conversations}
 		<AssistantConversations current={conversationId} {verify} select={selectChat} />
 	{:else}
 		{#if status?.models}
@@ -403,7 +451,7 @@
 					{/each}
 				</select>
 				<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
-					{m.assistant_chat_usage({ used: status.usedToday + used, limit: status.userLimit })}
+					{m.assistant_chat_usage({ used: usedToday ?? status.usedToday, limit: status.userLimit })}
 				</span>
 			</div>
 			{#if failure && !last}<p role="alert" class="text-destructive">{failure}</p>{/if}

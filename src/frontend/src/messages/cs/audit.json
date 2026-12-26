@@ -118,5 +118,7 @@
 	"audit_log_actor": "Provedl {id}",
 	"audit_log_anonymousActor": "Anonymní",
 	"serverError_failedToLoadAuditLog": "Nepodařilo se načíst auditní log",
-	"audit_action_assistantPersonalKeyChanged": "Změněn osobní klíč asistenta"
+	"audit_action_assistantPersonalKeyChanged": "Změněn osobní klíč asistenta",
+	"audit_action_assistantProposeAction": "Navržení akce asistenta",
+	"audit_action_assistantConfirmAction": "Potvrzení akce asistenta"
 }
