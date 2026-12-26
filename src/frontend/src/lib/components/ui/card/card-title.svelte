@@ -11,10 +11,10 @@
 	}: WithElementRef<HTMLAttributes<HTMLHeadingElement>> = $props();
 </script>
 
-<h3
+<h2
 	bind:this={ref}
 	class={cn('text-base leading-tight font-semibold tracking-tight', className)}
 	{...restProps}
 >
 	{@render children?.()}
-</h3>
+</h2>

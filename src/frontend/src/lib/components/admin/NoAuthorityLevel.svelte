@@ -49,7 +49,7 @@
 	>
 		<div class="@container rounded-xl border border-dashed p-3 sm:p-4">
 			<div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-				<h5 class="font-semibold">{m.admin_roles_noAuthority()}</h5>
+				<h3 class="font-semibold">{m.admin_roles_noAuthority()}</h3>
 				<p class="text-xs text-muted-foreground">{m.admin_roles_noAuthorityStart()}</p>
 			</div>
 			<p class="text-sm break-words text-muted-foreground">{m.admin_roles_noAuthorityBody()}</p>

@@ -9,6 +9,7 @@ import type { User, AdminUser } from '#lib/types';
 import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
 import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
+import 'flag-icons/css/flag-icons.min.css';
 
 const post = vi.hoisted(() => vi.fn());
 const get = vi.hoisted(() => vi.fn());
@@ -459,3 +460,50 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 		post.mockReset();
 	}
 });
+
+it.each([
+	['profile', 320, 'cs', 'pine', false],
+	['profile', 1440, 'en', 'iris', true],
+	['settings', 768, 'cs', 'lagoon', true],
+	['settings', 2560, 'en', 'pine', false]
+] as const)(
+	'checks %s landmarks and touch controls at %i',
+	async (name, width, locale, palette, dark) => {
+		await page.viewport(width, 900);
+		route.url = new URL('http://localhost/' + name);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = palette;
+		root.classList.toggle('dark', dark);
+		await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true });
+		try {
+			const screen = await render(Workspace, { user: account('member') });
+			await settle();
+			const main = content();
+			expect(main.scrollWidth).toBe(main.clientWidth);
+			if (width >= 768)
+				await expect
+					.element(screen.getByRole('navigation', { name: m.commandPalette_navigation() }))
+					.toBeVisible();
+			const { violations } = await axe.run(document.body);
+			expect(violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+			for (const field of main.querySelectorAll('input:not([type=hidden]):not([type=file])')) {
+				if (field.getBoundingClientRect().width)
+					expect(field.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			}
+			await capture(name + '-' + width);
+			if (name === 'profile') {
+				const country = screen.getByRole('button', { name: new RegExp(m.country_cz()) });
+				expect(country.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+				await country.click();
+				const item = screen.getByRole('menuitem', { name: new RegExp(m.country_sk()) });
+				await expect.element(item).toBeVisible();
+				await settle();
+				expect(item.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+				await userEvent.keyboard('{Escape}');
+				await expect.element(country).toHaveFocus();
+			}
+		} finally {
+			await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+		}
+	}
+);

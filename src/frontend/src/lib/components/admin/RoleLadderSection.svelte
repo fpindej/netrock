@@ -57,9 +57,9 @@
 
 <section>
 	<RoleLadderRow element="div">
-		<h4 class="pt-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+		<h2 class="pt-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
 			{title}
-		</h4>
+		</h2>
 		<p class="text-sm break-words text-muted-foreground">{hint}</p>
 	</RoleLadderRow>
 

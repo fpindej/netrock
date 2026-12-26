@@ -105,7 +105,7 @@
 		<Card.Description>{m.profile_personalInfo_description()}</Card.Description>
 	</Card.Header>
 	<Card.Content class="@container">
-		<form onsubmit={handleSubmit} class="space-y-6">
+		<form onsubmit={handleSubmit} class="space-y-6 [&_input]:min-h-11">
 			{#if recovery.restored}
 				<RestoredEditsNotice
 					onDiscard={() => {

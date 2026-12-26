@@ -55,7 +55,7 @@
 	<button
 		type="button"
 		class="group relative h-24 w-24 shrink-0 cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-		aria-label={m.profile_avatar_change()}
+		aria-label={avatarUrl ? m.profile_avatar_change() : initials + ' ' + m.profile_avatar_change()}
 		onclick={() => (avatarDialogOpen = true)}
 	>
 		<!-- Subtle glow on hover -->

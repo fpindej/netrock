@@ -18,6 +18,7 @@
 	{value}
 	{label}
 	class={cn(
+		'pointer-coarse:min-h-11',
 		'relative flex w-full cursor-default items-center rounded-sm py-1.5 ps-8 pe-2 text-sm outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
 		className
 	)}

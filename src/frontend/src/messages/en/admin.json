@@ -28,8 +28,6 @@
 	"admin_users_searchPlaceholder": "Search by name or email...",
 	"admin_users_searchByNamePlaceholder": "Search by name...",
 	"admin_users_noResults": "No users found.",
-	"admin_users_email": "Email",
-	"admin_users_name": "Name",
 	"admin_users_roles": "Roles",
 	"admin_users_status": "Status",
 	"admin_users_active": "Active",
