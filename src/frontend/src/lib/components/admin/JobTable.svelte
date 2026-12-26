@@ -1,17 +1,12 @@
 <script lang="ts">
 	import { EmptyState } from '#lib/components/common';
-	import { Badge } from '#lib/components/ui/badge';
 	import * as Table from '#lib/components/ui/table';
 	import { Clock } from '@lucide/svelte';
 	import { resolve } from '$app/paths';
 	import * as m from '#lib/paraglide/messages';
 	import type { Job } from '#lib/types';
-	import {
-		jobLabel,
-		formatJobDate,
-		getJobStatusLabel,
-		getJobStatusVariant
-	} from '#lib/utils/jobs.ts';
+	import { jobLabel, formatJobDate } from '#lib/utils/jobs.ts';
+	import JobOutcomeBadges from './JobOutcomeBadges.svelte';
 
 	interface Props {
 		jobs: Job[];
@@ -46,11 +41,9 @@
 				href={resolve(`admin/jobs/${job.id}`)}
 				class="block p-4 transition-colors hover:bg-muted/50"
 			>
-				<div class="mb-3 flex items-start justify-between gap-2">
+				<div class="mb-3 flex flex-wrap items-start justify-between gap-2">
 					<div class="min-w-0">{@render name(job.id)}</div>
-					<Badge variant={getJobStatusVariant(job.lastStatus, job.isPaused)}>
-						{getJobStatusLabel(job.lastStatus, job.isPaused)}
-					</Badge>
+					<JobOutcomeBadges {job} />
 				</div>
 				<div class="grid gap-1 text-xs text-muted-foreground tabular-nums">
 					<span>{m.admin_jobs_col_schedule()}: {job.cron}</span>
@@ -107,9 +100,7 @@
 							{@render next(job)}
 						</Table.Cell>
 						<Table.Cell class="px-4 py-3 text-end">
-							<Badge variant={getJobStatusVariant(job.lastStatus, job.isPaused)}>
-								{getJobStatusLabel(job.lastStatus, job.isPaused)}
-							</Badge>
+							<JobOutcomeBadges {job} class="justify-end" />
 						</Table.Cell>
 					</Table.Row>
 				{/each}

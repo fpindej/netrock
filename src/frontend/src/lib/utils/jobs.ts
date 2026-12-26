@@ -1,7 +1,8 @@
 import * as m from '#lib/paraglide/messages';
 import { getLocale } from '#lib/paraglide/runtime';
+import type { JobRunOutcome } from '#lib/types';
 
-type BadgeVariant = 'successSoft' | 'secondary' | 'destructive' | 'outline';
+type BadgeVariant = 'successSoft' | 'secondary' | 'warning' | 'destructive' | 'outline';
 
 /**
  * Format a nullable date string for job-related display, in the app language.
@@ -48,6 +49,44 @@ export function getJobStatusLabel(status: string | null | undefined, isPaused?: 
 			return m.admin_jobs_status_running();
 		default:
 			return status ?? m.admin_jobs_status_idle();
+	}
+}
+
+/**
+ * Map the outcome of a job's latest run to a Badge variant. The pause state is shown apart from it.
+ */
+export function getJobOutcomeVariant(outcome: JobRunOutcome): BadgeVariant {
+	switch (outcome) {
+		case 'Succeeded':
+			return 'successSoft';
+		case 'Retrying':
+			return 'warning';
+		case 'Failed':
+			return 'destructive';
+		case 'Running':
+			return 'secondary';
+		default:
+			return 'outline';
+	}
+}
+
+/**
+ * Map the outcome of a job's latest run to an i18n label. An outcome added by a later API version reads as unknown.
+ */
+export function getJobOutcomeLabel(outcome: JobRunOutcome): string {
+	switch (outcome) {
+		case 'NeverRun':
+			return m.admin_jobs_outcome_neverRun();
+		case 'Running':
+			return m.admin_jobs_status_running();
+		case 'Succeeded':
+			return m.admin_jobs_status_succeeded();
+		case 'Retrying':
+			return m.admin_jobs_outcome_retrying();
+		case 'Failed':
+			return m.admin_jobs_status_failed();
+		default:
+			return m.admin_jobs_outcome_unknown();
 	}
 }
 

@@ -1,11 +1,11 @@
 <script lang="ts">
 	import * as Card from '#lib/components/ui/card';
-	import { Badge } from '#lib/components/ui/badge';
 	import { Activity, Calendar, History, Code } from '@lucide/svelte';
 	import { InfoItem } from '#lib/components/profile';
 	import * as m from '#lib/paraglide/messages';
 	import type { JobDetail } from '#lib/types';
-	import { formatJobDate, getJobStatusLabel, getJobStatusVariant } from '#lib/utils/jobs.ts';
+	import { formatJobDate } from '#lib/utils/jobs.ts';
+	import JobOutcomeBadges from './JobOutcomeBadges.svelte';
 
 	interface Props {
 		job: JobDetail;
@@ -23,15 +23,18 @@
 		<Card.Title>{m.admin_jobDetail_info()}</Card.Title>
 		<Card.Description>{m.admin_jobDetail_infoDescription()}</Card.Description>
 	</Card.Header>
-	<Card.Content class="divide-y">
+	<Card.Content class="grid gap-4 sm:grid-cols-2">
 		<InfoItem icon={Code} label={m.admin_jobDetail_cronExpression()}>
 			<code class="text-xs">{job.cron}</code>
 		</InfoItem>
 
-		<InfoItem icon={Activity} label={m.admin_jobs_col_status()}>
-			<Badge variant={getJobStatusVariant(job.lastStatus, job.isPaused)}>
-				{getJobStatusLabel(job.lastStatus, job.isPaused)}
-			</Badge>
+		<InfoItem icon={Activity} label={m.admin_jobDetail_lastResult()}>
+			<JobOutcomeBadges {job} />
+			{#if job.nextRetryAt}
+				<p class="mt-1 text-xs break-normal">
+					{m.admin_jobDetail_nextRetry({ date: formatJobDate(job.nextRetryAt) })}
+				</p>
+			{/if}
 		</InfoItem>
 
 		<InfoItem icon={History} label={m.admin_jobDetail_lastExecution()}>
