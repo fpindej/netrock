@@ -11,7 +11,7 @@
 	import { toggleTheme } from '#lib/state/theme.svelte.ts';
 	import { logout } from '#lib/auth';
 	import * as m from '#lib/paraglide/messages';
-	import { LayoutDashboard, User, Settings, Sun, LogOut } from '@lucide/svelte';
+	import { House, User, Settings, Sun, LogOut } from '@lucide/svelte';
 	import { adminPageNav } from './admin-nav';
 	import type { LucideIcon } from '@lucide/svelte';
 	import type { RoleScope, User as UserType } from '#lib/types';
@@ -38,7 +38,7 @@
 	const navItems: CommandItem[] = [
 		{
 			label: m.nav_dashboard,
-			icon: LayoutDashboard,
+			icon: House,
 			action: () => {
 				close();
 				goto(resolve(routes.dashboard));

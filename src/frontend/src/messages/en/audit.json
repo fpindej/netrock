@@ -84,7 +84,7 @@
 	"audit_detail_openUser": "Open user",
 	"audit_targetType_user": "User",
 	"audit_targetType_role": "Role",
-	"nav_adminAudit": "Audit Log",
+	"nav_adminAudit": "Audit log",
 	"meta_adminAudit_title": "Audit Log",
 	"meta_adminAudit_description": "Search audit events across all users.",
 	"audit_log_title": "Audit Log",

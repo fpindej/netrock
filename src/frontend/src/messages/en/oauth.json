@@ -4,7 +4,7 @@
 	"meta_adminOAuthProviders_title": "OAuth Providers",
 	"meta_adminOAuthProviders_description": "Manage OAuth provider configurations.",
 
-	"nav_adminOAuthProviders": "OAuth",
+	"nav_adminOAuthProviders": "Providers",
 
 	"oauth_orContinueWith": "or continue with",
 	"oauth_continueWith": "Continue with {provider}",

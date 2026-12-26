@@ -2,10 +2,10 @@
 	import * as Avatar from '#lib/components/ui/avatar';
 	import { Button } from '#lib/components/ui/button';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu';
-	import { ChevronsUpDown } from '@lucide/svelte';
-	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
-	import { routes } from '#lib/config';
+	import { ChevronsUpDown, CircleHelp, Languages, LogOut, SunMoon } from '@lucide/svelte';
+	import { LANGUAGE_METADATA } from '#lib/config';
+	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime';
+	import { getTheme, setTheme } from '#lib/state/theme.svelte.ts';
 	import * as m from '#lib/paraglide/messages';
 	import type { User } from '#lib/types';
 	import {
@@ -32,6 +32,12 @@
 		variant = 'icon',
 		onOpenHelp = () => (shortcutsState.isHelpOpen = true)
 	}: Props = $props();
+
+	const themes = [
+		{ value: 'light', label: m.theme_light },
+		{ value: 'dark', label: m.theme_dark },
+		{ value: 'system', label: m.theme_system }
+	] as const;
 
 	const displayName = $derived(user ? getUserDisplayName(user) : m.common_user());
 
@@ -66,7 +72,7 @@
 			{#if variant === 'row'}
 				<Button
 					variant="ghost"
-					class="h-auto min-h-11 w-full min-w-11 justify-start gap-2 px-2 font-normal group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+					class="h-auto min-h-11 w-full min-w-11 justify-start gap-2 px-2 font-normal group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-muted hover:text-foreground dark:hover:bg-muted"
 					{...props}
 				>
 					{@render avatar(true)}
@@ -95,8 +101,10 @@
 			{/if}
 		{/snippet}
 	</DropdownMenu.Trigger>
+	<!-- Everything about the person and their preferences: who is signed in, language, theme,
+	     keyboard help and log out. Pages (Profile, Settings) live in the navigation. -->
 	<DropdownMenu.Content
-		class="w-56"
+		class="w-60"
 		align={variant === 'row' ? 'start' : 'end'}
 		side={variant === 'row' ? 'top' : 'bottom'}
 	>
@@ -110,20 +118,46 @@
 		</DropdownMenu.Label>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Group>
-			<DropdownMenu.Item onclick={() => goto(resolve(routes.profile))}>
-				{m.nav_profile()}
-			</DropdownMenu.Item>
-			<DropdownMenu.Item onclick={() => goto(resolve(routes.settings))}>
-				{m.nav_settings()}
-				<DropdownMenu.Shortcut>{getShortcutSymbol(ShortcutAction.Settings)}</DropdownMenu.Shortcut>
-			</DropdownMenu.Item>
+			<DropdownMenu.Sub>
+				<DropdownMenu.SubTrigger>
+					<Languages class="size-4 text-muted-foreground" aria-hidden="true" />
+					{m.common_language()}
+				</DropdownMenu.SubTrigger>
+				<DropdownMenu.SubContent>
+					<DropdownMenu.RadioGroup value={getLocale()}>
+						{#each locales as code (code)}
+							<DropdownMenu.RadioItem value={code} onclick={() => setLocale(code)}>
+								<span class={`fi fi-${LANGUAGE_METADATA[code].flag} h-3 w-4 rounded-sm`}></span>
+								{LANGUAGE_METADATA[code].label}
+							</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+				</DropdownMenu.SubContent>
+			</DropdownMenu.Sub>
+			<DropdownMenu.Sub>
+				<DropdownMenu.SubTrigger>
+					<SunMoon class="size-4 text-muted-foreground" aria-hidden="true" />
+					{m.common_theme()}
+				</DropdownMenu.SubTrigger>
+				<DropdownMenu.SubContent>
+					<DropdownMenu.RadioGroup value={getTheme()}>
+						{#each themes as theme (theme.value)}
+							<DropdownMenu.RadioItem value={theme.value} onclick={() => setTheme(theme.value)}>
+								{theme.label()}
+							</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+				</DropdownMenu.SubContent>
+			</DropdownMenu.Sub>
 			<DropdownMenu.Item onclick={onOpenHelp}>
+				<CircleHelp class="size-4 text-muted-foreground" aria-hidden="true" />
 				{m.shortcuts_help()}
 				<DropdownMenu.Shortcut>{getShortcutSymbol(ShortcutAction.Help)}</DropdownMenu.Shortcut>
 			</DropdownMenu.Item>
 		</DropdownMenu.Group>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item onclick={logout}>
+			<LogOut class="size-4 text-muted-foreground" aria-hidden="true" />
 			{m.nav_logout()}
 			<DropdownMenu.Shortcut>{getShortcutSymbol(ShortcutAction.Logout)}</DropdownMenu.Shortcut>
 		</DropdownMenu.Item>

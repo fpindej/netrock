@@ -53,12 +53,12 @@ export const adminRoutes = {
 	users: { path: 'admin/users', permission: Permissions.Users.View, scope: 'Tenant' },
 	roles: { path: 'admin/roles', permission: Permissions.Roles.View, scope: 'Tenant' },
 	jobs: { path: 'admin/jobs', permission: Permissions.Jobs.View, scope: 'Platform' },
+	audit: { path: 'admin/audit', permission: Permissions.Audit.View, scope: 'Platform' },
 	oauthProviders: {
 		path: 'admin/oauth-providers',
 		permission: Permissions.OAuthProviders.View,
 		scope: 'Platform'
-	},
-	audit: { path: 'admin/audit', permission: Permissions.Audit.View, scope: 'Platform' }
+	}
 } as const satisfies Record<string, AdminRoute>;
 
 /** Key of an admin page in {@link adminRoutes}. */

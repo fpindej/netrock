@@ -65,21 +65,38 @@ describe('AppSidebar', () => {
 		expect(renderSidebar()).toContain('Přepnout postranní panel');
 	});
 
-	it('marks the current page with a start bar that also shows in the collapsed rail', () => {
+	it('lists Home and Profile first, then the scoped groups, with Settings in the footer', () => {
+		const body = renderSidebar(['users.view', 'jobs.view', 'audit.view', 'oauth_providers.view']);
+		const order = [
+			'Home',
+			'Profile',
+			'Administration',
+			'Users',
+			'Platform',
+			'Jobs',
+			'Audit log',
+			'Providers',
+			'Settings'
+		].map((label) => body.indexOf(`>${label}<`));
+		expect(order.every((index) => index >= 0)).toBe(true);
+		expect([...order].sort((a, b) => a - b)).toEqual(order);
+	});
+
+	it('marks the current page with a semibold label and accent icon, never a start bar', () => {
 		const body = renderSidebar([], '/settings');
-		expect(body).toContain('data-[active=true]:before:bg-primary');
-		expect(body).toContain('data-[active=true]:before:start-0');
+		expect(body).toContain('data-[active=true]:font-semibold');
+		expect(body).toContain('data-[active=true]:[&amp;>svg]:text-primary');
+		expect(body).not.toContain('before:bg-primary');
 	});
 
-	it('hides keyboard hints in the drawer and on a coarse pointer', () => {
-		const kbd = /<kbd class="([^"]*)"/.exec(renderSidebar());
-		expect(kbd?.[1]).toContain('in-data-[mobile=true]:hidden');
-		expect(kbd?.[1]).toContain('pointer-coarse:hidden');
+	it('keeps search beside the collapse toggle and shows no keyboard hints or theme controls', () => {
+		const body = renderSidebar();
+		expect(body).toContain('aria-label="Open command palette"');
+		expect(body).not.toContain('<kbd');
+		expect(body).not.toContain('aria-label="Language"');
 	});
 
-	it('keeps language and theme out of the collapsed rail', () => {
-		expect(renderSidebar()).toMatch(
-			/class="flex shrink-0 items-center group-data-\[collapsible=icon\]:hidden"/
-		);
+	it('renders no assistant entry unless the slot is filled', () => {
+		expect(renderSidebar()).not.toContain('Assistant');
 	});
 });

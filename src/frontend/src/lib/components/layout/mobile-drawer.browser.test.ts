@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page as browserPage, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { beforeNavigate, goto, type BeforeNavigate } from '$app/navigation';
+import { beforeNavigate, type BeforeNavigate } from '$app/navigation';
 import type { User } from '#lib/types';
 import MobileShell from './test-fixtures/MobileShell.svelte';
 import '../../../styles/index.css';
@@ -45,15 +45,14 @@ describe('mobile drawer', () => {
 		return { screen, trigger, drawer };
 	}
 
-	it('lists every section with the account at the bottom and no keyboard hints', async () => {
+	it('lists every page with Settings and the account at the bottom', async () => {
 		const { drawer } = await openDrawer();
 
-		await expect.element(drawer.getByRole('link', { name: 'Audit Log' })).toBeVisible();
-		await expect.element(drawer.getByRole('link', { name: 'Settings' })).toBeVisible();
-		await expect.element(drawer.getByRole('button', { name: /^Ada Example/ })).toBeVisible();
-		for (const kbd of drawer.element().querySelectorAll('kbd')) {
-			expect(getComputedStyle(kbd).display).toBe('none');
+		for (const name of ['Home', 'Profile', 'Users', 'Audit log', 'Providers', 'Settings']) {
+			await expect.element(drawer.getByRole('link', { name, exact: true })).toBeVisible();
 		}
+		await expect.element(drawer.getByRole('button', { name: /^Ada Example/ })).toBeVisible();
+		expect(drawer.element().querySelectorAll('kbd')).toHaveLength(0);
 	});
 
 	it('closes on navigation and moves focus to the new page heading', async () => {
@@ -65,15 +64,16 @@ describe('mobile drawer', () => {
 		await vi.waitFor(() => expect(document.activeElement?.tagName).toBe('H1'));
 	});
 
-	it('closes when the account menu navigates to Profile', async () => {
+	it('keeps language, theme, shortcuts and Logout in the account menu', async () => {
 		const { screen, drawer } = await openDrawer();
-		vi.mocked(goto).mockImplementation(async () => navigate());
 
 		await drawer.getByRole('button', { name: /^Ada Example/ }).click();
-		await screen.getByRole('menuitem', { name: 'Profile' }).click();
 
-		expect(goto).toHaveBeenCalledWith('/profile');
-		await expect.element(drawer).not.toBeInTheDocument();
+		const menu = screen.getByRole('menu');
+		await expect.element(menu.getByText('ada@example.com')).toBeVisible();
+		for (const name of [/^Language/, /^Theme/, /^Keyboard shortcuts/, /^Logout/]) {
+			await expect.element(menu.getByRole('menuitem', { name })).toBeVisible();
+		}
 	});
 
 	it('returns focus to the menu button after help opened from the drawer closes', async () => {

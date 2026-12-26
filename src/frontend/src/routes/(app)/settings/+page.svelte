@@ -41,11 +41,11 @@
 			<SetPasswordForm onPasswordSet={() => (hasPassword = true)} />
 		{/if}
 
-		<TwoFactorCard bind:twoFactorEnabled {hasPassword} />
+		<div id="security"><TwoFactorCard bind:twoFactorEnabled {hasPassword} /></div>
 
 		<ConnectedAccountsCard bind:linkedProviders {hasPassword} />
 
-		<ActivityLog />
+		<div id="activity"><ActivityLog /></div>
 
 		<div class="space-y-4">
 			<h4 class="text-sm font-medium text-destructive">{m.common_dangerZone()}</h4>

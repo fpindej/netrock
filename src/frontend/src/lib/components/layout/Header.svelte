@@ -5,15 +5,19 @@
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config';
-	import { Package2, Search } from '@lucide/svelte';
+	import { Search } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import type { User } from '#lib/types';
 
+	import type { Snippet } from 'svelte';
+
 	interface Props {
 		user: User | null | undefined;
+		/** Slot for the assistant header action (#769); pass it only when the assistant is available. */
+		assistantAction?: Snippet;
 	}
 
-	let { user }: Props = $props();
+	let { user, assistantAction }: Props = $props();
 </script>
 
 <!-- Mobile only: the desktop shell has no top bar. Language, theme and help live in the drawer
@@ -29,11 +33,12 @@
 		<span
 			class="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground"
 		>
-			<Package2 class="size-4" aria-hidden="true" />
+			<span aria-hidden="true">{m.app_name().charAt(0)}</span>
 		</span>
 		<span class="truncate">{m.app_name()}</span>
 	</a>
 	<div class="flex-1"></div>
+	{@render assistantAction?.()}
 	<Button
 		variant="ghost"
 		size="icon"
