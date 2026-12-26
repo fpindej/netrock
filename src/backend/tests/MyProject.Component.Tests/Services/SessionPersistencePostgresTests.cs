@@ -352,7 +352,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     private TokenSessionService CreateSut(MyProjectDbContext context)
     {
         var tokenProvider = Substitute.For<ITokenProvider>();
-        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>()).Returns("access");
+        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access");
         tokenProvider.GenerateRefreshToken().Returns(_ => Guid.NewGuid().ToString("N"));
 
         return new TokenSessionService(tokenProvider, _timeProvider, Substitute.For<ICookieService>(),

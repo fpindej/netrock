@@ -145,7 +145,7 @@ public class AuthenticationServiceTests : IDisposable
         _userManager.FindByNameAsync(user.UserName!).Returns(user);
         _signInManager.CheckPasswordSignInAsync(user, password, true)
             .Returns(SignInResult.Success);
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>()).Returns("access-token");
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access-token");
         _tokenProvider.GenerateRefreshToken().Returns("refresh-token");
     }
 
@@ -213,7 +213,7 @@ public class AuthenticationServiceTests : IDisposable
         var user = CreateTestUser();
         SetupSuccessfulLogin(user);
         using var request = new CancellationTokenSource();
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>()).Returns(_ => AbortThen(request, "access-token"));
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns(_ => AbortThen(request, "access-token"));
 
         var result = await _sut.Login(user.UserName!, "password123", cancellationToken: request.Token);
 
@@ -296,7 +296,7 @@ public class AuthenticationServiceTests : IDisposable
         var user = SetupTwoFactorUser();
         var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
         _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "recovery-code").Returns(IdentityResult.Success);
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>())
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>())
             .Returns<string>(_ => throw new InvalidOperationException("simulated token failure"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -446,7 +446,7 @@ public class AuthenticationServiceTests : IDisposable
         user.TwoFactorEnabled = true;
         StoreUser(user);
         _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>()).Returns("access-token");
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access-token");
         _tokenProvider.GenerateRefreshToken().Returns("refresh-token");
         return user;
     }
@@ -985,7 +985,7 @@ public class AuthenticationServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>()).Returns("new-access-token");
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("new-access-token");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh-token");
 
         var result = await _sut.RefreshTokenAsync("valid-refresh-token");
@@ -1016,7 +1016,7 @@ public class AuthenticationServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>()).Returns("new-access");
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
 
         await _sut.RefreshTokenAsync("valid-refresh-token");
@@ -1046,7 +1046,7 @@ public class AuthenticationServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>()).Returns("new-access");
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
 
         await _sut.RefreshTokenAsync("valid-refresh-token");
@@ -1079,7 +1079,7 @@ public class AuthenticationServiceTests : IDisposable
         });
         await _dbContext.SaveChangesAsync();
 
-        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>()).Returns("new-access");
+        _tokenProvider.GenerateAccessToken(user, Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
 
         await _sut.RefreshTokenAsync("valid-refresh-token", useCookies: true);
@@ -2139,7 +2139,7 @@ public class AuthenticationServiceTests : IDisposable
         Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
         await _userManager.DidNotReceive().VerifyTwoFactorTokenAsync(
             Arg.Any<ApplicationUser>(), Arg.Any<string>(), Arg.Any<string>());
-        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>());
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>());
         Assert.Empty(_dbContext.RefreshTokens);
         var challenge = Assert.Single(_dbContext.TwoFactorChallenges);
         Assert.False(challenge.IsUsed);
@@ -2352,7 +2352,7 @@ public class AuthenticationServiceTests : IDisposable
         Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
         await _userManager.DidNotReceive().RedeemTwoFactorRecoveryCodeAsync(
             Arg.Any<ApplicationUser>(), Arg.Any<string>());
-        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>());
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>());
         Assert.Empty(_dbContext.RefreshTokens);
         var challenge = Assert.Single(_dbContext.TwoFactorChallenges);
         Assert.False(challenge.IsUsed);

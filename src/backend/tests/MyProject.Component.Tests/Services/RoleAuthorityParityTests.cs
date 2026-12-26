@@ -176,7 +176,7 @@ public class RoleAuthorityParityTests : IDisposable
         var user = CreateUser(roleSet);
         var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid()));
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid(), TokenWindow()));
 
         var permissions = token.Claims
             .Where(c => c.Type == AppPermissions.ClaimType)
@@ -201,7 +201,7 @@ public class RoleAuthorityParityTests : IDisposable
         var user = CreateUser(roleSet);
         var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid()));
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid(), TokenWindow()));
 
         var roles = token.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value);
         Assert.Equal(RoleSets[roleSet].Order(StringComparer.Ordinal), roles.Order(StringComparer.Ordinal));
@@ -375,7 +375,7 @@ public class RoleAuthorityParityTests : IDisposable
         SeedRole(CustomRoleName, permissions: [AppPermissions.Users.Manage]);
         var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid()));
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid(), TokenWindow()));
 
         var permissions = token.Claims.Where(c => c.Type == AppPermissions.ClaimType).Select(c => c.Value);
         Assert.Equal(CustomPermissions.Order(StringComparer.Ordinal), permissions.Order(StringComparer.Ordinal));
@@ -876,7 +876,10 @@ public class RoleAuthorityParityTests : IDisposable
     }
 
     private JwtTokenProvider CreateTokenProvider() =>
-        new(new RoleAuthorityResolver(_dbContext), _authOptions, _timeProvider);
+        new(new RoleAuthorityResolver(_dbContext), _authOptions);
+
+    private AccessTokenWindow TokenWindow() =>
+        new(_timeProvider.GetUtcNow(), _timeProvider.GetUtcNow().AddMinutes(10));
 
     private PermissionEscalationGuard CreateEscalationGuard() =>
         new(new RoleAuthorityResolver(_dbContext), new SingleTenantContext());

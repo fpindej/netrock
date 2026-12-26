@@ -95,7 +95,7 @@ public class AuthenticationServiceLockoutTests : IDisposable
         });
 
         var tokenProvider = Substitute.For<ITokenProvider>();
-        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>()).Returns("access-token");
+        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access-token");
         tokenProvider.GenerateRefreshToken().Returns("refresh-token");
         var tokenSessionService = new TokenSessionService(
             tokenProvider, TimeProvider.System, Substitute.For<ICookieService>(),

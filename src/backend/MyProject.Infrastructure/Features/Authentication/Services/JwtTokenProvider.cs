@@ -18,18 +18,21 @@ namespace MyProject.Infrastructure.Features.Authentication.Services;
 /// </summary>
 internal class JwtTokenProvider(
     IRoleAuthorityResolver roleAuthorityResolver,
-    IOptions<AuthenticationOptions> authenticationOptions,
-    TimeProvider timeProvider) : ITokenProvider
+    IOptions<AuthenticationOptions> authenticationOptions) : ITokenProvider
 {
     private readonly AuthenticationOptions.JwtOptions _jwtOptions = authenticationOptions.Value.Jwt;
 
     /// <inheritdoc />
-    public async Task<string> GenerateAccessToken(ApplicationUser user, Guid? sessionId)
+    public async Task<string> GenerateAccessToken(ApplicationUser user, Guid? sessionId, AccessTokenWindow window)
     {
+        // JWT dates are whole seconds. A token whose exp is not after its nbf second is dead on arrival.
+        if (window.ExpiresAt.ToUnixTimeSeconds() <= window.IssuedAt.ToUnixTimeSeconds())
+        {
+            throw new ArgumentOutOfRangeException(nameof(window), "The access token must expire after the second it is issued in.");
+        }
+
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtOptions.Key));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        var expires = now.Add(_jwtOptions.AccessTokenLifetime);
 
         var claims = new List<Claim>
         {
@@ -73,8 +76,8 @@ internal class JwtTokenProvider(
             _jwtOptions.Issuer,
             _jwtOptions.Audience,
             claims,
-            notBefore: now,
-            expires: expires,
+            notBefore: window.IssuedAt.UtcDateTime,
+            expires: window.ExpiresAt.UtcDateTime,
             signingCredentials: credentials
         );
 

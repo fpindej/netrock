@@ -120,13 +120,16 @@ public sealed class BearerSessionTests
         return services.BuildServiceProvider(validateScopes: true);
     }
 
+    private static AccessTokenWindow ValidWindow() =>
+        new(TimeProvider.System.GetUtcNow(), TimeProvider.System.GetUtcNow().AddMinutes(10));
+
     private static async Task<string> IssueAsync(IServiceProvider services, ApplicationUser user, Guid? sessionId)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
         db.Users.Add(user);
         await db.SaveChangesAsync();
-        return await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, sessionId);
+        return await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, sessionId, ValidWindow());
     }
 
     private static async Task<AuthenticateResult> AuthenticateAsync(IServiceProvider services, string token, bool useCookie)

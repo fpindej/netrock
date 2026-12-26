@@ -191,7 +191,8 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
         var role = new ApplicationRole { Id = Guid.NewGuid(), Name = "Operator", Scope = RoleScope.Platform, GrantsAllPermissions = true };
         db.AddRange(user, role, new IdentityUserRole<Guid> { UserId = user.Id, RoleId = role.Id });
         await db.SaveChangesAsync();
-        var token = await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, Guid.NewGuid());
+        var token = await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, Guid.NewGuid(),
+            new AccessTokenWindow(TimeProvider.System.GetUtcNow(), TimeProvider.System.GetUtcNow().AddMinutes(10)));
         if (cookie)
         {
             client.DefaultRequestHeaders.Add("Cookie", $"{CookieNames.AccessToken}={token}");
