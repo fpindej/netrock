@@ -176,7 +176,11 @@ public sealed class SignInRevocationPostgresTests : IDisposable
         Assert.True(await signIn);
         await AssertNoLiveSessionAsync(database);
         await using var verify = database.CreateContext();
-        Assert.Single(await verify.RefreshTokens.ToListAsync());
+        var token = Assert.Single(await verify.RefreshTokens.ToListAsync());
+        // Only the pass after the rotation can have marked the session the sign-in saved
+        var session = await verify.Set<UserSession>().SingleAsync();
+        Assert.Equal(token.SessionId, session.Id);
+        Assert.Equal(_timeProvider.GetUtcNow().UtcDateTime, session.RevokedAt);
     }
 
     [PostgresFact]
@@ -282,6 +286,24 @@ public sealed class SignInRevocationPostgresTests : IDisposable
             "challenge_already_used");
     }
 
+    [PostgresTheory]
+    [InlineData(Revocation.PasswordChange, true)]
+    [InlineData(Revocation.AdminLock, true)]
+    [InlineData(Revocation.SessionsOnly, true)]
+    [InlineData(Revocation.FailedAttemptsLock, false)]
+    public async Task Revocation_OfAnExistingSession_MarksItsRecordOnlyWhenSessionsEnd(Revocation revocation, bool ends)
+    {
+        await using var database = await CreateDatabaseAsync(twoFactorEnabled: false);
+        Assert.True((await RunAsync(database, sut => sut.Login(Email, Password))).IsSuccess);
+
+        await RevokeAsync(database, revocation);
+
+        await using var verify = database.CreateContext();
+        var session = await verify.Set<UserSession>().SingleAsync();
+        Assert.Equal(ends ? _timeProvider.GetUtcNow().UtcDateTime : null, session.RevokedAt);
+        Assert.Equal(ends, (await verify.RefreshTokens.SingleAsync()).IsInvalidated);
+    }
+
     [PostgresFact]
     public async Task Login_AfterAPasswordChange_SignsInWithTheNewPassword()
     {
@@ -293,6 +315,7 @@ public sealed class SignInRevocationPostgresTests : IDisposable
         Assert.True(result.IsSuccess);
         await using var verify = database.CreateContext();
         Assert.Single(await verify.RefreshTokens.Where(token => !token.IsInvalidated).ToListAsync());
+        Assert.Null((await verify.Set<UserSession>().SingleAsync()).RevokedAt);
     }
 
     private static RunOnceBeforeSaveInterceptor BeforeSaveOf<TEntity>(Func<Task> step) where TEntity : class =>
@@ -336,7 +359,7 @@ public sealed class SignInRevocationPostgresTests : IDisposable
             return;
         }
 
-        await context.RevokeUserSessionsAsync(user.Id, Substitute.For<HybridCache>(), NullLogger.Instance);
+        await context.RevokeUserSessionsAsync(user.Id, Substitute.For<HybridCache>(), _timeProvider, NullLogger.Instance);
     }
 
     private async Task<Result<T>> RunAsync<T>(IdentityPostgresDatabase database,
@@ -418,6 +441,8 @@ public sealed class SignInRevocationPostgresTests : IDisposable
         await using var verify = database.CreateContext();
         Assert.Empty(await verify.RefreshTokens.Where(token => !token.IsInvalidated).ToListAsync());
         Assert.Empty(await verify.TwoFactorChallenges.Where(challenge => !challenge.IsUsed).ToListAsync());
+        // A session the sign-in saved is either removed with its rejected token or marked by the revocation
+        Assert.Empty(await verify.Set<UserSession>().Where(session => session.RevokedAt == null).ToListAsync());
     }
 
     private async Task AssertAuditedAsync(IdentityPostgresDatabase database, string failures, string successes,

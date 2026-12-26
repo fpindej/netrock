@@ -49,8 +49,8 @@ internal interface ITokenSessionService
         string refreshToken, bool useCookies, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Revokes all active refresh tokens and open two-factor challenges for a user, updates the security stamp
-    /// to invalidate existing JWTs, and clears the security stamp cache.
+    /// Revokes all active refresh tokens and open two-factor challenges for a user, marks their session records
+    /// revoked, updates the security stamp to invalidate existing JWTs, and clears the security stamp cache.
     /// Deliberately not cancellable: a client disconnect must not abort a revocation.
     /// </summary>
     /// <param name="userId">The user whose sessions should be revoked.</param>
@@ -260,7 +260,7 @@ internal class TokenSessionService(
     /// the security stamp is always rotated (with retries), even if refresh token invalidation throws.
     /// </remarks>
     public Task RevokeUserTokensAsync(Guid userId)
-        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, logger);
+        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, timeProvider, logger);
 
     /// <inheritdoc />
     public void SetAuthCookies(string accessToken, string refreshToken, bool persistent,
