@@ -8,7 +8,6 @@
 	import { Button } from '#lib/components/ui/button';
 	import { AuthShell } from '#lib/components/auth';
 	import { IconCircle } from '#lib/components/common';
-	import { fly } from 'svelte/transition';
 	import { Check, CircleAlert, LoaderCircle } from '@lucide/svelte';
 
 	let { data } = $props();
@@ -51,7 +50,14 @@
 </svelte:head>
 
 <AuthShell>
-	<div in:fly={{ y: 20, duration: 600, delay: 100 }}>
+	<p class="sr-only" role="status">
+		{status === 'verifying'
+			? m.auth_verifyEmail_verifying()
+			: status === 'success'
+				? m.auth_verifyEmail_successDescription()
+				: errorMessage}
+	</p>
+	<div>
 		{#if status === 'verifying'}
 			<div class="flex flex-col items-center gap-4 py-8">
 				<LoaderCircle class="h-10 w-10 animate-spin text-muted-foreground" />
@@ -95,12 +101,9 @@
 						{errorMessage}
 					</p>
 				</div>
-				<a
-					href={resolve(routes.login)}
-					class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
-				>
+				<Button href={resolve(routes.login)} class="min-h-11 w-full">
 					{m.common_backToLogin()}
-				</a>
+				</Button>
 			</div>
 		{/if}
 	</div>

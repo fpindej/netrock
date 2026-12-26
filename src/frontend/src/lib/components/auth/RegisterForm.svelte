@@ -15,7 +15,7 @@
 	import { OAuthProviderButtons } from '#lib/components/oauth';
 	import * as m from '#lib/paraglide/messages';
 	import { toast } from '#lib/components/ui/sonner';
-	import { Loader2 } from '@lucide/svelte';
+	import { ChevronDown, Loader2 } from '@lucide/svelte';
 	import { registerSchema, localizePasswordErrors } from '#lib/schemas/auth.ts';
 	import { superForm, defaults, setError } from 'sveltekit-superforms';
 	import { zod } from 'sveltekit-superforms/adapters/zod4';
@@ -81,7 +81,11 @@
 		}
 	});
 
-	const { form: formData, submitting, enhance } = superform;
+	const { form: formData, submitting, enhance, errors } = superform;
+	let showProfile = $state(false);
+	$effect(() => {
+		if ($errors.firstName || $errors.lastName || $errors.phoneNumber) showProfile = true;
+	});
 
 	// The load must run before the save $effect below: saving an empty form removes the draft,
 	// so an earlier save would delete it before it is restored.
@@ -90,6 +94,7 @@
 		if (!saved) return;
 		$formData.firstName = saved.firstName ?? '';
 		$formData.lastName = saved.lastName ?? '';
+		showProfile = Boolean(saved.firstName || saved.lastName);
 	});
 
 	$effect(() => {
@@ -98,7 +103,7 @@
 </script>
 
 <AuthShell cardClass={cn(shake.active && 'animate-shake border-destructive')}>
-	<div class="flex flex-col gap-6">
+	<div class="flex flex-col gap-4">
 		<div class="flex flex-col items-center gap-2 text-center">
 			<h1 class="text-2xl font-bold tracking-tight">{m.auth_register_title()}</h1>
 			<p class="text-sm text-balance text-muted-foreground">
@@ -107,38 +112,6 @@
 		</div>
 
 		<form method="POST" use:enhance class="grid gap-4">
-			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-				<Form.Field form={superform} name="firstName">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>{m.auth_register_firstName()}</Form.Label>
-							<Input
-								{...props}
-								autocomplete="given-name"
-								bind:value={$formData.firstName}
-								disabled={$submitting}
-							/>
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-
-				<Form.Field form={superform} name="lastName">
-					<Form.Control>
-						{#snippet children({ props })}
-							<Form.Label>{m.auth_register_lastName()}</Form.Label>
-							<Input
-								{...props}
-								autocomplete="family-name"
-								bind:value={$formData.lastName}
-								disabled={$submitting}
-							/>
-						{/snippet}
-					</Form.Control>
-					<Form.FieldErrors />
-				</Form.Field>
-			</div>
-
 			<Form.Field form={superform} name="email">
 				<Form.Control>
 					{#snippet children({ props })}
@@ -149,22 +122,6 @@
 							autocomplete="email"
 							required
 							bind:value={$formData.email}
-							disabled={$submitting}
-						/>
-					{/snippet}
-				</Form.Control>
-				<Form.FieldErrors />
-			</Form.Field>
-
-			<Form.Field form={superform} name="phoneNumber">
-				<Form.Control>
-					{#snippet children({ props })}
-						<Form.Label>{m.auth_register_phone()}</Form.Label>
-						{@const { 'aria-invalid': ariaInvalid, ...phoneProps } = props}
-						<PhoneInput
-							{...phoneProps}
-							aria-invalid={ariaInvalid === 'true'}
-							bind:value={$formData.phoneNumber}
 							disabled={$submitting}
 						/>
 					{/snippet}
@@ -209,6 +166,67 @@
 				</Form.Control>
 				<Form.FieldErrors />
 			</Form.Field>
+
+			<details bind:open={showProfile} class="group rounded-lg border">
+				<summary
+					class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium [&::-webkit-details-marker]:hidden"
+				>
+					{m.auth_register_optionalProfile()}
+					<ChevronDown
+						class="size-4 shrink-0 text-muted-foreground group-open:rotate-180"
+						aria-hidden="true"
+					/>
+				</summary>
+				<div class="grid gap-4 border-t p-3">
+					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+						<Form.Field form={superform} name="firstName">
+							<Form.Control>
+								{#snippet children({ props })}
+									<Form.Label>{m.auth_register_firstName()}</Form.Label>
+									<Input
+										{...props}
+										autocomplete="given-name"
+										bind:value={$formData.firstName}
+										disabled={$submitting}
+									/>
+								{/snippet}
+							</Form.Control>
+							<Form.FieldErrors />
+						</Form.Field>
+
+						<Form.Field form={superform} name="lastName">
+							<Form.Control>
+								{#snippet children({ props })}
+									<Form.Label>{m.auth_register_lastName()}</Form.Label>
+									<Input
+										{...props}
+										autocomplete="family-name"
+										bind:value={$formData.lastName}
+										disabled={$submitting}
+									/>
+								{/snippet}
+							</Form.Control>
+							<Form.FieldErrors />
+						</Form.Field>
+					</div>
+
+					<Form.Field form={superform} name="phoneNumber">
+						<Form.Control>
+							{#snippet children({ props })}
+								<Form.Label>{m.auth_register_phone()}</Form.Label>
+								{@const { 'aria-invalid': ariaInvalid, ...phoneProps } = props}
+								<PhoneInput
+									{...phoneProps}
+									aria-invalid={ariaInvalid === 'true'}
+									bind:value={$formData.phoneNumber}
+									disabled={$submitting}
+								/>
+							{/snippet}
+						</Form.Control>
+						<Form.FieldErrors />
+					</Form.Field>
+				</div>
+			</details>
 
 			<TurnstileWidget
 				siteKey={turnstileSiteKey}

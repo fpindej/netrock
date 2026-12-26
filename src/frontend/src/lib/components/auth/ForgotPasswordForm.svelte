@@ -68,7 +68,7 @@
 
 <AuthShell cardClass={cn(shake.active && 'animate-shake border-destructive')}>
 	{#if !isSubmitted}
-		<div class="flex flex-col gap-6">
+		<div class="flex flex-col gap-4">
 			<div class="flex flex-col items-center gap-2 text-center">
 				<h1 class="text-2xl font-bold tracking-tight">{m.auth_forgotPassword_title()}</h1>
 				<p class="text-sm text-balance text-muted-foreground">
@@ -76,7 +76,7 @@
 				</p>
 			</div>
 
-			<form class="space-y-6" onsubmit={submit}>
+			<form class="space-y-4" onsubmit={submit}>
 				<div class="grid gap-2">
 					<Label for="email">{m.auth_forgotPassword_email()}</Label>
 					<Input id="email" type="email" autocomplete="email" required bind:value={email} />
@@ -122,12 +122,7 @@
 					{m.auth_forgotPassword_successDescription()}
 				</p>
 			</div>
-			<a
-				href={resolve(routes.login)}
-				class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
-			>
-				{m.common_backToLogin()}
-			</a>
+			<Button href={resolve(routes.login)} class="min-h-11 w-full">{m.common_backToLogin()}</Button>
 		</div>
 	{/if}
 </AuthShell>

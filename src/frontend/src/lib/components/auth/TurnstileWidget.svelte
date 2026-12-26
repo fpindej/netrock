@@ -117,4 +117,4 @@
 	});
 </script>
 
-<div class="w-full min-w-0" bind:this={container}></div>
+<div class="w-full min-w-0 text-center" bind:this={container}></div>
