@@ -313,7 +313,55 @@ public class AdminServicePostgresTests
         interruption.AssertHappened();
         await using var verify = database.CreateContext();
         Assert.False(await verify.Users.AnyAsync(user => user.Id == target.Id));
-        await AssertAuditCountAsync(1, AuditActions.AdminDeleteUser);
+        var audit = Assert.Single(await verify.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AdminDeleteUser, audit.Action);
+        Assert.Equal(_callerId, audit.UserId);
+        Assert.Equal(target.Id, audit.TargetEntityId);
+        Assert.Equal(AuditTargetTypes.User, audit.TargetEntityType);
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_AnotherRequestDeletedAfterRollback_DoesNotClaimSuccess()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var setup = database.CreateContext();
+        var target = await SeedCallerAndTargetAsync(database, setup);
+        var interruption = new RollbackBeforeCommitInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            Assert.Equal(1, await other.Users.Where(u => u.Id == target.Id).ExecuteDeleteAsync());
+        });
+        await using var context = database.CreateContext(interruption);
+        using var userManager = new ScriptedUserManager(context);
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.Equal(ErrorMessages.Admin.UserNotFound, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_AuditRejected_RollsBackAccountMembershipAndAssignment()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await SeedWorkspaceAsync(database, Guid.NewGuid(), (target.Id, false));
+        await context.Database.ExecuteSqlRawAsync("""ALTER TABLE audit."AuditEvents" ADD CHECK (false)""");
+
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id));
+
+        Assert.False(context.ChangeTracker.HasChanges());
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        var member = await verify.Set<WorkspaceMembership>().SingleAsync();
+        Assert.Equal(target.Id, member.UserId);
+        Assert.Equal(member.Id, (await verify.Set<WorkspaceRoleAssignment>().SingleAsync()).MembershipId);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
     }
 
     [PostgresFact]
@@ -326,6 +374,8 @@ public class AdminServicePostgresTests
         var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
         await SeedWorkspaceAsync(database, first, (target.Id, true));
         await SeedWorkspaceAsync(database, second, (target.Id, false));
+        await context.Set<Workspace>().Where(w => w.Id == first)
+            .ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, WorkspaceStatus.Suspended));
 
         var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
 
@@ -334,7 +384,7 @@ public class AdminServicePostgresTests
         Assert.True(await verify.Users.AnyAsync(user => user.Id == target.Id));
         Assert.Equal(2, await verify.Set<WorkspaceMembership>().CountAsync(m => m.UserId == target.Id));
         Assert.Equal(2, await verify.Set<WorkspaceRoleAssignment>().CountAsync());
-        await AssertAuditCountAsync(0, AuditActions.AdminDeleteUser);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
     }
 
     [PostgresFact]
@@ -361,7 +411,11 @@ public class AdminServicePostgresTests
         Assert.Equal(memberships.Select(m => m.Id).Order(), assignments.Select(a => a.MembershipId).Order());
         Assert.Equal(3, await verify.Set<Workspace>().CountAsync());
         Assert.Equal(3, await verify.Set<WorkspaceRole>().CountAsync());
-        await AssertAuditCountAsync(1, AuditActions.AdminDeleteUser);
+        var audit = Assert.Single(await verify.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AdminDeleteUser, audit.Action);
+        Assert.Equal(_callerId, audit.UserId);
+        Assert.Equal(target.Id, audit.TargetEntityId);
+        Assert.Equal(AuditTargetTypes.User, audit.TargetEntityType);
     }
 
     [PostgresFact]
@@ -388,7 +442,7 @@ public class AdminServicePostgresTests
         var member = await verify.Set<WorkspaceMembership>().SingleAsync();
         Assert.Equal(target.Id, member.UserId);
         Assert.Equal(member.Id, (await verify.Set<WorkspaceRoleAssignment>().SingleAsync()).MembershipId);
-        await AssertAuditCountAsync(0, AuditActions.AdminDeleteUser);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
     }
 
     [PostgresTheory]
@@ -428,8 +482,10 @@ public class AdminServicePostgresTests
         }
     }
 
-    [PostgresFact]
-    public async Task DeleteUser_RetryAfterPermissionRevocation_PreservesAccountAndMembership()
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUser_RetryAfterLossOfAuthority_PreservesAccountAndMembership(bool demoted)
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
@@ -438,8 +494,7 @@ public class AdminServicePostgresTests
         var workspace = Guid.NewGuid();
         await SeedWorkspaceAsync(database, workspace);
 
-        // A concurrent membership forces a fresh deletion attempt. Keep the caller's rank
-        // unchanged so only the grant check can prevent deletion on that attempt.
+        // Revoke only one prerequisite while a concurrent membership forces a retry.
         await using var writer = await UncommittedWrite.HoldAsync(database, """
             INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
             VALUES (@workspace, @membership, @user, false, false)
@@ -447,17 +502,29 @@ public class AdminServicePostgresTests
         var deletion = CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
         await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
         await using var editor = database.CreateContext();
-        Assert.Equal(1, await editor.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
-            .ExecuteDeleteAsync());
+        if (demoted)
+        {
+            Assert.Equal(1, await editor.Roles.Where(r => r.Name == AppRoles.Admin)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Rank, 0)));
+        }
+        else
+        {
+            Assert.Equal(1, await editor.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
+                .ExecuteDeleteAsync());
+        }
         await writer.CommitAsync();
 
         var result = await deletion;
-        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
-        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(demoted ? ErrorMessages.Admin.HierarchyInsufficient : ErrorMessages.Auth.InsufficientPermissions,
+            result.Error);
+        if (!demoted)
+        {
+            Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        }
         await using var verify = database.CreateContext();
         Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
         Assert.True(await verify.Set<WorkspaceMembership>().AnyAsync(m => m.UserId == target.Id));
-        await AssertAuditCountAsync(0, AuditActions.AdminDeleteUser);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
     }
 
     [PostgresFact]

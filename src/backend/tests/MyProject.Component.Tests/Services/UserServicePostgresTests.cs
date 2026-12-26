@@ -109,7 +109,7 @@ public class UserServicePostgresTests
         var rejected = await sut.DeleteAccountAsync(new DeleteAccountInput(Password));
 
         Assert.Equal(ErrorMessages.User.WorkspaceOwnerCannotDelete, rejected.Error);
-        await auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+        Assert.Empty(await context.AuditEvents.ToListAsync());
         await using (var transfer = database.CreateContext())
         {
             await transfer.Set<WorkspaceMembership>().Where(m => m.TenantId == tenant)
@@ -160,6 +160,36 @@ public class UserServicePostgresTests
         Assert.True((await verify.Set<WorkspaceMembership>().SingleAsync()).IsOwner);
     }
 
+    [PostgresFact]
+    public async Task DeleteAccount_PasswordChangedAfterRollback_RejectsOriginalPassword()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var setup = database.CreateContext();
+        using var manager = new ScriptedUserManager(setup);
+        var user = new ApplicationUser { UserName = Email, Email = Email };
+        Assert.True((await manager.CreateAsync(user, Password)).Succeeded);
+        var interruption = new RollbackBeforeCommitInterceptor(async () =>
+        {
+            Assert.True((await manager.ChangePasswordAsync(user, Password, "Replacement2")).Succeeded);
+        });
+        await using var context = database.CreateContext(interruption);
+        using var userManager = new ScriptedUserManager(context);
+        var userContext = Substitute.For<IUserContext>();
+        userContext.UserId.Returns(user.Id);
+        var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
+            Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            new PlatformOperatorGuard(context), TimeProvider.System,
+            Substitute.For<ILogger<UserService>>());
+
+        var result = await sut.DeleteAccountAsync(new DeleteAccountInput(Password));
+
+        Assert.Equal(ErrorMessages.User.DeleteInvalidPassword, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == user.Id));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
     private static async Task AssertDeletionSurvivesAsync(bool lostAcknowledgement)
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
@@ -188,8 +218,10 @@ public class UserServicePostgresTests
         interruption.AssertHappened();
         await using var verify = database.CreateContext();
         Assert.False(await verify.Users.AnyAsync(stored => stored.Id == user.Id));
-        await auditService.Received(1).LogAsync(AuditActions.AccountDeletion, user.Id, Arg.Any<string?>(),
-            Arg.Any<Guid?>(), Arg.Any<string?>(), CancellationToken.None);
+        var audit = Assert.Single(await verify.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AccountDeletion, audit.Action);
+        Assert.Equal(user.Id, audit.UserId);
+        Assert.Null(audit.TargetEntityId);
         await hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(user.Id), CancellationToken.None);
         cookieService.Received(1).DeleteCookie(CookieNames.AccessToken);
     }

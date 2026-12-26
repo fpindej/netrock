@@ -282,8 +282,8 @@ internal sealed class UserService(
         }
 
         var hadAvatar = false;
-        var deletion = new AccountDeletion(dbContext, userManager, platformOperatorGuard, logger);
-        var deletionResult = await deletion.ExecuteAsync(user, self: true, async target =>
+        var deletion = new AccountDeletion(dbContext, userManager, platformOperatorGuard, timeProvider, logger);
+        var deletionResult = await deletion.ExecuteAsync(user, userId.Value, async target =>
         {
             hadAvatar = target.HasAvatar;
             return await userManager.CheckPasswordAsync(target, input.Password)
@@ -295,10 +295,6 @@ internal sealed class UserService(
             return deletionResult;
         }
 
-        // Side effects run only after a committed delete: on rollback the surviving user
-        // must keep sessions and avatar, and no audit record may claim a deletion that
-        // never happened. Audit first (LogAsync never throws). Nothing below observes the request's token.
-        await auditService.LogAsync(AuditActions.AccountDeletion, userId: userId.Value, ct: CancellationToken.None);
         ClearAuthCookies();
 
         // Committed deletion removes refresh tokens and makes the account lookup fail.

@@ -2,6 +2,8 @@ using System.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using MyProject.Application.Features.Audit;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
@@ -12,21 +14,23 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <summary>
 /// Runs the same deletion transaction for account holders and administrators. Serializable
 /// isolation protects the last operator across simultaneous deletions of different accounts.
-/// Only the caller performs audit, cache, storage and cookie cleanup after a confirmed commit.
+/// The audit row commits with the deletion. Callers handle cache, storage and cookies afterwards.
 /// </summary>
 internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<ApplicationUser> users,
-    IPlatformOperatorGuard operators, ILogger logger)
+    IPlatformOperatorGuard operators, TimeProvider timeProvider, ILogger logger)
 {
     /// <summary>Deletes an account and its non-owner memberships atomically.</summary>
     /// <param name="user">The target of the original request.</param>
-    /// <param name="self">Selects the existing self-service or admin error contract.</param>
+    /// <param name="actorId">Account requesting the deletion.</param>
     /// <param name="authorize">Checks the password or hierarchy inside every attempt.</param>
     /// <param name="ct">Request cancellation prior to commit.</param>
     /// <returns>Success only after commit, or the reason the operation was refused.</returns>
-    public async Task<Result> ExecuteAsync(ApplicationUser user, bool self,
+    public async Task<Result> ExecuteAsync(ApplicationUser user, Guid actorId,
         Func<ApplicationUser, Task<Result>> authorize, CancellationToken ct)
     {
         var userId = user.Id;
+        var self = userId == actorId;
+        var auditId = Guid.NewGuid();
         var failure = self ? ErrorMessages.User.DeleteFailed : ErrorMessages.Admin.DeleteFailed;
         var retry = false;
         var commitAttempted = false;
@@ -49,6 +53,11 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
                     return Result.Failure(failure);
                 }
             }
+            catch
+            {
+                db.ChangeTracker.Clear();
+                throw;
+            }
         }
 
         async Task<Result> DeleteOnceAsync()
@@ -56,15 +65,16 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
             if (retry)
             {
                 db.ChangeTracker.Clear();
+                // A missing user alone could mean another administrator deleted it after
+                // our rollback. Only this request's audit row proves an unacknowledged commit.
+                if (commitAttempted && await db.AuditEvents.AnyAsync(e => e.Id == auditId, CancellationToken.None))
+                {
+                    return Result.Success();
+                }
+
                 var current = await users.FindByIdAsync(userId.ToString());
                 if (current is null)
                 {
-                    // A retry can follow a successful commit whose acknowledgement was lost.
-                    if (commitAttempted)
-                    {
-                        return Result.Success();
-                    }
-
                     return self ? Result.Failure(ErrorMessages.User.NotFound)
                         : Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
                 }
@@ -101,6 +111,8 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
             var deleted = await users.DeleteAsync(user);
             if (!deleted.Succeeded)
             {
+                // Identity can leave the account marked Deleted on a concurrency failure.
+                db.ChangeTracker.Clear();
                 logger.LogWarning("DeleteAsync failed for account {TargetUserId}: {Errors}",
                     userId, string.Join(", ", deleted.Errors.Select(e => e.Code)));
                 return Result.Failure(failure);
@@ -111,6 +123,17 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
             {
                 return recheck;
             }
+
+            db.AuditEvents.Add(new AuditEvent
+            {
+                Id = auditId,
+                UserId = actorId,
+                Action = self ? AuditActions.AccountDeletion : AuditActions.AdminDeleteUser,
+                TargetEntityType = self ? null : AuditTargetTypes.User,
+                TargetEntityId = self ? null : userId,
+                CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+            });
+            await db.SaveChangesAsync(ct);
 
             commitAttempted = true;
             await transaction.CommitAsync(CancellationToken.None);

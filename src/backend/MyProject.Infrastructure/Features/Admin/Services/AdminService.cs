@@ -525,8 +525,8 @@ internal class AdminService(
         }
 
         var hadAvatar = false;
-        var deletion = new AccountDeletion(dbContext, userManager, platformOperatorGuard, logger);
-        var deletionResult = await deletion.ExecuteAsync(user, self: false, async target =>
+        var deletion = new AccountDeletion(dbContext, userManager, platformOperatorGuard, timeProvider, logger);
+        var deletionResult = await deletion.ExecuteAsync(user, callerUserId, async target =>
         {
             hadAvatar = target.HasAvatar;
             var hierarchy = await EnforceHierarchyAsync(callerUserId, target, cancellationToken);
@@ -544,9 +544,6 @@ internal class AdminService(
             return deletionResult;
         }
 
-        // Audit first (LogAsync never throws). Nothing below observes the request's token.
-        await auditService.LogAsync(AuditActions.AdminDeleteUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
         logger.LogWarning("User '{TargetUserId}' has been deleted by admin '{CallerUserId}'",
             userId, callerUserId);
 

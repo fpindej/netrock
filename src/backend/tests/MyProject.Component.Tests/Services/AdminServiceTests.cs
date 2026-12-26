@@ -249,7 +249,7 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.DeleteUserAsync(_callerId, _targetId, request.Token);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminDeleteUser);
+        Assert.Equal(AuditActions.AdminDeleteUser, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), CancellationToken.None);
         await _fileStorageService.Received(1).DeleteAsync($"avatars/{_targetId}.webp", CancellationToken.None);
     }
@@ -1319,13 +1319,11 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.DeleteUserAsync(_callerId, _targetId);
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminDeleteUser,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        var audit = Assert.Single(await _dbContext.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AdminDeleteUser, audit.Action);
+        Assert.Equal(_callerId, audit.UserId);
+        Assert.Equal(AuditTargetTypes.User, audit.TargetEntityType);
+        Assert.Equal(_targetId, audit.TargetEntityId);
     }
 
     [Fact]

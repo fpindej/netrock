@@ -110,7 +110,7 @@ public class UserServiceTests : IDisposable
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"), request.Token);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AccountDeletion);
+        Assert.Equal(AuditActions.AccountDeletion, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), CancellationToken.None);
         await _fileStorageService.Received(1).DeleteAsync($"avatars/{_userId}.webp", CancellationToken.None);
     }
@@ -282,13 +282,11 @@ public class UserServiceTests : IDisposable
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AccountDeletion,
-            userId: _userId,
-            targetEntityType: Arg.Any<string?>(),
-            targetEntityId: Arg.Any<Guid?>(),
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        var audit = Assert.Single(await _dbContext.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AccountDeletion, audit.Action);
+        Assert.Equal(_userId, audit.UserId);
+        Assert.Null(audit.TargetEntityId);
+        Assert.Null(audit.TargetEntityType);
     }
 
     [Fact]
@@ -452,13 +450,7 @@ public class UserServiceTests : IDisposable
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.User.DeleteFailed, result.Error);
 
-        await _auditService.DidNotReceive().LogAsync(
-            AuditActions.AccountDeletion,
-            userId: Arg.Any<Guid?>(),
-            targetEntityType: Arg.Any<string?>(),
-            targetEntityId: Arg.Any<Guid?>(),
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        Assert.Empty(await _dbContext.AuditEvents.ToListAsync());
         await _fileStorageService.DidNotReceive()
             .DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         _cookieService.DidNotReceive().DeleteCookie(Arg.Any<string>());
