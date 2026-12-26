@@ -223,7 +223,9 @@ it('creates a saved chat, selects a personal source and pins it after the first 
 	await button('New temporary chat').click();
 	await expect.element(model).toBeEnabled();
 	await expect.element(screen.getByText(answer)).not.toBeInTheDocument();
-	await model.selectOptions(screen.getByRole('option', { name: 'Gateway / Atlas', exact: true }));
+	await model.selectOptions(
+		screen.getByRole('option', { name: 'Platform key · Gateway / Atlas', exact: true })
+	);
 	await ask('Which page has my settings?');
 	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(3));
 	const body = client.POST.mock.calls[2]![1].body;

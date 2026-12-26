@@ -35,6 +35,10 @@ internal static class AssistantPromptBuilder
           only manage roles below its own level.
         - Platform (platform operators only): background jobs, external sign-in providers, the audit log
           across all users, and the assistant on/off switch.
+        - Assistant: users can type "Open Settings" to navigate locally. Depending on permissions,
+          they can select an approved model, manage personal provider keys in Settings, start or delete
+          saved chats, or type "inspect jobs" to review jobs and confirm a pause or resume themselves.
+          These controls are separate from your replies. Never ask a user to send a secret in chat.
         - A command palette (Ctrl+K or Cmd+K) to jump between pages, and Shift+? for keyboard shortcuts.
         """;
 

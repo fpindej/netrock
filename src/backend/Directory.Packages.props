@@ -10,6 +10,7 @@
     <PackageVersion Include="Aspire.Hosting.JavaScript" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
 
+    <PackageVersion Include="Anthropic" Version="13.25.0" />
     <PackageVersion Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.0" />
     <!-- Caching.Hybrid 11.x pulls the .NET 11 Microsoft.Extensions.* runtime packages even on net10.0 (NU1605 against the framework pins). Stay on 10.x: the project follows LTS releases only, so the next TFM is net12. -->
     <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.1" />
@@ -28,6 +29,7 @@
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="11.1.0" />
     <!-- Npgsql.EntityFrameworkCore.PostgreSQL 11.x targets net11 only. Stay on 10.x: the project follows LTS releases only, so the next TFM is net12. -->
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageVersion Include="OpenAI" Version="2.15.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />

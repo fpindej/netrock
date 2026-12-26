@@ -65,8 +65,8 @@
 		{#if hasPermission(data.user, Permissions.Assistant.Use)}
 			{#key data.user.id}<AssistantPersonalKeys
 					providers={hasPermission(data.user, Permissions.Assistant.PersonalKeys)
-						? Object.keys(data.assistantStatus?.personalModels ?? {})
-						: []}
+						? (data.assistantStatus?.personalModels ?? {})
+						: {}}
 				/>{/key}
 		{/if}
 		<ConnectedAccountsCard

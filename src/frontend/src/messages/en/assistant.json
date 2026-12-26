@@ -1,4 +1,7 @@
 {
+	"assistant_keys_testConfirm": "Send one test request to {provider} / {model}? It uses your personal key and counts toward the daily limit.",
+	"assistant_keys_sendTest": "Send test",
+	"assistant_chat_platform": "Platform key",
 	"assistant_jobs_commands": "inspect jobs|check jobs|show job status",
 	"admin_assistant_requires": "Required permissions: {grants}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",

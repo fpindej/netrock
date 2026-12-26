@@ -6,6 +6,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Anthropic" />
         <PackageReference Include="Fluid.Core" />
         <PackageReference Include="MailKit" />
         <PackageReference Include="Serilog" />
@@ -20,6 +21,7 @@
         <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" />
         <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
         <PackageReference Include="Newtonsoft.Json" />
+        <PackageReference Include="OpenAI" />
         <PackageReference Include="Microsoft.Bcl.Cryptography" />
         <PackageReference Include="Hangfire.AspNetCore" />
         <PackageReference Include="Hangfire.Core" />

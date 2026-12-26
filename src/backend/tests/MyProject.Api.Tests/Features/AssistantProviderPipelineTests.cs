@@ -25,11 +25,14 @@ public class AssistantProviderPipelineTests(CustomWebApplicationFactory factory)
     {
         var handlers = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>();
         var handler = handlers.CreateHandler(name);
+        var boundsResponse = false;
         while (handler is DelegatingHandler wrapper)
         {
+            boundsResponse |= wrapper is ProviderResponseLimitHandler;
             handler = wrapper.InnerHandler!;
         }
 
+        Assert.True(boundsResponse);
         var transport = Assert.IsType<SocketsHttpHandler>(handler);
         Assert.False(transport.AllowAutoRedirect);
         Assert.False(transport.UseCookies);
@@ -39,13 +42,16 @@ public class AssistantProviderPipelineTests(CustomWebApplicationFactory factory)
     }
 
     [Theory]
-    [InlineData("Anthropic", 1, 0)]
-    [InlineData("OpenAI", 0, 1)]
-    [InlineData("Unsupported", 0, 0)]
-    public async Task Provider_ServerError_NeverRetriesOrFallsBack(string protocol, int expectedAnthropic, int expectedOpenAi)
+    [InlineData("Anthropic", HttpStatusCode.InternalServerError, 1, 0)]
+    [InlineData("Anthropic", HttpStatusCode.TemporaryRedirect, 1, 0)]
+    [InlineData("OpenAI", HttpStatusCode.InternalServerError, 0, 1)]
+    [InlineData("OpenAI", HttpStatusCode.TemporaryRedirect, 0, 1)]
+    [InlineData("Unsupported", HttpStatusCode.InternalServerError, 0, 0)]
+    public async Task Provider_Failure_NeverRetriesRedirectsOrFallsBack(
+        string protocol, HttpStatusCode status, int expectedAnthropic, int expectedOpenAi)
     {
-        var anthropic = new CountingHandler(HttpStatusCode.InternalServerError);
-        var openAi = new CountingHandler(HttpStatusCode.InternalServerError);
+        var anthropic = new CountingHandler(status);
+        var openAi = new CountingHandler(status);
         using var host = factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Assistant:Enabled", "true");
@@ -77,6 +83,16 @@ public class AssistantProviderPipelineTests(CustomWebApplicationFactory factory)
         Assert.Equal(protocol == "Unsupported" ? ErrorMessages.Assistant.NotAvailable : ErrorMessages.Assistant.ProviderFailed, result.Error);
         Assert.Equal(expectedAnthropic, anthropic.Calls);
         Assert.Equal(expectedOpenAi, openAi.Calls);
+        if (expectedAnthropic > 0)
+        {
+            Assert.True(anthropic.HasExpectedCredential);
+            Assert.True(anthropic.HasAnthropicVersion);
+        }
+        if (expectedOpenAi > 0)
+        {
+            Assert.True(openAi.HasExpectedCredential);
+            Assert.False(openAi.HasAnthropicVersion);
+        }
     }
 
     private sealed class CountingHandler(HttpStatusCode status) : HttpMessageHandler
@@ -84,11 +100,22 @@ public class AssistantProviderPipelineTests(CustomWebApplicationFactory factory)
         private int _calls;
 
         public int Calls => _calls;
+        public bool HasExpectedCredential { get; private set; }
+        public bool HasAnthropicVersion { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            HasExpectedCredential = request.Headers.Authorization is { Scheme: "Bearer", Parameter: "test-key" }
+                && !request.Headers.Contains("x-api-key");
+            HasAnthropicVersion = request.Headers.Contains("anthropic-version");
             Interlocked.Increment(ref _calls);
-            return Task.FromResult(new HttpResponseMessage(status));
+            var response = new HttpResponseMessage(status);
+            if (status == HttpStatusCode.TemporaryRedirect)
+            {
+                response.Headers.Location = new Uri("https://unapproved.test/redirect");
+            }
+
+            return Task.FromResult(response);
         }
     }
 }

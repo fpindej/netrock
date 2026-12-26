@@ -1,7 +1,7 @@
-using System.Net.Http.Json;
-using System.Net.ServerSentEvents;
+using Anthropic;
+using Anthropic.Exceptions;
+using Anthropic.Models.Messages;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Assistant.Dtos;
@@ -22,11 +22,6 @@ internal sealed class AnthropicMessagesProvider(
     TimeProvider timeProvider,
     ILogger<AnthropicMessagesProvider> logger) : IAssistantProvider
 {
-    /// <summary>
-    /// The Messages API version this adapter speaks, sent as the <c>anthropic-version</c> header.
-    /// </summary>
-    internal const string ApiVersion = "2026-10-21";
-
     /// <inheritdoc />
     public async Task<Result<AssistantCompletion>> CompleteAsync(
         AssistantPrompt prompt, CancellationToken cancellationToken,
@@ -40,7 +35,7 @@ internal sealed class AnthropicMessagesProvider(
         connection.Settings = null;
         using var timeout = new CancellationTokenSource(settings.Timeout, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        using var request = CreateRequest(settings, prompt);
+
         var started = timeProvider.GetTimestamp();
         var delivering = false;
 
@@ -49,134 +44,116 @@ internal sealed class AnthropicMessagesProvider(
         {
             delivering = true;
             await onText!(fragment, token);
+            token.ThrowIfCancellationRequested();
             delivering = false;
         }
 
         try
         {
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
-
-            await using var stream = new ProviderResponseStream(await response.Content.ReadAsStreamAsync(linked.Token));
-            if (!response.IsSuccessStatusCode)
+            // The typed client is dedicated to this single reservation. Disposing the SDK also
+            // releases this HttpClient, while the factory retains its pooled transport.
+            using var client = new AnthropicClient
             {
-                var errorType = await ReadErrorTypeAsync(stream, linked.Token);
-                logger.LogWarning(
-                    "Assistant provider returned HTTP {StatusCode} ({ErrorType}) after {ElapsedMs} ms",
-                    (int)response.StatusCode, errorType, Elapsed(started));
-                return Failure(ErrorMessages.Assistant.ProviderFailed);
-            }
-
-            return await ReadStreamAsync(stream, settings, onText is null ? null : DeliverAsync, started, linked.Token);
+                HttpClient = httpClient,
+                BaseUrl = settings.BaseUrl.TrimEnd('/'),
+                ApiKey = settings.ApiKey,
+                MaxRetries = 0,
+                Timeout = settings.Timeout,
+                OpenTelemetry = false
+            };
+            var request = new MessageCreateParams
+            {
+                Model = settings.Model,
+                MaxTokens = settings.MaxOutputTokens,
+                System = prompt.SystemPrompt,
+                Messages = [.. prompt.History.SelectMany(turn => new MessageParam[]
+                {
+                    new UserMessageParam { Content = turn.Question },
+                    new AssistantMessageParam { Content = turn.Answer }
+                }), new UserMessageParam { Content = prompt.UserMessage }],
+                OutputConfig = settings.Effort.Length > 0 ? new OutputConfig { Effort = settings.Effort } : null
+            };
+            var events = client.Messages.CreateStreaming(request, linked.Token);
+            return await ReadStreamAsync(events, settings, onText is null ? null : DeliverAsync, started, linked.Token);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested || !delivering)
         {
             logger.LogWarning("Assistant provider timed out after {ElapsedMs} ms", Elapsed(started));
             return Failure(ErrorMessages.Assistant.ProviderTimeout);
         }
-        catch (HttpRequestException ex) when (!delivering)
+        catch (AnthropicApiException ex) when (!delivering)
         {
-            logger.LogWarning("Assistant provider request failed ({HttpRequestError}, HTTP {StatusCode})",
-                ex.HttpRequestError, (int?)ex.StatusCode);
+            logger.LogWarning("Assistant provider returned HTTP {StatusCode}", (int)ex.StatusCode);
             return Failure(ErrorMessages.Assistant.ProviderFailed);
         }
-        catch (Exception ex) when (!delivering && ex is (JsonException or IOException))
+        catch (Exception ex) when (!delivering && ex is (AnthropicException or JsonException or IOException or InvalidOperationException or ArgumentException or FormatException))
         {
             logger.LogWarning("Assistant provider stream was unreadable or invalid");
             return Failure(ErrorMessages.Assistant.ProviderFailed);
         }
     }
 
-    private static HttpRequestMessage CreateRequest(AssistantOptions settings, AssistantPrompt prompt)
-    {
-        var baseUrl = settings.BaseUrl.EndsWith('/') ? settings.BaseUrl : settings.BaseUrl + "/";
-        var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(baseUrl), "v1/messages"))
-        {
-            Content = JsonContent.Create(new MessagesRequest
-            {
-                Model = settings.Model,
-                Stream = true,
-                MaxTokens = settings.MaxOutputTokens,
-                System = prompt.SystemPrompt,
-                Messages = [.. prompt.History.SelectMany(turn => new[]
-                {
-                    new MessageParam { Role = "user", Content = turn.Question },
-                    new MessageParam { Role = "assistant", Content = turn.Answer }
-                }), new MessageParam { Role = "user", Content = prompt.UserMessage }],
-                OutputConfig = settings.Effort.Length > 0 ? new OutputConfig { Effort = settings.Effort } : null
-            })
-        };
-
-        request.Headers.Add("x-api-key", settings.ApiKey);
-        request.Headers.Add("anthropic-version", ApiVersion);
-        return request;
-    }
-
     private async Task<Result<AssistantCompletion>> ReadStreamAsync(
-        Stream stream, AssistantOptions settings, Func<string, CancellationToken, Task>? onText, long startTime,
+        IAsyncEnumerable<RawMessageStreamEvent> events, AssistantOptions settings, Func<string, CancellationToken, Task>? onText, long startTime,
         CancellationToken token)
     {
         var model = settings.Model;
         var text = new ProviderAnswerBuffer(settings.ApiKey);
-        int? inputTokens = null;
-        int? outputTokens = null;
+        long? inputTokens = null;
+        long? outputTokens = null;
         var started = false;
         var newBlock = false;
         var inTextBlock = false;
         string? stopReason = null;
 
-        await foreach (var item in SseParser.Create(stream).EnumerateAsync(token))
+        await foreach (var item in events.WithCancellation(token))
         {
             token.ThrowIfCancellationRequested();
-            var frame = JsonSerializer.Deserialize<Frame>(item.Data);
             string? fragment;
-            switch (frame?.Type)
+            switch (item.Value)
             {
-                case "message_start" when !started:
+                case RawMessageStartEvent start when !started:
                     started = true;
-                    inputTokens = frame.Message?.Usage?.InputTokens;
-                    if (!string.IsNullOrWhiteSpace(frame.Message?.Model))
+                    inputTokens = start.Message.Usage?.InputTokens;
+                    string reported = start.Message.Model;
+                    if (text.ContainsKeyPrefix(reported))
                     {
-                        if (text.ContainsKeyPrefix(frame.Message.Model))
-                        {
-                            return Failure(ErrorMessages.Assistant.ProviderFailed);
-                        }
-
-                        if (AssistantOptions.ValidId(frame.Message.Model))
-                        {
-                            model = frame.Message.Model;
-                        }
+                        return Failure(ErrorMessages.Assistant.ProviderFailed);
+                    }
+                    if (AssistantOptions.ValidId(reported))
+                    {
+                        model = reported;
                     }
                     continue;
-                case "content_block_stop":
+                case RawContentBlockStopEvent:
                     inTextBlock = false;
                     continue;
-                case "content_block_start" when started:
-                    inTextBlock = frame.ContentBlock?.Type == "text";
-                    if (!inTextBlock)
+                case RawContentBlockStartEvent block when started:
+                    if (!block.ContentBlock.TryPickText(out var content))
                     {
+                        inTextBlock = false;
                         continue;
                     }
-
+                    inTextBlock = true;
                     newBlock = text.Length > 0;
-                    fragment = frame.ContentBlock!.Text;
+                    fragment = content.Text;
                     break;
-                case "content_block_delta" when inTextBlock && frame.Delta?.Type == "text_delta":
-                    fragment = frame.Delta.Text;
+                case RawContentBlockDeltaEvent part when inTextBlock && part.Delta.TryPickText(out var change):
+                    fragment = change.Text;
                     break;
-                case "message_delta":
-                    outputTokens = frame.Usage?.OutputTokens;
-                    stopReason = frame.Delta?.StopReason;
+                case RawMessageDeltaEvent update:
+                    outputTokens = update.Usage?.OutputTokens;
+                    stopReason = update.Delta.StopReason is { } reason ? (string)reason : null;
                     if (stopReason == "refusal")
                     {
-                        logger.LogInformation("Assistant provider refused the question after {ElapsedMs} ms", Elapsed(startTime));
                         return Failure(ErrorMessages.Assistant.NoAnswer);
                     }
                     continue;
-                case "message_stop" when started && stopReason is not null:
+                case RawMessageStopEvent when started && stopReason is not null:
                     if (text.Length == 0)
                     {
                         logger.LogWarning("Assistant provider returned no text after {ElapsedMs} ms", Elapsed(startTime));
@@ -195,11 +172,7 @@ internal sealed class AnthropicMessagesProvider(
                     {
                         Provider = connection.Provider
                     });
-                case "error":
-                    logger.LogWarning("Assistant provider stream failed ({ErrorType}) after {ElapsedMs} ms",
-                        SafeErrorType(frame.Error?.Type), Elapsed(startTime));
-                    return Failure(ErrorMessages.Assistant.ProviderFailed);
-                case null or "message_stop" or "message_start":
+                case RawMessageStopEvent or RawMessageStartEvent:
                     return Failure(ErrorMessages.Assistant.ProviderFailed);
                 default:
                     // Ignore pings, thinking, tool data and future non-text events.
@@ -239,99 +212,8 @@ internal sealed class AnthropicMessagesProvider(
         _ => "unknown"
     };
 
-    private static string SafeErrorType(string? type) => type switch
-    {
-        "invalid_request_error" or "authentication_error" or "permission_error" or "not_found_error" or
-            "request_too_large" or "rate_limit_error" or "api_error" or "overloaded_error" or
-            "billing_error" or "timeout_error" => type,
-        _ => "unknown"
-    };
-
-    private static async Task<string> ReadErrorTypeAsync(Stream stream, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var body = await JsonSerializer.DeserializeAsync<ErrorResponse>(stream, cancellationToken: cancellationToken);
-            return SafeErrorType(body?.Error?.Type);
-        }
-        catch (JsonException)
-        {
-            return "unknown";
-        }
-    }
-
-    private long Elapsed(long started) => (long)timeProvider.GetElapsedTime(started).TotalMilliseconds;
+    private double Elapsed(long start) => timeProvider.GetElapsedTime(start).TotalMilliseconds;
 
     private static Result<AssistantCompletion> Failure(Error error) =>
         Result<AssistantCompletion>.Failure(error, ErrorType.DependencyFailed);
-
-    private sealed class MessagesRequest
-    {
-        [JsonPropertyName("model")]
-        public required string Model { get; init; }
-
-        [JsonPropertyName("stream")]
-        public required bool Stream { get; init; }
-
-        [JsonPropertyName("max_tokens")]
-        public required int MaxTokens { get; init; }
-
-        [JsonPropertyName("system")]
-        public required string System { get; init; }
-
-        [JsonPropertyName("messages")]
-        public required IReadOnlyList<MessageParam> Messages { get; init; }
-
-        [JsonPropertyName("output_config")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public OutputConfig? OutputConfig { get; init; }
-    }
-
-    private sealed class MessageParam
-    {
-        [JsonPropertyName("role")]
-        public required string Role { get; init; }
-
-        [JsonPropertyName("content")]
-        public required string Content { get; init; }
-    }
-
-    private sealed class OutputConfig
-    {
-        [JsonPropertyName("effort")]
-        public required string Effort { get; init; }
-    }
-
-    private sealed record Frame(
-        [property: JsonPropertyName("type")] string? Type,
-        [property: JsonPropertyName("message")] MessageStart? Message,
-        [property: JsonPropertyName("content_block")] Block? ContentBlock,
-        [property: JsonPropertyName("delta")] Block? Delta,
-        [property: JsonPropertyName("usage")] Usage? Usage,
-        [property: JsonPropertyName("error")] ErrorDetail? Error);
-
-    private sealed record MessageStart(
-        [property: JsonPropertyName("model")] string? Model,
-        [property: JsonPropertyName("usage")] Usage? Usage);
-
-    private sealed record Usage(
-        [property: JsonPropertyName("input_tokens")] int? InputTokens,
-        [property: JsonPropertyName("output_tokens")] int? OutputTokens);
-
-    private sealed record Block(
-        [property: JsonPropertyName("type")] string? Type,
-        [property: JsonPropertyName("text")] string? Text,
-        [property: JsonPropertyName("stop_reason")] string? StopReason);
-
-    private sealed class ErrorResponse
-    {
-        [JsonPropertyName("error")]
-        public ErrorDetail? Error { get; init; }
-    }
-
-    private sealed class ErrorDetail
-    {
-        [JsonPropertyName("type")]
-        public string? Type { get; init; }
-    }
 }

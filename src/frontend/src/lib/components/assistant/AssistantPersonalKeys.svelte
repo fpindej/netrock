@@ -2,7 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { KeyRound } from '@lucide/svelte';
-	import { browserClient, getErrorCode } from '#lib/api';
+	import { browserClient, getErrorCode, getErrorMessage } from '#lib/api';
 	import type { components } from '#lib/api/v1';
 	import * as Alert from '#lib/components/ui/alert';
 	import * as Card from '#lib/components/ui/card';
@@ -12,7 +12,10 @@
 	import { toast } from '#lib/components/ui/sonner';
 	import * as m from '#lib/paraglide/messages';
 
-	let { providers }: { providers: string[] } = $props();
+	interface Props {
+		providers: Record<string, string[]>;
+	}
+	let { providers }: Props = $props();
 
 	const endpoint = '/api/v1/assistant/personal-keys';
 	const emptyRevision = '00000000-0000-0000-0000-000000000000';
@@ -23,6 +26,7 @@
 	let inventory = $state<components['schemas']['AssistantPersonalKeysResponse']>();
 	let failed = $state(false);
 	let busy = $state(false);
+	let testing = $state<string>();
 	let editing = $state<string>();
 	let removing = $state<string>();
 	let apiKey = $state('');
@@ -31,18 +35,19 @@
 	let heading = $state<HTMLHeadingElement | null>(null);
 
 	// Keep removed destinations visible for revocation, never for a new credential.
-	let available = $derived(inventory?.allowed ? providers : []);
+	let available = $derived(inventory?.allowed ? Object.keys(providers) : []);
 	let names = $derived([
 		...new Set([...available, ...(inventory?.keys.map((k) => k.provider) ?? [])])
 	]);
 
 	function reset() {
-		editing = removing = undefined;
+		testing = editing = removing = undefined;
 		apiKey = '';
 	}
 
 	$effect(() => {
-		if (editing && !available.includes(editing)) reset();
+		if ((editing && !available.includes(editing)) || (testing && !available.includes(testing)))
+			reset();
 	});
 
 	async function load() {
@@ -82,6 +87,40 @@
 		reset();
 		await tick();
 		heading?.focus();
+	}
+
+	async function testKey(provider: string, model: string, personalKeyRevision: string) {
+		if (
+			busy ||
+			testing !== provider ||
+			!available.includes(provider) ||
+			providers[provider]?.[0] !== model
+		)
+			return;
+		busy = true;
+		try {
+			const { response, error } = await browserClient.POST('/api/v1/assistant/help', {
+				body: {
+					question: 'How do I open Settings?',
+					locale: 'en',
+					provider,
+					model,
+					personalKeyRevision
+				},
+				signal
+			});
+			if (!isMounted()) return;
+			if (response.ok) toast.success(m.admin_assistant_tested());
+			else toast.error(getErrorMessage(error, m.assistant_help_error()));
+		} catch {
+			if (isMounted()) toast.error(m.assistant_help_error());
+		} finally {
+			if (isMounted()) {
+				busy = false;
+				await finish();
+				await refreshAll();
+			}
+		}
 	}
 
 	async function submit(name: string, revision?: string) {
@@ -156,6 +195,7 @@
 					{#each names as name (name)}
 						{@const key = inventory.keys.find((k) => k.provider === name)}
 						{@const canSave = available.includes(name)}
+						{@const model = canSave && key?.usable ? providers[name]?.[0] : undefined}
 						<li class="space-y-3 py-3 first:pt-0 last:pb-0" aria-label={name}>
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<div class="min-w-0 [overflow-wrap:anywhere]">
@@ -168,8 +208,23 @@
 												: m.assistant_keys_unavailable()}
 									</p>
 								</div>
-								{#if removing !== name && editing !== name}
+								{#if removing !== name && editing !== name && testing !== name}
 									<div class="flex flex-wrap gap-2">
+										{#if model}
+											<Button
+												class="h-11"
+												variant="outline"
+												disabled={busy}
+												onclick={async () => {
+													reset();
+													testing = name;
+													await tick();
+													cancel?.focus();
+												}}
+											>
+												{m.admin_assistant_test()}
+											</Button>
+										{/if}
 										{#if canSave}
 											<Button
 												class="h-11"
@@ -193,7 +248,29 @@
 									</div>
 								{/if}
 							</div>
-							{#if removing === name && key}
+							{#if testing === name && model && key}
+								<p class="[overflow-wrap:anywhere]">
+									{m.assistant_keys_testConfirm({ provider: name, model })}
+								</p>
+								<div class="flex flex-wrap gap-2">
+									<Button
+										bind:ref={cancel}
+										variant="secondary"
+										class="h-11"
+										disabled={busy}
+										onclick={finish}
+									>
+										{m.common_cancel()}
+									</Button>
+									<Button
+										class="h-11"
+										disabled={busy}
+										onclick={() => testKey(name, model, key.revision)}
+									>
+										{m.assistant_keys_sendTest()}
+									</Button>
+								</div>
+							{:else if removing === name && key}
 								<p role="alert" class="[overflow-wrap:anywhere]">
 									{m.assistant_keys_confirm({ provider: name })}
 								</p>
