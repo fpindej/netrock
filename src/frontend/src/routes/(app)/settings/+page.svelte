@@ -10,6 +10,7 @@
 		TwoFactorCard
 	} from '#lib/components/settings';
 	import { ConnectedAccountsCard } from '#lib/components/oauth';
+	import { AssistantHelpCard } from '#lib/components/assistant';
 	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import * as m from '#lib/paraglide/messages';
@@ -46,6 +47,10 @@
 		<ConnectedAccountsCard bind:linkedProviders {hasPassword} />
 
 		<ActivityLog />
+
+		{#if data.assistantAvailable}
+			<AssistantHelpCard routeLabel={m.nav_settings()} />
+		{/if}
 
 		<div class="space-y-4">
 			<h4 class="text-sm font-medium text-destructive">{m.common_dangerZone()}</h4>

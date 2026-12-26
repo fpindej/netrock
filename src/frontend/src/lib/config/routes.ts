@@ -61,7 +61,12 @@ export const adminRoutes = {
 		permission: Permissions.OAuthProviders.View,
 		scope: 'Platform'
 	},
-	audit: { path: 'admin/audit', permission: Permissions.Audit.View, scope: 'Platform' }
+	audit: { path: 'admin/audit', permission: Permissions.Audit.View, scope: 'Platform' },
+	assistant: {
+		path: 'admin/assistant',
+		permission: Permissions.AssistantSettings.Manage,
+		scope: 'Platform'
+	}
 } as const satisfies Record<string, AdminRoute>;
 
 /** Key of an admin page in {@link adminRoutes}. */

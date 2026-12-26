@@ -16,7 +16,8 @@
 		roles: m.nav_adminRoles,
 		jobs: m.nav_adminJobs,
 		'oauth-providers': m.nav_adminOAuthProviders,
-		audit: m.nav_adminAudit
+		audit: m.nav_adminAudit,
+		assistant: m.nav_adminAssistant
 	};
 
 	const segmentHrefs: Record<string, string> = {
@@ -27,7 +28,8 @@
 		roles: resolve(adminRoutes.roles.path),
 		jobs: resolve(adminRoutes.jobs.path),
 		'oauth-providers': resolve(adminRoutes.oauthProviders.path),
-		audit: resolve(adminRoutes.audit.path)
+		audit: resolve(adminRoutes.audit.path),
+		assistant: resolve(adminRoutes.assistant.path)
 	};
 
 	interface Crumb {

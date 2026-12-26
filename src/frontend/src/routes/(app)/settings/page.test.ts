@@ -25,9 +25,13 @@ const ACTIONS = [
 	['Delete Account', DELETE_HINT_ID]
 ] as const;
 
-function renderPage(user: { hasPassword: boolean; twoFactorEnabled?: boolean }): string {
+function renderPage(
+	user: { hasPassword: boolean; twoFactorEnabled?: boolean },
+	assistantAvailable = false
+): string {
 	const data = {
-		user: { ...MOCK_USER, twoFactorEnabled: true, linkedProviders: ['Google'], ...user }
+		user: { ...MOCK_USER, twoFactorEnabled: true, linkedProviders: ['Google'], ...user },
+		assistantAvailable
 	} as unknown as ComponentProps<typeof Page>['data'];
 	return render(Page, { props: { data } }).body;
 }
@@ -87,5 +91,22 @@ describe('settings page with a password', () => {
 
 		expect(isDisabled(lastButtonMarkup(body, label))).toBe(false);
 		expect(body).not.toContain(hintId);
+	});
+});
+
+describe('settings page help assistant', () => {
+	it('shows no assistant entry point when it is unavailable', () => {
+		const body = renderPage({ hasPassword: true });
+
+		expect(body).not.toContain(m.assistant_help_title());
+		expect(body).not.toContain('assistant-help-question');
+	});
+
+	it('shows the assistant with the Settings page label when available', () => {
+		const body = renderPage({ hasPassword: true }, true);
+
+		expect(body).toContain(m.assistant_help_title());
+		expect(body).toContain('id="assistant-help-question"');
+		expect(body).toContain(m.assistant_help_context({ label: m.nav_settings() }));
 	});
 });
