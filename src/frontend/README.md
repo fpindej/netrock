@@ -172,7 +172,7 @@ import Header from '#lib/components/layout/Header.svelte';
 
 Run `pnpm exec vitest run workspace.browser` to mount the app layout with Home and Users in Chromium. The tests use a fixed local clock, synthetic accounts and a stubbed API client. They need no AppHost or credentials. All accounts share one role name so that navigation and actions must follow permissions.
 
-Set `VITE_WORKSPACE_SCREENSHOTS=1` for the same command to save fixture-only PNGs in `test-results/workspace/`. Compare the three 1440px views with the [design studies](../../docs/design/SPEC.md) and review the narrow, landscape, collapsed, empty, restricted and error views. The tests check element geometry and serious or critical axe findings across representative combinations of both languages, both modes and all three palettes. Screenshots are for review and stay out of version control.
+Set `VITE_WORKSPACE_SCREENSHOTS=1` for the same command to save fixture-only PNGs in `test-results/workspace/`. Compare the three 1440px views with the [design studies](../../docs/design/SPEC.md) and review the narrow, landscape, collapsed, empty, restricted and error views. The tests check element geometry and serious or critical axe findings across representative combinations of both languages, both modes and all three palettes. The generated directory stays ignored. Reviewed examples live under `docs/design/preview`.
 
 Manual coverage still includes real screen readers, physical touch devices, browser zoom, other browser engines and server-side permission changes. Once the assistant is available, check that disabling it during a response stops the stream, removes all entry points and leaves workspace search usable.
 

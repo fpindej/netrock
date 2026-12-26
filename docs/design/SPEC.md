@@ -96,3 +96,7 @@ Compare the implementation with the study at 1440px and attach sanitized evidenc
 Use the same centered 100rem workspace for these routes and Home. Choose columns from the space remaining beside the sidebar. At 64rem, [Roles](preview/roles.png) places authority and rank guidance in a 22rem rail. On narrower screens, show the operator first and keep the rules after the ladder.
 
 [Job detail](preview/job-detail.png) reserves a rail for operators who can act. Hide that rail for viewers. [Phone rows](preview/jobs-phone.png) retain the schedule, last run, next run and status. [Audit](preview/audit.png) opens filters for a filtered URL. [Providers](preview/providers.png) keeps saved status visible while credentials are collapsed. Opening a row must never change its configuration.
+
+## Home regression examples
+
+Chromium renders these [workspace fixtures](../../src/frontend/README.md) with a fixed local clock, synthetic accounts and stubbed responses. Compare the [member](preview/home-member-1440.png), [limited administrator](preview/home-admin-1440.png), [operator with a failed job](preview/home-operator-1440.png) and [320px operator with an unknown outcome](preview/home-operator-320.png). The invitation count opens the pending subset of Users. Account guidance stays visible even when the count is zero.
