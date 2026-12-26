@@ -197,14 +197,16 @@ public class AuthenticationServiceConcurrencyPostgresTests
     public async Task TwoFactorLogin_CountResetThrows_StillSignsInAndAudits()
     {
         await using var database = await CreateDatabaseAsync(accessFailedCount: 1);
-        var failure = new RunOnceBeforeSaveInterceptor(
-            context => context.ChangeTracker.Entries<ApplicationUser>().Any(entry => entry.State == EntityState.Modified),
-            () => throw new InvalidOperationException("simulated database failure"));
+
+        // Every save of the user fails, so the audit event is only saved if the edit is not left pending
+        var failure = new ConcurrentUserWriteInterceptor();
+        failure.ConflictOnNextSaves(_ => throw new InvalidOperationException("simulated database failure"),
+            saves: int.MaxValue);
 
         var result = await SignInAsync(database,
             sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, ValidCode, false), failure);
 
-        Assert.True(failure.Ran);
+        Assert.Equal(1, failure.Saves);
         Assert.True(result.IsSuccess);
         await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginSuccess, 1);
     }
