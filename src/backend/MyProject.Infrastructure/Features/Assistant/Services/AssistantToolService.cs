@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,6 +16,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Assistant.Models;
 using MyProject.Infrastructure.Features.Assistant.Options;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 
@@ -46,6 +48,7 @@ internal sealed class AssistantToolService(
     IEnumerable<IJobManagementService> jobServices,
     IUserContext userContext,
     ITenantContext tenantContext,
+    IRoleAuthorityResolver roleAuthorityResolver,
     IAuditService auditService,
     TimeProvider timeProvider,
     ILogger<AssistantToolService> logger) : IAssistantToolService
@@ -273,7 +276,7 @@ internal sealed class AssistantToolService(
     {
         // Cancelling only removes the caller's own approval, so it needs no switch or environment check:
         // a user can always withdraw a proposal, even after the assistant was turned off.
-        if (!IsSupportedScope() || userContext.UserId is not Guid userId || userId == Guid.Empty)
+        if (tenantContext.Current.Kind != TenantScopeKind.SingleTenant || userContext.UserId is not Guid userId || userId == Guid.Empty)
         {
             return Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
         }
@@ -323,6 +326,12 @@ internal sealed class AssistantToolService(
             // Another request removed some of them first.
             dbContext.ChangeTracker.Clear();
         }
+        catch (Exception ex) when (ex is DbUpdateException or DbException)
+        {
+            // The proposal is committed. Never retry failed deletions in the subsequent audit save.
+            dbContext.ChangeTracker.Clear();
+            logger.LogWarning("Failed to purge expired assistant approvals ({ErrorType})", ex.GetType().Name);
+        }
     }
 
     /// <summary>
@@ -332,14 +341,16 @@ internal sealed class AssistantToolService(
     private async Task<Result<Gate>> OpenAsync(bool action, CancellationToken cancellationToken)
     {
         var settings = options.Value;
+        var scope = tenantContext.Current;
         if (!settings.Enabled || !settings.AllowTools || (action && !settings.AllowActions)
-            || _jobService is not { } jobs || !IsSupportedScope() || userContext.UserId is not Guid userId
-            || userId == Guid.Empty)
+            || _jobService is not { } jobs || scope.Kind != TenantScopeKind.SingleTenant
+            || userContext.UserId is not Guid userId || userId == Guid.Empty)
         {
             return Result<Gate>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
         }
 
-        if (!(action ? ActionPermissions : ReadPermissions).All(userContext.HasPermission))
+        var required = action ? ActionPermissions : ReadPermissions;
+        if (!required.All(userContext.HasPermission))
         {
             return Result<Gate>.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
         }
@@ -347,12 +358,19 @@ internal sealed class AssistantToolService(
         AssistantSetting? setting;
         try
         {
+            // A valid access token can outlive a role change, including between proposal and confirmation.
+            var authority = await roleAuthorityResolver.ResolveAsync(userId, scope, cancellationToken);
+            if (!PermissionEvaluator.HoldsAll(authority.Permissions, required))
+            {
+                return Result<Gate>.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+            }
+
             setting = await dbContext.Set<AssistantSetting>().AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == AssistantSetting.SingletonId, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Failed to read the assistant switch, treating assistant tools as off");
+            logger.LogError(ex, "Failed to read assistant permissions or switch, treating assistant tools as off");
             setting = null;
         }
 
@@ -362,10 +380,8 @@ internal sealed class AssistantToolService(
             return Result<Gate>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
         }
 
-        return Result<Gate>.Success(new Gate(userId, tenantContext.Current, setting.ConnectionRevision, jobs));
+        return Result<Gate>.Success(new Gate(userId, scope, setting.ConnectionRevision, jobs));
     }
-
-    private bool IsSupportedScope() => tenantContext.Current.Kind is TenantScopeKind.SingleTenant;
 
     private static AssistantJobOutput Project(RecurringJobOutput job) =>
         new(job.Id, job.Cron, job.IsPaused, job.NextExecution, job.LastExecution, job.LastRunOutcome, job.NextRetryAt);

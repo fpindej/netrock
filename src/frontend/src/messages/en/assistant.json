@@ -1,4 +1,5 @@
 {
+	"assistant_jobs_commands": "inspect jobs|check jobs|show job status",
 	"admin_assistant_requires": "Required permissions: {grants}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"meta_adminAssistant_title": "Assistant",

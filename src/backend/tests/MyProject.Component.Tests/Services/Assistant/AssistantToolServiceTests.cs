@@ -17,6 +17,7 @@ using MyProject.Infrastructure.Features.Assistant.Models;
 using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using MsOptions = Microsoft.Extensions.Options.Options;
@@ -48,6 +49,8 @@ public class AssistantToolServiceTests : IDisposable
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _revision = Guid.NewGuid();
     private readonly HashSet<string> _granted = [.. AllPermissions];
+    private readonly HashSet<string> _databaseGrants = [.. AllPermissions];
+    private readonly IRoleAuthorityResolver _authority = Substitute.For<IRoleAuthorityResolver>();
     private readonly IUserContext _user = Substitute.For<IUserContext>();
     private readonly ITenantContext _tenant = Substitute.For<ITenantContext>();
     private readonly IAssistantSettingsService _settings = Substitute.For<IAssistantSettingsService>();
@@ -69,6 +72,8 @@ public class AssistantToolServiceTests : IDisposable
         _dbContext.ChangeTracker.Clear();
 
         _tenant.Current.Returns(TenantScope.SingleTenant);
+        _authority.ResolveAsync(Arg.Any<Guid>(), TenantScope.SingleTenant, Arg.Any<CancellationToken>())
+            .Returns(_ => UserAuthority.Empty with { Permissions = _databaseGrants.ToHashSet() });
         _user.UserId.Returns(_ => _userId);
         _user.HasPermission(Arg.Any<string>()).Returns(call => _granted.Contains(call.Arg<string>()));
         _settings.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new AssistantStatusOutput(true, "test-model"));
@@ -95,7 +100,7 @@ public class AssistantToolServiceTests : IDisposable
 
     private AssistantToolService CreateSut(AssistantOptions? options = null, MyProjectDbContext? dbContext = null,
         IJobManagementService[]? jobs = null) =>
-        new(dbContext ?? _dbContext, MsOptions.Create(options ?? Allowed), _settings, jobs ?? [_jobs], _user, _tenant, _audit,
+        new(dbContext ?? _dbContext, MsOptions.Create(options ?? Allowed), _settings, jobs ?? [_jobs], _user, _tenant, _authority, _audit,
             _time, NullLogger<AssistantToolService>.Instance);
 
     private static RecurringJobDetailOutput Detail(bool isPaused, IReadOnlyList<JobExecutionOutput>? history = null) =>
@@ -198,6 +203,17 @@ public class AssistantToolServiceTests : IDisposable
         var result = await CreateSut().ListJobsAsync(CancellationToken.None);
 
         Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _jobs.DidNotReceive().GetRecurringJobsAsync();
+    }
+
+    [Fact]
+    public async Task ListJobs_DatabasePermissionRevoked_DoesNotReadWithStaleClaims()
+    {
+        _databaseGrants.Remove(AppPermissions.Jobs.View);
+
+        var result = await CreateSut().ListJobsAsync(CancellationToken.None);
+
         Assert.Equal(ErrorType.Forbidden, result.ErrorType);
         await _jobs.DidNotReceive().GetRecurringJobsAsync();
     }
@@ -422,6 +438,37 @@ public class AssistantToolServiceTests : IDisposable
         Assert.Equal(_userId, (await _dbContext.Set<AssistantActionApproval>().AsNoTracking().SingleAsync()).UserId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Propose_ExpiryCleanupFails_SavedApprovalRemainsUsable(bool updateError)
+    {
+        _dbContext.Add(new AssistantActionApproval
+        {
+            Id = Guid.NewGuid(),
+            TokenHash = new string('b', 64),
+            UserId = Guid.NewGuid(),
+            JobId = JobId,
+            ExpiresAt = _time.GetUtcNow().UtcDateTime.AddSeconds(-1)
+        });
+        await _dbContext.SaveChangesAsync();
+        var cleanup = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<AssistantActionApproval>().Any(e => e.State == EntityState.Deleted),
+            () => throw (updateError ? new DbUpdateException() : new Npgsql.NpgsqlException()));
+        await using var context = TestDbContextFactory.Create(_databaseName, _root, cleanup);
+        var sut = CreateSut(dbContext: context);
+
+        var result = await sut.ProposeJobActionAsync(JobId, AssistantJobOperation.Pause, CancellationToken.None);
+
+        Assert.True(cleanup.Ran);
+        Assert.True(result.IsSuccess);
+        Assert.False(context.ChangeTracker.HasChanges());
+        var confirmed = await sut.ConfirmJobActionAsync(
+            new AssistantActionConfirmInput(result.Value.ApprovalToken, AssistantJobOperation.Pause, JobId),
+            CancellationToken.None);
+        Assert.True(confirmed.IsSuccess);
+    }
+
     [Fact]
     public async Task Propose_AnotherUserRemovesExpiredRowsConcurrently_StillSucceeds()
     {
@@ -628,6 +675,56 @@ public class AssistantToolServiceTests : IDisposable
 
         Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
         await _jobs.DidNotReceiveWithAnyArgs().PauseJobAsync(default, default!);
+    }
+
+    [Theory]
+    [InlineData(AppPermissions.Assistant.Use)]
+    [InlineData(AppPermissions.Assistant.Tools)]
+    [InlineData(AppPermissions.Assistant.Actions)]
+    [InlineData(AppPermissions.Jobs.View)]
+    [InlineData(AppPermissions.Jobs.Manage)]
+    public async Task Confirm_DatabasePermissionRevokedDespiteValidClaims_DoesNotAct(string revoked)
+    {
+        var proposal = await ProposeAsync();
+        _databaseGrants.Remove(revoked);
+
+        var result = await CreateSut().ConfirmJobActionAsync(
+            new AssistantActionConfirmInput(proposal.ApprovalToken, AssistantJobOperation.Pause, JobId), CancellationToken.None);
+
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _authority.Received(2).ResolveAsync(_userId, TenantScope.SingleTenant, Arg.Any<CancellationToken>());
+        await _jobs.DidNotReceiveWithAnyArgs().PauseJobAsync(default, default!);
+    }
+
+    [Fact]
+    public async Task Confirm_DatabasePermissionRevokedDuringInspection_DoesNotAct()
+    {
+        var proposal = await ProposeAsync();
+        _jobs.GetRecurringJobDetailAsync(JobId).Returns(_ =>
+        {
+            _databaseGrants.Remove(AppPermissions.Jobs.Manage);
+            return Result<RecurringJobDetailOutput>.Success(Detail(false));
+        });
+
+        var result = await CreateSut().ConfirmJobActionAsync(
+            new AssistantActionConfirmInput(proposal.ApprovalToken, AssistantJobOperation.Pause, JobId), CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.ApprovalInvalid, result.Error);
+        await _jobs.DidNotReceiveWithAnyArgs().PauseJobAsync(default, default!);
+    }
+
+    [Fact]
+    public async Task Confirm_DatabaseWildcardCoversAllRequiredPermissions()
+    {
+        _databaseGrants.Clear();
+        _databaseGrants.Add(AppPermissions.Wildcard);
+        var proposal = await ProposeAsync();
+
+        var result = await CreateSut().ConfirmJobActionAsync(
+            new AssistantActionConfirmInput(proposal.ApprovalToken, AssistantJobOperation.Pause, JobId), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        await _jobs.Received(1).PauseJobAsync(_userId, JobId);
     }
 
     [Fact]

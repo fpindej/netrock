@@ -1,4 +1,5 @@
 {
+	"assistant_jobs_commands": "zkontroluj úlohy|ukaž stav úloh",
 	"admin_assistant_requires": "Požadovaná oprávnění: {grants}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"meta_adminAssistant_title": "Asistent",

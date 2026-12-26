@@ -11,7 +11,7 @@
 	} from '#lib/api';
 	import { readAnswer } from './answer-stream';
 	import { createCooldown } from '#lib/state';
-	import { getLocale } from '#lib/paraglide/runtime';
+	import { getLocale, locales } from '#lib/paraglide/runtime';
 	import * as m from '#lib/paraglide/messages';
 	import { ArrowUp, Maximize2, CircleAlert, Loader2, Sparkles, X } from '@lucide/svelte';
 	import AssistantJobs from './AssistantJobs.svelte';
@@ -200,9 +200,13 @@
 		}
 	) {
 		if (busy) return;
+		const command = text
+			.trim()
+			.replace(/[.!?]$/u, '')
+			.toLowerCase();
 		if (
-			/^(?:inspect jobs|check jobs|show job status|zkontroluj úlohy|ukaž stav úloh)[.!?]?$/iu.test(
-				text.trim()
+			locales.some((locale) =>
+				m.assistant_jobs_commands({}, { locale }).split('|').includes(command)
 			)
 		) {
 			last = undefined;

@@ -3,7 +3,11 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { AssistantHelp } from '#lib/components/assistant';
 import * as m from '#lib/paraglide/messages';
-import type { AssistantStatus } from '#lib/types';
+import { page as route } from '$app/state';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
+import SavedChatWorkspace from '../../../routes/(app)/test-fixtures/SavedChatWorkspace.svelte';
+import { jobLabel } from '#lib/utils/jobs.ts';
+import type { AssistantStatus, User } from '#lib/types';
 import type { components } from '#lib/api/v1';
 import '../../../styles/index.css';
 
@@ -29,14 +33,41 @@ const confirm = '/api/v1/assistant/tools/actions/confirm';
 const jobId = 'customer-defined-recurring-maintenance-job-with-a-long-unbroken-identifier';
 const approvalToken = 'fixture-approval';
 
+const operator: User = {
+	id: '00000000-0000-0000-0000-000000000001',
+	firstName: 'Ada',
+	lastName: 'Example',
+	email: 'ada@example.com',
+	username: 'ada@example.com',
+	roles: ['Member'],
+	permissions: [
+		'assistant.use',
+		'assistant.history',
+		'assistant.tools',
+		'assistant.actions',
+		'jobs.view',
+		'jobs.manage'
+	],
+	hasAvatar: false,
+	emailConfirmed: true,
+	twoFactorEnabled: true,
+	hasPassword: true,
+	linkedProviders: []
+};
+const scheduled = 'expired-refresh-token-cleanup';
+const originalLocale = getLocale;
+const originalRoute = route.route;
+const originalUrl = route.url;
 function fixture({
+	workspace = false,
 	paused = false,
 	expired = false,
 	actionsEnabled = true,
 	toolsEnabled = true
 } = {}) {
 	const job: components['schemas']['AssistantJobResponse'] = {
-		id: jobId,
+		id: workspace ? scheduled : jobId,
+		nextExecution: new Date(2026, 3, 15, 4).toISOString(),
 		cron: '0 4 * * *',
 		isPaused: paused,
 		lastRunOutcome: 'Succeeded'
@@ -44,14 +75,35 @@ function fixture({
 	const operation = paused ? 'Resume' : 'Pause';
 	const ok = (data: unknown) => ({ data, response: new Response() });
 	client.GET.mockImplementation(async (path: string) => {
+		if (workspace) {
+			const activity = ['LoginSuccess', 'Logout', 'LoginSuccess'].map((action, i) => ({
+				action,
+				id: String(i),
+				userId: operator.id,
+				createdAt: new Date(2026, 3, 14, 9 - i).toISOString()
+			}));
+			if (path === '/api/users/me') return ok(operator);
+			if (path === '/api/users/me/sessions') return ok({ activeCount: 2 });
+			if (path === '/api/users/me/audit')
+				return ok({ items: activity, totalCount: activity.length });
+			if (path === '/api/v1/assistant/status') return ok(status);
+			if (path === '/api/v1/admin/jobs') return ok([job]);
+		}
 		if (path === list) return ok({ jobs: [{ ...job }], truncated: false });
-		if (path === detail) return ok({ job: { ...job }, recentRuns: [{ status: 'Failed' }] });
+		if (path === detail)
+			return ok({
+				job: { ...job },
+				recentRuns: ['Succeeded', 'Succeeded', 'Failed', 'Succeeded'].map((status, i) => ({
+					status,
+					startedAt: new Date(2026, 3, 14 - i, 4).toISOString()
+				}))
+			});
 		throw new Error('Unexpected GET ' + path);
 	});
 	client.POST.mockImplementation(async (path: string) => {
 		if (path === propose)
 			return ok({
-				jobId,
+				jobId: job.id,
 				operation,
 				isPaused: paused,
 				approvalToken,
@@ -60,10 +112,11 @@ function fixture({
 		if (path === cancel) return { response: new Response(null, { status: 204 }) };
 		if (path === confirm) {
 			job.isPaused = !paused;
-			return ok({ jobId, operation, isPaused: job.isPaused });
+			return ok({ jobId: job.id, operation, isPaused: job.isPaused });
 		}
 		throw new Error('Unexpected POST ' + path);
 	});
+	if (workspace) return render(SavedChatWorkspace, { user: operator, status });
 	return render(AssistantHelp, {
 		status: { ...status, actionsEnabled, toolsEnabled },
 		onClose: vi.fn(),
@@ -84,6 +137,11 @@ beforeEach(() => {
 	document.documentElement.dataset.palette = 'pine';
 });
 afterEach(() => {
+	vi.useRealTimers();
+	overwriteGetLocale(originalLocale);
+	route.route = originalRoute;
+	route.url = originalUrl;
+	document.documentElement.classList.remove('dark');
 	delete document.documentElement.dataset.palette;
 	expect(client.POST).not.toHaveBeenCalledWith('/api/v1/assistant/help', expect.anything());
 });
@@ -203,3 +261,45 @@ it('fits long job IDs on narrow screens and cancels outstanding approval on clos
 		expect.objectContaining({ body: { approvalToken }, keepalive: true })
 	);
 });
+
+async function captureJob(name: string) {
+	await document.fonts.ready;
+	await Promise.allSettled(
+		document
+			.getAnimations()
+			.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+			.map((a) => a.finished)
+	);
+	const dialog = page.getByRole('dialog').element();
+	const panel = page.getByRole('region', { name: m.admin_jobs_title() }).element();
+	for (const node of [document.documentElement, dialog, panel])
+		expect(node.scrollWidth).toBeLessThanOrEqual(node.clientWidth);
+	expect(dialog.scrollHeight).toBe(dialog.clientHeight);
+	expect(document.body.innerHTML).not.toContain(approvalToken);
+	if (import.meta.env.VITE_WORKSPACE_SCREENSHOTS === '1') {
+		await page.screenshot({ path: '../../../../test-results/workspace/' + name + '.png' });
+	}
+}
+
+it.each([1440, 375, 320])(
+	'keeps job inspection and approval within the workspace at %i px',
+	async (width) => {
+		vi.setSystemTime(new Date(2026, 3, 14, 10));
+		route.route = { id: '/(app)/dashboard' };
+		route.url = new URL('http://localhost/dashboard');
+		if (width === 320) {
+			overwriteGetLocale(() => 'cs');
+			document.documentElement.classList.add('dark');
+		}
+		await page.viewport(width, width === 1440 ? 900 : 740);
+		await fixture({ workspace: true });
+		await button(m.assistant_help_open()).click();
+		await button(m.nav_adminJobs()).click();
+		await page.getByRole('button', { name: jobLabel(scheduled), exact: false }).click();
+		await expect.element(button(m.assistant_jobs_pause())).toBeVisible();
+		await captureJob('assistant-job-' + width);
+		await button(m.assistant_jobs_pause()).click();
+		await expect.element(button(m.assistant_jobs_confirmPause())).toBeEnabled();
+		await captureJob('assistant-approval-' + width);
+	}
+);

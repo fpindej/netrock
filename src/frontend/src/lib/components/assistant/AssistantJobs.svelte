@@ -15,7 +15,11 @@
 	import type { components } from '#lib/api/v1';
 
 	type Proposal = components['schemas']['AssistantActionProposalResponse'];
-	let { verify, canAct }: { verify?: () => Promise<boolean>; canAct: boolean } = $props();
+	interface Props {
+		verify?: () => Promise<boolean>;
+		canAct: boolean;
+	}
+	let { verify, canAct }: Props = $props();
 	let list = $state<components['schemas']['AssistantJobListResponse']>();
 	let detail = $state<components['schemas']['AssistantJobDetailResponse']>();
 	let proposal = $state<Proposal>();
