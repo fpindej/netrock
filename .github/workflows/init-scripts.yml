@@ -357,7 +357,7 @@ jobs:
           [IO.File]::WriteAllBytes([IO.Path]::Combine($fixtures, 'crlf.txt'),
             [Text.Encoding]::ASCII.GetBytes("Fixture MyProject`r`nport {INIT_API_PORT}`r`n"))
           [IO.File]::WriteAllBytes([IO.Path]::Combine($fixtures, 'no-final-newline.txt'),
-            [Text.Encoding]::ASCII.GetBytes("Fixture MyProject port {INIT_API_PORT}"))
+            [Text.Encoding]::ASCII.GetBytes("Fixture MyProject myproject port {INIT_API_PORT}"))
           Invoke-Git add -- init-ci-fixtures
           Invoke-Git commit --quiet -m 'test: add init byte fixtures'
           if (git status --porcelain --untracked-files=normal) { throw 'Clone is not clean before init' }
@@ -493,9 +493,10 @@ jobs:
           $links = Find-Files ($files | Where-Object { -not $_.StartsWith('docs/sessions/') }) { param($t) $t.Contains('fpindej/netrock') }
           Check ($links.Count -eq 0) "no fpindej/netrock outside docs/sessions$(Format-List $links)"
 
-          # The double-replace trap: MyProjectApi rewritten again by a later pass.
-          $double = Find-Files $files { param($t) $t.Contains('myprojectapi') -or $t.Contains('MyProjectApiApi') }
-          Check ($double.Count -eq 0) "no double replacement (myprojectapi, MyProjectApiApi)$(Format-List $double)"
+          # Both MyProjectApi and myprojectapi are correct after one pass (e.g. metric names).
+          # A second pass appends another Api or api.
+          $double = Find-Files $files { param($t) $t.Contains('myprojectapiapi') -or $t.Contains('MyProjectApiApi') }
+          Check ($double.Count -eq 0) "no double replacement (myprojectapiapi, MyProjectApiApi)$(Format-List $double)"
 
           # The seeded email and password contain MyProject on purpose (spec 16.1):
           # strip their JSON-escaped forms before looking for stale references.
@@ -504,10 +505,10 @@ jobs:
           $stale = @($files | Where-Object {
             $t = Read-Text $_
             if ($_ -ceq $devSettings) { foreach ($s in $seeded) { $t = $t.Replace($s, '') } }
-            $t -cmatch 'MyProject(?!Api)' -or $t.Contains('myproject')
+            $t -cmatch 'MyProject(?!Api)' -or $t -cmatch 'myproject(?!api)'
           })
           Check ($stale.Count -eq 0) "no stale MyProject references$(Format-List $stale)"
-          $stalePaths = @($files | Where-Object { $_ -cmatch 'MyProject(?!Api)' -or $_.Contains('myproject') })
+          $stalePaths = @($files | Where-Object { $_ -cmatch 'MyProject(?!Api)' -or $_ -cmatch 'myproject(?!api)' })
           Check ($stalePaths.Count -eq 0) "no stale MyProject in paths$(Format-List $stalePaths)"
 
           # Credentials must round-trip through JSON exactly. Assert on the parsed
@@ -564,7 +565,7 @@ jobs:
           $apiPort = [int]$env:INIT_PORT + 2
           $expected = @{
             'init-ci-fixtures/crlf.txt'             = "Fixture $name`r`nport $apiPort`r`n"
-            'init-ci-fixtures/no-final-newline.txt' = "Fixture $name port $apiPort"
+            'init-ci-fixtures/no-final-newline.txt' = "Fixture $name $($name.ToLowerInvariant()) port $apiPort"
           }
           foreach ($fixture in $expected.Keys) {
             $actual = Read-Text $fixture
