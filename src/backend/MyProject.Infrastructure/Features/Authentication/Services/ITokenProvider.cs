@@ -6,7 +6,7 @@ namespace MyProject.Infrastructure.Features.Authentication.Services;
 /// Internal provider interface for generating authentication tokens.
 /// <para>
 /// This interface is internal to the Infrastructure layer - it is consumed only by
-/// <see cref="AuthenticationService"/> and implemented by <see cref="JwtTokenProvider"/>.
+/// <see cref="TokenSessionService"/> and implemented by <see cref="JwtTokenProvider"/>.
 /// </para>
 /// </summary>
 internal interface ITokenProvider
@@ -15,8 +15,9 @@ internal interface ITokenProvider
     /// Generates an access token for the specified user.
     /// </summary>
     /// <param name="user">The user for whom to generate the access token.</param>
+    /// <param name="sessionId">Stable refresh family ID, null only for a legacy family.</param>
     /// <returns>A string representing the generated access token.</returns>
-    Task<string> GenerateAccessToken(ApplicationUser user);
+    Task<string> GenerateAccessToken(ApplicationUser user, Guid? sessionId);
 
     /// <summary>
     /// Generates a refresh token.

@@ -54,7 +54,7 @@ public class TokenSessionServiceTests : IDisposable
             UserName = "concurrent@test.com",
             SecurityStamp = OriginalStamp
         };
-        _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>()).Returns("new-access");
+        _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
         _reuseDetections = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.refresh_token.reuse_detected");
 
@@ -323,8 +323,32 @@ public class TokenSessionServiceTests : IDisposable
         Assert.NotNull(await sut.GenerateTokensAsync(_user, useCookies: false, rememberMe: false));
 
         var tokens = await ReadTokensAsync();
-        Assert.All(tokens, token => Assert.NotNull(token.SessionId));
+        foreach (var token in tokens)
+        {
+            Assert.NotNull(token.SessionId);
+            await _tokenProvider.Received(1).GenerateAccessToken(_user, token.SessionId);
+        }
+
         Assert.Equal(2, tokens.Select(token => token.SessionId).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Refresh_EmptySessionId_DeniedWithoutSuccessor(bool used)
+    {
+        await SeedTokenAsync(PresentedToken, isUsed: used, usedAt: used ? UtcNow : null);
+        await using var db = CreateContext();
+        (await db.RefreshTokens.SingleAsync()).SessionId = Guid.Empty;
+        await db.SaveChangesAsync();
+
+        var result = await CreateSut(CreateContext()).RefreshTokenAsync(PresentedToken, true, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
+        var original = Assert.Single(await ReadTokensAsync());
+        Assert.Equal(used, original.IsUsed);
+        Assert.Equal(0, original.ReissueCount);
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>());
     }
 
     #region Normal rotation
@@ -346,7 +370,7 @@ public class TokenSessionServiceTests : IDisposable
     [Fact]
     public async Task Refresh_SameTokenFromSecondRequestShortlyAfter_SucceedsWithoutRevocation()
     {
-        await SeedTokenAsync(PresentedToken);
+        var sessionId = await SeedTokenAsync(PresentedToken);
 
         var first = await CreateSut(CreateContext()).RefreshTokenAsync(PresentedToken, true, CancellationToken.None);
         _timeProvider.Advance(TimeSpan.FromMilliseconds(50));
@@ -355,6 +379,7 @@ public class TokenSessionServiceTests : IDisposable
         Assert.True(first.IsSuccess);
         Assert.True(second.IsSuccess);
         AssertNoRevocation();
+        await _tokenProvider.Received(2).GenerateAccessToken(Arg.Is<ApplicationUser>(u => u.Id == _userId), sessionId);
 
         var tokens = await ReadTokensAsync();
         Assert.Equal(3, tokens.Count);

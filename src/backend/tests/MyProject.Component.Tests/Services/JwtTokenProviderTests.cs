@@ -42,7 +42,7 @@ public class JwtTokenProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task GenerateAccessToken_AlwaysIncludesSecurityStampClaim()
+    public async Task GenerateAccessToken_LegacyFamilyIncludesStampWithoutInventingSession()
     {
         var user = new ApplicationUser
         {
@@ -51,9 +51,10 @@ public class JwtTokenProviderTests : IDisposable
             SecurityStamp = "stamp-value"
         };
 
-        var token = await _sut.GenerateAccessToken(user);
+        var token = await _sut.GenerateAccessToken(user, null);
 
         var parsed = new JwtSecurityTokenHandler().ReadJwtToken(token);
+        Assert.DoesNotContain(parsed.Claims, c => c.Type == JwtRegisteredClaimNames.Sid);
         var stampClaim = Assert.Single(parsed.Claims, c => c.Type == "security_stamp");
         Assert.Equal(HashHelper.Sha256("stamp-value"), stampClaim.Value);
     }
@@ -72,6 +73,13 @@ public class JwtTokenProviderTests : IDisposable
             SecurityStamp = securityStamp
         };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.GenerateAccessToken(user));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.GenerateAccessToken(user, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task GenerateAccessToken_EmptySessionId_IsRejected()
+    {
+        var user = new ApplicationUser { Id = Guid.NewGuid(), SecurityStamp = "original" };
+        await Assert.ThrowsAsync<ArgumentException>(() => _sut.GenerateAccessToken(user, Guid.Empty));
     }
 }
