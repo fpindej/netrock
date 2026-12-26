@@ -55,7 +55,7 @@ Backend layers: WebApi -> Application <- Infrastructure -> Domain + Shared
 - Subagents never commit. The main session commits each logical unit as soon as it is green, without asking.
 - Features ship with tests (component, API integration, validator as applicable).
 - Backend API change (endpoint, DTO, response shape): regenerate `src/frontend/src/lib/api/v1.d.ts` with `/gen-types` (`.claude/skills/gen-types/SKILL.md`).
-- Before editing a file listed in `FILEMAP.md`, follow its row and update the consumers in the same commit.
+- Before editing a file or symbol listed in `FILEMAP.md`, follow its row and update the consumers in the same commit.
 - Working in a worktree from a session rooted elsewhere: read that worktree's `CLAUDE.md` and `.claude/rules/*.md` for the stacks you touch; they do not auto-load.
 - Ship a PR or a stack end to end with the `ship-pr` workflow (`.claude/workflows/ship-pr.js`); PR, stack and session-doc conventions are in `/create-pr` (`.claude/skills/create-pr/SKILL.md`).
 
