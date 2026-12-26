@@ -33,7 +33,7 @@ public static class ApplicationBuilderExtensions
     /// discovered via <see cref="IRecurringJobDefinition"/> implementations.
     /// <para>
     /// In development, the built-in Hangfire dashboard is available at <c>/hangfire</c>
-    /// with no authentication. In production, use the admin API endpoints instead.
+    /// without a login, from the local machine only (Hangfire's default filter). In production, use the admin API endpoints instead.
     /// </para>
     /// </summary>
     /// <param name="app">The application builder.</param>
@@ -57,10 +57,7 @@ public static class ApplicationBuilderExtensions
 
         if (env.IsDevelopment())
         {
-            app.UseHangfireDashboard("/hangfire", new DashboardOptions
-            {
-                Authorization = []
-            });
+            app.UseHangfireDashboard("/hangfire");
             logger.LogInformation("Hangfire dashboard enabled at /hangfire (development only)");
         }
 
