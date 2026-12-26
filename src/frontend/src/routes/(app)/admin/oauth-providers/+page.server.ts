@@ -22,6 +22,17 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	if (!data) throw error(500, m.serverError_failedToLoadOAuthProviders());
 
 	return {
-		providers: data
+		// Only serialize fields the card uses, even if the API adds credential fields.
+		providers: data.map(
+			({ provider, displayName, isEnabled, clientId, hasClientSecret, source, version }) => ({
+				provider,
+				displayName,
+				isEnabled,
+				clientId,
+				hasClientSecret,
+				source,
+				version
+			})
+		)
 	};
 };

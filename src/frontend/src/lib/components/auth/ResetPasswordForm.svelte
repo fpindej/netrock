@@ -137,7 +137,9 @@
 			<IconCircle icon={CircleAlert} variant="error" />
 			<div class="flex flex-col items-center gap-2 text-center">
 				<h1 class="text-2xl font-bold tracking-tight">
-					{isMissingParams ? m.auth_resetPassword_invalidLink() : m.auth_resetPassword_errorTitle()}
+					{isMissingParams && !invited
+						? m.auth_resetPassword_invalidLink()
+						: m.auth_resetPassword_errorTitle()}
 				</h1>
 				<p class="text-sm text-balance text-muted-foreground">
 					{invited

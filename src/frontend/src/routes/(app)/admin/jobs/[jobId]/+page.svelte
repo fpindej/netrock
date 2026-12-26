@@ -37,9 +37,9 @@
 	>
 		<JobInfoCard job={data.job} />
 		{#if canManageJobs}
-			<JobActionsCard jobId={data.job.id} isPaused={data.job.isPaused} />
+			{#key data.job.id}<JobActionsCard jobId={data.job.id} isPaused={data.job.isPaused} />{/key}
 		{/if}
 	</div>
 
-	<JobExecutionHistory executions={data.job.executionHistory} />
+	{#key data.job.id}<JobExecutionHistory executions={data.job.executionHistory} />{/key}
 </div>

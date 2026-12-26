@@ -73,8 +73,11 @@ describe('admin OAuth providers page server load', () => {
 		expect(mockGet).not.toHaveBeenCalled();
 	});
 
-	it('loads the providers', async () => {
-		mockApi(200);
+	it('never serializes additional credential fields into page data', async () => {
+		mockGet.mockResolvedValue({
+			response: { ok: true },
+			data: [{ ...PROVIDERS[0], clientSecret: 'synthetic', accessToken: 'synthetic' }]
+		});
 		const result = await load(mockLoadEvent(['oauth_providers.view']));
 
 		expect(result).toEqual({ providers: PROVIDERS });

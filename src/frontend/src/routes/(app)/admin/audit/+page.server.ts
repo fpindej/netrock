@@ -35,15 +35,17 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 	}
 
 	const client = createApiClient(fetch, url.origin);
-	const { data, response } = await client.GET('/api/v1/admin/audit', {
-		params: { query: toAuditLogQuery(filters, page) }
-	});
+	const result = await client
+		.GET('/api/v1/admin/audit', {
+			params: { query: toAuditLogQuery(filters, page) }
+		})
+		.catch(() => null);
 
+	// Keep the investigation URL and editable filters on transient failures.
+	if (!result || result.response.status >= 500) return { events: null, filters };
+	const { data, response } = result;
 	if (!response.ok) {
 		throw error(response.status, m.serverError_failedToLoadAuditLog());
 	}
-	// An ok response without a body leaves nothing to render.
-	if (!data) throw error(500, m.serverError_failedToLoadAuditLog());
-
-	return { events: data, filters };
+	return { events: data ?? null, filters };
 };

@@ -19,6 +19,7 @@
 	"audit_detail_timestamp": "Timestamp",
 	"audit_detail_targetType": "Target Type",
 	"audit_detail_targetId": "Target ID",
+	"audit_detail_missing": "Not recorded or hidden for privacy.",
 	"audit_detail_metadata": "Metadata",
 	"audit_detail_eventId": "Event ID",
 

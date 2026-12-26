@@ -25,3 +25,4 @@ export { default as OAuthProviderCard } from './OAuthProviderCard.svelte';
 export { default as RolePositionCard } from './RolePositionCard.svelte';
 export { default as AuditLogFilters } from './AuditLogFilters.svelte';
 export { default as AuditLogList } from './AuditLogList.svelte';
+export { runAdminAction } from './admin-action';

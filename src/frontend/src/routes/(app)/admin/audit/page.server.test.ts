@@ -146,8 +146,15 @@ describe('admin audit page server load', () => {
 		expect(await failedStatus()).toBe(403);
 	});
 
-	it('fails the page when the API answers without a body', async () => {
-		mockApi(200, true);
-		expect(await failedStatus()).toBe(500);
-	});
+	it.each(['network', 'empty', 'server'])(
+		'retains the filters without a false zero count on %s failure',
+		async (failure) => {
+			if (failure === 'network') mockGet.mockRejectedValue(new TypeError('offline'));
+			else mockApi(failure === 'empty' ? 200 : 500, true);
+			expect(await load(mockLoadEvent(['audit.view'], '?action=Logout&page=3'))).toMatchObject({
+				events: null,
+				filters: { action: 'Logout' }
+			});
+		}
+	);
 });

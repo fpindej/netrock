@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { Button } from '#lib/components/ui/button';
+	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { PageHeader } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
@@ -18,6 +19,17 @@
 
 	let linkUsers = $derived(hasPermission(data.user, Permissions.Users.View));
 	let filtered = $derived(hasAuditLogFilters(data.filters));
+	let retrying = $state(false);
+	async function retry() {
+		retrying = true;
+		try {
+			await refreshAll();
+		} catch {
+			// A navigation failure leaves the existing error and retry control in place.
+		} finally {
+			retrying = false;
+		}
+	}
 
 	// page.url.pathname is already resolved - no need to pass through resolve()
 	function navigate(search: string, replace: boolean): void {
@@ -45,23 +57,38 @@
 	<PageHeader title={m.audit_log_title()} description={m.audit_log_description()} />
 
 	<p class="sr-only" aria-live="polite" aria-atomic="true">
-		{m.audit_log_totalEvents({ count: data.events.totalCount })}
+		{#if data.events}{m.audit_log_totalEvents({ count: data.events.totalCount })}{/if}
 	</p>
 
 	<!-- Re-created when the URL filters change, so Back and Clear reset the form -->
 	{#key toAuditLogSearch(data.filters)}
-		<AuditLogFilters total={data.events.totalCount} filters={data.filters} onApply={applyFilters} />
+		<AuditLogFilters
+			total={data.events?.totalCount}
+			filters={data.filters}
+			onApply={applyFilters}
+		/>
 	{/key}
 
 	<Card.Root>
 		<Card.Content class="p-4 sm:p-6">
-			<AuditLogList events={data.events.items} {filtered} {linkUsers} />
+			{#if data.events}
+				<AuditLogList events={data.events.items} {filtered} {linkUsers} />
+			{:else}
+				<div class="flex flex-wrap items-center justify-between gap-3 text-sm">
+					<p role="alert">{m.serverError_failedToLoadAuditLog()}</p>
+					<Button class="min-h-11" variant="outline" onclick={retry} disabled={retrying}>
+						{m.audit_timeline_retry()}
+					</Button>
+				</div>
+			{/if}
 		</Card.Content>
 	</Card.Root>
 
-	<Pagination
-		pageNumber={data.events.pageNumber}
-		totalPages={data.events.totalPages}
-		onPageChange={handlePageChange}
-	/>
+	{#if data.events}
+		<Pagination
+			pageNumber={data.events.pageNumber}
+			totalPages={data.events.totalPages}
+			onPageChange={handlePageChange}
+		/>
+	{/if}
 </div>

@@ -100,3 +100,19 @@ Use the same centered 100rem workspace for these routes and Home. Choose columns
 ## Home regression examples
 
 Chromium renders these [workspace fixtures](../../src/frontend/README.md) with a fixed local clock, synthetic accounts and stubbed responses. Compare the [member](preview/home-member-1440.png), [limited administrator](preview/home-admin-1440.png), [operator with a failed job](preview/home-operator-1440.png) and [320px operator with an unknown outcome](preview/home-operator-320.png). The invitation count opens the pending subset of Users. Account guidance stays visible even when the count is zero.
+
+## Control inventory
+
+Start with the existing component that owns the interaction. Keep permissions, data fetching and recovery in its feature. Extract a shared control when another workflow needs the same behavior.
+
+| Task | Existing implementation | How to extend it |
+| --- | --- | --- |
+| Title and toolbar | PageHeader on Users and Roles | Give the page one h1. Put the primary action in the actions snippet. An empty snippet collapses for read-only access. Keep search and filters beside their results. |
+| Paired panels | WorkspaceGrid on Home and Settings | Use primary and secondary for the two tasks. Place supporting content below each. The 54rem breakpoint measures the canvas after the sidebar. Align panels only when they form one row of comparable content. |
+| Forms and validation | AuthShell, Form.Field and FieldError | Keep labels visible. Focus the first invalid input, expanding its section first. Keep passwords, codes and provider keys out of stored drafts. |
+| Results and details | UserTable, Pagination and ReadOnlyNotice | Use linked names, preserve masking on phone rows and explain unavailable actions next to their controls. Keep the current query when paging. |
+| Status | Badge and StatusIndicator | Include a text equivalent for each status. Distinguish an unavailable count from zero and an unknown outcome from success. |
+| Confirmation | Dialog and AlertDialog | Name the affected object. Give Cancel an explicit path back to the trigger. Keep a failed action available for retry. Clear sensitive input on dismissal. |
+| Loading, empty and failed | LoadingSpinner, Skeleton, EmptyState and ErrorState | Reserve the space a result needs. Show an empty state only after a successful read. Retry the affected resource and leave siblings available. |
+
+Use the palette variables in themes.css and the semantic utilities in tailwind.css. Cards use rounded-xl and shadow-card. The canvas uses 20px vertical gaps on small screens and 24px from the small breakpoint. Keep body copy at 14px, use tabular figures and let translated labels wrap. Use the focus-visible ring in base.css, allow 44px for touch targets and keep movement optional under reduced motion.

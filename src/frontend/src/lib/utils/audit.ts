@@ -232,18 +232,21 @@ export function getAuditActionVariant(action: string): TimelineVariant {
 }
 
 /** Short audit timestamp (month, day and time) in the app language. */
-export function formatAuditDate(date: string): string {
-	return new Date(date).toLocaleString(getLocale(), {
-		month: 'short',
-		day: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit'
-	});
+export function formatAuditDate(date: string, timeZone?: 'UTC'): string {
+	return (
+		new Date(date).toLocaleString(getLocale(), {
+			timeZone,
+			month: 'short',
+			day: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit'
+		}) + (timeZone ? ' UTC' : '')
+	);
 }
 
 /** Full audit date and time in the app language. */
-export function formatAuditDateFull(date: string): string {
-	return new Date(date).toLocaleString(getLocale());
+export function formatAuditDateFull(date: string, timeZone?: 'UTC'): string {
+	return new Date(date).toLocaleString(getLocale(), { timeZone }) + (timeZone ? ' UTC' : '');
 }
 
 export function getAuditDescription(
