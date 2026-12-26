@@ -1,120 +1,124 @@
+<script lang="ts" module>
+	const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+	const LOAD_TIMEOUT_MS = 10_000;
+	let loading: Promise<void> | undefined;
+
+	// Registration and recovery share a script, even when navigation happens during its load.
+	function loadScript(): Promise<void> {
+		if (window.turnstile) return Promise.resolve();
+		loading ??= new Promise<void>((resolve, reject) => {
+			const script = document.createElement('script');
+			const timeout = setTimeout(fail, LOAD_TIMEOUT_MS);
+			function fail() {
+				clearTimeout(timeout);
+				script.remove();
+				reject(new Error('Failed to load Turnstile'));
+			}
+			script.onload = () => {
+				clearTimeout(timeout);
+				if (window.turnstile) resolve();
+				else fail();
+			};
+			script.onerror = fail;
+			script.src = SCRIPT_SRC;
+			script.async = true;
+			document.head.appendChild(script);
+		}).finally(() => {
+			loading = undefined;
+		});
+		return loading;
+	}
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { browser } from '$app/env';
+	import * as Alert from '#lib/components/ui/alert';
+	import { Button } from '#lib/components/ui/button';
+	import * as m from '#lib/paraglide/messages';
 	import { getTurnstileSize } from './turnstile-size';
 
 	interface Props {
 		siteKey: string;
-		onVerified?: (token: string) => void;
-		onError?: () => void;
-		resetRef?: (fn: () => void) => void;
+		onVerified: (token: string) => void;
+		resetRef: (fn: () => void) => void;
 	}
 
-	let { siteKey, onVerified, onError, resetRef }: Props = $props();
-	let container: HTMLDivElement | undefined = $state();
-	let widgetId: string | undefined = $state();
+	let { siteKey, onVerified, resetRef }: Props = $props();
+	let container: HTMLDivElement;
+	let widgetId: string | undefined;
 	let widgetSize: ReturnType<typeof getTurnstileSize> | undefined;
+	let failed = $state(false);
+	let generation = 0;
 
-	const SCRIPT_ID = 'cf-turnstile-script';
-	const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-	const LOAD_TIMEOUT_MS = 10_000;
-
-	function getWidgetTheme(): 'light' | 'dark' {
-		if (!browser) return 'light';
-		return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+	function removeWidget() {
+		generation++;
+		if (widgetId !== undefined) window.turnstile?.remove(widgetId);
+		widgetId = undefined;
 	}
 
 	function reset() {
-		if (widgetId !== undefined && window.turnstile) {
-			window.turnstile.reset(widgetId);
-			onVerified?.('');
+		onVerified('');
+		if (widgetId !== undefined) window.turnstile?.reset(widgetId);
+	}
+
+	async function renderWidget() {
+		removeWidget();
+		const attempt = generation;
+		failed = false;
+		onVerified('');
+		function fail() {
+			if (generation !== attempt) return;
+			onVerified('');
+			failed = true;
 		}
-	}
-
-	function renderWidget() {
-		if (!window.turnstile || !container) return;
-		widgetSize = getTurnstileSize(container.clientWidth);
-		widgetId = window.turnstile.render(container, {
-			sitekey: siteKey,
-			size: widgetSize,
-			theme: getWidgetTheme(),
-			callback: (token: string) => onVerified?.(token),
-			'expired-callback': () => onVerified?.(''),
-			'error-callback': () => onError?.()
-		});
-		resetRef?.(reset);
-	}
-
-	// Keep compact widgets on wider screens to preserve the verified token.
-	function replaceIfTooNarrow() {
-		if (!container || !window.turnstile || widgetId === undefined) return;
-		if (widgetSize !== 'flexible' || getTurnstileSize(container.clientWidth) === 'flexible') return;
-		window.turnstile.remove(widgetId);
-		onVerified?.('');
-		renderWidget();
-	}
-
-	function loadScript(): Promise<void> {
-		return new Promise((resolve, reject) => {
-			const existing = document.getElementById(SCRIPT_ID);
-			if (existing) {
-				// Script tag exists - it may still be loading
-				if (window.turnstile) {
-					resolve();
-				} else {
-					existing.addEventListener('load', () => resolve(), { once: true });
-					existing.addEventListener(
-						'error',
-						() => reject(new Error('Failed to load Turnstile script')),
-						{
-							once: true
-						}
-					);
-				}
-				return;
-			}
-
-			const script = document.createElement('script');
-			script.id = SCRIPT_ID;
-			script.src = SCRIPT_SRC;
-			script.async = true;
-			script.onload = () => resolve();
-			script.onerror = () => reject(new Error('Failed to load Turnstile script'));
-			document.head.appendChild(script);
-		});
+		try {
+			await loadScript();
+			if (generation !== attempt) return;
+			if (!window.turnstile) return fail();
+			widgetSize = getTurnstileSize(container.clientWidth);
+			widgetId = window.turnstile.render(container, {
+				sitekey: siteKey,
+				size: widgetSize,
+				theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+				callback: (token: string) => {
+					if (generation !== attempt) return;
+					failed = false;
+					onVerified(token);
+				},
+				'expired-callback': () => {
+					if (generation === attempt) onVerified('');
+				},
+				'error-callback': fail
+			});
+		} catch {
+			fail();
+		}
 	}
 
 	onMount(() => {
-		let aborted = false;
-		const timeout = setTimeout(() => {
-			if (!widgetId && !aborted) {
-				onError?.();
-			}
-		}, LOAD_TIMEOUT_MS);
-
-		async function init() {
-			try {
-				await loadScript();
-				if (!aborted) renderWidget();
-			} catch {
-				if (!aborted) onError?.();
-			}
-		}
-
-		init();
-
-		const resizeObserver = new ResizeObserver(replaceIfTooNarrow);
-		if (container) resizeObserver.observe(container);
-
+		resetRef(reset);
+		void renderWidget();
+		// Keep compact widgets on wider screens to preserve the verified token.
+		const resizeObserver = new ResizeObserver(() => {
+			if (
+				widgetId !== undefined &&
+				widgetSize === 'flexible' &&
+				getTurnstileSize(container.clientWidth) === 'compact'
+			)
+				void renderWidget();
+		});
+		resizeObserver.observe(container);
 		return () => {
-			aborted = true;
 			resizeObserver.disconnect();
-			clearTimeout(timeout);
-			if (widgetId && window.turnstile) {
-				window.turnstile.remove(widgetId);
-			}
+			removeWidget();
 		};
 	});
 </script>
 
 <div class="w-full min-w-0 text-center" bind:this={container}></div>
+{#if failed}
+	<Alert.Root variant="destructive" class="flex flex-wrap items-center justify-between gap-2">
+		<Alert.Description>{m.auth_captcha_error()}</Alert.Description>
+		<Button type="button" variant="outline" onclick={renderWidget}>{m.error_tryAgain()}</Button>
+	</Alert.Root>
+{/if}

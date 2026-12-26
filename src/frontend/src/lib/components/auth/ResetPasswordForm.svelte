@@ -29,6 +29,7 @@
 	let confirmPassword = $state('');
 	let isLoading = $state(false);
 	let newPasswordInput = $state<HTMLInputElement | null>(null);
+	let confirmPasswordInput = $state<HTMLInputElement | null>(null);
 	let isSuccess = $state(false);
 	let isLinkInvalid = $state(false);
 	let submitError = $state('');
@@ -70,6 +71,7 @@
 		if (newPassword !== confirmPassword) {
 			fieldErrors = { confirmPassword: m.auth_resetPassword_mismatch() };
 			fieldShakes.triggerFields(['confirmPassword']);
+			confirmPasswordInput?.focus();
 			return;
 		}
 
@@ -82,6 +84,7 @@
 				onValidationError(errors) {
 					fieldErrors = localizePasswordErrors(errors);
 					fieldShakes.triggerFields(Object.keys(errors));
+					newPasswordInput?.focus();
 				}
 			}
 		);
@@ -111,7 +114,7 @@
 				<h1 class="text-2xl font-bold tracking-tight">
 					{m.auth_resetPassword_alreadySignedInTitle()}
 				</h1>
-				<p class="text-sm text-balance text-muted-foreground">
+				<p class="text-sm text-balance wrap-anywhere text-muted-foreground">
 					{invited
 						? m.auth_resetPassword_alreadySignedInInvitedDescription({
 								email: user.email
@@ -128,7 +131,7 @@
 						: m.auth_resetPassword_signOutAndContinue()}
 				</Button>
 				<Button href={resolve(routes.dashboard)} variant="outline" class="min-h-11 w-full">
-					{m.auth_resetPassword_goToDashboard()}
+					{m.auth_goHome()}
 				</Button>
 			</div>
 		</div>
@@ -193,7 +196,10 @@
 						autocomplete="new-password"
 						required
 						bind:ref={newPasswordInput}
-						oninput={() => delete fieldErrors.newPassword}
+						oninput={() => {
+							delete fieldErrors.newPassword;
+							delete fieldErrors.confirmPassword;
+						}}
 						bind:value={newPassword}
 						class={cn(fieldShakes.class('newPassword'))}
 						aria-invalid={!!fieldErrors.newPassword}
@@ -212,6 +218,8 @@
 						type="password"
 						autocomplete="new-password"
 						required
+						bind:ref={confirmPasswordInput}
+						oninput={() => delete fieldErrors.confirmPassword}
 						bind:value={confirmPassword}
 						class={cn(fieldShakes.class('confirmPassword'))}
 						aria-invalid={!!fieldErrors.confirmPassword}

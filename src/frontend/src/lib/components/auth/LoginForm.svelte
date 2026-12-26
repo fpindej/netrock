@@ -200,7 +200,7 @@
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}
 					{:else}
 						{#if $submitting}
-							<Loader2 class="me-2 h-4 w-4 animate-spin" />
+							<Loader2 class="me-2 h-4 w-4 motion-safe:animate-spin" />
 						{/if}
 						{isApiOnline ? m.auth_login_submit() : m.auth_login_apiOffline()}
 					{/if}

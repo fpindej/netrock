@@ -35,7 +35,7 @@
 		SPA: true,
 		validators: zod(registerSchema),
 		async onUpdate({ form }) {
-			if (!form.valid || cooldown.active) return;
+			if (!form.valid || cooldown.active || !captchaToken) return;
 
 			try {
 				const { response, error: apiError } = await browserClient.POST('/api/auth/register', {
@@ -231,7 +231,6 @@
 			<TurnstileWidget
 				siteKey={turnstileSiteKey}
 				onVerified={(t) => (captchaToken = t)}
-				onError={() => toast.error(m.auth_captcha_error())}
 				resetRef={(fn) => (resetCaptcha = fn)}
 			/>
 
@@ -244,7 +243,7 @@
 					{m.common_waitSeconds({ seconds: cooldown.remaining })}
 				{:else}
 					{#if $submitting}
-						<Loader2 class="me-2 h-4 w-4 animate-spin" />
+						<Loader2 class="me-2 h-4 w-4 motion-safe:animate-spin" />
 					{/if}
 					{m.auth_register_submit()}
 				{/if}
