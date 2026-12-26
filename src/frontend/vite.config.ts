@@ -70,6 +70,7 @@ export default defineConfig({
 						'@lucide/svelte/icons/circle',
 						'@lucide/svelte/icons/ellipsis',
 						'@lucide/svelte/icons/minus',
+						'@lucide/svelte/icons/panel-left',
 						'@lucide/svelte/icons/x',
 						'bits-ui',
 						'openapi-fetch',

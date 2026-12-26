@@ -13,13 +13,14 @@
 	--secondary-foreground: var(--foreground);
 	--accent-foreground: var(--primary);
 	--ring: var(--primary);
-	/* The sidebar sits on the page canvas behind a hairline; the current item gets a quiet tint
-	   and keeps the accent for its icon (AppSidebar), so accent stays rare. */
+	/* The sidebar sits on the page canvas behind a hairline. Hover tints rows with --muted; the
+	   current item takes the stronger --border tint plus a primary bar and icon (AppSidebar), so
+	   accent stays rare but the current page reads at a glance. */
 	--sidebar-background: var(--background);
 	--sidebar-foreground: var(--foreground);
 	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: var(--primary-foreground);
-	--sidebar-accent: var(--muted);
+	--sidebar-accent: var(--border);
 	--sidebar-accent-foreground: var(--foreground);
 	--sidebar-border: var(--border);
 	--sidebar-ring: var(--ring);

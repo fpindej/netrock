@@ -42,8 +42,10 @@
 			data-mobile="true"
 			class="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
 			style="--sidebar-width: {SIDEBAR_WIDTH_MOBILE};"
+			onCloseAutoFocus={sidebar.handleMobileCloseAutoFocus}
 			{side}
 		>
+			<!-- Project divergence: onCloseAutoFocus runs closeMobileThen callbacks (context.svelte.ts). -->
 			<Sheet.Header class="sr-only">
 				<Sheet.Title>{m.commandPalette_navigation()}</Sheet.Title>
 				<Sheet.Description>{m.nav_sidebarDescription()}</Sheet.Description>

@@ -6,7 +6,9 @@ import { vi } from 'vitest';
 
 vi.mock('$app/navigation', () => ({
 	goto: vi.fn(),
-	refreshAll: vi.fn()
+	refreshAll: vi.fn(),
+	beforeNavigate: vi.fn(),
+	afterNavigate: vi.fn()
 }));
 
 // Mirrors Kit 3 `resolve` for the pathnames the app passes: the root prefix is added

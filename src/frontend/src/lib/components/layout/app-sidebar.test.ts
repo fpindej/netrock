@@ -56,11 +56,30 @@ describe('AppSidebar', () => {
 		expect(body.match(/aria-current="page"/g)).toHaveLength(1);
 		expect(body).toMatch(/<a[^>]*href="\/settings"[^>]*aria-current="page"/);
 		expect(body).toContain('<span class="sr-only">Account menu</span>');
-		expect(body).toContain('test@example.com');
+		// The display name, not the username, labels the account row.
+		expect(body).toContain('Test User');
 	});
 
 	it('names the toggle in Czech', () => {
 		overwriteGetLocale(() => 'cs');
 		expect(renderSidebar()).toContain('Přepnout postranní panel');
+	});
+
+	it('marks the current page with a start bar that also shows in the collapsed rail', () => {
+		const body = renderSidebar([], '/settings');
+		expect(body).toContain('data-[active=true]:before:bg-primary');
+		expect(body).toContain('data-[active=true]:before:start-0');
+	});
+
+	it('hides keyboard hints in the drawer and on a coarse pointer', () => {
+		const kbd = /<kbd class="([^"]*)"/.exec(renderSidebar());
+		expect(kbd?.[1]).toContain('in-data-[mobile=true]:hidden');
+		expect(kbd?.[1]).toContain('pointer-coarse:hidden');
+	});
+
+	it('keeps language and theme out of the collapsed rail', () => {
+		expect(renderSidebar()).toMatch(
+			/class="flex shrink-0 items-center group-data-\[collapsible=icon\]:hidden"/
+		);
 	});
 });

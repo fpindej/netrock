@@ -169,6 +169,16 @@ describe.each(paletteIds)('%s contrast', (palette) => {
 		for (const fill of ['primary', 'destructive', 'warning', 'success', 'sidebar-accent']) {
 			check(`${fill}-foreground`, fill);
 		}
+		// Sidebar: the current item's label, icon and start bar stay legible on its tint, and the
+		// tint reads as stronger than the hover tint (--muted) against the sidebar canvas.
+		check('sidebar-foreground', 'sidebar-accent');
+		check('primary', 'sidebar-accent', 3);
+		check('primary', 'sidebar-background', 3);
+		const canvas = luminance(token('sidebar-background'));
+		expect(
+			contrast(luminance(token('sidebar-accent')), canvas),
+			'current item tint against hover tint'
+		).toBeGreaterThan(contrast(luminance(token('muted')), canvas));
 	});
 
 	it.each(['light', 'dark'] as const)(

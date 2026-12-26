@@ -52,6 +52,27 @@ class SidebarState {
 		this.openMobile = value;
 	};
 
+	// Project divergence from upstream: close the mobile sheet, then run `then` once the sheet has
+	// restored focus to its trigger. Navigation uses it to move focus to the new page, and dialogs
+	// opened from the sheet (help, search) open only then, so they return focus to the trigger.
+	#afterMobileClose: (() => void) | null = null;
+
+	closeMobileThen = (then: () => void) => {
+		if (!this.openMobile) {
+			then();
+			return;
+		}
+		this.#afterMobileClose = then;
+		this.openMobile = false;
+	};
+
+	/** `onCloseAutoFocus` of the mobile sheet: lets the default focus restore run, then the callback. */
+	handleMobileCloseAutoFocus = () => {
+		const then = this.#afterMobileClose;
+		this.#afterMobileClose = null;
+		if (then) setTimeout(then);
+	};
+
 	toggle = () => {
 		return this.#isMobile.current ? (this.openMobile = !this.openMobile) : this.setOpen(!this.open);
 	};

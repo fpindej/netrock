@@ -14,9 +14,13 @@
 	aria-hidden="true"
 	class="flex h-12 w-16 shrink-0 overflow-hidden rounded-md border border-border bg-background @xl:h-24 @xl:w-full"
 >
-	<span class="flex w-1/4 flex-col gap-1 border-e border-border bg-card p-1 @xl:gap-2 @xl:p-2">
+	<!-- Mirrors the app sidebar: canvas background behind a hairline, the current item as a
+	     --sidebar-accent tint with a primary start bar. -->
+	<span class="flex w-1/4 flex-col gap-1 border-e border-border bg-sidebar p-1 @xl:gap-2 @xl:p-2">
 		<span class="h-1.5 w-1/2 rounded-sm bg-primary @xl:h-2"></span>
-		<span class="h-1.5 rounded-sm bg-accent @xl:h-3"></span>
+		<span class="flex h-1.5 overflow-hidden rounded-sm bg-sidebar-accent @xl:h-3">
+			<span class="w-0.5 bg-primary"></span>
+		</span>
 		<span class="h-1 rounded-sm bg-muted-foreground/30"></span>
 	</span>
 	<span class="flex flex-1 flex-col gap-1 p-1.5 @xl:gap-2 @xl:p-3">
