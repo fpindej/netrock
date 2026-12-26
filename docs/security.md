@@ -258,6 +258,8 @@ The backend validates every request with FluentValidation, even when the fronten
 
 - **Audit trail.** Append-only `audit.AuditEvents` with JSONB metadata records logins, registration, password, role, OAuth and 2FA changes, and admin actions (constants in `AuditActions.cs`). Platform actions (job management, OAuth provider configuration, turning the help assistant on or off) record their actor and `authorityScope: "platform"`. A client that disconnects early cannot stop an event from being written, and an early disconnect during a two-factor attempt still counts towards the attempt limit.
 - **Soft delete is opt-in.** `BaseEntity` gives entities you add soft-delete and audit fields (`CreatedAt/By`, `UpdatedAt/By`, `DeletedAt/By`) via an interceptor and query filter. No shipped entity uses it yet; users are hard-deleted and audit rows survive (no foreign key).
+- **Restore keeps other filters active.** `BaseEntityConfiguration<T>` names the deletion filter `SoftDelete`. Give each additional [EF Core filter](https://learn.microsoft.com/en-us/ef/core/querying/filters) its own name. Use the repository to restore a single row. Filters alone cannot authorize detached or bulk writes.
+- **Upgrading custom filters.** Split any anonymous combined predicate into separate named filters and let the base class handle deletion. EF rejects mixed named and anonymous filters. Calling `IgnoreQueryFilters()` without names would remove all visibility restrictions.
 - **Dev config stripping.** `appsettings.Development.json` and `appsettings.Testing.json` are excluded from production Docker images.
 
 ### Data Protection key ring
