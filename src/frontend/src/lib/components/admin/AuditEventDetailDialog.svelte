@@ -81,7 +81,7 @@
 
 				<div class="flex items-center justify-between gap-4">
 					<span class="text-sm text-muted-foreground">{m.audit_detail_timestamp()}</span>
-					<span class="text-sm">{formatAuditDateFull(event.createdAt)}</span>
+					<span class="text-sm">{formatAuditDateFull(event.createdAt, 'UTC')}</span>
 				</div>
 
 				{#if showActor}

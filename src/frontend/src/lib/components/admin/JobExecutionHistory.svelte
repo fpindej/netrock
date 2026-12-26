@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { EmptyState } from '#lib/components/common';
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
@@ -137,7 +138,8 @@
 		class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
 		onCloseAutoFocus={(event) => {
 			event.preventDefault();
-			opener?.focus({ preventScroll: true });
+			if (opener?.isConnected) opener.focus({ preventScroll: true });
+			else focusPage();
 		}}
 	>
 		{#if selected?.error}

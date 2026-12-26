@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { EmptyState } from '#lib/components/common';
 	import { Timeline, TimelineItem } from '#lib/components/ui/timeline';
 	import { History, SearchX } from '@lucide/svelte';
@@ -25,7 +26,10 @@
 	let dialogOpen = $state(false);
 
 	$effect(() => {
-		if (!selectedEvent) dialogOpen = false;
+		if (!selectedEvent && dialogOpen) {
+			dialogOpen = false;
+			focusPage();
+		}
 	});
 
 	function openDetail(event: AuditEvent): void {
@@ -56,6 +60,6 @@
 		bind:open={dialogOpen}
 		showActor
 		{linkUsers}
-		returnFocus={() => opener?.focus({ preventScroll: true })}
+		returnFocus={() => (opener?.isConnected ? opener.focus({ preventScroll: true }) : focusPage())}
 	/>
 {/if}

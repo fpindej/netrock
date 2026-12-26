@@ -26,7 +26,7 @@
 	<TimelineContent
 		class="flex-1"
 		title={getAuditActionLabel(event.action)}
-		timestamp={formatAuditDate(event.createdAt)}
+		timestamp={formatAuditDate(event.createdAt, 'UTC')}
 		description={getAuditDescription(event.action, event.metadata)}
 	>
 		{#if showActor}

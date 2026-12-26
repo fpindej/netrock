@@ -46,11 +46,14 @@
 			? getAuditTrailRestriction(timeline.failure.code)
 			: null;
 	});
-	let selectedEvent = $state<AuditEvent | null>(null);
+	let selectedId = $state<string | null>(null);
+	let selectedEvent = $derived(
+		canView ? (timeline.events.find((event) => event.id === selectedId) ?? null) : null
+	);
 	let dialogOpen = $state(false);
 
 	function openDetail(event: AuditEvent): void {
-		selectedEvent = event;
+		selectedId = event.id;
 		dialogOpen = true;
 	}
 
@@ -63,9 +66,9 @@
 
 	$effect(() => {
 		// The dialog must not outlive the trail it was opened from
-		if (timeline.events.length === 0) {
+		if (!selectedEvent) {
 			dialogOpen = false;
-			selectedEvent = null;
+			selectedId = null;
 		}
 	});
 </script>
