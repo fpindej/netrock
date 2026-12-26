@@ -383,7 +383,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 
 ### Security stamp validation
 
-- The access token carries a SHA-256 hash of the security stamp. JWT validation reads the current stamp from PostgreSQL by account ID on each authenticated request. A missing account or empty stamp fails authentication. A rotation committed before this read invalidates earlier access tokens on every updated instance.
+- The access token carries a SHA-256 hash of the security stamp and the sign-in's session ID. On each authenticated request, one PostgreSQL query checks the account's current stamp and its unexpired, unrevoked session. A missing account or session, an empty stamp or a mismatch fails authentication. A rotation committed before this read invalidates earlier access tokens on every updated instance.
 - Changing a role's permissions or scope rotates its holders' stamps in the same transaction.
 - Holders rotate in chunks, each read right before saving, so routine concurrent row changes (a failed login, for example) only retry that chunk and cannot block a change to a widely held role.
 - Persistent conflicts retry the whole change from fresh rows. After the last attempt, set-permissions returns `roles_permissions_update_conflict` with nothing changed, and the startup seeder aborts naming the role.
@@ -394,6 +394,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 <summary>How rotation and revocation stay correct under concurrent requests</summary>
 
 - Claiming a token and inserting its successor share one transaction. Optimistic concurrency checks on `Used`, `Invalidated` and `ReissueCount` prevent two requests from both claiming the same token. Before commit, PostgreSQL takes a shared lock on the session. A changed binding or a revoked session rolls back both writes. Keep the token-before-session lock order when adding revocation paths.
+- After losing a claim, the server reloads the parent and checks the session binding again before deciding whether to issue a sibling or revoke sessions for theft. Replaying a token without a matching session cannot sign the user out of a newer session.
 - A lost commit response triggers a check for the exact successor, including its hash, account and session ID. An already committed successor does not consume another sibling slot. The server withholds credentials if verification finds that the successor or session is no longer usable.
 - Revocation cannot be aborted by a client disconnect: it observes no cancellation token and rotates the stamp on the database context, not through `UserManager` (which does not retry conflicts, and cancels on `RequestAborted` if you register `AspNetUserManager`).
 - Stamp rotation runs even if token invalidation fails, retries on conflicts, and fails loudly (logged and thrown). A request already past token validation needs separate checks before sensitive work.

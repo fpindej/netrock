@@ -259,9 +259,11 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     }
 
     [PostgresTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Refresh_FamilyWithoutSessionRecord_DeniedWithoutWritingSessions(bool legacyNullSessionId)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Refresh_FamilyWithoutSessionRecord_DeniedWithoutWritingSessions(bool legacyNullSessionId, bool replay)
     {
         await using var database = await CreateDatabaseAsync();
         Guid? sessionId = legacyNullSessionId ? null : Guid.NewGuid();
@@ -273,6 +275,8 @@ public sealed class SessionPersistencePostgresTests : IDisposable
                 SessionId = sessionId,
                 Token = HashHelper.Sha256("pre-table"),
                 UserId = _userId,
+                IsUsed = replay,
+                UsedAt = replay ? _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-5) : null,
                 CreatedAt = _timeProvider.GetUtcNow().UtcDateTime.AddHours(-1),
                 ExpiredAt = _timeProvider.GetUtcNow().UtcDateTime.AddDays(1)
             });
@@ -286,7 +290,9 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         await using var read = database.CreateContext();
         Assert.Empty(await read.Set<UserSession>().ToListAsync());
         var parent = await read.RefreshTokens.SingleAsync();
-        Assert.False(parent.IsUsed);
+        Assert.Equal(replay, parent.IsUsed);
+        Assert.False(parent.IsInvalidated);
+        Assert.Equal(Stamp, (await ReadUserAsync(read)).SecurityStamp);
         Assert.Equal(sessionId, parent.SessionId);
     }
 
