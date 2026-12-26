@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { AssistantConfiguration, AssistantSwitchCard } from '#lib/components/assistant';
+	import { PageHeader } from '#lib/components/common';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
 
@@ -16,5 +17,8 @@
 		<AssistantConfiguration settings={data.settings} config={data.settings.configuration} />
 	{/key}
 {:else}
-	<AssistantSwitchCard settings={data.settings} />
+	<div class="workspace-canvas">
+		<PageHeader title={m.admin_assistant_title()} description={m.admin_assistant_description()} />
+		<div class="max-w-3xl"><AssistantSwitchCard settings={data.settings} /></div>
+	</div>
 {/if}

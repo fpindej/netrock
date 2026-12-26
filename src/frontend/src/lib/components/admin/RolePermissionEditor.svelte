@@ -38,7 +38,7 @@
 <div class="space-y-6">
 	{#each permissionGroups as group (group.category)}
 		<div>
-			<h4 class="mb-3 text-sm font-semibold">{group.category}</h4>
+			<h3 class="mb-3 text-sm font-semibold">{group.category}</h3>
 			<div class="grid gap-3 sm:grid-cols-2">
 				{#each group.permissions as permission (permission)}
 					{@const unheld = isUnheld(permission)}

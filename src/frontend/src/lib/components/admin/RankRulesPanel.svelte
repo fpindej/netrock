@@ -22,7 +22,7 @@
 
 <Card.Root class={cn('self-start', className)}>
 	<Card.Header class="pb-3">
-		<h4 class="font-semibold">{m.admin_roles_howRanksWork()}</h4>
+		<h2 class="font-semibold">{m.admin_roles_howRanksWork()}</h2>
 	</Card.Header>
 	<Card.Content>
 		<ul class="space-y-3 text-sm">

@@ -11,10 +11,11 @@
 	}: WithElementRef<HTMLAttributes<HTMLHeadingElement>> = $props();
 </script>
 
-<h5
+<!-- NETrock page sections follow the page h1. -->
+<h2
 	bind:this={ref}
 	class={cn('mb-1 leading-none font-medium tracking-tight', className)}
 	{...restProps}
 >
 	{@render children?.()}
-</h5>
+</h2>

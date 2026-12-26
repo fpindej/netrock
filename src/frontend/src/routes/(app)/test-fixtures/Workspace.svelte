@@ -1,6 +1,9 @@
 <script lang="ts">
 	import type { User, AdminUser } from '#lib/types';
 	import { getLocale } from '#lib/paraglide/runtime';
+	import Profile from '../profile/+page.svelte';
+	import Settings from '../settings/+page.svelte';
+	import { page } from '$app/state';
 	import Layout from '../+layout.svelte';
 	import Home from '../dashboard/+page.svelte';
 	import Users from '../admin/users/+page.svelte';
@@ -35,7 +38,9 @@
 </script>
 
 <Layout {data}>
-	{#if rows}
+	{#if page.url.pathname === '/profile'}<Profile
+			{data}
+		/>{:else if page.url.pathname === '/settings'}<Settings {data} />{:else if rows}
 		<Users {data} />
 	{:else}
 		<Home {data} />

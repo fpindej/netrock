@@ -28,8 +28,6 @@
 	"admin_users_searchPlaceholder": "Hledat podle jména nebo e-mailu...",
 	"admin_users_searchByNamePlaceholder": "Hledat podle jména...",
 	"admin_users_noResults": "Žádní uživatelé nenalezeni.",
-	"admin_users_email": "E-mail",
-	"admin_users_name": "Jméno",
 	"admin_users_roles": "Role",
 	"admin_users_status": "Stav",
 	"admin_users_active": "Aktivní",
