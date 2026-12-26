@@ -21,7 +21,7 @@ internal static class RefreshTokenRevocationExtensions
     private const int MaxAttempts = 3;
 
     /// <summary>
-    /// Maximum number of bulk update passes in the fallback before giving up and logging an error.
+    /// Maximum number of bulk update passes in the fallback before a final check for live tokens.
     /// </summary>
     private const int MaxBulkPasses = 5;
 
@@ -34,13 +34,17 @@ internal static class RefreshTokenRevocationExtensions
     extension(MyProjectDbContext dbContext)
     {
         /// <summary>
-        /// Revokes every session of a user: invalidates all refresh tokens and open two-factor challenges, then
-        /// rotates the security stamp (invalidating all access tokens) and evicts the cached stamp.
+        /// Revokes every session of a user: invalidates all refresh tokens and open two-factor challenges, marks every
+        /// <see cref="UserSession"/> record of the account revoked, then rotates the security stamp (invalidating all
+        /// access tokens) and evicts the cached stamp. The invalidation runs again after the rotation.
         /// <para>
         /// A sign-in that read the user before the rotation cannot outlive this. If the rotation came first,
         /// <see cref="SignInIssuanceExtensions"/> rejects it. If its token was saved first, the invalidation that
         /// follows the rotation finds it. That token may already have been refreshed into an access token with the new
-        /// stamp, so the stamp is then rotated once more.
+        /// stamp, so the stamp is then rotated once more. Both passes mark session records, so a session saved between
+        /// them is marked by the second. A sign-in that authenticated after the first rotation may commit its session
+        /// between the second pass's token update and its session update: that session is marked revoked, and
+        /// the follow-up token pass targets only revoked families and forces another rotation if it finds any.
         /// </para>
         /// <para>
         /// Fails safe: every step runs in a <c>finally</c> block, so a failure in one never skips the next. Pending
@@ -52,14 +56,16 @@ internal static class RefreshTokenRevocationExtensions
         /// </para>
         /// </summary>
         /// <param name="userId">The user whose sessions should be revoked.</param>
-        /// <param name="hybridCache">Cache holding the security stamp used by JWT validation.</param>
+        /// <param name="hybridCache">Cache for evicting legacy stamp entries. JWT validation reads the database.</param>
+        /// <param name="timeProvider">Clock for <see cref="UserSession.RevokedAt"/>.</param>
         /// <param name="logger">Logger for fallback and failure paths.</param>
         /// <exception cref="InvalidOperationException">The security stamp could not be rotated.</exception>
-        public async Task RevokeUserSessionsAsync(Guid userId, HybridCache hybridCache, ILogger logger)
+        public async Task RevokeUserSessionsAsync(Guid userId, HybridCache hybridCache, TimeProvider timeProvider,
+            ILogger logger)
         {
             try
             {
-                await dbContext.InvalidateIssuedAsync(userId, logger);
+                await dbContext.InvalidateIssuedAsync(userId, timeProvider, logger);
             }
             finally
             {
@@ -72,7 +78,7 @@ internal static class RefreshTokenRevocationExtensions
                     var rotateAgain = true;
                     try
                     {
-                        rotateAgain = await dbContext.InvalidateIssuedAsync(userId, logger);
+                        rotateAgain = await dbContext.InvalidateIssuedAsync(userId, timeProvider, logger);
                     }
                     finally
                     {
@@ -86,15 +92,16 @@ internal static class RefreshTokenRevocationExtensions
         }
 
         /// <summary>
-        /// Invalidates the user's refresh tokens and closes their open two-factor challenges, the second even if the
-        /// first fails.
+        /// Invalidates the user's refresh tokens, closes their open two-factor challenges and marks their session records
+        /// revoked, each step even if an earlier one fails.
         /// </summary>
         /// <returns><c>true</c> if there were active refresh tokens.</returns>
-        private async Task<bool> InvalidateIssuedAsync(Guid userId, ILogger logger)
+        private async Task<bool> InvalidateIssuedAsync(Guid userId, TimeProvider timeProvider, ILogger logger)
         {
+            var hadActiveTokens = false;
             try
             {
-                return await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
+                hadActiveTokens = await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
             }
             catch (Exception ex)
             {
@@ -106,8 +113,77 @@ internal static class RefreshTokenRevocationExtensions
             finally
             {
                 dbContext.DetachPendingRefreshTokenEdits();
-                await dbContext.InvalidateTwoFactorChallengesAsync(userId);
+                try
+                {
+                    await dbContext.InvalidateTwoFactorChallengesAsync(userId);
+                }
+                finally
+                {
+                    hadActiveTokens |= await dbContext.RevokeSessionRecordsAsync(userId, timeProvider, logger);
+                }
             }
+
+            return hadActiveTokens;
+        }
+
+        /// <summary>
+        /// Marks the user's session records revoked, then invalidates any token still live in a revoked session.
+        /// </summary>
+        /// <returns><c>true</c> if a live token of a revoked session had to be invalidated.</returns>
+        private async Task<bool> RevokeSessionRecordsAsync(Guid userId, TimeProvider timeProvider, ILogger logger)
+        {
+            try
+            {
+                await dbContext.RevokeUserSessionRecordsAsync(userId, timeProvider.GetUtcNow().UtcDateTime);
+                // A sign-in may have committed between token invalidation and marking its session.
+                // Recheck only revoked families so a later valid sign-in stays active.
+                return await dbContext.InvalidateRefreshTokensAsync(userId, logger, revokedSessionsOnly: true);
+            }
+            catch (Exception ex)
+            {
+                // Log here: if a later step throws too, its exception replaces this one.
+                logger.LogError(ex, "Session record revocation failed for user {TargetUserId}", userId);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Sets <see cref="UserSession.RevokedAt"/> on every session record of the user that has none, whether or not the
+        /// session still has a live refresh token. Not cancellable.
+        /// <para>
+        /// Keyed on the account, never on observed tokens: a session whose tokens expired, were cleaned up or were
+        /// already invalidated is still marked. Records that already carry a revocation keep their first timestamp, so
+        /// a retry or a repeated revocation never moves it. The update is unconditional (no concurrency token), so
+        /// concurrent refreshes cannot hold it off. Families without a record (issued before the table existed, or
+        /// without a session ID) have nothing to mark.
+        /// </para>
+        /// </summary>
+        /// <param name="userId">The account whose sessions are revoked.</param>
+        /// <param name="revokedAt">The revocation time (UTC) from the injected clock.</param>
+        public async Task RevokeUserSessionRecordsAsync(Guid userId, DateTime revokedAt)
+        {
+            var open = dbContext.Set<UserSession>().Where(session => session.UserId == userId && session.RevokedAt == null);
+
+            if (dbContext.Database.IsRelational())
+            {
+                await open.ExecuteUpdateAsync(
+                    setters => setters.SetProperty(session => session.RevokedAt, revokedAt), CancellationToken.None);
+                return;
+            }
+
+            // The InMemory test provider has no bulk updates
+            var sessions = await open.ToListAsync(CancellationToken.None);
+            if (sessions.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var session in sessions)
+            {
+                session.RevokedAt = revokedAt;
+            }
+
+            await dbContext.SaveChangesAsync(CancellationToken.None);
         }
 
         /// <summary>
@@ -184,7 +260,7 @@ internal static class RefreshTokenRevocationExtensions
         /// If conflicts persist for <see cref="MaxAttempts"/> attempts, the method logs an error and falls back to
         /// unconditional bulk <c>UPDATE</c>s. Under READ COMMITTED a single bulk statement can miss a token committed
         /// while it waited for a row lock, so the update is repeated until it affects no rows (at most
-        /// <see cref="MaxBulkPasses"/> passes; hitting the cap is logged as an error).
+        /// <see cref="MaxBulkPasses"/> passes, then fail if any matching tokens remain).
         /// </para>
         /// <para>
         /// On any exception, pending refresh token edits are detached before rethrowing so they cannot leak into a
@@ -195,11 +271,21 @@ internal static class RefreshTokenRevocationExtensions
         /// <param name="userId">The user whose refresh tokens should be invalidated.</param>
         /// <param name="logger">Logger for the persistent-conflict fallback.</param>
         /// <returns><c>true</c> if there were active tokens to invalidate.</returns>
-        public async Task<bool> InvalidateUserRefreshTokensAsync(Guid userId, ILogger logger)
+        public Task<bool> InvalidateUserRefreshTokensAsync(Guid userId, ILogger logger) =>
+            dbContext.InvalidateRefreshTokensAsync(userId, logger, revokedSessionsOnly: false);
+
+        private async Task<bool> InvalidateRefreshTokensAsync(Guid userId, ILogger logger, bool revokedSessionsOnly)
         {
+            var live = dbContext.RefreshTokens.Where(t => t.UserId == userId && !t.IsInvalidated);
+            if (revokedSessionsOnly)
+            {
+                live = live.Where(t => dbContext.Set<UserSession>().Any(s =>
+                    s.Id == t.SessionId && s.UserId == userId && s.RevokedAt != null));
+            }
+
             try
             {
-                if (await dbContext.TryInvalidateTrackedAsync(userId) is { } hadActiveTokens)
+                if (await dbContext.TryInvalidateTrackedAsync(live) is { } hadActiveTokens)
                 {
                     return hadActiveTokens;
                 }
@@ -208,7 +294,7 @@ internal static class RefreshTokenRevocationExtensions
                     "Refresh token revocation for user {TargetUserId} kept conflicting with concurrent refreshes, falling back to a bulk update",
                     userId);
 
-                await dbContext.InvalidateInBulkAsync(userId, logger);
+                await dbContext.InvalidateInBulkAsync(live, userId, logger);
                 return true;
             }
             catch
@@ -238,13 +324,11 @@ internal static class RefreshTokenRevocationExtensions
         /// <returns>
         /// Whether there were active tokens, or <c>null</c> when conflicts persisted for every attempt.
         /// </returns>
-        private async Task<bool?> TryInvalidateTrackedAsync(Guid userId)
+        private async Task<bool?> TryInvalidateTrackedAsync(IQueryable<RefreshToken> live)
         {
             for (var attempt = 1; attempt <= MaxAttempts; attempt++)
             {
-                var tokens = await dbContext.RefreshTokens
-                    .Where(rt => rt.UserId == userId && !rt.IsInvalidated)
-                    .ToListAsync(CancellationToken.None);
+                var tokens = await live.ToListAsync(CancellationToken.None);
 
                 if (tokens.Count == 0)
                 {
@@ -285,7 +369,7 @@ internal static class RefreshTokenRevocationExtensions
         /// <summary>
         /// Last-resort unconditional bulk invalidation, repeated until a pass affects no rows.
         /// </summary>
-        private async Task InvalidateInBulkAsync(Guid userId, ILogger logger)
+        private async Task InvalidateInBulkAsync(IQueryable<RefreshToken> live, Guid userId, ILogger logger)
         {
             foreach (var entry in dbContext.ChangeTracker.Entries<RefreshToken>().ToList())
             {
@@ -294,9 +378,7 @@ internal static class RefreshTokenRevocationExtensions
 
             for (var pass = 1; pass <= MaxBulkPasses; pass++)
             {
-                var affected = await dbContext.RefreshTokens
-                    .Where(rt => rt.UserId == userId && !rt.IsInvalidated)
-                    .ExecuteUpdateAsync(s => s.SetProperty(rt => rt.IsInvalidated, true), CancellationToken.None);
+                var affected = await live.ExecuteUpdateAsync(s => s.SetProperty(rt => rt.IsInvalidated, true), CancellationToken.None);
 
                 if (affected == 0)
                 {
@@ -304,9 +386,11 @@ internal static class RefreshTokenRevocationExtensions
                 }
             }
 
-            logger.LogError(
-                "Bulk refresh token revocation for user {TargetUserId} still found active tokens after the maximum number of passes",
-                userId);
+            if (await live.AnyAsync(CancellationToken.None))
+            {
+                logger.LogError("Refresh token revocation did not converge for user {TargetUserId}", userId);
+                throw new InvalidOperationException("Refresh token revocation did not converge.");
+            }
         }
 
         /// <summary>
@@ -320,7 +404,7 @@ internal static class RefreshTokenRevocationExtensions
         /// leaves refresh tokens valid, so a role change makes the user silently re-authenticate.
         /// </summary>
         /// <param name="userId">The user whose stamp should be rotated.</param>
-        /// <param name="hybridCache">Cache holding the security stamp used by JWT validation.</param>
+        /// <param name="hybridCache">Cache for evicting legacy stamp entries. JWT validation reads the database.</param>
         /// <param name="logger">Logger for the failure path.</param>
         /// <exception cref="InvalidOperationException">The stamp could not be rotated after all attempts.</exception>
         public async Task RotateSecurityStampAsync(Guid userId, HybridCache hybridCache, ILogger logger)

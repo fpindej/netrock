@@ -26,8 +26,8 @@ namespace MyProject.Component.Tests.Services;
 
 /// <summary>
 /// The admin lock against a real PostgreSQL database: the lockout, the stamp rotation and the revocation of refresh
-/// tokens and two-factor challenges commit together or not at all, a lost commit acknowledgement completes once, and
-/// a sign-in or refresh that overlaps the lock leaves no live session.
+/// tokens, two-factor challenges and session records commit together or not at all, a lost commit acknowledgement
+/// completes once, and a sign-in or refresh that overlaps the lock leaves no live session.
 /// </summary>
 public sealed class AdminLockPostgresTests : IDisposable
 {
@@ -40,6 +40,8 @@ public sealed class AdminLockPostgresTests : IDisposable
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid _callerId = Guid.NewGuid();
     private readonly Guid _targetId = Guid.NewGuid();
+    private readonly Guid _targetSessionId = Guid.NewGuid();
+    private readonly Guid _callerSessionId = Guid.NewGuid();
     private readonly ITemplatedEmailSender _templatedEmailSender = Substitute.For<ITemplatedEmailSender>();
     private readonly CapturingLogger<AdminService> _logger = new();
     private readonly TestMeterFactory _meterFactory = new();
@@ -68,6 +70,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             Assert.False((await verify.TwoFactorChallenges.SingleAsync()).IsUsed);
         }
 
+        await AssertNoSessionRecordRevokedAsync(database);
         await AssertAnnouncedAsync(database, 0);
         Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("has been locked out", StringComparison.Ordinal));
 
@@ -119,6 +122,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         await using var verify = database.CreateContext();
         Assert.Null((await verify.Users.SingleAsync(u => u.Id == _targetId)).LockoutEnd);
         Assert.False((await verify.RefreshTokens.SingleAsync()).IsInvalidated);
+        await AssertNoSessionRecordRevokedAsync(database);
         await AssertAnnouncedAsync(database, 0);
     }
 
@@ -161,7 +165,50 @@ public sealed class AdminLockPostgresTests : IDisposable
         Assert.Equal(OriginalStamp, user.SecurityStamp);
         Assert.False((await verify.RefreshTokens.SingleAsync()).IsInvalidated);
         Assert.False((await verify.TwoFactorChallenges.SingleAsync()).IsUsed);
+        await AssertNoSessionRecordRevokedAsync(database);
         await AssertAnnouncedAsync(database, 0);
+    }
+
+    [PostgresFact]
+    public async Task LockUser_SessionRecordRevocationFails_RollsEverythingBack()
+    {
+        await using var database = await SeedAsync();
+        var failure = new FailingCommandInterceptor("auth.\"Sessions\"");
+
+        await using (var context = database.CreateContext(failure))
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CreateService(context).LockUserAsync(_callerId, _targetId));
+        }
+
+        Assert.True(failure.Fired);
+        await using (var verify = database.CreateContext())
+        {
+            var stored = await verify.Users.SingleAsync(u => u.Id == _targetId);
+            Assert.Null(stored.LockoutEnd);
+            Assert.Equal(OriginalStamp, stored.SecurityStamp);
+            Assert.False((await verify.RefreshTokens.SingleAsync()).IsInvalidated);
+            Assert.False((await verify.TwoFactorChallenges.SingleAsync()).IsUsed);
+        }
+
+        await AssertNoSessionRecordRevokedAsync(database);
+        await AssertAnnouncedAsync(database, 0);
+    }
+
+    [PostgresFact]
+    public async Task LockUser_TransientSessionRecordFailure_RetriesAndCompletesOnce()
+    {
+        await using var database = await SeedAsync();
+        var failure = new FailingCommandInterceptor("auth.\"Sessions\"", transient: true);
+
+        await using (var context = database.CreateContext(failure))
+        {
+            Assert.True((await CreateService(context).LockUserAsync(_callerId, _targetId)).IsSuccess);
+        }
+
+        Assert.True(failure.Fired);
+        await AssertLockedWithoutLiveSessionAsync(database);
+        await AssertAnnouncedAsync(database, 1);
     }
 
     [PostgresFact]
@@ -237,12 +284,16 @@ public sealed class AdminLockPostgresTests : IDisposable
     public async Task LockUser_UnlockAfterLostAcknowledgement_DoesNotLockAgain()
     {
         await using var database = await SeedAsync();
+        var signInAfterUnlock = Guid.NewGuid();
         var interruption = new FailFirstCommitAfterSuccessInterceptor(async () =>
         {
             await using var other = database.CreateContext();
             await other.Users.Where(u => u.Id == _targetId).ExecuteUpdateAsync(setters => setters
                 .SetProperty(u => u.LockoutEnd, (DateTimeOffset?)null)
                 .SetProperty(u => u.SecurityStamp, "after-unlock"));
+            // The unlocked user signs in again before the retry: the retry must not revoke the new session
+            other.Add(NewSession(_targetId, signInAfterUnlock));
+            await other.SaveChangesAsync();
         });
         await using var context = database.CreateContext(interruption);
 
@@ -254,6 +305,9 @@ public sealed class AdminLockPostgresTests : IDisposable
         var user = await verify.Users.SingleAsync(u => u.Id == _targetId);
         Assert.Null(user.LockoutEnd);
         Assert.Equal("after-unlock", user.SecurityStamp);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime,
+            (await verify.Set<UserSession>().SingleAsync(s => s.Id == _targetSessionId)).RevokedAt);
+        Assert.Null((await verify.Set<UserSession>().SingleAsync(s => s.Id == signInAfterUnlock)).RevokedAt);
         await AssertAnnouncedAsync(database, 1);
     }
 
@@ -416,7 +470,7 @@ public sealed class AdminLockPostgresTests : IDisposable
 
     /// <summary>
     /// Stores an Admin caller holding <c>users.manage</c> and a lockable target with the User role, one live refresh
-    /// token and one open two-factor challenge.
+    /// token with its session record and one open two-factor challenge. The caller has a session record too.
     /// </summary>
     private async Task<IdentityPostgresDatabase> SeedAsync()
     {
@@ -425,7 +479,8 @@ public sealed class AdminLockPostgresTests : IDisposable
         context.Users.AddRange(CreateStoredUser(_callerId, "caller@example.com"),
             CreateStoredUser(_targetId, TargetEmail));
         context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _targetId, RoleId = database.UserRoleId });
-        context.RefreshTokens.Add(NewToken(_targetId, HashHelper.Sha256(RefreshTokenValue)));
+        context.RefreshTokens.Add(NewToken(_targetId, HashHelper.Sha256(RefreshTokenValue), _targetSessionId));
+        context.AddRange(NewSession(_targetId, _targetSessionId), NewSession(_callerId, _callerSessionId));
         var utcNow = _clock.GetUtcNow().UtcDateTime;
         context.TwoFactorChallenges.Add(new TwoFactorChallenge
         {
@@ -452,14 +507,23 @@ public sealed class AdminLockPostgresTests : IDisposable
         SecurityStamp = OriginalStamp
     };
 
-    private RefreshToken NewToken(Guid userId, string? hash = null) => new()
+    private RefreshToken NewToken(Guid userId, string? hash = null, Guid? sessionId = null) => new()
     {
         Id = Guid.NewGuid(),
         Token = hash ?? HashHelper.Sha256(Guid.NewGuid().ToString()),
         UserId = userId,
         CreatedAt = _clock.GetUtcNow().UtcDateTime,
         ExpiredAt = _clock.GetUtcNow().UtcDateTime.AddDays(7),
-        SessionId = Guid.NewGuid()
+        SessionId = sessionId ?? Guid.NewGuid()
+    };
+
+    private UserSession NewSession(Guid userId, Guid sessionId) => new()
+    {
+        Id = sessionId,
+        UserId = userId,
+        CreatedAt = _clock.GetUtcNow().UtcDateTime,
+        ExpiresAt = _clock.GetUtcNow().UtcDateTime.AddDays(7),
+        IsPersistent = false
     };
 
     private AdminService CreateService(MyProjectDbContext context) =>
@@ -507,6 +571,18 @@ public sealed class AdminLockPostgresTests : IDisposable
         Assert.NotEqual(OriginalStamp, stored.SecurityStamp);
         Assert.Empty(await verify.RefreshTokens.Where(t => !t.IsInvalidated).ToListAsync());
         Assert.Empty(await verify.TwoFactorChallenges.Where(c => !c.IsUsed).ToListAsync());
+        // Every session record of the target is revoked at the lock's time, and the caller's is untouched
+        var targetSessions = await verify.Set<UserSession>().Where(s => s.UserId == _targetId).ToListAsync();
+        Assert.Contains(targetSessions, s => s.Id == _targetSessionId);
+        Assert.All(targetSessions, s => Assert.Equal(_clock.GetUtcNow().UtcDateTime, s.RevokedAt));
+        Assert.Null((await verify.Set<UserSession>().SingleAsync(s => s.Id == _callerSessionId)).RevokedAt);
+    }
+
+    private static async Task AssertNoSessionRecordRevokedAsync(IdentityPostgresDatabase database)
+    {
+        await using var verify = database.CreateContext();
+        Assert.Equal(2, await verify.Set<UserSession>().CountAsync());
+        Assert.Empty(await verify.Set<UserSession>().Where(s => s.RevokedAt != null).ToListAsync());
     }
 
     private async Task AssertAnnouncedAsync(IdentityPostgresDatabase database, int count)

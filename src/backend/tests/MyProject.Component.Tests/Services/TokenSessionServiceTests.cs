@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -839,6 +840,42 @@ public class TokenSessionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RevokeUserTokens_InMemory_MarksSessionRecordsOnceAndOnlyForTheAccount()
+    {
+        var sessionId = await SeedTokenAsync(PresentedToken);
+        var otherUserId = Guid.NewGuid();
+        await using (var seed = CreateContext())
+        {
+            seed.Users.Add(new ApplicationUser { Id = otherUserId, UserName = "other@test.com" });
+            seed.AddRange(
+                new UserSession { Id = sessionId, UserId = _userId, CreatedAt = UtcNow, ExpiresAt = UtcNow.AddDays(1), IsPersistent = false },
+                new UserSession { Id = Guid.NewGuid(), UserId = otherUserId, CreatedAt = UtcNow, ExpiresAt = UtcNow.AddDays(1), IsPersistent = false });
+            await seed.SaveChangesAsync();
+        }
+
+        await CreateSut(CreateContext()).RevokeUserTokensAsync(_userId);
+        _timeProvider.Advance(TimeSpan.FromMinutes(1));
+        await CreateSut(CreateContext()).RevokeUserTokensAsync(_userId);
+
+        await using var read = CreateContext();
+        Assert.Equal(UtcNow.AddMinutes(-1), (await read.Set<UserSession>().SingleAsync(s => s.Id == sessionId)).RevokedAt);
+        Assert.Null((await read.Set<UserSession>().SingleAsync(s => s.UserId == otherUserId)).RevokedAt);
+        Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
+    }
+
+    [Fact]
+    public async Task RevokeUserTokens_InMemory_LegacyFamiliesWithoutRecords_WriteNoSessions()
+    {
+        await SeedTokenAsync(PresentedToken);
+
+        await CreateSut(CreateContext()).RevokeUserTokensAsync(_userId);
+
+        await using var read = CreateContext();
+        Assert.Empty(await read.Set<UserSession>().ToListAsync());
+        Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
+    }
+
+    [Fact]
     public async Task RevokeUserTokens_RotatesStampInIdentityFormat()
     {
         await CreateSut(CreateContext()).RevokeUserTokensAsync(_userId);
@@ -1011,6 +1048,54 @@ public class TokenSessionServiceTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task RevokeUserTokens_WhenBulkPassesCannotCatchUp_ReportsFailureAndStillRotatesStamp()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var original = await SeedSessionAsync(database);
+        var conflicts = new ConcurrentWriteInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            await other.RefreshTokens.Where(t => t.Id == original.Id)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.ReissueCount, t => t.ReissueCount + 1));
+        }, fireEverySave: true);
+        var signIns = new AfterTokenBulkUpdate(async () =>
+        {
+            await using var other = database.CreateContext();
+            other.RefreshTokens.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = _userId,
+                Token = Guid.NewGuid().ToString(),
+                CreatedAt = UtcNow,
+                ExpiredAt = UtcNow.AddDays(1)
+            });
+            await other.SaveChangesAsync();
+        });
+        await using var context = database.CreateContext(conflicts, signIns);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => CreateSut(context).RevokeUserTokensAsync(_userId));
+
+        Assert.Contains("did not converge", error.Message);
+        await using var verify = database.CreateContext();
+        Assert.NotEqual(OriginalStamp, (await verify.Users.SingleAsync()).SecurityStamp);
+        Assert.Empty(await verify.RefreshTokens.Where(t => !t.IsInvalidated).ToListAsync());
+    }
+
+    private sealed class AfterTokenBulkUpdate(Func<Task> signIn) : DbCommandInterceptor
+    {
+        public override async ValueTask<int> NonQueryExecutedAsync(DbCommand command,
+            CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("UPDATE auth.\"RefreshTokens\"", StringComparison.Ordinal))
+            {
+                await signIn();
+            }
+
+            return result;
+        }
+    }
+
+    [PostgresFact]
     public async Task RevokeUserTokens_PersistentConflicts_BulkFallbackInvalidatesOnlyTargetSessions()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
@@ -1021,6 +1106,7 @@ public class TokenSessionServiceTests : IDisposable
             seed.Users.AddRange(_user, bystander);
             seed.RefreshTokens.AddRange(contested, Token(_userId), Token(bystander.Id));
             seed.TwoFactorChallenges.AddRange(Challenge(_userId), Challenge(bystander.Id));
+            seed.AddRange(Session(_userId), Session(bystander.Id));
             await seed.SaveChangesAsync();
         }
 
@@ -1048,6 +1134,9 @@ public class TokenSessionServiceTests : IDisposable
         var challenges = await read.TwoFactorChallenges.ToListAsync();
         Assert.True(Assert.Single(challenges, c => c.UserId == _userId).IsUsed);
         Assert.False(Assert.Single(challenges, c => c.UserId == bystander.Id).IsUsed);
+        var sessions = await read.Set<UserSession>().ToListAsync();
+        Assert.Equal(UtcNow, Assert.Single(sessions, s => s.UserId == _userId).RevokedAt);
+        Assert.Null(Assert.Single(sessions, s => s.UserId == bystander.Id).RevokedAt);
         var users = await read.Users.ToListAsync();
         Assert.Matches("^[A-Z2-7]{32}$", Assert.Single(users, u => u.Id == _userId).SecurityStamp!);
         Assert.Equal(OriginalStamp, Assert.Single(users, u => u.Id == bystander.Id).SecurityStamp);
@@ -1060,6 +1149,15 @@ public class TokenSessionServiceTests : IDisposable
             Token = HashHelper.Sha256(Guid.NewGuid().ToString()),
             CreatedAt = UtcNow,
             ExpiredAt = UtcNow.AddDays(1)
+        };
+
+        UserSession Session(Guid owner) => new()
+        {
+            Id = Guid.NewGuid(),
+            UserId = owner,
+            CreatedAt = UtcNow,
+            ExpiresAt = UtcNow.AddDays(1),
+            IsPersistent = false
         };
 
         TwoFactorChallenge Challenge(Guid owner) => new()

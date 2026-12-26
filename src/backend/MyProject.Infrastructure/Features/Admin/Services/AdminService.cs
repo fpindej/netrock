@@ -407,7 +407,8 @@ internal class AdminService(
 
     /// <inheritdoc />
     /// <remarks>
-    /// An administrative lock revokes sessions and records the audit event in one transaction.
+    /// An administrative lock revokes sessions (refresh tokens, two-factor challenges and session records) and records the
+    /// audit event in one transaction.
     /// Automatic lockouts after failed sign-ins leave existing sessions intact.
     /// </remarks>
     public async Task<Result> LockUserAsync(Guid callerUserId, Guid userId,
@@ -443,7 +444,8 @@ internal class AdminService(
                     return authorized;
                 }
 
-                user.LockoutEnd = timeProvider.GetUtcNow().AddYears(100);
+                var utcNow = timeProvider.GetUtcNow();
+                user.LockoutEnd = utcNow.AddYears(100);
                 user.SecurityStamp = SecurityStampRotationExtensions.NewSecurityStamp();
                 user.ConcurrencyStamp = Guid.NewGuid().ToString();
                 dbContext.AuditEvents.Add(new AuditEvent
@@ -453,11 +455,12 @@ internal class AdminService(
                     UserId = callerUserId,
                     TargetEntityType = AuditTargetTypes.User,
                     TargetEntityId = userId,
-                    CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+                    CreatedAt = utcNow.UtcDateTime
                 });
                 await dbContext.SaveChangesAsync(cancellationToken);
                 await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
                 await dbContext.InvalidateTwoFactorChallengesAsync(userId);
+                await dbContext.RevokeUserSessionRecordsAsync(userId, utcNow.UtcDateTime);
 
                 // Revocation can wait on a concurrent token refresh. Recheck grants
                 // after the wait, while all writes can still roll back together.
@@ -1146,7 +1149,7 @@ internal class AdminService(
     /// rotates the stamp (with retries), even if token invalidation throws or the client disconnects.
     /// </summary>
     private Task RevokeUserSessionsAsync(Guid userId)
-        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, logger);
+        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, timeProvider, logger);
 
     /// <summary>
     /// Reads one page of users, newest first, with accounts of unknown creation time last. PostgreSQL sorts NULL first
