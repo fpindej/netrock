@@ -256,3 +256,48 @@ describe('AccountActions target name', () => {
 		expect(dialog.show()).toContain('t***@e***.com will be signed out everywhere');
 	});
 });
+
+describe('lost access and stale assignments', () => {
+	it.each([
+		[403, 'admin_hierarchy_insufficient'],
+		[400, 'roles_role_has_users'],
+		[404, 'roles_role_not_found']
+	])('reloads decisions on %s with %s', async (status, code) => {
+		const action = CASES.find(
+			(c) =>
+				c.path ===
+				(code.startsWith('roles_') ? '/api/v1/admin/roles/{id}' : '/api/v1/admin/users/{id}')
+		)!;
+		vi.spyOn(browserClient, 'DELETE').mockResolvedValue({
+			response: new Response(null, { status }),
+			error: { code }
+		} as never);
+		const dialog = await action.open();
+		await dialog.confirm();
+		expect(refreshAll).toHaveBeenCalledOnce();
+		expect(toast.error).toHaveBeenCalledOnce();
+		expect(goto).not.toHaveBeenCalled();
+	});
+});
+
+it('blocks even a previously opened delete confirmation with permission edits', async () => {
+	const request = vi.spyOn(browserClient, 'DELETE');
+	const show = () =>
+		render(RoleDeleteSection, {
+			props: { roleId: 'r', roleName: 'Reviewer', cooldown, permissionsDirty: true }
+		}).body;
+	const dialog = await openDialog(show, 0);
+	expect(show()).toContain('Save or discard permission changes');
+	expect(dialog.isActionDisabled()).toBe(true);
+	const { onclick } = mocks.actions.at(-1) as ActionProps;
+	await (onclick as unknown as () => Promise<void>)();
+	expect(request).not.toHaveBeenCalled();
+});
+
+it('keeps recovery controls outside the destructive group', () => {
+	const [access, danger] = account({ ...USER, isLockedOut: true }).split('Danger Zone');
+	expect(access).toContain('Unlock Account');
+	expect(access).toContain('Send Password Reset');
+	expect(danger).toContain('Delete Account');
+	expect(danger).not.toContain('invitation');
+});

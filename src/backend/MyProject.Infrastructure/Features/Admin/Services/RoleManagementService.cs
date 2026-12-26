@@ -442,14 +442,32 @@ internal class RoleManagementService(
         IReadOnlyList<Guid> rotatedUserIds;
         try
         {
-            rotatedUserIds = await dbContext.CommitRoleChangeAsync(async () =>
+            var committed = await dbContext.CommitRoleChangeAsync<IReadOnlyList<Guid>?>(async () =>
             {
+                // Read the concurrency token before the claims on every attempt. Updating it even
+                // for legacy clients serializes replacements when there are no old rows to delete.
+                var current = await dbContext.Roles.SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
+                if (current is null)
+                {
+                    return null;
+                }
+
                 // Replaces every stored permission claim, including values the role does not
                 // effectively grant (a platform permission on a tenant-scope role, an unknown
                 // value), which the role detail never returns and so never sends back
                 var storedClaims = await dbContext.RoleClaims
                     .Where(rc => rc.RoleId == roleId && rc.ClaimType == AppPermissions.ClaimType)
                     .ToListAsync(cancellationToken);
+                if (input.ExpectedPermissions is { } expected)
+                {
+                    var grants = RolePermissionPolicy.Effective(current.Scope, storedClaims.Select(c => c.ClaimValue));
+                    if (!expected.ToHashSet(StringComparer.Ordinal).SetEquals(grants))
+                    {
+                        return null;
+                    }
+                }
+
+                current.ConcurrencyStamp = Guid.NewGuid().ToString();
                 dbContext.RoleClaims.RemoveRange(storedClaims);
 
                 dbContext.RoleClaims.AddRange(distinctPermissions.Select(permission =>
@@ -463,6 +481,12 @@ internal class RoleManagementService(
                 // The holders' access tokens carry the old permissions, so they re-authenticate
                 return await dbContext.RotateRoleHolderStampsAsync(roleId, cancellationToken);
             }, cancellationToken);
+            if (committed is null)
+            {
+                return Result.Failure(ErrorMessages.Roles.PermissionsUpdateConflict);
+            }
+
+            rotatedUserIds = committed;
         }
         catch (DbUpdateConcurrencyException)
         {

@@ -5,7 +5,8 @@
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';
 	import { Loader2, Save } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { runAccessAction } from './access-action';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { createFieldShakes } from '#lib/state';
@@ -48,29 +49,28 @@
 	const fieldShakes = createFieldShakes();
 
 	async function saveRole() {
-		isSaving = true;
 		fieldErrors = {};
 		const submitted = { name, description };
-		const { response, error } = await browserClient.PUT('/api/v1/admin/roles/{id}', {
-			params: { path: { id: roleId } },
-			body: buildUpdateRoleBody({ ...submitted, canEditName })
-		});
-		isSaving = false;
-
-		if (response.ok) {
-			onSaved?.(submitted);
-			toast.success(m.admin_roles_updateSuccess());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+		const succeeded = await runAccessAction(
+			() =>
+				browserClient.PUT('/api/v1/admin/roles/{id}', {
+					params: { path: { id: roleId } },
+					body: buildUpdateRoleBody({ ...submitted, canEditName })
+				}),
+			{
+				setBusy: (busy) => (isSaving = busy),
 				cooldown,
 				fallback: m.admin_roles_updateError(),
 				onValidationError(errors) {
 					fieldErrors = errors;
 					fieldShakes.triggerFields(Object.keys(errors));
 				}
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+		onSaved?.(submitted);
+		toast.success(m.admin_roles_updateSuccess());
+		await refreshAll();
 	}
 </script>
 

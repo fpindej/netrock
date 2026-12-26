@@ -1993,6 +1993,8 @@ export interface components {
 		SetPermissionsRequest: {
 			/** @description The full set of permission values to assign to the role. */
 			permissions: string[];
+			/** @description Original grants shown to the editor. An empty set expects no grants. Omit for an unconditional replacement. */
+			expectedPermissions?: null | string[];
 		};
 		/** @description Request to move a role relative to another role. The server picks the rank. */
 		SetRolePositionRequest: {

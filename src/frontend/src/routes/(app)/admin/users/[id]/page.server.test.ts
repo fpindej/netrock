@@ -99,6 +99,16 @@ describe('admin user detail page server load', () => {
 		expect(result).toEqual({ adminUser: ADMIN_USER, assignment: ASSIGNMENT });
 	});
 
+	it('retains the account without actions when the assignment request rejects', async () => {
+		mockGet
+			.mockResolvedValueOnce({ response: { ok: true }, data: ADMIN_USER })
+			.mockRejectedValueOnce(new TypeError('offline'));
+		expect(await load(mockLoadEvent(['users.view']))).toEqual({
+			adminUser: ADMIN_USER,
+			assignment: null
+		});
+	});
+
 	it('flags a failed role-assignment request without failing the page', async () => {
 		mockApi({ assignmentStatus: 500 });
 		const result = await load(mockLoadEvent(['users.view']));

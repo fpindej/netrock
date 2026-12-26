@@ -5,7 +5,8 @@
 	import { Label } from '#lib/components/ui/label';
 	import { FieldError } from '#lib/components/common';
 	import { Loader2 } from '@lucide/svelte';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { runAccessAction } from './access-action';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { createCooldown, createFieldShakes, createFormRecovery } from '#lib/state';
@@ -46,36 +47,34 @@
 
 	async function handleCreate(e: Event) {
 		e.preventDefault();
-		if (!values.email.trim()) return;
-		isCreating = true;
+		if (isCreating || cooldown.active || !values.email.trim()) return;
 		fieldErrors = {};
 
-		const { response, error } = await browserClient.POST('/api/v1/admin/users', {
-			body: {
-				email: values.email.trim(),
-				firstName: values.firstName.trim() || null,
-				lastName: values.lastName.trim() || null
-			}
-		});
-
-		isCreating = false;
-
-		if (response.ok) {
-			toast.success(m.admin_users_inviteSuccess());
-			resetForm();
-			open = false;
-			onCreated?.();
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
+		const succeeded = await runAccessAction(
+			() =>
+				browserClient.POST('/api/v1/admin/users', {
+					body: {
+						email: values.email.trim(),
+						firstName: values.firstName.trim() || null,
+						lastName: values.lastName.trim() || null
+					}
+				}),
+			{
+				setBusy: (busy) => (isCreating = busy),
 				cooldown,
 				fallback: m.admin_users_inviteError(),
 				onValidationError(errors) {
 					fieldErrors = errors;
 					fieldShakes.triggerFields(Object.keys(errors));
 				}
-			});
-		}
+			}
+		);
+		if (!succeeded) return;
+		toast.success(m.admin_users_inviteSuccess());
+		resetForm();
+		open = false;
+		onCreated?.();
+		await refreshAll();
 	}
 </script>
 
@@ -129,10 +128,14 @@
 				</div>
 			</div>
 			<Dialog.Footer class="flex-col-reverse sm:flex-row">
-				<Button variant="outline" type="button" onclick={cancel}>
+				<Button class="min-h-11" variant="outline" type="button" onclick={cancel}>
 					{m.common_cancel()}
 				</Button>
-				<Button type="submit" disabled={!values.email.trim() || isCreating || cooldown.active}>
+				<Button
+					class="min-h-11"
+					type="submit"
+					disabled={!values.email.trim() || isCreating || cooldown.active}
+				>
 					{#if cooldown.active}
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}
 					{:else}

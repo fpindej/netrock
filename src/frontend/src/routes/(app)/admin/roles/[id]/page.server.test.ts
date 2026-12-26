@@ -124,7 +124,7 @@ describe('admin role detail page server load', () => {
 		expect(result).toMatchObject({ permissionGroups: [], permissionsLoadFailed: true });
 	});
 
-	it('uses empty defaults for successful secondary responses without bodies', async () => {
+	it('warns and locks dependent controls for successful secondary responses without bodies', async () => {
 		mockApi({}, [
 			'/api/v1/admin/roles',
 			'/api/v1/admin/roles/authority',
@@ -134,10 +134,10 @@ describe('admin role detail page server load', () => {
 		expect(result).toEqual({
 			role: ROLE,
 			roles: [],
-			rolesLoadFailed: false,
+			rolesLoadFailed: true,
 			authority: null,
 			permissionGroups: [],
-			permissionsLoadFailed: false
+			permissionsLoadFailed: true
 		});
 	});
 

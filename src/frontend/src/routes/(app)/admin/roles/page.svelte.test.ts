@@ -36,6 +36,13 @@ const data = {
 };
 
 describe('admin roles page', () => {
+	it('warns when caller authority could not be loaded', () => {
+		const { body } = render(Page, {
+			props: { data: { ...data, authorityLoadFailed: true } } as never
+		});
+		expect(body).toContain('Could not load your level');
+	});
+
 	it('gives the ladder and the Move dialog the same cooldown', () => {
 		received.ladder.length = 0;
 		received.dialog.length = 0;

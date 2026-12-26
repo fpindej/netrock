@@ -174,11 +174,6 @@ describe('submitRolePlacement', () => {
 			'roles_system_role_rank_cannot_be_changed',
 			400,
 			'System roles keep a fixed level and cannot be moved.'
-		],
-		[
-			'roles_target_permissions_unheld',
-			403,
-			'You cannot manage a role that has permissions you do not hold.'
 		]
 	])('translates %s without reloading', async (code, status, message) => {
 		PUT.mockResolvedValue(problem(status, code));
@@ -189,6 +184,26 @@ describe('submitRolePlacement', () => {
 		});
 		expect(GET).not.toHaveBeenCalled();
 		expect(refreshAll).not.toHaveBeenCalled();
+	});
+
+	it('shows a forbidden move inline and keeps the places available', async () => {
+		PUT.mockResolvedValue(problem(403, 'roles_target_permissions_unheld'));
+		await expect(submitRolePlacement(ROLE_ID, JOIN_SUPPORT, cooldown)).resolves.toEqual({
+			status: 'failed',
+			message: 'You cannot manage a role that has permissions you do not hold.'
+		});
+		expect(refreshAll).not.toHaveBeenCalled();
+		expect(GET).not.toHaveBeenCalled();
+	});
+
+	it('allows retry after a network failure loading or saving places', async () => {
+		GET.mockRejectedValueOnce(new TypeError('offline'));
+		await expect(loadRolePlacements(ROLE_ID)).resolves.toBeNull();
+		PUT.mockRejectedValueOnce(new TypeError('offline'));
+		await expect(submitRolePlacement(ROLE_ID, JOIN_SUPPORT, cooldown)).resolves.toEqual({
+			status: 'failed',
+			message: 'Failed to move the role'
+		});
 	});
 
 	it('falls back to the server detail for a code it does not know', async () => {

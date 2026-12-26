@@ -94,7 +94,7 @@ internal static class AdminMapper
     /// <summary>
     /// Maps a <see cref="SetPermissionsRequest"/> to a <see cref="SetRolePermissionsInput"/>.
     /// </summary>
-    public static SetRolePermissionsInput ToInput(this SetPermissionsRequest request) => new(request.Permissions);
+    public static SetRolePermissionsInput ToInput(this SetPermissionsRequest request) => new(request.Permissions, request.ExpectedPermissions);
 
     /// <summary>
     /// Maps a <see cref="RoleDetailOutput"/> to a <see cref="RoleDetailResponse"/>.

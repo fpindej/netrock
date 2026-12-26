@@ -19,9 +19,11 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		client.GET('/api/v1/admin/users/{id}', {
 			params: { path: { id: params.id } }
 		}),
-		client.GET('/api/v1/admin/users/{id}/role-assignment', {
-			params: { path: { id: params.id } }
-		})
+		client
+			.GET('/api/v1/admin/users/{id}/role-assignment', {
+				params: { path: { id: params.id } }
+			})
+			.catch(() => null)
 	]);
 
 	if (!userResult.response.ok) {
@@ -32,10 +34,10 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 
 	// A failed assignment request does not fail the page: it renders with role and account
 	// actions locked, and `assignment` is null.
-	const assignment = assignmentResult.response.ok ? (assignmentResult.data ?? null) : null;
+	const assignment = assignmentResult?.response.ok ? (assignmentResult.data ?? null) : null;
 	if (!assignment) {
 		console.warn(
-			`Failed to load the user role assignment (HTTP ${assignmentResult.response.status}) - ` +
+			`Failed to load the user role assignment (HTTP ${assignmentResult?.response.status ?? 'unavailable'}) - ` +
 				'user detail page will render with role and account actions locked'
 		);
 	}

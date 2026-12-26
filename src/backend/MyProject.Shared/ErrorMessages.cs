@@ -151,7 +151,7 @@ public static class ErrorMessages
         public static readonly Error RankRequiresVerifiedHolders = new("roles_rank_requires_verified_holders", "Every user holding this role must have a verified email address before it can be given this rank.");
         public static readonly Error TargetPermissionsUnheld = new("roles_target_permissions_unheld", "You cannot manage a role that has permissions you do not hold.");
         /// <summary>The role's users or claims kept changing concurrently while its permissions were saved; nothing was changed and the request can be retried.</summary>
-        public static readonly Error PermissionsUpdateConflict = new("roles_permissions_update_conflict", "The role's users changed while its permissions were being saved. Please try again.");
+        public static readonly Error PermissionsUpdateConflict = new("roles_permissions_update_conflict", "The role's permissions or users changed. Review the current permissions and try again.");
         /// <summary>A role was to be placed relative to an anchor that does not exist, is the moved role itself, or is a platform role.</summary>
         public static readonly Error PositionAnchorNotFound = new("roles_position_anchor_not_found", "The role to place this role relative to was not found.");
         /// <summary>No rank is free at the requested place and the roles around it cannot be spaced out to make room.</summary>

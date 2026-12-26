@@ -167,6 +167,12 @@ function renderCard(
 }
 
 describe('RolePositionCard', () => {
+	it('warns when caller authority is missing but keeps the role facts', () => {
+		const text = textOf(renderCard('reviewer', { authority: null }));
+		expect(text).toContain('Your level could not be loaded');
+		expect(text).toContain('Reviewer');
+	});
+
 	it('says where the role sits in words, between its neighbouring levels', () => {
 		const text = textOf(renderCard('reviewer'));
 		expect(text).toContain('Below RoleManager · Above User');
