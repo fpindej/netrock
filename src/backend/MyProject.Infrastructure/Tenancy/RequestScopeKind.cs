@@ -13,5 +13,11 @@ public enum RequestScopeKind
     Platform,
 
     /// <summary>Needs the existing single-installation services until workspace cutover.</summary>
-    Legacy
+    Legacy,
+
+    /// <summary>
+    /// Acts in the one workspace named by the <c>api/v1/t/{tenantId}</c> route, for an active member only.
+    /// Authorized from current workspace grants, never from global permissions or roles.
+    /// </summary>
+    Workspace
 }

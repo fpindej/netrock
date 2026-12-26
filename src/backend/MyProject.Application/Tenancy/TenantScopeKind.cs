@@ -23,8 +23,8 @@ public enum TenantScopeKind
     System = 2,
 
     /// <summary>
-    /// Reserved for a future multi-tenant mode: the operation acts on behalf of one tenant.
-    /// Never produced yet.
+    /// The operation acts in one workspace. Entered only after the request scope middleware has
+    /// verified an active membership in the routed workspace.
     /// </summary>
     Tenant = 3
 }

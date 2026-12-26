@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using MyProject.Application.Tenancy;
 
@@ -13,11 +14,15 @@ public static class ServiceCollectionExtensions
         /// <summary>
         /// Registers the scoped <see cref="ITenantContext"/>. Only the read-only contract is
         /// registered; the internal scope setter is intentionally not resolvable from DI.
+        /// Also registers the request-local workspace admission and the handler for
+        /// <see cref="WorkspacePermissionRequirement"/>, scoped so it reads this request's admission.
         /// </summary>
         /// <returns>The service collection for chaining.</returns>
         public IServiceCollection AddTenantContext()
         {
             services.AddScoped<ITenantContext, TenantContext>();
+            services.AddScoped<WorkspaceAdmission>();
+            services.AddScoped<IAuthorizationHandler, WorkspacePermissionAuthorizationHandler>();
             return services;
         }
     }

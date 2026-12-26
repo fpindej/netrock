@@ -14,6 +14,7 @@ using MyProject.Infrastructure.Features.Email.Extensions;
 using MyProject.Infrastructure.Features.Jobs.Extensions;
 using MyProject.Infrastructure.Identity.Extensions;
 using MyProject.Infrastructure.Persistence.Extensions;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Tenancy.Extensions;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Extensions;
@@ -121,6 +122,7 @@ try
         options.ConstraintMap.Add("roleName", typeof(RoleNameRouteConstraint));
         options.ConstraintMap.Add("jobId", typeof(JobIdRouteConstraint));
         options.ConstraintMap.Add("providerName", typeof(ProviderNameRouteConstraint));
+        options.ConstraintMap.Add(WorkspaceRoute.ConstraintName, typeof(WorkspaceIdRouteConstraint));
     });
 
     Log.Debug("Adding ProblemDetails");

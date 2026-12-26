@@ -118,12 +118,12 @@ The app runs as a single tenant, with seams for a tenancy layer.
 
 | Type | Layer | Role |
 |---|---|---|
-| `WorkspaceAuthorityReader` | Infrastructure | Reads active membership, rank and grants for one explicit workspace. No request path uses it until activation. |
+| `WorkspaceAuthorityReader` | Infrastructure | Reads active membership, rank and grants for one explicit workspace. Only workspace admission uses it, and no production route is a workspace route yet. |
 | `IRoleAuthorityResolver` | Infrastructure | Turns role assignments into roles, rank and permissions. Tokens, `/users/me`, hierarchy checks and role management read it. |
 | `PermissionEvaluator` | Application | Decides every permission check. |
 | `PermissionEscalationGuard`, `IPlatformOperatorGuard` | Infrastructure | Enforce the invariants. |
 | `RoleManageAuthority`, `UserAssignmentAuthority`, `RolePlacementCalculator` | Infrastructure | Pure rules for role management, user role assignment and role placement. Mutations enforce them; read models report them. |
-| `ITenantContext` | Application | Starts unresolved. Authenticated legacy routes enter `SingleTenant`. Only the recurring job dispatcher enters `System`. See [request scopes](multitenancy.md#request-scopes). |
+| `ITenantContext` | Application | Starts unresolved. Authenticated legacy routes enter `SingleTenant`. Admitted workspace members enter `Tenant`. Only the recurring job dispatcher enters `System`. See [request scopes](multitenancy.md#request-scopes). |
 
 The user role editor submits the role ID from the assignment read model. Both the ID routes and legacy name routes share the same checks and persist the assignment by user and role ID. See [role assignment](security.md#user-role-assignment-read-model).
 

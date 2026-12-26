@@ -485,7 +485,7 @@ The app still serves one installation. Workspace authority is separate from the 
 
 | Site | Decides |
 |---|---|
-| `RequestScopeAttribute` and `UseRequestScope` | Startup checks each mapped endpoint against its authorization metadata. Only authenticated legacy routes may enter `SingleTenant`. Public, account and platform routes leave tenant authority unresolved. [Classification and upgrade steps](multitenancy.md#request-scopes). |
+| `RequestScopeAttribute` and `UseRequestScope` | Startup checks each mapped endpoint against its authorization metadata. Only authenticated legacy routes may enter `SingleTenant`. Public, account and platform routes leave tenant authority unresolved. Only an active member of the routed workspace enters a `Tenant` scope on a `Workspace` route, where global permissions always deny. [Classification and upgrade steps](multitenancy.md#request-scopes). |
 | `WorkspaceAuthorityReader` | Requires an explicit workspace and an active membership in an active workspace. Checks only that membership's roles and grants. `EffectiveForWorkspace` currently admits only `roles.view` and `assistant.use`. Review additional permissions alongside their scoped operations. Ownership conveys no wildcard. |
 | `IRoleAuthorityResolver` | A user's roles, rank and permissions in a `TenantScope`, joining assignments to roles by id, never by name. Read by tokens, `/users/me`, hierarchy checks, the escalation guard and role management. Scopes other than single-tenant or system resolve no authority. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |

@@ -37,6 +37,7 @@ public interface IUserContext
     /// Determines whether the current user has the specified permission, decided by
     /// <see cref="PermissionEvaluator.HasPermission"/> from the access token's permission claims.
     /// A platform operator role grants every permission through the wildcard claim.
+    /// Always <c>false</c> in a workspace request: global permissions never authorize workspace work.
     /// </summary>
     /// <param name="permission">The permission claim value to check.</param>
     /// <returns><c>true</c> if the user holds the permission, directly or through the wildcard; otherwise <c>false</c>.</returns>

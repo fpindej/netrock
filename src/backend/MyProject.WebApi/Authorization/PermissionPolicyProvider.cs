@@ -1,11 +1,14 @@
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
+using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.WebApi.Authorization;
 
 /// <summary>
-/// Dynamically creates authorization policies for <c>"Permission:{name}"</c> policy names.
+/// Dynamically creates authorization policies for <c>"Permission:{name}"</c> and
+/// <c>"WorkspacePermission:{name}"</c> policy names. A workspace policy keeps the exact permission
+/// and carries only a <see cref="WorkspacePermissionRequirement"/>, which no global grant satisfies.
 /// Policies are cached in a <see cref="ConcurrentDictionary{TKey,TValue}"/> since they are immutable.
 /// Falls back to the default provider for all other policies.
 /// </summary>
@@ -18,6 +21,16 @@ internal class PermissionPolicyProvider(IOptions<AuthorizationOptions> options) 
     /// <inheritdoc />
     public Task<AuthorizationPolicy?> GetPolicyAsync(string policyName)
     {
+        if (policyName.StartsWith(WorkspacePermissionRequirement.PolicyPrefix, StringComparison.Ordinal))
+        {
+            var policy = _cache.GetOrAdd(policyName, static name => new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .AddRequirements(new WorkspacePermissionRequirement(name[WorkspacePermissionRequirement.PolicyPrefix.Length..]))
+                .Build());
+
+            return Task.FromResult<AuthorizationPolicy?>(policy);
+        }
+
         if (policyName.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
         {
             var policy = _cache.GetOrAdd(policyName, static name =>
