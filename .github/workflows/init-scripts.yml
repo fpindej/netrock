@@ -606,7 +606,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet format "src/backend/$env:INIT_NAME.slnx" --verify-no-changes --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test "src/backend/$env:INIT_NAME.slnx" -c Release --no-build
+          # Limit competing test hosts on hosted Windows runners where async
+          # callbacks have missed their deadlines under load.
+          $testOptions = @()
+          if ($IsWindows) { $testOptions += '-m:1' }
+          dotnet test "src/backend/$env:INIT_NAME.slnx" -c Release --no-build @testOptions
           exit $LASTEXITCODE
 
       # The frontend and API type steps of ci.yml, on the initialized tree
