@@ -40,7 +40,7 @@
 		SPA: true,
 		validators: zod(loginSchema),
 		async onUpdate({ form }) {
-			if (!form.valid || cooldown.active) return;
+			if (!form.valid || !isApiOnline || cooldown.active) return;
 
 			try {
 				const {
@@ -193,7 +193,7 @@
 
 				<Button
 					type="submit"
-					class="w-full"
+					class="h-auto min-h-11 w-full whitespace-normal"
 					disabled={!isApiOnline || $submitting || cooldown.active}
 				>
 					{#if cooldown.active}
