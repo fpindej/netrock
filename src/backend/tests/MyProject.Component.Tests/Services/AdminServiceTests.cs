@@ -241,7 +241,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task DeleteUser_RequestAbortedAfterCommit_AuditsAndCleansUp()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
         var target = SetupTargetAsUser();
         target.HasAvatar = true;
         _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
@@ -252,7 +252,7 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.DeleteUserAsync(_callerId, _targetId, request.Token);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminDeleteUser);
+        Assert.Equal(AuditActions.AdminDeleteUser, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), CancellationToken.None);
         await _fileStorageService.Received(1).DeleteAsync($"avatars/{_targetId}.webp", CancellationToken.None);
     }
@@ -1353,20 +1353,18 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task DeleteUser_Valid_ReturnsSuccess()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
         var target = SetupTargetAsUser();
         _userManager.DeleteAsync(target).Returns(IdentityResult.Success);
 
         var result = await _sut.DeleteUserAsync(_callerId, _targetId);
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminDeleteUser,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        var audit = Assert.Single(await _dbContext.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AdminDeleteUser, audit.Action);
+        Assert.Equal(_callerId, audit.UserId);
+        Assert.Equal(AuditTargetTypes.User, audit.TargetEntityType);
+        Assert.Equal(_targetId, audit.TargetEntityId);
     }
 
     [Fact]
@@ -1418,7 +1416,7 @@ public class AdminServiceTests : IDisposable
         // Caller is an Admin (rank 200, not an operator); the target is the only holder of a
         // rank-0 platform-operator role, so the hierarchy check passes and the lockout check is
         // what blocks the deletion. Ranks are resolved from the database.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
@@ -1435,7 +1433,7 @@ public class AdminServiceTests : IDisposable
     {
         // The grants-all flag is inert on a tenant-scope role, so its only holder is not a
         // platform operator and the lockout guard does not block the deletion
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "target@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
@@ -1454,7 +1452,7 @@ public class AdminServiceTests : IDisposable
     {
         // Destructive side effects (session revocation, avatar deletion) must only run
         // after a committed delete - a failed delete leaves the user fully intact.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
         var target = SetupTargetAsUser();
         target.HasAvatar = true;
         _userManager.DeleteAsync(target).Returns(IdentityResult.Failed());

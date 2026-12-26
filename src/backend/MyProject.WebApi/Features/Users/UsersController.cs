@@ -158,11 +158,12 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// Permanently deletes the current authenticated user's account.
     /// </summary>
     /// <remarks>
-    /// Requires password confirmation. Revokes all tokens and clears auth cookies.
+    /// Requires password confirmation. Revokes all tokens and clears auth cookies. A workspace owner
+    /// must transfer ownership first. Other workspace memberships are removed with the account.
     /// </remarks>
     /// <param name="request">The account deletion request containing the user's password</param>
     /// <response code="204">Account successfully deleted</response>
-    /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), or the deletion failed (user_delete_failed)</response>
+    /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), the account owns a workspace and must transfer ownership first (user_workspace_owner_cannot_delete), or the deletion failed (user_delete_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
     [HttpDelete("me")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]

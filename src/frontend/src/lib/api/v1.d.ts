@@ -17,7 +17,8 @@ export interface paths {
 		post?: never;
 		/**
 		 * Permanently deletes the current authenticated user's account.
-		 * @description Requires password confirmation. Revokes all tokens and clears auth cookies.
+		 * @description Requires password confirmation. Revokes all tokens and clears auth cookies. A workspace owner
+		 *     must transfer ownership first. Other workspace memberships are removed with the account.
 		 */
 		delete: operations['Users_DeleteAccount'];
 		options?: never;
@@ -786,8 +787,8 @@ export interface paths {
 		post?: never;
 		/**
 		 * Permanently deletes a user account.
-		 * @description The caller must outrank the target user and cannot delete themselves or the last user with an
-		 *     administrative role.
+		 * @description The caller must outrank the target user and cannot delete themselves or the last platform operator.
+		 *     Workspace owners must transfer ownership before deletion. Other memberships are removed with the account.
 		 */
 		delete: operations['Admin_DeleteUser'];
 		options?: never;
@@ -2957,7 +2958,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), or the deletion failed (user_delete_failed) */
+			/** @description If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), the account owns a workspace and must transfer ownership first (user_workspace_owner_cannot_delete), or the deletion failed (user_delete_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -5717,7 +5718,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the user is the caller (admin_delete_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), deleting the user would leave no platform operator (admin_last_superuser_cannot_delete), or the deletion failed (admin_delete_failed) */
+			/** @description If the user is the caller (admin_delete_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), deleting the user would leave no platform operator (admin_last_superuser_cannot_delete), the user owns a workspace and ownership must be transferred first (admin_workspace_owner_cannot_delete), or the deletion failed (admin_delete_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;

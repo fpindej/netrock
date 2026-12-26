@@ -399,6 +399,7 @@
 	"admin_userDetail_roleRemoveSelf": "You cannot remove a role from your own account.",
 	"admin_userDetail_lockSelf": "You cannot lock your own account.",
 	"admin_userDetail_deleteSelf": "You cannot delete your own account.",
+	"admin_userDetail_deleteWorkspaceOwner": "This user owns a workspace. Transfer ownership before deleting the account.",
 	"admin_userDetail_deleteLastSuperuser": "You cannot delete this user because they are the last superuser.",
 	"admin_userDetail_roleAlreadyAssigned": "The user already has this role.",
 	"admin_userDetail_roleNotAssigned": "The user does not have this role.",

@@ -353,13 +353,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// Permanently deletes a user account.
     /// </summary>
     /// <remarks>
-    /// The caller must outrank the target user and cannot delete themselves or the last user with an
-    /// administrative role.
+    /// The caller must outrank the target user and cannot delete themselves or the last platform operator.
+    /// Workspace owners must transfer ownership before deletion. Other memberships are removed with the account.
     /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">User deleted successfully</response>
-    /// <response code="400">If the user is the caller (admin_delete_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), deleting the user would leave no platform operator (admin_last_superuser_cannot_delete), or the deletion failed (admin_delete_failed)</response>
+    /// <response code="400">If the user is the caller (admin_delete_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), deleting the user would leave no platform operator (admin_last_superuser_cannot_delete), the user owns a workspace and ownership must be transferred first (admin_workspace_owner_cannot_delete), or the deletion failed (admin_delete_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
