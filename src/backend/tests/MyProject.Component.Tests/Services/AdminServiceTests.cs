@@ -206,16 +206,19 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task LockUser_RequestAbortedAfterCommit_Audits()
+    public async Task LockUser_RequestAbortedAfterCommit_AuditsAndEmails()
     {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
+        SetupLockableTarget();
         using var request = new CancellationTokenSource();
-        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset?>()).Returns(_ => CommitThenAbort(request));
+        AbortWhenTheCachedStampIsEvicted(request);
 
-        await _sut.LockUserAsync(_callerId, _targetId, request.Token);
+        var result = await _sut.LockUserAsync(_callerId, _targetId, request.Token);
 
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminLockUser);
+        Assert.True(result.IsSuccess);
+        Assert.True(request.IsCancellationRequested);
+        Assert.Equal(AuditActions.AdminLockUser, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
+        await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.AdminLockAccount,
+            Arg.Any<AdminLockAccountModel>(), "user@test.com", CancellationToken.None);
     }
 
     [Fact]
@@ -1092,60 +1095,106 @@ public class AdminServiceTests : IDisposable
 
     #region LockUser
 
-    [Fact]
-    public async Task LockUser_Valid_ReturnsSuccess()
+    /// <summary>
+    /// Seeds an Admin caller holding <c>users.manage</c> (the lock re-checks it from current role data) and a stored
+    /// target with the User role, an email and lockout enabled.
+    /// </summary>
+    private ApplicationUser SetupLockableTarget(bool callerIsPlatformOperator = false)
     {
-        SetupCallerAsAdmin();
+        if (callerIsPlatformOperator)
+        {
+            TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        }
+        else
+        {
+            SetupCallerAsAdmin(AppPermissions.Users.Manage);
+        }
+
         var target = SetupTargetAsUser();
-        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
-            .Returns(IdentityResult.Success);
-
-        var result = await _sut.LockUserAsync(_callerId, _targetId);
-
-        Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminLockUser,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        target.Email = "user@test.com";
+        target.LockoutEnabled = true;
+        target.SecurityStamp = "original-stamp";
+        _dbContext.Users.Add(target);
+        _dbContext.SaveChanges();
+        return target;
     }
 
-    [Fact]
-    public async Task LockUser_Valid_RevokesRefreshTokens()
+    private void AddRefreshToken(Guid userId)
     {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
-        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
-            .Returns(IdentityResult.Success);
-
         _dbContext.RefreshTokens.Add(new RefreshToken
         {
             Id = Guid.NewGuid(),
-            Token = "hashed",
-            UserId = _targetId,
+            Token = Guid.NewGuid().ToString(),
+            UserId = userId,
             CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
             ExpiredAt = _timeProvider.GetUtcNow().UtcDateTime.AddDays(7),
             IsUsed = false,
             IsInvalidated = false
         });
+        _dbContext.SaveChanges();
+    }
+
+    private async Task AssertNothingAnnouncedAsync()
+    {
+        Assert.Empty(await _dbContext.AuditEvents.ToListAsync());
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
+            Arg.Any<string>(), Arg.Any<AdminLockAccountModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains("has been locked out", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LockUser_Valid_LocksRotatesTheStampAndAudits()
+    {
+        SetupLockableTarget();
+
+        var result = await _sut.LockUserAsync(_callerId, _targetId);
+
+        Assert.True(result.IsSuccess);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId);
+        Assert.Equal(_timeProvider.GetUtcNow().AddYears(100), stored.LockoutEnd);
+        Assert.NotEqual("original-stamp", stored.SecurityStamp);
+        Assert.Equal(AuditActions.AdminLockUser, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), CancellationToken.None);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task LockUser_PlatformOperatorCaller_HoldsUsersManageThroughTheWildcard()
+    {
+        SetupLockableTarget(callerIsPlatformOperator: true);
+
+        var result = await _sut.LockUserAsync(_callerId, _targetId);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull((await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId)).LockoutEnd);
+    }
+
+    [Fact]
+    public async Task LockUser_Valid_RevokesRefreshTokensAndChallenges()
+    {
+        SetupLockableTarget();
+        AddRefreshToken(_targetId);
+        _dbContext.TwoFactorChallenges.Add(new TwoFactorChallenge
+        {
+            Id = Guid.NewGuid(),
+            Token = "challenge",
+            UserId = _targetId,
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime,
+            ExpiresAt = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(5)
+        });
         await _dbContext.SaveChangesAsync();
 
         await _sut.LockUserAsync(_callerId, _targetId);
 
-        var token = Assert.Single(_dbContext.RefreshTokens);
-        Assert.True(token.IsInvalidated);
+        Assert.True(Assert.Single(await _dbContext.RefreshTokens.AsNoTracking().ToListAsync()).IsInvalidated);
+        Assert.True(Assert.Single(await _dbContext.TwoFactorChallenges.AsNoTracking().ToListAsync()).IsUsed);
     }
 
     [Fact]
     public async Task LockUser_Valid_EmailsTheOwner()
     {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
-        target.Email = "user@test.com";
-        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
-            .Returns(IdentityResult.Success);
+        SetupLockableTarget();
 
         await _sut.LockUserAsync(_callerId, _targetId);
 
@@ -1153,86 +1202,79 @@ public class AdminServiceTests : IDisposable
             EmailTemplateNames.AdminLockAccount,
             Arg.Any<AdminLockAccountModel>(),
             "user@test.com",
-            Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task LockUser_ClientCancelsAfterLock_StillEmailsTheOwner()
-    {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
-        target.Email = "user@test.com";
-        using var cts = new CancellationTokenSource();
-        // The client aborts once the lock is committed
-        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
-            .Returns(_ =>
-            {
-                cts.Cancel();
-                return IdentityResult.Success;
-            });
-
-        await _sut.LockUserAsync(_callerId, _targetId, cts.Token);
-
-        await _templatedEmailSender.Received(1).SendSafeAsync(
-            EmailTemplateNames.AdminLockAccount,
-            Arg.Any<AdminLockAccountModel>(),
-            "user@test.com",
             CancellationToken.None);
     }
 
     [Fact]
-    public async Task LockUser_RevocationThrowsAfterLock_StillEmailsTheOwner()
+    public async Task LockUser_StampEvictionThrowsAfterCommit_StillEmailsAndEvictsTheUser()
     {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
-        target.Email = "user@test.com";
-        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
-            .Returns(IdentityResult.Success);
-        // Session revocation fails once the lock is committed
+        SetupLockableTarget();
         _hybridCache.RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>())
-            .Returns(_ => throw new InvalidOperationException("simulated revocation failure"));
+            .Returns(_ => throw new InvalidOperationException("simulated cache failure"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.LockUserAsync(_callerId, _targetId));
 
+        Assert.NotNull((await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId)).LockoutEnd);
+        Assert.Equal(AuditActions.AdminLockUser, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>());
         await _templatedEmailSender.Received(1).SendSafeAsync(
-            EmailTemplateNames.AdminLockAccount,
-            Arg.Any<AdminLockAccountModel>(),
-            "user@test.com",
+            EmailTemplateNames.AdminLockAccount, Arg.Any<AdminLockAccountModel>(), "user@test.com",
             CancellationToken.None);
     }
 
     [Fact]
-    public async Task LockUser_LockFails_SendsNoEmail()
+    public async Task LockUser_LockoutDisabled_ChangesNothingAndAnnouncesNothing()
     {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
-        target.Email = "user@test.com";
-        _userManager.SetLockoutEndDateAsync(target, Arg.Any<DateTimeOffset>())
-            .Returns(IdentityResult.Failed(new IdentityError { Code = "LockoutFailed" }));
+        var target = SetupLockableTarget();
+        target.LockoutEnabled = false;
+        _dbContext.SaveChanges();
+        AddRefreshToken(_targetId);
 
         var result = await _sut.LockUserAsync(_callerId, _targetId);
 
-        Assert.True(result.IsFailure);
-        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
-            Arg.Any<string>(), Arg.Any<AdminLockAccountModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        Assert.Equal(ErrorMessages.Admin.LockFailed, result.Error);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId);
+        Assert.Null(stored.LockoutEnd);
+        Assert.Equal("original-stamp", stored.SecurityStamp);
+        Assert.False(Assert.Single(await _dbContext.RefreshTokens.AsNoTracking().ToListAsync()).IsInvalidated);
+        await AssertNothingAnnouncedAsync();
+    }
+
+    [Fact]
+    public async Task LockUser_CallerLacksUsersManage_ReturnsForbiddenAndChangesNothing()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        target.LockoutEnabled = true;
+        _dbContext.Users.Add(target);
+        _dbContext.SaveChanges();
+
+        var result = await _sut.LockUserAsync(_callerId, _targetId);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        Assert.Null((await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId)).LockoutEnd);
+        await AssertNothingAnnouncedAsync();
     }
 
     [Fact]
     public async Task LockUser_SelfLock_ReturnsFailure()
     {
-        var user = new ApplicationUser { Id = _callerId, UserName = "admin@test.com" };
-        _userManager.FindByIdAsync(_callerId.ToString()).Returns(user);
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
+        _dbContext.Users.Add(new ApplicationUser { Id = _callerId, UserName = "admin@test.com", LockoutEnabled = true });
+        _dbContext.SaveChanges();
 
         var result = await _sut.LockUserAsync(_callerId, _callerId);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.LockSelfAction, result.Error);
+        Assert.Null((await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _callerId)).LockoutEnd);
     }
 
     [Fact]
     public async Task LockUser_UserNotFound_ReturnsNotFound()
     {
-        _userManager.FindByIdAsync(_targetId.ToString()).Returns((ApplicationUser?)null);
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
 
         var result = await _sut.LockUserAsync(_callerId, _targetId);
 
@@ -1245,16 +1287,15 @@ public class AdminServiceTests : IDisposable
     public async Task LockUser_InsufficientHierarchy_ReturnsFailure()
     {
         // Caller is User (rank 100), target is Admin (rank 200)
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
-
-        var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
-        _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
+        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User, AppPermissions.Users.Manage);
+        _dbContext.Users.Add(new ApplicationUser { Id = _targetId, UserName = "admin@test.com", LockoutEnabled = true });
         TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.Admin);
 
         var result = await _sut.LockUserAsync(_callerId, _targetId);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+        await AssertNothingAnnouncedAsync();
     }
 
     #endregion

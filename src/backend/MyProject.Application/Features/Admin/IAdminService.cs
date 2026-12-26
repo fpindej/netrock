@@ -115,9 +115,9 @@ public interface IAdminService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Locks a user account, preventing login. The caller must have a strictly higher role rank
-    /// than the target user and cannot lock themselves.
-    /// Revokes all sessions and emails the owner that an administrator locked the account.
+    /// Locks another account. Each attempt verifies the caller holds <c>users.manage</c>
+    /// and outranks the target. Lockout, session revocation and the audit record commit
+    /// together. The account holder receives an email after commit.
     /// </summary>
     /// <param name="callerUserId">The ID of the admin performing the action.</param>
     /// <param name="userId">The target user ID.</param>

@@ -13,6 +13,8 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Audit.Services;
@@ -243,6 +245,26 @@ public sealed class SignInRevocationPostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task TwoFactorLogin_AdminLockAfterCodeVerification_RejectsChallengeClaim()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await SeedChallengeAsync(database);
+        var revoke = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<TwoFactorChallenge>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.IsUsed),
+            () => RevokeAsync(database, Revocation.AdminLock));
+
+        var result = await RunAsync(database,
+            sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, ValidCode, false), revoke);
+
+        Assert.True(revoke.Ran);
+        Assert.Equal(ErrorMessages.TwoFactor.ChallengeNotFound, result.Error);
+        await AssertNoLiveSessionAsync(database);
+        await AssertAuditedAsync(database, AuditActions.TwoFactorLoginFailure, AuditActions.TwoFactorLoginSuccess,
+            "challenge_already_used");
+    }
+
+    [PostgresFact]
     public async Task TwoFactorLogin_ChallengeClosedWhileTakingAnAttempt_IsRejectedAndAudited()
     {
         await using var database = await CreateDatabaseAsync();
@@ -296,15 +318,25 @@ public sealed class SignInRevocationPostgresTests : IDisposable
             return;
         }
 
-        if (revocation != Revocation.SessionsOnly)
+        if (revocation == Revocation.AdminLock)
         {
-            Assert.True((await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddYears(100))).Succeeded);
+            var caller = new ApplicationUser { UserName = "admin@example.com" };
+            context.Users.Add(caller);
+            await context.SaveChangesAsync();
+            TestRoles.SeedAssigned(context, caller.Id, AppRoles.Admin, AppPermissions.Users.Manage);
+            var admin = AdminLockFixture.Create(context, _timeProvider, Substitute.For<ITemplatedEmailSender>(),
+                NullLogger<AdminService>.Instance);
+            Assert.True((await admin.LockUserAsync(caller.Id, user.Id)).IsSuccess);
+            return;
         }
 
-        if (revocation != Revocation.FailedAttemptsLock)
+        if (revocation == Revocation.FailedAttemptsLock)
         {
-            await context.RevokeUserSessionsAsync(user.Id, Substitute.For<HybridCache>(), NullLogger.Instance);
+            Assert.True((await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddYears(100))).Succeeded);
+            return;
         }
+
+        await context.RevokeUserSessionsAsync(user.Id, Substitute.For<HybridCache>(), NullLogger.Instance);
     }
 
     private async Task<Result<T>> RunAsync<T>(IdentityPostgresDatabase database,
