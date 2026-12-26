@@ -181,7 +181,8 @@ internal class TokenSessionService(
             return Fail(ErrorMessages.Auth.TokenNotFound, useCookies);
         }
 
-        if (storedToken.IsInvalidated)
+        // Null identifies a pre-upgrade family. An all-zero ID is malformed, never a shared session.
+        if (storedToken.IsInvalidated || storedToken.SessionId == Guid.Empty)
         {
             return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
         }

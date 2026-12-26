@@ -332,6 +332,25 @@ public class TokenSessionServiceTests : IDisposable
         Assert.Equal(2, tokens.Select(token => token.SessionId).Distinct().Count());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Refresh_EmptySessionId_DeniedWithoutSuccessor(bool used)
+    {
+        await SeedTokenAsync(PresentedToken, isUsed: used, usedAt: used ? UtcNow : null);
+        await using var db = CreateContext();
+        (await db.RefreshTokens.SingleAsync()).SessionId = Guid.Empty;
+        await db.SaveChangesAsync();
+
+        var result = await CreateSut(CreateContext()).RefreshTokenAsync(PresentedToken, true, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
+        var original = Assert.Single(await ReadTokensAsync());
+        Assert.Equal(used, original.IsUsed);
+        Assert.Equal(0, original.ReissueCount);
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>());
+    }
+
     #region Normal rotation
 
     [Fact]

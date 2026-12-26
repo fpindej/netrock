@@ -19,8 +19,10 @@ namespace MyProject.Component.Tests.Services;
 
 public class SessionBindingPostgresTests
 {
-    [PostgresFact]
-    public async Task SignInRotationAndGraceSibling_AuthenticateWithTheSamePersistedSession()
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RotationAndGraceSibling_PreserveSessionBindingAndIssueDistinctTokens(bool legacy)
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -52,7 +54,15 @@ public class SessionBindingPostgresTests
         var sessionId = await db.RefreshTokens.Select(t => t.SessionId).SingleAsync();
         Assert.NotNull(sessionId);
         Assert.NotEqual(Guid.Empty, sessionId.Value);
+        var tokenIds = new HashSet<Guid>();
         await AuthenticateAsync(signIn.AccessToken, cookie: false);
+
+        if (legacy)
+        {
+            // Simulate a pre-upgrade family before either refresh request reads the row.
+            await db.RefreshTokens.ExecuteUpdateAsync(s => s.SetProperty(t => t.SessionId, (Guid?)null));
+            sessionId = null;
+        }
 
         for (var i = 0; i < 2; i++)
         {
@@ -84,7 +94,17 @@ public class SessionBindingPostgresTests
             var result = await context.AuthenticateAsync(JwtBearerDefaults.AuthenticationScheme);
             Assert.True(result.Succeeded, result.Failure?.Message);
             Assert.Equal(user.Id.ToString(), result.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
-            Assert.Equal(sessionId.Value.ToString(), Assert.Single(result.Principal.FindAll(JwtRegisteredClaimNames.Sid)).Value);
+            var tokenId = Assert.Single(result.Principal.FindAll(JwtRegisteredClaimNames.Jti));
+            Assert.True(tokenIds.Add(Guid.Parse(tokenId.Value)));
+            var sessionClaims = result.Principal.FindAll(JwtRegisteredClaimNames.Sid);
+            if (sessionId is { } id)
+            {
+                Assert.Equal(id.ToString(), Assert.Single(sessionClaims).Value);
+            }
+            else
+            {
+                Assert.Empty(sessionClaims);
+            }
         }
     }
 }

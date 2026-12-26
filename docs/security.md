@@ -25,7 +25,7 @@ A session is a short-lived access token plus a refresh token that rotates on eve
 
 `GET /api/users/me/sessions` returns the caller's uncached `activeCount`. Each sign-in gets a session ID. Rotation and grace-period siblings inherit it, the absolute expiry and persistence. The count uses distinct combinations of those fields among unused, unrevoked refresh tokens whose expiry has not passed. Clearing cookies locally cannot revoke a server-side session. For older tokens with no ID, two sign-ins with identical persistence and expiry down to the microsecond count once until they expire.
 
-New access tokens carry the refresh family's session ID in `sid`. Each rotation issues a new `jti` and keeps the same `sid`. Legacy families without a session ID omit the claim until they expire. Keep the security stamp claim name distinct from `sid` and `ClaimTypes.Sid`. Session IDs identify a sign-in only. They grant no workspace access. Revocation still uses the account security stamp across all sessions.
+New access tokens carry the refresh family's session ID in `sid`. Each rotation issues a new `jti` and keeps the same `sid`. Legacy families without a session ID omit the claim until they expire. A malformed all-zero ID requires a fresh sign-in. Keep the security stamp claim name distinct from `sid` and `ClaimTypes.Sid`. Session IDs identify a sign-in only. They grant no workspace access. Revocation still uses the account security stamp across all sessions.
 
 ### Home data and schema upgrade
 
