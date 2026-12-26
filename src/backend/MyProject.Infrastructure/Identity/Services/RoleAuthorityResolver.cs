@@ -20,14 +20,8 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// Single-tenant behaviour: <see cref="TenantScopeKind.SingleTenant"/> and
 /// <see cref="TenantScopeKind.System"/> both resolve every role the user holds. Every other kind
 /// fails closed to <see cref="UserAuthority.Empty"/>: <see cref="TenantScopeKind.Unresolved"/>
-/// by design, and <see cref="TenantScopeKind.Tenant"/> until tenant filtering is added here, so
-/// a tenant scope can never silently resolve platform-wide roles.
-/// </para>
-/// <para>
-/// Multitenancy seam: once roles live on tenant memberships, the membership roles are
-/// filtered by the scope's tenant here, the only place that resolves authority from them, and the
-/// rank and permission set are split per scope (platform and tenant). Consumers keep calling this
-/// resolver unchanged.
+/// by design, and <see cref="TenantScopeKind.Tenant"/> because workspace membership is
+/// resolved independently by <c>WorkspaceAuthorityReader</c>.
 /// </para>
 /// <para>
 /// Uses the scoped <see cref="MyProjectDbContext"/>, so a call made inside an open transaction
@@ -41,7 +35,7 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
         CancellationToken cancellationToken = default)
     {
         // Allow-list of understood kinds: anything else (Unresolved, Tenant, or a future
-        // kind) resolves no authority. The tenant membership filter is added here later.
+        // kind) resolves no global authority.
         if (scope.Kind is not (TenantScopeKind.SingleTenant or TenantScopeKind.System))
         {
             return UserAuthority.Empty;

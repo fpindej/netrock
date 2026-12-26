@@ -1,0 +1,173 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Identity.Constants;
+using MyProject.Application.Tenancy;
+using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Tenancy.Directory;
+
+namespace MyProject.Component.Tests.Services;
+
+/// <summary>Authority on a shared account with deliberately overlapping membership and role IDs.</summary>
+public sealed class WorkspaceAuthorityPostgresTests
+{
+    private readonly Guid _user = Guid.NewGuid();
+    private readonly Guid _member = Guid.NewGuid();
+    private readonly Guid _role = Guid.NewGuid();
+    private readonly Guid _a = Guid.NewGuid();
+    private readonly Guid _b = Guid.NewGuid();
+
+    [PostgresFact]
+    public async Task WorkspaceGrants_UseBothKeysAndIgnoreGlobalAuthority()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        var counter = new CommandCounter();
+        await using var db = database.CreateContext(counter);
+        var a = await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_a));
+        var b = await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_b));
+
+        Assert.NotNull(a);
+        Assert.Equal(_a, a.TenantId);
+        Assert.Equal(_user, a.UserId);
+        Assert.Equal(_member, a.MembershipId);
+        Assert.True(a.IsOwner);
+        Assert.Equal(45, a.Rank);
+        Assert.Equal(_role, Assert.Single(a.RoleIds));
+        Assert.Equal(AppPermissions.Roles.View, Assert.Single(a.Permissions));
+        Assert.NotNull(b);
+        Assert.Equal(_b, b.TenantId);
+        Assert.False(b.IsOwner);
+        Assert.Equal(3, b.Rank);
+        Assert.Equal(AppPermissions.Assistant.Use, Assert.Single(b.Permissions));
+        Assert.Equal(2, counter.Count);
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [PostgresFact]
+    public async Task RepeatedReads_UnionOnlyCurrentRoleGrantsAndRanks()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        var extra = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        await using var writer = database.CreateContext();
+        writer.AddRange(
+            new ApplicationUser { Id = other, UserName = "other", SecurityStamp = "test" },
+            new WorkspaceMembership { TenantId = _a, Id = other, UserId = other },
+            new WorkspaceRole { TenantId = _a, Id = extra, Name = "Lead", NormalizedName = "LEAD", Rank = 60 },
+            new WorkspaceRoleAssignment { TenantId = _a, MembershipId = other, RoleId = extra },
+            new WorkspaceRolePermission { TenantId = _a, RoleId = extra, Permission = AppPermissions.Roles.View },
+            new WorkspaceRolePermission { TenantId = _a, RoleId = extra, Permission = AppPermissions.Roles.Manage });
+        await writer.SaveChangesAsync();
+
+        var counter = new CommandCounter();
+        await using var db = database.CreateContext(counter);
+        var scope = TenantScope.ForTenant(_a);
+        var initial = await db.ReadWorkspaceAuthorityAsync(_user, scope);
+        Assert.NotNull(initial);
+        Assert.DoesNotContain(AppPermissions.Roles.Manage, initial.Permissions);
+        writer.Add(new WorkspaceRoleAssignment { TenantId = _a, MembershipId = _member, RoleId = extra });
+        await writer.SaveChangesAsync();
+
+        var promoted = await db.ReadWorkspaceAuthorityAsync(_user, scope);
+        Assert.NotNull(promoted);
+        Assert.Equal(60, promoted.Rank);
+        Assert.True(promoted.RoleIds.SetEquals([_role, extra]));
+        Assert.True(promoted.Permissions.SetEquals([AppPermissions.Roles.View, AppPermissions.Roles.Manage]));
+        await writer.Set<WorkspaceRoleAssignment>()
+            .Where(a => a.TenantId == _a && a.RoleId == extra && a.MembershipId == _member)
+            .ExecuteDeleteAsync();
+
+        var demoted = await db.ReadWorkspaceAuthorityAsync(_user, scope);
+        Assert.NotNull(demoted);
+        Assert.Equal(45, demoted.Rank);
+        Assert.Equal(AppPermissions.Roles.View, Assert.Single(demoted.Permissions));
+        Assert.Equal(3, counter.Count);
+    }
+
+    [PostgresFact]
+    public async Task AccountWithoutMembership_CannotUseGlobalWildcardOrImplicitSelection()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        var counter = new CommandCounter();
+        await using var db = database.CreateContext(counter);
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, default));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.SingleTenant));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.System));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(Guid.Empty, TenantScope.ForTenant(_a)));
+        Assert.Equal(0, counter.Count);
+
+        await using var writer = database.CreateContext();
+        await writer.Set<WorkspaceMembership>().Where(m => m.TenantId == _a).ExecuteDeleteAsync();
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_a)));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(Guid.NewGuid(), TenantScope.ForTenant(_b)));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(Guid.NewGuid())));
+        Assert.NotNull(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_b)));
+    }
+
+    [PostgresFact]
+    public async Task RereadAfterSuspensionRemovalAndRejoin_NeverRecoversOldGrants()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var db = database.CreateContext();
+        await using var writer = database.CreateContext();
+        var scope = TenantScope.ForTenant(_a);
+        Assert.NotNull(await db.ReadWorkspaceAuthorityAsync(_user, scope));
+
+        var workspace = writer.Set<Workspace>().Where(w => w.Id == _a);
+        foreach (var state in new[] { WorkspaceStatus.Pending, WorkspaceStatus.Suspended })
+        {
+            await workspace.ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, state));
+            Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, scope));
+        }
+
+        await workspace.ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, WorkspaceStatus.Active));
+        var memberships = writer.Set<WorkspaceMembership>().Where(m => m.TenantId == _a);
+        await memberships.ExecuteUpdateAsync(s => s.SetProperty(m => m.IsSuspended, true));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, scope));
+        await memberships.ExecuteDeleteAsync();
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, scope));
+
+        var replacement = Guid.NewGuid();
+        writer.Add(new WorkspaceMembership { TenantId = _a, Id = replacement, UserId = _user });
+        await writer.SaveChangesAsync();
+        var rejoined = await db.ReadWorkspaceAuthorityAsync(_user, scope);
+        Assert.NotNull(rejoined);
+        Assert.Equal(replacement, rejoined.MembershipId);
+        Assert.False(rejoined.IsOwner);
+        Assert.Empty(rejoined.Permissions);
+        Assert.Empty(rejoined.RoleIds);
+        Assert.Equal(0, rejoined.Rank);
+    }
+
+    private async Task SeedAsync(IdentityPostgresDatabase database)
+    {
+        await using var db = database.CreateContext();
+        var global = TestRoles.Create(AppRoles.Superuser);
+        db.AddRange(new ApplicationUser { Id = _user, UserName = "member", SecurityStamp = "test" },
+            global, new IdentityUserRole<Guid> { UserId = _user, RoleId = global.Id });
+
+        foreach (var id in new[] { _a, _b })
+        {
+            db.AddRange(
+                new Workspace { Id = id, Name = "Example", Status = WorkspaceStatus.Active },
+                new WorkspaceMembership { TenantId = id, Id = _member, UserId = _user, IsOwner = id == _a },
+                new WorkspaceRole { TenantId = id, Id = _role, Name = "Support", NormalizedName = "SUPPORT", Rank = id == _a ? 45 : 3 },
+                new WorkspaceRoleAssignment { TenantId = id, MembershipId = _member, RoleId = _role });
+            foreach (var permission in new[]
+                     {
+                         id == _a ? AppPermissions.Roles.View : AppPermissions.Assistant.Use,
+                         AppPermissions.Jobs.Manage, AppPermissions.Users.Manage,
+                         AppPermissions.Users.ManageTwoFactor, "removed.permission"
+                     })
+            {
+                db.Add(new WorkspaceRolePermission { TenantId = id, RoleId = _role, Permission = permission });
+            }
+        }
+
+        await db.SaveChangesAsync();
+    }
+}

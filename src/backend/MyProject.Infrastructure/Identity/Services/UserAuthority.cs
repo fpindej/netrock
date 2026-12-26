@@ -10,10 +10,8 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// assignment rule and role management authority, which reads the rank, the held permissions and the held role ids)
 /// reads from this record rather than querying roles directly.
 /// <para>
-/// Multitenancy seam: today this is a single combined view over platform-scope and tenant-scope
-/// roles. A later change splits it per scope (platform and tenant ranks and permission sets) with
-/// <see cref="HierarchyRank"/> and <see cref="Permissions"/> remaining the combined values consumers
-/// read; until then the shape stays as is.
+/// This combined view applies to the single-installation API. Workspace decisions must use
+/// the separate workspace authority, which has no platform rank or wildcard.
 /// </para>
 /// </summary>
 /// <param name="RoleIds">The ids of the roles the user holds in the scope.</param>

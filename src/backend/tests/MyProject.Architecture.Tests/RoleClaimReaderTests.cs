@@ -24,7 +24,8 @@ public class RoleClaimReaderTests
     [
         "MyProject.Infrastructure.Features.Admin.Extensions.RoleManagerExtensions.GetGrantedPermissionsAsync",
         "MyProject.Infrastructure.Features.Admin.Services.RoleCatalogReader.LoadAsync",
-        "MyProject.Infrastructure.Identity.Services.RoleAuthorityResolver.ResolveAsync"
+        "MyProject.Infrastructure.Identity.Services.RoleAuthorityResolver.ResolveAsync",
+        "MyProject.Infrastructure.Tenancy.Directory.WorkspaceAuthorityReader.ReadWorkspaceAuthorityAsync"
     ];
 
     /// <summary>
@@ -71,8 +72,8 @@ public class RoleClaimReaderTests
 
     /// <summary>
     /// The ways code can read stored role claims: the <c>RoleClaims</c> set of the Identity
-    /// context, <c>Set&lt;IdentityRoleClaim&gt;</c>, and <c>GetClaimsAsync</c> of the role manager
-    /// or a role claim store.
+    /// context, the raw claim and workspace grant sets, and <c>GetClaimsAsync</c> of the
+    /// role manager or a role claim store.
     /// </summary>
     private static bool IsRawRoleClaimAccess(MethodReference method)
         => method.Name switch
@@ -80,7 +81,8 @@ public class RoleClaimReaderTests
             "get_RoleClaims" => true,
             "Set" => method is GenericInstanceMethod generic
                      && generic.GenericArguments.Any(a =>
-                         a.GetElementType().FullName == "Microsoft.AspNetCore.Identity.IdentityRoleClaim`1"),
+                         a.GetElementType().FullName is "Microsoft.AspNetCore.Identity.IdentityRoleClaim`1"
+                             or "MyProject.Infrastructure.Tenancy.Directory.WorkspaceRolePermission"),
             "GetClaimsAsync" => IlScanner.DeclaringTypeName(method) is "Microsoft.AspNetCore.Identity.RoleManager`1"
                 or "Microsoft.AspNetCore.Identity.IRoleClaimStore`1",
             _ => false
