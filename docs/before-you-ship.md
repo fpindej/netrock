@@ -126,6 +126,19 @@ This creates five empty tables in the `auth` schema for workspaces, memberships,
 
 </details>
 
+<details>
+<summary>Project initialized before sign-in sessions were recorded</summary>
+
+Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
+
+```bash
+dotnet ef migrations add AddUserSessions --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
+```
+
+This creates the empty `auth.Sessions` table. Do not backfill it. New sign-ins add a record. Existing refresh token families, with or without a session ID, keep working without one until they expire.
+
+</details>
+
 ### Bootstrap the Platform Operator
 
 Set these on the API container to create the first Superuser:

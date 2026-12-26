@@ -22,8 +22,8 @@ namespace MyProject.Infrastructure.Features.Authentication.Services;
 internal interface ITokenSessionService
 {
     /// <summary>
-    /// Generates access and refresh tokens for the specified user, stores the refresh token,
-    /// and optionally sets authentication cookies.
+    /// Generates access and refresh tokens for the specified user, stores the refresh token together with its
+    /// <see cref="UserSession"/>, and optionally sets authentication cookies.
     /// </summary>
     /// <param name="user">The user to generate tokens for.</param>
     /// <param name="useCookies">Whether to set authentication cookies on the response.</param>
