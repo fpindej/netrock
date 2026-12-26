@@ -1,4 +1,5 @@
 export * from './audit';
+export * from './audit-log';
 export * from './crop';
 export * from './form-draft';
 export * from './form-recovery';

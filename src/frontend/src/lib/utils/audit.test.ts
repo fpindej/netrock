@@ -4,11 +4,14 @@ import csAudit from '../../messages/cs/audit.json';
 import enAudit from '../../messages/en/audit.json';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import {
+	AUDIT_ACTIONS,
+	AUDIT_TARGET_TYPES,
 	formatAuditDate,
 	formatAuditDateFull,
 	getAuditActionLabel,
 	getAuditActionVariant,
-	getAuditDescription
+	getAuditDescription,
+	getAuditTargetTypeLabel
 } from './audit';
 
 /**
@@ -46,8 +49,43 @@ describe('audit action labels', () => {
 		expect(csAudit).toHaveProperty(key);
 	});
 
+	it('lists every backend action in the action filter, once', () => {
+		expect([...AUDIT_ACTIONS].sort()).toEqual([...BACKEND_AUDIT_ACTIONS].sort());
+	});
+
 	it('falls back to the raw action for an unknown action', () => {
 		expect(getAuditActionLabel('SomeFutureAction')).toBe('SomeFutureAction');
+	});
+});
+
+/** Every target type the backend writes, parsed from `AuditTargetTypes.cs` like the actions. */
+const BACKEND_TARGET_TYPES = [
+	...readFileSync(
+		new URL(
+			'../../../../backend/MyProject.Application/Features/Audit/AuditTargetTypes.cs',
+			import.meta.url
+		),
+		'utf8'
+	).matchAll(/public const string \w+ = "(\w+)";/g)
+]
+	.map((match) => match[1])
+	.filter((type): type is string => type !== undefined);
+
+describe('audit target types', () => {
+	it('lists every backend target type in the target filter', () => {
+		expect(BACKEND_TARGET_TYPES).toContain('User');
+		expect([...AUDIT_TARGET_TYPES].sort()).toEqual([...BACKEND_TARGET_TYPES].sort());
+	});
+
+	it.each(BACKEND_TARGET_TYPES)('labels backend target type %s', (type) => {
+		expect(getAuditTargetTypeLabel(type)).not.toBe('');
+		const key = `audit_targetType_${type.charAt(0).toLowerCase()}${type.slice(1)}`;
+		expect(enAudit).toHaveProperty(key);
+		expect(csAudit).toHaveProperty(key);
+	});
+
+	it('falls back to the raw value for an unknown target type', () => {
+		expect(getAuditTargetTypeLabel('Tenant')).toBe('Tenant');
 	});
 });
 

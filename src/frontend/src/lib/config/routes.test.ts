@@ -105,9 +105,19 @@ describe('getAdminSections', () => {
 	it('shows a user with every permission both sections, Administration first', () => {
 		const expected: AdminSection[] = [
 			{ scope: 'Tenant', pages: ['users', 'roles'] },
-			{ scope: 'Platform', pages: ['jobs', 'oauthProviders'] }
+			{ scope: 'Platform', pages: ['jobs', 'oauthProviders', 'audit'] }
 		];
 		expect(getAdminSections(makeUser(ALL_PERMISSIONS))).toEqual(expected);
+	});
+
+	it('lists the audit log under Platform only for audit.view, never for users.view', () => {
+		expect(getAdminSections(makeUser(['users.view', 'users.view_pii', 'roles.view']))).toEqual([
+			{ scope: 'Tenant', pages: ['users', 'roles'] }
+		]);
+		expect(getAdminSections(makeUser(['audit.view']))).toEqual([
+			{ scope: 'Platform', pages: ['audit'] }
+		]);
+		expect(getAdminSectionLanding(makeUser(['audit.view']), 'Platform')).toBe('audit');
 	});
 
 	it('lists every registry page exactly once, in the section its scope names', () => {

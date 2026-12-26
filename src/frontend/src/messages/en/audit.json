@@ -77,5 +77,45 @@
 	"audit_action_adminResumeJob": "Job resumed",
 	"audit_action_adminRemoveJob": "Job deleted",
 	"audit_action_adminRestoreJobs": "Jobs restored",
-	"audit_action_passwordSet": "Password set"
+	"audit_action_passwordSet": "Password set",
+
+	"audit_detail_actor": "Performed by",
+	"audit_detail_anonymous": "Anonymous",
+	"audit_detail_openUser": "Open user",
+	"audit_targetType_user": "User",
+	"audit_targetType_role": "Role",
+	"nav_adminAudit": "Audit Log",
+	"meta_adminAudit_title": "Audit Log",
+	"meta_adminAudit_description": "Search audit events across all users.",
+	"audit_log_title": "Audit Log",
+	"audit_log_description": "Search what happened across all users. Filters combine, newest events first.",
+	"audit_log_filters": "Filters",
+	"audit_log_filterAction": "Action",
+	"audit_log_filterAnyAction": "Any action",
+	"audit_log_filterTargetType": "Target type",
+	"audit_log_filterAnyTarget": "Any target",
+	"audit_log_filterActor": "Performed by (user ID)",
+	"audit_log_filterTargetId": "Target ID",
+	"audit_log_filterIdPlaceholder": "00000000-0000-0000-0000-000000000000",
+	"audit_log_filterFrom": "From (UTC)",
+	"audit_log_filterTo": "To (UTC)",
+	"audit_log_apply": "Apply filters",
+	"audit_log_reset": "Clear filters",
+	"audit_log_invalidId": "Enter a full ID, such as 3f2504e0-4f89-11d3-9a0c-0305e82c3301.",
+	"audit_log_invalidRange": "The end date must not be before the start date.",
+	"audit_log_totalEvents": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} event",
+				"countPlural=other": "{count} events"
+			}
+		}
+	],
+	"audit_log_empty": "No audit events yet.",
+	"audit_log_noMatches": "No events match these filters.",
+	"audit_log_actor": "By {id}",
+	"audit_log_anonymousActor": "Anonymous",
+	"serverError_failedToLoadAuditLog": "Failed to load the audit log"
 }

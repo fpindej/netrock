@@ -77,5 +77,47 @@
 	"audit_action_adminResumeJob": "Úloha obnovena",
 	"audit_action_adminRemoveJob": "Úloha smazána",
 	"audit_action_adminRestoreJobs": "Úlohy obnoveny",
-	"audit_action_passwordSet": "Heslo nastaveno"
+	"audit_action_passwordSet": "Heslo nastaveno",
+
+	"audit_detail_actor": "Provedl",
+	"audit_detail_anonymous": "Anonymní",
+	"audit_detail_openUser": "Otevřít uživatele",
+	"audit_targetType_user": "Uživatel",
+	"audit_targetType_role": "Role",
+	"nav_adminAudit": "Auditní log",
+	"meta_adminAudit_title": "Auditní log",
+	"meta_adminAudit_description": "Vyhledávání auditních událostí všech uživatelů.",
+	"audit_log_title": "Auditní log",
+	"audit_log_description": "Vyhledejte, co se stalo napříč všemi uživateli. Filtry se kombinují, nejnovější události jsou první.",
+	"audit_log_filters": "Filtry",
+	"audit_log_filterAction": "Akce",
+	"audit_log_filterAnyAction": "Libovolná akce",
+	"audit_log_filterTargetType": "Typ cíle",
+	"audit_log_filterAnyTarget": "Libovolný cíl",
+	"audit_log_filterActor": "Provedl (ID uživatele)",
+	"audit_log_filterTargetId": "ID cíle",
+	"audit_log_filterIdPlaceholder": "00000000-0000-0000-0000-000000000000",
+	"audit_log_filterFrom": "Od (UTC)",
+	"audit_log_filterTo": "Do (UTC)",
+	"audit_log_apply": "Použít filtry",
+	"audit_log_reset": "Zrušit filtry",
+	"audit_log_invalidId": "Zadejte celé ID, například 3f2504e0-4f89-11d3-9a0c-0305e82c3301.",
+	"audit_log_invalidRange": "Koncové datum nesmí být před počátečním.",
+	"audit_log_totalEvents": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} událost",
+				"countPlural=few": "{count} události",
+				"countPlural=many": "{count} události",
+				"countPlural=other": "{count} událostí"
+			}
+		}
+	],
+	"audit_log_empty": "Zatím žádné auditní události.",
+	"audit_log_noMatches": "Těmto filtrům neodpovídá žádná událost.",
+	"audit_log_actor": "Provedl {id}",
+	"audit_log_anonymousActor": "Anonymní",
+	"serverError_failedToLoadAuditLog": "Nepodařilo se načíst auditní log"
 }

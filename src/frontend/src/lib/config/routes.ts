@@ -31,8 +31,8 @@ type PermissionValue =
 /**
  * Admin sections in display order, by role scope. `Tenant` (Administration) administers the
  * application's own users and roles; `Platform` operates the deployment itself (background jobs,
- * OAuth providers), which belongs to the platform operator rather than to the application's
- * administrators.
+ * OAuth providers, the audit log across all users), which belongs to the platform operator rather
+ * than to the application's administrators.
  */
 const adminScopes: readonly RoleScope[] = ['Tenant', 'Platform'];
 
@@ -57,7 +57,8 @@ export const adminRoutes = {
 		path: 'admin/oauth-providers',
 		permission: Permissions.OAuthProviders.View,
 		scope: 'Platform'
-	}
+	},
+	audit: { path: 'admin/audit', permission: Permissions.Audit.View, scope: 'Platform' }
 } as const satisfies Record<string, AdminRoute>;
 
 /** Key of an admin page in {@link adminRoutes}. */

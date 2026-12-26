@@ -23,3 +23,5 @@ export { default as JobExecutionHistory } from './JobExecutionHistory.svelte';
 export { default as AuditTrailCard } from './AuditTrailCard.svelte';
 export { default as OAuthProviderCard } from './OAuthProviderCard.svelte';
 export { default as RolePositionCard } from './RolePositionCard.svelte';
+export { default as AuditLogFilters } from './AuditLogFilters.svelte';
+export { default as AuditLogList } from './AuditLogList.svelte';
