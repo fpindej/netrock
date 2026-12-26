@@ -22,8 +22,9 @@ Thumbs.db
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
-# Test coverage
+# Test output
 coverage
+/test-results
 
 # Inlang (auto-generated - only settings.json is tracked)
 project.inlang/.meta.json
