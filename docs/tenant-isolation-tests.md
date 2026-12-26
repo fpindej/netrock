@@ -1,0 +1,24 @@
+# Tenant isolation verification
+
+These are required scenarios, not claims of coverage. Each release PR must identify the rows it proves and link executable tests. Keep the existing single-workspace regression suite.
+
+## Fixtures and oracles
+
+Use a disposable PostgreSQL 18 instance. Seed unrelated workspaces A and B with deliberately identical role names and overlapping resource labels. Give one account owner access in A and read-only access in B. Include an A-only member, a B-only member, an account without memberships, two sessions for one account, a disabled membership, a suspended tenant and a platform operator without membership. Give every workspace distinct sentinel content. Run both directions and reuse the same pooled connection. Use a new context to inspect committed state.
+
+For each operation prove an allowed action, an absent object, and an existing but inaccessible object. Compare status, error body, counts, links, cache, database changes, messages, files, usage and mock provider calls. No distinguishing metadata or side effects outside the allowed scope. Security logs may record the denied attempt without revealing foreign content. Use explicit barriers and fake time for races.
+
+| Boundary | Required evidence before enabling multiple workspaces |
+| --- | --- |
+| Authentication | Login, OAuth, 2FA, refresh and logout with zero, one and several memberships. Reuse an old token after removal, suspension, rank change, invitation acceptance and transfer. No stale authority. |
+| Context | Omitted, duplicate, malformed and conflicting selections fail closed. No mutable fallback across SSR, API proxy, browser navigation or job scopes. Test simultaneous tabs, refresh races, back, deep links, replayed forms, cancelled navigation and late responses. |
+| Membership | Invite an existing and a new account without disclosing registration. Bind acceptance to the verified recipient, workspace and intended role. Test expiry, double redemption, revoked inviter, changed grant and wrong account. Removal preserves the other memberships and global sign-in. |
+| Administration | List, search, count, page and mutate only visible members and roles. Exercise PII permissions, repeated role names, cross-workspace role IDs and privilege changes between read, write and retry. Tenant actions cannot reset credentials or change global identity. |
+| Ownership | Race transfers, demotion, removal and global account deletion across every owned tenant. Preserve a recoverable owner and the last platform operator. Exercise owner recovery without a permanent back door. |
+| Elevation | Deny implicit platform wildcard. Check actor, session, target, reason, expiry, revocation and exit. Fail closed if durable audit cannot be written. Race elevation expiry with writes. |
+| Storage | Direct IDs, joins, projections, aggregate counts, detached updates, reparenting, deletes, restore, bulk operations and direct SQL. Verify tenant-local unique keys, composite references, query plans, rollback and pooled connection reuse after cancellation. |
+| Cache and jobs | Warm two replicas before revocation. Test negative entries, cross-user keys, delayed work, retries, missing scope and deleted tenants. Verify actor and target during execution. No cross-tenant delivery or shared cached authority. |
+| Files and audit | List, download, replace and delete by foreign ID. Exercise signed link lifetime and object prefixes. Check redaction and scope in history, logs, audit exports and notifications. |
+| Assistant | Distinguish shared credentials, private keys, provider grants, saved history and quotas. Reject foreign conversations and wrong-scope billing. Switch or revoke mid-stream. Test concurrent quota exhaustion with a fake provider. |
+| UX | Keyboard and screen reader checks, mobile through ultrawide, all palettes, both modes, English and Czech. No flash of the prior workspace, including errors and disconnected states. |
+| Upgrade | Fresh init and populated v2.6.3 migration with overlapping roles, stale sessions, pending invites, saved credentials and ambiguous ownership. Verify row counts, access deltas, interrupted upgrade, restart and restore from backup. Never silently assign authority. |

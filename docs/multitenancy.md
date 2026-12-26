@@ -7,7 +7,7 @@ Issue numbers in this document (such as #590) refer to the NETrock template's is
 **TL;DR**
 - Status: single tenant today.
 - Built: role and permission scopes, the authority resolver and tenant scope seam, the platform operator (Superuser) and its lockout guard.
-- Planned: tenants, memberships and `TenantId` under epic #590 (sub-issues #591 to #602, all open).
+- Planned under #590. See the [workspace design](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
 - Upgrading a project made from v1.3.0? See [Upgrading an Existing Project](#upgrading-an-existing-project).
 
 **Building features today:** `TenantId` does not exist yet (#598), so entities have no tenant column. Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
@@ -26,11 +26,11 @@ flowchart LR
     end
     subgraph next["Planned: epic #590, roughly in order"]
         direction TB
-        P1["#591 to #593: membership,<br/>tenant claim, request scope"]
-        P2["#594 to #597: tenant-scoped admin,<br/>cache keys, role routes by id"]
-        P3["#598: TenantId<br/>+ EF Core query filters"]
-        P4["#599 to #602: job scope, owner guard,<br/>authority split, operator elevation"]
-        P1 -->|then| P2 -->|then| P3 -->|then| P4
+        P1["#591 to #593: membership,<br/>explicit request target"]
+        P2["#594 and #595: workspace administration"]
+        P3["#596 to #598, #601: cache, role IDs,<br/>storage and authority boundaries"]
+        P4["Lifecycle, jobs, elevation,<br/>assistant, UI and release checks"]
+        P3 --> P1 --> P2 --> P4
     end
     built -->|"foundation for"| next
     classDef planned stroke-dasharray: 5 5
@@ -46,7 +46,7 @@ Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The 
 | Isolation | One shared database. Tenant-owned rows get a `TenantId` column, filtered by EF Core named query filters |
 | Identity | One global account per person, with a membership in each tenant it belongs to. Roles are assigned on the membership |
 | Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant. Acting inside a tenant only through an explicit, audited elevation is planned (#602) |
-| Everything else | Tenant scope: the `Admin` and `User` roles, every custom role, and the user and role permissions |
+| Role ownership | Account data stays global. Each workspace has its own role copies and membership grants |
 
 ## What Is in Place
 
@@ -65,35 +65,16 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 
 ## Roadmap
 
-Epic #590, roughly in dependency order:
+The [workspace design](tenant-boundaries.md) supersedes the original refresh-token selector and shared role templates. These are coordinated release gates under #590. The application still runs in single-tenant mode.
 
-| # | Item | Issue | Notes |
-|---|---|---|---|
-| 1 | Membership entity | #591 | A user's membership in a tenant, carrying the roles assigned there |
-| 2 | Tenant claim | #592 | The active tenant (chosen at sign-in or with a switcher) is stored on the refresh token, so a refresh keeps it |
-| 3 | Request tenant scope | #593 | `ITenantContext` defaults to `Unresolved`, not `SingleTenant`; middleware sets the scope from the token, so unscoped code resolves no authority. `IRoleAuthorityResolver` filters membership roles by tenant and stays the only authority source |
-| 4 | Membership-scoped user administration | #594 | Ships with item 3 (notes below) |
-| 5 | Tenant-scoped role administration | #595 | Each custom role belongs to one tenant; `Admin` and `User` become templates shared by every tenant (notes below) |
-| 6 | Per-tenant cache keys | #596 | The cached current user (`user:{id}`) key gets the tenant; evictions by user id alone clear every tenant's entry |
-| 7 | Id-based role routes | #597 | Role assignment and removal use role names, which become ambiguous with per-tenant roles |
-| 8 | `TenantId` and EF Core named query filters | #598 | Restore now disables only the named `SoftDelete` filter. Tenant ownership, read filters and write enforcement are still pending |
-| 9 | Hangfire scope propagation | #599 | Enqueued work (such as email delivery) carries the enqueuer's scope; an unresolved scope denies. Today it runs in `SingleTenant` with no actor tag |
-| 10 | Per-tenant owner guard | #600 | Every tenant keeps an owner, separate from the platform operator guard; deleting an account checks every tenant it belongs to |
-| 11 | `UserAuthority` split per scope | #601 | Separate platform and tenant ranks and permission sets; combined values stay for existing consumers |
-| 12 | Audited operator elevation | #602 | An explicit, audited "acting in tenant X" step before platform authority applies inside a tenant (notes below) |
-
-**Assistant.** The help assistant answers only in the `SingleTenant` request scope and refuses any other scope before calling the provider. When tenants arrive, a per-tenant on/off setting and quota sit beneath `Assistant__Enabled` and the platform switch (`assistant_settings.manage`): either outer gate off means off for every tenant, a tenant setting can only narrow access, and `assistant.use` stays a tenant-scope permission granted on the membership's roles. Keep the platform switch and deployment counter global. Connection tests currently require the single-tenant scope and consume the operator’s quota. Define a platform test budget before allowing them outside that scope. Before enabling tenant requests, key subordinate settings, credentials and counters by the trusted tenant and membership (#598). Apply future plan limits inside the same reservation as the user and deployment checks. Entitlements can narrow these gates and never grant permission. No billing is implemented.
-
-<details>
-<summary>Design notes for items 4, 5 and 12</summary>
-
-**4.** A user without a membership in the active tenant resolves no roles there, so every tenant admin would outrank them. The user list and every per-user admin action must require a membership; audit events need the tenant so the trail can filter by it; admin user responses must leave out roles in other tenants. Account-wide actions (delete, lock, verify email, password reset, disable 2FA) affect every tenant, so each needs a decision: platform-only, or replaced by a membership-level action such as suspending or removing the membership.
-
-**5.** A custom role's rank keeps today's range and orders it among the tenant's roles and the shared ones. Role list, detail, create, update, delete, set-permissions, move (placements and position) and the name uniqueness check cover only the active tenant's roles and the shared ones, and the role authority rule requires a custom role to belong to the active tenant. Holder counts and the unverified-holder check of a rank change include only the active tenant. Editing the shared `Admin` and `User` permission sets becomes platform-only, enforcing what [Security](security.md#multitenancy-seam) documents today.
-
-**12.** The elevation also applies to holders of other platform roles before their rank or tenant-scope permissions apply in a tenant. The wildcard check belongs in `PermissionEvaluator`, the platform rank and permission check in the resolver (which still sees which role grants a permission), never in individual services.
-
-</details>
+| Area | Issues | Required outcome |
+|---|---|---|
+| Foundations | #826, #596, #597, #598, #601 | Isolation tests, current authority, stable IDs and safe read and write boundaries |
+| Data and recovery | #591, #600, #828 | Explicit memberships, last-owner protection and rehearsed upgrade |
+| Request and session | #592, #593 | Select the workspace on each request. Preserve the target across refresh and revalidate access. |
+| Administration | #594, #595, #602, #827 | Scoped membership, role and invitation management, explicit operator elevation |
+| Related services | #599, #829, #831 | Scoped jobs, credentials, usage, files and audit |
+| Client and activation | #830, #832 | Rendered workflows, [isolation verification](tenant-isolation-tests.md) and reviewed cutover |
 
 ## Upgrading an Existing Project
 
