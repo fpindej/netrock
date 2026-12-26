@@ -13,7 +13,7 @@ Copy the RustFS resource in `src/backend/MyProject.AppHost/Program.cs` (paramete
 
 ## AppHost wiring
 
-- Ports derive from the frontend base port: `frontendPort + N`. +3 to +8 are taken, so the next free offset is +9. Update the port tables in `docs/troubleshooting.md` and `README.md`.
+- Ports derive from the frontend base port: `frontendPort + N`. +3 to +10 are taken (+9 and +10 by Aspire itself), so the next free offset is +11, which widens the port range: follow the port offsets row in FILEMAP.md.
 - Credentials go through `builder.AddParameter(name, secret: true)`, with dev defaults under `Parameters` in `src/backend/MyProject.AppHost/appsettings.json`.
 - Stateful resources use `.WithDataVolume("{INIT_PROJECT_SLUG}-<name>-data")` (init substitutes the slug) and a pinned `.WithImageTag(...)`.
 - Dev-only resources go inside `if (builder.ExecutionContext.IsRunMode)`, like pgAdmin and MailPit.
@@ -26,6 +26,6 @@ Copy the RustFS resource in `src/backend/MyProject.AppHost/Program.cs` (paramete
 
 ## Lists that name the resources
 
-Update the resource list of the `MyProject.AppHost/Program.cs` entry in FILEMAP.md Singleton Files and the first paragraph of `docs/development.md`.
+Update `docs/development.md`: the resource list under "Local Development (Aspire)", and the diagram and port table under "Services and ports".
 
 A build does not prove the resource starts: run the stack as CLAUDE.md Verification describes.

@@ -115,7 +115,7 @@ for (let round = 1; round <= 2; round++) {
     ROLE[d] ? `Adopt the reviewer in ${WT}/.claude/agents/${ROLE[d]} (read it first).` : '',
     CONTEXT,
     `Lens: ${LENS[d]}`,
-    `For every changed file that has a row in ${WT}/FILEMAP.md, check that the listed consumers changed too, if your lens covers them.`,
+    `For every changed file or symbol that has a row in ${WT}/FILEMAP.md, check that the listed consumers changed too, if your lens covers them.`,
     `Implementer report (claims to check, not trust):\n${ctx}`,
     prior,
     'Report only real, evidenced issues in this change or code it touches: file:line, failure scenario, fix. Severity blocker/major/minor/nit, at most 10, most severe first. Empty list if clean. Flag scope creep and whether the brief is fully met.',
