@@ -14,6 +14,7 @@ import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
  */
 export const routes = {
 	dashboard: 'dashboard',
+	assistant: 'assistant',
 	login: 'login',
 	register: 'register',
 	forgotPassword: 'forgot-password',
@@ -25,8 +26,11 @@ export const routes = {
  * Union of all permission string literals from the Permissions object.
  * Catches typos at compile time - only known permission values are accepted.
  */
-type PermissionValue =
-	(typeof Permissions)[keyof typeof Permissions][keyof (typeof Permissions)[keyof typeof Permissions]];
+type PermissionValue = {
+	[
+		Group in keyof typeof Permissions
+	]: (typeof Permissions)[Group][keyof (typeof Permissions)[Group]];
+}[keyof typeof Permissions];
 
 /**
  * Admin sections in display order, by role scope. `Tenant` (Administration) administers the
@@ -57,6 +61,11 @@ export const adminRoutes = {
 	oauthProviders: {
 		path: 'admin/oauth-providers',
 		permission: Permissions.OAuthProviders.View,
+		scope: 'Platform'
+	},
+	assistant: {
+		path: 'admin/assistant',
+		permission: Permissions.AssistantSettings.Manage,
 		scope: 'Platform'
 	}
 } as const satisfies Record<string, AdminRoute>;

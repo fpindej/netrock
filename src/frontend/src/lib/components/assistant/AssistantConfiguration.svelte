@@ -1,0 +1,274 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { refreshAll } from '$app/navigation';
+	import { browserClient, getErrorMessage } from '#lib/api';
+	import { PageHeader, WorkspaceGrid } from '#lib/components/common';
+	import * as Card from '#lib/components/ui/card';
+	import * as Select from '#lib/components/ui/select';
+	import { Input } from '#lib/components/ui/input';
+	import { Button } from '#lib/components/ui/button';
+	import { Label } from '#lib/components/ui/label';
+	import { toast } from '#lib/components/ui/sonner';
+	import * as m from '#lib/paraglide/messages';
+	import type { AssistantSettings } from '#lib/types';
+	import type { components } from '#lib/api/v1';
+	import AssistantSwitchCard from './AssistantSwitchCard.svelte';
+
+	interface Props {
+		settings: AssistantSettings;
+		config: NonNullable<AssistantSettings['configuration']>;
+	}
+	let { settings, config }: Props = $props();
+	// The parent remounts on each saved revision. Never carry a draft key to another provider.
+	const saved = untrack(() => config);
+	let provider = $state(saved.provider);
+	let model = $state(saved.selectedModel ?? '');
+	let apiKey = $state('');
+	let userLimit = $state(saved.userLimit);
+	let deploymentLimit = $state(saved.deploymentLimit);
+	let confirming = $state(false);
+	let busy = $state(false);
+	let names = $derived(Object.keys(config.providers));
+	let models = $derived(names.includes(provider) ? (config.providers[provider] ?? []) : []);
+	let valid = $derived(models.includes(model));
+	let changed = $derived(provider !== config.provider || model !== config.selectedModel);
+
+	function choose(name: string) {
+		provider = name;
+		model = config.providers[name]?.[0] ?? '';
+		apiKey = '';
+		confirming = false;
+	}
+
+	async function submit(update?: components['schemas']['UpdateAssistantConfigurationRequest']) {
+		if (busy) return;
+		busy = true;
+		apiKey = '';
+		confirming = false;
+		try {
+			const { response, error } = update
+				? await browserClient.PUT('/api/v1/admin/assistant/configuration', {
+						body: { ...update, revision: config.revision }
+					})
+				: await browserClient.POST('/api/v1/admin/assistant/test');
+			if (response.ok)
+				toast.success(update ? m.admin_assistant_saved() : m.admin_assistant_tested());
+			else toast.error(getErrorMessage(error, m.admin_assistant_failed()));
+		} catch {
+			toast.error(m.admin_assistant_failed());
+		} finally {
+			busy = false;
+			await refreshAll();
+		}
+	}
+</script>
+
+<WorkspaceGrid pairedRows alignPanels>
+	{#snippet header()}
+		<PageHeader title={m.admin_assistant_title()} description={m.admin_assistant_description()} />
+	{/snippet}
+	{#snippet primary()}<AssistantSwitchCard {settings} />{/snippet}
+	{#snippet secondary()}
+		<Card.Root class="min-w-0">
+			<Card.Header>
+				<Card.Title>
+					{m.admin_assistant_connection()}
+				</Card.Title>
+				<Card.Description>
+					{m.admin_assistant_policy({ seconds: config.timeoutSeconds })}
+				</Card.Description>
+			</Card.Header>
+			<Card.Content class="space-y-4 text-sm">
+				{#if names.length}
+					<div class="grid gap-3 @min-[54rem]:grid-cols-2">
+						<div class="min-w-0 space-y-2">
+							<Label for="assistant-provider">{m.admin_assistant_provider()}</Label>
+							<Select.Root type="single" value={provider} onValueChange={choose} disabled={busy}>
+								<Select.Trigger id="assistant-provider" class="h-11">
+									<span class="truncate">{provider || m.admin_assistant_provider()}</span>
+								</Select.Trigger>
+								<Select.Content>
+									{#each names as name (name)}<Select.Item class="min-h-11 break-all" value={name}>
+											{name}
+										</Select.Item>{/each}
+								</Select.Content>
+							</Select.Root>
+						</div>
+						<div class="min-w-0 space-y-2">
+							<Label for="assistant-model">{m.admin_assistant_modelLabel()}</Label>
+							<Select.Root type="single" bind:value={model} disabled={busy || !models.length}>
+								<Select.Trigger id="assistant-model" class="h-11">
+									<span class="truncate">{model || m.admin_assistant_modelLabel()}</span>
+								</Select.Trigger>
+								<Select.Content>
+									{#each models as id (id)}<Select.Item class="min-h-11 break-all" value={id}>
+											{id}
+										</Select.Item>{/each}
+								</Select.Content>
+							</Select.Root>
+						</div>
+					</div>
+					{#if config.hasKey && provider !== config.provider}<p class="text-muted-foreground">
+							{m.admin_assistant_changeWarning()}
+						</p>{/if}
+					<div class="flex flex-wrap gap-2">
+						<Button
+							class="h-11"
+							disabled={busy || !valid || !changed}
+							onclick={() => submit({ provider, model })}
+						>
+							{m.admin_assistant_saveConnection()}
+						</Button>
+						<Button
+							class="h-11"
+							variant="secondary"
+							disabled={busy || changed || settings.availability !== 'Available'}
+							onclick={() => submit()}
+						>
+							{m.admin_assistant_test()}
+						</Button>
+					</div>
+				{:else}<p>{m.admin_assistant_empty()}</p>{/if}
+			</Card.Content>
+		</Card.Root>
+	{/snippet}
+	{#snippet belowPrimary()}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>
+					{m.admin_assistant_credentials()}
+				</Card.Title>
+				<Card.Description>
+					{config.hasKey ? m.admin_assistant_hasKey() : m.admin_assistant_noKey()}
+				</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				{#if confirming}
+					<p class="mb-4 text-sm" role="alert">{m.admin_assistant_confirm()}</p>
+					<div class="flex flex-wrap gap-2">
+						<Button variant="secondary" class="h-11" onclick={() => (confirming = false)}>
+							{m.common_cancel()}
+						</Button>
+						<Button variant="destructive" class="h-11" onclick={() => submit({ revoke: true })}>
+							{m.admin_assistant_revoke()}
+						</Button>
+					</div>
+				{:else}
+					<form
+						class="space-y-4"
+						onsubmit={(e) => {
+							e.preventDefault();
+							if (apiKey.trim()) void submit({ apiKey: apiKey.trim() });
+						}}
+					>
+						<div class="space-y-2">
+							<Label class="[overflow-wrap:anywhere]" for="assistant-key">
+								{config.provider
+									? m.admin_assistant_key({ provider: config.provider })
+									: m.admin_assistant_credentials()}
+							</Label>
+							<Input
+								class="h-11"
+								id="assistant-key"
+								type="password"
+								autocomplete="new-password"
+								maxlength={4096}
+								required
+								disabled={busy || changed || !valid}
+								bind:value={apiKey}
+							/>
+						</div>
+						<div class="flex flex-wrap gap-2">
+							<Button
+								class="h-11"
+								type="submit"
+								variant="secondary"
+								disabled={busy || changed || !valid || !apiKey.trim()}
+							>
+								{m.admin_assistant_rotate()}
+							</Button>
+							{#if config.canRestoreEnvironmentKey}
+								<Button
+									variant="secondary"
+									class="h-11"
+									disabled={busy || changed}
+									onclick={() => submit({ useEnvironmentKey: true })}
+								>
+									{m.admin_assistant_restoreKey()}
+								</Button>
+							{/if}
+							{#if config.hasKey}<Button
+									class="h-11"
+									variant="ghost"
+									disabled={busy || changed}
+									onclick={() => {
+										apiKey = '';
+										confirming = true;
+									}}
+								>
+									{m.admin_assistant_revoke()}
+								</Button>{/if}
+						</div>
+					</form>
+				{/if}
+			</Card.Content>
+		</Card.Root>
+	{/snippet}
+	{#snippet belowSecondary()}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>
+					{m.admin_assistant_limits()}
+				</Card.Title>
+				<Card.Description>
+					{m.admin_assistant_usage({ used: config.usedToday, total: config.deploymentLimit })}
+				</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<form
+					class="space-y-4"
+					onsubmit={(e) => {
+						e.preventDefault();
+						void submit({ userLimit, deploymentLimit });
+					}}
+				>
+					<div class="grid gap-3 @min-[54rem]:grid-cols-2">
+						<div class="space-y-2">
+							<Label for="assistant-user-limit">{m.admin_assistant_userLimit()}</Label>
+							<Input
+								class="h-11"
+								type="number"
+								min={1}
+								max={deploymentLimit}
+								required
+								id="assistant-user-limit"
+								bind:value={userLimit}
+							/>
+						</div>
+						<div class="space-y-2">
+							<Label for="assistant-total-limit">{m.admin_assistant_deploymentLimit()}</Label>
+							<Input
+								class="h-11"
+								type="number"
+								min={1}
+								max={1000000}
+								required
+								id="assistant-total-limit"
+								bind:value={deploymentLimit}
+							/>
+						</div>
+					</div>
+					<Button
+						class="h-11"
+						type="submit"
+						variant="secondary"
+						disabled={busy ||
+							(userLimit === config.userLimit && deploymentLimit === config.deploymentLimit)}
+					>
+						{m.admin_assistant_saveLimits()}
+					</Button>
+				</form>
+			</Card.Content>
+		</Card.Root>
+	{/snippet}
+</WorkspaceGrid>

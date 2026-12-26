@@ -29,6 +29,7 @@ public class ExceptionHandlingMiddleware(
     /// Invokes the next middleware and catches exceptions, mapping them to HTTP status codes:
     /// <see cref="KeyNotFoundException"/> to 404,
     /// <see cref="PaginationException"/> to 400,
+    /// a cancellation caused by the client aborting the request to 499 with no body,
     /// and all others to 500.
     /// </summary>
     public async Task Invoke(HttpContext context)
@@ -36,6 +37,16 @@ public class ExceptionHandlingMiddleware(
         try
         {
             await next.Invoke(context);
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // The client went away (for example it cancelled a slow assistant question): nobody reads the
+            // response, so this is not a server error.
+            logger.LogInformation("The request was cancelled by the client.");
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            }
         }
         catch (KeyNotFoundException keyNotFoundEx)
         {

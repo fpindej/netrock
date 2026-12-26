@@ -1,0 +1,214 @@
+<script lang="ts">
+	import { tick, type Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import { routes } from '#lib/config';
+	import type { User } from '#lib/types';
+	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
+	import { focusPage } from '#lib/utils/navigation-focus.ts';
+	import { AssistantAccess } from '#lib/state/assistant.svelte.ts';
+	import * as m from '#lib/paraglide/messages';
+	import AssistantHelp from './AssistantHelp.svelte';
+	import { provideAssistant } from './context';
+
+	interface Props {
+		user: User;
+		available: boolean;
+		children: Snippet;
+	}
+	let { user, available, children }: Props = $props();
+	const phone = new MediaQuery('(max-width: 47.999rem)');
+	let id = $derived(user.id);
+	let allowed = $derived(available && hasPermission(user, Permissions.Assistant.Use));
+	let access = $derived(new AssistantAccess(id, allowed));
+	let expanded = $derived(page.route.id === '/(app)/assistant');
+	let modal = $derived(phone.current || expanded);
+	let dialog = $state<HTMLDialogElement>();
+	let opened = $state<AssistantAccess>();
+	// Navigation within the authenticated layout keeps the same instance. A new identity
+	// or a revoked grant destroys the composer, its request and all in-memory history.
+	let visible = $derived(access.available && (opened === access || expanded));
+	let opener: HTMLElement | null = null;
+	let previous = $state<string>();
+	let returnTo: URL | undefined;
+	let current = $derived(page.route.id);
+	let source = $derived(expanded ? previous : current);
+	let context = $derived.by(() => {
+		switch (source) {
+			case '/(app)/dashboard':
+				return {
+					routeLabel: m.nav_dashboard(),
+					suggestions: [
+						m.assistant_help_suggestion_sessions(),
+						m.assistant_help_suggestion_activity()
+					]
+				};
+			case '/(app)/profile':
+				return {
+					routeLabel: m.nav_profile(),
+					suggestions: [
+						m.assistant_help_suggestion_profile(),
+						m.assistant_help_suggestion_password()
+					]
+				};
+			case '/(app)/settings':
+				return { routeLabel: m.nav_settings() };
+			default:
+				return {};
+		}
+	});
+
+	function focusComposer() {
+		dialog
+			?.querySelector<HTMLElement>('textarea:enabled, button[data-stop]')
+			?.focus({ preventScroll: true });
+	}
+
+	async function show() {
+		const gate = access;
+		const trigger = document.activeElement;
+		if (!(await gate.verify()) || gate !== access) return;
+		if (trigger instanceof HTMLElement) opener = trigger;
+		opened = gate;
+		await tick();
+		focusComposer();
+	}
+
+	provideAssistant({
+		get available() {
+			return access.available;
+		},
+		get open() {
+			return visible;
+		},
+		show
+	});
+
+	async function expand() {
+		const gate = access;
+		if (!(await gate.verify()) || gate !== access || !visible) return;
+		previous = current ?? undefined;
+		returnTo = new URL(page.url.href);
+		await goto(resolve(routes.assistant));
+	}
+
+	async function close() {
+		opened = undefined;
+		if (expanded) {
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- returnTo is the already resolved page.url captured on expansion
+			await goto(returnTo ?? resolve(routes.dashboard), { replace: true });
+		}
+		await tick();
+		if (opener?.isConnected) opener.focus();
+		else focusPage();
+		opener = null;
+		previous = undefined;
+		returnTo = undefined;
+	}
+
+	$effect(() => {
+		const gate = access;
+		return () => {
+			gate.deny();
+			opened = undefined;
+			opener = null;
+			previous = undefined;
+			returnTo = undefined;
+		};
+	});
+
+	$effect(() => {
+		if (!access.available) {
+			if (opened || expanded) void tick().then(focusPage);
+			opened = undefined;
+			previous = undefined;
+			returnTo = undefined;
+			opener = null;
+			if (expanded) void goto(resolve(routes.dashboard), { replace: true });
+			if (!access.retryable || !allowed) return;
+			const failed = access;
+			let candidate: AssistantAccess | undefined;
+			const retry = async () => {
+				if (candidate || !navigator.onLine) return;
+				candidate = new AssistantAccess(id, allowed);
+				await candidate.verify();
+				if (access === failed && !candidate.retryable) access = candidate;
+				candidate = undefined;
+			};
+			window.addEventListener('online', retry);
+			window.addEventListener('focus', retry);
+			const timer = setInterval(retry, 30000);
+			return () => {
+				candidate?.deny();
+				clearInterval(timer);
+				window.removeEventListener('online', retry);
+				window.removeEventListener('focus', retry);
+			};
+		}
+		const gate = access;
+		const check = () => void gate.verify();
+		const timer = setInterval(check, visible ? 5000 : 30000);
+		window.addEventListener('focus', check);
+		const offline = () => gate.deny(true);
+		window.addEventListener('offline', offline);
+		return () => {
+			clearInterval(timer);
+			window.removeEventListener('focus', check);
+			window.removeEventListener('offline', offline);
+		};
+	});
+
+	$effect(() => {
+		if (expanded) void access.verify();
+	});
+
+	$effect(() => {
+		const panel = dialog;
+		if (!panel || !visible) return;
+		if (modal) panel.showModal();
+		else panel.show();
+		focusComposer();
+		return () => panel.close();
+	});
+
+	function escape(event: KeyboardEvent) {
+		if (
+			event.key === 'Escape' &&
+			!event.defaultPrevented &&
+			!event.isComposing &&
+			visible &&
+			dialog?.contains(document.activeElement)
+		) {
+			event.preventDefault();
+			void close();
+		}
+	}
+</script>
+
+<svelte:window onkeydown={escape} />
+{@render children()}
+{#if access.available}
+	{#key access}
+		<dialog
+			bind:this={dialog}
+			aria-labelledby="assistant-help-title"
+			oncancel={(event) => {
+				event.preventDefault();
+				void close();
+			}}
+			class="fixed inset-0 z-40 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden bg-card p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] text-card-foreground shadow-2xl {expanded
+				? 'md:px-[max(2rem,calc((100%-48rem)/2))] md:py-8'
+				: 'md:inset-auto md:end-6 md:bottom-6 md:h-[min(40rem,calc(100dvh-3rem))] md:w-[25rem] md:rounded-2xl md:border md:p-5'}"
+		>
+			<AssistantHelp
+				{...context}
+				onClose={close}
+				onExpand={expanded ? undefined : expand}
+				verify={access.verify}
+				onDenied={access.deny}
+			/>
+		</dialog>
+	{/key}
+{/if}

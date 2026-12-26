@@ -1,0 +1,160 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
+import * as m from '#lib/paraglide/messages';
+import { browserClient } from '#lib/api';
+import { toast } from '#lib/components/ui/sonner';
+import { AssistantConfiguration } from '#lib/components/assistant';
+import type { AssistantSettings } from '#lib/types';
+import '../../../styles/index.css';
+
+const originalLocale = getLocale;
+const config = {
+	provider: 'Gateway',
+	providers: { Gateway: ['test-model', 'other-model'], Second: ['second-model'] },
+	selectedModel: 'test-model',
+	hasKey: true,
+	canRestoreEnvironmentKey: false,
+	userLimit: 20,
+	deploymentLimit: 500,
+	usedToday: 4,
+	timeoutSeconds: 60,
+	revision: '00000000-0000-0000-0000-000000000001'
+};
+
+async function show(overrides: Partial<AssistantSettings> = {}) {
+	return render(AssistantConfiguration, {
+		config,
+		settings: {
+			isEnabled: true,
+			availability: 'Available',
+			model: 'test-model',
+			configuration: config,
+			...overrides
+		}
+	});
+}
+
+afterEach(() => {
+	overwriteGetLocale(originalLocale);
+	document.documentElement.classList.remove('dark');
+	delete document.documentElement.dataset.palette;
+	document.body.style.padding = '';
+});
+
+it.each([
+	{ width: 320, locale: 'cs', dark: true },
+	{ width: 1440, locale: 'en', dark: false },
+	{ width: 375, locale: 'en', dark: false },
+	{ width: 1100, locale: 'cs', dark: true }
+] as const)('fits the $locale controls at $width px', async ({ width, locale, dark }) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	document.documentElement.classList.toggle('dark', dark);
+	document.documentElement.dataset.palette = 'iris';
+	document.body.style.padding = width < 640 ? '16px' : '36px';
+	const screen = await show();
+	const box = (name: string) =>
+		screen.getByRole('heading', { name, exact: true }).element().getBoundingClientRect();
+	const key = box(m.admin_assistant_credentials());
+	const limits = box(m.admin_assistant_limits());
+	expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+	expect(
+		screen.getByRole('button', { name: m.admin_assistant_test() }).element().getBoundingClientRect()
+			.height
+	).toBeGreaterThanOrEqual(44);
+	if (width > 900) expect(limits.top).toBeCloseTo(key.top, 0);
+	else expect(limits.top).toBeGreaterThan(key.bottom);
+});
+
+it('sends a replacement only on submit, clears it and requires confirmation to revoke', async () => {
+	const put = vi
+		.spyOn(browserClient, 'PUT')
+		.mockResolvedValue({ response: new Response(null, { status: 204 }) } as Awaited<
+			ReturnType<typeof browserClient.PUT>
+		>);
+	vi.spyOn(toast, 'success').mockReturnValue('toast');
+	const screen = await show();
+	const key = screen.getByLabelText('New API key for Gateway');
+	await key.fill('    ');
+	await expect.element(screen.getByRole('button', { name: 'Save key' })).toBeDisabled();
+	await key.fill('  dummy-secret  ');
+	await userEvent.keyboard('{Enter}');
+	expect(put).toHaveBeenCalledWith('/api/v1/admin/assistant/configuration', {
+		body: { revision: config.revision, apiKey: 'dummy-secret' }
+	});
+	await expect.element(key).toHaveValue('');
+	await screen.getByRole('button', { name: 'Revoke key' }).click();
+	expect(put).toHaveBeenCalledTimes(1);
+	await screen.getByRole('button', { name: 'Revoke key' }).click();
+	expect(put).toHaveBeenCalledWith('/api/v1/admin/assistant/configuration', {
+		body: { revision: config.revision, revoke: true }
+	});
+});
+
+it('keeps configuration reachable while off and prevents a test', async () => {
+	const screen = await show({ availability: 'TurnedOff', isEnabled: false });
+	await expect.element(screen.getByRole('switch')).toBeEnabled();
+	await expect.element(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+	await expect.element(screen.getByLabelText('New API key for Gateway')).toBeEnabled();
+});
+
+it('selects only approved provider and model pairs and disables testing until saved', async () => {
+	const put = vi
+		.spyOn(browserClient, 'PUT')
+		.mockResolvedValue({ response: new Response(null, { status: 204 }) } as Awaited<
+			ReturnType<typeof browserClient.PUT>
+		>);
+	vi.spyOn(toast, 'success').mockReturnValue('toast');
+	const screen = await show();
+	await screen.getByLabelText('Provider', { exact: true }).click();
+	await userEvent.keyboard('{End}{Enter}');
+	await expect
+		.element(screen.getByLabelText('Model', { exact: true }))
+		.toHaveTextContent('second-model');
+	await expect.element(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+	await screen.getByRole('button', { name: 'Save connection' }).click();
+	expect(put).toHaveBeenCalledWith('/api/v1/admin/assistant/configuration', {
+		body: { provider: 'Second', model: 'second-model', revision: config.revision }
+	});
+});
+
+it('shows a stale edit separately and clears the key', async () => {
+	vi.spyOn(browserClient, 'PUT').mockResolvedValue({
+		response: new Response(null, { status: 409 }),
+		error: { status: 409, code: 'assistant_configuration_conflict' }
+	} as Awaited<ReturnType<typeof browserClient.PUT>>);
+	const error = vi.spyOn(toast, 'error').mockReturnValue('error');
+	const screen = await show();
+	const key = screen.getByLabelText('New API key for Gateway');
+	await key.fill('test-only');
+	await screen.getByRole('button', { name: 'Save key' }).click();
+	expect(error).toHaveBeenCalledWith(m.error_assistant_configurationConflict());
+	await expect.element(key).toHaveValue('');
+});
+
+it('restores the environment key only by explicit action', async () => {
+	const put = vi
+		.spyOn(browserClient, 'PUT')
+		.mockResolvedValue({ response: new Response(null, { status: 204 }) } as Awaited<
+			ReturnType<typeof browserClient.PUT>
+		>);
+	vi.spyOn(toast, 'success').mockReturnValue('toast');
+	const available = {
+		...config,
+		provider: 'Default',
+		providers: { Default: ['test-model'] },
+		hasKey: false,
+		canRestoreEnvironmentKey: true
+	};
+	const screen = await render(AssistantConfiguration, {
+		config: available,
+		settings: { isEnabled: false, availability: 'NotConfigured', configuration: available }
+	});
+	expect(put).not.toHaveBeenCalled();
+	await screen.getByRole('button', { name: 'Use environment key' }).click();
+	expect(put).toHaveBeenCalledWith('/api/v1/admin/assistant/configuration', {
+		body: { revision: config.revision, useEnvironmentKey: true }
+	});
+});

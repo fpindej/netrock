@@ -35,6 +35,17 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	two_factor_recovery_code_invalid: m.auth_twoFactor_invalidRecoveryCode,
 	two_factor_invalid_code: m.auth_twoFactor_invalidCode,
 
+	assistant_not_available: m.error_assistant_notAvailable,
+	assistant_provider_failed: m.error_assistant_providerFailed,
+	assistant_provider_timeout: m.error_assistant_providerTimeout,
+	assistant_no_answer: m.error_assistant_noAnswer,
+	assistant_disabled_by_environment: m.error_assistant_disabledByEnvironment,
+	assistant_quota_exceeded: m.error_assistant_quotaExceeded,
+	assistant_configuration_conflict: m.error_assistant_configurationConflict,
+	assistant_reservation_conflict: m.error_assistant_reservationConflict,
+	assistant_invalid_configuration: m.error_assistant_invalidConfiguration,
+	assistant_not_configured: m.error_assistant_notConfigured,
+
 	user_not_authenticated: m.auth_sessionExpired_description,
 	user_not_found: m.error_userNotFound,
 	user_delete_invalid_password: m.settings_deleteAccount_invalidPassword,

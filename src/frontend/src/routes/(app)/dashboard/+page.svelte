@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CreateUserDialog } from '#lib/components/admin';
 	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
+	import { AssistantTrigger } from '#lib/components/assistant';
 	import { jobLabel } from '#lib/utils/jobs.ts';
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -12,7 +13,7 @@
 	} from '#lib/state/shortcuts.svelte.ts';
 	import { adminPageNav } from '#lib/components/layout';
 	import { ArrowRight, Search, UserPlus, UserRound, Shield, History, Clock } from '@lucide/svelte';
-	import { adminRoutes, getAdminSections, routes } from '#lib/config';
+	import { adminRoutes, getAdminSections, routes, type AdminRouteKey } from '#lib/config';
 	import {
 		createDashboardResources,
 		getDashboardResourceKey,
@@ -36,7 +37,15 @@
 		void key;
 		return untrack(() => createDashboardResources(user));
 	});
-	let audience = $derived(getAdminSections(user).at(-1));
+	// The assistant switch is a platform setting, not a Home figure or action.
+	type HomePage = Exclude<AdminRouteKey, 'assistant'>;
+	const isHomePage = (page: AdminRouteKey): page is HomePage => page !== 'assistant';
+	let audience = $derived(
+		getAdminSections(user)
+			.map((section) => ({ scope: section.scope, pages: section.pages.filter(isHomePage) }))
+			.filter((section) => section.pages.length > 0)
+			.at(-1)
+	);
 	let shared = $derived(audience?.pages.includes('audit') ?? false);
 	let showUsers = $derived(audience?.pages.includes('users') ?? false);
 	let canInvite = $derived(showUsers && hasPermission(user, Permissions.Users.Manage));
@@ -170,7 +179,7 @@
 
 <WorkspaceGrid alignPanels>
 	{#snippet header()}
-		<header class="flex items-center justify-between gap-6">
+		<header class="flex flex-wrap items-center justify-between gap-3">
 			<div class="min-w-0">
 				{#if now}
 					<p class="text-sm text-muted-foreground">{formatHomeDate(now)}</p>
@@ -197,16 +206,18 @@
 						</a>{:else}{summary}{/if}
 				</p>
 			</div>
-			<button
-				class="hidden min-h-11 shrink-0 items-center gap-3 rounded-full border bg-card px-4 text-sm text-muted-foreground shadow-card hover:border-primary md:flex"
-				onclick={() => (shortcutsState.isCommandPaletteOpen = true)}
-			>
-				<Search class="size-4 text-primary" />{m.home_search()}<kbd
-					class="rounded-md bg-muted px-1.5 py-1 text-xs"
+			<div class="flex flex-wrap gap-2">
+				<button
+					class="hidden min-h-11 shrink-0 items-center gap-3 rounded-full border bg-card px-4 text-sm text-muted-foreground shadow-card hover:border-primary md:flex"
+					onclick={() => (shortcutsState.isCommandPaletteOpen = true)}
 				>
-					{getShortcutSymbol(ShortcutAction.CommandPalette)}
-				</kbd>
-			</button>
+					<Search class="size-4 text-primary" />{m.home_search()}<kbd
+						class="rounded-md bg-muted px-1.5 py-1 text-xs"
+					>
+						{getShortcutSymbol(ShortcutAction.CommandPalette)}
+					</kbd>
+				</button><AssistantTrigger />
+			</div>
 		</header>
 		<dl class="grid auto-cols-fr grid-flow-col grid-rows-[auto_auto] gap-x-2 sm:gap-x-5">
 			{#if audience}

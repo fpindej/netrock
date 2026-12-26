@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { AssistantTrigger } from '#lib/components/assistant';
 	import { PageHeader, WorkspaceGrid } from '#lib/components/common';
 	import { ProfileForm, AccountDetails } from '#lib/components/profile';
 	import type { PageData } from './$types';
@@ -13,10 +14,9 @@
 </svelte:head>
 
 <WorkspaceGrid>
-	{#snippet header()}<PageHeader
-			title={m.profile_title()}
-			description={m.profile_description()}
-		/>{/snippet}
+	{#snippet header()}<PageHeader title={m.profile_title()} description={m.profile_description()}>
+			{#snippet actions()}<AssistantTrigger />{/snippet}
+		</PageHeader>{/snippet}
 	{#snippet primary()}<ProfileForm user={data.user} />{/snippet}
 	{#snippet secondary()}<AccountDetails user={data.user} />{/snippet}
 </WorkspaceGrid>

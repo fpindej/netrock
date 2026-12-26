@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Caching.Hybrid;
 using MyProject.Application.Features.Admin;
+using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Captcha;
@@ -37,6 +38,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public ITwoFactorService TwoFactorService { get; } = Substitute.For<ITwoFactorService>();
     public IExternalAuthService ExternalAuthService { get; } = Substitute.For<IExternalAuthService>();
     public IProviderConfigService ProviderConfigService { get; } = Substitute.For<IProviderConfigService>();
+    public IAssistantService AssistantService { get; } = Substitute.For<IAssistantService>();
+    public IAssistantSettingsService AssistantSettingsService { get; } = Substitute.For<IAssistantSettingsService>();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -114,6 +117,12 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.RemoveAll<IProviderConfigService>();
             services.AddSingleton(ProviderConfigService);
 
+            services.RemoveAll<IAssistantService>();
+            services.AddSingleton(AssistantService);
+
+            services.RemoveAll<IAssistantSettingsService>();
+            services.AddSingleton(AssistantSettingsService);
+
             // Override auth scheme - PostConfigure runs after the app's Configure,
             // ensuring the test scheme wins over the JWT Bearer defaults.
             services.PostConfigure<AuthenticationOptions>(options =>
@@ -151,5 +160,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         TwoFactorService.ClearSubstitute(ClearOptions.All);
         ExternalAuthService.ClearSubstitute(ClearOptions.All);
         ProviderConfigService.ClearSubstitute(ClearOptions.All);
+        AssistantService.ClearSubstitute(ClearOptions.All);
+        AssistantSettingsService.ClearSubstitute(ClearOptions.All);
     }
 }

@@ -36,6 +36,7 @@ type FallbackEvent = Parameters<typeof fallback>;
 function mockProxyEvent(
 	overrides: {
 		method?: string;
+		signal?: AbortSignal;
 		path?: string;
 		origin?: string;
 		headers?: Record<string, string>;
@@ -69,7 +70,11 @@ function mockProxyEvent(
 		requestHeaders.set('origin', origin);
 	}
 
-	const requestInit: RequestInit & { duplex?: 'half' } = { method, headers: requestHeaders };
+	const requestInit: RequestInit & { duplex?: 'half' } = {
+		method,
+		headers: requestHeaders,
+		signal: overrides.signal
+	};
 	if (body && method !== 'GET' && method !== 'HEAD') {
 		requestInit.body = body;
 		requestInit.duplex = 'half';
@@ -705,4 +710,54 @@ describe('API proxy - error handling', () => {
 
 		expect(console.error).toHaveBeenCalledWith('Proxy error:', error);
 	});
+});
+
+it('forwards cancellation of a pending assistant question to the backend', async () => {
+	const controller = new AbortController();
+	const event = mockProxyEvent({
+		method: 'POST',
+		path: 'v1/assistant/help',
+		origin: 'http://localhost:5173',
+		body: '{}',
+		signal: controller.signal
+	});
+	const started = Promise.withResolvers<AbortSignal>();
+	vi.mocked(event.fetch).mockImplementation(
+		(input: RequestInfo | URL) =>
+			new Promise<Response>((_, reject) => {
+				const signal = (input as Request).signal;
+				started.resolve(signal);
+				signal.addEventListener('abort', () => reject(signal.reason));
+			})
+	);
+	const pending = fallback(event);
+	const upstream = await started.promise;
+	expect(upstream.aborted).toBe(false);
+	controller.abort();
+	expect(upstream.aborted).toBe(true);
+	expect((await pending).status).toBe(499);
+});
+
+it('passes assistant frames through before EOF and propagates reader cancellation', async () => {
+	const cancel = vi.fn();
+	const stream = new ReadableStream({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode('{"delta":"first"}\n'));
+		},
+		cancel
+	});
+	const event = mockProxyEvent({
+		method: 'POST',
+		path: 'v1/assistant/help',
+		headers: { accept: 'application/x-ndjson' },
+		body: '{}',
+		fetchResponse: new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })
+	});
+	const response = await fallback(event);
+	expect(getProxiedRequest(event).headers.get('accept')).toBe('application/x-ndjson');
+	expect(response.headers.get('content-type')).toBe('application/x-ndjson');
+	const reader = response.body!.getReader();
+	expect(new TextDecoder().decode((await reader.read()).value)).toBe('{"delta":"first"}\n');
+	await reader.cancel();
+	expect(cancel).toHaveBeenCalledOnce();
 });

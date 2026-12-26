@@ -117,6 +117,8 @@ public class AppPermissionsTests
     [InlineData("OAuthProviders", RoleScope.Platform)]
     [InlineData("Jobs", RoleScope.Platform)]
     [InlineData("Audit", RoleScope.Platform)]
+    [InlineData("Assistant", RoleScope.Tenant)]
+    [InlineData("AssistantSettings", RoleScope.Platform)]
     public void PermissionClass_ShouldDeclareExpectedScope(string category, RoleScope expected)
     {
         var type = typeof(AppPermissions).GetNestedType(category, BindingFlags.Public);
@@ -132,6 +134,7 @@ public class AppPermissionsTests
         Assert.Equal(
             new[]
             {
+                AppPermissions.AssistantSettings.Manage,
                 AppPermissions.Audit.View,
                 AppPermissions.Jobs.Manage, AppPermissions.Jobs.View,
                 AppPermissions.OAuthProviders.Manage, AppPermissions.OAuthProviders.View

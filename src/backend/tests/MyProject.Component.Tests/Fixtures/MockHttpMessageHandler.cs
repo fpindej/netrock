@@ -25,6 +25,13 @@ internal sealed class MockHttpMessageHandler : HttpMessageHandler
     /// </summary>
     public IReadOnlyList<string?> CapturedBodies => _capturedBodies;
 
+    /// <summary>Queues a successful response with a custom body.</summary>
+    public MockHttpMessageHandler WithContent(HttpContent content)
+    {
+        _responses.Enqueue(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        return this;
+    }
+
     /// <summary>
     /// Enqueues a JSON response to be returned by the next matching request.
     /// </summary>

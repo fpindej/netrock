@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using MyProject.Infrastructure.Caching.Extensions;
 using MyProject.Infrastructure.Cookies.Extensions;
 using MyProject.Infrastructure.Features.Admin.Extensions;
+using MyProject.Infrastructure.Features.Assistant.Extensions;
 using MyProject.Infrastructure.Features.Audit.Extensions;
 using MyProject.Infrastructure.Features.Avatar.Extensions;
 using MyProject.Infrastructure.Features.Captcha.Extensions;
@@ -92,6 +93,9 @@ try
 
         Log.Debug("Adding captcha services");
         builder.Services.AddCaptchaServices();
+
+        Log.Debug("Adding assistant services");
+        builder.Services.AddAssistantServices();
 
         Log.Debug("Adding job scheduling");
         builder.Services.AddJobScheduling(builder.Configuration);

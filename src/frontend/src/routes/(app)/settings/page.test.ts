@@ -89,3 +89,12 @@ describe('settings page with a password', () => {
 		expect(body).not.toContain(hintId);
 	});
 });
+
+describe('settings page help assistant', () => {
+	it('does not mount a second composer', () => {
+		const body = renderPage({ hasPassword: true });
+
+		expect(body).not.toContain(m.assistant_help_title());
+		expect(body).not.toContain('assistant-help-question');
+	});
+});

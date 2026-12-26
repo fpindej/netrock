@@ -28,6 +28,7 @@ function home(permissions: string[], overrides?: Partial<DashboardResources>) {
 			data: {
 				user,
 				sidebarOpen: true,
+				assistantAvailable: false,
 				backendError: null,
 				hadSession: true,
 				locale: 'en',

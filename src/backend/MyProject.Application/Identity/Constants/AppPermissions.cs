@@ -115,6 +115,28 @@ public static class AppPermissions
     }
 
     /// <summary>
+    /// Assistant permissions. The assistant also needs server configuration: without a configured
+    /// provider the permission grants nothing.
+    /// </summary>
+    [PermissionScope(RoleScope.Tenant)]
+    public static class Assistant
+    {
+        /// <summary>Ask the read-only product help assistant questions.</summary>
+        public const string Use = "assistant.use";
+    }
+
+    /// <summary>
+    /// Assistant settings permissions. Platform scope: the switch turns the assistant on or off for
+    /// every user.
+    /// </summary>
+    [PermissionScope(RoleScope.Platform)]
+    public static class AssistantSettings
+    {
+        /// <summary>View the assistant switch and turn the assistant on or off at runtime.</summary>
+        public const string Manage = "assistant_settings.manage";
+    }
+
+    /// <summary>
     /// Every permission discovered from the nested classes. Declared before the members derived
     /// from it, because static field initializers run in textual order.
     /// </summary>

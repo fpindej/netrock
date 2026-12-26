@@ -1,0 +1,196 @@
+using Microsoft.Extensions.Logging;
+using MyProject.Application.Features.Assistant;
+using MyProject.Application.Features.Assistant.Dtos;
+using MyProject.Application.Tenancy;
+using MyProject.Shared;
+
+namespace MyProject.Infrastructure.Features.Assistant.Services;
+
+/// <summary>
+/// Answers help questions through the configured <see cref="IAssistantProvider"/>. Checks availability
+/// before contacting the provider, watches the switch while the provider works and cancels the request
+/// when the assistant is turned off, and checks the switch again before returning an answer, so no answer
+/// is delivered once the assistant is off. Never logs questions or answers.
+/// <para>
+/// Multitenancy seam: answers only in the trusted <see cref="TenantScope.SingleTenant"/> request scope from
+/// <see cref="ITenantContext"/>. Any other scope (unresolved, system or a tenant) is refused before the
+/// provider is contacted, until per-tenant settings exist under the global switch.
+/// </para>
+/// </summary>
+internal sealed class AssistantService(
+    IAssistantSettingsService settingsService,
+    IAssistantProvider provider,
+    ITenantContext tenantContext,
+    TimeProvider timeProvider,
+    ILogger<AssistantService> logger) : IAssistantService
+{
+    /// <summary>
+    /// How often the switch is read again while the provider is working on an answer.
+    /// </summary>
+    internal static readonly TimeSpan SwitchRecheckInterval = TimeSpan.FromSeconds(2);
+
+    /// <inheritdoc />
+    public async Task<AssistantStatusOutput> GetStatusAsync(CancellationToken cancellationToken)
+    {
+        if (!IsSupportedScope())
+        {
+            return new AssistantStatusOutput(false, null);
+        }
+
+        return await settingsService.GetStatusAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result<AssistantAnswerOutput>> AskAsync(
+        AssistantQuestionInput input, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText = null)
+    {
+        if (!IsSupportedScope())
+        {
+            logger.LogWarning("Assistant question refused outside the single-tenant scope ({ScopeKind})",
+                tenantContext.Current.Kind);
+            return NotAvailable();
+        }
+
+        var reservation = await settingsService.ReserveAsync(cancellationToken);
+        if (!reservation.IsSuccess)
+        {
+            return Result<AssistantAnswerOutput>.Failure(reservation.Error ?? ErrorMessages.Assistant.NotAvailable, reservation.ErrorType ?? ErrorType.NotFound);
+        }
+
+        var (completion, turnedOff) = await CompleteWhileOnAsync(AssistantPromptBuilder.Build(input), cancellationToken, onText);
+
+        if (turnedOff || !IsSupportedScope() || !await settingsService.IsTurnedOnAsync(cancellationToken))
+        {
+            logger.LogInformation("Assistant was turned off while a question was in flight, answer stopped");
+            return NotAvailable();
+        }
+
+        if (completion is not { IsSuccess: true })
+        {
+            return Result<AssistantAnswerOutput>.Failure(
+                completion?.Error ?? ErrorMessages.Assistant.ProviderFailed,
+                completion?.ErrorType ?? ErrorType.DependencyFailed);
+        }
+
+        var answer = AssistantAnswerSanitizer.Sanitize(completion.Value.Text);
+
+        if (answer.Length == 0)
+        {
+            logger.LogWarning("Assistant provider returned no usable text");
+            return Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NoAnswer, ErrorType.DependencyFailed);
+        }
+
+        return Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput(answer, completion.Value.Model) { Provider = completion.Value.Provider });
+    }
+
+    /// <summary>
+    /// Calls the provider while a watcher rereads the switch every <see cref="SwitchRecheckInterval"/>.
+    /// When the switch reads off (or cannot be read), the provider request is cancelled.
+    /// </summary>
+    /// <returns>The completion, or <c>null</c> when it was cancelled, and whether the switch turned off.</returns>
+    private async Task<(Result<AssistantCompletion>? Completion, bool TurnedOff)> CompleteWhileOnAsync(
+        AssistantPrompt prompt, CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onText)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // The watcher and the delivery gate share a scoped settings DbContext.
+        using var gate = new SemaphoreSlim(1, 1);
+        var lastConfirmed = timeProvider.GetTimestamp();
+        var blocked = false;
+        var watcher = WatchSwitchAsync();
+        var sanitizer = new AssistantAnswerSanitizer();
+
+        // Delivery also checks the deadline in case a busy scheduler delays the watcher.
+        // Never use a stale confirmation while a refresh is in flight.
+        async Task CheckSwitchAsync(CancellationToken token)
+        {
+            await gate.WaitAsync(token);
+            try
+            {
+                if (blocked || timeProvider.GetElapsedTime(lastConfirmed) < SwitchRecheckInterval)
+                {
+                    return;
+                }
+
+                if (await settingsService.IsTurnedOnAsync(token))
+                {
+                    Volatile.Write(ref lastConfirmed, timeProvider.GetTimestamp());
+                }
+                else
+                {
+                    blocked = true;
+                    await stop.CancelAsync();
+                }
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        async Task WatchSwitchAsync()
+        {
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    var remaining = SwitchRecheckInterval - timeProvider.GetElapsedTime(Volatile.Read(ref lastConfirmed));
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)),
+                            timeProvider, stop.Token);
+                    }
+
+                    await CheckSwitchAsync(stop.Token);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                // The caller cancelled or the provider finished.
+            }
+        }
+
+        async Task DeliverAsync(string fragment, CancellationToken token)
+        {
+            var delta = sanitizer.Append(fragment);
+            if (delta.Length == 0)
+            {
+                return;
+            }
+
+            if (timeProvider.GetElapsedTime(Volatile.Read(ref lastConfirmed)) >= SwitchRecheckInterval)
+            {
+                await CheckSwitchAsync(token);
+            }
+
+            stop.Token.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
+            await onText!(delta, token);
+        }
+
+        Result<AssistantCompletion>? completion = null;
+
+        try
+        {
+            completion = await provider.CompleteAsync(prompt, stop.Token, onText is null ? null : DeliverAsync);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Cancelled by the watcher: the switch turned off.
+        }
+        finally
+        {
+            // Stop the watcher and wait for it, so the context is never used by two reads at once.
+            await stop.CancelAsync();
+            await watcher;
+        }
+
+        return (completion, blocked);
+    }
+
+    private bool IsSupportedScope() => tenantContext.Current.Kind is TenantScopeKind.SingleTenant;
+
+    private static Result<AssistantAnswerOutput> NotAvailable() =>
+        Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+}

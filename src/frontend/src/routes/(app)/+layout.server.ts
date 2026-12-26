@@ -1,9 +1,10 @@
+import { getAssistantAvailability } from '#lib/components/assistant';
 import { error, redirect } from '@sveltejs/kit';
 import { routes } from '#lib/config';
 import * as m from '#lib/paraglide/messages';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ parent, cookies }) => {
+export const load: LayoutServerLoad = async ({ parent, cookies, fetch, url }) => {
 	const { user, backendError, hadSession } = await parent();
 
 	if (backendError === 'backend_unavailable') {
@@ -32,5 +33,9 @@ export const load: LayoutServerLoad = async ({ parent, cookies }) => {
 	// The shadcn SidebarProvider persists state to this cookie on toggle.
 	const sidebarOpen = cookies.get('sidebar:state') !== 'false';
 
-	return { user, sidebarOpen };
+	return {
+		user,
+		sidebarOpen,
+		assistantAvailable: await getAssistantAvailability(fetch, url.origin, user)
+	};
 };

@@ -57,6 +57,15 @@ public sealed class RateLimitingOptions
     public AdminMutationsLimitOptions AdminMutations { get; init; } = new();
 
     /// <summary>
+    /// Gets or sets the assistant rate limiter configuration.
+    /// Applies a stricter fixed-window limit to assistant questions, each of which is a billed provider request,
+    /// partitioned by authenticated user.
+    /// </summary>
+    [Required]
+    [ValidateObjectMembers]
+    public AssistantLimitOptions Assistant { get; init; } = new();
+
+    /// <summary>
     /// Base configuration for a fixed-window rate limit policy.
     /// Provides shared properties for permit limit, time window, queue behavior, and processing order.
     /// </summary>
@@ -183,6 +192,24 @@ public sealed class RateLimitingOptions
         public AdminMutationsLimitOptions()
         {
             PermitLimit = 30;
+            Window = TimeSpan.FromMinutes(1);
+            QueueLimit = 0;
+        }
+    }
+
+    /// <summary>
+    /// Configuration options for the assistant fixed-window rate limiter.
+    /// Applied to assistant questions, partitioned by authenticated user.
+    /// Defaults to 10 requests per 1 minute with no queuing.
+    /// </summary>
+    public sealed class AssistantLimitOptions : FixedWindowPolicyOptions
+    {
+        /// <summary>
+        /// Initializes default values for the assistant rate limiter.
+        /// </summary>
+        public AssistantLimitOptions()
+        {
+            PermitLimit = 10;
             Window = TimeSpan.FromMinutes(1);
             QueueLimit = 0;
         }
