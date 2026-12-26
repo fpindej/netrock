@@ -37,6 +37,24 @@ internal static class TestRoles
     }
 
     /// <summary>
+    /// Adds a synthetic rank-zero operator role and optionally assigns it to an existing account.
+    /// The low rank lets service tests reach the operator guard past the caller hierarchy check.
+    /// </summary>
+    public static Guid AddOperatorRole(MyProjectDbContext db, Guid? holderId = null)
+    {
+        var role = Create("Owner");
+        role.Scope = RoleScope.Platform;
+        role.GrantsAllPermissions = true;
+        db.Roles.Add(role);
+        if (holderId is { } id)
+        {
+            db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = role.Id });
+        }
+
+        return role.Id;
+    }
+
+    /// <summary>
     /// Creates a role via <see cref="Create(string, Guid?)"/> and persists it to the given
     /// InMemory context so services that read role metadata from the database can resolve it.
     /// </summary>

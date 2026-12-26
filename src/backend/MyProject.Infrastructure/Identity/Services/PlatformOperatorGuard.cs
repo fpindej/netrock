@@ -10,6 +10,15 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// participates in the caller's transaction. Assignments are joined to roles by role id. Operator
 /// roles are those matching <see cref="RoleAuthorityRules.IsPlatformOperatorRoleExpression"/>, so a
 /// grants-all flag on a tenant-scope role never counts.
+/// <para>
+/// Check every affected assignment, but count only confirmed accounts without pending invitations
+/// as replacements. Any future operation that reverses confirmation or reopens an invitation must
+/// run both guard checks in its serializable transaction on every attempt.
+/// </para>
+/// <para>
+/// LockoutEnd alone cannot distinguish administrative locks from temporary login throttling.
+/// Counting failed sign-ins against eligibility would let an outsider block operator changes.
+/// </para>
 /// </summary>
 internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPlatformOperatorGuard
 {
@@ -52,7 +61,7 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
 
     /// <summary>
     /// Returns <c>true</c> when the capture does not touch an operator assignment, or when an
-    /// operator assignment outside the capture's exclusion still exists.
+    /// operator assignment of an eligible user outside the capture's exclusion still exists.
     /// </summary>
     private async Task<bool> InvariantHoldsAsync(PlatformOperatorCapture capture, CancellationToken cancellationToken)
     {
@@ -67,7 +76,12 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
             ? remaining.Where(a => a.UserId != userId || a.RoleId != roleId)
             : remaining.Where(a => a.UserId != userId);
 
-        return await remaining.AnyAsync(cancellationToken);
+        return await remaining
+            .Join(dbContext.Users.Where(u => u.EmailConfirmed && u.InvitedAt == null),
+                a => a.UserId,
+                u => u.Id,
+                (a, _) => a)
+            .AnyAsync(cancellationToken);
     }
 
     /// <summary>
