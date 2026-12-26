@@ -24,10 +24,10 @@
 	let regenerateDialogOpen = $state(false);
 </script>
 
-<Card.Root>
+<Card.Root class="@container">
 	<Card.Header>
-		<div class="flex items-start justify-between gap-3">
-			<div class="space-y-1">
+		<div class="flex flex-col items-start justify-between gap-3 @md:flex-row">
+			<div class="min-w-0 space-y-1 wrap-anywhere">
 				<Card.Title>{m.settings_twoFactor_title()}</Card.Title>
 				<Card.Description>{m.settings_twoFactor_description()}</Card.Description>
 			</div>
@@ -45,17 +45,19 @@
 		</div>
 	</Card.Header>
 	<Card.Content class="space-y-3">
-		<div class="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+		<div
+			class="flex flex-col gap-4 @md:flex-row @md:flex-wrap @md:items-center @md:justify-between"
+		>
 			<p class="text-sm text-muted-foreground">
 				{twoFactorEnabled
 					? m.settings_twoFactor_statusEnabled()
 					: m.settings_twoFactor_statusDisabled()}
 			</p>
-			<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+			<div class="flex flex-col gap-2 @md:flex-row @md:flex-wrap @md:justify-end">
 				{#if twoFactorEnabled}
 					<Button
 						variant="outline"
-						class="w-full sm:w-auto"
+						class="h-auto min-h-11 w-full max-w-full whitespace-normal @md:w-auto"
 						disabled={!hasPassword}
 						aria-describedby={passwordHintRef}
 						onclick={() => (regenerateDialogOpen = true)}
@@ -64,7 +66,7 @@
 					</Button>
 					<Button
 						variant="destructive"
-						class="w-full sm:w-auto"
+						class="h-auto min-h-11 w-full max-w-full whitespace-normal @md:w-auto"
 						disabled={!hasPassword}
 						aria-describedby={passwordHintRef}
 						onclick={() => (disableDialogOpen = true)}
@@ -74,7 +76,7 @@
 				{:else}
 					<Button
 						variant="outline"
-						class="min-h-11 w-full sm:w-auto"
+						class="h-auto min-h-11 w-full max-w-full whitespace-normal @md:w-auto"
 						onclick={() => (setupDialogOpen = true)}
 					>
 						{m.settings_twoFactor_enable()}

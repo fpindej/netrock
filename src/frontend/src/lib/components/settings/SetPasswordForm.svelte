@@ -28,6 +28,7 @@
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
+		if (isLoading || cooldown.active) return;
 		fieldErrors = {};
 
 		if (!newPasswordSchema.safeParse(newPassword).success) {
@@ -85,10 +86,10 @@
 		<Card.Title>{m.settings_setPassword_title()}</Card.Title>
 		<Card.Description>{m.settings_setPassword_description()}</Card.Description>
 	</Card.Header>
-	<Card.Content>
+	<Card.Content class="@container">
 		<form onsubmit={handleSubmit}>
-			<div class="grid gap-4">
-				<div class="grid gap-2">
+			<div class="grid grid-cols-1 gap-4">
+				<div class="grid w-full max-w-md gap-2">
 					<Label for="newPassword">{m.settings_setPassword_newPassword()}</Label>
 					<Input
 						id="newPassword"
@@ -108,7 +109,7 @@
 					<FieldError id="newPassword-error" message={fieldErrors.newPassword} />
 				</div>
 
-				<div class="grid gap-2">
+				<div class="grid w-full max-w-md gap-2">
 					<Label for="confirmPassword">{m.settings_setPassword_confirmPassword()}</Label>
 					<Input
 						id="confirmPassword"
@@ -123,8 +124,12 @@
 					<FieldError id="confirmPassword-error" message={fieldErrors.confirmPassword} />
 				</div>
 
-				<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
-					<Button type="submit" class="w-full sm:w-auto" disabled={isLoading || cooldown.active}>
+				<div class="flex flex-col gap-2 @md:flex-row @md:justify-end">
+					<Button
+						type="submit"
+						class="h-auto min-h-11 w-full whitespace-normal @md:w-auto"
+						disabled={isLoading || cooldown.active}
+					>
 						{#if cooldown.active}
 							{m.common_waitSeconds({ seconds: cooldown.remaining })}
 						{:else}

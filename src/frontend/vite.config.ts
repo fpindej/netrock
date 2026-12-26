@@ -75,11 +75,16 @@ export default defineConfig({
 						'@lucide/svelte/icons/sliders-horizontal',
 						'@lucide/svelte/icons/x',
 						'bits-ui',
+						'formsnap',
 						'openapi-fetch',
+						'qrcode',
 						'svelte-easy-crop',
 						'svelte-sonner',
+						'sveltekit-superforms',
+						'sveltekit-superforms/adapters/zod4',
 						'tailwind-merge',
-						'tailwind-variants'
+						'tailwind-variants',
+						'zod'
 					]
 				},
 				test: {

@@ -25,7 +25,7 @@
 	const cooldown = createCooldown();
 
 	$effect(() => {
-		if (open) {
+		if (!open) {
 			password = '';
 			fieldErrors = {};
 			generalError = '';
@@ -33,6 +33,7 @@
 	});
 
 	async function handleSubmit() {
+		if (isLoading || !password || cooldown.active) return;
 		fieldErrors = {};
 		generalError = '';
 		isLoading = true;
@@ -72,9 +73,14 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-md">
+	<Dialog.Content
+		class="max-h-[90dvh] overflow-x-hidden overflow-y-auto wrap-anywhere sm:max-w-md"
+		escapeKeydownBehavior={isLoading ? 'ignore' : 'close'}
+		interactOutsideBehavior={isLoading ? 'ignore' : 'close'}
+		showCloseButton={!isLoading}
+	>
 		<Dialog.Header>
-			<Dialog.Title>{m.settings_twoFactor_disableTitle()}</Dialog.Title>
+			<Dialog.Title class="px-6 sm:ps-0">{m.settings_twoFactor_disableTitle()}</Dialog.Title>
 			<Dialog.Description>
 				{m.settings_twoFactor_disableDescription()}
 			</Dialog.Description>
@@ -107,10 +113,12 @@
 					/>
 				</div>
 			</div>
-			<Dialog.Footer class="flex-col-reverse gap-2 sm:flex-row">
+			<Dialog.Footer
+				class="flex-col-reverse gap-2 sm:flex-row [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal"
+			>
 				<Dialog.Close>
 					{#snippet child({ props })}
-						<Button {...props} variant="outline" disabled={isLoading}>
+						<Button {...props} type="button" variant="outline" disabled={isLoading}>
 							{m.common_cancel()}
 						</Button>
 					{/snippet}

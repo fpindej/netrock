@@ -34,7 +34,7 @@
 </script>
 
 <Dialog.Header>
-	<Dialog.Title>{m.profile_avatar_cropTitle()}</Dialog.Title>
+	<Dialog.Title tabindex={-1}>{m.profile_avatar_cropTitle()}</Dialog.Title>
 	<Dialog.Description>
 		{m.profile_avatar_cropDescription()}
 	</Dialog.Description>

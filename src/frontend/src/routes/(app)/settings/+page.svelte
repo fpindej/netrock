@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refreshAll } from '$app/navigation';
 	import { PageHeader, WorkspaceGrid } from '#lib/components/common';
 	import {
 		AppearanceCard,
@@ -19,9 +20,9 @@
 
 	const deletePasswordHintId = 'deleteAccountPasswordRequired';
 
-	let twoFactorEnabled = $state(data.user.twoFactorEnabled);
-	let hasPassword = $state(data.user.hasPassword);
-	let linkedProviders = $state(data.user.linkedProviders);
+	let twoFactorEnabled = $derived(data.user.twoFactorEnabled);
+	let hasPassword = $derived(data.user.hasPassword);
+	let linkedProviders = $derived(data.user.linkedProviders);
 	let deleteDialogOpen = $state(false);
 </script>
 
@@ -39,12 +40,35 @@
 		{#if hasPassword}
 			<ChangePasswordForm />
 		{:else}
-			<SetPasswordForm onPasswordSet={() => (hasPassword = true)} />
+			<SetPasswordForm
+				onPasswordSet={() => {
+					hasPassword = true;
+					void refreshAll();
+				}}
+			/>
 		{/if}
 		<div id="security" class="scroll-mt-6">
-			<TwoFactorCard bind:twoFactorEnabled {hasPassword} />
+			<TwoFactorCard
+				bind:twoFactorEnabled={
+					() => twoFactorEnabled,
+					(value) => {
+						twoFactorEnabled = value;
+						void refreshAll();
+					}
+				}
+				{hasPassword}
+			/>
 		</div>
-		<ConnectedAccountsCard bind:linkedProviders {hasPassword} />
+		<ConnectedAccountsCard
+			bind:linkedProviders={
+				() => linkedProviders,
+				(value) => {
+					linkedProviders = value;
+					void refreshAll();
+				}
+			}
+			{hasPassword}
+		/>
 	{/snippet}
 	{#snippet belowPrimary()}<div id="activity" class="scroll-mt-6"><ActivityLog /></div>{/snippet}
 	{#snippet belowSecondary()}
@@ -65,7 +89,7 @@
 			</div>
 			<Button
 				variant="outline"
-				class="min-h-11 w-full text-destructive hover:text-destructive @min-[68rem]:w-auto"
+				class="h-auto min-h-11 w-full whitespace-normal text-destructive hover:text-destructive @min-[68rem]:w-auto"
 				disabled={!hasPassword}
 				aria-describedby={hasPassword ? undefined : deletePasswordHintId}
 				onclick={() => (deleteDialogOpen = true)}
