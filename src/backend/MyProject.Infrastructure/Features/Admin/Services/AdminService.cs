@@ -540,11 +540,8 @@ internal class AdminService(
         logger.LogWarning("User '{TargetUserId}' has been deleted by admin '{CallerUserId}'",
             userId, callerUserId);
 
-        // Side effects run only after a committed delete: on rollback the surviving user
-        // must keep their sessions and avatar. Refresh tokens cascade-delete with the user
-        // row, and stamp validation fails closed for a missing user, so evicting the cached
-        // security stamp is all that is needed to kill in-flight access tokens. Rotating
-        // the stamp via UserManager would issue an update against the deleted row.
+        // Committed deletion removes refresh tokens and makes the account lookup fail.
+        // Invalidate the legacy stamp key for deployments with a shared cache during upgrade.
         await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
 
         // Clean up avatar from storage if present (best-effort, never blocks the response)

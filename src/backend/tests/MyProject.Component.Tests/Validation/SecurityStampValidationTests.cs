@@ -133,6 +133,7 @@ public sealed class SecurityStampValidationTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        // Each replica has a real independent cache to catch a regression to cached validation.
         services.AddHybridCache();
         services.AddScoped(_ => contextFactory());
         services.AddIdentityCore<ApplicationUser>().AddEntityFrameworkStores<MyProjectDbContext>();
