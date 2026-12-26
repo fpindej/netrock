@@ -406,6 +406,78 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     [PostgresTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Refresh_DeadlineDuringClaim_RollsBackWithoutTreatingDelayAsTheft(bool sibling)
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateContext();
+        var user = await ReadUserAsync(setup);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(user, false, false);
+        Assert.NotNull(signIn);
+        var deadline = (await setup.RefreshTokens.SingleAsync()).ExpiredAt;
+        _timeProvider.Advance(deadline - _timeProvider.GetUtcNow().UtcDateTime - TimeSpan.FromSeconds(2));
+        if (sibling)
+        {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            await setup.RefreshTokens.ExecuteUpdateAsync(s =>
+                s.SetProperty(t => t.IsUsed, true).SetProperty(t => t.UsedAt, now));
+        }
+
+        Assert.NotNull(await CreateSut(setup).GenerateTokensAsync(user, false, false));
+        var delay = new RunOnceBeforeSaveInterceptor(_ => true, () =>
+        {
+            _timeProvider.Advance(_options.Jwt.RefreshToken.ReuseGracePeriod + TimeSpan.FromSeconds(3));
+            return Task.CompletedTask;
+        });
+        await using var request = database.CreateContext(delay);
+        var result = await CreateSut(request).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+
+        Assert.True(delay.Ran);
+        Assert.Equal(ErrorMessages.Auth.TokenExpired, result.Error);
+        Assert.False(request.ChangeTracker.HasChanges());
+        await using var read = database.CreateContext();
+        var tokens = await read.RefreshTokens.ToListAsync();
+        Assert.Equal(2, tokens.Count);
+        Assert.Equal(sibling, tokens.Single(t => t.ExpiredAt == deadline).IsUsed);
+        Assert.All(tokens, t => Assert.Equal(0, t.ReissueCount));
+        Assert.False(await read.Set<UserSession>().AnyAsync(s => s.RevokedAt != null));
+        Assert.Equal(Stamp, (await ReadUserAsync(read)).SecurityStamp);
+    }
+
+    [PostgresFact]
+    public async Task Refresh_HoldsSessionLockUntilCommit_ThenRevocationBlocksTheSuccessor()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateContext();
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        Assert.NotNull(signIn);
+        var hold = new HeldCommit();
+        await using var request = database.CreateContext(hold);
+        await using var writer = database.CreateContext();
+        var refresh = CreateSut(request).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+        await hold.Reached.WaitAsync(TimeSpan.FromSeconds(30));
+        var revoke = writer.RevokeUserSessionRecordsAsync(_userId, _timeProvider.GetUtcNow().UtcDateTime);
+        try
+        {
+            await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+            Assert.False(revoke.IsCompleted);
+        }
+        finally
+        {
+            hold.Release();
+            await Task.WhenAll(refresh, revoke).WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        var issued = await refresh;
+        Assert.True(issued.IsSuccess);
+        await using var next = database.CreateContext();
+        var denied = await CreateSut(next).RefreshTokenAsync(issued.Value.RefreshToken, false, CancellationToken.None);
+        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, denied.Error);
+        Assert.Equal(2, await next.RefreshTokens.CountAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Refresh_LostCommitResponse_ReturnsTheCommittedSuccessorOnce(bool sibling)
     {
         await using var database = await CreateDatabaseAsync();

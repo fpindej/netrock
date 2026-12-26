@@ -648,29 +648,4 @@ public sealed class AdminLockPostgresTests : IDisposable
             return result;
         }
     }
-
-    /// <summary>
-    /// Holds the first commit on its context until <see cref="Release"/>, so another request can run while the
-    /// transaction still holds its locks.
-    /// </summary>
-    private sealed class HeldCommit : DbTransactionInterceptor
-    {
-        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Reached => _reached.Task;
-
-        public void Release() => _released.TrySetResult();
-
-        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
-            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
-        {
-            if (_reached.TrySetResult())
-            {
-                await _released.Task.WaitAsync(Timeout, CancellationToken.None);
-            }
-
-            return result;
-        }
-    }
 }

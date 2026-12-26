@@ -227,19 +227,9 @@ internal class TokenSessionService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Lost the race: another request claimed, revoked, or deleted the token first.
-            var parentState = await ReloadAfterConflictAsync(storedToken, issued.Entity);
-
-            if (parentState == EntityState.Detached)
+            if (await ReloadAfterConflictAsync(storedToken, issued.Entity) is { } error)
             {
-                return Fail(ErrorMessages.Auth.TokenNotFound, useCookies);
-            }
-
-            if (storedToken.IsInvalidated || !storedToken.IsUsed
-                || !await HasSessionBindingAsync(storedToken, CancellationToken.None))
-            {
-                // Fail closed on revocation and on any unexpected state.
-                return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
+                return Fail(error, useCookies);
             }
 
             logger.LogInformation(
@@ -286,12 +276,21 @@ internal class TokenSessionService(
     /// Verify the immutable session fields on every claim decision, including after a lost race.
     /// The matching deadline is checked separately, after the replay rules for used tokens.
     /// </summary>
-    private Task<bool> HasSessionBindingAsync(RefreshToken token, CancellationToken cancellationToken) =>
-        token.SessionId is { } id && id != Guid.Empty
-            ? dbContext.Set<UserSession>().AnyAsync(s => s.Id == id && s.UserId == token.UserId
-                && s.RevokedAt == null && s.ExpiresAt == token.ExpiredAt && s.IsPersistent == token.IsPersistent,
-                cancellationToken)
-            : Task.FromResult(false);
+    private Task<bool> HasSessionBindingAsync(RefreshToken token, CancellationToken cancellationToken,
+        bool lockForCommit = false)
+    {
+        if (token.SessionId is not { } id || id == Guid.Empty)
+        {
+            return Task.FromResult(false);
+        }
+
+        var sessions = dbContext.Set<UserSession>();
+        var source = lockForCommit
+            ? sessions.FromSql($"""SELECT * FROM auth."Sessions" WHERE "Id" = {id} FOR SHARE""")
+            : sessions;
+        return source.AnyAsync(s => s.Id == id && s.UserId == token.UserId && s.RevokedAt == null
+            && s.ExpiresAt == token.ExpiredAt && s.IsPersistent == token.IsPersistent, cancellationToken);
+    }
 
     /// <summary>
     /// Handles presentation of a token that has already been used (either already used when loaded,
@@ -375,18 +374,9 @@ internal class TokenSessionService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            var parentState = await ReloadAfterConflictAsync(storedToken, issued.Entity);
-
-            if (parentState == EntityState.Detached)
+            if (await ReloadAfterConflictAsync(storedToken, issued.Entity) is { } error)
             {
-                return Fail(ErrorMessages.Auth.TokenNotFound, useCookies);
-            }
-
-            if (storedToken.IsInvalidated || !storedToken.IsUsed
-                || !await HasSessionBindingAsync(storedToken, CancellationToken.None))
-            {
-                // A revocation committed first: fail closed, the sibling was never created.
-                return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
+                return Fail(error, useCookies);
             }
 
             // Another sibling was issued concurrently (ReissueCount moved). Decide again on fresh state; this
@@ -495,13 +485,8 @@ internal class TokenSessionService(
             operation: async () =>
             {
                 await dbContext.SaveChangesAsync(acceptAllChangesOnSuccess: false, CancellationToken.None);
-                var session = await dbContext.Set<UserSession>()
-                    .FromSql($"""SELECT * FROM auth."Sessions" WHERE "Id" = {child.SessionId} FOR SHARE""")
-                    .AsNoTracking()
-                    .SingleOrDefaultAsync(CancellationToken.None);
-                if (session is null || session.UserId != child.UserId || session.RevokedAt is not null
-                    || session.ExpiresAt != child.ExpiredAt || session.IsPersistent != child.IsPersistent
-                    || ResolveAccessTokenWindow(session.ExpiresAt, timeProvider.GetUtcNow()) is null)
+                if (!await HasSessionBindingAsync(child, CancellationToken.None, lockForCommit: true)
+                    || ResolveAccessTokenWindow(child.ExpiredAt, timeProvider.GetUtcNow()) is null)
                 {
                     throw new DbUpdateConcurrencyException("Session changed during refresh.");
                 }
@@ -553,12 +538,14 @@ internal class TokenSessionService(
     /// leaves a live token behind on any provider.
     /// </para>
     /// </summary>
-    /// <returns>The parent's tracking state after reload; <see cref="EntityState.Detached"/> if it was deleted.</returns>
-    private async Task<EntityState> ReloadAfterConflictAsync(RefreshToken parent, RefreshToken unsavedChild)
+    /// <returns>Null only if a competing claim won and reuse must be evaluated on the reloaded token.</returns>
+    private async Task<Error?> ReloadAfterConflictAsync(RefreshToken parent, RefreshToken unsavedChild)
     {
         dbContext.Entry(unsavedChild).State = EntityState.Detached;
 
         var parentEntry = dbContext.Entry(parent);
+        var wasUsed = parentEntry.Property(t => t.IsUsed).OriginalValue;
+        var reissues = parentEntry.Property(t => t.ReissueCount).OriginalValue;
         await parentEntry.ReloadAsync(CancellationToken.None);
 
         if (await dbContext.RefreshTokens.AnyAsync(rt => rt.Id == unsavedChild.Id, CancellationToken.None))
@@ -581,7 +568,26 @@ internal class TokenSessionService(
             }
         }
 
-        return parentEntry.State;
+        if (parentEntry.State == EntityState.Detached)
+        {
+            return ErrorMessages.Auth.TokenNotFound;
+        }
+
+        if (parent.IsInvalidated || !await HasSessionBindingAsync(parent, CancellationToken.None))
+        {
+            return ErrorMessages.Auth.TokenInvalidated;
+        }
+
+        if (parent.IsUsed && (!wasUsed || parent.ReissueCount > reissues))
+        {
+            return null;
+        }
+
+        // No other claim won. A deadline reached while waiting for the session lock rolls
+        // back our own claim. Reapplying the grace window here could misreport delay as theft.
+        return ResolveAccessTokenWindow(parent.ExpiredAt, timeProvider.GetUtcNow()) is null
+            ? ErrorMessages.Auth.TokenExpired
+            : ErrorMessages.Auth.TokenInvalidated;
     }
 
     /// <summary>
