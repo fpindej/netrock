@@ -90,3 +90,29 @@ describe('mobile drawer', () => {
 		await vi.waitFor(() => expect(document.activeElement).toBe(trigger.element()));
 	});
 });
+
+describe('desktop sidebar', () => {
+	it('aligns the account name with Settings and centers the avatar under the icon', async () => {
+		await browserPage.viewport(1440, 900);
+		const screen = await render(MobileShell, { user });
+		const settings = screen.getByRole('link', { name: 'Settings', exact: true }).element();
+		const account = screen.getByRole('button', { name: /^Ada Example/ }).element();
+		const textStart = (container: Element, text: string) => {
+			const label = Array.from(container.querySelectorAll('span')).find(
+				(node) => node.textContent === text
+			);
+			if (!label) throw new Error('Missing label ' + text);
+			return label.getBoundingClientRect().left;
+		};
+		expect(textStart(account, 'Ada Example')).toBeCloseTo(textStart(settings, 'Settings'), 0);
+		const center = (el: Element | null) => {
+			if (!el) throw new Error('Missing sidebar icon');
+			const rect = el.getBoundingClientRect();
+			return rect.left + rect.width / 2;
+		};
+		expect(center(account.querySelector('[data-avatar-root]'))).toBeCloseTo(
+			center(settings.querySelector('svg')),
+			0
+		);
+	});
+});

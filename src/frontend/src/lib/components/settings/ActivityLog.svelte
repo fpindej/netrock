@@ -14,7 +14,7 @@
 		getAuditDescription
 	} from '#lib/utils/audit.ts';
 
-	const pageSize = 15;
+	const pageSize = 5;
 
 	const timeline = createAuditTimeline((pageNumber) =>
 		browserClient.GET('/api/users/me/audit', { params: { query: { pageNumber, pageSize } } })

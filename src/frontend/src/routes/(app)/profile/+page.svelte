@@ -12,9 +12,9 @@
 	<meta name="description" content={m.meta_profile_description()} />
 </svelte:head>
 
-<div class="max-w-5xl space-y-6">
+<div class="@container space-y-6">
 	<PageHeader title={m.profile_title()} description={m.profile_description()} />
-	<div class="grid gap-6 lg:grid-cols-2">
+	<div class="grid items-start gap-5 @min-[56rem]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
 		<ProfileForm user={data.user} />
 		<AccountDetails user={data.user} />
 	</div>

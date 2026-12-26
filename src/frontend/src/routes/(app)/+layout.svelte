@@ -40,7 +40,7 @@
 		<div
 			id={MAIN_CONTENT_ID}
 			tabindex="-1"
-			class="flex flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-5 pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))] sm:px-6 sm:pt-6 lg:px-10 lg:pt-8"
+			class="flex flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-5 pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))] sm:px-6 sm:pt-6 lg:px-9 lg:pt-9 2xl:px-12 2xl:pt-12"
 		>
 			{#key page.url.pathname}
 				<div

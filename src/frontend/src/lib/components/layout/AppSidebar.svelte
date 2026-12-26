@@ -100,7 +100,7 @@
 	<!-- Brand, search and collapse share one row; in the collapsed rail they stack, so search and
 	     expanding again stay in reach of the pointer as well as their shortcuts. -->
 	<Sidebar.Header
-		class="flex-row items-center gap-0.5 pt-[max(0.5rem,env(safe-area-inset-top,0px))] group-data-[collapsible=icon]:flex-col"
+		class="flex-row items-center gap-0.5 pt-[max(1rem,env(safe-area-inset-top,0px))] group-data-[collapsible=icon]:flex-col"
 	>
 		<Sidebar.Menu class="min-w-0 flex-1">
 			<Sidebar.MenuItem>
@@ -143,7 +143,7 @@
 		<!-- Each admin section starts below a hairline, as in the study. -->
 		{#each adminSections as section (section.scope)}
 			<Sidebar.Group class="pt-0">
-				<Sidebar.Separator class="mx-2 mb-2" />
+				<Sidebar.Separator class="mx-2 mb-2 data-[orientation=horizontal]:w-auto" />
 				<Sidebar.GroupLabel>{section.label()}</Sidebar.GroupLabel>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu class="gap-0.5">
@@ -157,7 +157,7 @@
 	</Sidebar.Content>
 	<!-- Settings alone at the bottom, then the account: its menu holds email, language, theme,
 	     keyboard shortcuts and log out. -->
-	<Sidebar.Footer class="gap-1 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
+	<Sidebar.Footer class="gap-1 border-t pt-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
 		<Sidebar.Menu>
 			{@render navLink(settingsItem)}
 		</Sidebar.Menu>

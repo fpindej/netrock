@@ -6,7 +6,7 @@
 	import { Label } from '#lib/components/ui/label';
 	import { PhoneInput } from '#lib/components/ui/phone-input';
 	import { FieldError, RestoredEditsNotice } from '#lib/components/common';
-	import { ProfileHeader } from '#lib/components/profile';
+
 	import type { User } from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
@@ -98,15 +98,13 @@
 	}
 </script>
 
-<Card.Root class="card-hover">
+<Card.Root>
 	<Card.Header>
 		<Card.Title>{m.profile_personalInfo_title()}</Card.Title>
 		<Card.Description>{m.profile_personalInfo_description()}</Card.Description>
 	</Card.Header>
 	<Card.Content>
 		<form onsubmit={handleSubmit} class="space-y-6">
-			<ProfileHeader {user} />
-
 			{#if recovery.restored}
 				<RestoredEditsNotice onDiscard={recovery.discard} />
 			{/if}

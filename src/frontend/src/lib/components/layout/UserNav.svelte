@@ -56,7 +56,7 @@
 
 <!-- Decorative beside a visible name (row), the only content of the icon button otherwise. -->
 {#snippet avatar(decorative: boolean)}
-	<Avatar.Root class="size-7 shrink-0" aria-hidden={decorative ? 'true' : undefined}>
+	<Avatar.Root class="size-6 shrink-0" aria-hidden={decorative ? 'true' : undefined}>
 		{#if avatarUrl}
 			<Avatar.Image src={avatarUrl} alt={decorative ? '' : displayName} />
 		{/if}
@@ -72,7 +72,7 @@
 			{#if variant === 'row'}
 				<Button
 					variant="ghost"
-					class="h-auto min-h-11 w-full min-w-11 justify-start gap-2 px-2 font-normal group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-muted hover:text-foreground dark:hover:bg-muted"
+					class="h-auto min-h-11 w-full min-w-0 justify-start gap-1 px-1 font-normal group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-muted hover:text-foreground has-[>svg]:px-1 dark:hover:bg-muted"
 					{...props}
 				>
 					{@render avatar(true)}

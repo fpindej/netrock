@@ -35,7 +35,7 @@
 					<EyeOff class="h-3.5 w-3.5" aria-hidden="true" />
 					{m.admin_pii_emailMasked()}
 				</p>
-			{:else}
+			{:else if displayName !== data.adminUser.email}
 				<p class="text-sm [overflow-wrap:anywhere] text-muted-foreground">{data.adminUser.email}</p>
 			{/if}
 		{/snippet}

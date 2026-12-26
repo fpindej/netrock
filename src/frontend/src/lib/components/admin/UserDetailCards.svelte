@@ -21,7 +21,7 @@
 	let piiMasked = $derived(!hasPermission(currentUser, Permissions.Users.ViewPii));
 </script>
 
-<div class="grid gap-6 lg:grid-cols-2">
+<div class="grid items-start gap-5 xl:grid-cols-2">
 	<AccountInfoCard
 		{user}
 		canManage={assignment?.canManage ?? false}

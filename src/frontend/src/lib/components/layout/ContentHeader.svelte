@@ -1,5 +1,6 @@
 <script lang="ts">
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb';
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { breadcrumbState } from '#lib/state/breadcrumb.svelte.ts';
@@ -10,11 +11,22 @@
 	 * Sections that have detail pages below them. The trail renders only on a detail page, so only
 	 * the section it links back to needs an entry; the page itself is the dynamic label.
 	 */
+	const usersPath = resolve(adminRoutes.users.path);
 	const sections: Record<string, { label: () => string; href: string }> = {
-		users: { label: m.nav_adminUsers, href: resolve(adminRoutes.users.path) },
+		users: { label: m.nav_adminUsers, href: usersPath },
 		roles: { label: m.nav_adminRoles, href: resolve(adminRoutes.roles.path) },
 		jobs: { label: m.nav_adminJobs, href: resolve(adminRoutes.jobs.path) }
 	};
+
+	// Keep the list filters local to this navigation. Never accept a return URL from the address bar.
+	let userListSearch = $state('');
+	afterNavigate(({ from, to }) => {
+		if (from?.url.pathname === usersPath && to?.url.pathname.startsWith(usersPath + '/')) {
+			userListSearch = from.url.search;
+		} else if (from?.url.pathname !== to?.url.pathname) {
+			userListSearch = '';
+		}
+	});
 
 	interface Crumb {
 		label: string;
@@ -31,7 +43,11 @@
 		const result: Crumb[] = [];
 		for (const segment of segments.slice(0, -1)) {
 			const section = sections[segment];
-			if (section) result.push({ label: section.label(), href: section.href });
+			if (section)
+				result.push({
+					label: section.label(),
+					href: section.href + (segment === 'users' ? userListSearch : '')
+				});
 		}
 		const last = segments.at(-1) ?? '';
 		result.push({ label: breadcrumbState.dynamicLabel || last });

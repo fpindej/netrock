@@ -90,22 +90,23 @@
 		<Card.Title>{m.admin_userDetail_accountInfo()}</Card.Title>
 		<Card.Description>{m.admin_userDetail_accountInfoDescription()}</Card.Description>
 	</Card.Header>
-	<Card.Content class="grid gap-4 sm:grid-cols-2">
+	<Card.Content class="divide-y">
 		<InfoItem icon={Hash} label={m.admin_userDetail_userId()}>
 			<span class="font-mono text-xs">{user.id}</span>
 		</InfoItem>
 
-		<InfoItem icon={AtSign} label={m.admin_userDetail_username()}>
-			{#if piiMasked}
-				<span class="inline-flex items-center gap-1.5 text-muted-foreground italic">
-					<EyeOff class="h-3.5 w-3.5" aria-hidden="true" />
-					{m.admin_pii_masked()}
-				</span>
-			{:else}
-				{user.username}
-			{/if}
-		</InfoItem>
-
+		{#if piiMasked || user.username !== user.email}
+			<InfoItem icon={AtSign} label={m.admin_userDetail_username()}>
+				{#if piiMasked}
+					<span class="inline-flex items-center gap-1.5 text-muted-foreground italic">
+						<EyeOff class="h-3.5 w-3.5" aria-hidden="true" />
+						{m.admin_pii_masked()}
+					</span>
+				{:else}
+					{user.username}
+				{/if}
+			</InfoItem>
+		{/if}
 		<InfoItem icon={Mail} label={m.admin_userDetail_email()}>
 			{#if piiMasked}
 				<span class="inline-flex items-center gap-1.5 text-muted-foreground italic">
@@ -145,7 +146,7 @@
 					{m.admin_userDetail_yes()}
 				</Badge>
 			{:else}
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2">
 					<Badge variant="outline" class="text-muted-foreground">
 						{m.admin_userDetail_no()}
 					</Badge>
@@ -172,7 +173,7 @@
 			label={m.admin_userDetail_twoFactorEnabled()}
 		>
 			{#if user.twoFactorEnabled}
-				<div class="flex items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2">
 					<Badge variant="outline" class="border-success/30 bg-success/10 text-success">
 						{m.admin_userDetail_yes()}
 					</Badge>

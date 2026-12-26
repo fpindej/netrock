@@ -8,6 +8,13 @@ Use [the interactive study](workspace-study.html) to review the three permission
 | [Assistant study](study-assistant.png) | Optional panel with sample data |
 | [Desktop](preview/home.png) · [Dark](preview/dark.png) · [Phone](preview/mobile.png) · [Sign-in](preview/login.png) | Current implementation with a local test account and the assistant disabled |
 
+## Responsive layout
+
+Use internal padding so the canvas can reach the browser edges. Allow 16px of space beside phone content, 24px on tablets, 36px on desktop and 48px on large desktops. Align the footer avatar with the Settings icon and the account name with its label.
+
+- [Settings on phones](preview/settings-mobile.png) keeps one reading order. At 54rem of available content width, [two columns](preview/settings-desktop.png) pair appearance with activity and password with two-factor authentication. At 104rem, [activity gets its own column](preview/settings-wide.png). Keep deletion separate below the grid. [Dark example](preview/settings-dark.png).
+- [Users on desktop](preview/users-desktop.png) keeps the invitation action beside the heading and search inside the results card. Below 44rem of results width, [switch to rows](preview/users-mobile.png). A user without a name needs only one visible email address.
+
 ## Implementation order
 
 1. Review the sidebar, Home and sign-in together. Keep the approved layout stable as live data replaces the study figures.

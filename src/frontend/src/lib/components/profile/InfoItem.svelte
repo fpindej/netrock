@@ -11,11 +11,11 @@
 	let { icon: IconComponent, label, children }: Props = $props();
 </script>
 
-<div class="flex items-start gap-4 rounded-md border p-4">
-	<IconComponent class="mt-1 h-5 w-5 text-muted-foreground" />
-	<div class="grid gap-1">
+<div class="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
+	<IconComponent class="size-4 shrink-0 text-muted-foreground" />
+	<div class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
 		<span class="text-sm leading-none font-medium">{label}</span>
-		<div class="text-sm break-all text-muted-foreground">
+		<div class="min-w-0 text-sm wrap-anywhere text-muted-foreground">
 			{@render children()}
 		</div>
 	</div>
