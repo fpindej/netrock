@@ -6,7 +6,6 @@ using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Shared;
-using MsOptions = Microsoft.Extensions.Options.Options;
 
 namespace MyProject.Component.Tests.Services.Assistant;
 
@@ -24,8 +23,25 @@ public class AssistantServiceTests
 
     public AssistantServiceTests() => _tenantContext.Current.Returns(TenantScope.SingleTenant);
 
-    private AssistantService CreateSut(AssistantOptions? options = null) =>
-        new(MsOptions.Create(options ?? Configured), _settings, _provider, _tenantContext, _timeProvider, _logger);
+    private AssistantService CreateSut(AssistantOptions? options = null)
+    {
+        var config = options ?? Configured;
+        _settings.GetAsync(Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var on = await _settings.IsTurnedOnAsync(call.Arg<CancellationToken>());
+            return new AssistantSettingsOutput(on, AssistantAvailabilityRules.Resolve(config, on), config.Model, null);
+        });
+        _settings.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var settings = await _settings.GetAsync(call.Arg<CancellationToken>());
+            return settings.Availability == AssistantAvailability.Available
+                ? new AssistantStatusOutput(true, settings.Model) : new AssistantStatusOutput(false, null);
+        });
+        _settings.ReserveAsync(Arg.Any<CancellationToken>()).Returns(async call =>
+            (await _settings.GetAsync(call.Arg<CancellationToken>())).Availability == AssistantAvailability.Available
+                ? Result.Success() : Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound));
+        return new(_settings, _provider, _tenantContext, _timeProvider, _logger);
+    }
 
     public static TheoryData<string> UnsupportedScopes => ["unresolved", "system", "tenant"];
 

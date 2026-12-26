@@ -45,18 +45,20 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
     /// </summary>
     /// <remarks>
     /// Sends only the question, the locale and the optional route label to the configured provider, with
-    /// fixed product help instructions. Nothing is stored. The answer is untrusted plain text: render it as
-    /// text. Request application/x-ndjson for provisional {delta} lines followed by one {model}
+    /// fixed product help instructions. Only daily request counts are stored. The answer is untrusted plain text: render it as
+    /// text. Request application/x-ndjson for provisional {delta} lines followed by one {model, provider}
     /// on success. Discard partial text on a {code} line or an interrupted stream.
     /// </remarks>
     /// <param name="request">The question, locale and optional route label</param>
     /// <returns>The answer and the model that wrote it</returns>
     /// <response code="200">Returns the answer</response>
-    /// <response code="400">If validation fails (validation_failed)</response>
+    /// <response code="400">If validation fails (validation_failed) or the daily limit is reached (assistant_quota_exceeded)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If the assistant is disabled, not configured or turned off (assistant_not_available)</response>
     /// <response code="424">If the provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer)</response>
+    /// <response code="409">Retry a busy quota reservation (assistant_reservation_conflict)</response>
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [HttpPost("help")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [EnableRateLimiting(RateLimitPolicies.Assistant)]
@@ -105,7 +107,7 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
             {
                 if (result.IsSuccess)
                 {
-                    await WriteFrameAsync(new { model = result.Value.Model }, cancellationToken);
+                    await WriteFrameAsync(new { model = result.Value.Model, provider = result.Value.Provider }, cancellationToken);
                 }
                 else
                 {

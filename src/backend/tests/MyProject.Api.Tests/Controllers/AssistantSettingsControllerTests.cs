@@ -120,4 +120,61 @@ public class AssistantSettingsControllerTests : IClassFixture<CustomWebApplicati
         var problem = await response.Content.ReadFromJsonAsync<Dictionary<string, object?>>();
         Assert.Equal(code, problem?["code"]?.ToString());
     }
+
+    [Fact]
+    public async Task ConfigureAndTest_RevokedManagementCannotRepeatEitherAction()
+    {
+        _factory.AssistantSettingsService.ConfigureAsync(Arg.Any<Guid>(), Arg.Any<AssistantConfigurationInput>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        _factory.AssistantService.AskAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>())
+            .Returns(Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput("hidden", "test-model")));
+
+        var actor = Guid.NewGuid();
+        foreach (var granted in new[] { true, false })
+        {
+            var auth = TestAuth.WithUserAndPermissions(actor, granted ? AppPermissions.AssistantSettings.Manage : AppPermissions.Assistant.Use);
+            using var configure = Request(HttpMethod.Put, auth, new { apiKey = "dummy-key" });
+            configure.RequestUri = new Uri(Url + "/configuration", UriKind.Relative);
+            using var test = Request(HttpMethod.Post, auth, new { question = "ignored" });
+            test.RequestUri = new Uri(Url + "/test", UriKind.Relative);
+            var expected = granted ? HttpStatusCode.NoContent : HttpStatusCode.Forbidden;
+            Assert.Equal(expected, (await _client.SendAsync(configure)).StatusCode);
+            var result = await _client.SendAsync(test);
+            Assert.Equal(expected, result.StatusCode);
+            Assert.DoesNotContain("hidden", await result.Content.ReadAsStringAsync());
+        }
+        await _factory.AssistantSettingsService.Received(1).ConfigureAsync(actor, Arg.Any<AssistantConfigurationInput>(), Arg.Any<CancellationToken>());
+        await _factory.AssistantService.Received(1).AskAsync(Arg.Is<AssistantQuestionInput>(q => q.Question == "How do I open Settings?"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Configure_InvalidFields_ReturnValidationErrorsBeforeService()
+    {
+        object?[] invalid = [null, new { }, new { apiKey = "dummy", revoke = true }, new { apiKey = " " },
+            new { apiKey = new string('x', 4097) }, new { deploymentLimit = 1000001 }, new { userLimit = 0 },
+            new { provider = "Gateway" }, new { revoke = true, useEnvironmentKey = true }];
+        foreach (var body in invalid)
+        {
+            using var request = Request(HttpMethod.Put, CanManage(), body);
+            request.Content ??= new StringContent(string.Empty, System.Text.Encoding.UTF8, "application/json");
+            request.RequestUri = new Uri(Url + "/configuration", UriKind.Relative);
+            var response = await _client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var json = await response.Content.ReadAsStringAsync();
+            Assert.Contains("validation_failed", json);
+            Assert.Contains("\"errors\"", json);
+            Assert.DoesNotContain("dummy", json);
+        }
+        await _factory.AssistantSettingsService.DidNotReceive().ConfigureAsync(Arg.Any<Guid>(), Arg.Any<AssistantConfigurationInput>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Configure_StaleRevision_ReturnsConflict()
+    {
+        _factory.AssistantSettingsService.ConfigureAsync(Arg.Any<Guid>(), Arg.Any<AssistantConfigurationInput>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Assistant.ConfigurationConflict, ErrorType.Conflict));
+        using var request = Request(HttpMethod.Put, CanManage(), new { revision = Guid.NewGuid(), userLimit = 3 });
+        request.RequestUri = new Uri(Url + "/configuration", UriKind.Relative);
+        await ProblemDetailsAssert.MatchesAsync(await _client.SendAsync(request), 409, ErrorMessages.Assistant.ConfigurationConflict);
+    }
 }

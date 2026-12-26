@@ -11,4 +11,13 @@ public sealed record AssistantSettingsOutput(
     bool IsEnabled,
     AssistantAvailability Availability,
     string? Model,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt)
+{
+    /// <summary>Operator configuration without credentials.</summary>
+    public AssistantConfigurationOutput? Configuration { get; init; }
+}
+
+/// <summary>Public connection choices and daily deployment usage.</summary>
+public sealed record AssistantConfigurationOutput(
+    Dictionary<string, string[]> Providers, string Provider, string? SelectedModel,
+    bool HasKey, bool CanRestoreEnvironmentKey, int UserLimit, int DeploymentLimit, int UsedToday, double TimeoutSeconds, Guid Revision);

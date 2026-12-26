@@ -16,4 +16,7 @@ public class AssistantAnswerResponse
     /// The model that wrote the answer, for attribution.
     /// </summary>
     public string Model { [UsedImplicitly] get; [UsedImplicitly] init; } = string.Empty;
+
+    /// <summary>Public name of the provider that answered.</summary>
+    public string? Provider { [UsedImplicitly] get; [UsedImplicitly] init; }
 }

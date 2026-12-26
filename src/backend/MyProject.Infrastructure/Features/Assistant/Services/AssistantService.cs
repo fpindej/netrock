@@ -1,9 +1,7 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Tenancy;
-using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Assistant.Services;
@@ -20,7 +18,6 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// </para>
 /// </summary>
 internal sealed class AssistantService(
-    IOptions<AssistantOptions> options,
     IAssistantSettingsService settingsService,
     IAssistantProvider provider,
     ITenantContext tenantContext,
@@ -40,11 +37,7 @@ internal sealed class AssistantService(
             return new AssistantStatusOutput(false, null);
         }
 
-        var availability = await ResolveAsync(cancellationToken);
-
-        return availability is AssistantAvailability.Available
-            ? new AssistantStatusOutput(true, options.Value.Model)
-            : new AssistantStatusOutput(false, null);
+        return await settingsService.GetStatusAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -59,12 +52,10 @@ internal sealed class AssistantService(
             return NotAvailable();
         }
 
-        var availability = await ResolveAsync(cancellationToken);
-
-        if (availability is not AssistantAvailability.Available)
+        var reservation = await settingsService.ReserveAsync(cancellationToken);
+        if (!reservation.IsSuccess)
         {
-            logger.LogInformation("Assistant question refused: {Availability}", availability);
-            return NotAvailable();
+            return Result<AssistantAnswerOutput>.Failure(reservation.Error ?? ErrorMessages.Assistant.NotAvailable, reservation.ErrorType ?? ErrorType.NotFound);
         }
 
         var (completion, turnedOff) = await CompleteWhileOnAsync(AssistantPromptBuilder.Build(input), cancellationToken, onText);
@@ -90,7 +81,7 @@ internal sealed class AssistantService(
             return Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NoAnswer, ErrorType.DependencyFailed);
         }
 
-        return Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput(answer, completion.Value.Model));
+        return Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput(answer, completion.Value.Model) { Provider = completion.Value.Provider });
     }
 
     /// <summary>
@@ -202,10 +193,4 @@ internal sealed class AssistantService(
 
     private static Result<AssistantAnswerOutput> NotAvailable() =>
         Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
-
-    private async Task<AssistantAvailability> ResolveAsync(CancellationToken cancellationToken) =>
-        AssistantAvailabilityRules.FromConfiguration(options.Value)
-        ?? (await settingsService.IsTurnedOnAsync(cancellationToken)
-            ? AssistantAvailability.Available
-            : AssistantAvailability.TurnedOff);
 }

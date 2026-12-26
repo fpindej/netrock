@@ -3,7 +3,7 @@ export async function readAnswer(
 	body: ReadableStream<Uint8Array>,
 	signal: AbortSignal,
 	append: (delta: string) => void
-): Promise<{ model: string } | { code: string }> {
+): Promise<{ model: string; provider?: string } | { code: string }> {
 	const reader = body.getReader();
 	const decoder = new TextDecoder('utf-8', { fatal: true });
 	const cancel = () => void reader.cancel().catch(() => {});
@@ -20,7 +20,11 @@ export async function readAnswer(
 			for (const line of lines) {
 				const frame = JSON.parse(line);
 				if (typeof frame.code === 'string') return { code: frame.code };
-				if (typeof frame.model === 'string' && frame.model && length) return { model: frame.model };
+				if (typeof frame.model === 'string' && frame.model && length)
+					return {
+						model: frame.model,
+						provider: typeof frame.provider === 'string' ? frame.provider : undefined
+					};
 				if (typeof frame.delta !== 'string' || (length += frame.delta.length) > 8000)
 					throw new Error('Invalid assistant stream');
 				append(frame.delta);

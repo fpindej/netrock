@@ -30,6 +30,8 @@ public class AssistantProviderPipelineTests(CustomWebApplicationFactory factory)
                     .ConfigurePrimaryHttpMessageHandler(() => stub));
         });
         using var scope = host.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AssistantConnection>().Settings =
+            new Infrastructure.Features.Assistant.Options.AssistantOptions { Enabled = true, BaseUrl = "https://provider.test", ApiKey = "test-key", Model = "test-model" };
         var provider = scope.ServiceProvider.GetRequiredService<IAssistantProvider>();
 
         var result = await provider.CompleteAsync(new AssistantPrompt("s", "u"), CancellationToken.None);

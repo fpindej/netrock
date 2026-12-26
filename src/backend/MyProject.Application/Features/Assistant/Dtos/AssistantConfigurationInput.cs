@@ -1,0 +1,24 @@
+namespace MyProject.Application.Features.Assistant.Dtos;
+
+/// <summary>Partial operator update. Never log the input or echo the key.</summary>
+public sealed class AssistantConfigurationInput
+{
+    /// <summary>Approved provider name.</summary>
+    public string? Provider { get; init; }
+    /// <summary>Approved model.</summary>
+    public string? Model { get; init; }
+    /// <summary>Replacement credential.</summary>
+    public string? ApiKey { get; init; }
+    /// <summary>Remove the credential and suppress environment fallback.</summary>
+    public bool Revoke { get; init; }
+    /// <summary>Daily user limit.</summary>
+    public int? UserLimit { get; init; }
+    /// <summary>Daily deployment limit.</summary>
+    public int? DeploymentLimit { get; init; }
+
+    /// <summary>Revision of the connection the operator reviewed.</summary>
+    public Guid Revision { get; init; }
+
+    /// <summary>Explicitly return to the default environment credential.</summary>
+    public bool UseEnvironmentKey { get; init; }
+}

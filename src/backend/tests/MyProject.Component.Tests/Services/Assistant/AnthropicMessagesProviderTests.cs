@@ -6,7 +6,6 @@ using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
 using MyProject.Shared;
-using MsOptions = Microsoft.Extensions.Options.Options;
 
 namespace MyProject.Component.Tests.Services.Assistant;
 
@@ -23,15 +22,18 @@ public class AnthropicMessagesProviderTests
     private readonly CapturingLogger<AnthropicMessagesProvider> _logger = new();
 
     private AnthropicMessagesProvider CreateSut(HttpMessageHandler handler, AssistantOptions? options = null) =>
-        new(new HttpClient(handler), MsOptions.Create(options ?? new AssistantOptions
+        new(new HttpClient(handler), new AssistantConnection
         {
-            Enabled = true,
-            BaseUrl = "https://provider.test",
-            ApiKey = ApiKey,
-            Model = "claude-test",
-            MaxOutputTokens = 2048,
-            Effort = "low"
-        }), _timeProvider, _logger);
+            Settings = options ?? new AssistantOptions
+            {
+                Enabled = true,
+                BaseUrl = "https://provider.test",
+                ApiKey = ApiKey,
+                Model = "claude-test",
+                MaxOutputTokens = 2048,
+                Effort = "low"
+            }
+        }, _timeProvider, _logger);
 
     private static string Event(object data) => $"data: {JsonSerializer.Serialize(data)}\n\n";
 
@@ -54,6 +56,32 @@ public class AnthropicMessagesProviderTests
         Event(new { type = "content_block_delta", delta = new { type = "thinking_delta", thinking = "hidden" } }) +
         Event(new { type = "content_block_start", content_block = new { type = "text", text = "" } }) +
         Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = "Část" } });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Complete_EchoedCredential_NeverDelivered(bool inModel)
+    {
+        var events = PartialStream().Replace("reported", inModel ? ApiKey : "reported", StringComparison.Ordinal);
+        foreach (var part in new[] { ApiKey[..6], ApiKey[6..] })
+        {
+            events += Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = part } });
+        }
+
+        events += Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" } });
+        events += Event(new { type = "message_stop" });
+        var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
+        var delivered = string.Empty;
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None, (delta, _) =>
+        {
+            delivered += delta;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.Equal(inModel ? string.Empty : "Část", delivered);
+    }
 
     [Fact]
     public async Task Complete_OversizedLine_StopsBeforeParsing()
@@ -197,7 +225,7 @@ public class AnthropicMessagesProviderTests
     {
         var handler = new MockHttpMessageHandler().WithContent(Message("end_turn", new { type = "text", text = "ok" }));
 
-        await CreateSut(handler, new AssistantOptions { ApiKey = ApiKey, Model = "m", Effort = "" })
+        await CreateSut(handler, new AssistantOptions { Enabled = true, ApiKey = ApiKey, Model = "m", Effort = "" })
             .CompleteAsync(Prompt, CancellationToken.None);
 
         using var body = JsonDocument.Parse(handler.CapturedBodies[0] ?? "{}");
@@ -295,7 +323,7 @@ public class AnthropicMessagesProviderTests
             await Task.Delay(Timeout.Infinite, ct);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var sut = CreateSut(handler, new AssistantOptions { ApiKey = ApiKey, Model = "m", Timeout = TimeSpan.FromSeconds(30) });
+        var sut = CreateSut(handler, new AssistantOptions { Enabled = true, ApiKey = ApiKey, Model = "m", Timeout = TimeSpan.FromSeconds(30) });
 
         var pending = sut.CompleteAsync(Prompt, CancellationToken.None);
         await entered.Task;
@@ -338,5 +366,14 @@ public class AnthropicMessagesProviderTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             send(request, cancellationToken);
+    }
+
+    [Fact]
+    public async Task Complete_EchoedCredentialIsNeverReturnedOrLogged()
+    {
+        var handler = new MockHttpMessageHandler().WithJsonResponse(Message(ApiKey, new { type = "text", text = ApiKey }));
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.DoesNotContain(_logger.Entries, entry => entry.Message.Contains(ApiKey));
     }
 }

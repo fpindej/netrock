@@ -550,8 +550,8 @@ export interface paths {
 		/**
 		 * Asks the assistant one product help question.
 		 * @description Sends only the question, the locale and the optional route label to the configured provider, with
-		 *     fixed product help instructions. Nothing is stored. The answer is untrusted plain text: render it as
-		 *     text. Request application/x-ndjson for provisional {delta} lines followed by one {model}
+		 *     fixed product help instructions. Only daily request counts are stored. The answer is untrusted plain text: render it as
+		 *     text. Request application/x-ndjson for provisional {delta} lines followed by one {model, provider}
 		 *     on success. Discard partial text on a {code} line or an interrupted stream.
 		 */
 		post: operations['Assistant_AskForHelp'];
@@ -993,6 +993,43 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/assistant/configuration': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Updates the connection, credential or daily request limits. */
+		put: operations['AssistantSettings_ConfigureAssistant'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/assistant/test': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Tests the saved connection and discards the reply.
+		 * @description Uses a fixed message, requires both switches on and consumes quota.
+		 */
+		post: operations['AssistantSettings_TestAssistantConnection'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/jobs': {
 		parameters: {
 			query?: never;
@@ -1384,9 +1421,51 @@ export interface components {
 			answer: string;
 			/** @description The model that wrote the answer, for attribution. */
 			model: string;
+			/** @description Public name of the provider that answered. */
+			provider?: null | string;
 		};
 		/** @enum {string} */
 		AssistantAvailability: 'Available' | 'DisabledByEnvironment' | 'NotConfigured' | 'TurnedOff';
+		/** @description Operator-visible connection and daily usage. */
+		AssistantConfigurationResponse: {
+			/** @description Approved public names and model identifiers. */
+			providers: {
+				[key: string]: string[];
+			};
+			/** @description Selected public name. */
+			provider: string;
+			/** @description Selected model, even when disabled. */
+			selectedModel?: null | string;
+			/** @description Whether a usable key exists. */
+			hasKey: boolean;
+			/**
+			 * Format: int32
+			 * @description Daily user limit.
+			 */
+			userLimit: number;
+			/**
+			 * Format: int32
+			 * @description Daily deployment limit.
+			 */
+			deploymentLimit: number;
+			/**
+			 * Format: int32
+			 * @description Deployment reservations since midnight UTC.
+			 */
+			usedToday: number;
+			/**
+			 * Format: double
+			 * @description Server request timeout in seconds.
+			 */
+			timeoutSeconds: number;
+			/**
+			 * Format: uuid
+			 * @description Version required for configuration edits.
+			 */
+			revision: string;
+			/** @description Whether the operator can explicitly restore the default environment credential. */
+			canRestoreEnvironmentKey: boolean;
+		};
 		/** @description The runtime assistant switch and why the assistant is or is not available. */
 		AssistantSettingsResponse: {
 			/** @description The stored switch. False when it was never set or cannot be read. */
@@ -1400,6 +1479,8 @@ export interface components {
 			 * @description When the switch last changed (UTC), or null when it was never set.
 			 */
 			updatedAt?: null | string;
+			/** @description Approved choices, credential presence and UTC daily usage. Never includes a key. */
+			configuration?: null | components['schemas']['AssistantConfigurationResponse'];
 		};
 		/** @description Whether the assistant can answer the caller right now. */
 		AssistantStatusResponse: {
@@ -1407,6 +1488,8 @@ export interface components {
 			isAvailable: boolean;
 			/** @description The model that answers when available, for attribution; otherwise null. */
 			model?: null | string;
+			/** @description Public provider name when available. */
+			provider?: null | string;
 		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {
@@ -2160,6 +2243,34 @@ export interface components {
 		TwoFactorVerifySetupResponse: {
 			/** @description The one-time recovery codes. Each code can only be used once. Store them securely. */
 			recoveryCodes: string[];
+		};
+		/** @description Partial operator update. Never log the input or echo the key. */
+		UpdateAssistantConfigurationRequest: {
+			/** @description Approved provider name. */
+			provider?: null | string;
+			/** @description Approved model. */
+			model?: null | string;
+			/** @description Replacement credential. */
+			apiKey?: null | string;
+			/** @description Remove the credential and suppress environment fallback. */
+			revoke?: boolean;
+			/**
+			 * Format: int32
+			 * @description Daily user limit.
+			 */
+			userLimit?: null | number;
+			/**
+			 * Format: int32
+			 * @description Daily deployment limit.
+			 */
+			deploymentLimit?: null | number;
+			/**
+			 * Format: uuid
+			 * @description Revision of the connection the operator reviewed.
+			 */
+			revision?: string;
+			/** @description Explicitly return to the default environment credential. */
+			useEnvironmentKey?: boolean;
 		};
 		/** @description Request body for turning the assistant on or off. */
 		UpdateAssistantSettingsRequest: {
@@ -3988,7 +4099,7 @@ export interface operations {
 					'application/json': components['schemas']['AssistantAnswerResponse'];
 				};
 			};
-			/** @description If validation fails (validation_failed) */
+			/** @description If validation fails (validation_failed) or the daily limit is reached (assistant_quota_exceeded) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -4017,6 +4128,15 @@ export interface operations {
 			};
 			/** @description If the assistant is disabled, not configured or turned off (assistant_not_available) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Retry a busy quota reservation (assistant_reservation_conflict) */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -5602,6 +5722,154 @@ export interface operations {
 			};
 			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantSettings_ConfigureAssistant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UpdateAssistantConfigurationRequest'];
+			};
+		};
+		responses: {
+			/** @description Saved */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid input (validation_failed) or configuration (assistant_invalid_configuration) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Management permission required (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Stale configuration (assistant_configuration_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantSettings_TestAssistantConnection: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Connection succeeded */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Daily limit reached (assistant_quota_exceeded) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Management permission required (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Assistant unavailable (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Retry a busy quota reservation (assistant_reservation_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer) */
+			424: {
 				headers: {
 					[name: string]: unknown;
 				};

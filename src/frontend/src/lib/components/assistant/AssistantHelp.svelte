@@ -119,7 +119,11 @@
 				}
 				if (verify && !(await verify())) return;
 				request.signal.throwIfAborted();
-				history.push({ prompt, text: partial, model: result.model });
+				history.push({
+					prompt,
+					text: partial,
+					model: result.provider ? `${result.provider} / ${result.model}` : result.model
+				});
 				question = '';
 			} else if (isRateLimited(response)) {
 				const retryAfter = getRetryAfterSeconds(response);

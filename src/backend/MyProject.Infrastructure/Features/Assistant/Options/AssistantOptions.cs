@@ -4,9 +4,8 @@ using System.Net;
 namespace MyProject.Infrastructure.Features.Assistant.Options;
 
 /// <summary>
-/// Server configuration of the read-only help assistant. Off by default. With <see cref="Enabled"/> set
-/// but no <see cref="ApiKey"/> or <see cref="Model"/>, the app still starts and the assistant reports
-/// itself as not configured; the runtime switch cannot turn it on until both are set.
+/// Server restrictions and default connection for the read-only help assistant. Off by default.
+/// Operators may select approved models and store a key without changing the environment.
 /// </summary>
 public sealed class AssistantOptions : IValidatableObject
 {
@@ -69,11 +68,48 @@ public sealed class AssistantOptions : IValidatableObject
     /// </summary>
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey) && !string.IsNullOrWhiteSpace(Model);
 
+    /// <summary>Reserved name for the environment connection.</summary>
+    internal const string DefaultProvider = "Default";
+
+    /// <summary>Additional approved Messages-compatible destinations, keyed by public provider name.</summary>
+    public Dictionary<string, AssistantDestination> Providers { get; init; } = [];
+
+    /// <summary>Exact server allow-list, including the original environment connection.</summary>
+    internal Dictionary<string, AssistantDestination> Catalog()
+    {
+        var catalog = new Dictionary<string, AssistantDestination>(Providers, StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(Model))
+        {
+            catalog[DefaultProvider] = new AssistantDestination { BaseUrl = BaseUrl, Models = [Model] };
+        }
+        return catalog;
+    }
+
     /// <inheritdoc />
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var baseUri)
-            || (baseUri.Scheme != Uri.UriSchemeHttps && !(baseUri.Scheme == Uri.UriSchemeHttp && IsLoopback(baseUri))))
+        foreach (var (name, destination) in Providers)
+        {
+            if (name.Equals(DefaultProvider, StringComparison.OrdinalIgnoreCase) || !ValidId(name)
+                || destination.Models.Length == 0 || !destination.Models.All(ValidId)
+                || destination.Models.Distinct(StringComparer.Ordinal).Count() != destination.Models.Length
+                || !ValidUrl(destination.BaseUrl))
+            {
+                yield return new ValidationResult("Invalid assistant provider, destination or model.", [nameof(Providers)]);
+            }
+        }
+
+        if (ApiKey.Any(c => c < 33 || c > 126))
+        {
+            yield return new ValidationResult("Invalid assistant credential.", [nameof(ApiKey)]);
+        }
+
+        if (Model.Length > 0 && !ValidId(Model))
+        {
+            yield return new ValidationResult("Invalid assistant model.", [nameof(Model)]);
+        }
+
+        if (!ValidUrl(BaseUrl))
         {
             yield return new ValidationResult(
                 "BaseUrl must be an absolute HTTPS URL (HTTP is allowed only for a loopback host).",
@@ -93,6 +129,23 @@ public sealed class AssistantOptions : IValidatableObject
         }
     }
 
+    private static bool ValidId(string value) => value.Length is > 0 and <= 128
+        && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/');
+
+    private static bool ValidUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
+        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && IsLoopback(uri)));
+
     private static bool IsLoopback(Uri uri) =>
         uri.IsLoopback || (IPAddress.TryParse(uri.Host, out var address) && IPAddress.IsLoopback(address));
+}
+
+/// <summary>Server-approved Messages API destination and exact model identifiers.</summary>
+public sealed class AssistantDestination
+{
+    /// <summary>Base URL, never supplied by a client.</summary>
+    public string BaseUrl { get; init; } = string.Empty;
+
+    /// <summary>Permitted models at this destination.</summary>
+    public string[] Models { get; init; } = [];
 }

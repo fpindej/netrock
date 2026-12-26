@@ -163,7 +163,7 @@ public class AssistantControllerTests : IClassFixture<CustomWebApplicationFactor
             await send("first\nline", call.Arg<CancellationToken>());
             await finish.Task.WaitAsync(TimeSpan.FromSeconds(5));
             return success
-                ? Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput("first\nline", "reported"))
+                ? Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput("first\nline", "reported") { Provider = "Gateway" })
                 : Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
         });
         using var request = Post(HelpUrl, CanUse(), ValidQuestion());
@@ -174,7 +174,7 @@ public class AssistantControllerTests : IClassFixture<CustomWebApplicationFactor
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
         Assert.Equal("{\"delta\":\"first\\nline\"}", await reader.ReadLineAsync());
         finish.SetResult();
-        Assert.Equal(success ? "{\"model\":\"reported\"}" : "{\"code\":\"assistant_not_available\"}",
+        Assert.Equal(success ? "{\"model\":\"reported\",\"provider\":\"Gateway\"}" : "{\"code\":\"assistant_not_available\"}",
             await reader.ReadLineAsync());
         Assert.Null(await reader.ReadLineAsync());
     }

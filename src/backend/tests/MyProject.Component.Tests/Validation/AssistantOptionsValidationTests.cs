@@ -106,4 +106,18 @@ public class AssistantOptionsValidationTests
 
         Assert.Contains(results, r => r.MemberNames.Contains(nameof(AssistantOptions.MaxOutputTokens)));
     }
+
+    [Theory]
+    [InlineData("https://user:pass@gateway.test")]
+    [InlineData("https://gateway.test/?key=example")]
+    [InlineData("https://gateway.test/#fragment")]
+    [InlineData("http://gateway.test")]
+    public void ApprovedProviders_RejectUnsafeDestinations(string url)
+    {
+        var options = new AssistantOptions
+        {
+            Providers = new() { ["Gateway"] = new AssistantDestination { BaseUrl = url, Models = ["approved"] } }
+        };
+        Assert.Contains(Validate(options), r => r.MemberNames.Contains(nameof(AssistantOptions.Providers)));
+    }
 }

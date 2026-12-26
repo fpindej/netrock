@@ -21,11 +21,11 @@ internal static class AssistantMapper
     /// Maps an <see cref="AssistantAnswerOutput"/> to an <see cref="AssistantAnswerResponse"/>.
     /// </summary>
     public static AssistantAnswerResponse ToResponse(this AssistantAnswerOutput output) =>
-        new() { Answer = output.Answer, Model = output.Model };
+        new() { Answer = output.Answer, Provider = output.Provider, Model = output.Model };
 
     /// <summary>
     /// Maps an <see cref="AssistantStatusOutput"/> to an <see cref="AssistantStatusResponse"/>.
     /// </summary>
     public static AssistantStatusResponse ToResponse(this AssistantStatusOutput output) =>
-        new() { IsAvailable = output.IsAvailable, Model = output.Model };
+        new() { IsAvailable = output.IsAvailable, Provider = output.Provider, Model = output.Model };
 }

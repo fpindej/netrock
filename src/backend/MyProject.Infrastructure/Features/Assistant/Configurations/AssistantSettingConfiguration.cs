@@ -30,6 +30,9 @@ internal class AssistantSettingConfiguration : IEntityTypeConfiguration<Assistan
         builder.Property(e => e.UpdatedBy)
             .IsRequired();
 
+        builder.Property(e => e.UserLimit).HasDefaultValue(20);
+        builder.Property(e => e.DeploymentLimit).HasDefaultValue(500);
+
         builder.Property(e => e.Version)
             .IsRowVersion();
     }

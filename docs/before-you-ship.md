@@ -148,15 +148,16 @@ dotnet ef migrations add AddProviderConfigVersion --project src/backend/MyProjec
 The read-only help assistant is off by default. To offer it:
 
 1. Set `Assistant__Enabled=true`, `Assistant__ApiKey` (a secret, from your provider's console) and `Assistant__Model` on the API. Optional: `Assistant__BaseUrl` (default `https://api.anthropic.com`, HTTPS only), `Assistant__MaxOutputTokens` (default 2048), `Assistant__Effort` (default `low`) and `Assistant__Timeout` (default `00:01:00`, at most two minutes).
+   Alternatively, approve named Messages-compatible providers on the API. For example, set `Assistant__Providers__Gateway__BaseUrl=https://gateway.example.com` and `Assistant__Providers__Gateway__Models__0=approved-model`. Add further models with consecutive indexes. The original environment connection appears as `Default` when its model is set. Use the same catalog and encryption key on all API instances.
 2. Grant `assistant_settings.manage` only to platform roles (the Superuser has it), and `assistant.use` to the tenant roles whose users should see the help.
-3. Sign in as the Superuser and turn it on in the admin UI's Platform section. Turn it off there at any time without a redeploy; `Assistant__Enabled=false` turns it off regardless of the switch.
+3. In Platform > Assistant, save the provider and model, then enter a key if needed. Operator keys use `Authentication__ExternalProviders__EncryptionKey`. Set daily request limits, turn on the switch and test the saved connection. Tests consume quota. Changing providers removes the existing credential. To return to the environment key after a change or revocation, save the `Default` connection and choose **Use environment key**. Rotating the master encryption key requires re-entering operator credentials. The platform switch remains reachable while off. `Assistant__Enabled=false` overrides the switch.
 
 Mention in your privacy notice that questions and the page name go to the model provider. See [Security](security.md#ai-help-assistant) for exactly what is sent.
 
 <details>
 <summary>Project initialized before the help assistant switch</summary>
 
-Existing projects need a migration for the new `AssistantSettings` table:
+Existing projects need a migration for `AssistantSettings` and `AssistantUsage`. If you already have the switch, add the new configuration columns and counters. Preserve the existing switch and initialize the user and deployment limits to 20 and 500 respectively. If upgrading an earlier provider preview, re-enter stored keys for the new encryption purpose. Backfill `AssistantUsage.UserId` from each nonzero counter ID that still has an account, remove orphan counters and keep the deployment owner null before applying the cascading foreign key.
 
 ```bash
 dotnet ef migrations add AddAssistantSettings --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations

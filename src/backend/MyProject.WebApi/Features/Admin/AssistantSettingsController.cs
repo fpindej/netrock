@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Assistant;
+using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.WebApi.Authorization;
@@ -16,6 +17,7 @@ namespace MyProject.WebApi.Features.Admin;
 [Tags("AssistantSettings")]
 public class AssistantSettingsController(
     IAssistantSettingsService assistantSettingsService,
+    IAssistantService assistant,
     IUserContext userContext) : ApiController
 {
     /// <summary>
@@ -41,7 +43,20 @@ public class AssistantSettingsController(
             IsEnabled = settings.IsEnabled,
             Availability = settings.Availability,
             Model = settings.Model,
-            UpdatedAt = settings.UpdatedAt
+            UpdatedAt = settings.UpdatedAt,
+            Configuration = settings.Configuration is { } config ? new AssistantConfigurationResponse
+            {
+                Provider = config.Provider,
+                Providers = config.Providers,
+                SelectedModel = config.SelectedModel,
+                HasKey = config.HasKey,
+                CanRestoreEnvironmentKey = config.CanRestoreEnvironmentKey,
+                UserLimit = config.UserLimit,
+                DeploymentLimit = config.DeploymentLimit,
+                UsedToday = config.UsedToday,
+                TimeoutSeconds = config.TimeoutSeconds,
+                Revision = config.Revision
+            } : null
         });
     }
 
@@ -79,5 +94,50 @@ public class AssistantSettingsController(
         }
 
         return NoContent();
+    }
+
+    /// <summary>Updates the connection, credential or daily request limits.</summary>
+    /// <response code="204">Saved</response>
+    /// <response code="400">Invalid input (validation_failed) or configuration (assistant_invalid_configuration)</response>
+    /// <response code="401">Not authenticated (auth_not_authenticated)</response>
+    /// <response code="403">Management permission required (auth_insufficient_permissions)</response>
+    /// <response code="409">Stale configuration (assistant_configuration_conflict)</response>
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [HttpPut("assistant/configuration")]
+    [RequirePermission(AppPermissions.AssistantSettings.Manage)]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult> ConfigureAssistant([FromBody] UpdateAssistantConfigurationRequest request, CancellationToken cancellationToken)
+    {
+        var result = await assistantSettingsService.ConfigureAsync(userContext.AuthenticatedUserId, request.ToInput(), cancellationToken);
+        return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
+    }
+
+    /// <summary>Tests the saved connection and discards the reply.</summary>
+    /// <remarks>Uses a fixed message, requires both switches on and consumes quota.</remarks>
+    /// <response code="204">Connection succeeded</response>
+    /// <response code="400">Daily limit reached (assistant_quota_exceeded)</response>
+    /// <response code="401">Not authenticated (auth_not_authenticated)</response>
+    /// <response code="403">Management permission required (auth_insufficient_permissions)</response>
+    /// <response code="404">Assistant unavailable (assistant_not_available)</response>
+    /// <response code="424">Provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer)</response>
+    /// <response code="409">Retry a busy quota reservation (assistant_reservation_conflict)</response>
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [HttpPost("assistant/test")]
+    [RequirePermission(AppPermissions.AssistantSettings.Manage)]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status424FailedDependency)]
+    public async Task<ActionResult> TestAssistantConnection(CancellationToken cancellationToken)
+    {
+        var result = await assistant.AskAsync(new AssistantQuestionInput("How do I open Settings?", "en", null), cancellationToken);
+        return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
     }
 }

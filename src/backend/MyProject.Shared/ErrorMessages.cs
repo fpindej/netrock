@@ -256,6 +256,18 @@ public static class ErrorMessages
     /// </summary>
     public static class Assistant
     {
+        /// <summary>Configuration changed since the operator read it.</summary>
+        public static readonly Error ConfigurationConflict = new("assistant_configuration_conflict", "Settings changed. Reload and review them before saving.");
+
+        /// <summary>Concurrent reservations exhausted the retry budget.</summary>
+        public static readonly Error ReservationConflict = new("assistant_reservation_conflict", "The assistant is busy. Please retry.");
+
+        /// <summary>Unapproved selection or invalid limits.</summary>
+        public static readonly Error InvalidConfiguration = new("assistant_invalid_configuration", "Check the approved connection and daily limits.");
+
+        /// <summary>Daily request budget exhausted.</summary>
+        public static readonly Error QuotaExceeded = new("assistant_quota_exceeded", "The daily assistant request limit has been reached.");
+
         public static readonly Error NotAvailable = new("assistant_not_available", "The assistant is not available.");
         public static readonly Error ProviderFailed = new("assistant_provider_failed", "The assistant provider could not answer. Please try again later.");
         public static readonly Error ProviderTimeout = new("assistant_provider_timeout", "The assistant provider took too long to answer. Please try again.");

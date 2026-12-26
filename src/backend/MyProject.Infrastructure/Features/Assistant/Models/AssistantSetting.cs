@@ -35,4 +35,22 @@ internal class AssistantSetting
     /// Gets the concurrency token, mapped to the PostgreSQL <c>xmin</c> system column.
     /// </summary>
     public uint Version { get; private set; }
+
+    /// <summary>Selected provider, or null for the environment default.</summary>
+    public string? Provider { get; set; }
+    /// <summary>Approved model override.</summary>
+    public string? Model { get; set; }
+    /// <summary>Credential destination binding. A changed URL requires a fresh key.</summary>
+    public string? Destination { get; set; }
+    /// <summary>Encrypted key. A bound destination with no key means revoked.</summary>
+    public string? EncryptedKey { get; set; }
+    /// <summary>UTC daily request budget per user.</summary>
+    public int UserLimit { get; set; } = 20;
+    /// <summary>UTC daily request budget across the deployment.</summary>
+    public int DeploymentLimit { get; set; } = 500;
+    /// <summary>Invalidates in-flight requests across changes, including rapid off/on.</summary>
+    public Guid Revision { get; set; }
+
+    /// <summary>Changes only when the switch or connection changes.</summary>
+    public Guid ConnectionRevision { get; set; }
 }

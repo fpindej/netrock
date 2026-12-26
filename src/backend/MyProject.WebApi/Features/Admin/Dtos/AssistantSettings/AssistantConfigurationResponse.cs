@@ -1,0 +1,27 @@
+namespace MyProject.WebApi.Features.Admin.Dtos.AssistantSettings;
+
+/// <summary>Operator-visible connection and daily usage.</summary>
+public sealed class AssistantConfigurationResponse
+{
+    /// <summary>Approved public names and model identifiers.</summary>
+    public Dictionary<string, string[]> Providers { get; init; } = [];
+    /// <summary>Selected public name.</summary>
+    public string Provider { get; init; } = string.Empty;
+    /// <summary>Selected model, even when disabled.</summary>
+    public string? SelectedModel { get; init; }
+    /// <summary>Whether a usable key exists.</summary>
+    public bool HasKey { get; init; }
+    /// <summary>Daily user limit.</summary>
+    public int UserLimit { get; init; }
+    /// <summary>Daily deployment limit.</summary>
+    public int DeploymentLimit { get; init; }
+    /// <summary>Deployment reservations since midnight UTC.</summary>
+    public int UsedToday { get; init; }
+    /// <summary>Server request timeout in seconds.</summary>
+    public double TimeoutSeconds { get; init; }
+    /// <summary>Version required for configuration edits.</summary>
+    public Guid Revision { get; init; }
+
+    /// <summary>Whether the operator can explicitly restore the default environment credential.</summary>
+    public bool CanRestoreEnvironmentKey { get; init; }
+}

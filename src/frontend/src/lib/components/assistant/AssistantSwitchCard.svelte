@@ -87,6 +87,7 @@
 			<p class="text-sm text-muted-foreground">{m.admin_assistant_switchStoredOn()}</p>
 		{/if}
 
+		<p class="text-sm text-muted-foreground">{m.admin_assistant_dataSent()}</p>
 		{#if refusal}
 			<Alert.Root variant="destructive">
 				<CircleAlert class="h-4 w-4" aria-hidden="true" />
@@ -98,7 +99,11 @@
 			<div class="space-y-1 text-sm text-muted-foreground">
 				{#if settings.model}
 					<p class="[overflow-wrap:anywhere]">
-						{m.admin_assistant_model({ model: settings.model })}
+						{m.admin_assistant_model({
+							model: settings.configuration
+								? `${settings.configuration.provider} / ${settings.model}`
+								: settings.model
+						})}
 					</p>
 				{/if}
 				{#if settings.updatedAt}

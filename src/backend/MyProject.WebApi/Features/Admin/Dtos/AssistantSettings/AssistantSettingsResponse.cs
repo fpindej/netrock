@@ -27,4 +27,7 @@ public class AssistantSettingsResponse
     /// When the switch last changed (UTC), or null when it was never set.
     /// </summary>
     public DateTime? UpdatedAt { [UsedImplicitly] get; [UsedImplicitly] init; }
+
+    /// <summary>Approved choices, credential presence and UTC daily usage. Never includes a key.</summary>
+    public AssistantConfigurationResponse? Configuration { [UsedImplicitly] get; [UsedImplicitly] init; }
 }

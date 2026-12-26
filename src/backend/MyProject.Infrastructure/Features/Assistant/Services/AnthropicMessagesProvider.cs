@@ -3,7 +3,6 @@ using System.Net.ServerSentEvents;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Infrastructure.Features.Assistant.Options;
@@ -19,7 +18,7 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// </summary>
 internal sealed class AnthropicMessagesProvider(
     HttpClient httpClient,
-    IOptions<AssistantOptions> options,
+    AssistantConnection connection,
     TimeProvider timeProvider,
     ILogger<AnthropicMessagesProvider> logger) : IAssistantProvider
 {
@@ -33,7 +32,12 @@ internal sealed class AnthropicMessagesProvider(
         AssistantPrompt prompt, CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? onText = null)
     {
-        var settings = options.Value;
+        if (connection.Settings is not { Enabled: true, IsConfigured: true } settings)
+        {
+            return Failure(ErrorMessages.Assistant.NotAvailable);
+        }
+        // Consume a single reservation and release the scoped reference to the key.
+        connection.Settings = null;
         using var timeout = new CancellationTokenSource(settings.Timeout, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         using var request = CreateRequest(settings, prompt);
@@ -62,7 +66,7 @@ internal sealed class AnthropicMessagesProvider(
                 return Failure(ErrorMessages.Assistant.ProviderFailed);
             }
 
-            return await ReadStreamAsync(stream, settings.Model, onText is null ? null : DeliverAsync, started, linked.Token);
+            return await ReadStreamAsync(stream, settings, onText is null ? null : DeliverAsync, started, linked.Token);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -108,9 +112,11 @@ internal sealed class AnthropicMessagesProvider(
     }
 
     private async Task<Result<AssistantCompletion>> ReadStreamAsync(
-        Stream stream, string model, Func<string, CancellationToken, Task>? onText, long startTime,
+        Stream stream, AssistantOptions settings, Func<string, CancellationToken, Task>? onText, long startTime,
         CancellationToken token)
     {
+        var model = settings.Model;
+        var pending = string.Empty;
         var text = new AssistantAnswerSanitizer();
         int? inputTokens = null;
         int? outputTokens = null;
@@ -132,6 +138,10 @@ internal sealed class AnthropicMessagesProvider(
                     if (!string.IsNullOrWhiteSpace(frame.Message?.Model))
                     {
                         model = frame.Message.Model;
+                        if (model.Contains(settings.ApiKey, StringComparison.Ordinal))
+                        {
+                            return Failure(ErrorMessages.Assistant.ProviderFailed);
+                        }
                     }
                     continue;
                 case "content_block_stop":
@@ -169,7 +179,15 @@ internal sealed class AnthropicMessagesProvider(
                     logger.LogInformation(
                         "Assistant provider answered in {ElapsedMs} ms ({StopReason}, {InputTokens} input and {OutputTokens} output tokens)",
                         Elapsed(startTime), SafeStopReason(stopReason), inputTokens, outputTokens);
-                    return Result<AssistantCompletion>.Success(new AssistantCompletion(text.ToString(), model));
+                    if (pending.Length > 0 && onText is not null)
+                    {
+                        await onText(pending, token);
+                    }
+
+                    return Result<AssistantCompletion>.Success(new AssistantCompletion(text.ToString(), model)
+                    {
+                        Provider = connection.Provider
+                    });
                 case "error":
                     logger.LogWarning("Assistant provider stream failed ({ErrorType}) after {ElapsedMs} ms",
                         SafeErrorType(frame.Error?.Type), Elapsed(startTime));
@@ -192,10 +210,29 @@ internal sealed class AnthropicMessagesProvider(
                 newBlock = false;
             }
 
-            text.Accumulate(fragment);
-            if (onText is not null)
+            // Withhold any possible prefix of an echoed key, even across SSE events.
+            var delta = text.Append(fragment);
+            if (delta.Length == 0)
             {
-                await onText(fragment, token);
+                continue;
+            }
+
+            var candidate = pending + delta;
+            if (candidate.Contains(settings.ApiKey, StringComparison.Ordinal))
+            {
+                return Failure(ErrorMessages.Assistant.ProviderFailed);
+            }
+
+            var overlap = Math.Min(candidate.Length, settings.ApiKey.Length - 1);
+            while (overlap > 0 && !candidate.AsSpan().EndsWith(settings.ApiKey.AsSpan(0, overlap), StringComparison.Ordinal))
+            {
+                overlap--;
+            }
+
+            pending = candidate[^overlap..];
+            if (onText is not null && candidate.Length > overlap)
+            {
+                await onText(candidate[..^overlap], token);
             }
         }
 

@@ -23,11 +23,16 @@ internal sealed class AesGcmEncryptionService : ISecretEncryptionService
     /// Initializes a new instance using the encryption key from <see cref="ExternalAuthOptions"/>.
     /// </summary>
     /// <param name="options">External auth configuration containing the master encryption key.</param>
-    public AesGcmEncryptionService(IOptions<ExternalAuthOptions> options)
+    public AesGcmEncryptionService(IOptions<ExternalAuthOptions> options) : this(options, "oauth-provider-encryption"u8)
+    {
+    }
+
+    /// <summary>Derives a purpose-specific key without changing existing OAuth ciphertext.</summary>
+    internal AesGcmEncryptionService(IOptions<ExternalAuthOptions> options, ReadOnlySpan<byte> purpose)
     {
         var ikm = Encoding.UTF8.GetBytes(options.Value.EncryptionKey);
         _key = HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, KeySize,
-            info: "oauth-provider-encryption"u8.ToArray());
+            info: purpose.ToArray());
     }
 
     /// <inheritdoc />

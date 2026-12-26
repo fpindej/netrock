@@ -53,6 +53,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
 	'ExternalAccountCreated',
 	'AdminUpdateOAuthProvider',
 	'AdminTestOAuthProvider',
+	'AdminConfigureAssistant',
+	'AssistantUsage',
 	'AdminEnableAssistant',
 	'AdminDisableAssistant',
 	'AdminTriggerJob',
@@ -159,6 +161,10 @@ export function getAuditActionLabel(action: string): string {
 			return m.audit_action_adminUpdateOAuthProvider();
 		case 'AdminTestOAuthProvider':
 			return m.audit_action_adminTestOAuthProvider();
+		case 'AdminConfigureAssistant':
+			return m.audit_action_adminConfigureAssistant();
+		case 'AssistantUsage':
+			return m.audit_action_assistantUsage();
 		case 'AdminEnableAssistant':
 			return m.audit_action_adminEnableAssistant();
 		case 'AdminDisableAssistant':
@@ -228,6 +234,8 @@ export function getAuditActionVariant(action: string): TimelineVariant {
 		case 'ExternalAccountUnlinked':
 		case 'AdminUpdateOAuthProvider':
 		case 'AdminTestOAuthProvider':
+		case 'AdminConfigureAssistant':
+		case 'AssistantUsage':
 		case 'AdminEnableAssistant':
 		case 'AdminDisableAssistant':
 		case 'AdminRestoreJobs':

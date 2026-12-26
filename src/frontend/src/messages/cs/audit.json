@@ -72,6 +72,8 @@
 	"audit_action_externalAccountCreated": "Účet vytvořen přes externí přihlášení",
 	"audit_action_adminUpdateOAuthProvider": "OAuth poskytovatel aktualizován",
 	"audit_action_adminTestOAuthProvider": "OAuth poskytovatel otestován",
+	"audit_action_adminConfigureAssistant": "Nastavení asistenta změněno",
+	"audit_action_assistantUsage": "Denní požadavky na asistenta",
 	"audit_action_adminEnableAssistant": "Asistent zapnut",
 	"audit_action_adminDisableAssistant": "Asistent vypnut",
 	"audit_action_adminTriggerJob": "Úloha spuštěna",

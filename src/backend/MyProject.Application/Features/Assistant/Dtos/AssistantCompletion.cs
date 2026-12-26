@@ -5,4 +5,8 @@ namespace MyProject.Application.Features.Assistant.Dtos;
 /// </summary>
 /// <param name="Text">The completion text, unsanitized.</param>
 /// <param name="Model">The model identifier the provider reported.</param>
-public sealed record AssistantCompletion(string Text, string Model);
+public sealed record AssistantCompletion(string Text, string Model)
+{
+    /// <summary>Public provider name.</summary>
+    public string? Provider { get; init; }
+}

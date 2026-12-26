@@ -21,5 +21,8 @@ public enum ErrorType
     /// An external dependency of the operation, such as an AI provider, failed, timed out or gave no usable
     /// result (424 Failed Dependency). Not a 502 or 503: clients read those as the API itself being down.
     /// </summary>
-    DependencyFailed = 4
+    DependencyFailed = 4,
+
+    /// <summary>A concurrent change prevented the operation (409 Conflict).</summary>
+    Conflict = 5
 }

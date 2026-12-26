@@ -33,4 +33,13 @@ public interface IAssistantSettingsService
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason the assistant cannot be turned on.</returns>
     Task<Result> SetEnabledAsync(Guid callerUserId, bool isEnabled, CancellationToken cancellationToken);
+
+    /// <summary>Apply a provider, credential or budget change without changing the switch.</summary>
+    Task<Result> ConfigureAsync(Guid actor, AssistantConfigurationInput input, CancellationToken ct);
+
+    /// <summary>Bind the approved connection and reserve both daily budgets before sending.</summary>
+    Task<Result> ReserveAsync(CancellationToken ct);
+
+    /// <summary>Reads user availability without querying operator usage or exposing the catalog.</summary>
+    Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct);
 }

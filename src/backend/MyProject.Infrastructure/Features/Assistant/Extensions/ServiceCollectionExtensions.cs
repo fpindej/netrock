@@ -1,4 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using MyProject.Application.Cryptography;
+using MyProject.Infrastructure.Cryptography;
+using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Application.Features.Assistant;
 using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
@@ -31,9 +35,14 @@ public static class ServiceCollectionExtensions
 #pragma warning disable EXTEXP0001
             services.AddHttpClient<IAssistantProvider, AnthropicMessagesProvider>(client =>
                     client.Timeout = Timeout.InfiniteTimeSpan)
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
                 .RemoveAllResilienceHandlers();
 #pragma warning restore EXTEXP0001
 
+            services.AddMemoryCache();
+            services.AddKeyedSingleton<ISecretEncryptionService>(AssistantOptions.SectionName, (sp, _) =>
+                new AesGcmEncryptionService(sp.GetRequiredService<IOptions<ExternalAuthOptions>>(), "assistant-provider-encryption"u8));
+            services.AddScoped<AssistantConnection>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
             services.AddScoped<IAssistantService, AssistantService>();
             return services;

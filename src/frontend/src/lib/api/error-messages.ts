@@ -40,6 +40,10 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	assistant_provider_timeout: m.error_assistant_providerTimeout,
 	assistant_no_answer: m.error_assistant_noAnswer,
 	assistant_disabled_by_environment: m.error_assistant_disabledByEnvironment,
+	assistant_quota_exceeded: m.error_assistant_quotaExceeded,
+	assistant_configuration_conflict: m.error_assistant_configurationConflict,
+	assistant_reservation_conflict: m.error_assistant_reservationConflict,
+	assistant_invalid_configuration: m.error_assistant_invalidConfiguration,
 	assistant_not_configured: m.error_assistant_notConfigured,
 
 	user_not_authenticated: m.auth_sessionExpired_description,
