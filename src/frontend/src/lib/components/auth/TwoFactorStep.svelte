@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { browserClient, getErrorMessage, handleMutationError } from '#lib/api';
 	import { cn } from '#lib/utils';
 	import { createShake, createCooldown } from '#lib/state';
@@ -27,6 +28,15 @@
 	let useRecovery = $state(false);
 	const shake = createShake();
 	const cooldown = createCooldown();
+
+	async function switchMethod() {
+		if (isLoading) return;
+		useRecovery = !useRecovery;
+		code = '';
+		recoveryCode = '';
+		await tick();
+		document.getElementById(useRecovery ? 'recoveryCode' : otpInputId)?.focus();
+	}
 
 	function handleOtpComplete(value: string) {
 		code = value;
@@ -111,7 +121,7 @@
 	}
 </script>
 
-<div class={cn('flex flex-col gap-6', shake.active && 'animate-shake')}>
+<div class={cn('flex flex-col gap-4', shake.active && 'animate-shake')}>
 	<div class="flex flex-col items-center gap-2 text-center">
 		<h1 class="text-2xl font-bold tracking-tight">{m.auth_twoFactor_title()}</h1>
 		<p class="text-sm text-balance text-muted-foreground">
@@ -120,10 +130,11 @@
 	</div>
 
 	{#if !useRecovery}
-		<form class="space-y-6" onsubmit={submitCode}>
+		<form class="space-y-4" onsubmit={submitCode}>
 			<div class="flex flex-col items-center gap-2">
 				<Label for={otpInputId}>{m.auth_twoFactor_codeLabel()}</Label>
 				<InputOTP.Root
+					class="gap-1 sm:gap-2"
 					inputId={otpInputId}
 					maxlength={6}
 					inputmode="numeric"
@@ -135,13 +146,19 @@
 					{#snippet children({ cells })}
 						<InputOTP.Group>
 							{#each cells.slice(0, 3) as cell (cell)}
-								<InputOTP.Slot {cell} />
+								<InputOTP.Slot
+									{cell}
+									class="h-11 w-[clamp(1.875rem,10vw,2.5rem)] text-base tabular-nums"
+								/>
 							{/each}
 						</InputOTP.Group>
 						<InputOTP.Separator />
 						<InputOTP.Group>
 							{#each cells.slice(3, 6) as cell (cell)}
-								<InputOTP.Slot {cell} />
+								<InputOTP.Slot
+									{cell}
+									class="h-11 w-[clamp(1.875rem,10vw,2.5rem)] text-base tabular-nums"
+								/>
 							{/each}
 						</InputOTP.Group>
 					{/snippet}
@@ -163,21 +180,8 @@
 				{/if}
 			</Button>
 		</form>
-
-		<div class="text-center">
-			<Button
-				variant="link"
-				class="min-h-11 text-muted-foreground hover:text-primary focus-visible:text-primary focus-visible:underline"
-				onclick={() => {
-					useRecovery = true;
-					code = '';
-				}}
-			>
-				{m.auth_twoFactor_useRecoveryCode()}
-			</Button>
-		</div>
 	{:else}
-		<form class="space-y-6" onsubmit={submitRecoveryCode}>
+		<form class="space-y-4" onsubmit={submitRecoveryCode}>
 			<div class="grid gap-2">
 				<Label for="recoveryCode">{m.auth_twoFactor_recoveryCodeLabel()}</Label>
 				<Input
@@ -208,28 +212,18 @@
 				{/if}
 			</Button>
 		</form>
-
-		<div class="text-center">
-			<Button
-				variant="link"
-				class="min-h-11 text-muted-foreground hover:text-primary focus-visible:text-primary focus-visible:underline"
-				onclick={() => {
-					useRecovery = false;
-					recoveryCode = '';
-				}}
-			>
-				{m.auth_twoFactor_backToCode()}
-			</Button>
-		</div>
 	{/if}
-
-	<div class="text-center">
+	<div class="grid border-t pt-2">
+		<Button variant="link" class="w-full text-primary" disabled={isLoading} onclick={switchMethod}>
+			{useRecovery ? m.auth_twoFactor_backToCode() : m.auth_twoFactor_useRecoveryCode()}
+		</Button>
 		<Button
 			variant="link"
-			class="min-h-11 gap-1 text-muted-foreground hover:text-primary focus-visible:text-primary focus-visible:underline"
+			class="w-full gap-1 text-muted-foreground hover:text-primary"
+			disabled={isLoading}
 			onclick={onBack}
 		>
-			<ArrowLeft class="h-3 w-3" />
+			<ArrowLeft class="size-4" aria-hidden="true" />
 			{m.common_backToLogin()}
 		</Button>
 	</div>

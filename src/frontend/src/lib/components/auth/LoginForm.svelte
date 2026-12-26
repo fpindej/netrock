@@ -115,7 +115,7 @@
 >
 	{#snippet extras()}
 		<div
-			class="group absolute start-[max(1rem,env(safe-area-inset-left,0px))] bottom-[max(1rem,env(safe-area-inset-bottom,0px))] flex cursor-default items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground/60 transition-all hover:bg-muted/50 hover:text-muted-foreground"
+			class="group bottom-[max(1rem,env(safe-area-inset-bottom,0px))] mt-3 flex cursor-default items-center gap-2 self-start rounded-lg px-2 py-1.5 text-xs text-muted-foreground/60 transition-all hover:bg-muted/50 hover:text-muted-foreground sm:absolute sm:start-[max(1rem,env(safe-area-inset-left,0px))] sm:mt-0"
 			title={apiUrl}
 		>
 			<StatusIndicator status={isApiOnline ? 'online' : 'offline'} size="sm" />
@@ -126,7 +126,7 @@
 	{#if requiresTwoFactor}
 		<TwoFactorStep {challengeToken} onSuccess={completeLogin} onBack={handleTwoFactorBack} />
 	{:else}
-		<div class="flex flex-col gap-6">
+		<div class="flex flex-col gap-4">
 			<div class="flex flex-col items-center gap-2 text-center">
 				<h1 class="text-2xl font-bold tracking-tight">
 					{m.auth_login_title()}
@@ -136,7 +136,7 @@
 				</p>
 			</div>
 
-			<form method="POST" use:enhance class="space-y-6">
+			<form method="POST" use:enhance class="space-y-4">
 				<Form.Field form={superform} name="email">
 					<Form.Control>
 						{#snippet children({ props })}
@@ -154,15 +154,15 @@
 					<Form.FieldErrors />
 				</Form.Field>
 
-				<div class="grid gap-2">
+				<div class="grid gap-0">
 					<Form.Field form={superform} name="password">
 						<Form.Control>
 							{#snippet children({ props })}
-								<div class="flex items-center justify-between">
+								<div class="flex flex-wrap items-center justify-between gap-x-2">
 									<Form.Label>{m.auth_login_password()}</Form.Label>
 									<a
 										href={resolve(routes.forgotPassword)}
-										class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
+										class="-mt-3 -mb-1 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
 									>
 										{m.auth_login_forgotPassword()}
 									</a>
@@ -182,7 +182,10 @@
 
 					<div class="flex items-center gap-2">
 						<Checkbox id="rememberMe" bind:checked={$formData.rememberMe} disabled={$submitting} />
-						<Label for="rememberMe" class="text-sm font-normal">
+						<Label
+							for="rememberMe"
+							class="flex min-h-11 cursor-pointer items-center text-sm font-normal"
+						>
 							{m.auth_login_rememberMe()}
 						</Label>
 					</div>

@@ -170,7 +170,7 @@ import Header from '#lib/components/layout/Header.svelte';
 
 ## End-to-end smoke tests
 
-`e2e/` holds a small Playwright suite for the flows that must never break: login, two-factor sign-in, admin role assignment and the invitation email. It drives Chromium against the real stack (frontend, API proxy, API, PostgreSQL, MailPit) and fails on serious or critical [axe](https://github.com/dequelabs/axe-core) violations on the pages it visits.
+`e2e/` holds a small Playwright suite for the flows that must never break: registration, password recovery, login, two-factor sign-in, admin role assignment and the invitation email. It drives Chromium against the real stack (frontend, API proxy, API, PostgreSQL, MailPit) and fails on serious or critical [axe](https://github.com/dequelabs/axe-core) violations on the pages it visits.
 
 Start the AppHost (see [Development](../../docs/development.md#local-development-aspire)), then run:
 

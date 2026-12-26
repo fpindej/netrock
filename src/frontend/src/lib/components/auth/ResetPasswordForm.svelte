@@ -132,30 +132,12 @@
 				</Button>
 			</div>
 		</div>
-	{:else if isMissingParams}
+	{:else if isMissingParams || isLinkInvalid}
 		<div class="flex flex-col items-center gap-4 py-4">
 			<IconCircle icon={CircleAlert} variant="error" />
 			<div class="flex flex-col items-center gap-2 text-center">
 				<h1 class="text-2xl font-bold tracking-tight">
-					{m.auth_resetPassword_invalidLink()}
-				</h1>
-				<p class="text-sm text-balance text-muted-foreground">
-					{m.auth_resetPassword_invalidLinkDescription()}
-				</p>
-			</div>
-			<a
-				href={resolve(routes.forgotPassword)}
-				class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
-			>
-				{m.auth_resetPassword_requestNew()}
-			</a>
-		</div>
-	{:else if isLinkInvalid}
-		<div class="flex flex-col items-center gap-4 py-4">
-			<IconCircle icon={CircleAlert} variant="error" />
-			<div class="flex flex-col items-center gap-2 text-center">
-				<h1 class="text-2xl font-bold tracking-tight">
-					{m.auth_resetPassword_errorTitle()}
+					{isMissingParams ? m.auth_resetPassword_invalidLink() : m.auth_resetPassword_errorTitle()}
 				</h1>
 				<p class="text-sm text-balance text-muted-foreground">
 					{invited
@@ -163,23 +145,27 @@
 						: m.auth_resetPassword_invalidLinkDescription()}
 				</p>
 			</div>
-			<div class="text-center text-sm">
+			<div class="grid w-full gap-1 text-center text-sm">
 				{#if invited}
 					<p class="text-muted-foreground">
 						{m.auth_resetPassword_errorContactAdmin()}
 					</p>
 				{:else}
-					<a
-						href={resolve(routes.forgotPassword)}
-						class="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
-					>
+					<Button href={resolve(routes.forgotPassword)} class="min-h-11 w-full">
 						{m.auth_resetPassword_requestNew()}
-					</a>
+					</Button>
 				{/if}
+				<Button
+					href={resolve(routes.login)}
+					variant={invited ? 'default' : 'link'}
+					class="min-h-11 w-full"
+				>
+					{m.common_backToLogin()}
+				</Button>
 			</div>
 		</div>
 	{:else if !isSuccess}
-		<div class="flex flex-col gap-6">
+		<div class="flex flex-col gap-4">
 			<div class="flex flex-col items-center gap-2 text-center">
 				<h1 class="text-2xl font-bold tracking-tight">
 					{invited ? m.auth_setPassword_title() : m.auth_resetPassword_title()}
@@ -189,7 +175,7 @@
 				</p>
 			</div>
 
-			<form class="space-y-6" onsubmit={submit}>
+			<form class="space-y-4" onsubmit={submit}>
 				{#if submitError}
 					<Alert.Root variant="destructive">
 						<CircleAlert class="h-4 w-4" />

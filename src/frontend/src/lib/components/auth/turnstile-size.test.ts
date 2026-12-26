@@ -29,6 +29,6 @@ describe('auth forms with Turnstile', () => {
 		const { body } = render(form, { props: { turnstileSiteKey: 'key' } });
 
 		expect(body).toMatch(/<div id="main-content"[^>]*class="[^"]*\bmin-w-0\b/);
-		expect(body).toMatch(/<div class="w-full min-w-0"><\/div>/);
+		expect(body).toMatch(/<div class="w-full min-w-0\b[^"]*"><\/div>/);
 	});
 });

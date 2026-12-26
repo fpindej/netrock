@@ -32,14 +32,14 @@
 					{errorMessage}
 				</p>
 			</div>
-			<Button href={resolve(routes.login)} class="w-full">
+			<Button href={resolve(routes.login)} class="min-h-11 w-full">
 				{m.oauth_callback_backToLogin()}
 			</Button>
 		</div>
 	{:else}
 		<div class="flex flex-col items-center gap-4 py-8">
 			<Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-			<p class="text-sm text-muted-foreground">{m.oauth_callback_processing()}</p>
+			<h1 class="text-center font-bold">{m.oauth_callback_processing()}</h1>
 		</div>
 	{/if}
 </AuthShell>
