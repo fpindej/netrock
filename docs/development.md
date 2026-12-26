@@ -145,7 +145,7 @@ URLs use the default [ports](#services-and-ports).
 
 - **Logs and traces:** the Aspire Dashboard, per resource.
 - **SQL:** set `Microsoft.EntityFrameworkCore.Database.Command` to `Information` in the WebApi `appsettings.Development.json`. It applies on save, and the queries appear in the `api` logs.
-- **Background jobs:** the Hangfire dashboard at `http://localhost:13002/hangfire` (Development only).
+- **Background jobs:** the Hangfire dashboard at `http://localhost:13002/hangfire` (Development only, from the local machine only).
 - **Email:** the MailPit web UI at `http://localhost:13008`.
 
 ### Running a second API instance

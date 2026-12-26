@@ -4,6 +4,7 @@ using System.Text.Json;
 using MyProject.Api.Tests.Contracts;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Features.Admin.Dtos;
+using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Features.Admin.Extensions;
@@ -1881,6 +1882,57 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.NotNull(body);
         Assert.Equal(2, body.Items.Count);
         Assert.Equal(2, body.TotalCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetUserAuditTrail_FreeTextReason_VisibleOnlyWithViewPii(bool canViewPii)
+    {
+        const string reason = """{"reason":"contact john.doe@corp.com"}""";
+        const string role = """{"role":"Admin"}""";
+        var userId = Guid.NewGuid();
+        var events = new List<AuditEventOutput>
+        {
+            new(Guid.NewGuid(), Guid.NewGuid(), AuditActions.AdminDisableTwoFactor, "User", userId, reason, DateTime.UtcNow),
+            new(Guid.NewGuid(), Guid.NewGuid(), AuditActions.AdminAssignRole, "User", userId, role, DateTime.UtcNow)
+        };
+        _factory.AdminService.GetUserAuditTrailAsync(Arg.Any<Guid>(), userId, 1, 10, Arg.Any<CancellationToken>())
+            .Returns(Result<AuditEventListOutput>.Success(new AuditEventListOutput(events, 2, 1, 10)));
+        string[] permissions = canViewPii
+            ? [AppPermissions.Users.View, AppPermissions.Users.ViewPii]
+            : [AppPermissions.Users.View];
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users/{userId}/audit?pageNumber=1&pageSize=10",
+                TestAuth.WithPermissions(permissions)));
+
+        var body = await response.Content.ReadFromJsonAsync<ListAuditEventsContract>();
+        Assert.NotNull(body);
+        Assert.Equal(canViewPii ? reason : null, body.Items[0].Metadata);
+        Assert.Equal(AuditActions.AdminDisableTwoFactor, body.Items[0].Action);
+        Assert.Equal(role, body.Items[1].Metadata);
+    }
+
+    [Fact]
+    public async Task GetUserAuditTrail_OwnTrailWithoutViewPii_KeepsFreeTextReason()
+    {
+        const string reason = """{"reason":"Lost phone"}""";
+        var userId = Guid.NewGuid();
+        var events = new List<AuditEventOutput>
+        {
+            new(Guid.NewGuid(), Guid.NewGuid(), AuditActions.AdminDisableTwoFactor, "User", userId, reason, DateTime.UtcNow)
+        };
+        _factory.AdminService.GetUserAuditTrailAsync(userId, userId, 1, 10, Arg.Any<CancellationToken>())
+            .Returns(Result<AuditEventListOutput>.Success(new AuditEventListOutput(events, 1, 1, 10)));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users/{userId}/audit?pageNumber=1&pageSize=10",
+                TestAuth.WithUserAndPermissions(userId, AppPermissions.Users.View)));
+
+        var body = await response.Content.ReadFromJsonAsync<ListAuditEventsContract>();
+        Assert.NotNull(body);
+        Assert.Equal(reason, Assert.Single(body.Items).Metadata);
     }
 
     #endregion

@@ -15,6 +15,7 @@ using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Cryptography;
+using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
@@ -223,7 +224,8 @@ internal class ExternalAuthService(
         await auditService.LogAsync(AuditActions.ExternalAccountUnlinked, userId: userId.Value,
             metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
-        await hybridCache.RemoveAsync(CacheKeys.User(userId.Value), CancellationToken.None);
+        // Identity rotated the security stamp: access tokens issued before must stop working at once
+        await hybridCache.EvictUserAuthCachesAsync([userId.Value]);
 
         return Result.Success();
     }
@@ -283,7 +285,8 @@ internal class ExternalAuthService(
         // Audit first (LogAsync never throws). Nothing below observes the request's token.
         await auditService.LogAsync(AuditActions.PasswordSet, userId: userId.Value, ct: CancellationToken.None);
 
-        await hybridCache.RemoveAsync(CacheKeys.User(userId.Value), CancellationToken.None);
+        // Identity rotated the security stamp: access tokens issued before must stop working at once
+        await hybridCache.EvictUserAuthCachesAsync([userId.Value]);
 
         return Result.Success();
     }

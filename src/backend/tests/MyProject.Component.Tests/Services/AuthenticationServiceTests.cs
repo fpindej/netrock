@@ -310,7 +310,7 @@ public class AuthenticationServiceTests : IDisposable
         _templatedEmailSender.SendSafeAsync(Arg.Any<string>(), Arg.Any<ResetPasswordModel>(), Arg.Any<string>(),
             Arg.Any<CancellationToken>()).Returns(_ => throw new OperationCanceledException());
 
-        await Assert.ThrowsAsync<OperationCanceledException>(() => _sut.ForgotPasswordAsync("test@example.com"));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => ForgotPasswordAsync("test@example.com"));
 
         await AssertAuditedWithoutTheRequestToken(AuditActions.PasswordResetRequest, user.Id);
     }
@@ -323,7 +323,7 @@ public class AuthenticationServiceTests : IDisposable
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
         using var request = new CancellationTokenSource();
 
-        await _sut.ForgotPasswordAsync("test@example.com", request.Token);
+        await ForgotPasswordAsync("test@example.com", request.Token);
 
         await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.ResetPassword,
             Arg.Any<ResetPasswordModel>(), "test@example.com", CancellationToken.None);
@@ -1453,6 +1453,31 @@ public class AuthenticationServiceTests : IDisposable
 
     #region ForgotPassword
 
+    /// <summary>Runs the request to its end by letting its minimum duration pass.</summary>
+    private async Task<Result> ForgotPasswordAsync(string email, CancellationToken cancellationToken = default)
+    {
+        var request = _sut.ForgotPasswordAsync(email, cancellationToken);
+        _timeProvider.Advance(AuthenticationService.ForgotPasswordMinimumDuration);
+        return await request;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForgotPassword_AnswersOnlyAfterMinimumDuration(bool accountExists)
+    {
+        var user = CreateTestUser();
+        _userManager.FindByEmailAsync("test@example.com").Returns(accountExists ? user : null);
+        _userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
+
+        var request = _sut.ForgotPasswordAsync("test@example.com");
+        _timeProvider.Advance(AuthenticationService.ForgotPasswordMinimumDuration - TimeSpan.FromMilliseconds(1));
+        Assert.False(request.IsCompleted);
+
+        _timeProvider.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.True((await request).IsSuccess);
+    }
+
     [Fact]
     public async Task ForgotPassword_ExistingUser_RendersTemplateAndSendsEmail()
     {
@@ -1460,7 +1485,7 @@ public class AuthenticationServiceTests : IDisposable
         _userManager.FindByEmailAsync("test@example.com").Returns(user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token-123");
 
-        var result = await _sut.ForgotPasswordAsync("test@example.com");
+        var result = await ForgotPasswordAsync("test@example.com");
 
         Assert.True(result.IsSuccess);
         await _templatedEmailSender.Received(1).SendSafeAsync(
@@ -1475,7 +1500,7 @@ public class AuthenticationServiceTests : IDisposable
     {
         _userManager.FindByEmailAsync("unknown@example.com").Returns((ApplicationUser?)null);
 
-        var result = await _sut.ForgotPasswordAsync("unknown@example.com");
+        var result = await ForgotPasswordAsync("unknown@example.com");
 
         Assert.True(result.IsSuccess);
         await _templatedEmailSender.DidNotReceiveWithAnyArgs().SendSafeAsync<object>(
@@ -1489,7 +1514,7 @@ public class AuthenticationServiceTests : IDisposable
         _userManager.FindByEmailAsync("test@example.com").Returns(user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
 
-        await _sut.ForgotPasswordAsync("test@example.com");
+        await ForgotPasswordAsync("test@example.com");
 
         await _templatedEmailSender.Received(1).SendSafeAsync(
             "reset-password",
@@ -1507,7 +1532,7 @@ public class AuthenticationServiceTests : IDisposable
         _userManager.FindByEmailAsync("test@example.com").Returns(user);
         _userManager.GeneratePasswordResetTokenAsync(user).Returns("reset-token");
 
-        await _sut.ForgotPasswordAsync("test@example.com");
+        await ForgotPasswordAsync("test@example.com");
 
         var storedToken = Assert.Single(_dbContext.EmailTokens);
         Assert.Equal(user.Id, storedToken.UserId);

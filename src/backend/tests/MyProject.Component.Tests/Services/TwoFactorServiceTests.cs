@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Audit;
+using MyProject.Application.Caching.Constants;
 using MyProject.Application.Identity;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -16,6 +18,7 @@ public class TwoFactorServiceTests : IDisposable
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IUserContext _userContext;
     private readonly IAuditService _auditService;
+    private readonly HybridCache _hybridCache;
     private readonly TwoFactorService _sut;
 
     private readonly Guid _userId = Guid.NewGuid();
@@ -25,6 +28,7 @@ public class TwoFactorServiceTests : IDisposable
         _userManager = IdentityMockHelpers.CreateMockUserManager();
         _userContext = Substitute.For<IUserContext>();
         _auditService = Substitute.For<IAuditService>();
+        _hybridCache = Substitute.For<HybridCache>();
 
         var authOptions = Options.Create(new AuthenticationOptions
         {
@@ -44,6 +48,7 @@ public class TwoFactorServiceTests : IDisposable
             _userManager,
             _userContext,
             _auditService,
+            _hybridCache,
             authOptions,
             Substitute.For<ILogger<TwoFactorService>>());
     }
@@ -157,6 +162,22 @@ public class TwoFactorServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Setup_EvictsSecurityStampAfterTheKeyReset()
+    {
+        var user = CreateTestUser();
+        SetupAuthenticatedUser(user);
+        _userManager.GetAuthenticatorKeyAsync(user).Returns("TESTSHAREDKEY");
+
+        await _sut.SetupAsync(CancellationToken.None);
+
+        Received.InOrder(() =>
+        {
+            _userManager.ResetAuthenticatorKeyAsync(user);
+            _hybridCache.RemoveAsync(CacheKeys.SecurityStamp(user.Id), CancellationToken.None);
+        });
+    }
+
+    [Fact]
     public async Task Setup_TwoFactorAlreadyEnabled_ReturnsFailure()
     {
         var user = CreateTestUser(twoFactorEnabled: true);
@@ -224,6 +245,8 @@ public class TwoFactorServiceTests : IDisposable
         Assert.True(result.IsSuccess);
         Assert.Equal(10, result.Value.RecoveryCodes.Count);
         await _userManager.Received(1).SetTwoFactorEnabledAsync(user, true);
+        // Identity rotated the security stamp, so access tokens issued before must stop working at once
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(user.Id), CancellationToken.None);
     }
 
     [Fact]
@@ -350,6 +373,29 @@ public class TwoFactorServiceTests : IDisposable
         Assert.True(result.IsSuccess);
         await _userManager.Received(1).SetTwoFactorEnabledAsync(user, false);
         await _userManager.Received(1).ResetAuthenticatorKeyAsync(user);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Disable_ValidPassword_EvictsSecurityStampAfterTheLastRotation(bool keyResetThrows)
+    {
+        var user = CreateTestUser(twoFactorEnabled: true);
+        SetupAuthenticatedUser(user);
+        _userManager.CheckPasswordAsync(user, "password").Returns(true);
+        _userManager.SetTwoFactorEnabledAsync(user, false).Returns(IdentityResult.Success);
+        _userManager.ResetAuthenticatorKeyAsync(user).Returns(_ => keyResetThrows
+            ? throw new InvalidOperationException("Store unavailable")
+            : IdentityResult.Success);
+
+        var exception = await Record.ExceptionAsync(() => _sut.DisableAsync("password", CancellationToken.None));
+
+        Assert.Equal(keyResetThrows, exception is InvalidOperationException);
+        Received.InOrder(() =>
+        {
+            _userManager.ResetAuthenticatorKeyAsync(user);
+            _hybridCache.RemoveAsync(CacheKeys.SecurityStamp(user.Id), CancellationToken.None);
+        });
     }
 
     [Fact]

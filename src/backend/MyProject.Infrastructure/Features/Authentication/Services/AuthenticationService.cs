@@ -49,6 +49,12 @@ internal class AuthenticationService(
     private const int MaxCountAttempts = 20;
 
     /// <summary>
+    /// Minimum duration of <see cref="ForgotPasswordAsync"/>. Comfortably above the token, audit and email enqueue
+    /// writes an existing account needs, so response timing does not reveal whether the account exists.
+    /// </summary>
+    internal static readonly TimeSpan ForgotPasswordMinimumDuration = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
     /// Audit reason for a sign-in that was accepted but issued nothing, because the account changed meanwhile.
     /// </summary>
     internal const string AccountChangedReason = "account_changed";
@@ -458,12 +464,30 @@ internal class AuthenticationService(
     /// <inheritdoc />
     public async Task<Result> ForgotPasswordAsync(string email, CancellationToken cancellationToken = default)
     {
+        var startedAt = timeProvider.GetTimestamp();
+
+        await SendPasswordResetIfAccountExistsAsync(email, cancellationToken);
+
+        var remaining = ForgotPasswordMinimumDuration - timeProvider.GetElapsedTime(startedAt);
+        if (remaining > TimeSpan.Zero)
+        {
+            await Task.Delay(remaining, timeProvider, cancellationToken);
+        }
+
+        // Always success to prevent user enumeration
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Emails a password reset link when the address belongs to an account; does nothing otherwise.
+    /// </summary>
+    private async Task SendPasswordResetIfAccountExistsAsync(string email, CancellationToken cancellationToken)
+    {
         var user = await userManager.FindByEmailAsync(email);
 
         if (user is null)
         {
-            // Return success to prevent user enumeration
-            return Result.Success();
+            return;
         }
 
         var identityToken = await userManager.GeneratePasswordResetTokenAsync(user);
@@ -476,8 +500,6 @@ internal class AuthenticationService(
         await auditService.LogAsync(AuditActions.PasswordResetRequest, userId: user.Id, ct: CancellationToken.None);
 
         await templatedEmailSender.SendSafeAsync(EmailTemplateNames.ResetPassword, model, email, CancellationToken.None);
-
-        return Result.Success();
     }
 
     /// <inheritdoc />

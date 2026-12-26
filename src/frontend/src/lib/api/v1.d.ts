@@ -868,7 +868,8 @@ export interface paths {
 		/**
 		 * Gets a paginated audit trail for a specific user.
 		 * @description Callers may read their own trail; for other users the caller must have a strictly higher role rank
-		 *     than the target.
+		 *     than the target. In another user's trail, `metadata` of `AdminDisableTwoFactor` events (the reason
+		 *     an admin typed) is null unless the caller holds `users.view_pii`.
 		 */
 		get: operations['Admin_GetUserAuditTrail'];
 		put?: never;
