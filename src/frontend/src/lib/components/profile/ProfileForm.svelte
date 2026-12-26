@@ -54,6 +54,7 @@
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
+		if (isLoading || cooldown.active) return;
 		isLoading = true;
 		fieldErrors = {};
 		const submitted = { ...values };
@@ -103,13 +104,18 @@
 		<Card.Title>{m.profile_personalInfo_title()}</Card.Title>
 		<Card.Description>{m.profile_personalInfo_description()}</Card.Description>
 	</Card.Header>
-	<Card.Content>
+	<Card.Content class="@container">
 		<form onsubmit={handleSubmit} class="space-y-6">
 			{#if recovery.restored}
-				<RestoredEditsNotice onDiscard={recovery.discard} />
+				<RestoredEditsNotice
+					onDiscard={() => {
+						recovery.discard();
+						fieldErrors = {};
+					}}
+				/>
 			{/if}
 
-			<div class="grid gap-4">
+			<div class="grid grid-cols-1 gap-4">
 				<div class="grid gap-2">
 					<Label for="email">{m.profile_personalInfo_email()}</Label>
 					<Input id="email" type="email" autocomplete="email" value={user?.email} disabled />
@@ -118,7 +124,7 @@
 					</p>
 				</div>
 
-				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<div class="grid grid-cols-1 items-start gap-4 @md:grid-cols-2">
 					<div class="grid gap-2">
 						<Label for="firstName">{m.profile_personalInfo_firstName()}</Label>
 						<Input
@@ -173,8 +179,12 @@
 					<FieldError id="bio-error" message={fieldErrors.bio} />
 				</div>
 
-				<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
-					<Button type="submit" class="w-full sm:w-auto" disabled={isLoading || cooldown.active}>
+				<div class="flex flex-col gap-2 @md:flex-row @md:justify-end">
+					<Button
+						type="submit"
+						class="h-auto min-h-11 w-full whitespace-normal @md:w-auto"
+						disabled={isLoading || cooldown.active}
+					>
 						{#if cooldown.active}
 							{m.common_waitSeconds({ seconds: cooldown.remaining })}
 						{:else}

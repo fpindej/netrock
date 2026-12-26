@@ -27,7 +27,9 @@
 		<InfoItem icon={Shield} label={m.profile_account_roles()}>
 			<div class="mt-1 flex flex-wrap gap-2">
 				{#each user?.roles || [] as role (role)}
-					<Badge variant="secondary">{role}</Badge>
+					<Badge variant="secondary" class="max-w-full wrap-anywhere whitespace-normal">
+						{role}
+					</Badge>
 				{:else}
 					<span>{m.profile_account_noRoles()}</span>
 				{/each}

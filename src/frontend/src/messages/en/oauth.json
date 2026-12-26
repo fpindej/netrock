@@ -23,6 +23,7 @@
 
 	"settings_oauth_title": "Connected Accounts",
 	"settings_oauth_description": "Link external accounts for faster sign-in.",
+	"settings_oauth_loadError": "Could not load connected accounts.",
 	"settings_oauth_connected": "Connected",
 	"settings_oauth_connect": "Connect",
 	"settings_oauth_disconnect": "Disconnect",

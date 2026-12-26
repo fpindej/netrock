@@ -30,6 +30,7 @@
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
+		if (isLoading || cooldown.active) return;
 		fieldErrors = {};
 
 		if (!newPasswordSchema.safeParse(newPassword).success) {
@@ -60,6 +61,9 @@
 				// Hard navigation clears all client-side state (cached JWT, SvelteKit
 				// load data). The backend already revoked all refresh tokens - the
 				// first SSR load will fail to authenticate and show the login page.
+				currentPassword = '';
+				newPassword = '';
+				confirmPassword = '';
 				clearAllFormEdits();
 				window.location.href = `${resolve(routes.login)}?reason=password_changed`;
 			} else {
@@ -93,11 +97,11 @@
 		<Card.Title>{m.settings_changePassword_title()}</Card.Title>
 		<Card.Description>{m.settings_changePassword_description()}</Card.Description>
 	</Card.Header>
-	<Card.Content>
+	<Card.Content class="@container">
 		<form onsubmit={handleSubmit}>
 			<!-- Fields keep a password-sized width; the notice and button row span the card. -->
-			<div class="grid gap-4">
-				<div class="grid gap-2">
+			<div class="grid grid-cols-1 gap-4">
+				<div class="grid w-full max-w-md gap-2">
 					<Label for="currentPassword">{m.settings_changePassword_currentPassword()}</Label>
 					<Input
 						id="currentPassword"
@@ -116,7 +120,7 @@
 					<FieldError id="currentPassword-error" message={fieldErrors.currentPassword} />
 				</div>
 
-				<div class="grid gap-2">
+				<div class="grid w-full max-w-md gap-2">
 					<Label for="newPassword">{m.settings_changePassword_newPassword()}</Label>
 					<Input
 						id="newPassword"
@@ -136,7 +140,7 @@
 					<FieldError id="newPassword-error" message={fieldErrors.newPassword} />
 				</div>
 
-				<div class="grid gap-2">
+				<div class="grid w-full max-w-md gap-2">
 					<Label for="confirmPassword">{m.settings_changePassword_confirmPassword()}</Label>
 					<Input
 						id="confirmPassword"
@@ -155,10 +159,10 @@
 					{m.settings_changePassword_signOutNotice()}
 				</p>
 
-				<div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+				<div class="flex flex-col gap-2 @md:flex-row @md:justify-end">
 					<Button
 						type="submit"
-						class="w-full sm:w-auto"
+						class="h-auto min-h-11 w-full whitespace-normal @md:w-auto"
 						disabled={isLoading || cooldown.active}
 						aria-describedby="changePassword-signOutNotice"
 					>

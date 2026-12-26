@@ -19,9 +19,9 @@
 
 	const deletePasswordHintId = 'deleteAccountPasswordRequired';
 
-	let twoFactorEnabled = $state(data.user.twoFactorEnabled);
-	let hasPassword = $state(data.user.hasPassword);
-	let linkedProviders = $state(data.user.linkedProviders);
+	let twoFactorEnabled = $derived(data.user.twoFactorEnabled);
+	let hasPassword = $derived(data.user.hasPassword);
+	let linkedProviders = $derived(data.user.linkedProviders);
 	let deleteDialogOpen = $state(false);
 </script>
 
@@ -65,7 +65,7 @@
 			</div>
 			<Button
 				variant="outline"
-				class="min-h-11 w-full text-destructive hover:text-destructive @min-[68rem]:w-auto"
+				class="h-auto min-h-11 w-full whitespace-normal text-destructive hover:text-destructive @min-[68rem]:w-auto"
 				disabled={!hasPassword}
 				aria-describedby={hasPassword ? undefined : deletePasswordHintId}
 				onclick={() => (deleteDialogOpen = true)}
