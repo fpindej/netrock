@@ -24,6 +24,6 @@ public interface IAssistantHistoryService
     /// <summary>Checks ownership, capacity and destination before reserving a request.</summary>
     Task<Result<AssistantHistoryContext>> PrepareAsync(Guid id, string provider, string model, bool personal, CancellationToken ct);
 
-    /// <summary>Commits a completed turn only if the owned conversation is unchanged.</summary>
+    /// <summary>Commits a completed turn only if the turns and destination of the owned conversation are unchanged.</summary>
     Task<Result> AppendAsync(AssistantHistoryContext context, string question, AssistantAnswerOutput output, CancellationToken ct);
 }

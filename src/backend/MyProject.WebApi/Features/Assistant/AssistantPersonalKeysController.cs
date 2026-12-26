@@ -21,7 +21,6 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
     /// <response code="404">If the scope is unsupported (assistant_not_available)</response>
     [HttpGet]
     [RequirePermission(AppPermissions.Assistant.Use)]
-    [RequirePermission(AppPermissions.Assistant.PersonalKeys)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(AssistantPersonalKeysResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -79,7 +78,6 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
     /// <response code="409">If the credential does not match the caller's current version (assistant_configuration_conflict)</response>
     [HttpDelete("{revision:guid}")]
     [RequirePermission(AppPermissions.Assistant.Use)]
-    [RequirePermission(AppPermissions.Assistant.PersonalKeys)]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

@@ -69,6 +69,7 @@ internal sealed class AssistantSettingsService(
                 setting?.UserLimit ?? 20, setting?.DeploymentLimit ?? 500,
                 used, settings.Timeout.TotalSeconds, setting?.Revision ?? Guid.Empty)
             {
+                KeyProviders = CredentialProviders(setting),
                 ModelGrants = catalog.ToDictionary(pair => pair.Key, pair =>
                     pair.Value.Models.ToDictionary(model => model, model => pair.Value.RequiredGrants(model).ToArray()))
             }
@@ -169,6 +170,15 @@ internal sealed class AssistantSettingsService(
         }
     }
 
+    private string[] CredentialProviders(AssistantSetting? row)
+    {
+        var saved = row is null ? [] : Others(row) ?? [];
+        saved[row?.Provider ?? AssistantOptions.DefaultProvider] = new(row?.Destination, row?.EncryptedKey);
+        return saved.Where(pair => pair.Value.EncryptedKey is not null ||
+                (pair.Key == AssistantOptions.DefaultProvider && pair.Value.Destination is null && options.Value.IsConfigured))
+            .Select(pair => pair.Key).Order(StringComparer.Ordinal).ToArray();
+    }
+
     private static SavedConnection? Stored(AssistantSetting? row, string provider)
     {
         if (provider == (row?.Provider ?? AssistantOptions.DefaultProvider))
@@ -259,13 +269,14 @@ internal sealed class AssistantSettingsService(
         var provider = input.Provider ?? setting.Provider ?? AssistantOptions.DefaultProvider;
         var model = input.Model ?? setting.Model ?? options.Value.Model;
         catalog.TryGetValue(provider, out var target);
-        var selecting = input.Provider is not null || input.Model is not null;
+        var selecting = !input.Revoke && (input.Provider is not null || input.Model is not null);
         if (setting.Revision != input.Revision)
         {
             return ConfigurationConflict();
         }
 
-        if (userLimit > deploymentLimit || (input.ApiKey is not null && !options.Value.Enabled)
+        if ((input.Revoke && (input.Model is not null || input.ApiKey is not null || input.UseEnvironmentKey))
+            || userLimit > deploymentLimit || (input.ApiKey is not null && !options.Value.Enabled)
             || (input.UseEnvironmentKey && (provider != AssistantOptions.DefaultProvider || !options.Value.IsConfigured))
             || ((selecting || input.ApiKey is not null) && target?.Models.Contains(model) != true))
         {
@@ -273,17 +284,30 @@ internal sealed class AssistantSettingsService(
         }
 
         // Credentials never move between providers, even when both share a gateway.
-        var changedProvider = provider != (setting.Provider ?? AssistantOptions.DefaultProvider);
+        var previousProvider = setting.Provider ?? AssistantOptions.DefaultProvider;
+        var changedProvider = provider != previousProvider;
         if (changedProvider)
         {
             if (Others(setting) is not { } others)
             {
                 return Result.Failure(ErrorMessages.Assistant.InvalidConfiguration, ErrorType.Validation);
             }
-            others[setting.Provider ?? AssistantOptions.DefaultProvider] = new(setting.Destination, setting.EncryptedKey);
-            others.Remove(provider, out var saved);
-            setting.Destination = saved?.Destination;
-            setting.EncryptedKey = saved?.EncryptedKey;
+            if (input.Revoke)
+            {
+                if (!others.ContainsKey(provider))
+                {
+                    return Result.Failure(ErrorMessages.Assistant.InvalidConfiguration, ErrorType.Validation);
+                }
+                // A tombstone prevents automatic fallback to the environment credential.
+                others[provider] = new(string.Empty, null);
+            }
+            else
+            {
+                others[previousProvider] = new(setting.Destination, setting.EncryptedKey);
+                others.Remove(provider, out var saved);
+                setting.Destination = saved?.Destination;
+                setting.EncryptedKey = saved?.EncryptedKey;
+            }
             setting.OtherConnections = JsonSerializer.Serialize(others);
         }
         if (input.UseEnvironmentKey)
@@ -291,7 +315,7 @@ internal sealed class AssistantSettingsService(
             setting.Destination = null;
             setting.EncryptedKey = null;
         }
-        else if (input.Revoke || input.ApiKey is not null)
+        else if ((input.Revoke && !changedProvider) || input.ApiKey is not null)
         {
             setting.Destination = target?.BaseUrl ?? string.Empty;
             setting.EncryptedKey = input.ApiKey is null ? null : encryption.Encrypt(JsonSerializer.Serialize(
@@ -331,7 +355,9 @@ internal sealed class AssistantSettingsService(
             metadata: JsonSerializer.Serialize(new
             {
                 provider,
-                model,
+                model = input.Revoke ? null : model,
+                previousProvider = changedProvider && selecting ? previousProvider : null,
+                retainedPreviousKey = changedProvider && selecting && CredentialProviders(setting).Contains(previousProvider),
                 userLimit,
                 deploymentLimit,
                 credential = input.UseEnvironmentKey ? "environment" : input.ApiKey is not null ? "rotated" : input.Revoke ? "revoked" : "unchanged",

@@ -9,7 +9,7 @@ public sealed class UpdateAssistantConfigurationRequest
     public string? Model { get; init; }
     /// <summary>Replacement credential.</summary>
     public string? ApiKey { get; init; }
-    /// <summary>Remove the credential and suppress environment fallback.</summary>
+    /// <summary>Remove the named provider credential without changing the default, suppressing environment fallback.</summary>
     public bool Revoke { get; init; }
     /// <summary>Daily user limit.</summary>
     public int? UserLimit { get; init; }
