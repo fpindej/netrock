@@ -20,6 +20,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      init: ${{ steps.filter.outputs.init }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -40,6 +41,10 @@ jobs:
               - 'src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs'
               # error-messages.test.ts fails when a backend error code has no frontend translation
               - 'src/backend/MyProject.Shared/ErrorMessages.cs'
+            # The e2e job starts the project these files initialize
+            init:
+              - 'init.sh'
+              - '.config/dotnet-tools.json'
 
   backend-build:
     name: Backend build
@@ -241,7 +246,9 @@ jobs:
   e2e:
     name: E2E smoke
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+    if: >-
+      needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
+      || needs.changes.outputs.init == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -353,7 +360,15 @@ jobs:
         working-directory: src/frontend
         run: pnpm run test:e2e
 
-      - name: Upload traces
+      - name: Collect the stack log
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/apphost.log" ]; then
+            mkdir -p src/frontend/test-results
+            cp "$RUNNER_TEMP/apphost.log" src/frontend/test-results/
+          fi
+
+      - name: Upload traces and the stack log
         if: failure()
         uses: actions/upload-artifact@v7
         with:
