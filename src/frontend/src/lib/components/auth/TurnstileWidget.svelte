@@ -8,14 +8,11 @@
 		if (window.turnstile) return Promise.resolve();
 		loading ??= new Promise<void>((resolve, reject) => {
 			const script = document.createElement('script');
-			const timeout = setTimeout(fail, LOAD_TIMEOUT_MS);
 			function fail() {
-				clearTimeout(timeout);
 				script.remove();
 				reject(new Error('Failed to load Turnstile'));
 			}
 			script.onload = () => {
-				clearTimeout(timeout);
 				if (window.turnstile) resolve();
 				else fail();
 			};
@@ -71,9 +68,12 @@
 			onVerified('');
 			failed = true;
 		}
+		// A slow script can still execute. A retry must reuse the pending download.
+		const timeout = setTimeout(fail, LOAD_TIMEOUT_MS);
 		try {
 			await loadScript();
 			if (generation !== attempt) return;
+			failed = false;
 			if (!window.turnstile) return fail();
 			widgetSize = getTurnstileSize(container.clientWidth);
 			widgetId = window.turnstile.render(container, {
@@ -92,6 +92,8 @@
 			});
 		} catch {
 			fail();
+		} finally {
+			clearTimeout(timeout);
 		}
 	}
 
@@ -119,6 +121,8 @@
 {#if failed}
 	<Alert.Root variant="destructive" class="flex flex-wrap items-center justify-between gap-2">
 		<Alert.Description>{m.auth_captcha_error()}</Alert.Description>
-		<Button type="button" variant="outline" onclick={renderWidget}>{m.error_tryAgain()}</Button>
+		<Button type="button" variant="outline" class="min-h-11" onclick={renderWidget}>
+			{m.error_tryAgain()}
+		</Button>
 	</Alert.Root>
 {/if}

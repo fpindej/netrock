@@ -183,3 +183,32 @@ it('retries a failed CAPTCHA load without losing the email', async () => {
 		scriptSpy.mockRestore();
 	}
 });
+
+it('reuses a slow CAPTCHA download when retrying after the timeout', async () => {
+	const scripts: HTMLScriptElement[] = [];
+	const append = document.head.appendChild.bind(document.head);
+	const spy = vi.spyOn(document.head, 'appendChild').mockImplementation((element) => {
+		if (element instanceof HTMLScriptElement && element.src.includes('/turnstile/')) {
+			scripts.push(element);
+			return element;
+		}
+		return append(element);
+	});
+	try {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const screen = await render(Recovery, { screen: 'forgot' });
+		await vi.advanceTimersByTimeAsync(10001);
+		vi.useRealTimers();
+		const retry = screen.getByRole('button', { name: m.error_tryAgain() });
+		await retry.click();
+		expect(scripts).toHaveLength(1);
+		scripts[0]?.dispatchEvent(new Event('error'));
+		await expect.element(retry).toBeVisible();
+		await expect
+			.element(screen.getByRole('button', { name: m.auth_forgotPassword_submit() }))
+			.toBeDisabled();
+	} finally {
+		vi.useRealTimers();
+		spy.mockRestore();
+	}
+});
