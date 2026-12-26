@@ -261,6 +261,18 @@ it.each(sizes)('%ix%i %s %s %s dark=%s', async (width, height, audience, locale,
 	await checkAccessibility();
 });
 
+it('renders a zero session count without hiding the figure', async () => {
+	get.mockImplementation((path: string) =>
+		path === '/api/users/me/sessions'
+			? { data: { activeCount: 0 }, response: new Response() }
+			: fixture(path)
+	);
+	const screen = await render(Workspace, { user: account('member') });
+	const label = screen.getByText(m.home_sessions(), { exact: true });
+	await expect.element(label).toBeVisible();
+	await vi.waitFor(() => expect(label.element().nextElementSibling?.textContent.trim()).toBe('0'));
+});
+
 it('retries failed activity with the keyboard and shows an empty result', async () => {
 	await page.viewport(375, 812);
 	let attempts = 0;

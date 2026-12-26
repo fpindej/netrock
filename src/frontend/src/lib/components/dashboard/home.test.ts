@@ -49,10 +49,7 @@ const ready = <T>(data: T) => ({ status: 'ready' as const, data, ensure: vi.fn()
 const unavailable = { ...ready(null), status: 'unavailable' as const };
 
 describe('Home', () => {
-	it('displays zero sessions and drops an unavailable session figure', () => {
-		const html = home([], { sessions: ready({ activeCount: 0 }) });
-		expect(html).toContain('Sessions');
-		expect(html.replace(/<[^>]*>/g, '')).toMatch(/Sessions\s*0/);
+	it('drops an unavailable session figure', () => {
 		expect(home([], { sessions: unavailable })).not.toContain('Sessions');
 	});
 	it('shows dated, masked rows only and keeps zero invitations distinct from unavailable', () => {
