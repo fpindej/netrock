@@ -42,7 +42,7 @@ The negative control deliberately uses a session setting with pool resets disabl
 
 Two observations matter before deploying policies.
 
-- An account deletion guard running without the correct scope sees no memberships. The account foreign key still refuses deletion. Bind the account scope explicitly on each attempt and verify the binding before invoking the guard.
+- An account deletion guard running without the correct scope sees no memberships. The account foreign key still refuses deletion. The current deletion service would treat that refusal as a concurrent membership insert, retry and eventually return a generic deletion error. Bind the account scope explicitly on each attempt and verify the binding before invoking the guard.
 - An account listing can see owner flags and memberships across workspaces. That visibility alone can produce a roleless authority. Only read workspace authority in a transaction bound to that workspace. A listing must never authorize an operation.
 
-These policies run only in disposable databases. Production rollout requires separate owner and runtime credentials, mandatory scope checks, migrations, deployment verification and an upgrade rehearsal.
+These policies run only in disposable databases. They leave global accounts outside row security. Workspace scope limits the rows a statement can change, while application checks must still protect the last owner and authorize each operation. Production rollout requires separate owner and runtime credentials, mandatory scope checks, migrations, deployment verification and an upgrade rehearsal.

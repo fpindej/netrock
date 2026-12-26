@@ -140,7 +140,8 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
 
             // The guard sees no memberships here. Even if it allows deletion, the account FK must stop it.
             var guard = new AccountMembershipGuard(db);
-            await guard.RemoveForAccountDeletionAsync(_member, OwnerError);
+            var result = await guard.RemoveForAccountDeletionAsync(_member, OwnerError);
+            Assert.True(result.IsSuccess);
             var failure = await Assert.ThrowsAsync<PostgresException>(() =>
                 db.Users.Where(u => u.Id == _member).ExecuteDeleteAsync());
             Assert.Equal(PostgresErrorCodes.RestrictViolation, failure.SqlState);
@@ -266,6 +267,32 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         Assert.Equal(before.Memberships.Where(m => m.TenantId != _b || m.UserId != _member), after.Memberships);
         Assert.Contains(new Membership(_a, _membershipId, _member, true, false), after.Memberships);
         Assert.Equal(before.Assignments.Where(a => a.TenantId != _b || a.MembershipId != _membershipId), after.Assignments);
+    }
+
+    [PostgresFact]
+    public async Task TenantScope_ForeignWrites_FailWithoutChangingEitherDirectory()
+    {
+        await using var database = await CreateSeededAsync(memberOwnsA: true);
+        var runtime = database.CreateRuntimeDataSource();
+        var before = await CommittedAsync(database);
+
+        await using (var db = Runtime(runtime))
+        {
+            await using var transaction = await BeginAsync(db, _a, null);
+            Assert.Equal(0, await db.Database.ExecuteSqlAsync(
+                $"""UPDATE auth."WorkspaceMemberships" SET "Owner" = true WHERE "TenantId" = {_b}"""));
+            Assert.Equal(0, await db.Database.ExecuteSqlAsync(
+                $"""DELETE FROM auth."WorkspaceRoleAssignments" WHERE "TenantId" = {_b}"""));
+            await transaction.CommitAsync();
+        }
+
+        // Valid account and workspace, no existing membership for this pair.
+        var error = await RejectAsync(runtime, _a, null, $"""
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES ('{_b}', '{Guid.NewGuid()}', '{_other}', false, false)
+            """);
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+        Assert.Equal(before, await CommittedAsync(database));
     }
 
     [PostgresTheory]
