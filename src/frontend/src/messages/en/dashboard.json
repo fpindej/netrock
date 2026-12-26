@@ -1,55 +1,108 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-
 	"meta_dashboard_title": "Dashboard",
-	"meta_dashboard_description": "Overview of your application.",
-
+	"meta_dashboard_description": "Your account, next steps and the work waiting for you.",
 	"dashboard_welcome": "Welcome back, {name}",
 	"dashboard_welcomeGeneric": "Welcome back",
-	"dashboard_subtitle": "Your personal dashboard with quick access to key areas.",
-
-	"dashboard_guide_title": "Getting Started",
-	"dashboard_guide_description": "Here's what your application includes to help you get started.",
-	"dashboard_guide_profile": "Personalize your experience with a custom profile and avatar.",
-	"dashboard_guide_security": "Keep your account secure with password management and two-factor authentication.",
-	"dashboard_guide_admin": "View and manage users and roles in the Administration section, as your permissions allow.",
-
-	"dashboard_quickActions": "Quick Actions",
-	"dashboard_quickAction_profile": "View and update your personal information and avatar.",
-	"dashboard_quickAction_settings": "Manage your password, security, and preferences.",
-	"dashboard_quickAction_admin": "View and manage users and roles as your permissions allow.",
-	"dashboard_quickAction_platform": "View and manage background jobs and OAuth providers as your permissions allow.",
-
-	"dashboard_status_title": "Account Status",
-	"dashboard_status_profile": "Profile",
-	"dashboard_status_profileComplete": "Complete",
-	"dashboard_status_profileIncomplete": "Incomplete",
-	"dashboard_status_email": "Email",
-	"dashboard_status_emailVerified": "Verified",
-	"dashboard_status_emailUnverified": "Not verified",
-	"dashboard_status_twoFactor": "Two-Factor Auth",
-	"dashboard_status_twoFactorEnabled": "Enabled",
-	"dashboard_status_twoFactorDisabled": "Not enabled",
-	"dashboard_status_roles": "Roles",
-
-	"dashboard_dev_title": "Developer Quick Start",
-	"dashboard_dev_description": "This card is for you, the developer. Remove it when you start building. Or never. Your call.",
-	"dashboard_dev_customize": "Customize this dashboard",
-	"dashboard_dev_customizeDesc": "Edit the dashboard page and remove the explainer components. Keep the widgets or replace them with your own.",
-	"dashboard_dev_customizeRemove": "Remove components:",
-	"dashboard_dev_customizeFile": "From file:",
-	"dashboard_dev_addFeature": "Add your first feature",
-	"dashboard_dev_stepEndpoint": "Create an endpoint in",
-	"dashboard_dev_stepGenerate": "Run pnpm run api:generate to regenerate frontend types",
-	"dashboard_dev_stepPage": "Add a page at",
-	"dashboard_dev_stepComponents": "Create components in",
-	"dashboard_dev_commands": "Useful commands",
-	"dashboard_dev_cmdDev": "Start dev server",
-	"dashboard_dev_cmdGenerate": "Regenerate API types from backend",
-	"dashboard_dev_cmdDotnet": "Start backend API (or use Aspire)",
-	"dashboard_dev_cmdMigration": "Create a database migration",
-	"dashboard_dev_cleanup": "Clean up when done",
-	"dashboard_dev_cleanupComponents": "Delete explainer components from",
-	"dashboard_dev_cleanupKeys": "Remove i18n keys from en/dashboard.json and cs/dashboard.json:",
-	"dashboard_dev_cleanupBarrel": "Update the barrel export in"
+	"dashboard_summary_ready": "Your account is set up. Nothing needs your attention.",
+	"dashboard_summary_stepsLeft": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} recommended step left to secure your account.",
+				"countPlural=other": "{count} recommended steps left to secure your account."
+			}
+		}
+	],
+	"dashboard_stats_label": "Overview",
+	"dashboard_stat_failed": "Could not load.",
+	"dashboard_stat_retryLabel": "Try loading {label} again",
+	"dashboard_stat_unavailable": "Not available",
+	"dashboard_stat_readiness_label": "Account readiness",
+	"dashboard_stat_readiness_next": "Next: {step}",
+	"dashboard_stat_readiness_done": "All recommended steps done",
+	"dashboard_stat_users_label": "Users",
+	"dashboard_stat_users_hint": "Accounts in the application",
+	"dashboard_stat_failedJobs_label": "Failed jobs",
+	"dashboard_stat_failedJobs_hint": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "out of {count} job, by last run",
+				"countPlural=other": "out of {count} jobs, by last run"
+			}
+		}
+	],
+	"dashboard_stat_failedJobs_none": "No recurring jobs registered",
+	"dashboard_stat_auditLastDay_label": "Audit events, 24 h",
+	"dashboard_stat_auditLastDay_hint": "Recorded across all users",
+	"dashboard_stat_twoFactor_label": "Two-factor",
+	"dashboard_stat_twoFactor_on": "On",
+	"dashboard_stat_twoFactor_off": "Off",
+	"dashboard_stat_twoFactor_onHint": "A code is required at sign-in",
+	"dashboard_stat_twoFactor_offHint": "Recommended for every account",
+	"dashboard_stat_signInMethods_label": "Sign-in methods",
+	"dashboard_stat_signInMethods_password": "Password",
+	"dashboard_stat_roles_label": "Your roles",
+	"dashboard_widget_viewAll": "View all",
+	"dashboard_widget_loading": "Loading",
+	"dashboard_widget_retry": "Try again",
+	"dashboard_widget_failed": "This section could not be loaded.",
+	"dashboard_widget_unavailable": "This section is not available to your account.",
+	"dashboard_nextSteps_title": "Next steps",
+	"dashboard_nextSteps_allDone": "You are all set. Your account has every recommended protection.",
+	"dashboard_step_doneLabel": "(done)",
+	"dashboard_step_pendingLabel": "(to do)",
+	"dashboard_step_email_title": "Email address",
+	"dashboard_step_email_pending": "Not verified yet. Open the link we emailed you, or resend it from the banner at the top.",
+	"dashboard_step_email_done": "Verified",
+	"dashboard_step_twoFactor_title": "Two-factor authentication",
+	"dashboard_step_twoFactor_pending": "Add a second step at sign-in to protect your account.",
+	"dashboard_step_twoFactor_done": "Enabled",
+	"dashboard_step_twoFactor_action": "Set up",
+	"dashboard_step_password_title": "Password",
+	"dashboard_step_password_pending": "You sign in only through a linked account. Set a password as a fallback.",
+	"dashboard_step_password_done": "Set",
+	"dashboard_step_password_action": "Set password",
+	"dashboard_step_profile_title": "Profile details",
+	"dashboard_step_profile_pending": "Add your first and last name so others can recognize you.",
+	"dashboard_step_profile_done": "Complete",
+	"dashboard_step_profile_action": "Complete profile",
+	"dashboard_activity_title": "Your recent activity",
+	"dashboard_activity_empty": "No activity recorded yet.",
+	"dashboard_admin_title": "Administration",
+	"dashboard_admin_users": "Users",
+	"dashboard_admin_usersHint": "Accounts, access and sign-in status",
+	"dashboard_admin_roles": "Roles",
+	"dashboard_admin_rolesHint": "Permissions and levels",
+	"dashboard_admin_busiestRoles": "Roles with the most users",
+	"dashboard_admin_countsFailed": "Some figures could not be loaded.",
+	"dashboard_jobs_title": "Background jobs",
+	"dashboard_jobs_empty": "No recurring jobs are registered.",
+	"dashboard_jobs_summaryFailed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} job failed on its last run",
+				"countPlural=other": "{count} jobs failed on their last run"
+			}
+		}
+	],
+	"dashboard_jobs_summaryHealthy": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} job, no failure on its last run",
+				"countPlural=other": "{count} jobs, no failures on their last run"
+			}
+		}
+	],
+	"dashboard_jobs_lastRun": "Last run {date}",
+	"dashboard_jobs_neverRun": "Not run yet",
+	"dashboard_audit_title": "Recent audit events",
+	"dashboard_audit_empty": "No audit events recorded yet."
 }

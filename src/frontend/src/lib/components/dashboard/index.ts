@@ -1,4 +1,8 @@
-export { default as WelcomeGuide } from './WelcomeGuide.svelte';
-export { default as DeveloperGuide } from './DeveloperGuide.svelte';
-export { default as QuickActions } from './QuickActions.svelte';
-export { default as AccountStatus } from './AccountStatus.svelte';
+export { default as DashboardStats } from './DashboardStats.svelte';
+export { default as DashboardGrid } from './DashboardGrid.svelte';
+export { default as DashboardWidget } from './DashboardWidget.svelte';
+export { default as StatTile } from './StatTile.svelte';
+export * from './account-steps';
+export * from './resources';
+export * from './stats';
+export * from './widgets';

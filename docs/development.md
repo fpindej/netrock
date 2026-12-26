@@ -52,6 +52,16 @@ To add a palette, for example `ocean`:
 
 The browser stores `palette` and `theme` separately in local storage and shares them across tabs on the same origin. These choices apply to all accounts using that browser profile. With storage blocked, changes last until the page reloads.
 
+## Customize the dashboard
+
+Home is a grid of widgets that each load their own data, so one failing endpoint never blanks the page and each widget retries on its own. Everything lives in [`lib/components/dashboard/`](../src/frontend/src/lib/components/dashboard/):
+
+- **Widgets**: [`widgets.ts`](../src/frontend/src/lib/components/dashboard/widgets.ts) lists them in display order with their column span (1, or 2 from tablet width up) and a `visible(user)` check. Remove a widget by deleting its entry; the grid packs the rest. To add one, write a component that takes `DashboardWidgetProps`, wrap it in `DashboardWidget` (title, optional "View all" link, and the loading, failed, empty and unavailable states), and add an entry.
+- **Stat tiles**: [`stats.ts`](../src/frontend/src/lib/components/dashboard/stats.ts) ranks the tiles in the top row by priority and keeps the first four the user may see. Render a new key in `DashboardStats.svelte`.
+- **Data**: [`resources.ts`](../src/frontend/src/lib/components/dashboard/resources.ts) creates one `createWidgetResource` per endpoint. Pass the endpoint's permission as `allowed` so a user without it sends no request. Widgets that show the same data share a resource. Show only figures the API reports (a `totalCount`, an unpaged list), never totals counted from one page.
+
+Derive visibility from permissions (`hasPermission`, `adminRoutes[*].permission`), never from role names; the API stays authoritative. Add widget copy to `messages/{en,cs}/dashboard.json`, with plural variants for counts.
+
 ## Local Development (Aspire)
 
 From the repository root:

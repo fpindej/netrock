@@ -1,55 +1,116 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-
 	"meta_dashboard_title": "Nástěnka",
-	"meta_dashboard_description": "Přehled aplikace.",
-
+	"meta_dashboard_description": "Váš účet, další kroky a práce, která na vás čeká.",
 	"dashboard_welcome": "Vítejte zpět, {name}",
 	"dashboard_welcomeGeneric": "Vítejte zpět",
-	"dashboard_subtitle": "Váš osobní přehled s rychlým přístupem k hlavním oblastem.",
-
-	"dashboard_guide_title": "Začínáme",
-	"dashboard_guide_description": "Zde je přehled toho, co vaše aplikace nabízí.",
-	"dashboard_guide_profile": "Přizpůsobte si profil pomocí vlastního avataru a osobních údajů.",
-	"dashboard_guide_security": "Zabezpečte svůj účet správou hesla a dvoufaktorovým ověřením.",
-	"dashboard_guide_admin": "Zobrazte a spravujte uživatele a role v sekci Administrace podle svých oprávnění.",
-
-	"dashboard_quickActions": "Rychlé akce",
-	"dashboard_quickAction_profile": "Zobrazit a upravit osobní údaje a avatar.",
-	"dashboard_quickAction_settings": "Spravovat heslo, zabezpečení a předvolby.",
-	"dashboard_quickAction_admin": "Zobrazit a spravovat uživatele a role podle svých oprávnění.",
-	"dashboard_quickAction_platform": "Zobrazit a spravovat úlohy na pozadí a poskytovatele OAuth podle svých oprávnění.",
-
-	"dashboard_status_title": "Stav účtu",
-	"dashboard_status_profile": "Profil",
-	"dashboard_status_profileComplete": "Kompletní",
-	"dashboard_status_profileIncomplete": "Nekompletní",
-	"dashboard_status_email": "E-mail",
-	"dashboard_status_emailVerified": "Ověřený",
-	"dashboard_status_emailUnverified": "Neověřený",
-	"dashboard_status_twoFactor": "Dvoufaktorové ověření",
-	"dashboard_status_twoFactorEnabled": "Zapnuto",
-	"dashboard_status_twoFactorDisabled": "Nezapnuto",
-	"dashboard_status_roles": "Role",
-
-	"dashboard_dev_title": "Rychlý start pro vývojáře",
-	"dashboard_dev_description": "Tato karta je pro vás, vývojáře. Odstraňte ji, až začnete stavět. Nebo nikdy. Je to na vás.",
-	"dashboard_dev_customize": "Přizpůsobte si nástěnku",
-	"dashboard_dev_customizeDesc": "Upravte stránku nástěnky a odstraňte vysvětlující komponenty. Widgety si ponechte nebo je nahraďte vlastními.",
-	"dashboard_dev_customizeRemove": "Odstraňte komponenty:",
-	"dashboard_dev_customizeFile": "Ze souboru:",
-	"dashboard_dev_addFeature": "Přidejte svou první funkci",
-	"dashboard_dev_stepEndpoint": "Vytvořte endpoint v",
-	"dashboard_dev_stepGenerate": "Vygenerujte frontendové typy:",
-	"dashboard_dev_stepPage": "Přidejte stránku do",
-	"dashboard_dev_stepComponents": "Vytvořte komponenty v",
-	"dashboard_dev_commands": "Užitečné příkazy",
-	"dashboard_dev_cmdDev": "Spustit dev server",
-	"dashboard_dev_cmdGenerate": "Regenerovat API typy z backendu",
-	"dashboard_dev_cmdDotnet": "Spustit backend API (nebo Aspire)",
-	"dashboard_dev_cmdMigration": "Vytvořit databázovou migraci",
-	"dashboard_dev_cleanup": "Úklid po přizpůsobení",
-	"dashboard_dev_cleanupComponents": "Smažte vysvětlující komponenty z",
-	"dashboard_dev_cleanupKeys": "Odstraňte i18n klíče z en/dashboard.json a cs/dashboard.json:",
-	"dashboard_dev_cleanupBarrel": "Aktualizujte barrel export v"
+	"dashboard_summary_ready": "Váš účet je nastavený. Nic nevyžaduje vaši pozornost.",
+	"dashboard_summary_stepsLeft": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Zbývá {count} doporučený krok k zabezpečení účtu.",
+				"countPlural=few": "Zbývají {count} doporučené kroky k zabezpečení účtu.",
+				"countPlural=many": "Zbývá {count} doporučeného kroku k zabezpečení účtu.",
+				"countPlural=other": "Zbývá {count} doporučených kroků k zabezpečení účtu."
+			}
+		}
+	],
+	"dashboard_stats_label": "Přehled",
+	"dashboard_stat_failed": "Nepodařilo se načíst.",
+	"dashboard_stat_retryLabel": "Znovu načíst: {label}",
+	"dashboard_stat_unavailable": "Není k dispozici",
+	"dashboard_stat_readiness_label": "Připravenost účtu",
+	"dashboard_stat_readiness_next": "Další: {step}",
+	"dashboard_stat_readiness_done": "Všechny doporučené kroky hotové",
+	"dashboard_stat_users_label": "Uživatelé",
+	"dashboard_stat_users_hint": "Účty v aplikaci",
+	"dashboard_stat_failedJobs_label": "Neúspěšné úlohy",
+	"dashboard_stat_failedJobs_hint": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "z {count} úlohy, podle posledního spuštění",
+				"countPlural=few": "z {count} úloh, podle posledního spuštění",
+				"countPlural=many": "z {count} úlohy, podle posledního spuštění",
+				"countPlural=other": "z {count} úloh, podle posledního spuštění"
+			}
+		}
+	],
+	"dashboard_stat_failedJobs_none": "Žádné opakované úlohy nejsou registrované",
+	"dashboard_stat_auditLastDay_label": "Události auditu, 24 h",
+	"dashboard_stat_auditLastDay_hint": "Zaznamenané u všech uživatelů",
+	"dashboard_stat_twoFactor_label": "Dvoufázové ověření",
+	"dashboard_stat_twoFactor_on": "Zapnuto",
+	"dashboard_stat_twoFactor_off": "Vypnuto",
+	"dashboard_stat_twoFactor_onHint": "Při přihlášení je nutný kód",
+	"dashboard_stat_twoFactor_offHint": "Doporučeno pro každý účet",
+	"dashboard_stat_signInMethods_label": "Způsoby přihlášení",
+	"dashboard_stat_signInMethods_password": "Heslo",
+	"dashboard_stat_roles_label": "Vaše role",
+	"dashboard_widget_viewAll": "Zobrazit vše",
+	"dashboard_widget_loading": "Načítání",
+	"dashboard_widget_retry": "Zkusit znovu",
+	"dashboard_widget_failed": "Tuto část se nepodařilo načíst.",
+	"dashboard_widget_unavailable": "Tato část není pro váš účet dostupná.",
+	"dashboard_nextSteps_title": "Další kroky",
+	"dashboard_nextSteps_allDone": "Vše je hotovo. Váš účet má všechna doporučená zabezpečení.",
+	"dashboard_step_doneLabel": "(hotovo)",
+	"dashboard_step_pendingLabel": "(zbývá)",
+	"dashboard_step_email_title": "E-mailová adresa",
+	"dashboard_step_email_pending": "Zatím neověřená. Otevřete odkaz z e-mailu, nebo si ho nechte poslat znovu v pruhu nahoře.",
+	"dashboard_step_email_done": "Ověřená",
+	"dashboard_step_twoFactor_title": "Dvoufázové ověření",
+	"dashboard_step_twoFactor_pending": "Přidejte k přihlášení druhý krok a chraňte svůj účet.",
+	"dashboard_step_twoFactor_done": "Zapnuté",
+	"dashboard_step_twoFactor_action": "Nastavit",
+	"dashboard_step_password_title": "Heslo",
+	"dashboard_step_password_pending": "Přihlašujete se jen přes propojený účet. Nastavte si heslo jako zálohu.",
+	"dashboard_step_password_done": "Nastavené",
+	"dashboard_step_password_action": "Nastavit heslo",
+	"dashboard_step_profile_title": "Údaje profilu",
+	"dashboard_step_profile_pending": "Doplňte jméno a příjmení, aby vás ostatní poznali.",
+	"dashboard_step_profile_done": "Kompletní",
+	"dashboard_step_profile_action": "Doplnit profil",
+	"dashboard_activity_title": "Vaše nedávná aktivita",
+	"dashboard_activity_empty": "Zatím žádná zaznamenaná aktivita.",
+	"dashboard_admin_title": "Správa",
+	"dashboard_admin_users": "Uživatelé",
+	"dashboard_admin_usersHint": "Účty, přístupy a stav přihlášení",
+	"dashboard_admin_roles": "Role",
+	"dashboard_admin_rolesHint": "Oprávnění a úrovně",
+	"dashboard_admin_busiestRoles": "Role s nejvíce uživateli",
+	"dashboard_admin_countsFailed": "Některé údaje se nepodařilo načíst.",
+	"dashboard_jobs_title": "Úlohy na pozadí",
+	"dashboard_jobs_empty": "Nejsou registrované žádné opakované úlohy.",
+	"dashboard_jobs_summaryFailed": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} úloha při posledním spuštění selhala",
+				"countPlural=few": "{count} úlohy při posledním spuštění selhaly",
+				"countPlural=many": "{count} úlohy při posledním spuštění selhalo",
+				"countPlural=other": "{count} úloh při posledním spuštění selhalo"
+			}
+		}
+	],
+	"dashboard_jobs_summaryHealthy": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} úloha, poslední spuštění bez chyby",
+				"countPlural=few": "{count} úlohy, poslední spuštění bez chyb",
+				"countPlural=many": "{count} úlohy, poslední spuštění bez chyb",
+				"countPlural=other": "{count} úloh, poslední spuštění bez chyb"
+			}
+		}
+	],
+	"dashboard_jobs_lastRun": "Naposledy {date}",
+	"dashboard_jobs_neverRun": "Zatím nespuštěno",
+	"dashboard_audit_title": "Nedávné události auditu",
+	"dashboard_audit_empty": "Zatím žádné zaznamenané události auditu."
 }

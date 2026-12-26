@@ -169,7 +169,7 @@ src/
     |   |   |-- admin/            # Tables, cards, editors, OAuth management
     |   |   |-- auth/             # Login, register, CAPTCHA, 2FA, password reset
     |   |   |-- common/           # PageHeader, EmptyState, FieldError
-    |   |   |-- dashboard/        # Account status, quick actions, guides
+    |   |   |-- dashboard/        # Home widget grid, stat tiles, widget registry
     |   |   |-- layout/           # Sidebar, header, command palette, theme, language
     |   |   |-- oauth/            # Provider buttons, connected accounts, icons
     |   |   |-- profile/          # Profile editing, avatar management

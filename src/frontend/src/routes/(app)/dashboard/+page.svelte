@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { PageHeader } from '#lib/components/common';
 	import {
-		WelcomeGuide,
-		DeveloperGuide,
-		QuickActions,
-		AccountStatus
+		DashboardGrid,
+		DashboardStats,
+		createDashboardResources,
+		getAccountReadiness
 	} from '#lib/components/dashboard';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -15,6 +15,16 @@
 	let greeting = $derived(
 		user.firstName ? m.dashboard_welcome({ name: user.firstName }) : m.dashboard_welcomeGeneric()
 	);
+	let readiness = $derived(getAccountReadiness(user));
+	let summary = $derived(
+		readiness.done === readiness.total
+			? m.dashboard_summary_ready()
+			: m.dashboard_summary_stepsLeft({ count: readiness.total - readiness.done })
+	);
+
+	// Recreated when the signed-in user reloads (their permissions may have changed), so a widget
+	// never keeps data it may no longer read.
+	let resources = $derived(createDashboardResources(user, () => new Date()));
 </script>
 
 <svelte:head>
@@ -23,15 +33,9 @@
 </svelte:head>
 
 <div class="space-y-6">
-	<PageHeader title={greeting} description={m.dashboard_subtitle()} />
+	<PageHeader title={greeting} description={summary} />
 
-	<div class="space-y-8">
-		<!-- Explainers - remove these when customizing your dashboard -->
-		<WelcomeGuide {user} />
-		<DeveloperGuide />
+	<DashboardStats {user} {resources} />
 
-		<!-- Dashboard widgets -->
-		<QuickActions {user} />
-		<AccountStatus {user} />
-	</div>
+	<DashboardGrid {user} {resources} />
 </div>
