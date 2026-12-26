@@ -526,6 +526,12 @@ describe('RoleManagement', () => {
 });
 
 describe('UserManagementCard', () => {
+	it('keeps view-only roles legible', () => {
+		const { body } = render(UserManagementCard, {
+			props: { user: USER, assignment: VIEW_ONLY, cooldown: createCooldown() }
+		});
+		expect(body).not.toContain('opacity-60');
+	});
 	it('warns and locks the actions when the assignment failed to load', () => {
 		const { body } = render(UserManagementCard, {
 			props: { user: USER, assignment: null, cooldown: createCooldown() }
@@ -561,7 +567,7 @@ describe('UserDetailCards', () => {
 
 	it('separates destructive actions from roles and hides them for a viewer', () => {
 		const managed = renderCards(makeAssignment());
-		expect(managed).toContain('Lock Account');
+		expect(managed.split('Danger Zone')[1]).toContain('Lock Account');
 		expect(managed).toContain('Danger Zone');
 		expect(renderCards(VIEW_ONLY)).not.toContain('Danger Zone');
 	});

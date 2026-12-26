@@ -13,4 +13,9 @@ public class SetPermissionsRequest
     /// </summary>
     [Required]
     public IReadOnlyList<string> Permissions { get; [UsedImplicitly] init; } = [];
+
+    /// <summary>
+    /// Original grants shown to the editor. An empty set expects no grants. Omit for an unconditional replacement.
+    /// </summary>
+    public IReadOnlyList<string>? ExpectedPermissions { get; [UsedImplicitly] init; }
 }

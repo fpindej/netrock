@@ -8,7 +8,8 @@
 	import { runAccessAction } from './access-action';
 	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
-	import { beforeNavigate, refreshAll } from '$app/navigation';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog';
+	import { beforeNavigate, goto, refreshAll, type BeforeNavigate } from '$app/navigation';
 	import type { Cooldown } from '#lib/state';
 	import type { PermissionGroup, RoleScope } from '#lib/types';
 	import {
@@ -73,37 +74,60 @@
 	// Keep the original grants while editing so a refresh cannot silently overwrite a concurrent change.
 	let draft = $state<{ base: string[]; values: string[] } | null>(null);
 	let saved = $derived(getRolePermissionsToSave(selectedPermissions, permissionGroups, roleScope));
-	let selection = $derived(editable && draft ? draft.values : saved);
+	let selection = $derived(draft?.values ?? saved);
 	let added = $derived(selection.filter((p) => !saved.includes(p)));
 	let removed = $derived(saved.filter((p) => !selection.includes(p)));
 	let stale = $derived(
 		draft &&
-			(draft.base.length !== saved.length ||
+			(!editable ||
+				draft.base.length !== saved.length ||
 				draft.base.some((p) => !saved.includes(p)) ||
 				[...added, ...removed].some((p) => !grantable?.has(p)))
 	);
 	$effect(() => {
-		dirty = editable && (added.length > 0 || removed.length > 0);
+		dirty = !!draft && (permissionsLoadFailed || added.length > 0 || removed.length > 0);
 		if (!dirty && draft) draft = null;
 	});
-	beforeNavigate(({ cancel, willUnload }) => {
-		if (dirty && (willUnload || !window.confirm(m.admin_roles_leavePermissions()))) cancel();
+	let pending = $state.raw<BeforeNavigate | null>(null);
+	beforeNavigate((navigation) => {
+		if (!dirty) return;
+		navigation.cancel();
+		// Only a real unload can use the browser's built-in confirmation. A link
+		// leaving the app has a destination and needs the same prompt as an internal link.
+		if (navigation.to) pending = navigation;
 	});
 
+	function discardAndLeave() {
+		const navigation = pending;
+		if (!navigation?.to) return;
+		pending = null;
+		draft = null;
+		dirty = false;
+		if (navigation.type === 'popstate') history.go(navigation.delta);
+		else if (navigation.willUnload) window.location.assign(navigation.to.url);
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- Kit supplied the resolved URL.
+		else void goto(navigation.to.url);
+	}
+
 	let displayedPermissions = $derived(
-		getDisplayedRolePermissions(selection, assignableGroups, grantsAllPermissions)
+		getDisplayedRolePermissions(
+			editable ? selection : saved,
+			assignableGroups,
+			grantsAllPermissions
+		)
 	);
 	let hiddenGroups = $derived(getHiddenPlatformGroupNames(permissionGroups, roleScope));
 
 	let isSavingPermissions = $state(false);
 
 	async function savePermissions() {
-		if (!dirty || stale || isSavingPermissions || cooldown.active) return;
+		if (!draft || !dirty || stale || isSavingPermissions || cooldown.active) return;
+		const submitted = { permissions: selection, expectedPermissions: draft.base };
 		const succeeded = await runAccessAction(
 			() =>
 				browserClient.PUT('/api/v1/admin/roles/{id}/permissions', {
 					params: { path: { id: roleId } },
-					body: { permissions: selection }
+					body: submitted
 				}),
 			{
 				setBusy: (busy) => (isSavingPermissions = busy),
@@ -112,6 +136,8 @@
 			}
 		);
 		if (!succeeded) return;
+		// Keep the acknowledged values until fresh route data replaces this derived value.
+		saved = submitted.permissions;
 		draft = null;
 		toast.success(m.admin_roles_permissionsSaved());
 		await refreshAll();
@@ -145,17 +171,17 @@
 				{m.admin_roles_platformGroupsHidden({ groups: formatRoleNamesAnd(hiddenGroups) })}
 			</p>
 		{/if}
-		{#if editable}
+		{#if editable || dirty}
 			{#if dirty}
 				<div role="status" class="space-y-1 text-sm wrap-anywhere">
 					{#if stale}
 						<p>{m.admin_roles_permissionsStale()}</p>
 					{:else}
 						{#if added.length}<p>
-								{m.admin_roles_grantPreview({ permissions: added.join(', ') })}
+								{m.admin_roles_grantPreview({ permissions: formatRoleNamesAnd(added) })}
 							</p>{/if}
 						{#if removed.length}<p>
-								{m.admin_roles_revokePreview({ permissions: removed.join(', ') })}
+								{m.admin_roles_revokePreview({ permissions: formatRoleNamesAnd(removed) })}
 							</p>{/if}
 					{/if}
 				</div>
@@ -171,22 +197,44 @@
 						{m.common_discardChanges()}
 					</Button>
 				{/if}
-				<Button
-					class="min-h-11 w-full sm:w-auto"
-					disabled={!dirty || !!stale || isSavingPermissions || cooldown.active}
-					onclick={savePermissions}
-				>
-					{#if cooldown.active}
-						{m.common_waitSeconds({ seconds: cooldown.remaining })}
-					{:else if isSavingPermissions}
-						<Loader2 class="me-2 h-4 w-4 animate-spin" />
-						{m.admin_roles_savePermissions()}
-					{:else}
-						<Save class="me-2 h-4 w-4" />
-						{m.admin_roles_savePermissions()}
-					{/if}
-				</Button>
+				{#if editable}
+					<Button
+						class="min-h-11 w-full sm:w-auto"
+						disabled={!dirty || !!stale || isSavingPermissions || cooldown.active}
+						onclick={savePermissions}
+					>
+						{#if cooldown.active}
+							{m.common_waitSeconds({ seconds: cooldown.remaining })}
+						{:else if isSavingPermissions}
+							<Loader2 class="me-2 h-4 w-4 animate-spin" />
+							{m.admin_roles_savePermissions()}
+						{:else}
+							<Save class="me-2 h-4 w-4" />
+							{m.admin_roles_savePermissions()}
+						{/if}
+					</Button>
+				{/if}
 			</div>
 		{/if}
 	</Card.Content>
 </Card.Root>
+
+<AlertDialog.Root
+	open={!!pending}
+	onOpenChange={(open) => {
+		if (!open) pending = null;
+	}}
+>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.admin_roles_leavePermissions()}</AlertDialog.Title>
+			<AlertDialog.Description>{m.admin_roles_leaveDescription()}</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action class="min-h-11" onclick={discardAndLeave}>
+				{m.common_discardChanges()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

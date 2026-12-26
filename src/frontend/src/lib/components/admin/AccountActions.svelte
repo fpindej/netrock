@@ -110,143 +110,156 @@
 </script>
 
 {#if canManage}
-	<Card.Root class="border-destructive">
-		<Card.Header>
-			<Card.Title>{m.common_dangerZone()}</Card.Title>
-			<Card.Description>{m.admin_userDetail_invitationHelp()}</Card.Description>
-		</Card.Header>
-		<Card.Content>
-			<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-				{#if user.isLockedOut}
-					<Button
-						variant="outline"
-						class="min-h-11 w-full sm:w-auto"
-						disabled={isUnlocking || cooldown.active}
-						onclick={unlockUser}
-					>
-						{#if cooldown.active}
-							{m.common_waitSeconds({ seconds: cooldown.remaining })}
-						{:else if isUnlocking}
-							<Loader2 class="me-2 h-4 w-4 animate-spin" />
-							{m.admin_userDetail_unlockAccount()}
-						{:else}
-							<Unlock class="me-2 h-4 w-4" />
-							{m.admin_userDetail_unlockAccount()}
-						{/if}
-					</Button>
-				{:else}
-					<!-- Locking signs the user out everywhere, so it asks first; unlocking stays one click. -->
-					<AlertDialog.Root bind:open={lockDialogOpen}>
-						<AlertDialog.Trigger>
+	<div class="space-y-4 sm:space-y-5">
+		<Card.Root>
+			<Card.Header><Card.Title>{m.admin_userDetail_accountAccess()}</Card.Title></Card.Header>
+			<Card.Content>
+				<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+					{#if user.isLockedOut}
+						<Button
+							variant="outline"
+							class="min-h-11 w-full sm:w-auto"
+							disabled={isUnlocking || cooldown.active}
+							onclick={unlockUser}
+						>
+							{#if cooldown.active}
+								{m.common_waitSeconds({ seconds: cooldown.remaining })}
+							{:else if isUnlocking}
+								<Loader2 class="me-2 h-4 w-4 animate-spin" />
+								{m.admin_userDetail_unlockAccount()}
+							{:else}
+								<Unlock class="me-2 h-4 w-4" />
+								{m.admin_userDetail_unlockAccount()}
+							{/if}
+						</Button>
+					{/if}
+					<Dialog.Root bind:open={resetDialogOpen}>
+						<Dialog.Trigger>
 							{#snippet child({ props })}
 								<Button variant="outline" class="min-h-11 w-full sm:w-auto" {...props}>
-									<Lock class="me-2 h-4 w-4" />
-									{m.admin_userDetail_lockAccount()}
+									<KeyRound class="me-2 h-4 w-4" />
+									{m.admin_userDetail_sendPasswordReset()}
+								</Button>
+							{/snippet}
+						</Dialog.Trigger>
+						<Dialog.Content bind:ref={resetDialog}>
+							<Dialog.Header>
+								<Dialog.Title>{m.admin_userDetail_resetConfirmTitle()}</Dialog.Title>
+								<Dialog.Description class="wrap-anywhere">
+									{m.admin_userDetail_resetConfirmDescription({ name: displayName })}
+								</Dialog.Description>
+							</Dialog.Header>
+							<Dialog.Footer class="flex-col-reverse sm:flex-row">
+								<Button
+									variant="outline"
+									class="min-h-11"
+									onclick={() => (resetDialogOpen = false)}
+								>
+									{m.common_cancel()}
+								</Button>
+								<Button
+									class="min-h-11"
+									disabled={isSendingReset || cooldown.active}
+									onclick={sendPasswordReset}
+								>
+									{#if cooldown.active}
+										{m.common_waitSeconds({ seconds: cooldown.remaining })}
+									{:else}
+										{#if isSendingReset}
+											<Loader2 class="me-2 h-4 w-4 animate-spin" />
+										{/if}
+										{m.admin_userDetail_sendPasswordReset()}
+									{/if}
+								</Button>
+							</Dialog.Footer>
+						</Dialog.Content>
+					</Dialog.Root>
+				</div>
+			</Card.Content>
+		</Card.Root>
+		<Card.Root class="border-destructive">
+			<Card.Header>
+				<Card.Title>{m.common_dangerZone()}</Card.Title>
+				<Card.Description>{m.admin_userDetail_dangerDescription()}</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+					{#if !user.isLockedOut}
+						<!-- Locking signs the user out everywhere, so it asks first; unlocking stays one click. -->
+						<AlertDialog.Root bind:open={lockDialogOpen}>
+							<AlertDialog.Trigger>
+								{#snippet child({ props })}
+									<Button variant="outline" class="min-h-11 w-full sm:w-auto" {...props}>
+										<Lock class="me-2 h-4 w-4" />
+										{m.admin_userDetail_lockAccount()}
+									</Button>
+								{/snippet}
+							</AlertDialog.Trigger>
+							<AlertDialog.Content bind:ref={lockDialog}>
+								<AlertDialog.Header>
+									<AlertDialog.Title>{m.admin_userDetail_lockConfirmTitle()}</AlertDialog.Title>
+									<AlertDialog.Description class="wrap-anywhere">
+										{m.admin_userDetail_lockConfirmDescription({ name: displayName })}
+									</AlertDialog.Description>
+								</AlertDialog.Header>
+								<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
+									<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
+									<AlertDialog.Action
+										class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+										disabled={isLocking || cooldown.active}
+										onclick={lockUser}
+									>
+										{#if cooldown.active}
+											{m.common_waitSeconds({ seconds: cooldown.remaining })}
+										{:else}
+											{#if isLocking}
+												<Loader2 class="me-2 h-4 w-4 animate-spin" />
+											{/if}
+											{m.admin_userDetail_lockAccount()}
+										{/if}
+									</AlertDialog.Action>
+								</AlertDialog.Footer>
+							</AlertDialog.Content>
+						</AlertDialog.Root>
+					{/if}
+
+					<AlertDialog.Root bind:open={deleteDialogOpen}>
+						<AlertDialog.Trigger>
+							{#snippet child({ props })}
+								<Button variant="destructive" class="min-h-11 w-full sm:w-auto" {...props}>
+									<Trash2 class="me-2 h-4 w-4" />
+									{m.admin_userDetail_deleteAccount()}
 								</Button>
 							{/snippet}
 						</AlertDialog.Trigger>
-						<AlertDialog.Content bind:ref={lockDialog}>
+						<AlertDialog.Content bind:ref={deleteDialog}>
 							<AlertDialog.Header>
-								<AlertDialog.Title>{m.admin_userDetail_lockConfirmTitle()}</AlertDialog.Title>
+								<AlertDialog.Title>{m.admin_userDetail_deleteConfirmTitle()}</AlertDialog.Title>
 								<AlertDialog.Description class="wrap-anywhere">
-									{m.admin_userDetail_lockConfirmDescription({ name: displayName })}
+									{m.admin_userDetail_deleteConfirmDescription({ name: displayName })}
 								</AlertDialog.Description>
 							</AlertDialog.Header>
 							<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
 								<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
 								<AlertDialog.Action
 									class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
-									disabled={isLocking || cooldown.active}
-									onclick={lockUser}
+									disabled={isDeleting || cooldown.active}
+									onclick={deleteUser}
 								>
 									{#if cooldown.active}
 										{m.common_waitSeconds({ seconds: cooldown.remaining })}
 									{:else}
-										{#if isLocking}
+										{#if isDeleting}
 											<Loader2 class="me-2 h-4 w-4 animate-spin" />
 										{/if}
-										{m.admin_userDetail_lockAccount()}
+										{m.common_delete()}
 									{/if}
 								</AlertDialog.Action>
 							</AlertDialog.Footer>
 						</AlertDialog.Content>
 					</AlertDialog.Root>
-				{/if}
-
-				<Dialog.Root bind:open={resetDialogOpen}>
-					<Dialog.Trigger>
-						{#snippet child({ props })}
-							<Button variant="outline" class="min-h-11 w-full sm:w-auto" {...props}>
-								<KeyRound class="me-2 h-4 w-4" />
-								{m.admin_userDetail_sendPasswordReset()}
-							</Button>
-						{/snippet}
-					</Dialog.Trigger>
-					<Dialog.Content bind:ref={resetDialog}>
-						<Dialog.Header>
-							<Dialog.Title>{m.admin_userDetail_resetConfirmTitle()}</Dialog.Title>
-							<Dialog.Description class="wrap-anywhere">
-								{m.admin_userDetail_resetConfirmDescription({ name: displayName })}
-							</Dialog.Description>
-						</Dialog.Header>
-						<Dialog.Footer class="flex-col-reverse sm:flex-row">
-							<Button variant="outline" class="min-h-11" onclick={() => (resetDialogOpen = false)}>
-								{m.common_cancel()}
-							</Button>
-							<Button
-								class="min-h-11"
-								disabled={isSendingReset || cooldown.active}
-								onclick={sendPasswordReset}
-							>
-								{#if cooldown.active}
-									{m.common_waitSeconds({ seconds: cooldown.remaining })}
-								{:else}
-									{#if isSendingReset}
-										<Loader2 class="me-2 h-4 w-4 animate-spin" />
-									{/if}
-									{m.admin_userDetail_sendPasswordReset()}
-								{/if}
-							</Button>
-						</Dialog.Footer>
-					</Dialog.Content>
-				</Dialog.Root>
-
-				<AlertDialog.Root bind:open={deleteDialogOpen}>
-					<AlertDialog.Trigger>
-						{#snippet child({ props })}
-							<Button variant="destructive" class="min-h-11 w-full sm:w-auto" {...props}>
-								<Trash2 class="me-2 h-4 w-4" />
-								{m.admin_userDetail_deleteAccount()}
-							</Button>
-						{/snippet}
-					</AlertDialog.Trigger>
-					<AlertDialog.Content bind:ref={deleteDialog}>
-						<AlertDialog.Header>
-							<AlertDialog.Title>{m.admin_userDetail_deleteConfirmTitle()}</AlertDialog.Title>
-							<AlertDialog.Description class="wrap-anywhere">
-								{m.admin_userDetail_deleteConfirmDescription({ name: displayName })}
-							</AlertDialog.Description>
-						</AlertDialog.Header>
-						<AlertDialog.Footer class="flex-col-reverse sm:flex-row">
-							<AlertDialog.Cancel class="min-h-11">{m.common_cancel()}</AlertDialog.Cancel>
-							<AlertDialog.Action
-								class="min-h-11 bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
-								disabled={isDeleting || cooldown.active}
-								onclick={deleteUser}
-							>
-								{#if cooldown.active}
-									{m.common_waitSeconds({ seconds: cooldown.remaining })}
-								{:else}
-									{#if isDeleting}
-										<Loader2 class="me-2 h-4 w-4 animate-spin" />
-									{/if}
-									{m.common_delete()}
-								{/if}
-							</AlertDialog.Action>
-						</AlertDialog.Footer>
-					</AlertDialog.Content>
-				</AlertDialog.Root>
-			</div>
-		</Card.Content>
-	</Card.Root>
+				</div>
+			</Card.Content>
+		</Card.Root>
+	</div>
 {/if}

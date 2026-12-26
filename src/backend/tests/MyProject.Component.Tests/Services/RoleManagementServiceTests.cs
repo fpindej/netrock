@@ -1109,6 +1109,56 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SetPermissions_OverlappingReplacementsOfEmptyRole_ConflictOnRoleStamp()
+    {
+        SeedCallerAsAdmin(AppPermissions.Users.View);
+        var role = SetupCustomRole();
+        await using var other = TestDbContextFactory.Create(_databaseName, _databaseRoot);
+        var competing = await other.Roles.SingleAsync(r => r.Id == role.Id);
+
+        var result = await _sut.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([AppPermissions.Users.View], []), _callerId);
+        Assert.True(result.IsSuccess);
+
+        // A writer that read the same role before the commit cannot commit its stale token.
+        competing.ConcurrencyStamp = Guid.NewGuid().ToString();
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => other.SaveChangesAsync());
+        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+    }
+
+    [Fact]
+    public async Task SetPermissions_TwoEditorsStartingEmpty_RejectsSecondReplacement()
+    {
+        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
+        var role = SetupCustomRole();
+        var first = await _sut.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([AppPermissions.Users.View], []), _callerId);
+        Assert.True(first.IsSuccess);
+
+        var holder = AddUser(role.Id);
+        var second = await _sut.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([AppPermissions.Users.Manage], []), _callerId);
+
+        Assert.Equal(ErrorMessages.Roles.PermissionsUpdateConflict, second.Error);
+        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        AssertNotRotated(holder);
+        await AssertNotEvicted(holder);
+        Assert.False(_dbContext.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task SetPermissions_ExpectedGrantsIgnoreOrderingAndInertClaims()
+    {
+        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
+        var role = SetupCustomRole(AppPermissions.Users.View, "obsolete", AppPermissions.Users.Manage);
+        var result = await _sut.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([], [AppPermissions.Users.Manage, AppPermissions.Users.View]), _callerId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(StoredPermissionsOf(role.Id));
+    }
+
+    [Fact]
     public async Task SetPermissions_SeveralHoldersChangingConcurrently_CommitsOnce()
     {
         // More holder conflicts than the change has attempts, each on a different holder. The

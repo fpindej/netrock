@@ -191,7 +191,7 @@
 						roleName={data.role.name}
 						{cooldown}
 						blocked={!editor.canDelete}
-						permissionsDirty={permissionsDirty && editor.canEditPermissions}
+						{permissionsDirty}
 						userCount={data.role.userCount}
 					/>
 				</div>

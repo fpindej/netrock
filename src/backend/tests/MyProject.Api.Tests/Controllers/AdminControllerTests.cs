@@ -1397,14 +1397,15 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     public async Task SetRolePermissions_PermissionsUpdateConflict_Returns400WithCode()
     {
         var roleId = Guid.NewGuid();
-        _factory.RoleManagementService.SetRolePermissionsAsync(roleId, Arg.Any<SetRolePermissionsInput>(),
+        _factory.RoleManagementService.SetRolePermissionsAsync(roleId,
+                Arg.Is<SetRolePermissionsInput>(input => input.ExpectedPermissions != null && input.ExpectedPermissions.Count == 0),
                 Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Result.Failure(ErrorMessages.Roles.PermissionsUpdateConflict));
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
                 TestAuth.WithPermissions(AppPermissions.Roles.Manage),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                JsonContent.Create(new { Permissions = new[] { "users.view" }, ExpectedPermissions = Array.Empty<string>() })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Roles.PermissionsUpdateConflict);
     }

@@ -94,7 +94,14 @@
 					<p class="text-sm text-muted-foreground" role="status">
 						{m.home_pending({ count: data.users.totalCount })}
 					</p>
-					<Button variant="link" href={resolve('admin/users')} class="min-h-11">
+					<Button
+						variant="link"
+						href={resolve('admin/users') +
+							(data.search
+								? '?' + new SvelteURLSearchParams({ search: data.search }).toString()
+								: '')}
+						class="min-h-11"
+					>
 						{m.admin_users_showAll()}
 					</Button>
 				</div>
@@ -103,6 +110,9 @@
 					{m.admin_users_totalUsers({ count: data.users.totalCount })}
 				</p>{/if}
 		</div>
+		{#if data.pending && canManageUsers && data.users.totalCount > 0}
+			<p class="px-4 pt-3 text-sm text-muted-foreground">{m.admin_userDetail_invitationHelp()}</p>
+		{/if}
 		<Card.Content class="p-0">
 			<UserTable users={data.users.items} {piiMasked} />
 		</Card.Content>

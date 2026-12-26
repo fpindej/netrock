@@ -90,10 +90,6 @@ export async function submitRolePlacement(
 		await refreshAll();
 		return { status: 'gone', message };
 	}
-	if (response.status === 403) {
-		await refreshAll();
-		return { status: 'stale', message, options: [] };
-	}
 	if (![409, 412].includes(response.status) && (code === null || !STALE_PLACEMENT_CODES.has(code)))
 		return { status: 'failed', message };
 	const [options] = await Promise.all([loadRolePlacements(roleId), refreshAll()]);

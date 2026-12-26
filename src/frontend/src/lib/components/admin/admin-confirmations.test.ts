@@ -279,3 +279,25 @@ describe('lost access and stale assignments', () => {
 		expect(goto).not.toHaveBeenCalled();
 	});
 });
+
+it('blocks even a previously opened delete confirmation with permission edits', async () => {
+	const request = vi.spyOn(browserClient, 'DELETE');
+	const show = () =>
+		render(RoleDeleteSection, {
+			props: { roleId: 'r', roleName: 'Reviewer', cooldown, permissionsDirty: true }
+		}).body;
+	const dialog = await openDialog(show, 0);
+	expect(show()).toContain('Save or discard permission changes');
+	expect(dialog.isActionDisabled()).toBe(true);
+	const { onclick } = mocks.actions.at(-1) as ActionProps;
+	await (onclick as unknown as () => Promise<void>)();
+	expect(request).not.toHaveBeenCalled();
+});
+
+it('keeps recovery controls outside the destructive group', () => {
+	const [access, danger] = account({ ...USER, isLockedOut: true }).split('Danger Zone');
+	expect(access).toContain('Unlock Account');
+	expect(access).toContain('Send Password Reset');
+	expect(danger).toContain('Delete Account');
+	expect(danger).not.toContain('invitation');
+});

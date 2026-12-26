@@ -186,14 +186,13 @@ describe('submitRolePlacement', () => {
 		expect(refreshAll).not.toHaveBeenCalled();
 	});
 
-	it('clears rejected options when the operator loses access', async () => {
+	it('shows a forbidden move inline and keeps the places available', async () => {
 		PUT.mockResolvedValue(problem(403, 'roles_target_permissions_unheld'));
 		await expect(submitRolePlacement(ROLE_ID, JOIN_SUPPORT, cooldown)).resolves.toEqual({
-			status: 'stale',
-			options: [],
+			status: 'failed',
 			message: 'You cannot manage a role that has permissions you do not hold.'
 		});
-		expect(refreshAll).toHaveBeenCalledOnce();
+		expect(refreshAll).not.toHaveBeenCalled();
 		expect(GET).not.toHaveBeenCalled();
 	});
 
