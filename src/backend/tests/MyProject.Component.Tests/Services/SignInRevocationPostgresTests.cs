@@ -44,12 +44,19 @@ public class SignInRevocationPostgresTests
     public enum Revocation
     {
         PasswordChange,
-        AdminLock
+        AdminLock,
+
+        /// <summary>Too many failed attempts: later sign-ins are blocked, but existing sessions stay.</summary>
+        FailedAttemptsLock,
+
+        /// <summary>Logout: the account itself does not change until the security stamp rotates.</summary>
+        SessionsOnly
     }
 
     [PostgresTheory]
     [InlineData(Revocation.PasswordChange)]
     [InlineData(Revocation.AdminLock)]
+    [InlineData(Revocation.FailedAttemptsLock)]
     public async Task Login_SessionsRevokedBeforeTokensAreSaved_IsRejected(Revocation revocation)
     {
         await using var database = await CreateDatabaseAsync(twoFactorEnabled: false);
@@ -67,6 +74,7 @@ public class SignInRevocationPostgresTests
     [PostgresTheory]
     [InlineData(Revocation.PasswordChange)]
     [InlineData(Revocation.AdminLock)]
+    [InlineData(Revocation.FailedAttemptsLock)]
     public async Task TwoFactorLogin_SessionsRevokedBeforeTokensAreSaved_IsRejected(Revocation revocation)
     {
         await using var database = await CreateDatabaseAsync();
@@ -121,7 +129,7 @@ public class SignInRevocationPostgresTests
         var readyToSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var tokensInvalidated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // The sign-in passes every check before the lock, then saves its tokens between the two revocation steps
+        // The sign-in saves its tokens after the first invalidation, just before the stamp rotates
         var signIn = Task.Run(async () =>
         {
             var hold = BeforeSaveOf<RefreshToken>(async () =>
@@ -141,16 +149,49 @@ public class SignInRevocationPostgresTests
             tokensInvalidated.SetResult();
             await signIn;
         });
-        await RevokeAsync(database, Revocation.AdminLock, rotation);
+        await RevokeAsync(database, Revocation.SessionsOnly, rotation);
 
         Assert.True(rotation.Ran);
-        await signIn;
+        Assert.True(await signIn);
         await AssertNoLiveSessionAsync(database);
+        await using var verify = database.CreateContext();
+        Assert.Single(await verify.RefreshTokens.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Login_ChallengeSavedJustBeforeTheStampRotates_IsClosed()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var rotation = new RunOnceBeforeSaveInterceptor(IsStampRotation,
+            async () => Assert.True((await RunAsync(database, sut => sut.Login(Email, Password))).IsSuccess));
+
+        await RevokeAsync(database, Revocation.SessionsOnly, rotation);
+
+        Assert.True(rotation.Ran);
+        await using var verify = database.CreateContext();
+        Assert.True((await verify.TwoFactorChallenges.SingleAsync()).IsUsed);
+    }
+
+    [PostgresFact]
+    public async Task Login_AccountDeletedBeforeTokensAreSaved_IsRejected()
+    {
+        await using var database = await CreateDatabaseAsync(twoFactorEnabled: false);
+        var delete = BeforeSaveOf<RefreshToken>(async () =>
+        {
+            await using var other = database.CreateContext();
+            await other.Users.ExecuteDeleteAsync();
+        });
+
+        var result = await RunAsync(database, sut => sut.Login(Email, Password), delete);
+
+        Assert.True(delete.Ran);
+        Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, result.Error);
     }
 
     [PostgresTheory]
     [InlineData(Revocation.PasswordChange)]
     [InlineData(Revocation.AdminLock)]
+    [InlineData(Revocation.FailedAttemptsLock)]
     public async Task Login_SessionsRevokedBeforeChallengeIsSaved_IssuesNoChallenge(Revocation revocation)
     {
         await using var database = await CreateDatabaseAsync();
@@ -178,6 +219,8 @@ public class SignInRevocationPostgresTests
 
         Assert.Equal(ErrorMessages.TwoFactor.ChallengeNotFound, result.Error);
         await AssertNoLiveSessionAsync(database);
+        await AssertAuditedAsync(database, AuditActions.TwoFactorLoginFailure, AuditActions.TwoFactorLoginSuccess,
+            "challenge_already_used");
     }
 
     [PostgresFact]
@@ -208,16 +251,23 @@ public class SignInRevocationPostgresTests
         using var userManager = new ScriptedUserManager(context);
         var user = await context.Users.SingleAsync();
 
-        if (revocation == Revocation.AdminLock)
+        if (revocation == Revocation.PasswordChange)
         {
-            Assert.True((await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddYears(100))).Succeeded);
-            await context.RevokeUserSessionsAsync(user.Id, Substitute.For<HybridCache>(), NullLogger.Instance);
+            var result = await CreateService(userManager, context, user.Id)
+                .ChangePasswordAsync(new ChangePasswordInput(Password, NewPassword));
+            Assert.True(result.IsSuccess);
             return;
         }
 
-        var result = await CreateService(userManager, context, user.Id)
-            .ChangePasswordAsync(new ChangePasswordInput(Password, NewPassword));
-        Assert.True(result.IsSuccess);
+        if (revocation != Revocation.SessionsOnly)
+        {
+            Assert.True((await userManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddYears(100))).Succeeded);
+        }
+
+        if (revocation != Revocation.FailedAttemptsLock)
+        {
+            await context.RevokeUserSessionsAsync(user.Id, Substitute.For<HybridCache>(), NullLogger.Instance);
+        }
     }
 
     private async Task<Result<T>> RunAsync<T>(IdentityPostgresDatabase database,
@@ -300,10 +350,12 @@ public class SignInRevocationPostgresTests
         Assert.Empty(await verify.TwoFactorChallenges.Where(challenge => !challenge.IsUsed).ToListAsync());
     }
 
-    private static async Task AssertAuditedAsync(IdentityPostgresDatabase database, string failures, string successes)
+    private static async Task AssertAuditedAsync(IdentityPostgresDatabase database, string failures, string successes,
+        string reason = "account_changed")
     {
         await using var verify = database.CreateContext();
-        Assert.Equal(1, await verify.AuditEvents.CountAsync(auditEvent => auditEvent.Action == failures));
+        var failure = await verify.AuditEvents.SingleAsync(auditEvent => auditEvent.Action == failures);
+        Assert.Contains(reason, failure.Metadata);
         Assert.Equal(0, await verify.AuditEvents.CountAsync(auditEvent => auditEvent.Action == successes));
     }
 }

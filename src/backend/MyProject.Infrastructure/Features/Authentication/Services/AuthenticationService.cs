@@ -51,7 +51,7 @@ internal class AuthenticationService(
     /// <summary>
     /// Audit reason for a sign-in that was accepted but issued nothing, because the account changed meanwhile.
     /// </summary>
-    private const string AccountChangedReason = "account_changed";
+    internal const string AccountChangedReason = "account_changed";
 
     /// <summary>
     /// Hash of a random throwaway password, computed lazily on first use with the
@@ -145,7 +145,7 @@ internal class AuthenticationService(
                 IsRememberMe = rememberMe
             };
 
-            if (!await dbContext.TrySaveIssuedAsync(user, challenge))
+            if (!await dbContext.TrySaveIssuedAsync(user, challenge, timeProvider.GetUtcNow()))
             {
                 return await RejectChangedAccountAsync();
             }
@@ -169,8 +169,8 @@ internal class AuthenticationService(
             ChallengeToken: null,
             RequiresTwoFactor: false));
 
-        // The password was correct when it was checked, but the sessions were revoked (or the user's roles changed)
-        // since then. The answer is the one a retry with an old password gets.
+        // The password was correct when it was checked, but the account changed since then. The answer is the one a
+        // retry with an old password gets.
         async Task<Result<LoginOutput>> RejectChangedAccountAsync()
         {
             await auditService.LogAsync(AuditActions.LoginFailure, userId: user.Id,
@@ -703,6 +703,13 @@ internal class AuthenticationService(
         var hashedToken = HashHelper.Sha256(plainToken);
         var challenge = await dbContext.TwoFactorChallenges
             .FirstOrDefaultAsync(c => c.Token == hashedToken, cancellationToken);
+
+        if (challenge is { IsUsed: true })
+        {
+            // Also after a revocation closed the challenge: whoever holds it knew the password
+            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
+                metadata: JsonSerializer.Serialize(new { reason = "challenge_already_used" }), ct: CancellationToken.None);
+        }
 
         // Ends because a conflict means the challenge was deleted, used, or got closer to the limit
         while (true)

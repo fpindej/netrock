@@ -28,8 +28,8 @@ internal interface ITokenSessionService
     /// <param name="useCookies">Whether to set authentication cookies on the response.</param>
     /// <param name="rememberMe">Whether to use persistent (remember-me) token lifetimes.</param>
     /// <returns>
-    /// The generated access and refresh tokens, or <c>null</c> when the user's security stamp changed (or the user was
-    /// deleted) since <paramref name="user"/> was read. No session then exists, and the caller must reject the sign-in.
+    /// The generated access and refresh tokens, or <c>null</c> when the user was locked or deleted, or their
+    /// security stamp changed, since <paramref name="user"/> was read. No session then exists, and the caller must reject the sign-in.
     /// </returns>
     /// <remarks>Deliberately not cancellable: the sign-in was already accepted.</remarks>
     Task<AuthenticationOutput?> GenerateTokensAsync(ApplicationUser user, bool useCookies, bool rememberMe);
@@ -123,7 +123,7 @@ internal class TokenSessionService(
             IsPersistent = rememberMe
         };
 
-        if (!await dbContext.TrySaveIssuedAsync(user, refreshTokenEntity))
+        if (!await dbContext.TrySaveIssuedAsync(user, refreshTokenEntity, utcNow))
         {
             logger.LogWarning("Sign-in of user {TargetUserId} rejected: the account changed while it was in progress",
                 user.Id);

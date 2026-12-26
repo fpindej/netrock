@@ -32,7 +32,7 @@ public class AuthController(
     /// </remarks>
     /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. If the account has two-factor authentication enabled, requiresTwoFactor is true instead, accessToken and refreshToken are empty strings, challengeToken carries the token for POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery, and no authentication cookies are set</response>
     /// <response code="400">If validation fails (validation_failed)</response>
-    /// <response code="401">If the username or password is wrong or the account is locked out (auth_login_invalid_credentials). A locked account gets the same response whether the password is right or wrong, and repeated failures lock it temporarily and email its owner</response>
+    /// <response code="401">If the username or password is wrong, the account is locked out, or it changed while signing in (auth_login_invalid_credentials). A locked account gets the same response whether the password is right or wrong, and repeated failures lock it temporarily and email its owner</response>
     [HttpPost("login")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(typeof(AuthenticationResponse), StatusCodes.Status200OK)]
