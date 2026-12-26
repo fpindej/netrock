@@ -408,6 +408,8 @@ public class AuthenticationOptionsValidationTests
 
     [Theory]
     [InlineData("sub")]
+    [InlineData("nameid")]
+    [InlineData(System.Security.Claims.ClaimTypes.NameIdentifier)]
     [InlineData("email")]
     [InlineData("jti")]
     [InlineData("sid")]

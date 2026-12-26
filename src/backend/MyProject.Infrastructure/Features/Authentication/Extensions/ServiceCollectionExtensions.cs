@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -227,19 +228,22 @@ public static class ServiceCollectionExtensions
     /// </summary>
     internal static async Task ValidateSecurityStampAsync(TokenValidatedContext context, string securityStampClaimType)
     {
-        var stampClaim = context.Principal?.FindFirstValue(securityStampClaimType);
-        if (string.IsNullOrEmpty(stampClaim))
+        var principal = context.Principal;
+        if (principal is null || SingleClaimValue(principal, securityStampClaimType) is not { Length: > 0 } stampClaim)
         {
-            // Fail closed: every token issued by this API carries the stamp claim,
-            // so a token without it is stale or forged and must be rejected.
-            context.Fail("Missing security stamp claim.");
+            context.Fail("Missing or ambiguous security stamp claim.");
             return;
         }
 
-        var userIdClaim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdClaim, out var userId) || userId == Guid.Empty)
+        if (!Guid.TryParse(SingleClaimValue(principal, ClaimTypes.NameIdentifier), out var userId) || userId == Guid.Empty)
         {
-            context.Fail("Invalid user identifier.");
+            context.Fail("Invalid or ambiguous user identifier.");
+            return;
+        }
+
+        if (!HasValidSessionClaim(principal))
+        {
+            context.Fail("Invalid or ambiguous session identifier.");
             return;
         }
 
@@ -259,5 +263,55 @@ public static class ServiceCollectionExtensions
         {
             context.Fail("Security stamp has changed.");
         }
+    }
+
+    // Legacy families may omit sid. Check aliases explicitly because the bearer
+    // handler uses case-sensitive lookup while other principal implementations may not.
+    private static bool HasValidSessionClaim(ClaimsPrincipal principal)
+    {
+        var found = false;
+        foreach (var claim in principal.Claims)
+        {
+            if (claim.Type.Equals(ClaimTypes.Sid, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (!claim.Type.Equals(JwtRegisteredClaimNames.Sid, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (found || claim.Type != JwtRegisteredClaimNames.Sid
+                || !Guid.TryParseExact(claim.Value, "D", out var sessionId) || sessionId == Guid.Empty)
+            {
+                return false;
+            }
+
+            found = true;
+        }
+
+        return true;
+    }
+
+    private static string? SingleClaimValue(ClaimsPrincipal principal, string type)
+    {
+        string? value = null;
+        foreach (var claim in principal.Claims)
+        {
+            if (!claim.Type.Equals(type, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (value is not null || claim.Type != type)
+            {
+                return null;
+            }
+
+            value = claim.Value;
+        }
+
+        return value;
     }
 }
