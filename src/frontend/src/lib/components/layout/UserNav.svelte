@@ -89,14 +89,9 @@
 					/>
 				</Button>
 			{:else}
-				<Button
-					variant="ghost"
-					size="icon"
-					class="min-h-11 min-w-11 rounded-full"
-					aria-label={m.nav_accountMenu()}
-					{...props}
-				>
+				<Button variant="ghost" size="icon" class="min-h-11 min-w-11 rounded-full" {...props}>
 					{@render avatar(false)}
+					<span class="sr-only">{m.nav_accountMenu()}</span>
 				</Button>
 			{/if}
 		{/snippet}
