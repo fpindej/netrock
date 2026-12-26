@@ -1479,6 +1479,8 @@ export interface components {
 			/** @description The error message if the execution failed, or null on success. */
 			error?: null | string;
 		};
+		/** @enum {string} */
+		JobRunOutcome: 'NeverRun' | 'Running' | 'Succeeded' | 'Retrying' | 'Failed' | 'Unknown';
 		/** @description Paginated response containing a list of audit events. */
 		ListAuditEventsResponse: {
 			/** @description The audit events for the current page. */
@@ -1643,8 +1645,24 @@ export interface components {
 			 * @description The last execution time, or null if never executed.
 			 */
 			lastExecution?: null | string;
-			/** @description The status of the most recent execution. */
+			/**
+			 * @description The scheduler's current state name for the latest run (e.g. "Succeeded", "Scheduled"), or null if there is none.
+			 *     It is not the outcome: a failed attempt reads "Scheduled" while its retry is pending, and "Failed" only once no
+			 *     retry is left. Use lastRunOutcome to tell whether the job is failing.
+			 */
 			lastStatus?: null | string;
+			/**
+			 * @description How the latest run went, retries included: NeverRun, Running (executing, or its first attempt is queued),
+			 *     Succeeded, Retrying (the last attempt failed and a retry is pending), Failed (no retry is left) or Unknown (the
+			 *     result is no longer stored). Independent of isPaused. Treat a value you do not know as Unknown.
+			 */
+			lastRunOutcome: components['schemas']['JobRunOutcome'];
+			/**
+			 * Format: date-time
+			 * @description When the pending retry is due. Can be null while lastRunOutcome is Retrying, for example when the retry is
+			 *     already queued. Always null for every other outcome.
+			 */
+			nextRetryAt?: null | string;
 			/** @description Whether the job is currently paused. */
 			isPaused: boolean;
 			/**
@@ -1671,8 +1689,24 @@ export interface components {
 			 * @description The last execution time, or null if never executed.
 			 */
 			lastExecution?: null | string;
-			/** @description The status of the most recent execution. */
+			/**
+			 * @description The scheduler's current state name for the latest run (e.g. "Succeeded", "Scheduled"), or null if there is none.
+			 *     It is not the outcome: a failed attempt reads "Scheduled" while its retry is pending, and "Failed" only once no
+			 *     retry is left. Use lastRunOutcome to tell whether the job is failing.
+			 */
 			lastStatus?: null | string;
+			/**
+			 * @description How the latest run went, retries included: NeverRun, Running (executing, or its first attempt is queued),
+			 *     Succeeded, Retrying (the last attempt failed and a retry is pending), Failed (no retry is left) or Unknown (the
+			 *     result is no longer stored). Independent of isPaused. Treat a value you do not know as Unknown.
+			 */
+			lastRunOutcome: components['schemas']['JobRunOutcome'];
+			/**
+			 * Format: date-time
+			 * @description When the pending retry is due. Can be null while lastRunOutcome is Retrying, for example when the retry is
+			 *     already queued. Always null for every other outcome.
+			 */
+			nextRetryAt?: null | string;
 			/** @description Whether the job is currently paused. */
 			isPaused: boolean;
 			/**

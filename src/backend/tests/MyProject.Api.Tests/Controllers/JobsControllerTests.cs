@@ -10,6 +10,8 @@ namespace MyProject.Api.Tests.Controllers;
 
 public class JobsControllerTests : IClassFixture<CustomWebApplicationFactory>, IDisposable
 {
+    private static readonly DateTimeOffset NextRetryAt = new(2025, 6, 15, 12, 0, 30, TimeSpan.Zero);
+
     private readonly CustomWebApplicationFactory _factory;
     private readonly HttpClient _client;
 
@@ -39,7 +41,7 @@ public class JobsControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         _factory.JobManagementService.GetRecurringJobsAsync()
             .Returns(new List<RecurringJobOutput>
             {
-                new("cleanup-job", "0 0 * * *", null, null, null, false, null)
+                new("cleanup-job", "0 0 * * *", null, null, "Scheduled", JobRunOutcome.Retrying, NextRetryAt, false, null)
             });
 
         var response = await _client.SendAsync(
@@ -51,6 +53,9 @@ public class JobsControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.Single(body);
         Assert.Equal("cleanup-job", body[0].Id);
         Assert.Equal("0 0 * * *", body[0].Cron);
+        Assert.Equal("Scheduled", body[0].LastStatus);
+        Assert.Equal("Retrying", body[0].LastRunOutcome);
+        Assert.Equal(NextRetryAt, body[0].NextRetryAt);
     }
 
     [Fact]
@@ -81,7 +86,8 @@ public class JobsControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     {
         _factory.JobManagementService.GetRecurringJobDetailAsync("test-job")
             .Returns(Result<RecurringJobDetailOutput>.Success(
-                new RecurringJobDetailOutput("test-job", "0 * * * *", null, null, null, false, null, [])));
+                new RecurringJobDetailOutput(
+                    "test-job", "0 * * * *", null, null, "Scheduled", JobRunOutcome.Retrying, NextRetryAt, false, null, [])));
 
         var response = await _client.SendAsync(
             Get("/api/v1/admin/jobs/test-job", TestAuth.WithPermissions(AppPermissions.Jobs.View)));
@@ -91,6 +97,9 @@ public class JobsControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.NotNull(body);
         Assert.Equal("test-job", body.Id);
         Assert.Equal("0 * * * *", body.Cron);
+        Assert.Equal("Scheduled", body.LastStatus);
+        Assert.Equal("Retrying", body.LastRunOutcome);
+        Assert.Equal(NextRetryAt, body.NextRetryAt);
     }
 
     [Fact]

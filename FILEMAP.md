@@ -18,6 +18,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `CookieNames` | `REFRESH_TOKEN_COOKIE` in `#lib/auth/index.ts` (repeats the literal cookie name) |
 | `RoleScope` | Stored in `Roles.Scope`; literals in `isPlatformScope` (`#lib/utils/roles.ts`) and `adminRoutes`; a new value needs a place in `adminScopes` (`#lib/config/routes.ts`, not checked for completeness) |
 | `RoleLockReason`, `RolePlacementLockReason`, `RoleAssignmentLockReason`, `UserHierarchyRelation` | Serialized by name into a closed OpenAPI enum: a new value affects clients. Copy in `role-ladder.ts`, `role-placement.ts` and `role-assignment.ts` (`#lib/utils/`), `admin_roles_reason*` keys |
+| `JobRunOutcome` | Serialized by name into a closed OpenAPI enum: a new value affects clients. Restated in the `LastRunOutcome` docs of both job responses (reach the spec); label and badge in `#lib/utils/jobs.ts` fall back to unknown |
 | `AuditAuthorityScopes`, `AuditTargetTypes` | Stored in `audit.AuditEvents`, so existing values are frozen. `HIDDEN_METADATA_KEYS` in `#lib/utils/audit.ts` repeats the `authorityScope` key; a new target type needs `AUDIT_TARGET_TYPES` and an `audit_targetType_*` label there |
 | `LogPropertyNames`, `ActorScopes` | Nothing to update: external log queries filter on these names and values, so they are frozen |
 | `AuthenticationMetrics`, `JobMetrics` (names, tag keys and values) | The metrics table in `docs/security.md`. External dashboards and alerts query them, so they are frozen |

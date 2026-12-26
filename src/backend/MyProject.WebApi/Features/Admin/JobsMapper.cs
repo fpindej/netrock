@@ -18,6 +18,8 @@ internal static class JobsMapper
         NextExecution = output.NextExecution,
         LastExecution = output.LastExecution,
         LastStatus = output.LastStatus,
+        LastRunOutcome = output.LastRunOutcome,
+        NextRetryAt = output.NextRetryAt,
         IsPaused = output.IsPaused,
         CreatedAt = output.CreatedAt
     };
@@ -32,6 +34,8 @@ internal static class JobsMapper
         NextExecution = output.NextExecution,
         LastExecution = output.LastExecution,
         LastStatus = output.LastStatus,
+        LastRunOutcome = output.LastRunOutcome,
+        NextRetryAt = output.NextRetryAt,
         IsPaused = output.IsPaused,
         CreatedAt = output.CreatedAt,
         ExecutionHistory = output.ExecutionHistory.Select(e => e.ToResponse()).ToList()
