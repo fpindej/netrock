@@ -3,8 +3,8 @@ import { createWidgetResource, type WidgetResource } from '#lib/state';
 import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
 import type { AdminRole, AuditEventPage, Job, OAuthProviderConfig, User } from '#lib/types';
 
-/** Rows in a Home list card. */
-export const HOME_LIST_ROWS = 4;
+/** Fetch a bounded window before grouping repeated sign-ins. */
+export const HOME_LIST_ROWS = 12;
 
 /**
  * The data behind Home. Each resource loads on first use and retries on its own, and one the user

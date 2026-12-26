@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PageHeader } from '#lib/components/common';
+	import { PageHeader, WorkspaceGrid } from '#lib/components/common';
 	import { ProfileForm, AccountDetails } from '#lib/components/profile';
 	import type { PageData } from './$types';
 	import * as m from '#lib/paraglide/messages';
@@ -12,10 +12,11 @@
 	<meta name="description" content={m.meta_profile_description()} />
 </svelte:head>
 
-<div class="@container space-y-6">
-	<PageHeader title={m.profile_title()} description={m.profile_description()} />
-	<div class="grid items-start gap-5 @min-[56rem]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-		<ProfileForm user={data.user} />
-		<AccountDetails user={data.user} />
-	</div>
-</div>
+<WorkspaceGrid>
+	{#snippet header()}<PageHeader
+			title={m.profile_title()}
+			description={m.profile_description()}
+		/>{/snippet}
+	{#snippet primary()}<ProfileForm user={data.user} />{/snippet}
+	{#snippet secondary()}<AccountDetails user={data.user} />{/snippet}
+</WorkspaceGrid>

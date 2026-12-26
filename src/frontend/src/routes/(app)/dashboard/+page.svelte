@@ -1,13 +1,22 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { ArrowRight } from '@lucide/svelte';
+	import { WorkspaceGrid } from '#lib/components/common';
+	import {
+		shortcutsState,
+		getShortcutSymbol,
+		ShortcutAction
+	} from '#lib/state/shortcuts.svelte.ts';
+	import { adminPageNav } from '#lib/components/layout';
+	import { ArrowRight, Search, UserRound, Shield, History, Clock } from '@lucide/svelte';
 	import { adminRoutes, getAdminSections, routes } from '#lib/config';
 	import {
 		createDashboardResources,
 		getDashboardResourceKey,
 		formatHomeDate,
 		getDayPart,
+		upcomingJobs,
+		formatNextRun,
 		RecentActivity
 	} from '#lib/components/dashboard';
 	import * as Card from '#lib/components/ui/card';
@@ -41,6 +50,26 @@
 		afternoon: m.home_afternoon,
 		evening: m.home_evening
 	};
+	function jobLabel(id: string) {
+		switch (id) {
+			case 'expired-refresh-token-cleanup':
+				return m.home_refreshCleanup();
+			case 'expired-email-token-cleanup':
+				return m.home_emailCleanup();
+			case 'expired-two-factor-challenge-cleanup':
+				return m.home_twoFactorCleanup();
+			default:
+				return id;
+		}
+	}
+	let upcoming = $derived(now ? upcomingJobs(resources.jobs.data ?? [], now) : []);
+	const hints = {
+		jobs: m.home_jobHint,
+		audit: m.home_auditHint,
+		oauthProviders: m.home_providerHint,
+		users: m.home_usersHint,
+		roles: m.home_rolesHint
+	};
 	const labels = {
 		jobs: m.home_jobs,
 		audit: m.home_audit,
@@ -52,12 +81,29 @@
 		audience
 			? audience.pages.map((page) => ({
 					label: labels[page](),
+					icon: adminPageNav[page].icon,
+					hint: hints[page](),
 					href: adminRoutes[page].path
 				}))
 			: [
-					{ label: m.home_edit(), href: routes.profile },
-					{ label: m.home_security(), href: `${routes.settings}#security` as const },
-					{ label: m.home_activity(), href: `${routes.settings}#activity` as const }
+					{
+						label: m.home_edit(),
+						icon: UserRound,
+						hint: m.home_profileHint(),
+						href: routes.profile
+					},
+					{
+						label: m.home_security(),
+						icon: Shield,
+						hint: m.home_securityHint(),
+						href: `${routes.settings}#security` as const
+					},
+					{
+						label: m.home_activity(),
+						icon: History,
+						hint: m.home_activityHint(),
+						href: `${routes.settings}#activity` as const
+					}
 				]
 	);
 	let summary = $derived(
@@ -95,71 +141,109 @@
 	</Card.Root>
 {/snippet}
 
-<div class="max-w-[76rem]">
-	<header class="mb-7 sm:mb-9">
-		{#if now}
-			<p class="text-sm text-muted-foreground">{formatHomeDate(now)}</p>
-			<h1
-				class="mt-2 mb-1 text-[1.75rem] leading-tight font-bold tracking-[-0.035em] wrap-anywhere sm:text-[2rem]"
-			>
-				{greetings[getDayPart(now)]()}{#if user.firstName}{m.home_name({
-						name: user.firstName
-					})}{/if}
-			</h1>
-		{:else}
-			<div class="h-[4.5rem]" aria-hidden="true"></div>
-		{/if}
-		<p class="text-sm text-muted-foreground">
-			{#if user.emailConfirmed && !user.twoFactorEnabled}<a
-					class="hover:underline"
-					href={resolve(`${routes.settings}#security`)}
-				>
-					{summary}
-				</a>{:else}{summary}{/if}
-		</p>
-	</header>
-	<dl class="mb-3 grid auto-cols-fr grid-flow-col grid-rows-[auto_auto] gap-x-2 sm:mb-4 sm:gap-x-4">
-		{#if audience}
-			{#each audience.pages as page (page)}
-				{#if page === 'jobs'}
-					{@render figure(m.home_recurring(), resources.jobs.data?.length, resources.jobs)}
-					{@render figure(
-						m.home_paused(),
-						resources.jobs.data?.filter((job) => job.isPaused).length,
-						resources.jobs
-					)}
-				{:else if page === 'oauthProviders'}
-					{@render figure(
-						m.home_active(),
-						resources.oauthProviders.data?.filter((provider) => provider.isEnabled).length,
-						resources.oauthProviders
-					)}
-				{:else if page === 'users'}
-					{@render figure(m.nav_adminUsers(), resources.users.data?.totalCount, resources.users)}
-				{:else if page === 'roles'}
-					{@render figure(m.nav_adminRoles(), resources.roles.data?.length, resources.roles)}
-				{:else if audience.pages.length === 1}
-					{@render figure(
-						m.nav_adminAudit(),
-						resources.recentAudit.data?.totalCount,
-						resources.recentAudit
-					)}
+<WorkspaceGrid alignPanels>
+	{#snippet header()}
+		<header class="flex items-center justify-between gap-6">
+			<div class="min-w-0">
+				{#if now}
+					<p class="text-sm text-muted-foreground">{formatHomeDate(now)}</p>
+					<h1
+						class="mt-2 mb-1 text-[1.75rem] leading-tight font-bold tracking-[-0.035em] wrap-anywhere sm:text-[2rem]"
+					>
+						{greetings[getDayPart(now)]()}{#if user.firstName}{m.home_name({
+								name: user.firstName
+							})}{/if}
+					</h1>
+				{:else}
+					<div class="h-[4.5rem]" aria-hidden="true"></div>
 				{/if}
-			{/each}
-		{:else}
-			{@render figure(
-				m.nav_profile(),
-				user.firstName && user.lastName ? m.home_complete() : m.home_incomplete()
-			)}
-			{@render figure(m.home_signin(), user.twoFactorEnabled ? m.home_on() : m.home_off())}
-			{@render figure(m.home_email(), user.emailConfirmed ? m.home_yes() : m.home_no())}
-		{/if}
-	</dl>
-	<div class="grid gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+				<p class="text-sm text-muted-foreground">
+					{#if user.emailConfirmed && !user.twoFactorEnabled}<a
+							class="text-primary hover:underline"
+							href={resolve(`${routes.settings}#security`)}
+						>
+							{summary}
+						</a>{:else}{summary}{/if}
+				</p>
+			</div>
+			<button
+				class="hidden min-h-11 shrink-0 items-center gap-3 rounded-full border bg-card px-4 text-sm text-muted-foreground shadow-card hover:border-primary md:flex"
+				onclick={() => (shortcutsState.isCommandPaletteOpen = true)}
+			>
+				<Search class="size-4 text-primary" />{m.home_search()}<kbd
+					class="rounded-md bg-muted px-1.5 py-1 text-xs"
+				>
+					{getShortcutSymbol(ShortcutAction.CommandPalette)}
+				</kbd>
+			</button>
+		</header>
+		<dl class="grid auto-cols-fr grid-flow-col grid-rows-[auto_auto] gap-x-2 sm:gap-x-5">
+			{#if audience}
+				{#each audience.pages as page (page)}
+					{#if page === 'jobs'}
+						{@render figure(m.home_recurring(), resources.jobs.data?.length, resources.jobs)}
+						{#if !shared}{@render figure(
+								m.home_paused(),
+								resources.jobs.data?.filter((job) => job.isPaused).length,
+								resources.jobs
+							)}{/if}
+					{:else if page === 'oauthProviders'}
+						{@render figure(
+							m.home_active(),
+							resources.oauthProviders.data?.filter((provider) => provider.isEnabled).length,
+							resources.oauthProviders
+						)}
+					{:else if page === 'users'}
+						{@render figure(m.nav_adminUsers(), resources.users.data?.totalCount, resources.users)}
+					{:else if page === 'roles'}
+						{@render figure(m.nav_adminRoles(), resources.roles.data?.length, resources.roles)}
+					{:else}
+						{@render figure(
+							m.home_events(),
+							resources.recentAudit.data?.totalCount,
+							resources.recentAudit
+						)}
+					{/if}
+				{/each}
+			{:else}
+				{@render figure(
+					m.nav_profile(),
+					user.firstName && user.lastName ? m.home_complete() : m.home_incomplete()
+				)}
+				{@render figure(m.home_signin(), user.twoFactorEnabled ? m.home_on() : m.home_off())}
+				{@render figure(m.home_email(), user.emailConfirmed ? m.home_yes() : m.home_no())}
+			{/if}
+		</dl>
+	{/snippet}
+	{#snippet primary()}
 		<Card.Root class="min-w-0 px-5 pt-5 pb-2 sm:px-6 sm:pt-6">
-			<RecentActivity activity={shared ? resources.recentAudit : resources.myActivity} {shared} />
+			<RecentActivity
+				activity={shared ? resources.recentAudit : resources.myActivity}
+				{shared}
+				userId={user.id}
+			/>
+			{#if upcoming.length && now}
+				<h2 class="mt-5 mb-3 font-semibold">{m.home_upcoming()}</h2>
+				{#each upcoming as job (job.id)}
+					<a
+						href={resolve(`admin/jobs/${job.id}`)}
+						class="flex min-h-14 items-center gap-3 border-t border-border/60 py-3 text-sm hover:text-primary"
+					>
+						<Clock class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+						<span class="min-w-0 flex-1 wrap-anywhere" title={job.id}>{jobLabel(job.id)}</span>
+						<time
+							class="shrink-0 text-xs text-muted-foreground tabular-nums"
+							datetime={job.nextExecution}
+						>
+							{formatNextRun(job.nextExecution, now)}
+						</time>
+					</a>
+				{/each}
+			{/if}
 		</Card.Root>
-		<Card.Root class="px-5 pt-5 pb-2 sm:px-6 sm:pt-6">
+	{/snippet}
+	{#snippet secondary()}
+		<Card.Root class="flex flex-col px-5 pt-5 pb-2 sm:px-6 sm:pt-6">
 			<h2 class="mb-3 font-semibold">
 				{audience?.scope === 'Platform'
 					? m.nav_platform()
@@ -170,14 +254,21 @@
 			{#each actions as action (action.href)}
 				<a
 					href={resolve(action.href)}
-					class="group flex min-h-13 items-center justify-between gap-2 border-t border-border/60 py-3 text-sm hover:text-primary"
+					class="group flex min-h-16 flex-1 items-center gap-3 border-t border-border/60 py-4 text-sm hover:text-primary"
 				>
-					{action.label}<ArrowRight
+					<span class="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-primary">
+						<action.icon class="size-4" aria-hidden="true" />
+					</span>
+					<span class="min-w-0 flex-1 font-medium">
+						{action.label}<span class="mt-1 block text-xs font-normal text-muted-foreground">
+							{action.hint}
+						</span>
+					</span><ArrowRight
 						aria-hidden="true"
 						class="size-4 text-primary motion-safe:transition-transform motion-safe:group-hover:translate-x-1"
 					/>
 				</a>
 			{/each}
 		</Card.Root>
-	</div>
-</div>
+	{/snippet}
+</WorkspaceGrid>

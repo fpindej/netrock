@@ -31,5 +31,22 @@
 	"home_email": "Email",
 	"home_yes": "Verified",
 	"home_no": "Pending",
-	"home_account": "Your account"
+	"home_account": "Your account",
+	"home_search": "Search workspace",
+	"home_upcoming": "Upcoming runs",
+	"home_events": "Audit events",
+	"home_self": "Your account",
+	"home_jobHint": "Schedule and execution history",
+	"home_auditHint": "Events across the workspace",
+	"home_providerHint": "External sign-in options",
+	"home_usersHint": "Accounts and invitations",
+	"home_rolesHint": "Access levels and permissions",
+	"home_profileHint": "Personal details and avatar",
+	"home_securityHint": "Password and two-factor authentication",
+	"home_activityHint": "Sign-ins and account changes",
+	"home_today": "Today at {time}",
+	"home_signIns": "Latest {count} sign-ins",
+	"home_refreshCleanup": "Expired session cleanup",
+	"home_emailCleanup": "Expired email token cleanup",
+	"home_twoFactorCleanup": "Expired two-factor challenge cleanup"
 }

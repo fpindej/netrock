@@ -12,7 +12,10 @@ Use [the interactive study](workspace-study.html) to review the three permission
 
 Use internal padding so the canvas can reach the browser edges. Allow 16px of space beside phone content, 24px on tablets, 36px on desktop and 48px on large desktops. Align the footer avatar with the Settings icon and the account name with its label.
 
-- [Settings on phones](preview/settings-mobile.png) keeps one reading order. At 54rem of available content width, [two columns](preview/settings-desktop.png) pair appearance with activity and password with two-factor authentication. At 104rem, [activity gets its own column](preview/settings-wide.png). Keep deletion separate below the grid. [Dark example](preview/settings-dark.png).
+Home, Profile and Settings use the same `WorkspaceGrid`. Center the content within the space beside the sidebar and cap it at 100rem. At 54rem of usable width, switch from one column to two equal tracks with a 20px gap. Keep the page heading and summary aligned to the outer edges of those tracks. Tables retain their wider canvas.
+
+- [Settings on phones](preview/settings-mobile.png) puts sign-in controls before history and keeps deletion last. [Desktop](preview/settings-desktop.png) and [wide screens](preview/settings-wide.png) pair appearance with activity on the left and security with account deletion on the right. Expanding history should not displace the security controls. [Dark example](preview/settings-dark.png).
+- [Home on wide screens](preview/home-wide.png) keeps figures in a single row across the grid. The two lower panels share a baseline. Group consecutive sign-ins by actor and local day, retaining individual times. Upcoming jobs link to their detail pages. Workspace search opens the command palette independently of the assistant.
 - [Users on desktop](preview/users-desktop.png) keeps the invitation action beside the heading and search inside the results card. Below 44rem of results width, [switch to rows](preview/users-mobile.png). A user without a name needs only one visible email address.
 
 ## Implementation order
@@ -24,7 +27,7 @@ Use internal padding so the canvas can reach the browser edges. Allow 16px of sp
 
 ## Current data limits
 
-Until #780 exposes the last job outcome, show paused jobs with a neutral value. Until #781 supplies sessions, invitations and recent users, members see email verification, administrators see user and role totals, and the activity list stays personal without audit access. Keep the account summary when no reliable operational summary is available.
+Until #780 exposes the last job outcome, use the authorized audit total when available. Operators with job access only see a neutral paused count. Until #781 supplies sessions, invitations and recent users, members see email verification, administrators see user and role totals, and the activity list stays personal without audit access. Keep the account summary when no reliable operational summary is available.
 
 ## Look
 
@@ -48,7 +51,7 @@ Until #780 exposes the last job outcome, show paused jobs with a neutral value. 
 
 - Header: date in small muted text; "Good morning / afternoon / evening, {first name}"; one summary line with the most important true statement for this user. At the right, a white pill "Ask a question", only when the assistant is enabled for this user. The greeting must not visibly change after load.
 - Aim for three authorized figure cards in one row (label, large value). No sparklines, icons or helper paragraphs.
-- Then two cards, about 1.4 to 1: a recent list (four or five rows, text left, time right) and an action list (three or four rows with an accent arrow).
+- Then two equal panels with recent activity and upcoming runs on the left and authorized actions on the right.
 
 | Audience | Summary (first that is true) | Figures | List | Actions |
 |---|---|---|---|---|
@@ -59,7 +62,7 @@ Until #780 exposes the last job outcome, show paused jobs with a neutral value. 
 - The view follows permissions, never role names: platform permissions first, then administration, then member. Show one view per person. Keep additional destinations in the sidebar. With partial permissions, missing figures and actions are dropped and the rest fill the row.
 - An open account step (for example two-factor off) appears as the summary line with a link to the relevant setting. There is no separate next-steps checklist.
 - Real data only. A figure the API cannot supply is left out, never guessed from one page of results.
-- On phones: figures stay three across in compact form, then list, then actions. On wide screens cap the Home content at 76rem; rows never stretch so far that label and value lose each other.
+- On phones: figures stay three across in compact form, then list, then actions. Keep the same outer grid as Settings on wide screens.
 
 ## Other pages
 

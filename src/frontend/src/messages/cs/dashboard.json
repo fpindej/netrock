@@ -31,5 +31,22 @@
 	"home_email": "E-mail",
 	"home_yes": "Ověřený",
 	"home_no": "Neověřený",
-	"home_account": "Váš účet"
+	"home_account": "Váš účet",
+	"home_search": "Prohledat aplikaci",
+	"home_upcoming": "Nejbližší spuštění",
+	"home_events": "Události auditu",
+	"home_self": "Váš účet",
+	"home_jobHint": "Plán a historie spuštění",
+	"home_auditHint": "Události v celé aplikaci",
+	"home_providerHint": "Možnosti externího přihlášení",
+	"home_usersHint": "Účty a pozvánky",
+	"home_rolesHint": "Úrovně přístupu a oprávnění",
+	"home_profileHint": "Osobní údaje a avatar",
+	"home_securityHint": "Heslo a dvoufázové ověření",
+	"home_activityHint": "Přihlášení a změny účtu",
+	"home_today": "Dnes v {time}",
+	"home_signIns": "Posledních {count} přihlášení",
+	"home_refreshCleanup": "Úklid prošlých relací",
+	"home_emailCleanup": "Úklid prošlých e-mailových tokenů",
+	"home_twoFactorCleanup": "Úklid prošlých výzev dvoufázového ověření"
 }

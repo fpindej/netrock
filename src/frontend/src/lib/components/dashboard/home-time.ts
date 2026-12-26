@@ -1,5 +1,7 @@
 import { getLocale } from '#lib/paraglide/runtime';
 
+import * as m from '#lib/paraglide/messages';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function startOfDay(date: Date): number {
@@ -49,4 +51,12 @@ export function getDayPart(now: Date): DayPart {
 /** The date above the Home greeting ("Saturday, 26 December"), in the app language. */
 export function formatHomeDate(now: Date): string {
 	return now.toLocaleDateString(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+export function formatNextRun(date: string, now: Date): string {
+	const value = new Date(date);
+	const options: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+	if (startOfDay(value) === startOfDay(now))
+		return m.home_today({ time: value.toLocaleTimeString(getLocale(), options) });
+	return value.toLocaleString(getLocale(), { ...options, month: 'short', day: 'numeric' });
 }
