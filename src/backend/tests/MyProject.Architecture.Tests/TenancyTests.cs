@@ -31,6 +31,14 @@ public class TenancyTests
 
     private const string ScopeTypeName = "MyProject.Application.Tenancy.TenantScope";
 
+    [Fact]
+    public void WorkspaceScope_IsOnlySelectedByRequestMiddlewareAfterMembershipCheck() =>
+        Assert.Equal([MiddlewareTypeName], Callers(ScopeTypeName, "ForTenant"));
+
+    [Fact]
+    public void WorkspaceAdmission_IsOnlyBoundByRequestMiddleware() =>
+        Assert.Equal([MiddlewareTypeName], Callers("MyProject.Infrastructure.Tenancy.WorkspaceAdmission", "Bind"));
+
     // Scan calls, including ones inside generated middleware lambdas and async state machines.
     private static string[] Callers(string type, string member)
     {
@@ -51,6 +59,8 @@ public class TenancyTests
     [Theory]
     [InlineData(SetterTypeName)]
     [InlineData(ContextTypeName)]
+    [InlineData("MyProject.Infrastructure.Tenancy.WorkspaceAdmission")]
+    [InlineData("MyProject.Infrastructure.Tenancy.WorkspacePermissionAuthorizationHandler")]
     public void TenancyImplementationTypes_AreNotPublic(string typeName)
     {
         var type = InfrastructureAssembly.GetType(typeName);

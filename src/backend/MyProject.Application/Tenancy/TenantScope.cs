@@ -11,8 +11,8 @@ namespace MyProject.Application.Tenancy;
 /// </para>
 /// <para>
 /// Legacy HTTP operations run in <see cref="SingleTenant"/> after authentication.
-/// Recurring jobs run in <see cref="System"/>. Account, platform and public requests
-/// and enqueued email have no tenant scope. No request selects a workspace yet.
+/// Recurring jobs run in <see cref="System"/>. An admitted workspace request runs in
+/// <see cref="ForTenant"/>. Account, platform and public requests and enqueued email have no tenant scope.
 /// </para>
 /// </summary>
 public readonly record struct TenantScope
@@ -44,7 +44,7 @@ public readonly record struct TenantScope
     public static TenantScope System { get; } = new(TenantScopeKind.System, null);
 
     /// <summary>
-    /// Creates a scope for a single tenant. Reserved for future multi-tenant mode.
+    /// Creates a scope for a single tenant. Only workspace admission selects one, after checking membership.
     /// </summary>
     /// <param name="tenantId">The tenant id; must not be <see cref="Guid.Empty"/>.</param>
     /// <returns>A <see cref="TenantScopeKind.Tenant"/> scope for the given tenant.</returns>

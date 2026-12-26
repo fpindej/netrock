@@ -60,10 +60,19 @@ Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The 
 | `Account` | The caller's sessions, security settings and account deletion | Authentication and ownership checks. No role permission. |
 | `Platform` | Jobs, audit, OAuth provider configuration and shared assistant settings | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
 | `Legacy` | Single-installation operations that still combine authority, including user and role administration, profile responses with grants, assistant chats and connection tests | Default authentication scheme plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
+| `Workspace` | Operations in one workspace, under `api/v1/t/{tenantId:workspaceId}` | Default authentication scheme, then plain `[Authorize]` for any active member or `[RequireWorkspacePermission]` with an allowlisted workspace grant. No roles, schemes, global permissions or other policies. Only this kind may use the prefix, a `tenantId` or `workspaceId` parameter or a workspace requirement. |
 
 A classification grants no permission. Authentication runs first. An unauthenticated request still reaches the normal authorization challenge so clients can refresh. The tenant context starts unresolved and stays that way on public, account and platform requests. Only the recurring job dispatcher can enter `System`. Middleware such as the development Hangfire dashboard runs outside MVC and keeps its own access checks.
 
-No HTTP route selects a workspace yet. Token issuance still computes combined grants explicitly during the transition. Do not copy this shortcut into a new service. The [cutover](tenant-boundaries.md#changes-clients-must-plan-for) will retire these legacy operations and separate account, platform and workspace access.
+### Workspace admission
+
+No production route selects a workspace yet. The admission path is in place and tested with test-only actions. The `workspaceId` constraint accepts only a nonempty UUID in canonical lowercase hyphenated form. Send lowercase IDs even on clients whose UUID formatter defaults to uppercase. Startup checks reserve selector names on MVC parameters and top-level input properties. Always take the workspace from `ITenantContext`. Never use a request payload or a global account administration service to establish workspace authority.
+
+After authentication, the request scope middleware passes anonymous requests to the normal challenge. It returns 400 when the query has a `tenantId` or `workspaceId` key, or the request has an `X-Tenant-Id` or `X-Workspace-Id` header. Otherwise it reads the active membership for the route's workspace and the authenticated account. A missing, pending or suspended workspace and a missing or suspended membership return the same 404 body as an unknown route. An admitted member enters the `Tenant` scope once, and the request keeps that member's current authority privately. The grants never reach claims.
+
+`[RequireWorkspacePermission]` is satisfied only from that authority, for the routed workspace and the authenticated account. JWT permissions, the platform wildcard and role names never count. `[RequirePermission]` and `IUserContext.HasPermission` always deny in a workspace request. Admission checks only request entry. Every workspace write must read the authority again inside its transaction after taking the required locks, because a membership can change during the request.
+
+Token issuance still computes combined grants explicitly during the transition. Do not copy this shortcut into a new service. The [cutover](tenant-boundaries.md#changes-clients-must-plan-for) will retire these legacy operations and separate account, platform and workspace access.
 
 ## What Is in Place
 
@@ -71,7 +80,8 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 
 | Capability | Where | What it does today |
 |---|---|---|
-| Workspace authority | `WorkspaceAuthorityReader` | Loads a single active membership and its local roles in one query. No workspace routes are enabled. |
+| Workspace authority | `WorkspaceAuthorityReader` | Loads a single active membership and its local roles in one query. |
+| Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. No production workspace routes are enabled. |
 | Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Authenticated legacy requests run in `SingleTenant`, recurring jobs in `System` |
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Deleting an operator account or removing an operator role assignment must leave an operator with confirmed email and no pending invitation. Administratively locked operators still count (#600). |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |

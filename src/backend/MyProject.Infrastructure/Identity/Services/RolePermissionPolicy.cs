@@ -34,7 +34,8 @@ internal static class RolePermissionPolicy
 
     // Legacy users.* grants operate on global accounts. New permissions must be reviewed
     // for workspace use even when the single-installation catalogue calls them tenant-scoped.
-    private static readonly FrozenSet<string> WorkspaceGrants = new[]
+    /// <summary>The only permissions a workspace role can grant. Shared by the reader, startup validation and authorization.</summary>
+    internal static readonly FrozenSet<string> WorkspaceGrants = new[]
     {
         AppPermissions.Roles.View,
         AppPermissions.Assistant.Use

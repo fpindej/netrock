@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using MyProject.Application.Identity;
+using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.Infrastructure.Identity;
 
@@ -39,9 +40,12 @@ internal class UserContext(IHttpContextAccessor httpContextAccessor) : IUserCont
     public bool IsAuthenticated => UserId.HasValue;
 
     /// <inheritdoc />
+    /// <remarks>Always false in a workspace request, where only workspace grants apply.</remarks>
     public bool HasPermission(string permission)
     {
-        return PermissionEvaluator.HasPermission(httpContextAccessor.HttpContext?.User, permission);
+        var context = httpContextAccessor.HttpContext;
+        return !WorkspaceRequest.ExcludesGlobalPermissions(context)
+            && PermissionEvaluator.HasPermission(context?.User, permission);
     }
 
     private T? GetClaimValue<T>(string claimType, Func<string, T> converter)

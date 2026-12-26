@@ -1,0 +1,320 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using MyProject.Api.Tests.Fixtures;
+using MyProject.Application.Cookies.Constants;
+using MyProject.Application.Identity.Constants;
+using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Tenancy.Directory;
+
+namespace MyProject.Api.Tests.Routing.Workspaces;
+
+/// <summary>
+/// Workspace admission through the actual pipeline: signed tokens, session validation, the request
+/// scope middleware, authorization and the problem details writer. Every test seeds its own
+/// workspaces, all with a role named Support, so state never leaks between tests.
+/// </summary>
+public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFactory>
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private readonly WorkspaceAdmissionFactory _factory;
+
+    public WorkspaceAdmissionTests(WorkspaceAdmissionFactory factory)
+    {
+        _factory = factory;
+        _factory.ResetMocks();
+    }
+
+    [Fact]
+    public async Task GeneratedGuidLink_RoundTripsToTheAdmittedWorkspace()
+    {
+        var workspace = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var member = await _factory.CreateAccountAsync();
+        await _factory.JoinAsync(workspace.TenantId, member.UserId);
+        var links = _factory.Services.GetRequiredService<LinkGenerator>();
+
+        string? Link(Guid tenantId) => links.GetPathByAction(nameof(WorkspaceProbeController.Member),
+            "WorkspaceProbe", new { tenantId });
+
+        Assert.Null(Link(Guid.Empty));
+        var path = Link(workspace.TenantId);
+        Assert.Equal(Probe(workspace.TenantId), path);
+        using var client = Client(member.Token);
+        var response = await client.GetFromJsonAsync<WorkspaceProbe>(path, Json);
+        Assert.Equal(workspace.TenantId, Assert.IsType<WorkspaceProbe>(response).TenantId);
+    }
+
+    [Fact]
+    public async Task Member_UsesOnlyTheRoutedWorkspaceGrants()
+    {
+        // Stored grants outside the workspace allowlist, and the wildcard, must stay inert.
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active,
+            AppPermissions.Roles.View, AppPermissions.Users.View, AppPermissions.Wildcard);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use);
+        var alice = await _factory.CreateAccountAsync();
+        var carol = await _factory.CreateAccountAsync();
+        await _factory.JoinAsync(a.TenantId, alice.UserId, a.RoleId);
+        await _factory.JoinAsync(b.TenantId, alice.UserId);
+        await _factory.JoinAsync(b.TenantId, carol.UserId, b.RoleId);
+
+        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Tenant, a.TenantId, false, false),
+            await ProbeAsync(alice.Token, a.TenantId, "roles"));
+        await AssertForbiddenAsync(alice.Token, a.TenantId, "assistant");
+
+        // Membership alone admits; the same role name in B grants Alice nothing there.
+        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Tenant, b.TenantId, false, false),
+            await ProbeAsync(alice.Token, b.TenantId));
+        await AssertForbiddenAsync(alice.Token, b.TenantId, "roles");
+        await AssertForbiddenAsync(alice.Token, b.TenantId, "assistant");
+
+        Assert.Equal(b.TenantId, (await ProbeAsync(carol.Token, b.TenantId, "assistant")).TenantId);
+        await AssertNotFoundAsync(carol.Token, a.TenantId);
+        await AssertNotFoundAsync(carol.Token, a.TenantId, "roles");
+    }
+
+    [Fact]
+    public async Task SharedCookie_ConcurrentRequestsKeepTheirOwnWorkspaceAndObserveRevocation()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use);
+        var member = await _factory.CreateAccountAsync();
+        var membership = await _factory.JoinAsync(a.TenantId, member.UserId, a.RoleId);
+        await _factory.JoinAsync(b.TenantId, member.UserId, b.RoleId);
+
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Cookie", $"{CookieNames.AccessToken}={member.Token}");
+
+        async Task CheckAsync(Guid workspace, string action, HttpStatusCode expected)
+        {
+            using var response = await client.GetAsync(Probe(workspace, action));
+            Assert.Equal(expected, response.StatusCode);
+            if (expected == HttpStatusCode.OK)
+            {
+                Assert.Equal(new WorkspaceProbe(TenantScopeKind.Tenant, workspace, false, false),
+                    await response.Content.ReadFromJsonAsync<WorkspaceProbe>(Json));
+            }
+        }
+
+        await Task.WhenAll(
+            CheckAsync(a.TenantId, "roles", HttpStatusCode.OK),
+            CheckAsync(b.TenantId, "roles", HttpStatusCode.Forbidden),
+            CheckAsync(a.TenantId, "assistant", HttpStatusCode.Forbidden),
+            CheckAsync(b.TenantId, "assistant", HttpStatusCode.OK));
+
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == membership).IsSuspended = true);
+        await Task.WhenAll(
+            CheckAsync(a.TenantId, "roles", HttpStatusCode.NotFound),
+            CheckAsync(b.TenantId, "assistant", HttpStatusCode.OK));
+
+        await _factory.WriteAsync(db =>
+            db.Set<UserSession>().Single(s => s.Id == member.SessionId).RevokedAt = TimeProvider.System.GetUtcNow().UtcDateTime);
+        await Task.WhenAll(
+            CheckAsync(a.TenantId, "roles", HttpStatusCode.Unauthorized),
+            CheckAsync(b.TenantId, "assistant", HttpStatusCode.Unauthorized));
+    }
+
+    [Fact]
+    public async Task OperatorWildcard_NeverAuthorizesWorkspaceWork()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View, AppPermissions.Assistant.Use);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var op = await _factory.CreateAccountAsync(operatorRole: true);
+        await _factory.JoinAsync(a.TenantId, op.UserId);
+
+        // Control: outside a workspace the same token passes both global checks through the wildcard.
+        using var client = Client(op.Token);
+        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Unresolved, null, true, true),
+            await client.GetFromJsonAsync<WorkspaceProbe>(WorkspaceProbeController.ControlPath, Json));
+
+        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Tenant, a.TenantId, false, false), await ProbeAsync(op.Token, a.TenantId));
+        await AssertForbiddenAsync(op.Token, a.TenantId, "roles");
+        await AssertForbiddenAsync(op.Token, a.TenantId, "assistant");
+        await AssertNotFoundAsync(op.Token, b.TenantId);
+        await AssertNotFoundAsync(op.Token, b.TenantId, "roles");
+    }
+
+    [Fact]
+    public async Task Denials_ReadLikeAnUnknownRoute()
+    {
+        var active = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var pending = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Pending, AppPermissions.Roles.View);
+        var suspended = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Suspended, AppPermissions.Roles.View);
+        var member = await _factory.CreateAccountAsync();
+        var outsider = await _factory.CreateAccountAsync();
+        var suspendedMember = await _factory.CreateAccountAsync();
+        foreach (var tenant in new[] { active, pending, suspended })
+        {
+            await _factory.JoinAsync(tenant.TenantId, member.UserId, tenant.RoleId);
+        }
+
+        var membership = await _factory.JoinAsync(active.TenantId, suspendedMember.UserId, active.RoleId);
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == membership).IsSuspended = true);
+
+        using var anonymous = _factory.CreateClient();
+        var expected = await NotFoundShapeAsync(anonymous, "/unknown-resource");
+        var id = active.TenantId.ToString("D");
+        var denials = new (string Token, string Path)[]
+        {
+            (member.Token, Probe(pending.TenantId, "roles")),
+            (member.Token, Probe(suspended.TenantId, "roles")),
+            (member.Token, Probe(Guid.NewGuid(), "roles")),
+            (outsider.Token, Probe(active.TenantId, "roles")),
+            (suspendedMember.Token, Probe(active.TenantId)),
+            // Only the canonical spelling matches the route.
+            (member.Token, $"/api/v1/t/{{{id}}}/probe"),
+            (member.Token, $"/api/v1/t/{active.TenantId:N}/probe"),
+            (member.Token, $"/api/v1/t/{Guid.Empty:D}/probe")
+        };
+
+        if (id.ToUpperInvariant() != id)
+        {
+            using var client = Client(member.Token);
+            Assert.Equal(expected, await NotFoundShapeAsync(client, $"/api/v1/t/{id.ToUpperInvariant()}/probe"));
+        }
+
+        foreach (var (token, path) in denials)
+        {
+            using var client = Client(token);
+            Assert.Equal(expected, await NotFoundShapeAsync(client, path));
+        }
+
+        Assert.Equal(active.TenantId, (await ProbeAsync(member.Token, active.TenantId, "roles")).TenantId);
+    }
+
+    [Fact]
+    public async Task CommittedChanges_ApplyToTheNextRequestWithoutANewToken()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var alice = await _factory.CreateAccountAsync();
+        var membership = await _factory.JoinAsync(a.TenantId, alice.UserId, a.RoleId);
+        await ProbeAsync(alice.Token, a.TenantId, "roles");
+        await AssertForbiddenAsync(alice.Token, a.TenantId, "assistant");
+
+        // Grant added after the token was issued.
+        await _factory.WriteAsync(db => db.Add(new WorkspaceRolePermission
+        {
+            TenantId = a.TenantId,
+            RoleId = a.RoleId,
+            Permission = AppPermissions.Assistant.Use
+        }));
+        await ProbeAsync(alice.Token, a.TenantId, "assistant");
+
+        // Role removed: the stale grant is gone, membership still admits.
+        await _factory.WriteAsync(db => db.Remove(db.Set<WorkspaceRoleAssignment>().Single(r => r.MembershipId == membership)));
+        await AssertForbiddenAsync(alice.Token, a.TenantId, "roles");
+        await AssertForbiddenAsync(alice.Token, a.TenantId, "assistant");
+        await ProbeAsync(alice.Token, a.TenantId);
+
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == membership).IsSuspended = true);
+        await AssertNotFoundAsync(alice.Token, a.TenantId);
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == membership).IsSuspended = false);
+        await ProbeAsync(alice.Token, a.TenantId);
+        await _factory.WriteAsync(db => db.Set<Workspace>().Single(w => w.Id == a.TenantId).Status = WorkspaceStatus.Suspended);
+        await AssertNotFoundAsync(alice.Token, a.TenantId);
+    }
+
+    [Fact]
+    public async Task RevokedSessionAndAnonymous_GetTheNormalChallengeBeforeAdmission()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var alice = await _factory.CreateAccountAsync();
+        await _factory.JoinAsync(a.TenantId, alice.UserId, a.RoleId);
+        await ProbeAsync(alice.Token, a.TenantId, "roles");
+
+        using var anonymous = _factory.CreateClient();
+        foreach (var path in new[] { Probe(a.TenantId), Probe(a.TenantId, "roles"), Probe(a.TenantId) + "?tenantId=" + a.TenantId })
+        {
+            using var response = await anonymous.GetAsync(path);
+            await ProblemDetailsAssert.HasCodeAsync(response, 401, "auth_not_authenticated");
+        }
+
+        await _factory.WriteAsync(db => db.Set<UserSession>().Single(s => s.Id == alice.SessionId).RevokedAt = TimeProvider.System.GetUtcNow().UtcDateTime);
+        using var client = Client(alice.Token);
+        using var revoked = await client.GetAsync(Probe(a.TenantId, "roles"));
+        await ProblemDetailsAssert.HasCodeAsync(revoked, 401, "auth_not_authenticated");
+    }
+
+    [Fact]
+    public async Task CompetingSelectors_AreRejectedBeforeMembershipIsRead()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var alice = await _factory.CreateAccountAsync();
+        await _factory.JoinAsync(a.TenantId, alice.UserId, a.RoleId);
+        await _factory.JoinAsync(b.TenantId, alice.UserId, b.RoleId);
+        using var client = Client(alice.Token);
+        var path = Probe(a.TenantId, "roles");
+
+        foreach (var query in new[] { $"tenantId={a.TenantId}", $"tenantId={b.TenantId}", $"workspaceId={b.TenantId}", "TENANTID=", "WorkspaceId", "tenantId=1&tenantId=2", "workspace%49d=" })
+        {
+            using var response = await client.GetAsync($"{path}?{query}");
+            await ProblemDetailsAssert.HasCodeAsync(response, 400, "bad_request");
+        }
+
+        var outsider = await _factory.CreateAccountAsync();
+        using var other = Client(outsider.Token);
+        using var conflicting = await other.GetAsync($"{path}?tenantId={b.TenantId}");
+        await ProblemDetailsAssert.HasCodeAsync(conflicting, 400, "bad_request");
+        await AssertNotFoundAsync(outsider.Token, a.TenantId, "roles");
+
+        foreach (var header in new[] { "X-Tenant-Id", "x-workspace-id" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.Add(header, b.TenantId.ToString());
+            using var response = await client.SendAsync(request);
+            await ProblemDetailsAssert.HasCodeAsync(response, 400, "bad_request");
+        }
+
+        Assert.Equal(a.TenantId, (await ProbeAsync(alice.Token, a.TenantId, "roles")).TenantId);
+    }
+
+    private static string Probe(Guid tenantId, string? action = null) =>
+        $"/api/v1/t/{tenantId:D}/probe" + (action is null ? "" : "/" + action);
+
+    private HttpClient Client(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        return client;
+    }
+
+    private async Task<WorkspaceProbe> ProbeAsync(string token, Guid tenantId, string? action = null)
+    {
+        using var client = Client(token);
+        using var response = await client.GetAsync(Probe(tenantId, action));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return Assert.IsType<WorkspaceProbe>(await response.Content.ReadFromJsonAsync<WorkspaceProbe>(Json));
+    }
+
+    private async Task AssertForbiddenAsync(string token, Guid tenantId, string action)
+    {
+        using var client = Client(token);
+        using var response = await client.GetAsync(Probe(tenantId, action));
+        await ProblemDetailsAssert.HasCodeAsync(response, 403, "auth_insufficient_permissions");
+    }
+
+    private async Task AssertNotFoundAsync(string token, Guid tenantId, string? action = null)
+    {
+        using var client = Client(token);
+        using var response = await client.GetAsync(Probe(tenantId, action));
+        await ProblemDetailsAssert.HasCodeAsync(response, 404, "not_found");
+    }
+
+    /// <summary>Compare the media type and problem details except for the echoed path and trace ID.</summary>
+    private static async Task<string> NotFoundShapeAsync(HttpClient client, string path)
+    {
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<Dictionary<string, JsonElement>>();
+        Assert.NotNull(body);
+        body.Remove("instance");
+        body.Remove("traceId");
+        var headers = response.Content.Headers.ContentType?.MediaType;
+        return headers + " " + JsonSerializer.Serialize(body.OrderBy(p => p.Key, StringComparer.Ordinal));
+    }
+}
