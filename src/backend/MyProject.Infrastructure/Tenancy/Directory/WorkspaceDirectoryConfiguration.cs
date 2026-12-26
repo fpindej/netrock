@@ -7,6 +7,8 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// <summary>
 /// Maps the workspace directory outside Identity's global role namespace. Composite keys keep
 /// the tenant in both the foreign keys and the predicates EF generates for tracked mutations.
+/// Membership removal deletes grants permanently. Row concurrency tokens protect individual
+/// changes only. Preserving the last active owner also requires an exclusive workspace lock.
 /// </summary>
 internal sealed class WorkspaceDirectoryConfiguration :
     IEntityTypeConfiguration<Workspace>,
@@ -76,9 +78,9 @@ internal sealed class WorkspaceDirectoryConfiguration :
     public void Configure(EntityTypeBuilder<WorkspaceRolePermission> builder)
     {
         builder.ToTable("WorkspaceRolePermissions", "auth", table =>
-            table.HasCheckConstraint("CK_WorkspaceRolePermission_Value", """btrim("Permission") NOT IN ('', '*')"""));
+            table.HasCheckConstraint("CK_WorkspaceRolePermission_Value", """("Permission" COLLATE "C" ~ '^[a-z][a-z0-9_.]*$')"""));
         builder.HasKey(x => new { x.TenantId, x.RoleId, x.Permission });
-        builder.Property(x => x.Permission).HasMaxLength(256);
+        builder.Property(x => x.Permission).HasMaxLength(100);
         builder.HasOne<WorkspaceRole>().WithMany().HasForeignKey(x => new { x.TenantId, x.RoleId });
     }
 }

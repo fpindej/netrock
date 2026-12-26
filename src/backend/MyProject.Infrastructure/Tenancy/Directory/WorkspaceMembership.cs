@@ -6,9 +6,18 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// </summary>
 internal sealed class WorkspaceMembership
 {
+    /// <summary>Workspace that owns this record.</summary>
     public required Guid TenantId { get; init; }
+
+    /// <summary>Identifier of this membership.</summary>
     public required Guid Id { get; init; }
+
+    /// <summary>Global account linked to the membership.</summary>
     public required Guid UserId { get; init; }
+
+    /// <summary>Whether the member holds ownership responsibilities.</summary>
     public bool IsOwner { get; set; }
+
+    /// <summary>Whether workspace access is suspended without removing membership.</summary>
     public bool IsSuspended { get; set; }
 }

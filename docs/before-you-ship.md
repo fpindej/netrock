@@ -113,6 +113,19 @@ Its first deploy starts a new key ring, so earlier links stop working and users 
 
 </details>
 
+<details>
+<summary>Project initialized before the workspace directory was added</summary>
+
+Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deployment.
+
+```bash
+dotnet ef migrations add AddWorkspaceDirectory --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
+```
+
+This creates five empty tables in the `auth` schema for workspaces, memberships, roles, assignments and permissions. Leave them empty. This step neither changes existing access nor enables additional workspaces. Fresh installations include these tables in the initial migration.
+
+</details>
+
 ### Bootstrap the Platform Operator
 
 Set these on the API container to create the first Superuser:

@@ -41,18 +41,26 @@ public sealed class WorkspaceDirectoryPostgresTests
     }
 
     [PostgresFact]
-    public async Task Directory_ReservesEmptyIdsAndWildcard_AndScopesNamesLocally()
+    public async Task Directory_RejectsInvalidRows_AndScopesNamesLocally()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await SeedAsync(database);
         await RejectAsync(database, new Workspace { Id = Guid.Empty, Name = "Invalid" }, PostgresErrorCodes.CheckViolation);
         await RejectAsync(database, Role(_a, Guid.NewGuid()), PostgresErrorCodes.UniqueViolation);
-        await RejectAsync(database, new WorkspaceRolePermission
+        await RejectAsync(database, new Workspace { Id = Guid.NewGuid(), Name = "  " }, PostgresErrorCodes.CheckViolation);
+        var invalidRole = Role(_a, Guid.NewGuid());
+        invalidRole.NormalizedName = "OTHER";
+        invalidRole.Rank = -1;
+        await RejectAsync(database, invalidRole, PostgresErrorCodes.CheckViolation);
+        foreach (var permission in new[] { "", "*", "users.*", "users.view ", "users.view\n", "Users.View" })
         {
-            TenantId = _a,
-            RoleId = _roleA,
-            Permission = "*"
-        }, PostgresErrorCodes.CheckViolation);
+            await RejectAsync(database, new WorkspaceRolePermission
+            {
+                TenantId = _a,
+                RoleId = _roleA,
+                Permission = permission
+            }, PostgresErrorCodes.CheckViolation);
+        }
 
         await using var read = database.CreateContext();
         Assert.Equal(2, await read.Set<WorkspaceRole>().CountAsync(r => r.NormalizedName == "SUPPORT"));
@@ -89,6 +97,39 @@ public sealed class WorkspaceDirectoryPostgresTests
                 return false;
             }
         }
+    }
+
+    [PostgresFact]
+    public async Task RemovingRole_CascadesOnlyInItsOwnWorkspace_EvenWithMatchingIds()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using (var context = database.CreateContext())
+        {
+            var sameId = Role(_b, _roleA);
+            sameId.Name = "Operations";
+            sameId.NormalizedName = "OPERATIONS";
+            context.AddRange(sameId, Assignment(_b, _memberB, _roleA));
+            foreach (var tenant in new[] { _a, _b })
+            {
+                context.Add(new WorkspaceRolePermission { TenantId = tenant, RoleId = _roleA, Permission = "users.view" });
+            }
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = database.CreateContext())
+        {
+            context.Remove(await context.Set<WorkspaceRole>().SingleAsync(r => r.TenantId == _a && r.Id == _roleA));
+            await context.SaveChangesAsync();
+        }
+
+        await using var read = database.CreateContext();
+        var remaining = Assert.Single(await read.Set<WorkspaceRolePermission>().ToListAsync());
+        Assert.Equal(_b, remaining.TenantId);
+        Assert.Equal(_roleA, remaining.RoleId);
+        var assignments = await read.Set<WorkspaceRoleAssignment>().ToListAsync();
+        Assert.Equal(2, assignments.Count);
+        Assert.All(assignments, assignment => Assert.Equal(_b, assignment.TenantId));
     }
 
     [PostgresFact]
