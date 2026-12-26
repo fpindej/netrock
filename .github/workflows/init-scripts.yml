@@ -67,15 +67,11 @@ jobs:
               - '.claude/skills/init-verify/scripts/upgrade-*'
               - 'init.sh'
               - '.init/**'
-              - 'src/backend/MyProject.Infrastructure/Persistence/**'
-              - 'src/backend/MyProject.Infrastructure/Tenancy/**'
-              - 'src/backend/MyProject.Infrastructure/**/Configurations/**'
-              - 'src/backend/MyProject.Infrastructure/**/Models/**'
-              - 'src/backend/MyProject.Domain/**'
-              - 'src/backend/Directory.Packages.props'
+              - 'src/backend/MyProject.*/**'
+              - 'src/backend/Directory.*'
+              - 'src/backend/nuget.config'
               - '.config/dotnet-tools.json'
               - 'global.json'
-              - 'src/backend/MyProject.Application/Identity/Constants/App{Roles,Permissions}.cs'
             init:
               - 'src/backend/test-postgres.sh'
               - 'src/backend/tests/MyProject.Component.Tests/Fixtures/*Postgres*.cs'
@@ -116,7 +112,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.upgrade == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:

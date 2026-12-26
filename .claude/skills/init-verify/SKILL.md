@@ -42,7 +42,7 @@ The script initializes two private exports with the same application name. It sa
 1. Populate the release schema with synthetic accounts, role claims, invitations, 2FA, audit, jobs, refresh tokens and assistant data. Back it up.
 2. Apply the upgrade. Require only new tables and indexes, no model drift, unchanged existing rows and grants, and empty new tables. Compare the upgraded schema with a fresh installation.
 3. Restore the backup separately, compare the original data and migration history, and repeat the upgrade.
-4. Flag changes to role defaults, permission definitions or the startup seeder for runtime review.
+4. Flag changes in the role defaults, role rank rules, permission catalog and startup seeder files for runtime review. Changes in other code can still affect effective access.
 
 The script isolates home, user secrets, Git config and temporary files. NuGet packages and Docker images can remain cached. Cleanup removes only the private exports and disposable database resources.
 

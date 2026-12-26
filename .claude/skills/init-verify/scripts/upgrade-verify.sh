@@ -23,6 +23,7 @@ set -euo pipefail
 umask 077
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
+# This fixture expects an additive migration with at least one new table since the baseline.
 FROM=v2.6.3
 TO=HEAD
 EVIDENCE=''
@@ -57,12 +58,18 @@ fi
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/upgrade-verify.XXXXXX")
 chmod 700 "$WORK"
 CONTAINER=''
+RUN_ID=$(openssl rand -hex 16)
 VOLUMES=()
 SECRET_IDS=()
 LOG="$WORK/step.log"
 cleanup() {
     local rc=$? id
-    if [ -n "$CONTAINER" ]; then docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true; fi
+    # A signal can interrupt docker run after creation but before the ID reaches the shell.
+    # Recover only this run's container. Other rehearsals can run on the same daemon.
+    if [ -z "$CONTAINER" ] && [ -f "$WORK/starting" ]; then
+        CONTAINER=$(docker ps -aq --no-trunc --filter "label=netrock.upgrade-run=$RUN_ID") || rc=1
+    fi
+    if [ -n "$CONTAINER" ]; then docker rm -fv "$CONTAINER" >/dev/null 2>&1 || rc=1; fi
     case $WORK in */upgrade-verify.??????) rm -rf -- "$WORK" ;; esac
     local left=()
     [ -e "$WORK" ] && left+=("$WORK")
@@ -187,14 +194,15 @@ echo "$UP_OPS" | awk '$2 != "CreateTable" && $2 != "CreateIndex" { bad = 1 } END
 if grep -Eiq '(^|[^[:alnum:]_"])(DROP|RENAME)[[:space:]]' "$SQL/upgrade.sql"; then
     fail 'upgrade SQL drops or renames objects'
 fi
-echo 'ok: only CreateTable/CreateIndex; no pending model changes'
+echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate model'
 
 # --- Database --------------------------------------------------------------------------------
 
 step 'Start a disposable PostgreSQL 18 container (no published port)'
 pg_password=$(openssl rand -hex 24)
+touch "$WORK/starting"
 CONTAINER=$(POSTGRES_PASSWORD=$pg_password docker run --network none -d -e POSTGRES_PASSWORD \
-    --label netrock.upgrade-verify=1 postgres:18) || fail 'docker run'
+    --label netrock.upgrade-verify=1 --label "netrock.upgrade-run=$RUN_ID" postgres:18) || fail 'docker run'
 pg_password=''
 read -r -a VOLUMES <<<"$(docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$CONTAINER")"
 for ((i = 0; i < 60; i++)); do
@@ -307,6 +315,7 @@ step "Seeder guard ($FROM..$TO)"
 # The startup seeder adds missing default permissions to built-in roles. This harness does not
 # boot the app, so changes here require additional runtime review.
 SEEDER_PATHS=(
+    src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs
     src/backend/MyProject.Application/Identity/Constants/AppRoles.cs
     src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
     src/backend/MyProject.Infrastructure/Persistence/Extensions/ApplicationBuilderExtensions.cs
