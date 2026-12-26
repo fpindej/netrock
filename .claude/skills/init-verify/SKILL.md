@@ -33,6 +33,21 @@ Keep `$S` (a scratch dir outside the repo) for everything that must survive the 
 
 For changes to schema or seeding, also upgrade from the previous release tag on real Postgres and boot twice: the second boot must change nothing.
 
+## Rehearse an additive database upgrade
+
+Run `.claude/skills/init-verify/scripts/upgrade-verify.sh --from v2.6.3 --to HEAD` from the template root. Use trusted commits only. The script runs both versions of init and their build tooling. It requires the release tag, Docker, the .NET SDK, Node and pnpm. Both refs default to the values shown. Add `--evidence <new-directory>` to retain generated migration code, upgrade SQL, synthetic row fingerprints, stored grants and schema dumps. The init workflow runs the rehearsal on relevant changes.
+
+The script initializes two private exports with the same application name. It saves fresh installation SQL before moving the old migration history into the candidate and generating the upgrade from the old snapshot. A disposable PostgreSQL 18 container with networking disabled runs the following checks.
+
+1. Populate the release schema with synthetic accounts, role claims, invitations, 2FA, audit, jobs, refresh tokens and assistant data. Back it up.
+2. Apply the upgrade. Require only new tables and indexes, no model drift, unchanged existing rows and grants, and empty new tables. Compare the upgraded schema with a fresh installation.
+3. Restore the backup separately, compare the original data and migration history, and repeat the upgrade.
+4. Flag changes in the role defaults, role rank rules, permission catalog and startup seeder files for runtime review. Changes in other code can still affect effective access.
+
+The script isolates home, user secrets, Git config and temporary files. NuGet packages and Docker images can remain cached. Cleanup removes only the private exports and disposable database resources.
+
+This verifies stored data. It does not exercise sign-in, decryption, authorization, Hangfire queues, backfill, activation or the startup seeder. The two real application boots above remain necessary even if all SQL comparisons pass. Rehearse data transformations and verify effective access separately before changing the additive migration gate.
+
 ## Traps
 
 - Auth cookies are `__Secure-ACCESS-TOKEN` / `__Secure-REFRESH-TOKEN` with the Secure flag. Browsers send them to `http://localhost`; scripted clients (Python cookiejar, curl cookie jars, a plain Playwright form login) do not, so every page answers 303 to `/login`. `shots.mjs` logs in through `/api/auth/login?useCookies=true` and injects the cookies with `secure: true`; for curl, copy the Cookie header by hand or use the bearer token.

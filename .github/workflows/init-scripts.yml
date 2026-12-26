@@ -53,6 +53,7 @@ jobs:
       pull-requests: read
     outputs:
       init: ${{ steps.filter.outputs.init }}
+      upgrade: ${{ steps.filter.outputs.upgrade }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,6 +62,16 @@ jobs:
         id: filter
         with:
           filters: |
+            upgrade:
+              - '.github/workflows/init-scripts.yml'
+              - '.claude/skills/init-verify/scripts/upgrade-*'
+              - 'init.sh'
+              - '.init/**'
+              - 'src/backend/MyProject.*/**'
+              - 'src/backend/Directory.*'
+              - 'src/backend/nuget.config'
+              - '.config/dotnet-tools.json'
+              - 'global.json'
             init:
               - 'src/backend/test-postgres.sh'
               - 'src/backend/tests/MyProject.Component.Tests/Fixtures/*Postgres*.cs'
@@ -95,6 +106,38 @@ jobs:
               # package missing from optimizeDeps.include.
               - 'src/frontend/vite.config.ts'
               - 'src/frontend/src/**/*.browser.test.ts'
+
+  upgrade:
+    name: Populated v2.6.3 upgrade
+    needs: changes
+    if: needs.changes.outputs.upgrade == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # The harness exports the release tag as well as the candidate.
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Enable pnpm
+        run: |
+          npm install -g corepack@0.37.0
+          corepack enable
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Rehearse migration and restore
+        run: |
+          shellcheck .claude/skills/init-verify/scripts/upgrade-verify.sh
+          .claude/skills/init-verify/scripts/upgrade-verify.sh
 
   lint-sh:
     name: Lint init.sh
@@ -1146,7 +1189,7 @@ jobs:
   init-scripts-passed:
     name: Init scripts passed
     if: always()
-    needs: [changes, lint-sh, lint-ps, smoke, edge-cases, template-identity]
+    needs: [changes, upgrade, lint-sh, lint-ps, smoke, edge-cases, template-identity]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
