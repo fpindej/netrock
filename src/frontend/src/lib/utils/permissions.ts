@@ -29,7 +29,13 @@ export const Permissions = {
 		View: 'audit.view'
 	},
 	Assistant: {
-		Use: 'assistant.use'
+		Use: 'assistant.use',
+		History: 'assistant.history',
+		PersonalKeys: 'assistant.personal_keys',
+		Premium: 'assistant.premium',
+		Restricted: 'assistant.restricted',
+		Tools: 'assistant.tools',
+		Actions: 'assistant.actions'
 	},
 	AssistantSettings: {
 		Manage: 'assistant_settings.manage'

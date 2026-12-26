@@ -1,5 +1,5 @@
 import { createApiClient } from '#lib/api';
-import type { User } from '#lib/types';
+import type { User, AssistantStatus } from '#lib/types';
 import { hasPermission, Permissions } from '#lib/utils';
 
 /**
@@ -13,13 +13,13 @@ export async function getAssistantAvailability(
 	fetch: typeof globalThis.fetch,
 	origin: string,
 	user: User | null | undefined
-): Promise<boolean> {
-	if (!hasPermission(user, Permissions.Assistant.Use)) return false;
+): Promise<AssistantStatus | undefined> {
+	if (!hasPermission(user, Permissions.Assistant.Use)) return undefined;
 
 	try {
 		const { data, response } = await createApiClient(fetch, origin).GET('/api/v1/assistant/status');
-		return response.ok && data?.isAvailable === true;
+		return response.ok && data?.isAvailable === true ? data : undefined;
 	} catch {
-		return false;
+		return undefined;
 	}
 }

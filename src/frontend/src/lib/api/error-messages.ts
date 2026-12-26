@@ -35,6 +35,8 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	two_factor_recovery_code_invalid: m.auth_twoFactor_invalidRecoveryCode,
 	two_factor_invalid_code: m.auth_twoFactor_invalidCode,
 
+	assistant_history_limit: m.error_assistant_historyLimit,
+	assistant_history_conflict: m.error_assistant_historyConflict,
 	assistant_not_available: m.error_assistant_notAvailable,
 	assistant_provider_failed: m.error_assistant_providerFailed,
 	assistant_provider_timeout: m.error_assistant_providerTimeout,

@@ -1,6 +1,5 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-
 	"audit_trail_title": "Audit",
 	"audit_trail_description": "Historie akcí provedených tímto uživatelem nebo na něm.",
 	"audit_trail_empty": "Zatím žádné záznamy.",
@@ -8,12 +7,10 @@
 	"audit_trail_noPermission": "Nemáte oprávnění k zobrazení auditu tohoto uživatele.",
 	"audit_trail_notFound": "Tohoto uživatele se nepodařilo najít. Mohl být smazán.",
 	"audit_trail_loadError": "Nepodařilo se načíst audit.",
-
 	"audit_timeline_loadMore": "Zobrazit starší události",
 	"audit_timeline_loading": "Načítání...",
 	"audit_timeline_loadMoreError": "Nepodařilo se načíst starší události. Zkuste to prosím znovu.",
 	"audit_timeline_retry": "Zkusit znovu",
-
 	"audit_detail_title": "Detail události",
 	"audit_detail_action": "Akce",
 	"audit_detail_timestamp": "Čas",
@@ -22,17 +19,14 @@
 	"audit_detail_missing": "Údaj nebyl zaznamenán nebo je skrytý kvůli ochraně soukromí.",
 	"audit_detail_metadata": "Metadata",
 	"audit_detail_eventId": "ID události",
-
 	"audit_desc_role": "Role: {role}",
 	"audit_desc_job": "Úloha: {job}",
 	"audit_desc_jobDefinitions": "Definice úloh: {count}",
 	"audit_desc_jobDefinitionsIncomplete": "Definice úloh: {count} (obnovení nebylo dokončeno)",
-
 	"settings_activityLog_title": "Historie aktivit",
 	"settings_activityLog_description": "Nedávná aktivita na vašem účtu.",
 	"settings_activityLog_empty": "Zatím žádná aktivita.",
 	"settings_activityLog_loadError": "Nepodařilo se načíst vaši aktivitu.",
-
 	"audit_action_loginSuccess": "Přihlášení",
 	"audit_action_loginFailure": "Přihlášení selhalo",
 	"audit_action_logout": "Odhlášení",
@@ -83,7 +77,6 @@
 	"audit_action_adminRemoveJob": "Úloha smazána",
 	"audit_action_adminRestoreJobs": "Úlohy obnoveny",
 	"audit_action_passwordSet": "Heslo nastaveno",
-
 	"audit_detail_actor": "Provedl",
 	"audit_detail_anonymous": "Anonymní",
 	"audit_detail_openUser": "Otevřít uživatele",
@@ -124,5 +117,6 @@
 	"audit_log_noMatches": "Těmto filtrům neodpovídá žádná událost.",
 	"audit_log_actor": "Provedl {id}",
 	"audit_log_anonymousActor": "Anonymní",
-	"serverError_failedToLoadAuditLog": "Nepodařilo se načíst auditní log"
+	"serverError_failedToLoadAuditLog": "Nepodařilo se načíst auditní log",
+	"audit_action_assistantPersonalKeyChanged": "Změněn osobní klíč asistenta"
 }

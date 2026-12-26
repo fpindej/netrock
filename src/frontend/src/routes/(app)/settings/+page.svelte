@@ -11,7 +11,8 @@
 		TwoFactorCard
 	} from '#lib/components/settings';
 	import { ConnectedAccountsCard } from '#lib/components/oauth';
-	import { AssistantTrigger } from '#lib/components/assistant';
+	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
+	import { AssistantTrigger, AssistantPersonalKeys } from '#lib/components/assistant';
 	import { Button } from '#lib/components/ui/button';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -61,6 +62,11 @@
 				{hasPassword}
 			/>
 		</div>
+		{#if hasPermission(data.user, Permissions.Assistant.Use) && hasPermission(data.user, Permissions.Assistant.PersonalKeys)}
+			{#key data.user.id}<AssistantPersonalKeys
+					providers={Object.keys(data.assistantStatus?.personalModels ?? {})}
+				/>{/key}
+		{/if}
 		<ConnectedAccountsCard
 			bind:linkedProviders={
 				() => linkedProviders,

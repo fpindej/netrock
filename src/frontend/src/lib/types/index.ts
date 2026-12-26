@@ -29,5 +29,7 @@ export type JobDetail = components['schemas']['RecurringJobDetailResponse'];
 export type JobRunOutcome = components['schemas']['JobRunOutcome'];
 export type JobExecution = components['schemas']['JobExecutionResponse'];
 export type OAuthProviderConfig = components['schemas']['OAuthProviderConfigResponse'];
+export type AssistantStatus = components['schemas']['AssistantStatusResponse'];
+export type AssistantConversation = components['schemas']['AssistantConversationResponse'];
 export type AssistantSettings = components['schemas']['AssistantSettingsResponse'];
 export type AssistantAvailability = components['schemas']['AssistantAvailability'];

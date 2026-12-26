@@ -103,6 +103,8 @@ export function formatJobDuration(duration: string | null | undefined): string {
 /** Share localized names across Home and Jobs, keeping custom IDs intact. */
 export function jobLabel(id: string) {
 	switch (id) {
+		case 'assistant-history-cleanup':
+			return m.assistant_history_cleanup();
 		case 'expired-refresh-token-cleanup':
 			return m.home_refreshCleanup();
 		case 'expired-email-token-cleanup':

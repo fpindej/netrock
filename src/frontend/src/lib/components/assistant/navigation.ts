@@ -1,0 +1,40 @@
+import { adminRoutes, getAdminSections, routes } from '#lib/config';
+import type { User } from '#lib/types';
+import * as m from '#lib/paraglide/messages';
+import { adminPageNav } from '../layout/admin-nav';
+
+/** Only deliberate commands from the composer can navigate. No generated URLs or model output. */
+export function navigationTarget(question: string, user: User) {
+	const match = question
+		.trim()
+		.match(
+			/^(?:please\s+)?(?:take me to|go to|navigate to|open|show me|přejdi na|otevři|ukaž mi)\s+(?:(?:the|my)\s+)?(.+?)(?:\s+page)?[.!?]?$/iu
+		);
+	if (!match?.[1]) return undefined;
+	const name = match[1].toLowerCase();
+	const targets = [
+		{ path: routes.dashboard, names: [m.nav_dashboard(), 'home', 'dashboard'] },
+		{ path: routes.settings, names: [m.nav_settings(), 'settings'] },
+		{ path: routes.profile, names: [m.profile_title(), 'profile'] },
+		...getAdminSections(user).flatMap((section) =>
+			section.pages.map((key) => ({
+				path: adminRoutes[key].path,
+				names: [
+					adminPageNav[key].label(),
+					key,
+					key === 'audit'
+						? 'audit log'
+						: key === 'oauthProviders'
+							? 'providers'
+							: key === 'assistant'
+								? 'assistant settings'
+								: key
+				]
+			}))
+		)
+	];
+	return (
+		targets.find((target) => target.names.some((label) => label.toLowerCase() === name))?.path ??
+		null
+	);
+}

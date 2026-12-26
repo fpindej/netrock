@@ -1,0 +1,324 @@
+import axe from 'axe-core';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import { page as route } from '$app/state';
+import { goto } from '$app/navigation';
+import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
+import * as m from '#lib/paraglide/messages';
+import type { AssistantConversation, AssistantStatus, User } from '#lib/types';
+import SavedChatWorkspace from './test-fixtures/SavedChatWorkspace.svelte';
+import '../../styles/index.css';
+
+const client = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() }));
+vi.mock('#lib/api/client.ts', () => ({ browserClient: client }));
+
+const user: User = {
+	id: '00000000-0000-0000-0000-000000000001',
+	firstName: 'Ada',
+	lastName: 'Example',
+	email: 'ada@example.com',
+	username: 'ada@example.com',
+	roles: ['Member'],
+	permissions: ['assistant.use', 'assistant.history', 'assistant.personal_keys'],
+	hasAvatar: false,
+	emailConfirmed: true,
+	twoFactorEnabled: true,
+	hasPassword: true,
+	linkedProviders: []
+};
+const status: AssistantStatus = {
+	isAvailable: true,
+	provider: 'Anthropic',
+	model: 'Sonnet',
+	models: { Anthropic: ['Sonnet'], Gateway: ['Atlas'] },
+	personalModels: { Gateway: ['Atlas'] },
+	historyEnabled: true,
+	userLimit: 20,
+	usedToday: 4
+};
+const list = '/api/v1/assistant/conversations';
+const detail = list + '/{id}';
+const help = '/api/v1/assistant/help';
+const revision = '00000000-0000-0000-0000-000000000002';
+const id = '00000000-0000-0000-0000-000000000003';
+const date = '2026-04-14T08:30:00Z';
+const activity = ['LoginSuccess', 'Logout', 'LoginSuccess'].map((action, index) => ({
+	action,
+	id: String(index),
+	userId: user.id,
+	createdAt: new Date(2026, 3, 14, 9 - index).toISOString()
+}));
+const emptyChat = {
+	id: '00000000-0000-0000-0000-000000000006',
+	title: '',
+	updatedAt: date,
+	turnCount: 0,
+	turns: [],
+	model: null,
+	provider: null,
+	personal: false
+} satisfies AssistantConversation;
+const answer =
+	'Open Settings, then select Two-factor authentication. Save your recovery codes somewhere private.';
+const originalLocale = getLocale;
+const originalRoute = route.route;
+const originalUrl = route.url;
+
+function chat(title: string, index: number): AssistantConversation {
+	return {
+		id: id.slice(0, -1) + String(index + 3),
+		title,
+		updatedAt: date,
+		turnCount: 1,
+		model: 'Atlas',
+		provider: 'Gateway',
+		personal: true,
+		turns: [
+			{
+				question: 'How do I protect my account?',
+				answer,
+				provider: 'Gateway',
+				model: 'Atlas',
+				createdAt: date
+			}
+		]
+	};
+}
+
+function fixture(keys = true) {
+	const rows = ['Protecting my account', 'Recent sign-ins', 'Changing my profile photo'].map(chat);
+	const ok = (data: unknown) => ({ data, response: new Response() });
+	client.GET.mockImplementation(
+		async (path: string, init?: { params?: { path: { id: string } } }) => {
+			switch (path) {
+				case '/api/users/me':
+					return ok(user);
+				case '/api/users/me/sessions':
+					return ok({ activeCount: 2 });
+				case '/api/users/me/audit':
+					return ok({ items: activity, totalCount: activity.length });
+				case '/api/v1/assistant/status':
+					return ok(status);
+				case '/api/v1/assistant/personal-keys':
+					return ok({
+						allowed: true,
+						keys: keys ? [{ provider: 'Gateway', revision, usable: true }] : []
+					});
+				case list:
+					return ok({ retentionDays: 30, conversations: structuredClone(rows) });
+				case detail:
+					return ok(rows.find((row) => row.id === init?.params?.path.id));
+				default:
+					throw new Error('Unexpected request ' + path);
+			}
+		}
+	);
+	client.POST.mockImplementation(async (path: string) => {
+		if (path === list) return ok(emptyChat);
+		if (path !== help) throw new Error('Unexpected POST ' + path);
+		const response = new Response(
+			JSON.stringify({ delta: answer }) +
+				'\n' +
+				JSON.stringify({ provider: 'Gateway', model: 'Atlas' }) +
+				'\n'
+		);
+		return { data: response.body, response };
+	});
+	client.PATCH.mockImplementation(async (_path: string, { body }: { body: { title: string } }) => {
+		rows[0]!.title = body.title;
+		return { response: new Response(null, { status: 204 }) };
+	});
+	client.DELETE.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+}
+
+beforeEach(() => {
+	document.documentElement.dataset.palette = 'pine';
+	vi.setSystemTime(new Date(2026, 3, 14, 10));
+	route.route = { id: '/(app)/dashboard' };
+	route.url = new URL('http://localhost/dashboard');
+	overwriteGetLocale(() => 'en');
+	vi.clearAllMocks();
+});
+afterEach(() => {
+	vi.useRealTimers();
+	overwriteGetLocale(originalLocale);
+	route.route = originalRoute;
+	route.url = originalUrl;
+	document.documentElement.classList.remove('dark');
+	delete document.documentElement.dataset.palette;
+});
+
+async function show(keys = true, width = 1440) {
+	await page.viewport(width, width === 1440 ? 900 : 740);
+	fixture(keys);
+	const screen = await render(SavedChatWorkspace, { user, status });
+	const button = (name: string) => screen.getByRole('button', { name, exact: true });
+	await button(m.assistant_help_open()).click();
+	const chats = button(m.assistant_chat_history());
+	await expect.element(chats).toBeEnabled();
+	const ask = async (text: string) => {
+		await screen.getByLabelText(m.assistant_help_questionLabel()).fill(text);
+		await userEvent.keyboard('{Enter}');
+	};
+	return {
+		screen,
+		button,
+		chats,
+		ask,
+		model: screen.getByLabelText(m.admin_assistant_modelLabel(), { exact: true })
+	};
+}
+
+async function capture(name: string) {
+	const dialog = page.getByRole('dialog').element();
+	expect(dialog.scrollWidth).toBe(dialog.clientWidth);
+	expect(dialog.scrollHeight).toBe(dialog.clientHeight);
+	if (innerWidth === 375) {
+		const { violations } = await axe.run(dialog);
+		expect(violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+	}
+	if (import.meta.env.VITE_WORKSPACE_SCREENSHOTS === '1') {
+		await document.fonts.ready;
+		await Promise.allSettled(
+			document
+				.getAnimations()
+				.filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+				.map((a) => a.finished)
+		);
+		await page.screenshot({ path: '../../../test-results/workspace/' + name + '.png' });
+	}
+}
+
+it('creates a saved chat, selects a personal source and pins it after the first reply', async () => {
+	const { screen, chats, button, model, ask } = await show();
+	await chats.click();
+	await button('New saved chat').click();
+	await expect.element(screen.getByRole('heading', { name: 'Saved chat' })).toBeVisible();
+	await model.selectOptions(screen.getByRole('option', { name: /My key/ }));
+	await ask('Where do I set up 2FA?');
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	expect(client.POST).toHaveBeenNthCalledWith(
+		1,
+		list,
+		expect.objectContaining({ signal: expect.any(AbortSignal) })
+	);
+	expect(client.POST).toHaveBeenNthCalledWith(
+		2,
+		help,
+		expect.objectContaining({
+			body: expect.objectContaining({
+				question: 'Where do I set up 2FA?',
+				provider: 'Gateway',
+				model: 'Atlas',
+				personalKeyRevision: revision,
+				conversationId: emptyChat.id
+			})
+		})
+	);
+	await expect.element(model).toBeDisabled();
+	await chats.click();
+	await button('New temporary chat').click();
+	await expect.element(model).toBeEnabled();
+	await expect.element(screen.getByText(answer)).not.toBeInTheDocument();
+	await model.selectOptions(screen.getByRole('option', { name: 'Gateway / Atlas', exact: true }));
+	await ask('Which page has my settings?');
+	await vi.waitFor(() => expect(client.POST).toHaveBeenCalledTimes(3));
+	const body = client.POST.mock.calls[2]![1].body;
+	expect(body).toMatchObject({ model: 'Atlas', provider: 'Gateway' });
+	expect(body).not.toHaveProperty('personalKeyRevision');
+	expect(body).not.toHaveProperty('conversationId');
+});
+
+it('renames and reopens a chat, then clears the active transcript only on confirmed deletion', async () => {
+	const { screen, chats, button, model } = await show();
+	await chats.click();
+	await button('Rename Protecting my account').click();
+	const input = screen.getByLabelText('Rename Protecting my account');
+	await input.fill('   ');
+	await expect.element(button('Save')).toBeDisabled();
+	await input.fill('  Account security  ');
+	await button('Save').click();
+	const params = { path: { id } };
+	await screen.getByText('Account security', { exact: true }).click();
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	expect(client.PATCH).toHaveBeenCalledWith(
+		detail,
+		expect.objectContaining({ params, body: { title: 'Account security' } })
+	);
+	expect(client.GET).toHaveBeenCalledWith(
+		detail,
+		expect.objectContaining({ params, cache: 'no-store' })
+	);
+	await expect.element(model).toBeDisabled();
+	await chats.click();
+	await button('Delete Account security').click();
+	await button('Cancel').click();
+	expect(client.DELETE).not.toHaveBeenCalled();
+	await button('Delete Account security').click();
+	await button('Delete chat').click();
+	await expect.element(model).toBeEnabled();
+	expect(client.DELETE).toHaveBeenCalledWith(detail, expect.objectContaining({ params }));
+	await expect.element(screen.getByText(answer)).not.toBeInTheDocument();
+});
+
+it('does not silently use the same deployment model when a personal key is missing', async () => {
+	const { screen, chats, model, ask } = await show(false);
+	await chats.click();
+	await screen.getByText('Protecting my account', { exact: true }).click();
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	await expect.element(model).toBeDisabled();
+	await ask('What else should I check?');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.assistant_chat_no_model());
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('handles local navigation and blocked destinations without submitting a question', async () => {
+	const { screen, ask } = await show();
+	await ask('Open Users');
+	await expect.element(screen.getByRole('alert')).toHaveTextContent(m.assistant_nav_unknown());
+	expect(goto).not.toHaveBeenCalled();
+	await ask('Open Settings');
+	await vi.waitFor(() => expect(goto).toHaveBeenCalledWith('/settings'));
+	await screen.getByRole('button', { name: m.assistant_help_open() }).click();
+	await expect.element(screen.getByLabelText(m.assistant_help_questionLabel())).toHaveValue('');
+	await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('clears saved turns when history access is revoked but assistant.use remains', async () => {
+	const { screen, chats } = await show();
+	await chats.click();
+	await screen.getByText('Protecting my account', { exact: true }).click();
+	await expect.element(screen.getByText(answer)).toBeVisible();
+	client.GET.mockImplementation(async (path: string) => ({
+		response: new Response(),
+		data:
+			path === '/api/users/me'
+				? { ...user, permissions: ['assistant.use', 'assistant.personal_keys'] }
+				: { ...status, historyEnabled: false }
+	}));
+	window.dispatchEvent(new Event('focus'));
+	await expect.element(screen.getByText(answer)).not.toBeInTheDocument();
+	expect(document.body.textContent).not.toContain('How do I protect my account?');
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it.each([1440, 375, 320])(
+	'keeps chat history and a reopened conversation usable at %i px',
+	async (width) => {
+		if (width === 320) {
+			overwriteGetLocale(() => 'cs');
+			document.documentElement.classList.add('dark');
+		}
+		const { screen, chats, model } = await show(true, width);
+		await chats.click();
+		const title = screen.getByText('Protecting my account', { exact: true });
+		await expect.element(title).toBeVisible();
+		await capture('saved-history-' + width);
+		await title.click();
+		await expect.element(screen.getByText(answer)).toBeVisible();
+		await expect.element(model).toBeDisabled();
+		await capture('saved-conversation-' + width);
+	}
+);

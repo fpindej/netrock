@@ -14,9 +14,14 @@
 	import { getLocale } from '#lib/paraglide/runtime';
 	import * as m from '#lib/paraglide/messages';
 	import { ArrowUp, Maximize2, CircleAlert, Loader2, Sparkles, X } from '@lucide/svelte';
+	import { History, ArrowLeft } from '@lucide/svelte';
+	import AssistantConversations from './AssistantConversations.svelte';
+	import type { AssistantStatus, AssistantConversation } from '#lib/types';
 	import { onDestroy, tick } from 'svelte';
 
 	interface Props {
+		status?: AssistantStatus;
+		navigate?: (question: string) => Promise<string>;
 		/** Localized name of the current page, sent as context unless the user removes it. */
 		routeLabel?: string;
 		/** Suggested questions shown as pills; a click asks it. Defaults to general account questions. */
@@ -28,7 +33,8 @@
 		onDenied?: () => void;
 	}
 
-	let { routeLabel, suggestions, onClose, onExpand, verify, onDenied }: Props = $props();
+	let { status, navigate, routeLabel, suggestions, onClose, onExpand, verify, onDenied }: Props =
+		$props();
 
 	const MAX_QUESTION_LENGTH = 1000;
 	/** The counter appears only near the limit, to keep the composer quiet. */
@@ -38,21 +44,116 @@
 	let sendContext = $state(true);
 	let pending = $state(false);
 	let partial = $state('');
-	interface Prompt {
+	interface Selection {
+		provider: string;
+		model: string;
+		personalKeyRevision?: string;
+	}
+	interface Prompt extends Partial<Selection> {
+		conversationId?: string;
 		question: string;
 		locale: string;
 		routeLabel: string | null;
 	}
 	let history = $state<{ prompt: Prompt; text: string; model: string }[]>([]);
 	let last = $state<Prompt>();
-	let transcript: HTMLDivElement | null = null;
-	let form: HTMLFormElement;
+	let transcript = $state<HTMLDivElement | null>(null);
+	let form = $state<HTMLFormElement>();
 
 	let failure = $state<string | null>(null);
 	let cancelled = $state(false);
 	let controller: AbortController | null = null;
 	const cooldown = createCooldown();
 
+	let conversations = $state(false);
+	let conversationId = $state<string>();
+	let bound = $state(false);
+	let chosen = $state<Selection>();
+	let keyList = $state<Record<string, string>>({});
+	let used = $state(0);
+	let loadingKeys = $state(false);
+	let choices = $derived.by(() => {
+		const rows: Selection[] = [];
+		for (const [provider, models] of Object.entries(status?.models ?? {})) {
+			for (const model of models) rows.push({ provider, model });
+		}
+		for (const [provider, models] of Object.entries(status?.personalModels ?? {})) {
+			const personalKeyRevision = Object.hasOwn(keyList, provider) ? keyList[provider] : undefined;
+			if (personalKeyRevision)
+				for (const model of models) rows.push({ provider, model, personalKeyRevision });
+		}
+		return rows;
+	});
+	let selection = $derived(
+		chosen ??
+			choices.find(
+				(x) => x.provider === status?.provider && x.model === status.model && !x.personalKeyRevision
+			) ??
+			choices.find((x) => !x.personalKeyRevision)
+	);
+	let modelIndex = $derived(
+		choices.findIndex(
+			(x) =>
+				x.provider === selection?.provider &&
+				x.model === selection.model &&
+				x.personalKeyRevision === selection.personalKeyRevision
+		)
+	);
+	$effect(() => {
+		if (!Object.keys(status?.personalModels ?? {}).length) {
+			loadingKeys = false;
+			keyList = {};
+			return;
+		}
+		const abort = new AbortController();
+		loadingKeys = true;
+		void browserClient
+			.GET('/api/v1/assistant/personal-keys', { signal: abort.signal, cache: 'no-store' })
+			.then(({ data }) => {
+				if (!abort.signal.aborted)
+					keyList = Object.fromEntries(
+						(data?.keys ?? []).filter((k) => k.usable).map((k) => [k.provider, k.revision])
+					);
+			})
+			.catch(() => {
+				if (!abort.signal.aborted) keyList = {};
+			})
+			.finally(() => {
+				if (!abort.signal.aborted) loadingKeys = false;
+			});
+		return () => abort.abort();
+	});
+	function selectChat(chat?: AssistantConversation) {
+		if (chat?.provider && chat.model) {
+			const match = choices.find(
+				(x) =>
+					x.provider === chat.provider &&
+					x.model === chat.model &&
+					!!x.personalKeyRevision === chat.personal
+			);
+			chosen = match ?? {
+				provider: chat.provider,
+				model: chat.model,
+				personalKeyRevision: chat.personal ? 'unavailable' : undefined
+			};
+		} else chosen = undefined;
+		bound = !!chat?.turnCount;
+		conversationId = chat?.id;
+		history = (chat?.turns ?? []).map((turn) => ({
+			prompt: { question: turn.question, locale: getLocale(), routeLabel: null },
+			text: turn.answer,
+			model: turn.provider ? turn.provider + ' / ' + turn.model : turn.model
+		}));
+		question = '';
+		last = undefined;
+		failure = null;
+		cancelled = false;
+		conversations = false;
+		void tick().then(() => {
+			document.getElementById(questionId)?.focus();
+			if (transcript) transcript.scrollTop = transcript.scrollHeight;
+		});
+	}
 	let trimmed = $derived(question.trim());
 	let contextLabel = $derived(
 		pending && last ? last.routeLabel : sendContext && routeLabel ? routeLabel : null
@@ -74,9 +175,44 @@
 
 	async function send(
 		text: string,
-		prompt: Prompt = { question: text, locale: getLocale(), routeLabel: contextLabel }
+		prompt: Prompt = {
+			question: text,
+			locale: getLocale(),
+			routeLabel: contextLabel,
+			...selection,
+			...(conversationId ? { conversationId } : {})
+		}
 	) {
 		if (busy) return;
+		if (navigate) {
+			try {
+				pending = true;
+				const action = await navigate(text);
+				if (action === 'opened') {
+					failure = null;
+					last = undefined;
+					cancelled = false;
+					question = '';
+					return;
+				}
+				if (action === 'unknown') {
+					failure = m.assistant_nav_unknown();
+					last = undefined;
+					return;
+				}
+			} catch {
+				failure = m.assistant_nav_unknown();
+				last = undefined;
+				return;
+			} finally {
+				pending = false;
+			}
+		}
+		if (status?.models && modelIndex < 0) {
+			failure = m.assistant_chat_no_model();
+			last = undefined;
+			return;
+		}
 		last = prompt;
 		const request = new AbortController();
 		controller = request;
@@ -89,7 +225,7 @@
 			await tick();
 			request.signal.throwIfAborted();
 			transcript?.querySelector('[data-latest]')?.scrollIntoView({ block: 'start' });
-			form.querySelector<HTMLElement>('[data-stop]')?.focus({ preventScroll: true });
+			form?.querySelector<HTMLElement>('[data-stop]')?.focus({ preventScroll: true });
 			if (verify && !(await verify())) return;
 			request.signal.throwIfAborted();
 			const { data, response, error } = await browserClient.POST('/api/v1/assistant/help', {
@@ -119,6 +255,11 @@
 				}
 				if (verify && !(await verify())) return;
 				request.signal.throwIfAborted();
+				used++;
+				if (conversationId) {
+					bound = true;
+					chosen = selection;
+				}
 				history.push({
 					prompt,
 					text: partial,
@@ -139,7 +280,7 @@
 		} finally {
 			if (controller === request) {
 				controller = null;
-				const restore = form.contains(document.activeElement);
+				const restore = form?.contains(document.activeElement);
 				pending = false;
 				partial = '';
 				await tick();
@@ -190,9 +331,25 @@
 	<header class="flex min-h-11 shrink-0 items-center gap-2">
 		<Sparkles class="size-4 shrink-0 text-primary" aria-hidden="true" />
 		<h2 id={titleId} class="min-w-0 truncate text-base font-semibold">
-			{m.assistant_help_title()}
+			{conversations
+				? m.assistant_chat_history()
+				: conversationId
+					? m.assistant_chat_saved()
+					: m.assistant_help_title()}
 		</h2>
 		<div class="ms-auto flex">
+			{#if status?.historyEnabled}
+				<Button
+					variant="ghost"
+					size="icon"
+					class="size-11"
+					disabled={busy || loadingKeys}
+					aria-label={conversations ? m.assistant_chat_back() : m.assistant_chat_history()}
+					onclick={() => (conversations = !conversations)}
+				>
+					{#if conversations}<ArrowLeft />{:else}<History />{/if}
+				</Button>
+			{/if}
 			{#if onExpand}
 				<Button
 					variant="ghost"
@@ -219,161 +376,198 @@
 			{/if}
 		</div>
 	</header>
-
-	<div
-		bind:this={transcript}
-		class="min-h-0 flex-1 [scrollbar-width:none] space-y-4 overflow-y-auto overscroll-contain"
-	>
-		<p id={hintId} class="text-sm text-muted-foreground">
-			{contextLabel ? m.assistant_help_privacy() : m.assistant_help_privacyWithoutContext()}
-		</p>
-
-		<div aria-live="polite" class="space-y-4 [overflow-wrap:anywhere]">
-			{#each history as turn, i (turn)}
-				<div
-					class="space-y-2"
-					data-latest={i === history.length - 1 && !failure && !cancelled && !pending
-						? true
-						: undefined}
+	{#if conversations}
+		<AssistantConversations current={conversationId} {verify} select={selectChat} />
+	{:else}
+		{#if status?.models}
+			<div class="flex min-w-0 shrink-0 items-center gap-2">
+				<select
+					aria-label={m.admin_assistant_modelLabel()}
+					class="h-11 min-w-0 flex-1 truncate rounded-xl border bg-background px-2 text-sm"
+					disabled={busy || loadingKeys || bound}
+					value={modelIndex}
+					onchange={(event) => {
+						chosen = choices[Number(event.currentTarget.value)];
+						last = undefined;
+						failure = null;
+					}}
 				>
-					<p class="ms-auto w-fit max-w-[90%] rounded-xl bg-muted px-3 py-2 whitespace-pre-wrap">
-						{turn.prompt.question}
-					</p>
-					{#if turn.prompt.routeLabel}<p class="text-end text-xs text-muted-foreground">
-							{m.assistant_help_context({ label: turn.prompt.routeLabel })}
-						</p>{/if}
-					<p class="leading-relaxed whitespace-pre-wrap">{turn.text}</p>
-					<p class="text-xs text-muted-foreground">
-						{m.assistant_help_attribution({ model: turn.model })}
-					</p>
-				</div>
-			{/each}
-			{#if last && (pending || failure || cancelled)}
-				<div data-latest class="space-y-2">
-					<p class="ms-auto w-fit max-w-[90%] rounded-xl bg-muted px-3 py-2 whitespace-pre-wrap">
-						{last.question}
-					</p>
-					{#if last.routeLabel}<p class="text-end text-xs text-muted-foreground">
-							{m.assistant_help_context({ label: last.routeLabel })}
-						</p>{/if}
-					{#if pending}
-						{#if partial}
-							<p aria-busy="true" class="leading-relaxed whitespace-pre-wrap">{partial}</p>
+					{#if modelIndex < 0}<option value={-1} disabled>
+							{m.assistant_chat_no_model()}
+						</option>{/if}
+					{#each choices as choice, i (JSON.stringify(choice))}
+						<option value={i}>
+							{choice.provider} / {choice.model}
+							{choice.personalKeyRevision ? '· ' + m.assistant_chat_personal() : ''}
+						</option>
+					{/each}
+				</select>
+				<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
+					{m.assistant_chat_usage({ used: status.usedToday + used, limit: status.userLimit })}
+				</span>
+			</div>
+			{#if failure && !last}<p role="alert" class="text-destructive">{failure}</p>{/if}
+		{/if}
+
+		<div
+			bind:this={transcript}
+			class="min-h-0 flex-1 [scrollbar-width:none] space-y-4 overflow-y-auto overscroll-contain"
+		>
+			<p id={hintId} class="text-sm text-muted-foreground">
+				{conversationId
+					? m.assistant_chat_privacy()
+					: contextLabel
+						? m.assistant_help_privacy()
+						: m.assistant_help_privacyWithoutContext()}
+			</p>
+
+			<div aria-live="polite" class="space-y-4 [overflow-wrap:anywhere]">
+				{#each history as turn, i (turn)}
+					<div
+						class="space-y-2"
+						data-latest={i === history.length - 1 && !failure && !cancelled && !pending
+							? true
+							: undefined}
+					>
+						<p class="ms-auto w-fit max-w-[90%] rounded-xl bg-muted px-3 py-2 whitespace-pre-wrap">
+							{turn.prompt.question}
+						</p>
+						{#if turn.prompt.routeLabel}<p class="text-end text-xs text-muted-foreground">
+								{m.assistant_help_context({ label: turn.prompt.routeLabel })}
+							</p>{/if}
+						<p class="leading-relaxed whitespace-pre-wrap">{turn.text}</p>
+						<p class="text-xs text-muted-foreground">
+							{m.assistant_help_attribution({ model: turn.model })}
+						</p>
+					</div>
+				{/each}
+				{#if last && (pending || failure || cancelled)}
+					<div data-latest class="space-y-2">
+						<p class="ms-auto w-fit max-w-[90%] rounded-xl bg-muted px-3 py-2 whitespace-pre-wrap">
+							{last.question}
+						</p>
+						{#if last.routeLabel}<p class="text-end text-xs text-muted-foreground">
+								{m.assistant_help_context({ label: last.routeLabel })}
+							</p>{/if}
+						{#if pending}
+							{#if partial}
+								<p aria-busy="true" class="leading-relaxed whitespace-pre-wrap">{partial}</p>
+							{/if}
+							<p class="flex items-center gap-2 text-sm text-muted-foreground">
+								<Loader2 class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+								{m.assistant_help_asking()}
+							</p>
+						{:else if failure}
+							<p class="flex items-start gap-2 text-sm text-destructive">
+								<CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+								<span class="min-w-0 [overflow-wrap:anywhere]">{failure}</span>
+							</p>
+						{:else if cancelled}
+							<p class="text-sm text-muted-foreground">{m.assistant_help_cancelled()}</p>
 						{/if}
-						<p class="flex items-center gap-2 text-sm text-muted-foreground">
-							<Loader2 class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-							{m.assistant_help_asking()}
-						</p>
-					{:else if failure}
-						<p class="flex items-start gap-2 text-sm text-destructive">
-							<CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-							<span class="min-w-0 [overflow-wrap:anywhere]">{failure}</span>
-						</p>
-					{:else if cancelled}
-						<p class="text-sm text-muted-foreground">{m.assistant_help_cancelled()}</p>
-					{/if}
-					{#if !pending && last.question === trimmed && (sendContext || !last.routeLabel)}
-						<Button
-							variant="outline"
-							class="min-h-11 rounded-full"
-							disabled={busy}
-							onclick={() => {
-								if (last) void send(last.question, last);
-							}}
-						>
-							{m.assistant_help_retry()}
-						</Button>
-					{/if}
-				</div>
-			{:else if !history.length}
-				<p class="leading-relaxed">{m.assistant_help_empty()}</p>
+						{#if !pending && last.question === trimmed && (sendContext || !last.routeLabel)}
+							<Button
+								variant="outline"
+								class="min-h-11 rounded-full"
+								disabled={busy}
+								onclick={() => {
+									if (last) void send(last.question, last);
+								}}
+							>
+								{m.assistant_help_retry()}
+							</Button>
+						{/if}
+					</div>
+				{:else if !history.length}
+					<p class="leading-relaxed">{m.assistant_help_empty()}</p>
+				{/if}
+			</div>
+
+			{#if suggestedQuestions.length > 0}
+				<ul class="flex flex-wrap gap-2" aria-label={m.assistant_help_suggestionsLabel()}>
+					{#each suggestedQuestions as suggestion (suggestion)}
+						<li class="max-w-full">
+							<button
+								type="button"
+								class="inline-flex min-h-11 max-w-full items-center rounded-full bg-muted px-4 py-2 text-start text-sm transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+								disabled={busy}
+								onclick={() => askSuggestion(suggestion)}
+							>
+								<span class="min-w-0 [overflow-wrap:anywhere]">{suggestion}</span>
+							</button>
+						</li>
+					{/each}
+				</ul>
 			{/if}
 		</div>
-
-		{#if suggestedQuestions.length > 0}
-			<ul class="flex flex-wrap gap-2" aria-label={m.assistant_help_suggestionsLabel()}>
-				{#each suggestedQuestions as suggestion (suggestion)}
-					<li class="max-w-full">
+		<form
+			bind:this={form}
+			class="shrink-0 rounded-xl border border-primary bg-background p-3 focus-within:ring-2 focus-within:ring-ring/40"
+			onsubmit={submit}
+		>
+			<Label for={questionId} class="sr-only">{m.assistant_help_questionLabel()}</Label>
+			<Textarea
+				id={questionId}
+				bind:value={question}
+				rows={2}
+				maxlength={MAX_QUESTION_LENGTH}
+				placeholder={m.assistant_help_questionPlaceholder()}
+				disabled={pending}
+				aria-describedby={question.length >= COUNTER_THRESHOLD ? `${hintId} ${counterId}` : hintId}
+				onkeydown={onKeydown}
+				class="h-12 min-h-11 resize-none rounded-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+			/>
+			{#if question.length >= COUNTER_THRESHOLD}
+				<p id={counterId} class="px-1 text-end text-xs text-muted-foreground">
+					{m.assistant_help_characterCount({ count: question.length, max: MAX_QUESTION_LENGTH })}
+				</p>
+			{/if}
+			<div class="mt-2 flex flex-wrap items-center gap-2">
+				{#if contextLabel}
+					<span
+						class="inline-flex max-w-full min-w-0 items-center rounded-full bg-muted ps-3 text-sm"
+						title={m.assistant_help_context({ label: contextLabel })}
+					>
+						<span class="sr-only">{m.assistant_help_context({ label: contextLabel })}</span>
+						<span class="min-w-0 truncate" aria-hidden="true">{contextLabel}</span>
 						<button
 							type="button"
-							class="inline-flex min-h-11 max-w-full items-center rounded-full bg-muted px-4 py-2 text-start text-sm transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
-							disabled={busy}
-							onclick={() => askSuggestion(suggestion)}
+							class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+							aria-label={m.assistant_help_removeContext()}
+							title={m.assistant_help_removeContext()}
+							disabled={pending}
+							onclick={() => (sendContext = false)}
 						>
-							<span class="min-w-0 [overflow-wrap:anywhere]">{suggestion}</span>
+							<X class="size-4" aria-hidden="true" />
 						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</div>
-	<form
-		bind:this={form}
-		class="shrink-0 rounded-xl border border-primary bg-background p-3 focus-within:ring-2 focus-within:ring-ring/40"
-		onsubmit={submit}
-	>
-		<Label for={questionId} class="sr-only">{m.assistant_help_questionLabel()}</Label>
-		<Textarea
-			id={questionId}
-			bind:value={question}
-			rows={2}
-			maxlength={MAX_QUESTION_LENGTH}
-			placeholder={m.assistant_help_questionPlaceholder()}
-			disabled={pending}
-			aria-describedby={question.length >= COUNTER_THRESHOLD ? `${hintId} ${counterId}` : hintId}
-			onkeydown={onKeydown}
-			class="h-12 min-h-11 resize-none rounded-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
-		/>
-		{#if question.length >= COUNTER_THRESHOLD}
-			<p id={counterId} class="px-1 text-end text-xs text-muted-foreground">
-				{m.assistant_help_characterCount({ count: question.length, max: MAX_QUESTION_LENGTH })}
-			</p>
-		{/if}
-		<div class="mt-2 flex flex-wrap items-center gap-2">
-			{#if contextLabel}
-				<span
-					class="inline-flex max-w-full min-w-0 items-center rounded-full bg-muted ps-3 text-sm"
-					title={m.assistant_help_context({ label: contextLabel })}
-				>
-					<span class="sr-only">{m.assistant_help_context({ label: contextLabel })}</span>
-					<span class="min-w-0 truncate" aria-hidden="true">{contextLabel}</span>
-					<button
+					</span>
+				{/if}
+				<span class="ms-auto text-sm text-muted-foreground">{m.assistant_help_readOnly()}</span>
+				{#if pending}
+					<Button
+						data-stop
 						type="button"
-						class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
-						aria-label={m.assistant_help_removeContext()}
-						title={m.assistant_help_removeContext()}
-						disabled={pending}
-						onclick={() => (sendContext = false)}
+						variant="outline"
+						class="min-h-11 rounded-xl"
+						onclick={cancel}
 					>
-						<X class="size-4" aria-hidden="true" />
-					</button>
-				</span>
-			{/if}
-			<span class="ms-auto text-sm text-muted-foreground">{m.assistant_help_readOnly()}</span>
-			{#if pending}
-				<Button
-					data-stop
-					type="button"
-					variant="outline"
-					class="min-h-11 rounded-xl"
-					onclick={cancel}
-				>
-					{m.assistant_help_cancel()}
-				</Button>
-			{:else}
-				<Button
-					type="submit"
-					size="icon"
-					class="size-11 shrink-0 rounded-xl"
-					disabled={!canAsk}
-					aria-label={cooldown.active
-						? m.common_waitSeconds({ seconds: cooldown.remaining })
-						: m.assistant_help_ask()}
-					title={m.assistant_help_ask()}
-				>
-					<ArrowUp class="size-5" aria-hidden="true" />
-				</Button>
-			{/if}
-		</div>
-	</form>
+						{m.assistant_help_cancel()}
+					</Button>
+				{:else}
+					<Button
+						type="submit"
+						size="icon"
+						class="size-11 shrink-0 rounded-xl"
+						disabled={!canAsk}
+						aria-label={cooldown.active
+							? m.common_waitSeconds({ seconds: cooldown.remaining })
+							: m.assistant_help_ask()}
+						title={m.assistant_help_ask()}
+					>
+						<ArrowUp class="size-5" aria-hidden="true" />
+					</Button>
+				{/if}
+			</div>
+		</form>
+	{/if}
 </section>

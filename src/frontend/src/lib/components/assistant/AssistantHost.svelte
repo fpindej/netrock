@@ -5,24 +5,27 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { routes } from '#lib/config';
-	import type { User } from '#lib/types';
+	import type { User, AssistantStatus } from '#lib/types';
 	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
 	import { focusPage } from '#lib/utils/navigation-focus.ts';
-	import { AssistantAccess } from '#lib/state/assistant.svelte.ts';
+	import { AssistantAccess, assistantPolicy } from '#lib/state/assistant.svelte.ts';
 	import * as m from '#lib/paraglide/messages';
+	import { navigationTarget } from './navigation';
 	import AssistantHelp from './AssistantHelp.svelte';
 	import { provideAssistant } from './context';
 
 	interface Props {
 		user: User;
 		available: boolean;
+		status?: AssistantStatus;
 		children: Snippet;
 	}
-	let { user, available, children }: Props = $props();
+	let { user, available, children, status }: Props = $props();
 	const phone = new MediaQuery('(max-width: 47.999rem)');
 	let id = $derived(user.id);
 	let allowed = $derived(available && hasPermission(user, Permissions.Assistant.Use));
-	let access = $derived(new AssistantAccess(id, allowed));
+	let policy = $derived(status ? assistantPolicy(status) : undefined);
+	let access = $derived(new AssistantAccess(id, allowed, policy));
 	let expanded = $derived(page.route.id === '/(app)/assistant');
 	let modal = $derived(phone.current || expanded);
 	let dialog = $state<HTMLDialogElement>();
@@ -94,6 +97,21 @@
 		await goto(resolve(routes.assistant));
 	}
 
+	async function navigate(question: string) {
+		const target = navigationTarget(question, user);
+		if (target === undefined) return 'question';
+		if (!target) return 'unknown';
+		const gate = access;
+		if (!(await gate.verify()) || gate !== access) return 'unknown';
+		opened = undefined;
+		opener = null;
+		previous = undefined;
+		returnTo = undefined;
+		await goto(resolve(target));
+		focusPage();
+		return 'opened';
+	}
+
 	async function close() {
 		opened = undefined;
 		if (expanded) {
@@ -132,7 +150,7 @@
 			let candidate: AssistantAccess | undefined;
 			const retry = async () => {
 				if (candidate || !navigator.onLine) return;
-				candidate = new AssistantAccess(id, allowed);
+				candidate = new AssistantAccess(id, allowed, policy);
 				await candidate.verify();
 				if (access === failed && !candidate.retryable) access = candidate;
 				candidate = undefined;
@@ -203,6 +221,8 @@
 				: 'md:inset-auto md:end-6 md:bottom-6 md:h-[min(40rem,calc(100dvh-3rem))] md:w-[25rem] md:rounded-2xl md:border md:p-5'}"
 		>
 			<AssistantHelp
+				{status}
+				{navigate}
 				{...context}
 				onClose={close}
 				onExpand={expanded ? undefined : expand}
