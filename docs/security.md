@@ -14,7 +14,7 @@
 | Topic | What the template does |
 |---|---|
 | Data Protection keys | Stores them **unencrypted** in `auth.DataProtectionKeys`. Encrypt them or restrict database read access: see [Data Protection key ring](#data-protection-key-ring). |
-| More than one API instance | Run one API instance. Additional instances can accept revoked access tokens for up to 5 minutes and multiply rate limits. See [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
+| More than one API instance | Run one API instance. Additional instances multiply rate limits and can serve stale profile and OAuth settings. Drain old API instances during upgrades. See [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
 | Queued emails | When email and job scheduling are both enabled, rendered emails (reset links included) are stored as Hangfire job payloads in the database until the jobs expire: see [Before You Ship](before-you-ship.md#email). |
 
 Full production checklist: [Before You Ship](before-you-ship.md).
@@ -47,7 +47,6 @@ sequenceDiagram
     participant B as Browser
     participant P as SvelteKit proxy
     participant A as API
-    participant C as Stamp cache
     participant D as PostgreSQL
 
     B->>P: POST /api/auth/login
@@ -58,7 +57,7 @@ sequenceDiagram
 
     B->>P: any API call
     P->>A: forward cookies
-    A->>C: current stamp hash (5 min)
+    A->>D: read current stamp by account ID
     Note over A: stamp differs: 401
 
     B->>P: POST /api/auth/refresh
@@ -71,7 +70,6 @@ sequenceDiagram
         A-->>P: new cookies
     else reused outside grace or over cap
         A->>D: revoke all sessions, rotate stamp
-        A->>C: evict cached stamp
         A-->>P: 401, cookies deleted
     end
     P-->>B: forward response
@@ -374,7 +372,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 
 ### Security stamp validation
 
-- The access token carries a SHA-256 hash of the security stamp, checked on every request.
+- The access token carries a SHA-256 hash of the security stamp. JWT validation reads the current stamp from PostgreSQL by account ID on each authenticated request. A missing account or empty stamp fails authentication. A rotation committed before this read invalidates earlier access tokens on every updated instance.
 - Changing a role's permissions or scope rotates its holders' stamps in the same transaction.
 - Holders rotate in chunks, each read right before saving, so routine concurrent row changes (a failed login, for example) only retry that chunk and cannot block a change to a widely held role.
 - Persistent conflicts retry the whole change from fresh rows. After the last attempt, set-permissions returns `roles_permissions_update_conflict` with nothing changed, and the startup seeder aborts naming the role.
@@ -386,7 +384,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 
 - Claiming a token and inserting its successor share one transaction guarded by optimistic concurrency (`Used`, `Invalidated`, `ReissueCount`), so two refreshes cannot both rotate a token and a concurrent revocation cannot miss the successor.
 - Revocation cannot be aborted by a client disconnect: it observes no cancellation token and rotates the stamp on the database context, not through `UserManager` (which does not retry conflicts, and cancels on `RequestAborted` if you register `AspNetUserManager`).
-- Stamp rotation runs even if token invalidation fails, retries on conflicts, and fails loudly (logged and thrown). The cached stamp is always evicted.
+- Stamp rotation runs even if token invalidation fails, retries on conflicts, and fails loudly (logged and thrown). A request already past token validation needs separate checks before sensitive work.
 - A sign-in saves its token, then reads the account again and removes the token if the stamp changed or the account is locked. Revocation invalidates tokens both before and after it rotates the stamp, so a token saved just before the rotation is found too.
 - The cleanup job deletes used tokens about 1 hour after use; a replay after that gets a plain 401 without revocation.
 

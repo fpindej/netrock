@@ -8,8 +8,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.Extensions.Caching.Hybrid;
-using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Cryptography;
 using MyProject.Application.Features.Authentication;
@@ -223,7 +221,7 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// Validates the security stamp claim in the JWT token against the current stamp in the database.
-    /// Uses HybridCache (5 minute TTL) to avoid a database hit on every request.
+    /// Projects only the current stamp so neither a warm replica nor a tracked account can mask revocation.
     /// Tokens without the claim are rejected (fail closed), as are tokens whose stamp has changed
     /// (password change, role update, session revocation).
     /// </summary>
@@ -239,35 +237,25 @@ public static class ServiceCollectionExtensions
         }
 
         var userIdClaim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(userIdClaim, out var userId))
+        if (!Guid.TryParse(userIdClaim, out var userId) || userId == Guid.Empty)
         {
             context.Fail("Invalid user identifier.");
             return;
         }
 
-        var hybridCache = context.HttpContext.RequestServices.GetRequiredService<HybridCache>();
         var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+        var stamp = await userManager.Users
+            .Where(user => user.Id == userId)
+            .Select(user => user.SecurityStamp)
+            .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
 
-        var cacheOptions = new HybridCacheEntryOptions { Expiration = TimeSpan.FromMinutes(5) };
-
-        var currentStampHash = await hybridCache.GetOrCreateAsync(
-            CacheKeys.SecurityStamp(userId),
-            async ct =>
-            {
-                var user = await userManager.FindByIdAsync(userId.ToString());
-                return user?.SecurityStamp is not null ? HashHelper.Sha256(user.SecurityStamp) : string.Empty;
-            },
-            cacheOptions,
-            cancellationToken: context.HttpContext.RequestAborted);
-
-        if (string.IsNullOrEmpty(currentStampHash))
+        if (string.IsNullOrEmpty(stamp))
         {
-            // User not found or has no stamp - reject
             context.Fail("User not found.");
             return;
         }
 
-        if (!string.Equals(stampClaim, currentStampHash, StringComparison.Ordinal))
+        if (!string.Equals(stampClaim, HashHelper.Sha256(stamp), StringComparison.Ordinal))
         {
             context.Fail("Security stamp has changed.");
         }

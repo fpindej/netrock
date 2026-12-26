@@ -14,12 +14,9 @@ namespace MyProject.Infrastructure.Features.Authentication.Extensions;
 /// were issued with, so a change to what a role grants (its permission claims, scope or grants-all
 /// flag) must invalidate the access tokens of everyone holding it.
 /// <para>
-/// The rotation is split in two so callers can make it atomic with the role change: the role
-/// holder rotation saves new stamps inside the transaction <see cref="CommitRoleChangeAsync"/>
-/// opens for the role change, and the cache eviction runs only after that transaction committed,
-/// so a concurrent request cannot cache a stamp the commit is about to replace. Refresh tokens are
-/// kept: clients silently re-authenticate and receive tokens with the role's new permissions
-/// instead of being signed out.
+/// The role change and new security stamps commit in the same transaction. JWT validation
+/// reads the database directly. Evict profiles and legacy cache entries only after commit.
+/// Refresh tokens remain valid so clients can obtain tokens with the new permissions.
 /// </para>
 /// </summary>
 internal static class SecurityStampRotationExtensions
@@ -223,10 +220,8 @@ internal static class SecurityStampRotationExtensions
     extension(HybridCache hybridCache)
     {
         /// <summary>
-        /// Evicts the cached security stamp and profile of each user, so JWT validation and the
-        /// profile endpoints read the rotated user from the database. Call it only after the
-        /// rotation committed. Not cancellable: a client disconnect after the commit must not leave
-        /// a stale stamp cached.
+        /// Evicts each account profile after commit. Also invalidate the old stamp key for
+        /// upgrading deployments with a shared cache. Remove that compatibility step at cutover.
         /// </summary>
         /// <param name="userIds">The users whose stamps were rotated; duplicates are evicted once.</param>
         public async Task EvictUserAuthCachesAsync(IEnumerable<Guid> userIds)

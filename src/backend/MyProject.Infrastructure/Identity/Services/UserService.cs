@@ -380,10 +380,8 @@ internal sealed class UserService(
         await auditService.LogAsync(AuditActions.AccountDeletion, userId: userId.Value, ct: CancellationToken.None);
         ClearAuthCookies();
 
-        // Refresh tokens cascade-delete with the user row, and stamp validation fails
-        // closed for a missing user, so evicting the cached security stamp is all that is
-        // needed to kill in-flight access tokens. Rotating the stamp via UserManager would
-        // issue an update against the deleted row and poison the change tracker.
+        // Committed deletion removes refresh tokens and makes the account lookup fail.
+        // Invalidate the legacy stamp key for deployments with a shared cache during upgrade.
         await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId.Value), CancellationToken.None);
 
         // Clean up avatar from storage if present (best-effort, never blocks the response)
