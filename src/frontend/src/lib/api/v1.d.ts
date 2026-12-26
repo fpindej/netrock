@@ -3274,7 +3274,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt (two_factor_invalid_code), or the user no longer exists (auth_user_not_found) */
+			/** @description If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_invalid_code), or the user no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;
@@ -3336,7 +3336,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found) */
+			/** @description If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;

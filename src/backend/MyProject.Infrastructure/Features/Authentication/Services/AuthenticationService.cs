@@ -206,8 +206,7 @@ internal class AuthenticationService(
 
         if (!isValid)
         {
-            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: CancellationToken.None);
-            return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.InvalidCode, ErrorType.Unauthorized);
+            return await RejectWrongCodeAsync(user, ErrorMessages.TwoFactor.InvalidCode);
         }
 
         // Not cancellable from here: the code was accepted, so either this request or the one that used the challenge
@@ -224,6 +223,7 @@ internal class AuthenticationService(
         }
 
         await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
+        await ResetFailedAttemptsAsync(user);
 
         return Result<AuthenticationOutput>.Success(tokens);
     }
@@ -253,8 +253,15 @@ internal class AuthenticationService(
         var redeemResult = await userManager.RedeemTwoFactorRecoveryCodeAsync(user, recoveryCode);
         if (!redeemResult.Succeeded)
         {
+            var codeWasAccepted = LostUserSaveToAnotherRequest(user);
+
             // A parallel use of the same code leaves this one's edit unsaved, which would fail the audit save too
             await DiscardUnsavedUserEditAsync(user);
+            if (!codeWasAccepted)
+            {
+                return await RejectWrongCodeAsync(user, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
+            }
+
             await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id, ct: CancellationToken.None);
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.RecoveryCodeInvalid, ErrorType.Unauthorized);
         }
@@ -274,6 +281,7 @@ internal class AuthenticationService(
         }
 
         await auditService.LogAsync(AuditActions.TwoFactorLoginSuccess, userId: user.Id, ct: CancellationToken.None);
+        await ResetFailedAttemptsAsync(user);
 
         return Result<AuthenticationOutput>.Success(tokens);
     }
@@ -652,6 +660,18 @@ internal class AuthenticationService(
             return SignInResult.Failed;
         }
 
+        return await CountFailedAttemptAsync(user);
+    }
+
+    /// <summary>
+    /// Counts a wrong password or two-factor code towards the lockout, again if another request changed the user first.
+    /// </summary>
+    /// <returns>
+    /// <see cref="SignInResult.LockedOut"/> only when this attempt began the lockout, otherwise
+    /// <see cref="SignInResult.Failed"/>.
+    /// </returns>
+    private async Task<SignInResult> CountFailedAttemptAsync(ApplicationUser user)
+    {
         for (var attempt = 1; attempt <= MaxCountAttempts; attempt++)
         {
             // Deleted meanwhile, or locked by another attempt, which also emails the owner
@@ -666,11 +686,31 @@ internal class AuthenticationService(
                 return await userManager.IsLockedOutAsync(user) ? SignInResult.LockedOut : SignInResult.Failed;
             }
 
+            if (!LostUserSaveToAnotherRequest(user))
+            {
+                // Refused by Identity's validation: the count stays tracked and is saved with the audit event
+                return SignInResult.Failed;
+            }
+
             await DiscardUnsavedUserEditAsync(user);
         }
 
         logger.LogError("Failed sign-in for user {TargetUserId} could not be counted towards the lockout", user.Id);
         return SignInResult.Failed;
+    }
+
+    /// <summary>
+    /// Clears the failed attempts after a completed two-factor sign-in. Identity does this itself only for a sign-in
+    /// that needs no second factor. Runs after the tokens are issued, because a lost save reloads the user, which
+    /// would hide a changed security stamp. The count then stays for the next sign-in to clear.
+    /// </summary>
+    private async Task ResetFailedAttemptsAsync(ApplicationUser user)
+    {
+        var resetResult = await userManager.ResetAccessFailedCountAsync(user);
+        if (!resetResult.Succeeded)
+        {
+            await DiscardUnsavedUserEditAsync(user);
+        }
     }
 
     /// <summary>
@@ -774,6 +814,23 @@ internal class AuthenticationService(
         await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
             metadata: JsonSerializer.Serialize(new { reason }), ct: CancellationToken.None);
         return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
+    }
+
+    // A wrong code counts towards the account lockout like a wrong password, or signing in again with a known password
+    // would give an unlimited number of guesses. The answer never tells that the account is now locked.
+    private async Task<Result<AuthenticationOutput>> RejectWrongCodeAsync(ApplicationUser user, Error invalidCodeError)
+    {
+        var lockoutBegan = (await CountFailedAttemptAsync(user)).IsLockedOut;
+        await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: user.Id,
+            metadata: lockoutBegan ? JsonSerializer.Serialize(new { reason = "lockout_triggered" }) : null,
+            ct: CancellationToken.None);
+
+        if (lockoutBegan)
+        {
+            await SendAccountLockedEmailAsync(user, CancellationToken.None);
+        }
+
+        return Result<AuthenticationOutput>.Failure(invalidCodeError, ErrorType.Unauthorized);
     }
 
     // Answers and audits like a wrong code. The attempt is already counted, so the challenge limit cannot reveal lockout.
