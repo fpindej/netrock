@@ -72,3 +72,7 @@ internal record AuditEventContract(Guid Id, Guid? UserId, string Action, string?
     Guid? TargetEntityId, string? Metadata, DateTime CreatedAt);
 internal record ListAuditEventsContract(List<AuditEventContract> Items, int TotalCount, int PageNumber,
     int PageSize, int TotalPages, bool HasPreviousPage, bool HasNextPage);
+
+internal record AssistantStatusContract(bool IsAvailable, string? Model);
+internal record AssistantAnswerContract(string Answer, string Model);
+internal record AssistantSettingsContract(bool IsEnabled, string Availability, string? Model, DateTime? UpdatedAt);

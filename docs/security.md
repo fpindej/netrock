@@ -217,9 +217,27 @@ Nobody outranks the Superuser, so the API never assigns it: operators come from 
 - **CORS startup guard:** the API refuses to start with `AllowAllOrigins` outside Development.
 - **CSRF:** three layers check `Origin` on `POST`, `PUT`, `PATCH` and `DELETE`. First, in production builds (not under `vite dev`), SvelteKit's built-in CSRF check rejects form-encoded, multipart, `text/plain` and bodiless requests whose `Origin` is missing or differs from the app's own origin (`ALLOWED_ORIGINS` does not relax it). Then the SvelteKit `/api` proxy validates `Origin` against the app's own origin plus `ALLOWED_ORIGINS`. The API's `OriginValidationMiddleware` validates it on requests sent directly to the API (the proxy does not forward `Origin`). On the proxy's JSON path and at the API middleware, requests without an `Origin` header are allowed.
 
+## AI Help Assistant
+
+The optional help assistant (`POST /api/v1/assistant/help`) is off unless all of these hold, checked on the server for every question:
+
+1. **Environment.** `Assistant__Enabled=true` with an API key and a model. `Assistant__Enabled=false` always wins: the admin switch cannot override it.
+2. **Runtime switch.** A platform operator with `assistant_settings.manage` turned it on (`PUT /api/v1/admin/assistant`, `AdminMutations` rate limit, audited in both directions). It is stored in the single-row `AssistantSettings` table; a missing row, or a row that cannot be read, means off. Every request reads it fresh, so turning it off takes effect on the next request on every instance. A question already waiting on the model rereads the switch every two seconds: when it reads off (or cannot be read) the provider request is cancelled and the question returns `assistant_not_available`, and the switch is read once more before any answer is returned.
+3. **Permission.** The caller holds `assistant.use` (tenant scope). No built-in role lists it as a default, and `assistant_settings.manage` does not imply it: an operator grants it explicitly to the roles that should see help. The platform operator role (`Superuser`) holds every permission by design. Revoking it takes effect on the caller's next request (403, no provider call), and the UI asks for the status only when the user holds it.
+4. **Tenant scope.** The question runs only in the trusted request scope from `ITenantContext` (today always `SingleTenant`). An unresolved, system or tenant scope is refused before the provider is contacted.
+
+When any of them fails, the UI shows no entry point and the API returns `404 assistant_not_available` without calling the model.
+
+- **Session.** Drafts and previous answers live in the authenticated layout only. Closing the panel preserves them. Signing out, changing accounts, losing permission or detecting an unavailable assistant clears them and cancels pending work. A manual retry uses the original question, language and page label. Previous answers are never sent.
+- **Data sent.** Only the typed question (up to 1,000 characters), the UI locale and, unless the user removes it, the page name (such as "Settings"). No account data, page content, query strings or ids. The system prompt is fixed in the source.
+- **Keys.** The API key is server configuration, never in a browser payload, response or log. Logs record only the HTTP status, the provider's error type and the duration, never the question or the answer.
+- **Output.** Answers are untrusted text: control characters are stripped, length is capped and the UI renders them as plain text, never HTML or Markdown.
+- **Multitenancy.** Once tenants exist (epic #590), per-tenant settings and quotas belong beneath the global controls, never above them: the environment and the platform switch stay the outer gates, a tenant setting can only narrow them, and a tenant scope stays refused until that setting exists. See [Multitenancy](multitenancy.md). There is no billing or usage metering today.
+- **Limits.** Per-user rate limit, a provider timeout (`Assistant__Timeout`, default one minute), no automatic retries, and client cancellation. Provider failures return `424` with `assistant_provider_failed`, `assistant_provider_timeout` or `assistant_no_answer`, not `502`/`503`, so clients do not mistake them for the API being down.
+
 ## Rate Limits
 
-- A global limit plus fixed-window policies for registration, auth, sensitive operations and admin mutations, partitioned by user or client IP.
+- A global limit plus fixed-window policies for registration, auth, sensitive operations, admin mutations and assistant questions (10 per user per minute), partitioned by user or client IP.
 - Review the defaults in `appsettings.json` for your traffic.
 - Counters live in the API process, so the limits hold for [one instance](before-you-ship.md#running-more-than-one-api-instance).
 - Behind a reverse proxy, configure the trusted proxy networks so rate limiting sees real client IPs. See [Before You Ship](before-you-ship.md#proxy-trust).
@@ -230,7 +248,7 @@ The backend validates every request with FluentValidation, even when the fronten
 
 ## Data Protection & Audit
 
-- **Audit trail.** Append-only `audit.AuditEvents` with JSONB metadata records logins, registration, password, role, OAuth and 2FA changes, and admin actions (constants in `AuditActions.cs`). Platform actions (job management, OAuth provider configuration) record their actor and `authorityScope: "platform"`. A client that disconnects early cannot stop an event from being written, and an early disconnect during a two-factor attempt still counts towards the attempt limit.
+- **Audit trail.** Append-only `audit.AuditEvents` with JSONB metadata records logins, registration, password, role, OAuth and 2FA changes, and admin actions (constants in `AuditActions.cs`). Platform actions (job management, OAuth provider configuration, turning the help assistant on or off) record their actor and `authorityScope: "platform"`. A client that disconnects early cannot stop an event from being written, and an early disconnect during a two-factor attempt still counts towards the attempt limit.
 - **Soft delete is opt-in.** `BaseEntity` gives entities you add soft-delete and audit fields (`CreatedAt/By`, `UpdatedAt/By`, `DeletedAt/By`) via an interceptor and query filter. No shipped entity uses it yet; users are hard-deleted and audit rows survive (no foreign key).
 - **Dev config stripping.** `appsettings.Development.json` and `appsettings.Testing.json` are excluded from production Docker images.
 
@@ -366,7 +384,7 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 
 ### Role and permission scope
 
-- Every role is `Tenant` or `Platform` scope, and every permission class declares its scope with `[PermissionScope]`. `jobs.*`, `oauth_providers.*` and `audit.*` are platform; `users.*` and `roles.*` are tenant. Custom roles are always tenant.
+- Every role is `Tenant` or `Platform` scope, and every permission class declares its scope with `[PermissionScope]`. `jobs.*`, `oauth_providers.*`, `audit.*` and `assistant_settings.*` are platform; `users.*`, `roles.*` and `assistant.*` are tenant. Custom roles are always tenant.
 - A tenant role never grants a platform permission: the API rejects the assignment, and every reader of stored role claims applies `RolePermissionPolicy.Effective`, which also drops unknown values.
 - The Superuser gets a single wildcard `*` claim at token generation instead of stored permissions.
 

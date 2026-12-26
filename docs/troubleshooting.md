@@ -259,7 +259,7 @@ Session details: [Security](security.md).
 
 1. Run one API instance. With several, allow up to 5 minutes (see [Before You Ship](before-you-ship.md#running-more-than-one-api-instance)).
 2. In a custom client, refresh the access token on `auth_not_authenticated`.
-3. Platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`) never take effect on a tenant role; only the Superuser, the platform operator, holds them. See [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
+3. Platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`, `assistant_settings.*`) never take effect on a tenant role; only the Superuser, the platform operator, holds them. See [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
 
 ---
 

@@ -180,5 +180,16 @@ public class RateLimitingOptionsValidationTests
         Assert.Empty(results);
     }
 
+    [Fact]
+    public void AssistantLimitOptions_DefaultValues_Valid()
+    {
+        var options = new RateLimitingOptions.AssistantLimitOptions();
+
+        var results = Validate(options);
+
+        Assert.Empty(results);
+        Assert.Equal(10, options.PermitLimit);
+    }
+
     #endregion
 }

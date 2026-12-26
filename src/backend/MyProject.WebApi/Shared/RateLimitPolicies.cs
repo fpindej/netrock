@@ -25,4 +25,9 @@ public static class RateLimitPolicies
     /// Stricter limit for state-changing admin and job management operations, partitioned by authenticated user.
     /// </summary>
     public const string AdminMutations = "admin-mutations";
+
+    /// <summary>
+    /// Stricter limit for assistant questions (each one is a billed provider request), partitioned by authenticated user.
+    /// </summary>
+    public const string Assistant = "assistant";
 }

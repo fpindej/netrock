@@ -135,6 +135,12 @@ public static class AuditActions
     /// <summary>Admin tested an OAuth provider's credentials.</summary>
     public const string AdminTestOAuthProvider = "AdminTestOAuthProvider";
 
+    /// <summary>Admin turned the assistant on with the runtime switch.</summary>
+    public const string AdminEnableAssistant = "AdminEnableAssistant";
+
+    /// <summary>Admin turned the assistant off with the runtime switch.</summary>
+    public const string AdminDisableAssistant = "AdminDisableAssistant";
+
     /// <summary>Admin manually triggered an immediate run of a recurring job.</summary>
     public const string AdminTriggerJob = "AdminTriggerJob";
 

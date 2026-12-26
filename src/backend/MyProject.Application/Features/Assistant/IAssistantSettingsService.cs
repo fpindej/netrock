@@ -1,0 +1,36 @@
+using MyProject.Application.Features.Assistant.Dtos;
+using MyProject.Shared;
+
+namespace MyProject.Application.Features.Assistant;
+
+/// <summary>
+/// Reads and changes the runtime switch that turns the assistant on and off without a redeploy.
+/// The switch never overrides the environment: when the environment disables the assistant or no
+/// provider is configured, it stays unavailable whatever the switch says.
+/// </summary>
+public interface IAssistantSettingsService
+{
+    /// <summary>
+    /// Returns the switch, the environment state and the resulting availability for administrators.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The current assistant settings.</returns>
+    Task<AssistantSettingsOutput> GetAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the switch fresh from the database. Fails closed: a missing row or a read failure means off.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> only when the stored switch is on.</returns>
+    Task<bool> IsTurnedOnAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Turns the switch on or off and audits a change. Turning it on is refused while the environment
+    /// disables the assistant or no provider is configured.
+    /// </summary>
+    /// <param name="callerUserId">The administrator making the change.</param>
+    /// <param name="isEnabled">The new switch state.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Success, or the reason the assistant cannot be turned on.</returns>
+    Task<Result> SetEnabledAsync(Guid callerUserId, bool isEnabled, CancellationToken cancellationToken);
+}

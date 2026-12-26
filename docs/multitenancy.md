@@ -58,7 +58,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Self-delete, admin delete and role removal never remove the last platform operator, even under concurrent requests |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
-| Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*`, `oauth_providers.*` and `audit.*` are platform); a tenant role never grants a platform permission |
+| Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*`, `oauth_providers.*`, `audit.*` and `assistant_settings.*` are platform); a tenant role never grants a platform permission |
 | Admin navigation split | `adminRoutes` in `#lib/config/routes.ts` | Administration (users, roles) and Platform (jobs, OAuth providers, audit log) sections, by the scope of each page's gating permission |
 | Rankable custom roles | `RoleRankRules`, `RoleManagementService` | An admin can place a custom role below their own level and every platform role, such as a "Support" role above `User` but below `Admin` |
 | Actor tags on logs | Request and recurring job logs | `ActorScope` (`user`, `anonymous` or `system`) and, when authenticated, `UserId`, never an email or username; the tenant id joins them later ([PII Compliance](security.md#pii-compliance)) |
@@ -81,6 +81,8 @@ Epic #590, roughly in dependency order:
 | 10 | Per-tenant owner guard | #600 | Every tenant keeps an owner, separate from the platform operator guard; deleting an account checks every tenant it belongs to |
 | 11 | `UserAuthority` split per scope | #601 | Separate platform and tenant ranks and permission sets; combined values stay for existing consumers |
 | 12 | Audited operator elevation | #602 | An explicit, audited "acting in tenant X" step before platform authority applies inside a tenant (notes below) |
+
+**Assistant.** The help assistant answers only in the `SingleTenant` request scope and refuses any other scope before calling the provider. When tenants arrive, a per-tenant on/off setting and quota sit beneath `Assistant__Enabled` and the platform switch (`assistant_settings.manage`): either outer gate off means off for every tenant, a tenant setting can only narrow access, and `assistant.use` stays a tenant-scope permission granted on the membership's roles. The switch row and any usage counters then need a `TenantId` (#598). No billing is planned in this slice.
 
 <details>
 <summary>Design notes for items 4, 5 and 12</summary>
@@ -151,7 +153,7 @@ dotnet ef migrations add AddRoleScope \
 
 1. Converges `Superuser`, and any role whose definition you marked `Platform`, to `Platform` scope and rotates their holders' security stamps.
 2. Converges built-in ranks to 300, 200 and 100. Custom roles keep their stored rank (0 until set). Rank is in no token, so nobody is signed out.
-3. Revokes platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`, your `Platform` classes) from every tenant role and rotates those holders' stamps. Per role it writes one `SystemRevokePlatformPermissions` row to `audit.AuditEvents` (no actor, targets a role, so only a table query shows it) and logs one Warning with the role id and revoked permissions.
+3. Revokes platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`, `assistant_settings.*`, your `Platform` classes) from every tenant role and rotates those holders' stamps. Per role it writes one `SystemRevokePlatformPermissions` row to `audit.AuditEvents` (no actor, targets a role, so only a table query shows it) and logs one Warning with the role id and revoked permissions.
 
 Users affected by step 1 or 3 get one 401 (`auth_not_authenticated`); their refresh token still works, so the client refreshes into the new permissions (the bundled frontend does this silently). Nobody else notices, and later starts change nothing.
 

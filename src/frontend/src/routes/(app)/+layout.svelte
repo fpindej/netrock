@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { AssistantHost } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { AppSidebar, Header, ContentHeader, CommandPalette } from '#lib/components/layout';
 	import { EmailVerificationBanner } from '#lib/components/auth';
@@ -25,31 +26,33 @@
 	});
 </script>
 
-<CommandPalette user={data.user} />
+<AssistantHost user={data.user} available={data.assistantAvailable}>
+	<CommandPalette user={data.user} />
 
-<Sidebar.Provider open={data.sidebarOpen} class="h-dvh overflow-hidden">
-	<AppSidebar user={data.user} />
-	<Sidebar.Inset class="min-w-0">
-		<Header user={data.user} />
-		{#if !data.user.emailConfirmed}
-			<EmailVerificationBanner />
-		{/if}
-		<!-- No desktop title bar: each page opens with its own PageHeader, and detail pages get a
+	<Sidebar.Provider open={data.sidebarOpen} class="h-dvh overflow-hidden">
+		<AppSidebar user={data.user} />
+		<Sidebar.Inset class="min-w-0">
+			<Header user={data.user} />
+			{#if !data.user.emailConfirmed}
+				<EmailVerificationBanner />
+			{/if}
+			<!-- No desktop title bar: each page opens with its own PageHeader, and detail pages get a
 		     breadcrumb trail above it. The canvas is full width, left-aligned up to a very wide cap, so tables and
 		     operational views use the room; form pages keep their own reading width. -->
-		<div
-			id={MAIN_CONTENT_ID}
-			tabindex="-1"
-			class="flex flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-5 pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))] sm:px-6 sm:pt-6 lg:px-9 lg:pt-9 2xl:px-12 2xl:pt-12"
-		>
-			{#key page.url.pathname}
-				<div
-					class="w-full max-w-[160rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
-				>
-					<ContentHeader />
-					{@render children()}
-				</div>
-			{/key}
-		</div>
-	</Sidebar.Inset>
-</Sidebar.Provider>
+			<div
+				id={MAIN_CONTENT_ID}
+				tabindex="-1"
+				class="flex flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-5 pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))] sm:px-6 sm:pt-6 lg:px-9 lg:pt-9 2xl:px-12 2xl:pt-12"
+			>
+				{#key page.url.pathname}
+					<div
+						class="w-full max-w-[160rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
+					>
+						<ContentHeader />
+						{@render children()}
+					</div>
+				{/key}
+			</div>
+		</Sidebar.Inset>
+	</Sidebar.Provider>
+</AssistantHost>

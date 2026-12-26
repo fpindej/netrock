@@ -19,6 +19,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `RoleScope` | Stored in `Roles.Scope`; literals in `isPlatformScope` (`#lib/utils/roles.ts`) and `adminRoutes`; a new value needs a place in `adminScopes` (`#lib/config/routes.ts`, not checked for completeness) |
 | `RoleLockReason`, `RolePlacementLockReason`, `RoleAssignmentLockReason`, `UserHierarchyRelation` | Serialized by name into a closed OpenAPI enum: a new value affects clients. Copy in `role-ladder.ts`, `role-placement.ts` and `role-assignment.ts` (`#lib/utils/`), `admin_roles_reason*` keys |
 | `JobRunOutcome` | Serialized by name into a closed OpenAPI enum: a new value affects clients. Restated in the `LastRunOutcome` docs of both job responses (reach the spec); label and badge in `#lib/utils/jobs.ts` fall back to unknown |
+| `AssistantAvailability` | Serialized by name into a closed OpenAPI enum: a new value affects clients. Copy in `describeAvailability` (`#lib/components/assistant/assistant-availability.ts`) with `admin_assistant_status_*` keys in every locale |
 | `AuditAuthorityScopes`, `AuditTargetTypes` | Stored in `audit.AuditEvents`, so existing values are frozen. `HIDDEN_METADATA_KEYS` in `#lib/utils/audit.ts` repeats the `authorityScope` key; a new target type needs `AUDIT_TARGET_TYPES` and an `audit_targetType_*` label there |
 | `LogPropertyNames`, `ActorScopes` | Nothing to update: external log queries filter on these names and values, so they are frozen |
 | `AuthenticationMetrics`, `JobMetrics` (names, tag keys and values) | The metrics table in `docs/security.md`. External dashboards and alerts query them, so they are frozen |
@@ -46,6 +47,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `ToPublicPermissions` | `hasPermission` in `#lib/utils/permissions.ts` is an exact match, so `/users/me` must keep expanding `*` |
 | `RoleManageAuthority`, `UserAssignmentAuthority`, `RolePlacementCalculator` | The frontend shows their flags and never re-derives them: a new condition needs a flag or reason. `RoleAuthorityParityTests` and `RolePlacementParityTests` compare flags with mutations |
 | `GetUserAuditTrailAsync` (who may view) | `GetUserRoleAssignmentAsync` repeats the rule as `CanViewAuditTrail`, which gates `AuditTrailCard.svelte` |
+| `ErrorType` (a value or its status code) | `ProblemFactory` maps it and `ErrorTypeTests` pins the values. Never map a business failure to 502 or 503: `#lib/api/backend-monitor.ts` and `#lib/api/mutation.ts` treat those as the API being offline (dependency failures use 424) |
 | `ProblemFactory` (response shape) | `ProblemDetailsSchemaTransformer` describes the shape by hand; `#lib/api/error-handling.ts` parses it |
 | `AdminUserQueryExtensions` (searched fields) | The `search` description on `ListUsersRequest` (reaches the spec) and the `admin_users_searchByNamePlaceholder` text |
 | `AppRoles.cs` (built-in ranks) | The numbers are restated in the `Rank` docs of `AdminRoleOutput`, `RoleDetailOutput`, their responses and `CreateRoleRequest` (reach the spec), test fixtures, rules and docs: search the old value |

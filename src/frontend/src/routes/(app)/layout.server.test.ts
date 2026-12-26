@@ -54,7 +54,7 @@ describe('(app) layout server load', () => {
 
 	it('authenticated user - returns user data with sidebar state', async () => {
 		const result = await load(mockLoadEvent({ user: MOCK_USER }));
-		expect(result).toEqual({ user: MOCK_USER, sidebarOpen: true });
+		expect(result).toEqual({ user: MOCK_USER, sidebarOpen: true, assistantAvailable: false });
 	});
 
 	// ── Backend unavailable ─────────────────────────────────────────

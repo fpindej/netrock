@@ -11,7 +11,7 @@
 		TwoFactorCard
 	} from '#lib/components/settings';
 	import { ConnectedAccountsCard } from '#lib/components/oauth';
-
+	import { AssistantTrigger } from '#lib/components/assistant';
 	import { Button } from '#lib/components/ui/button';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -33,7 +33,9 @@
 
 <WorkspaceGrid>
 	{#snippet header()}
-		<PageHeader title={m.settings_title()} description={m.settings_description()} />
+		<PageHeader title={m.settings_title()} description={m.settings_description()}>
+			{#snippet actions()}<AssistantTrigger />{/snippet}
+		</PageHeader>
 	{/snippet}
 	{#snippet primary()}<AppearanceCard />{/snippet}
 	{#snippet secondary()}

@@ -114,4 +114,12 @@ public class AppRolesTests
             Assert.All(definition.DefaultPermissions, p => Assert.Contains(p, AppPermissions.All));
         }
     }
+
+    [Fact]
+    public void Definitions_DefaultPermissions_NeverGrantTheAssistant()
+    {
+        // The assistant sends questions to an external provider: an operator grants assistant.use
+        // explicitly, never through a built-in role's defaults.
+        Assert.All(AppRoles.Definitions, d => Assert.DoesNotContain(AppPermissions.Assistant.Use, d.DefaultPermissions));
+    }
 }

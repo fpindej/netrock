@@ -14,6 +14,7 @@
 	let data = $derived({
 		user,
 		sidebarOpen: true,
+		assistantAvailable: false,
 		backendError: null,
 		hadSession: true,
 		locale: getLocale(),

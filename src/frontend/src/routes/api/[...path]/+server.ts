@@ -186,6 +186,7 @@ export const fallback: RequestHandler = async ({
 
 	const newRequest = new Request(targetUrl, {
 		method: request.method,
+		signal: request.signal,
 		headers: filterRequestHeaders(request.headers, getClientAddress(), url),
 		body
 	});
@@ -194,6 +195,7 @@ export const fallback: RequestHandler = async ({
 		const response = await fetch(newRequest);
 		return stripResponseHeaders(response);
 	} catch (err) {
+		if (request.signal.aborted) return new Response(null, { status: 499 });
 		console.error('Proxy error:', err);
 
 		if (isFetchErrorWithCode(err, 'ECONNREFUSED')) {

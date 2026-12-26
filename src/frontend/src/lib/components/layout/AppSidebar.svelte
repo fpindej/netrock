@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useAssistant } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { Button } from '#lib/components/ui/button';
 	import { page } from '$app/state';
@@ -6,7 +7,7 @@
 	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { resolve } from '$app/paths';
 	import { adminRoutes, getAdminSections, routes } from '#lib/config';
-	import { House, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
+	import { House, Sparkles, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { UserNav } from '#lib/components/layout';
 	import { adminPageNav } from './admin-nav';
@@ -21,6 +22,7 @@
 
 	let { user }: Props = $props();
 
+	const assistant = useAssistant();
 	const sidebar = Sidebar.useSidebar();
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
@@ -130,6 +132,21 @@
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}
+					{#if assistant?.available}
+						<Sidebar.MenuItem>
+							<Sidebar.MenuButton
+								class={itemClass}
+								tooltipContent={m.nav_assistant()}
+								aria-label={m.nav_assistant()}
+								aria-haspopup="dialog"
+								aria-expanded={assistant.open}
+								isActive={assistant.open}
+								onclick={() => openFromSidebar(() => assistant.show())}
+							>
+								<Sparkles aria-hidden="true" /><span>{m.nav_assistant()}</span>
+							</Sidebar.MenuButton>
+						</Sidebar.MenuItem>
+					{/if}
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
