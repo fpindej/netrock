@@ -752,13 +752,6 @@ internal class AuthenticationService(
         var challenge = await dbContext.TwoFactorChallenges
             .FirstOrDefaultAsync(c => c.Token == hashedToken, cancellationToken);
 
-        if (challenge is { IsUsed: true })
-        {
-            // Also after a revocation closed the challenge: whoever holds it knew the password
-            await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
-                metadata: JsonSerializer.Serialize(new { reason = "challenge_already_used" }), ct: CancellationToken.None);
-        }
-
         // Ends because a conflict means the challenge was deleted, used, or got closer to the limit
         while (true)
         {
@@ -767,6 +760,14 @@ internal class AuthenticationService(
                 || challenge.IsUsed
                 || challenge.ExpiresAt < timeProvider.GetUtcNow().UtcDateTime)
             {
+                if (challenge is { IsUsed: true })
+                {
+                    // Also after a revocation closed the challenge: whoever holds it knew the password
+                    await auditService.LogAsync(AuditActions.TwoFactorLoginFailure, userId: challenge.UserId,
+                        metadata: JsonSerializer.Serialize(new { reason = "challenge_already_used" }),
+                        ct: CancellationToken.None);
+                }
+
                 return Result<TwoFactorChallenge>.Failure(ErrorMessages.TwoFactor.ChallengeNotFound, ErrorType.Unauthorized);
             }
 
