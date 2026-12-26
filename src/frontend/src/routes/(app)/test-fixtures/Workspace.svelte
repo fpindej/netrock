@@ -8,13 +8,14 @@
 	interface Props {
 		user: User;
 		rows?: AdminUser[];
+		assistantAvailable?: boolean;
 	}
-	let { user, rows }: Props = $props();
+	let { user, rows, assistantAvailable = false }: Props = $props();
 
 	let data = $derived({
 		user,
 		sidebarOpen: true,
-		assistantAvailable: false,
+		assistantAvailable,
 		backendError: null,
 		hadSession: true,
 		locale: getLocale(),

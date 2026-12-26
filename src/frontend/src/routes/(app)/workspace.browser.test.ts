@@ -10,8 +10,9 @@ import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
 import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
 
+const post = vi.hoisted(() => vi.fn());
 const get = vi.hoisted(() => vi.fn());
-vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET: get } }));
+vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET: get, POST: post } }));
 
 const permissions = {
 	member: [],
@@ -411,4 +412,50 @@ it.each([375, 1440])('keeps a large read-only Users result usable at %i px', asy
 	await expect.element(screen.getByText(m.admin_users_noResults())).toBeVisible();
 	await expect.element(last).not.toBeInTheDocument();
 	await capture('empty-' + width);
+});
+
+it.each([375, 1440])('removes the assistant during an active response at %i px', async (width) => {
+	await page.viewport(width, 900);
+	root.dataset.palette = 'pine';
+	root.classList.toggle('dark', width === 375);
+	const original = route.route;
+	route.route = { id: '/(app)/dashboard' };
+	const user = account('member');
+	user.permissions.push('assistant.use');
+	let available = true;
+	get.mockImplementation((path: string) => {
+		if (path === '/api/users/me') return { data: user, response: new Response() };
+		if (path === '/api/v1/assistant/status')
+			return { data: { isAvailable: available }, response: new Response() };
+		return fixture(path);
+	});
+	let signal: AbortSignal | undefined;
+	post.mockImplementationOnce((_path: string, init: { signal: AbortSignal }) => {
+		signal = init.signal;
+		return new Promise((_resolve, reject) =>
+			init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+		);
+	});
+	try {
+		const screen = await render(Workspace, { user, assistantAvailable: true });
+		const trigger = screen.getByRole('button', { name: m.assistant_help_open() });
+		await trigger.click();
+		const panel = screen.getByRole('dialog', { name: m.assistant_help_title() });
+		await expect.element(panel).toBeVisible();
+		await capture('assistant-' + width);
+		expect(panel.element().scrollWidth).toBe(panel.element().clientWidth);
+		const input = screen.getByLabelText(m.assistant_help_questionLabel());
+		await input.fill('Where can I turn on two-factor authentication?');
+		await userEvent.keyboard('{Enter}');
+		await vi.waitFor(() => expect(signal).toBeDefined());
+		available = false;
+		window.dispatchEvent(new Event('focus'));
+		await expect.element(panel).not.toBeInTheDocument();
+		await expect.element(trigger).not.toBeInTheDocument();
+		expect(signal?.aborted).toBe(true);
+		checkHomeLayout(content(), width);
+	} finally {
+		route.route = original;
+		post.mockReset();
+	}
 });
