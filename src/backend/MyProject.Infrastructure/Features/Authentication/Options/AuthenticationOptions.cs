@@ -89,6 +89,8 @@ public sealed class AuthenticationOptions
         private static readonly HashSet<string> ReservedClaimTypes = new(StringComparer.OrdinalIgnoreCase)
         {
             JwtRegisteredClaimNames.Sub,
+            "nameid",
+            ClaimTypes.NameIdentifier,
             JwtRegisteredClaimNames.Email,
             JwtRegisteredClaimNames.Jti,
             JwtRegisteredClaimNames.Sid,
