@@ -1052,20 +1052,25 @@ internal class AdminService(
     private static async Task<List<ApplicationUser>> GetNewestPageAsync(IQueryable<ApplicationUser> query,
         int pageNumber, int pageSize, CancellationToken cancellationToken)
     {
+        if (PaginationExtensions.GetPageWindow(pageNumber, pageSize) is not { } window)
+        {
+            return [];
+        }
+
+        var (offset, size) = window;
         var known = query.Where(u => u.CreatedAt != null);
         var page = await known
             .OrderByDescending(u => u.CreatedAt)
             .ThenByDescending(u => u.Id)
-            .Paginate(pageNumber, pageSize)
+            .Skip(offset)
+            .Take(size)
             .ToListAsync(cancellationToken);
 
-        var size = Math.Min(pageSize, PaginationExtensions.MaxPageSize);
         if (page.Count == size)
         {
             return page;
         }
 
-        var offset = (pageNumber - 1) * size;
         var skipUnknown = offset > 0 && page.Count == 0 ? offset - await known.CountAsync(cancellationToken) : 0;
         page.AddRange(await query
             .Where(u => u.CreatedAt == null)

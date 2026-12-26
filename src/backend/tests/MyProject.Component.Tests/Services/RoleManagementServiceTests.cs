@@ -1237,9 +1237,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_SuperuserRole_ReturnsFailure()
     {
-        var roleId = Guid.NewGuid();
-        var role = TestRoles.Create(AppRoles.Superuser, roleId);
-        _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
+        var roleId = TestRoles.Seed(_dbContext, AppRoles.Superuser).Id;
 
         var result = await _sut.SetRolePermissionsAsync(roleId,
             new SetRolePermissionsInput([AppPermissions.Users.View]),
@@ -1337,9 +1335,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_InvalidPermission_ReturnsFailure()
     {
-        var roleId = Guid.NewGuid();
-        var role = new ApplicationRole { Id = roleId, Name = "CustomRole" };
-        _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
+        var roleId = SetupCustomRole().Id;
 
         SeedCallerAsAdmin();
 
@@ -1354,8 +1350,6 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_NotFound_ReturnsNotFound()
     {
-        _roleManager.FindByIdAsync(Arg.Any<string>()).Returns((ApplicationRole?)null);
-
         var result = await _sut.SetRolePermissionsAsync(Guid.NewGuid(),
             new SetRolePermissionsInput([AppPermissions.Users.View]),
             Guid.NewGuid());
@@ -1368,9 +1362,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_CallerLacksPermission_ReturnsForbidden()
     {
-        var roleId = Guid.NewGuid();
-        var role = new ApplicationRole { Id = roleId, Name = "CustomRole" };
-        _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
+        var roleId = SetupCustomRole().Id;
 
         var callerId = Guid.NewGuid();
         TestRoles.SeedAssigned(_dbContext, callerId, AppRoles.Admin, AppPermissions.Roles.Manage);
@@ -1387,9 +1379,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_CallerHoldsSubsetOfRequested_ReturnsForbidden()
     {
-        var roleId = Guid.NewGuid();
-        var role = new ApplicationRole { Id = roleId, Name = "CustomRole" };
-        _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
+        var roleId = SetupCustomRole().Id;
 
         var callerId = Guid.NewGuid();
         TestRoles.SeedAssigned(_dbContext, callerId, AppRoles.Admin,
@@ -1407,9 +1397,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_CallerWithoutRoles_ReturnsRankInsufficient()
     {
-        var roleId = Guid.NewGuid();
-        var role = new ApplicationRole { Id = roleId, Name = "CustomRole" };
-        _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
+        var roleId = SetupCustomRole().Id;
 
         // Caller has no role assignments in the database: rank 0 is not above the custom role's rank 0.
         var callerId = Guid.NewGuid();
@@ -1426,11 +1414,10 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_RoleAtCallerRank_ReturnsRankInsufficient()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View);
-        var otherAdminRole = TestRoles.Create(AppRoles.Admin);
-        _roleManager.FindByIdAsync(otherAdminRole.Id.ToString()).Returns(otherAdminRole);
+        var admin = SeedCallerAsAdmin(AppPermissions.Users.View);
+        var peer = SetupRole(new ApplicationRole { Id = Guid.NewGuid(), Name = "Peer", Rank = admin.Rank });
 
-        var result = await _sut.SetRolePermissionsAsync(otherAdminRole.Id,
+        var result = await _sut.SetRolePermissionsAsync(peer.Id,
             new SetRolePermissionsInput([AppPermissions.Users.View]), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
@@ -1442,9 +1429,7 @@ public class RoleManagementServiceTests : IDisposable
         // A User-rank caller holds every permission the Admin role grants and requests only
         // held ones, so the rank comparison alone rejects it
         SeedCallerAsUser(AppPermissions.Users.View);
-        var adminRole = TestRoles.Create(AppRoles.Admin);
-        _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
-        SetupClaims(adminRole, AppPermissions.Users.View);
+        var adminRole = SetupRole(TestRoles.Create(AppRoles.Admin), AppPermissions.Users.View);
 
         var result = await _sut.SetRolePermissionsAsync(adminRole.Id,
             new SetRolePermissionsInput([AppPermissions.Users.View]), _callerId);
@@ -1564,9 +1549,8 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.Equal([AppPermissions.Users.Manage, AppPermissions.Users.View], StoredPermissionsOf(role.Id));
-        // Caller permissions come from the database via the resolver; RoleManager claims are
-        // read only for the target role's current permissions
-        await _roleManager.DidNotReceive().GetClaimsAsync(Arg.Is<ApplicationRole>(r => r.Id != role.Id));
+        // The resolver and permission replacement both read claims inside the transaction.
+        await _roleManager.DidNotReceive().GetClaimsAsync(Arg.Any<ApplicationRole>());
     }
 
     #endregion

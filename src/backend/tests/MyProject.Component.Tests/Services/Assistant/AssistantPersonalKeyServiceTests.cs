@@ -9,6 +9,7 @@ using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Assistant.Models;
 using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
@@ -40,7 +41,7 @@ public class AssistantPersonalKeyServiceTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private AssistantPersonalKeyService Create(bool allow = true, bool enabled = true, string url = "https://gateway.test",
-        string protocol = "Anthropic", char master = 'a')
+        string protocol = "Anthropic", char master = 'a', MyProjectDbContext? dbContext = null)
     {
         var config = MsOptions.Create(new AssistantOptions
         {
@@ -58,7 +59,7 @@ public class AssistantPersonalKeyServiceTests : IDisposable
         });
         var encryption = new AesGcmEncryptionService(
             MsOptions.Create(new ExternalAuthOptions { EncryptionKey = new string(master, 32) }), "assistant-personal-key-encryption"u8);
-        return new AssistantPersonalKeyService(_db, _user, _tenant, config, encryption, _audit);
+        return new AssistantPersonalKeyService(dbContext ?? _db, _user, _tenant, config, encryption, _audit);
     }
 
     private async Task<Guid> SaveAsync(AssistantPersonalKeyService sut, string provider = Provider)
@@ -66,6 +67,99 @@ public class AssistantPersonalKeyServiceTests : IDisposable
         Assert.True((await sut.SaveAsync(provider, Key, Guid.Empty, CancellationToken.None)).IsSuccess);
         var list = (await sut.ListAsync(CancellationToken.None)).Value;
         return Assert.Single(list.Keys, x => x.Provider == provider).Revision;
+    }
+
+    private async Task SeedPostgresAsync(MyProjectDbContext db, params Guid[] otherOwners)
+    {
+        db.Add(new AssistantSetting { Id = AssistantSetting.SingletonId, IsEnabled = true });
+        db.Users.Add(new ApplicationUser { Id = _user.UserId!.Value });
+        db.Users.AddRange(otherOwners.Select(id => new ApplicationUser { Id = id }));
+        await db.SaveChangesAsync();
+    }
+
+    [PostgresFact]
+    public async Task DeleteOwner_CascadesOnlyThatOwnersKeysAcrossProviders()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var owner = _user.UserId!.Value;
+        var survivor = Guid.NewGuid();
+        await SeedPostgresAsync(db, survivor);
+        var sut = Create(dbContext: db);
+        var removedRevision = await SaveAsync(sut);
+        await SaveAsync(sut, "Other");
+
+        _user.UserId.Returns(survivor);
+        Assert.True((await sut.SaveAsync(Provider, "survivor-key", Guid.Empty, default)).IsSuccess);
+        var retained = Assert.Single((await sut.ListAsync(default)).Value.Keys);
+        Assert.Null(await sut.ResolveAsync(Provider, Model, removedRevision, default));
+        Assert.Equal(ErrorType.Conflict, (await sut.RevokeAsync(removedRevision, default)).ErrorType);
+
+        // Delete through a separate connection so only the database can perform the cascade.
+        await using var admin = database.CreateContext();
+        Assert.Equal(1, await admin.Users.Where(x => x.Id == owner).ExecuteDeleteAsync());
+        var remaining = await admin.Set<AssistantPersonalKey>().SingleAsync();
+        Assert.Equal(survivor, remaining.UserId);
+        Assert.Equal(retained.Revision, remaining.Revision);
+        Assert.Equal("survivor-key", await sut.ResolveAsync(Provider, Model, retained.Revision, default));
+    }
+
+    [PostgresTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ConcurrentSave_RejectsCompetingInsertRotationOrRevocation(bool existing, bool revoke)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var seed = database.CreateContext();
+        await SeedPostgresAsync(seed);
+        var revision = existing ? await SaveAsync(Create(dbContext: seed)) : Guid.Empty;
+        _audit.ClearReceivedCalls();
+
+        // Both requests observe the same revision. Commit the winner after the other request
+        // has passed its service checks, exercising the primary key or revision predicate.
+        var race = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<AssistantPersonalKey>().Any(),
+            async () =>
+            {
+                await using var other = database.CreateContext();
+                var winner = Create(dbContext: other);
+                Assert.True((await winner.SaveAsync(Provider, "winning-key", revision, default)).IsSuccess);
+            });
+        await using var db = database.CreateContext(race);
+        var sut = Create(dbContext: db);
+        var result = revoke
+            ? await sut.RevokeAsync(revision, default)
+            : await sut.SaveAsync(Provider, "losing-key", revision, default);
+
+        Assert.True(race.Ran);
+        Assert.Equal(ErrorType.Conflict, result.ErrorType);
+        Assert.Empty(db.ChangeTracker.Entries<AssistantPersonalKey>());
+        Assert.Single(_audit.ReceivedCalls());
+        var current = Assert.Single((await sut.ListAsync(default)).Value.Keys);
+        Assert.NotEqual(revision, current.Revision);
+        Assert.Equal("winning-key", await sut.ResolveAsync(Provider, Model, current.Revision, default));
+    }
+
+    [PostgresFact]
+    public async Task FirstSave_OwnerDeletedBeforeInsert_ConflictsWithoutOrphanOrAudit()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var admin = database.CreateContext();
+        await SeedPostgresAsync(admin);
+        var owner = _user.UserId!.Value;
+        var deletion = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<AssistantPersonalKey>().Any(e => e.State == EntityState.Added),
+            async () => Assert.Equal(1, await admin.Users.Where(x => x.Id == owner).ExecuteDeleteAsync()));
+        await using var db = database.CreateContext(deletion);
+
+        var result = await Create(dbContext: db).SaveAsync(Provider, Key, Guid.Empty, default);
+
+        Assert.True(deletion.Ran);
+        Assert.Equal(ErrorType.Conflict, result.ErrorType);
+        Assert.Empty(db.ChangeTracker.Entries<AssistantPersonalKey>());
+        Assert.False(await admin.Set<AssistantPersonalKey>().AnyAsync());
+        Assert.Empty(_audit.ReceivedCalls());
     }
 
     [Fact]

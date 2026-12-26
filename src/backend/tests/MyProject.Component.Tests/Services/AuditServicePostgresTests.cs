@@ -57,19 +57,24 @@ public class AuditServicePostgresTests
         await using var context = database.CreateContext();
         var sut = new AuditService(context, new FakeTimeProvider(Start), Substitute.For<ILogger<AuditService>>());
 
+        var actor = Guid.NewGuid();
         for (var i = 0; i < 5; i++)
         {
-            await sut.LogAsync(AuditActions.Logout, Guid.NewGuid());
+            await sut.LogAsync(AuditActions.Logout, actor);
         }
 
         var seen = new List<Guid>();
+        var personal = new List<Guid>();
         for (var page = 1; page <= 3; page++)
         {
             var result = await sut.ListAuditEventsAsync(new AuditEventFilterInput { PageNumber = page, PageSize = 2 });
             seen.AddRange(result.Events.Select(e => e.Id));
+            var activity = await sut.GetUserAuditEventsAsync(actor, page, 2);
+            personal.AddRange(activity.Events.Select(e => e.Id));
         }
 
         Assert.Equal(5, seen.Distinct().Count());
         Assert.Equal(seen.OrderDescending(), seen);
+        Assert.Equal(seen, personal);
     }
 }

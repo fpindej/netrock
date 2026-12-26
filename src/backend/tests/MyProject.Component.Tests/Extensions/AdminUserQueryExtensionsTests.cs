@@ -148,6 +148,19 @@ public class AdminUserQueryExtensionsTests : IDisposable
     }
 
     [Fact]
+    public async Task OrderedForAdminList_WithPii_BreaksTiesForMissingUserNamesById()
+    {
+        var first = new ApplicationUser { Id = Guid.Parse("00000000-0000-0000-0000-000000000001") };
+        var second = new ApplicationUser { Id = Guid.Parse("00000000-0000-0000-0000-000000000002") };
+        _dbContext.Users.AddRange(second, first);
+        await _dbContext.SaveChangesAsync();
+
+        var result = await SearchAsync(null, canViewPii: true);
+
+        Assert.Equal([first.Id, second.Id], result.Select(u => u.Id));
+    }
+
+    [Fact]
     public async Task OrderedForAdminList_WithPii_OrdersByUserName()
     {
         await SeedAsync(

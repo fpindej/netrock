@@ -183,7 +183,13 @@ internal sealed class AssistantPersonalKeyService(
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException ||
-            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } ||
+            // The account can disappear after authorization but before the first insert.
+            (db.Entry(row).State == EntityState.Added && ex.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.ForeignKeyViolation,
+                ConstraintName: "FK_AssistantPersonalKeys_Users_UserId"
+            }))
         {
             db.Entry(row).State = EntityState.Detached;
             return Conflict();

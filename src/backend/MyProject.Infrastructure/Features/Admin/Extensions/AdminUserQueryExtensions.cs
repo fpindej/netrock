@@ -41,7 +41,7 @@ internal static class AdminUserQueryExtensions
         }
 
         /// <summary>
-        /// Orders users for the admin list. A caller who may see PII gets username order; any other
+        /// Orders users for the admin list. A caller who may see PII gets username then id order; any other
         /// caller gets last name, first name, then id, so the order of masked rows does not follow
         /// their emails. Missing names sort last explicitly, so the order is the same on every
         /// provider (PostgreSQL puts NULLs last, LINQ to objects puts them first).
@@ -50,7 +50,7 @@ internal static class AdminUserQueryExtensions
         public IOrderedQueryable<ApplicationUser> OrderedForAdminList(bool canViewPii)
         {
             return canViewPii
-                ? query.OrderBy(u => u.UserName)
+                ? query.OrderBy(u => u.UserName).ThenBy(u => u.Id)
                 : query
                     .OrderBy(u => u.LastName == null)
                     .ThenBy(u => u.LastName)
