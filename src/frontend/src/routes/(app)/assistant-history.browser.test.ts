@@ -7,6 +7,8 @@ import { goto } from '$app/navigation';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
 import type { AssistantConversation, AssistantStatus, User } from '#lib/types';
+import { createRawSnippet } from 'svelte';
+import Layout from './+layout.svelte';
 import SavedChatWorkspace from './test-fixtures/SavedChatWorkspace.svelte';
 import '../../styles/index.css';
 
@@ -326,3 +328,46 @@ it.each([1440, 375, 320])(
 		await capture('saved-conversation-' + width);
 	}
 );
+
+it('keeps the answer and composer reachable in a short landscape workspace', async () => {
+	await page.viewport(568, 320);
+	overwriteGetLocale(() => 'cs');
+	document.documentElement.classList.add('dark');
+	route.route = { id: '/(app)/assistant' };
+	route.url = new URL('http://localhost/assistant');
+	fixture();
+	const screen = await render(Layout, {
+		data: {
+			user,
+			assistantAvailable: true,
+			assistantStatus: status,
+			sidebarOpen: true,
+			backendError: null,
+			hadSession: false,
+			locale: getLocale(),
+			apiUrl: undefined
+		},
+		children: createRawSnippet(() => ({ render: () => '<h1 class="sr-only">Assistant</h1>' }))
+	});
+	const input = screen.getByLabelText(m.assistant_help_questionLabel());
+	await input.fill('a'.repeat(850));
+	const transcript = document.getElementById('assistant-help-hint')!.parentElement!;
+	expect(transcript.clientHeight).toBeGreaterThanOrEqual(160);
+	await input.fill('Question');
+	await userEvent.keyboard('{Enter}');
+	const reply = screen.getByText(answer);
+	await expect.element(reply).toBeVisible();
+	await expect
+		.poll(() => {
+			const bounds = reply.element().getBoundingClientRect();
+			const panel = screen.getByRole('dialog').element().getBoundingClientRect();
+			return bounds.top >= panel.top && bounds.bottom <= panel.bottom;
+		})
+		.toBe(true);
+	expect(screen.getByRole('dialog').element().getBoundingClientRect().top).toBeGreaterThanOrEqual(
+		44
+	);
+	await capture('assistant-landscape');
+	await input.click();
+	await expect.element(input).toHaveFocus();
+});

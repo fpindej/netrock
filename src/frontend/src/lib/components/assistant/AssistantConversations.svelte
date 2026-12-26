@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { browserClient, getErrorMessage } from '#lib/api';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
@@ -23,11 +23,28 @@
 	const controller = new AbortController();
 	const { signal } = controller;
 	let saved = $state<components['schemas']['AssistantHistoryResponse']>();
-	let editing = $state<string>();
-	let removing = $state<string>();
+	const uid = $props.id();
+	let action = $state<{ id: string; kind: 'rename' | 'delete' }>();
+	let input = $state<HTMLInputElement | null>(null);
+	let cancel = $state<HTMLButtonElement | null>(null);
 	let title = $state('');
 	let busy = $state(false);
 	let failure = $state('');
+	async function begin(row: Summary, kind: 'rename' | 'delete') {
+		action = { id: row.id, kind };
+		title = row.title;
+		await tick();
+		if (kind === 'rename') input?.focus();
+		else cancel?.focus();
+	}
+
+	async function dismiss() {
+		const previous = action;
+		action = undefined;
+		await tick();
+		if (previous) document.getElementById(`${uid}-${previous.kind}-${previous.id}`)?.focus();
+	}
+
 	async function run(task: () => Promise<void>) {
 		if (busy) return;
 		busy = true;
@@ -56,18 +73,30 @@
 		select(data);
 	}
 	async function change(row: Summary, remove: boolean) {
-		const params = { path: { id: row.id } };
-		const result = remove
-			? await browserClient.DELETE(detail, { params, signal })
-			: await browserClient.PATCH(detail, { params, signal, body: { title: title.trim() } });
-		if (!result.response.ok) throw result.error;
-		signal.throwIfAborted();
-		editing = removing = undefined;
-		if (remove && row.id === current) {
-			select();
-			return;
+		await run(async () => {
+			const params = { path: { id: row.id } };
+			const result = remove
+				? await browserClient.DELETE(detail, { params, signal })
+				: await browserClient.PATCH(detail, { params, signal, body: { title: title.trim() } });
+			if (!result.response.ok) throw result.error;
+			signal.throwIfAborted();
+			action = undefined;
+			if (remove && row.id === current) {
+				select();
+				return;
+			}
+			await load();
+		});
+		await tick();
+		// Avoid taking focus back from a user who has moved on during a request.
+		if (signal.aborted || document.activeElement !== document.body) return;
+		if (action) {
+			if (remove) cancel?.focus();
+			else input?.focus();
+		} else {
+			const rename = document.getElementById(`${uid}-rename-${row.id}`);
+			(rename ?? document.getElementById(`${uid}-new`))?.focus();
 		}
-		await load();
 	}
 	onMount(() => {
 		void run(load);
@@ -75,9 +104,14 @@
 	});
 </script>
 
-<div class="min-h-0 flex-1 space-y-3 overflow-y-auto pe-1">
+<div class="min-h-0 flex-1 space-y-3 overflow-y-auto pe-1" aria-busy={busy}>
 	<div class="flex flex-wrap gap-2">
-		<Button class="min-h-11" disabled={busy || !saved} onclick={() => run(() => open())}>
+		<Button
+			id={`${uid}-new`}
+			class="min-h-11"
+			disabled={busy || !saved}
+			onclick={() => run(() => open())}
+		>
 			<Plus />{m.assistant_chat_new()}
 		</Button>
 		<Button variant="outline" class="min-h-11" disabled={busy} onclick={() => select()}>
@@ -85,7 +119,7 @@
 		</Button>
 	</div>
 	{#if failure}<p role="alert" class="text-destructive">{failure}</p>
-		<Button variant="outline" disabled={busy} onclick={() => run(load)}>
+		<Button variant="outline" class="min-h-11" disabled={busy} onclick={() => run(load)}>
 			{m.assistant_help_retry()}
 		</Button>{/if}
 	{#if saved}
@@ -96,15 +130,16 @@
 			{#each saved.conversations as row (row.id)}
 				{@const name = row.title || m.assistant_chat_untitled()}
 				<li class="py-2">
-					{#if editing === row.id}
+					{#if action?.id === row.id && action.kind === 'rename'}
 						<form
 							class="space-y-2"
 							onsubmit={(e) => {
 								e.preventDefault();
-								void run(() => change(row, false));
+								void change(row, false);
 							}}
 						>
 							<Input
+								bind:ref={input}
 								class="h-11"
 								aria-label={m.assistant_chat_rename({ name })}
 								bind:value={title}
@@ -118,18 +153,18 @@
 								class="min-h-11"
 								variant="ghost"
 								disabled={busy}
-								onclick={() => (editing = undefined)}
+								onclick={dismiss}
 							>
 								{m.assistant_chat_cancel()}
 							</Button>
 						</form>
-					{:else if removing === row.id}
+					{:else if action?.id === row.id && action.kind === 'delete'}
 						<p class="mb-2 [overflow-wrap:anywhere]">{m.assistant_chat_confirm({ name })}</p>
 						<Button
 							variant="destructive"
 							class="min-h-11"
 							disabled={busy}
-							onclick={() => run(() => change(row, true))}
+							onclick={() => change(row, true)}
 						>
 							{m.assistant_chat_delete()}
 						</Button>
@@ -137,7 +172,8 @@
 							variant="ghost"
 							class="min-h-11"
 							disabled={busy}
-							onclick={() => (removing = undefined)}
+							bind:ref={cancel}
+							onclick={dismiss}
 						>
 							{m.assistant_chat_cancel()}
 						</Button>
@@ -164,11 +200,8 @@
 								variant="ghost"
 								aria-label={m.assistant_chat_rename({ name })}
 								disabled={busy}
-								onclick={() => {
-									removing = undefined;
-									editing = row.id;
-									title = row.title;
-								}}
+								id={`${uid}-rename-${row.id}`}
+								onclick={() => begin(row, 'rename')}
 							>
 								<Pencil />
 							</Button>
@@ -178,10 +211,8 @@
 								variant="ghost"
 								aria-label={m.assistant_chat_remove({ name })}
 								disabled={busy}
-								onclick={() => {
-									editing = undefined;
-									removing = row.id;
-								}}
+								id={`${uid}-delete-${row.id}`}
+								onclick={() => begin(row, 'delete')}
 							>
 								<Trash2 />
 							</Button>

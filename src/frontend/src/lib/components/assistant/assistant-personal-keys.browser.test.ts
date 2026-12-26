@@ -219,3 +219,9 @@ it('tests the named model only after confirmation with the exact personal key re
 		})
 	);
 });
+
+it('shows loading feedback while the personal key inventory is pending', async () => {
+	vi.spyOn(browserClient, 'GET').mockImplementation(() => new Promise(() => {}));
+	const screen = await render(AssistantPersonalKeys, { providers: { Gateway: ['Atlas'] } });
+	await expect.element(screen.getByRole('status')).toHaveTextContent(m.assistant_keys_loading());
+});

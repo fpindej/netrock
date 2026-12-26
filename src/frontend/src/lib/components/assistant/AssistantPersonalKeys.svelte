@@ -165,7 +165,7 @@
 	}
 </script>
 
-{#if failed || names.length || (!inventory && providers.length)}
+{#if failed || names.length || (!inventory && Object.keys(providers).length)}
 	<Card.Root>
 		<Card.Header>
 			<Card.Title bind:ref={heading} tabindex={-1} class="flex items-center gap-2">

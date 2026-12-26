@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Permissions } from '#lib/utils/permissions.ts';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, getErrorMessage } from '#lib/api';
 	import { PageHeader, WorkspaceGrid } from '#lib/components/common';
@@ -27,13 +27,29 @@
 	let apiKey = $state('');
 	let userLimit = $state(saved.userLimit);
 	let deploymentLimit = $state(saved.deploymentLimit);
+	const uid = $props.id();
 	let confirming = $state<string>();
+	let cancel = $state<HTMLButtonElement | null>(null);
 	let busy = $state(false);
 	let names = $derived(Object.keys(config.providers));
 	let models = $derived(names.includes(provider) ? (config.providers[provider] ?? []) : []);
 	let grants = $derived(config.modelGrants?.[provider]?.[model] ?? []);
 	let valid = $derived(models.includes(model));
 	let changed = $derived(provider !== config.provider || model !== config.selectedModel);
+
+	async function reviewRevocation(name: string) {
+		apiKey = '';
+		confirming = name;
+		await tick();
+		cancel?.focus();
+	}
+
+	async function cancelRevocation() {
+		const name = confirming;
+		confirming = undefined;
+		await tick();
+		document.getElementById(`${uid}-revoke-${name}`)?.focus();
+	}
 
 	function choose(name: string) {
 		provider = name;
@@ -61,6 +77,9 @@
 		} finally {
 			busy = false;
 			await refreshAll();
+			if (update?.revoke && document.activeElement === document.body) {
+				document.getElementById('assistant-credentials-heading')?.focus();
+			}
 		}
 	}
 </script>
@@ -144,7 +163,7 @@
 	{#snippet belowPrimary()}
 		<Card.Root>
 			<Card.Header>
-				<Card.Title>
+				<Card.Title id="assistant-credentials-heading" tabindex={-1}>
 					{m.admin_assistant_credentials()}
 				</Card.Title>
 				<Card.Description>
@@ -153,11 +172,11 @@
 			</Card.Header>
 			<Card.Content>
 				{#if confirming}
-					<p class="mb-4 text-sm" role="alert">
+					<p class="mb-4 text-sm [overflow-wrap:anywhere]" role="alert">
 						{m.admin_assistant_confirm({ provider: confirming })}
 					</p>
 					<div class="flex flex-wrap gap-2">
-						<Button variant="secondary" class="h-11" onclick={() => (confirming = undefined)}>
+						<Button variant="secondary" class="h-11" bind:ref={cancel} onclick={cancelRevocation}>
 							{m.common_cancel()}
 						</Button>
 						<Button
@@ -220,10 +239,8 @@
 									class="h-11"
 									variant="ghost"
 									disabled={busy || changed}
-									onclick={() => {
-										apiKey = '';
-										confirming = config.provider;
-									}}
+									id={`${uid}-revoke-${config.provider}`}
+									onclick={() => reviewRevocation(config.provider)}
 								>
 									{m.admin_assistant_revoke()}
 								</Button>{/if}
@@ -241,10 +258,8 @@
 								class="min-h-11"
 								disabled={busy || changed}
 								aria-label={m.admin_assistant_revokeNamed({ provider: name })}
-								onclick={() => {
-									apiKey = '';
-									confirming = name;
-								}}
+								id={`${uid}-revoke-${name}`}
+								onclick={() => reviewRevocation(name)}
 							>
 								{m.admin_assistant_revoke()}
 							</Button>

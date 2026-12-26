@@ -166,10 +166,19 @@
 		cancelled = false;
 		conversations = false;
 		void tick().then(() => {
-			document.getElementById(questionId)?.focus();
-			if (transcript) transcript.scrollTop = transcript.scrollHeight;
+			document.getElementById(questionId)?.focus({ preventScroll: true });
+			showLatest();
 		});
 	}
+	// Scroll the active chat surface only, leaving the underlying workspace in place.
+	function showLatest() {
+		const turn = transcript?.querySelector('[data-latest]');
+		if (!turn || !transcript) return;
+		const pane =
+			transcript.scrollHeight > transcript.clientHeight ? transcript : transcript.parentElement;
+		if (pane) pane.scrollTop += turn.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+	}
+
 	let trimmed = $derived(question.trim());
 	let contextLabel = $derived(
 		pending && last ? last.routeLabel : sendContext && routeLabel ? routeLabel : null
@@ -259,7 +268,7 @@
 		try {
 			await tick();
 			request.signal.throwIfAborted();
-			transcript?.querySelector('[data-latest]')?.scrollIntoView({ block: 'start' });
+			showLatest();
 			form?.querySelector<HTMLElement>('[data-stop]')?.focus({ preventScroll: true });
 			if (verify && !(await verify())) return;
 			request.signal.throwIfAborted();
@@ -320,7 +329,7 @@
 				partial = '';
 				await tick();
 				if (restore) document.getElementById(questionId)?.focus({ preventScroll: true });
-				transcript?.querySelector('[data-latest]')?.scrollIntoView({ block: 'start' });
+				showLatest();
 			}
 		}
 	}
@@ -360,7 +369,7 @@
 </script>
 
 <section
-	class="flex h-full min-h-0 flex-col gap-3 text-sm [@media(max-height:30rem)]:gap-1"
+	class="relative flex h-full min-h-0 [scrollbar-width:none] flex-col gap-3 overflow-y-auto overscroll-contain text-sm [@media(max-height:30rem)]:gap-1"
 	aria-labelledby={titleId}
 >
 	<header class="flex min-h-11 shrink-0 items-center gap-2">
@@ -464,7 +473,7 @@
 
 		<div
 			bind:this={transcript}
-			class="min-h-0 flex-1 [scrollbar-width:none] space-y-4 overflow-y-auto overscroll-contain"
+			class="transcript min-h-0 flex-1 [scrollbar-width:none] space-y-4 overflow-y-auto"
 		>
 			<p id={hintId} class="text-sm text-muted-foreground">
 				{conversationId
@@ -624,3 +633,13 @@
 		</form>
 	{/if}
 </section>
+
+<style>
+	/* With little room, keep one scroll surface for the whole chat. */
+	@container (height < 30rem) {
+		.transcript {
+			flex: none;
+			overflow: visible;
+		}
+	}
+</style>
