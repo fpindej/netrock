@@ -57,6 +57,7 @@ jobs:
         image: postgres:18
         env:
           POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test_disposable
         ports:
           - 5432/tcp
         # The Unix socket accepts connections before initialization finishes.
@@ -115,8 +116,8 @@ jobs:
         id: test
         continue-on-error: true
         env:
-          # Tests create and drop their own databases.
-          TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=postgres;Username=postgres;Password=postgres
+          # The restricted-role tests require this marked disposable database on a local service.
+          TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=test_disposable;Username=postgres;Password=postgres
         run: >-
           dotnet test src/backend/MyProject.slnx
           --no-build -c Release

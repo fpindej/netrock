@@ -14,6 +14,9 @@ internal sealed class PostgresTestDatabase : IAsyncDisposable
         ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = _name }.ConnectionString;
     }
 
+    /// <summary>The generated database name.</summary>
+    internal string Name => _name;
+
     /// <summary>Connection scoped to this test, never the maintenance database.</summary>
     internal string ConnectionString { get; }
 

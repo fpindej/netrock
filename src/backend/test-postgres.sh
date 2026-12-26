@@ -11,7 +11,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 export POSTGRES_PASSWORD
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
-container=$(docker run --rm -d -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:18)
+container=$(docker run --rm -d -e POSTGRES_PASSWORD -e POSTGRES_DB=test_disposable -p 127.0.0.1::5432 postgres:18)
 port=$(docker port "$container" 5432/tcp)
 if [[ ! "$port" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
     echo "Expected a loopback-only PostgreSQL endpoint" >&2
@@ -22,6 +22,6 @@ for ((attempt=0; attempt<60; attempt++)); do
     sleep 1
 done
 docker exec "$container" pg_isready -h 127.0.0.1 -U postgres
-export TEST_POSTGRES_CONNECTION_STRING="Host=127.0.0.1;Port=${port##*:};Database=postgres;Username=postgres;Password=$POSTGRES_PASSWORD"
+export TEST_POSTGRES_CONNECTION_STRING="Host=127.0.0.1;Port=${port##*:};Database=test_disposable;Username=postgres;Password=$POSTGRES_PASSWORD"
 unset POSTGRES_PASSWORD
 dotnet test MyProject.slnx -c Release "$@"
