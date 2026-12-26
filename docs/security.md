@@ -190,6 +190,7 @@ Nobody outranks the Superuser, so the API never assigns it: operators come from 
 - **No PII oracles.** Without `users.view_pii`, admin user search matches only first and last name and orders by last name, first name and id, so neither count nor order reveals whether an email has an account (`AdminUserQueryExtensions`).
 - **Free-text audit reasons.** The reason an admin types when disabling someone's two-factor authentication can contain personal data, so the user audit trail returns that event without `metadata` unless the caller holds `users.view_pii` or reads their own trail. The audit log across all users applies the same rule with no own-event exception.
 - **Logs.** The request-completion log omits the query string (it can carry PII such as an admin search term), and log events name the acting user by id only. See [Actors in logs](#actors-in-logs).
+- **Metrics.** Metric tags take values only from closed sets fixed in code: never a user id, email, IP address or token id. See [Metrics](#metrics).
 - **Tokens.** The access token carries the user's email claim.
 
 ## Transport, CORS and CSRF
@@ -400,6 +401,25 @@ On top of the [error code table](#authorization-error-codes):
 - **Untagged events.** Events written upstream are not tagged, such as the unhandled-exception error (the completion event carries that exception with the same request id and trace id). Work outside the async flow is not tagged either: HybridCache cache-miss fetches (current user, OAuth credentials) lack the tags, request id and trace id.
 - **Naming other users.** `{UserId}` is only the actor. An admin action's target, or the account in an anonymous flow such as token refresh, is `{TargetUserId}`. A failed audit write names its event's user as `{AuditUserId}` (the targeted account on an anonymous sign-in failure).
 - **Where they show.** Structured properties exported to OpenTelemetry; the console line shows only the message.
+
+### Metrics
+
+The API records its own counters on the `MyProject` meter, next to the built-in ASP.NET Core, HttpClient and runtime metrics. ServiceDefaults registers the meter with OpenTelemetry, so they show in the Aspire dashboard (Metrics, the `api` resource) and in any OTLP backend you point the API at, ready for alerts. The template ships no alert rules.
+
+| Instrument | Unit | Tags | Recorded when |
+|---|---|---|---|
+| `myproject.auth.login.failures` | `{attempt}` | `reason`: `unknown_user`, `no_password`, `account_locked`, `wrong_password`, `account_changed` | A password sign-in is rejected. The client gets the same answer for every reason. |
+| `myproject.auth.two_factor.failures` | `{attempt}` | `method`: `authenticator`, `recovery_code`; `reason`: `challenge_invalid`, `challenge_already_used`, `challenge_locked`, `user_not_found`, `account_locked`, `wrong_code`, `code_not_saved`, `account_changed` | A two-factor sign-in step is rejected, for an authenticator code or a recovery code. |
+| `myproject.auth.lockouts` | `{lockout}` | `method`: `password`, `authenticator`, `recovery_code` | A wrong password or code starts a lockout: once per lock, the attempt that also emails the owner. |
+| `myproject.auth.refresh_token.reuse_detected` | `{detection}` | `reason`: `reuse` (outside the grace period), `reissue_cap` (past the sibling cap) | A refresh token presentation is treated as theft and every session of the user is revoked. |
+| `myproject.jobs.executions` | `{execution}` | `job_id` | A recurring job finishes, either way. |
+| `myproject.jobs.failures` | `{execution}` | `job_id` | A recurring job throws. |
+| `myproject.jobs.duration` | `s` | `job_id`; `outcome`: `success`, `failure` | A recurring job finishes (histogram). |
+
+- **Lockouts versus locked accounts.** The attempt that starts a lockout counts as a `wrong_password` or `wrong_code` failure and as one lockout. Later attempts against the locked account, including admin locks, count as `account_locked` failures and never as lockouts. A rising `account_locked` rate with flat lockouts means someone keeps trying a locked account.
+- **Low cardinality, no PII.** Every tag value comes from a closed enum or constant, and tests pin the sets above. `job_id` is the id of a registered `IRecurringJobDefinition`; an id that no definition matches (a job removed in a later deploy) is never recorded.
+- **Not covered.** Fire-and-forget jobs, such as email delivery, do not run through the recurring job dispatcher and record nothing. Two-factor setup and disable failures are not counted.
+- **Frozen names.** Dashboards and alerts query the instrument names, tag keys and values, so treat them as a contract. `init.sh` renames the `MyProject`/`myproject` prefix with the rest of the project.
 
 ### Multitenancy seam
 

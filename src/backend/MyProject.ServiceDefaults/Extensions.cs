@@ -57,7 +57,10 @@ public static class Extensions
             {
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
-                    .AddRuntimeInstrumentation();
+                    .AddRuntimeInstrumentation()
+                    // The application's own instruments (auth, refresh tokens, jobs). Same literal as
+                    // ApplicationMeter.Name in Infrastructure, which this project does not reference.
+                    .AddMeter("MyProject");
             })
             .WithTracing(tracing =>
             {

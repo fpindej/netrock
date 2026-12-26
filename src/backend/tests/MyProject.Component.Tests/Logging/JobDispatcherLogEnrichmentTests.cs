@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Jobs;
 using MyProject.Infrastructure.Features.Jobs.Extensions;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Infrastructure.Tenancy.Extensions;
 using Serilog;
 using Serilog.Core;
@@ -41,7 +42,9 @@ public sealed class JobDispatcherLogEnrichmentTests : IDisposable
 
         var services = new ServiceCollection()
             .AddLogging(logging => logging.AddSerilog(_serilog))
-            .AddTenantContext();
+            .AddTenantContext()
+            .AddMetrics()
+            .AddSingleton<JobMetrics>();
         services.AddScoped<IRecurringJobDefinition>(sp =>
             new LoggingJob(SucceedingJobId, sp.GetRequiredService<ILogger<LoggingJob>>(), failure: null));
         services.AddScoped<IRecurringJobDefinition>(sp =>

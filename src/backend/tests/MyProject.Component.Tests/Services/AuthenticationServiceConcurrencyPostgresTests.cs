@@ -19,6 +19,7 @@ using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -491,7 +492,8 @@ public class AuthenticationServiceConcurrencyPostgresTests
             authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://test.example.com" }),
             Substitute.For<ILogger<AuthenticationService>>(),
-            context);
+            context,
+            new AuthenticationMetrics(new TestMeterFactory()));
     }
 
     private static async Task AssertAuditCountAsync(IdentityPostgresDatabase database, string action, int count)

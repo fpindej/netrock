@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Jobs;
 using MyProject.Infrastructure.Features.Jobs.Extensions;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Tenancy.Extensions;
 
@@ -45,7 +46,9 @@ public class TenantContextTests
         var job = new ScopeCapturingJob();
         var services = new ServiceCollection()
             .AddLogging()
-            .AddTenantContext();
+            .AddTenantContext()
+            .AddMetrics()
+            .AddSingleton<JobMetrics>();
         services.AddScoped<IRecurringJobDefinition>(sp => job.Bind(sp.GetRequiredService<ITenantContext>()));
         await using var provider = services.BuildServiceProvider();
 
