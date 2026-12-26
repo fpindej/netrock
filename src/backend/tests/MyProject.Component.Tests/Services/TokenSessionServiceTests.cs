@@ -785,6 +785,26 @@ public class TokenSessionServiceTests : IDisposable
         Assert.Matches("^[A-Z2-7]{32}$", StoredStamp());
     }
 
+    [Theory]
+    [InlineData("rotated-stamp", false)]
+    [InlineData(OriginalStamp, true)]
+    public async Task GenerateTokens_AccountChangedSinceItWasRead_IssuesNothing(string storedStamp, bool locked)
+    {
+        await ConcurrentlyUpdateUser(user =>
+        {
+            user.SecurityStamp = storedStamp;
+            user.LockoutEnabled = true;
+            user.LockoutEnd = locked ? _timeProvider.GetUtcNow().AddMinutes(5) : null;
+        })();
+
+        var tokens = await CreateSut(CreateContext()).GenerateTokensAsync(_user, useCookies: true, rememberMe: false);
+
+        Assert.Null(tokens);
+        _cookieService.DidNotReceiveWithAnyArgs().SetSecureCookie(default!, default!, default);
+        await using var read = CreateContext();
+        Assert.Empty(await read.RefreshTokens.ToListAsync());
+    }
+
     [Fact]
     public async Task RevokeUserTokens_TokenSavedBeforeTheRotation_IsInvalidatedAndTheStampRotatesAgain()
     {
@@ -815,7 +835,8 @@ public class TokenSessionServiceTests : IDisposable
         Assert.True(ErrorLogged("falling back to a bulk update"));
         Assert.True(ErrorLogged("Refresh token invalidation failed"));
         Assert.NotEqual(OriginalStamp, StoredStamp());
-        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+        // The invalidation is tried again after the rotation, and the stamp rotates again because it failed
+        await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -839,7 +860,8 @@ public class TokenSessionServiceTests : IDisposable
         await using var read = CreateContext();
         Assert.True((await read.TwoFactorChallenges.SingleAsync()).IsUsed);
         Assert.NotEqual(OriginalStamp, StoredStamp());
-        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+        // The invalidation is tried again after the rotation, and the stamp rotates again because it failed
+        await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
     }
 
     [Fact]

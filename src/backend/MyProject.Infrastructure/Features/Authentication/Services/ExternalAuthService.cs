@@ -604,12 +604,12 @@ internal class ExternalAuthService(
             new ExternalCallbackOutput(tokens, IsNewUser: true, Provider: provider, IsLinkOnly: false));
     }
 
-    // The sessions were revoked (or the user's roles changed) after this sign-in read the user. Trying again reads the
-    // current account, and reports a lock if there is one.
+    // The account changed after this sign-in read the user. Trying again reads the current account, and reports a lock
+    // if there is one.
     private async Task<Result<ExternalCallbackOutput>> RejectChangedAccountAsync(Guid userId, string provider)
     {
         await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: userId,
-            metadata: JsonSerializer.Serialize(new { provider, reason = "account_changed" }),
+            metadata: JsonSerializer.Serialize(new { provider, reason = AuthenticationService.AccountChangedReason }),
             ct: CancellationToken.None);
 
         return Result<ExternalCallbackOutput>.Failure(ErrorMessages.ExternalAuth.StateExpired, ErrorType.Validation);

@@ -2535,7 +2535,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the username or password is wrong or the account is locked out (auth_login_invalid_credentials). A locked account gets the same response whether the password is right or wrong, and repeated failures lock it temporarily and email its owner */
+			/** @description If the username or password is wrong, the account is locked out, or it changed while signing in (auth_login_invalid_credentials). A locked account gets the same response whether the password is right or wrong, and repeated failures lock it temporarily and email its owner */
 			401: {
 				headers: {
 					[name: string]: unknown;
