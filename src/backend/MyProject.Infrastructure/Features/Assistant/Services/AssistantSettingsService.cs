@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MyProject.Application.Cryptography;
 using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -33,7 +34,9 @@ internal sealed class AssistantSettingsService(
     IMemoryCache cache,
     IUserContext user,
     ITenantContext tenant,
-    ILogger<AssistantSettingsService> logger) : IAssistantSettingsService
+    ILogger<AssistantSettingsService> logger,
+    AssistantPersonalKeyService? personalKeys = null,
+    IOptions<AssistantHistoryOptions>? historyOptions = null) : IAssistantSettingsService
 {
     private const int MaxWriteAttempts = 3;
 
@@ -51,7 +54,7 @@ internal sealed class AssistantSettingsService(
 
         return new AssistantSettingsOutput(
             isEnabled,
-            AssistantAvailabilityRules.Resolve(settings, isEnabled),
+            Availability(setting, isEnabled),
             settings.IsConfigured ? settings.Model : null,
             setting?.UpdatedAt)
         {
@@ -67,6 +70,13 @@ internal sealed class AssistantSettingsService(
         };
     }
 
+    private AssistantAvailability Availability(AssistantSetting? row, bool enabled)
+    {
+        var configured = options.Value.Enabled && options.Value.Catalog().Any(pair =>
+            options.Value.AllowPersonalKeys || Resolve(row, pair.Key, pair.Value.Models[0]).IsConfigured);
+        return AssistantAvailabilityRules.Resolve(options.Value.Enabled, configured, enabled);
+    }
+
     /// <inheritdoc />
     public async Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct)
     {
@@ -76,16 +86,81 @@ internal sealed class AssistantSettingsService(
             return new AssistantStatusOutput(false, null);
         }
 
-        // Always read the switch. Cache only credential validity, never a decrypted key or the switch.
-        var provider = row.Provider ?? AssistantOptions.DefaultProvider;
-        var model = row.Model ?? options.Value.Model;
-        var valid = cache.GetOrCreate((typeof(AssistantSetting), row.ConnectionRevision, provider, model, row.Destination, row.EncryptedKey),
-            entry =>
+        var models = new Dictionary<string, string[]>();
+        var personal = new Dictionary<string, string[]>();
+        var allowPersonal = options.Value.AllowPersonalKeys && user.HasPermission(AppPermissions.Assistant.PersonalKeys);
+        foreach (var (name, destination) in options.Value.Catalog())
+        {
+            var allowed = destination.Models.Where(model => destination.CanUse(model, user)).ToArray();
+            if (allowed.Length == 0)
+            {
+                continue;
+            }
+
+            // Only cache key validity. Authorization is evaluated per caller, outside the cache.
+            var valid = cache.GetOrCreate((typeof(AssistantSetting), row.ConnectionRevision, name, destination.BaseUrl,
+                destination.Protocol, row.Destination, row.EncryptedKey, row.OtherConnections), entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
-                return Resolve(row).IsConfigured;
+                return Resolve(row, name, allowed[0]).IsConfigured;
             });
-        return valid ? new AssistantStatusOutput(true, model) { Provider = provider } : new AssistantStatusOutput(false, null);
+            if (valid)
+            {
+                models[name] = allowed;
+            }
+            if (allowPersonal)
+            {
+                personal[name] = allowed;
+            }
+        }
+
+        if (models.Count == 0 && personal.Count == 0)
+        {
+            return new AssistantStatusOutput(false, null);
+        }
+
+        var preferred = row.Provider ?? AssistantOptions.DefaultProvider;
+        var provider = models.ContainsKey(preferred) ? preferred : models.Keys.FirstOrDefault() ?? personal.Keys.First();
+        var choices = models.GetValueOrDefault(provider) ?? personal[provider];
+        var selected = row.Model ?? options.Value.Model;
+        var model = provider == preferred && choices.Contains(selected) ? selected : choices[0];
+        var today = Today;
+        var used = await dbContext.Set<AssistantUsage>().AsNoTracking()
+            .Where(x => x.Id == user.UserId && x.Day == today).Select(x => x.Requests).SingleOrDefaultAsync(ct);
+        return new AssistantStatusOutput(true, model)
+        {
+            Provider = provider, Models = models, PersonalModels = personal, UsedToday = used, UserLimit = row.UserLimit,
+            HistoryEnabled = historyOptions?.Value.Enabled == true && user.HasPermission(AppPermissions.Assistant.History)
+        };
+    }
+
+    // The active connection retains its original columns. Other connections carry only sealed keys
+    // and destination bindings, including explicit revocations, across changes of the default.
+    private sealed record SavedConnection(string? Destination, string? EncryptedKey);
+
+    private static Dictionary<string, SavedConnection>? Others(AssistantSetting row)
+    {
+        if (row.OtherConnections is null)
+        {
+            return [];
+        }
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, SavedConnection>>(row.OtherConnections);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static SavedConnection? Stored(AssistantSetting? row, string provider)
+    {
+        if (provider == (row?.Provider ?? AssistantOptions.DefaultProvider))
+        {
+            return new SavedConnection(row?.Destination, row?.EncryptedKey);
+        }
+        return row is null ? null : Others(row)?.GetValueOrDefault(provider);
     }
 
     private sealed class Credential
@@ -93,33 +168,39 @@ internal sealed class AssistantSettingsService(
         public required string Provider { get; init; }
         public required string Destination { get; init; }
         public required string Key { get; init; }
+        public string Protocol { get; init; } = "Anthropic";
     }
 
     private DateOnly Today => DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
 
-    private AssistantOptions Resolve(AssistantSetting? row)
+    private AssistantOptions Resolve(AssistantSetting? row, string? name = null, string? selected = null, string? personalKey = null)
     {
         var defaults = options.Value;
-        var provider = row?.Provider ?? AssistantOptions.DefaultProvider;
-        var model = row?.Model ?? defaults.Model;
+        var provider = name ?? row?.Provider ?? AssistantOptions.DefaultProvider;
+        var model = selected ?? row?.Model ?? defaults.Model;
         if (!defaults.Catalog().TryGetValue(provider, out var destination) || !destination.Models.Contains(model))
         {
             return new AssistantOptions { Enabled = defaults.Enabled };
         }
 
         var key = string.Empty;
-        if (row?.Destination is null && provider == AssistantOptions.DefaultProvider)
+        var stored = Stored(row, provider);
+        if (personalKey is not null)
+        {
+            key = personalKey;
+        }
+        else if (stored is { Destination: null } && provider == AssistantOptions.DefaultProvider)
         {
             key = defaults.ApiKey;
         }
-        else if (row?.Destination == destination.BaseUrl && row.EncryptedKey is { } encrypted)
+        else if (stored?.Destination == destination.BaseUrl && stored.EncryptedKey is { } encrypted)
         {
             try
             {
                 // Authenticate the provider and URL inside the encrypted value too. A copied
                 // ciphertext (including one from another feature) cannot be used as a key.
                 var credential = JsonSerializer.Deserialize<Credential>(encryption.Decrypt(encrypted));
-                if (credential?.Provider == provider && credential.Destination == destination.BaseUrl)
+                if (credential?.Provider == provider && credential.Destination == destination.BaseUrl && credential.Protocol == destination.Protocol)
                 {
                     key = credential.Key;
                 }
@@ -135,6 +216,7 @@ internal sealed class AssistantSettingsService(
             Enabled = defaults.Enabled,
             Model = model,
             BaseUrl = destination.BaseUrl,
+            Protocol = destination.Protocol,
             ApiKey = key,
             Timeout = defaults.Timeout,
             Effort = defaults.Effort,
@@ -146,7 +228,9 @@ internal sealed class AssistantSettingsService(
     public async Task<bool> IsTurnedOnAsync(CancellationToken cancellationToken)
     {
         var row = await TryReadAsync(cancellationToken);
-        return row is { IsEnabled: true } && (connection.Revision is null || row.ConnectionRevision == connection.Revision);
+        return row is { IsEnabled: true } && (connection.Revision is null || row.ConnectionRevision == connection.Revision)
+            && (connection.PersonalKeyRevision is not Guid revision
+                || (personalKeys is not null && connection.Provider is string name && await personalKeys.IsCurrentAsync(name, revision, cancellationToken)));
     }
 
     /// <inheritdoc />
@@ -166,7 +250,7 @@ internal sealed class AssistantSettingsService(
             return ConfigurationConflict();
         }
 
-        if (userLimit > deploymentLimit
+        if (userLimit > deploymentLimit || (input.ApiKey is not null && !options.Value.Enabled)
             || (input.UseEnvironmentKey && (provider != AssistantOptions.DefaultProvider || !options.Value.IsConfigured))
             || ((selecting || input.ApiKey is not null) && target?.Models.Contains(model) != true))
         {
@@ -175,16 +259,28 @@ internal sealed class AssistantSettingsService(
 
         // Credentials never move between providers, even when both share a gateway.
         var changedProvider = provider != (setting.Provider ?? AssistantOptions.DefaultProvider);
+        if (changedProvider)
+        {
+            if (Others(setting) is not { } others)
+            {
+                return Result.Failure(ErrorMessages.Assistant.InvalidConfiguration, ErrorType.Validation);
+            }
+            others[setting.Provider ?? AssistantOptions.DefaultProvider] = new(setting.Destination, setting.EncryptedKey);
+            others.Remove(provider, out var saved);
+            setting.Destination = saved?.Destination;
+            setting.EncryptedKey = saved?.EncryptedKey;
+            setting.OtherConnections = JsonSerializer.Serialize(others);
+        }
         if (input.UseEnvironmentKey)
         {
             setting.Destination = null;
             setting.EncryptedKey = null;
         }
-        else if (input.Revoke || input.ApiKey is not null || changedProvider)
+        else if (input.Revoke || input.ApiKey is not null)
         {
             setting.Destination = target?.BaseUrl ?? string.Empty;
             setting.EncryptedKey = input.ApiKey is null ? null : encryption.Encrypt(JsonSerializer.Serialize(
-                new Credential { Provider = provider, Destination = setting.Destination, Key = input.ApiKey }));
+                new Credential { Provider = provider, Destination = setting.Destination, Protocol = target!.Protocol, Key = input.ApiKey }));
         }
         if (selecting)
         {
@@ -223,15 +319,21 @@ internal sealed class AssistantSettingsService(
                 model,
                 userLimit,
                 deploymentLimit,
-                credential = input.UseEnvironmentKey ? "environment" : input.ApiKey is not null ? "rotated" : input.Revoke || changedProvider ? "revoked" : "unchanged",
+                credential = input.UseEnvironmentKey ? "environment" : input.ApiKey is not null ? "rotated" : input.Revoke ? "revoked" : "unchanged",
                 authorityScope = AuditAuthorityScopes.Platform
             }), ct: CancellationToken.None);
         return Result.Success();
     }
 
     /// <inheritdoc />
-    public async Task<Result> ReserveAsync(CancellationToken ct)
+    public Task<Result> ReserveAsync(CancellationToken ct) => ReserveCoreAsync(null, ct);
+
+    /// <inheritdoc />
+    public Task<Result> ReserveAsync(AssistantQuestionInput question, CancellationToken ct) => ReserveCoreAsync(question, ct);
+
+    private async Task<Result> ReserveCoreAsync(AssistantQuestionInput? question, CancellationToken ct)
     {
+        connection.PersonalKeyRevision = null;
         connection.Settings = null;
         if (tenant.Current.Kind != TenantScopeKind.SingleTenant || user.UserId is not Guid id || id == Guid.Empty)
         {
@@ -241,8 +343,26 @@ internal sealed class AssistantSettingsService(
         for (var attempt = 0; attempt < MaxWriteAttempts; attempt++)
         {
             var setting = await TryReadAsync(ct);
-            var settings = Resolve(setting);
-            if (setting is not { IsEnabled: true } || !settings.Enabled || !settings.IsConfigured)
+            var name = question?.Provider ?? setting?.Provider ?? AssistantOptions.DefaultProvider;
+            var model = question?.Model ?? setting?.Model ?? options.Value.Model;
+            if (setting is not { IsEnabled: true } || !options.Value.Enabled ||
+                (question is not null && (question.Provider is null || question.Model is null)) ||
+                !options.Value.Catalog().TryGetValue(name, out var destination) || !destination.CanUse(model, user))
+            {
+                return Unavailable();
+            }
+
+            string? personalKey = null;
+            if (question?.PersonalKeyRevision is Guid revision)
+            {
+                if (personalKeys is null || (personalKey = await personalKeys.ResolveAsync(name, model, revision, ct)) is null)
+                {
+                    return Unavailable();
+                }
+            }
+
+            var settings = Resolve(setting, name, model, personalKey);
+            if (!settings.IsConfigured)
             {
                 return Unavailable();
             }
@@ -279,7 +399,8 @@ internal sealed class AssistantSettingsService(
                 continue;
             }
 
-            connection.Provider = setting.Provider ?? AssistantOptions.DefaultProvider;
+            connection.Provider = name;
+            connection.PersonalKeyRevision = question?.PersonalKeyRevision;
             connection.Revision = setting.ConnectionRevision;
             // Bound audit volume to first use, halfway and exhaustion per stable daily limit.
             if (total.Requests == 1 || total.Requests == setting.DeploymentLimit / 2 || total.Requests == setting.DeploymentLimit)
@@ -325,7 +446,7 @@ internal sealed class AssistantSettingsService(
     {
         if (isEnabled)
         {
-            var blocked = AssistantAvailabilityRules.FromConfiguration(Resolve(await TryReadAsync(cancellationToken)));
+            var blocked = Availability(await TryReadAsync(cancellationToken), true);
 
             if (blocked is AssistantAvailability.DisabledByEnvironment)
             {

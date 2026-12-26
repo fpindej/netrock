@@ -256,6 +256,8 @@ public static class ErrorMessages
     /// </summary>
     public static class Assistant
     {
+        public static readonly Error HistoryLimit = new("assistant_history_limit", "Conversation limit reached.");
+        public static readonly Error HistoryConflict = new("assistant_history_conflict", "Conversation changed or model differs.");
         /// <summary>Configuration changed since the operator read it.</summary>
         public static readonly Error ConfigurationConflict = new("assistant_configuration_conflict", "Settings changed. Reload and review them before saving.");
 

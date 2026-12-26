@@ -44,6 +44,8 @@ internal class AssistantSetting
     public string? Destination { get; set; }
     /// <summary>Encrypted key. A bound destination with no key means revoked.</summary>
     public string? EncryptedKey { get; set; }
+    /// <summary>Other approved connections, with individually encrypted credentials and explicit revocations.</summary>
+    public string? OtherConnections { get; set; }
     /// <summary>UTC daily request budget per user.</summary>
     public int UserLimit { get; set; } = 20;
     /// <summary>UTC daily request budget across the deployment.</summary>

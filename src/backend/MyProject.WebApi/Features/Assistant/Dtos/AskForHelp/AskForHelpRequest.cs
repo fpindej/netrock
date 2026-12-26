@@ -21,4 +21,12 @@ public class AskForHelpRequest
     /// A short, human-readable name of the page the question is about (for example "Settings"), or null. Never a URL.
     /// </summary>
     public string? RouteLabel { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Explicit approved connection.</summary>
+    public string? Provider { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Exact approved model identifier.</summary>
+    public string? Model { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Use only this revision of the caller’s personal key.</summary>
+    public Guid? PersonalKeyRevision { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Append to an existing saved chat only when explicitly selected.</summary>
+    public Guid? ConversationId { [UsedImplicitly] get; [UsedImplicitly] init; }
 }

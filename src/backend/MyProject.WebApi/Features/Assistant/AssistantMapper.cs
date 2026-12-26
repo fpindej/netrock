@@ -15,7 +15,13 @@ internal static class AssistantMapper
     /// </summary>
     public static AssistantQuestionInput ToInput(this AskForHelpRequest request) =>
         new(request.Question, request.Locale,
-            string.IsNullOrWhiteSpace(request.RouteLabel) ? null : request.RouteLabel);
+            string.IsNullOrWhiteSpace(request.RouteLabel) ? null : request.RouteLabel)
+        {
+            Provider = request.Provider,
+            Model = request.Model,
+            PersonalKeyRevision = request.PersonalKeyRevision,
+            ConversationId = request.ConversationId
+        };
 
     /// <summary>
     /// Maps an <see cref="AssistantAnswerOutput"/> to an <see cref="AssistantAnswerResponse"/>.
@@ -27,5 +33,15 @@ internal static class AssistantMapper
     /// Maps an <see cref="AssistantStatusOutput"/> to an <see cref="AssistantStatusResponse"/>.
     /// </summary>
     public static AssistantStatusResponse ToResponse(this AssistantStatusOutput output) =>
-        new() { IsAvailable = output.IsAvailable, Provider = output.Provider, Model = output.Model };
+        new()
+        {
+            IsAvailable = output.IsAvailable,
+            Provider = output.Provider,
+            Model = output.Model,
+            Models = output.Models,
+            PersonalModels = output.PersonalModels,
+            HistoryEnabled = output.HistoryEnabled,
+            UsedToday = output.UsedToday,
+            UserLimit = output.UserLimit
+        };
 }

@@ -22,6 +22,10 @@ public class AskForHelpRequestValidator : AbstractValidator<AskForHelpRequest>
     /// </summary>
     public AskForHelpRequestValidator()
     {
+        RuleFor(x => x.Provider).NotEmpty().MaximumLength(128)
+            .When(x => x.Model is not null || x.Provider is not null || x.ConversationId.HasValue || x.PersonalKeyRevision.HasValue);
+        RuleFor(x => x.Model).NotEmpty().MaximumLength(128)
+            .When(x => x.Model is not null || x.Provider is not null || x.ConversationId.HasValue || x.PersonalKeyRevision.HasValue);
         RuleFor(x => x.Question)
             .Must(question => !string.IsNullOrWhiteSpace(question))
             .WithMessage("Question is required.")

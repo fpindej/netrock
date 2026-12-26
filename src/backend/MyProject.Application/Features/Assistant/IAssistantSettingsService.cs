@@ -40,6 +40,9 @@ public interface IAssistantSettingsService
     /// <summary>Bind the approved connection and reserve both daily budgets before sending.</summary>
     Task<Result> ReserveAsync(CancellationToken ct);
 
+    /// <summary>Reserve an explicitly selected model and credential source.</summary>
+    Task<Result> ReserveAsync(AssistantQuestionInput question, CancellationToken ct);
+
     /// <summary>Reads user availability without querying operator usage or exposing the catalog.</summary>
     Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct);
 }

@@ -1,0 +1,197 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using MyProject.Application.Cryptography;
+using MyProject.Application.Features.Assistant;
+using MyProject.Application.Features.Assistant.Dtos;
+using MyProject.Application.Features.Audit;
+using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
+using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Features.Assistant.Models;
+using MyProject.Infrastructure.Features.Assistant.Options;
+using MyProject.Infrastructure.Persistence;
+using MyProject.Shared;
+using Npgsql;
+
+namespace MyProject.Infrastructure.Features.Assistant.Services;
+
+/// <summary>
+/// Owner-scoped key management. Only the internal reservation path can obtain a plaintext key,
+/// and only for the revision and destination the user explicitly selected.
+/// </summary>
+internal sealed class AssistantPersonalKeyService(
+    MyProjectDbContext db,
+    IUserContext user,
+    ITenantContext tenant,
+    IOptions<AssistantOptions> options,
+    [FromKeyedServices("AssistantPersonalKeys")] ISecretEncryptionService encryption,
+    IAuditService audit) : IAssistantPersonalKeyService
+{
+    // Use a class, not a record whose generated ToString would include the key.
+    private sealed class Credential
+    {
+        public required Guid Owner { get; init; }
+        public required Guid Revision { get; init; }
+        public required string Provider { get; init; }
+        public required string Destination { get; init; }
+        public required string Protocol { get; init; }
+        public required string Key { get; init; }
+    }
+
+    private Guid? Owner => tenant.Current.Kind == TenantScopeKind.SingleTenant
+        && user.UserId is Guid id && id != Guid.Empty
+        && user.HasPermission(AppPermissions.Assistant.Use)
+        && user.HasPermission(AppPermissions.Assistant.PersonalKeys) ? id : null;
+
+    private async Task<bool> AllowedAsync(CancellationToken ct) =>
+        options.Value.Enabled && options.Value.AllowPersonalKeys &&
+        await db.Set<AssistantSetting>().AnyAsync(x => x.Id == AssistantSetting.SingletonId && x.IsEnabled, ct);
+
+    /// <inheritdoc />
+    public async Task<Result<AssistantPersonalKeysOutput>> ListAsync(CancellationToken ct)
+    {
+        if (Owner is not Guid owner)
+        {
+            return Result<AssistantPersonalKeysOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+        }
+
+        var catalog = options.Value.Catalog();
+        var allowed = await AllowedAsync(ct) && catalog.Values.Any(CanUseProvider);
+        var rows = await db.Set<AssistantPersonalKey>().AsNoTracking()
+            .Where(x => x.UserId == owner).OrderBy(x => x.Provider).ToListAsync(ct);
+        var keys = rows.Select(row => new AssistantPersonalKeyOutput(row.Provider, row.Revision,
+            allowed && catalog.TryGetValue(row.Provider, out var destination)
+            && CanUseProvider(destination) && Unseal(row, destination) is not null)).ToArray();
+        return Result<AssistantPersonalKeysOutput>.Success(new AssistantPersonalKeysOutput(allowed, keys));
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> SaveAsync(string provider, string apiKey, Guid revision, CancellationToken ct)
+    {
+        if (Owner is not Guid owner || !await AllowedAsync(ct))
+        {
+            return Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+        }
+
+        if (!options.Value.Catalog().TryGetValue(provider, out var destination) || !CanUseProvider(destination))
+        {
+            return Result.Failure(ErrorMessages.Assistant.InvalidConfiguration);
+        }
+
+        var row = await db.Set<AssistantPersonalKey>()
+            .SingleOrDefaultAsync(x => x.UserId == owner && x.Provider == provider, ct);
+        if ((row?.Revision ?? Guid.Empty) != revision)
+        {
+            return Conflict();
+        }
+
+        var next = Guid.NewGuid();
+        var encrypted = encryption.Encrypt(JsonSerializer.Serialize(new Credential
+        {
+            Owner = owner,
+            Revision = next,
+            Provider = provider,
+            Destination = destination.BaseUrl,
+            Protocol = destination.Protocol,
+            Key = apiKey
+        }));
+
+        if (row is null)
+        {
+            row = new AssistantPersonalKey { UserId = owner, Provider = provider, Revision = next, EncryptedKey = encrypted };
+            db.Add(row);
+        }
+        else
+        {
+            row.Revision = next;
+            row.EncryptedKey = encrypted;
+        }
+        return await CommitAsync(row, revision == Guid.Empty ? "added" : "rotated", ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> RevokeAsync(Guid revision, CancellationToken ct)
+    {
+        if (Owner is not Guid owner)
+        {
+            return Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+        }
+
+        var row = await db.Set<AssistantPersonalKey>()
+            .SingleOrDefaultAsync(x => x.UserId == owner && x.Revision == revision, ct);
+        if (row is null)
+        {
+            return Conflict();
+        }
+
+        db.Remove(row);
+        return await CommitAsync(row, "revoked", ct);
+    }
+
+    /// <summary>Never substitute a deployment key when the requested personal key is unavailable.</summary>
+    internal async Task<string?> ResolveAsync(string provider, string model, Guid revision, CancellationToken ct)
+    {
+        if (Owner is not Guid owner || revision == Guid.Empty
+            || !options.Value.Catalog().TryGetValue(provider, out var destination)
+            || !destination.CanUse(model, user) || !await AllowedAsync(ct))
+        {
+            return null;
+        }
+
+        var row = await db.Set<AssistantPersonalKey>().AsNoTracking()
+            .SingleOrDefaultAsync(x => x.UserId == owner && x.Provider == provider && x.Revision == revision, ct);
+        return row is null ? null : Unseal(row, destination);
+    }
+
+    /// <summary>Revalidate the selected version during delivery, without retaining its secret.</summary>
+    internal async Task<bool> IsCurrentAsync(string provider, Guid revision, CancellationToken ct) =>
+        Owner is Guid owner && options.Value.Catalog().TryGetValue(provider, out var destination)
+        && CanUseProvider(destination) && await AllowedAsync(ct)
+        && await db.Set<AssistantPersonalKey>().AnyAsync(
+            x => x.UserId == owner && x.Provider == provider && x.Revision == revision, ct);
+
+    private bool CanUseProvider(AssistantDestination destination) =>
+        destination.Models.Any(model => destination.CanUse(model, user));
+
+    private string? Unseal(AssistantPersonalKey row, AssistantDestination destination)
+    {
+        try
+        {
+            var value = JsonSerializer.Deserialize<Credential>(encryption.Decrypt(row.EncryptedKey));
+            if (value is not null && value.Owner == row.UserId && value.Revision == row.Revision
+                && value.Provider == row.Provider && value.Destination == destination.BaseUrl
+                && value.Protocol == destination.Protocol)
+            {
+                return value.Key;
+            }
+        }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException or ArgumentException)
+        {
+            // An unreadable or outdated key can still be replaced or revoked by the owner.
+        }
+        return null;
+    }
+
+    private async Task<Result> CommitAsync(AssistantPersonalKey row, string action, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException ||
+            ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.Entry(row).State = EntityState.Detached;
+            return Conflict();
+        }
+
+        await audit.LogAsync(AuditActions.AssistantPersonalKeyChanged, userId: row.UserId,
+            metadata: JsonSerializer.Serialize(new { provider = row.Provider, credential = action }), ct: CancellationToken.None);
+        return Result.Success();
+    }
+
+    private static Result Conflict() => Result.Failure(ErrorMessages.Assistant.ConfigurationConflict, ErrorType.Conflict);
+}

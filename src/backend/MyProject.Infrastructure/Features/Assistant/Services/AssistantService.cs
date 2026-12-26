@@ -22,7 +22,8 @@ internal sealed class AssistantService(
     IAssistantProvider provider,
     ITenantContext tenantContext,
     TimeProvider timeProvider,
-    ILogger<AssistantService> logger) : IAssistantService
+    ILogger<AssistantService> logger,
+    IAssistantHistoryService? history = null) : IAssistantService
 {
     /// <summary>
     /// How often the switch is read again while the provider is working on an answer.
@@ -52,13 +53,33 @@ internal sealed class AssistantService(
             return NotAvailable();
         }
 
-        var reservation = await settingsService.ReserveAsync(cancellationToken);
+        AssistantHistoryContext? context = null;
+        var prompt = AssistantPromptBuilder.Build(input);
+        if (input.ConversationId is Guid id)
+        {
+            if (history is null || input.Provider is null || input.Model is null)
+            {
+                return NotAvailable();
+            }
+
+            var prepared = await history.PrepareAsync(id, input.Provider, input.Model, input.PersonalKeyRevision.HasValue, cancellationToken);
+            if (!prepared.IsSuccess || prepared.Value is null)
+            {
+                return Result<AssistantAnswerOutput>.Failure(prepared.Error ?? ErrorMessages.Assistant.NotAvailable, prepared.ErrorType ?? ErrorType.NotFound);
+            }
+            context = prepared.Value;
+            prompt = prompt with { History = context.Turns.Select(t => new AssistantTurn(t.Question, t.Answer)).ToArray() };
+        }
+
+        var reservation = input.Provider is null && input.Model is null && input.PersonalKeyRevision is null
+            ? await settingsService.ReserveAsync(cancellationToken)
+            : await settingsService.ReserveAsync(input, cancellationToken);
         if (!reservation.IsSuccess)
         {
             return Result<AssistantAnswerOutput>.Failure(reservation.Error ?? ErrorMessages.Assistant.NotAvailable, reservation.ErrorType ?? ErrorType.NotFound);
         }
 
-        var (completion, turnedOff) = await CompleteWhileOnAsync(AssistantPromptBuilder.Build(input), cancellationToken, onText);
+        var (completion, turnedOff) = await CompleteWhileOnAsync(prompt, cancellationToken, onText);
 
         if (turnedOff || !IsSupportedScope() || !await settingsService.IsTurnedOnAsync(cancellationToken))
         {
@@ -81,7 +102,16 @@ internal sealed class AssistantService(
             return Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NoAnswer, ErrorType.DependencyFailed);
         }
 
-        return Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput(answer, completion.Value.Model) { Provider = completion.Value.Provider });
+        var output = new AssistantAnswerOutput(answer, completion.Value.Model) { Provider = completion.Value.Provider };
+        if (context is not null)
+        {
+            var saved = await history!.AppendAsync(context, input.Question, output, cancellationToken);
+            if (!saved.IsSuccess)
+            {
+                return Result<AssistantAnswerOutput>.Failure(saved.Error ?? ErrorMessages.Assistant.HistoryConflict, saved.ErrorType ?? ErrorType.Conflict);
+            }
+        }
+        return Result<AssistantAnswerOutput>.Success(output);
     }
 
     /// <summary>

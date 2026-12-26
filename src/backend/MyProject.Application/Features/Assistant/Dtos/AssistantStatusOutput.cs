@@ -9,4 +9,14 @@ public sealed record AssistantStatusOutput(bool IsAvailable, string? Model)
 {
     /// <summary>Public name of the selected provider.</summary>
     public string? Provider { get; init; }
+    /// <summary>Available deployment models after authorization.</summary>
+    public Dictionary<string, string[]>? Models { get; init; }
+    /// <summary>Models allowed with a personal credential.</summary>
+    public Dictionary<string, string[]>? PersonalModels { get; init; }
+    /// <summary>The caller can explicitly save conversations.</summary>
+    public bool HistoryEnabled { get; init; }
+    /// <summary>Questions reserved for this user today.</summary>
+    public int UsedToday { get; init; }
+    /// <summary>Daily per-user budget.</summary>
+    public int UserLimit { get; init; }
 }

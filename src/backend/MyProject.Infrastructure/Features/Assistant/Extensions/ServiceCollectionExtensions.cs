@@ -1,8 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
-using MyProject.Application.Cryptography;
-using MyProject.Infrastructure.Cryptography;
-using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Application.Features.Assistant;
 using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
@@ -14,6 +10,16 @@ namespace MyProject.Infrastructure.Features.Assistant.Extensions;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
+    private static void ConfigureProvider<T>(IServiceCollection services) where T : class, IAssistantProvider
+    {
+#pragma warning disable EXTEXP0001
+        services.AddHttpClient<T>(client => client.Timeout = Timeout.InfiniteTimeSpan)
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+            .RedactLoggedHeaders(_ => true)
+            .RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
+    }
+
     extension(IServiceCollection services)
     {
         /// <summary>
@@ -32,16 +38,14 @@ public static class ServiceCollectionExtensions
             // The service defaults add a standard resilience handler to every client, which retries and applies
             // its own 10 s attempt timeout. Both are wrong for a slow, billed, non-idempotent completion, so this
             // client drops it (an evaluation API: revisit when it is stabilized or replaced).
-#pragma warning disable EXTEXP0001
-            services.AddHttpClient<IAssistantProvider, AnthropicMessagesProvider>(client =>
-                    client.Timeout = Timeout.InfiniteTimeSpan)
-                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
-                .RemoveAllResilienceHandlers();
-#pragma warning restore EXTEXP0001
-
+            ConfigureProvider<AnthropicMessagesProvider>(services);
+            ConfigureProvider<OpenAiChatProvider>(services);
+            services.AddScoped<IAssistantProvider, AssistantProviderRouter>();
+            services.AddAssistantProtection();
+            services.AddAssistantHistory();
+            services.AddScoped<AssistantPersonalKeyService>();
+            services.AddScoped<IAssistantPersonalKeyService>(sp => sp.GetRequiredService<AssistantPersonalKeyService>());
             services.AddMemoryCache();
-            services.AddKeyedSingleton<ISecretEncryptionService>(AssistantOptions.SectionName, (sp, _) =>
-                new AesGcmEncryptionService(sp.GetRequiredService<IOptions<ExternalAuthOptions>>(), "assistant-provider-encryption"u8));
             services.AddScoped<AssistantConnection>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
             services.AddScoped<IAssistantService, AssistantService>();
