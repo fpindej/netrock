@@ -168,6 +168,30 @@ import Header from '#lib/components/layout/Header.svelte';
 ✅ Import barrels and generated modules by name (`#lib/api`, `#lib/components/layout`, `#lib/paraglide/messages`); the `imports` map in `package.json` points them at `index.ts` or the generated file. A new barrel folder directly under `src/lib` needs its own key there; component folders are covered by the `#lib/components/*` pattern  
 ❌ Don't import `.svelte` files from a component folder; use its barrel
 
+## End-to-end smoke tests
+
+`e2e/` holds a small Playwright suite for the flows that must never break: login, two-factor sign-in, admin role assignment and the invitation email. It drives Chromium against the real stack (frontend, API proxy, API, PostgreSQL, MailPit) and fails on serious or critical [axe](https://github.com/dequelabs/axe-core) violations on the pages it visits.
+
+Start the AppHost (see [Development](../../docs/development.md#local-development-aspire)), then run:
+
+```bash
+pnpm run test:e2e
+```
+
+The suite reads the frontend port and the seeded superuser from the development settings of the AppHost and the API. If yours differ, for example because you changed the superuser's password in the app, set these variables:
+
+| Variable                                           | Default                                         |
+| -------------------------------------------------- | ----------------------------------------------- |
+| `E2E_BASE_URL`                                     | `Ports:Frontend` of the AppHost on localhost    |
+| `E2E_MAILPIT_URL`                                  | The base URL's port + 8                         |
+| `E2E_SUPERUSER_EMAIL` and `E2E_SUPERUSER_PASSWORD` | The first entry of `Seed:Users` in the settings |
+
+- Only run it against a local, throwaway stack. The superuser must not have two-factor authentication.
+- A failed test leaves a trace in `test-results/`. Traces contain passwords and tokens, so do not share one from a stack that holds real data. Open it with `pnpm exec playwright show-trace <trace.zip>`.
+- Tests run in parallel and share only the superuser. Take accounts from the `accounts` fixture, which deletes them afterwards, and never sign out the superuser or change that account: signing out ends all of its sessions.
+- Import `test` from `e2e/support/test.ts`, open pages with `openPage` (it waits for hydration), select by role and accessible name, and call `checkAccessibility` on every page or dialog a flow visits.
+- Fix accessibility violations rather than excluding them. If one has to stay, exclude that rule on that page only, with a comment that links its issue.
+
 ## Quality Checks
 
 Before committing, run all checks:
@@ -192,10 +216,11 @@ For detailed coding conventions, patterns, and best practices, see [`CLAUDE.md`]
 | `preview`      | Preview production build                           |
 | `test`         | Run tests with Vitest (Node and Chromium)          |
 | `test:watch`   | Run tests in watch mode                            |
+| `test:e2e`     | Run the Playwright smoke tests (needs the AppHost) |
 | `check`        | Run Svelte/TypeScript checks (TypeScript 7)        |
 | `check:watch`  | Run Svelte/TypeScript checks (TypeScript 7, watch) |
 | `lint`         | Run ESLint and Prettier checks                     |
 | `format`       | Format code with Prettier                          |
 | `api:generate` | Generate API types from OpenAPI spec               |
 
-`test` needs Chromium. Install it once, and again after a Playwright update: `pnpm exec playwright install --only-shell chromium`.
+`test` and `test:e2e` need Chromium. Install it once, and again after a Playwright update: `pnpm exec playwright install --only-shell chromium`.

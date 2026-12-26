@@ -1,6 +1,9 @@
 node_modules
 .svelte-kit
 build
+test-results
+e2e
+playwright.config.ts
 .output
 .env
 .env.*
