@@ -73,7 +73,7 @@ Count active failed and retrying jobs separately from paused jobs. Link a single
 ## Assistant
 
 - Floating panel at the bottom right on desktop (about 400px wide, card radius, stronger shadow), full screen on phones. Header with mark, title, expand and close; muted disclosure line; the answer; suggested questions as grey pills; composer with accent border, a removable page chip on the left and "Read only" on the right.
-
+- Expand opens the [Assistant tab](preview/assistant-shell-1440.png) inside the workspace. The sidebar stays available, and [phones](preview/assistant-shell-375.png) keep the navigation bar. Switching pages keeps the chat and draft in memory. Closing the tab returns to the original page.
 
 The platform switch defaults to off. Only an authorized operator can change it at runtime. Check access on the server for every request and stop active responses when disabled. This applies to personal credentials too. Search, navigation and native workflows remain usable independently.
 

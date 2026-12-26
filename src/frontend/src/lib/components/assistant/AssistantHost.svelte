@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { routes } from '#lib/config';
@@ -18,16 +18,17 @@
 		user: User;
 		available: boolean;
 		status?: AssistantStatus;
-		children: Snippet;
+		shell: Snippet<[Snippet]>;
 	}
-	let { user, available, children, status }: Props = $props();
+	let { user, available, shell, status }: Props = $props();
 	const phone = new MediaQuery('(max-width: 47.999rem)');
 	let id = $derived(user.id);
 	let allowed = $derived(available && hasPermission(user, Permissions.Assistant.Use));
 	let policy = $derived(status ? assistantPolicy(status) : undefined);
 	let access = $derived(new AssistantAccess(id, allowed, policy));
 	let expanded = $derived(page.route.id === '/(app)/assistant');
-	let modal = $derived(phone.current || expanded);
+	let modal = $derived(phone.current && !expanded);
+	let tab = $state<AssistantAccess>();
 	let dialog = $state<HTMLDialogElement>();
 	let opened = $state<AssistantAccess>();
 	// Navigation within the authenticated layout keeps the same instance. A new identity
@@ -83,6 +84,9 @@
 		get available() {
 			return access.available;
 		},
+		get tabOpen() {
+			return expanded || tab === access;
+		},
 		get open() {
 			return visible;
 		},
@@ -92,10 +96,19 @@
 	async function expand() {
 		const gate = access;
 		if (!(await gate.verify()) || gate !== access || !visible) return;
-		previous = current ?? undefined;
-		returnTo = new URL(page.url.href);
 		await goto(resolve(routes.assistant));
 	}
+
+	// Expansion, sidebar links and browser history all enter the same workspace tab.
+	afterNavigate(({ from }) => {
+		if (!expanded || !access.available || from?.route.id === current) return;
+		const origin = from?.route.id?.startsWith('/(app)/') ? from : undefined;
+		previous = origin?.route.id ?? undefined;
+		returnTo = origin?.url;
+		opener = null;
+		// The root layout first focuses the page heading on navigation.
+		void tick().then(focusComposer);
+	});
 
 	async function navigate(question: string) {
 		const target = navigationTarget(question, user);
@@ -115,7 +128,8 @@
 	async function close() {
 		opened = undefined;
 		if (expanded) {
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- returnTo is the already resolved page.url captured on expansion
+			tab = undefined;
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- returnTo is the resolved app URL supplied by SvelteKit
 			await goto(returnTo ?? resolve(routes.dashboard), { replace: true });
 		}
 		await tick();
@@ -130,6 +144,7 @@
 		const gate = access;
 		return () => {
 			gate.deny();
+			tab = undefined;
 			opened = undefined;
 			opener = null;
 			previous = undefined;
@@ -179,7 +194,11 @@
 	});
 
 	$effect(() => {
-		if (expanded) void access.verify();
+		if (!expanded || !access.available) return;
+		// Browser Back or a sidebar link must leave the page without reopening the overlay.
+		opened = undefined;
+		tab = access;
+		void access.verify();
 	});
 
 	$effect(() => {
@@ -206,31 +225,34 @@
 </script>
 
 <svelte:window onkeydown={escape} />
-{@render children()}
-{#if access.available}
-	{#key access}
-		<dialog
-			bind:this={dialog}
-			aria-labelledby="assistant-help-title"
-			oncancel={(event) => {
-				event.preventDefault();
-				void close();
-			}}
-			class="fixed inset-0 z-40 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden bg-card p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] text-card-foreground shadow-2xl {expanded
-				? 'md:px-[max(2rem,calc((100%-48rem)/2))] md:py-8'
-				: 'md:inset-auto md:end-6 md:bottom-6 md:h-[min(40rem,calc(100dvh-3rem))] md:w-[25rem] md:rounded-2xl md:border md:p-5'}"
-		>
-			<AssistantHelp
-				{status}
-				{visible}
-				usedToday={access.usedToday}
-				{navigate}
-				{...context}
-				onClose={close}
-				onExpand={expanded ? undefined : expand}
-				verify={access.verify}
-				onDenied={access.deny}
-			/>
-		</dialog>
-	{/key}
-{/if}
+{@render shell(panel)}
+
+{#snippet panel()}
+	{#if access.available}
+		{#key access}
+			<dialog
+				bind:this={dialog}
+				aria-labelledby="assistant-help-title"
+				oncancel={(event) => {
+					event.preventDefault();
+					void close();
+				}}
+				class="max-h-none overflow-hidden bg-card text-card-foreground {expanded
+					? 'static mx-auto my-0 min-h-0 w-full max-w-5xl flex-1 rounded-2xl border p-3 shadow-card sm:p-5 lg:px-8 lg:py-6'
+					: 'fixed inset-0 z-40 m-0 h-dvh w-full max-w-none p-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] shadow-2xl md:inset-auto md:end-6 md:bottom-6 md:h-[min(40rem,calc(100dvh-3rem))] md:w-[25rem] md:rounded-2xl md:border md:p-5'}"
+			>
+				<AssistantHelp
+					{status}
+					{visible}
+					usedToday={access.usedToday}
+					{navigate}
+					{...context}
+					onClose={close}
+					onExpand={expanded ? undefined : expand}
+					verify={access.verify}
+					onDenied={access.deny}
+				/>
+			</dialog>
+		{/key}
+	{/if}
+{/snippet}

@@ -132,7 +132,9 @@
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}
-					{#if assistant?.available}
+					{#if assistant?.available && assistant.tabOpen}
+						{@render navLink({ title: m.nav_assistant, path: routes.assistant, icon: Sparkles })}
+					{:else if assistant?.available}
 						<Sidebar.MenuItem>
 							<Sidebar.MenuButton
 								class={itemClass}
