@@ -32,6 +32,13 @@ class SidebarState {
 		this.setOpen = props.setOpen;
 		this.#isMobile = new IsMobile();
 		this.props = props;
+		// Desktop unmounts the sheet without necessarily firing its close callback.
+		$effect(() => {
+			if (!this.isMobile) {
+				this.openMobile = false;
+				this.#afterMobileClose = null;
+			}
+		});
 	}
 
 	// Convenience getter for checking if the sidebar is mobile

@@ -135,7 +135,10 @@
 					{m.error_tryAgain()}
 				</button>
 			{:else}
-				{value ?? '—'}
+				{#if value === undefined}<span class="sr-only">{m.nav_loadingPage()}</span><span
+						class="inline-block h-4 w-10 rounded bg-muted"
+						aria-hidden="true"
+					></span>{:else}{value}{/if}
 			{/if}
 		</dd>
 	</Card.Root>
@@ -155,7 +158,11 @@
 							})}{/if}
 					</h1>
 				{:else}
-					<div class="h-[4.5rem]" aria-hidden="true"></div>
+					<h1
+						class="flex h-[4.5rem] items-end text-[1.75rem] font-bold tracking-tight sm:text-[2rem]"
+					>
+						{m.nav_dashboard()}
+					</h1>
 				{/if}
 				<p class="text-sm text-muted-foreground">
 					{#if user.emailConfirmed && !user.twoFactorEnabled}<a

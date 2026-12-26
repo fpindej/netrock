@@ -52,6 +52,7 @@
 							class="flex min-h-16 cursor-pointer list-none items-center gap-3 py-3 [&::-webkit-details-marker]:hidden"
 						>
 							{@render row()}<ChevronDown
+								aria-hidden="true"
 								class="size-4 text-muted-foreground group-open:rotate-180"
 							/>
 						</summary>

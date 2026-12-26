@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { Button } from '#lib/components/ui/button';
 	import { page } from '$app/state';
@@ -18,14 +17,9 @@
 
 	interface Props {
 		user: UserType | null | undefined;
-		/**
-		 * Slot for the Assistant nav item (#769), rendered after Profile. Pass it only when the
-		 * assistant is available to this user; nothing renders without it.
-		 */
-		assistant?: Snippet;
 	}
 
-	let { user, assistant }: Props = $props();
+	let { user }: Props = $props();
 
 	const sidebar = Sidebar.useSidebar();
 
@@ -136,7 +130,6 @@
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}
-					{@render assistant?.()}
 				</Sidebar.Menu>
 			</Sidebar.GroupContent>
 		</Sidebar.Group>

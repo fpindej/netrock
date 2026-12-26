@@ -45,7 +45,7 @@
 	"home_securityHint": "Heslo a dvoufázové ověření",
 	"home_activityHint": "Přihlášení a změny účtu",
 	"home_today": "Dnes v {time}",
-	"home_signIns": "Posledních {count} přihlášení",
+	"home_signIns": "Počet nedávných přihlášení: {count}",
 	"home_refreshCleanup": "Úklid prošlých relací",
 	"home_emailCleanup": "Úklid prošlých e-mailových tokenů",
 	"home_twoFactorCleanup": "Úklid prošlých výzev dvoufázového ověření"

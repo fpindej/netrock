@@ -96,7 +96,7 @@ describe('AppSidebar', () => {
 		expect(body).not.toContain('aria-label="Language"');
 	});
 
-	it('renders no assistant entry unless the slot is filled', () => {
+	it('does not advertise an unavailable assistant', () => {
 		expect(renderSidebar()).not.toContain('Assistant');
 	});
 });

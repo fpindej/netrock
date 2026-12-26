@@ -4,52 +4,6 @@
    ============================================================================= */
 
 /* -----------------------------------------------------------------------------
-   Glow Effects
-   Ambient lighting effects for corners and backgrounds.
-   Usage: Add to a positioned container with overflow-hidden.
-   ----------------------------------------------------------------------------- */
-.glow-xl-top-end {
-	position: absolute;
-	top: -10rem;
-	inset-inline-end: -10rem;
-	width: 20rem;
-	height: 20rem;
-	border-radius: 9999px;
-	background: linear-gradient(to bottom left, hsl(var(--primary) / 0.15), hsl(var(--accent) / 0.1));
-	filter: blur(48px);
-	pointer-events: none;
-	-webkit-transform: translateZ(0); /* Safari compositing fix */
-}
-
-.glow-xl-bottom-start {
-	position: absolute;
-	bottom: -10rem;
-	inset-inline-start: -10rem;
-	width: 20rem;
-	height: 20rem;
-	border-radius: 9999px;
-	background: linear-gradient(to top right, hsl(var(--primary) / 0.1), hsl(var(--accent) / 0.1));
-	filter: blur(48px);
-	pointer-events: none;
-	-webkit-transform: translateZ(0); /* Safari compositing fix */
-}
-
-/* -----------------------------------------------------------------------------
-   Dot Grid Fade
-   Subtle masked dot pattern for decorative panel depth.
-   Usage: Add to a positioned container with overflow-hidden.
-   ----------------------------------------------------------------------------- */
-.dot-grid-fade {
-	position: absolute;
-	inset: 0;
-	background-image: radial-gradient(hsl(var(--foreground) / 0.08) 1px, transparent 1px);
-	background-size: 1.25rem 1.25rem;
-	-webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 50%, black, transparent);
-	mask-image: radial-gradient(ellipse 70% 60% at 50% 50%, black, transparent);
-	pointer-events: none;
-}
-
-/* -----------------------------------------------------------------------------
    Card Hover Effects
    Interactive lift and glow effects for cards and interactive elements.
    ----------------------------------------------------------------------------- */

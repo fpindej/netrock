@@ -9,15 +9,11 @@
 	import * as m from '#lib/paraglide/messages';
 	import type { User } from '#lib/types';
 
-	import type { Snippet } from 'svelte';
-
 	interface Props {
 		user: User | null | undefined;
-		/** Slot for the assistant header action (#769); pass it only when the assistant is available. */
-		assistantAction?: Snippet;
 	}
 
-	let { user, assistantAction }: Props = $props();
+	let { user }: Props = $props();
 </script>
 
 <!-- Mobile only: the desktop shell has no top bar. Language, theme and help live in the drawer
@@ -38,7 +34,6 @@
 		<span class="truncate">{m.app_name()}</span>
 	</a>
 	<div class="flex-1"></div>
-	{@render assistantAction?.()}
 	<Button
 		variant="ghost"
 		size="icon"
