@@ -87,6 +87,8 @@ The frontend tests need Chromium. Install it once, and again after a Playwright 
 
 If the format check fails, run `dotnet format src/backend/MyProject.slnx`; naming violations need a manual rename.
 
+End-to-end smoke tests: with the AppHost running, `cd src/frontend && pnpm run test:e2e`. Run them when a change touches sign-in, two-factor authentication, role assignment, invitations or the page shell. CI runs them on every backend or frontend change. Setup and conventions: `src/frontend/README.md` (End-to-end smoke tests).
+
 `check` compiles the Paraglide messages itself and must report 0 errors.
 
 Runtime or visual changes: in the template (while `.claude/skills/init-verify/` exists) use `/init-verify`; the un-initialized AppHost has placeholder config. Derived projects: `dotnet run --project src/backend/MyProject.AppHost` (needs Docker).

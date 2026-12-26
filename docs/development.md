@@ -239,6 +239,8 @@ cd src/frontend && pnpm run test && pnpm run format && pnpm run lint && pnpm run
 
 The frontend tests need Chromium. Install it once, and again after a Playwright update: `cd src/frontend && pnpm exec playwright install --only-shell chromium`.
 
+With the AppHost running, `cd src/frontend && pnpm run test:e2e` runs the end-to-end smoke tests in a browser. CI runs them on every PR that changes the backend or the frontend. See [End-to-end smoke tests](../src/frontend/README.md#end-to-end-smoke-tests).
+
 If the C# format check fails, run `dotnet format src/backend/MyProject.slnx`. It cannot fix naming violations; rename those by hand. The rules are in `src/backend/.editorconfig`.
 
 ---
