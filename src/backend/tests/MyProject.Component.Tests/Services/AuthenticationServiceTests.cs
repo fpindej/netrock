@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cookies;
 using MyProject.Application.Cookies.Constants;
@@ -20,6 +21,7 @@ using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -39,6 +41,8 @@ public class AuthenticationServiceTests : IDisposable
     private readonly ITokenSessionService _tokenSessionService;
     private readonly FailNextEmailTokenSaveInterceptor _emailTokenSaveFailure = new();
     private readonly CountingPasswordHasher _passwordHasher = new();
+    private readonly TestMeterFactory _meterFactory = new();
+    private readonly MetricCollector<long> _twoFactorFailures;
     private readonly AuthenticationService _sut;
 
     public AuthenticationServiceTests()
@@ -79,9 +83,12 @@ public class AuthenticationServiceTests : IDisposable
         var emailTokenService = new EmailTokenService(_dbContext, _timeProvider, authOptions);
         _auditService = Substitute.For<IAuditService>();
 
+        var metrics = new AuthenticationMetrics(_meterFactory);
+        _twoFactorFailures = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.two_factor.failures");
+
         _tokenSessionService = new TokenSessionService(
             _tokenProvider, _timeProvider, _cookieService, _hybridCache,
-            authOptions, _dbContext, Substitute.For<ILogger<TokenSessionService>>());
+            authOptions, _dbContext, Substitute.For<ILogger<TokenSessionService>>(), metrics);
 
         _sut = new AuthenticationService(
             _userManager,
@@ -95,13 +102,25 @@ public class AuthenticationServiceTests : IDisposable
             authOptions,
             emailOptions,
             Substitute.For<ILogger<AuthenticationService>>(),
-            _dbContext);
+            _dbContext,
+            metrics);
     }
 
     public void Dispose()
     {
         _dbContext.Dispose();
         _userManager.Dispose();
+        _twoFactorFailures.Dispose();
+        _meterFactory.Dispose();
+    }
+
+    /// <summary>Asserts that exactly one two-factor failure was recorded, with the given method and reason tag values.</summary>
+    private void AssertSingleTwoFactorFailure(string method, string reason)
+    {
+        var measurement = Assert.Single(_twoFactorFailures.GetMeasurementSnapshot());
+        Assert.Equal(2, measurement.Tags.Count);
+        Assert.Equal(method, measurement.Tags["method"]);
+        Assert.Equal(reason, measurement.Tags["reason"]);
     }
 
     private ApplicationUser CreateTestUser(Guid? id = null, string? userName = null) => new()
@@ -2192,6 +2211,7 @@ public class AuthenticationServiceTests : IDisposable
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
         Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        AssertSingleTwoFactorFailure("authenticator", "user_not_found");
     }
 
     [Fact]
@@ -2293,6 +2313,8 @@ public class AuthenticationServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.TwoFactor.RecoveryCodeInvalid, result.Error);
+        // An Identity failure other than RecoveryCodeRedemptionFailed means the code was right but its use was not saved
+        AssertSingleTwoFactorFailure("recovery_code", "code_not_saved");
     }
 
     [Fact]
@@ -2435,6 +2457,7 @@ public class AuthenticationServiceTests : IDisposable
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
         Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        AssertSingleTwoFactorFailure("recovery_code", "user_not_found");
     }
 
     #endregion

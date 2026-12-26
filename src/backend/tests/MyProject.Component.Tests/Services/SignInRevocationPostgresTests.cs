@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -21,15 +22,17 @@ using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
 /// Sign-ins that overlap a revocation of all sessions, against a real PostgreSQL database with the real Identity
-/// managers, token session service and audit service. No session may outlive the revocation.
+/// managers, token session service and audit service. No session may outlive the revocation. Each rejection is
+/// counted in the sign-in failure metrics with the same reason as its audit event.
 /// </summary>
-public class SignInRevocationPostgresTests
+public sealed class SignInRevocationPostgresTests : IDisposable
 {
     private const string Email = "owner@example.com";
     private const string Password = "Correct-Password1";
@@ -39,6 +42,22 @@ public class SignInRevocationPostgresTests
 
     private readonly FakeTimeProvider _timeProvider = new(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly ICookieService _cookieService = Substitute.For<ICookieService>();
+    private readonly TestMeterFactory _meterFactory = new();
+    private readonly MetricCollector<long> _loginFailures;
+    private readonly MetricCollector<long> _twoFactorFailures;
+
+    public SignInRevocationPostgresTests()
+    {
+        _loginFailures = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.login.failures");
+        _twoFactorFailures = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.two_factor.failures");
+    }
+
+    public void Dispose()
+    {
+        _loginFailures.Dispose();
+        _twoFactorFailures.Dispose();
+        _meterFactory.Dispose();
+    }
 
     /// <summary>What makes every session of the user end.</summary>
     public enum Revocation
@@ -354,11 +373,12 @@ public class SignInRevocationPostgresTests
             new EmailTokenService(context, _timeProvider, authOptions),
             new AuditService(context, _timeProvider, NullLogger<AuditService>.Instance),
             new TokenSessionService(tokenProvider, _timeProvider, _cookieService, Substitute.For<HybridCache>(),
-                authOptions, context, NullLogger<TokenSessionService>.Instance),
+                authOptions, context, NullLogger<TokenSessionService>.Instance, new AuthenticationMetrics(_meterFactory)),
             authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://test.example.com" }),
             Substitute.For<ILogger<AuthenticationService>>(),
-            context);
+            context,
+            new AuthenticationMetrics(_meterFactory));
     }
 
     private static async Task AssertNoLiveSessionAsync(IdentityPostgresDatabase database)
@@ -368,12 +388,20 @@ public class SignInRevocationPostgresTests
         Assert.Empty(await verify.TwoFactorChallenges.Where(challenge => !challenge.IsUsed).ToListAsync());
     }
 
-    private static async Task AssertAuditedAsync(IdentityPostgresDatabase database, string failures, string successes,
+    private async Task AssertAuditedAsync(IdentityPostgresDatabase database, string failures, string successes,
         string reason = "account_changed")
     {
         await using var verify = database.CreateContext();
         var failure = await verify.AuditEvents.SingleAsync(auditEvent => auditEvent.Action == failures);
         Assert.Contains(reason, failure.Metadata);
         Assert.Equal(0, await verify.AuditEvents.CountAsync(auditEvent => auditEvent.Action == successes));
+
+        // The one rejection is counted once, on the instrument of its sign-in step, with the audited reason
+        var (counted, other) = failures == AuditActions.LoginFailure
+            ? (_loginFailures, _twoFactorFailures)
+            : (_twoFactorFailures, _loginFailures);
+        var measurement = Assert.Single(counted.GetMeasurementSnapshot());
+        Assert.Equal(reason, measurement.Tags["reason"]);
+        Assert.Empty(other.GetMeasurementSnapshot());
     }
 }

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -17,6 +18,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -41,6 +43,8 @@ public class TokenSessionServiceTests : IDisposable
     private readonly List<MyProjectDbContext> _contexts = [];
     private readonly Guid _userId = Guid.NewGuid();
     private readonly ApplicationUser _user;
+    private readonly TestMeterFactory _meterFactory = new();
+    private readonly MetricCollector<long> _reuseDetections;
 
     public TokenSessionServiceTests()
     {
@@ -52,6 +56,7 @@ public class TokenSessionServiceTests : IDisposable
         };
         _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
+        _reuseDetections = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.refresh_token.reuse_detected");
 
         using var seed = CreateContext();
         seed.Users.Add(_user);
@@ -65,6 +70,17 @@ public class TokenSessionServiceTests : IDisposable
             context.Dispose();
         }
 
+        _reuseDetections.Dispose();
+        _meterFactory.Dispose();
+    }
+
+    /// <summary>Asserts that exactly one reuse detection was recorded, with the given reason tag value.</summary>
+    private void AssertSingleReuseDetection(string reason)
+    {
+        var measurement = Assert.Single(_reuseDetections.GetMeasurementSnapshot());
+        Assert.Equal(1, measurement.Value);
+        Assert.Equal(reason, Assert.Single(measurement.Tags, tag => tag.Key == "reason").Value);
+        Assert.Single(measurement.Tags);
     }
 
     private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
@@ -100,7 +116,7 @@ public class TokenSessionServiceTests : IDisposable
 
         return new TokenSessionService(
             _tokenProvider, _timeProvider, _cookieService, _hybridCache,
-            authOptions, dbContext, _logger);
+            authOptions, dbContext, _logger, new AuthenticationMetrics(_meterFactory));
     }
 
     /// <summary>
@@ -409,6 +425,7 @@ public class TokenSessionServiceTests : IDisposable
         _cookieService.Received(1).DeleteCookie(CookieNames.AccessToken);
         _cookieService.Received(1).DeleteCookie(CookieNames.RefreshToken);
         Assert.DoesNotContain(await ReadTokensAsync(), t => t.Token == HashHelper.Sha256("new-refresh"));
+        AssertSingleReuseDetection("reuse");
     }
 
     [Fact]
@@ -646,6 +663,7 @@ public class TokenSessionServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Auth.TokenReused, result.Error);
         await AssertFullRevocationAsync();
         _cookieService.Received(1).DeleteCookie(CookieNames.RefreshToken);
+        AssertSingleReuseDetection("reissue_cap");
     }
 
     [Fact]
@@ -666,6 +684,8 @@ public class TokenSessionServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Auth.TokenReused, beyondCap.Error);
         await AssertFullRevocationAsync();
         Assert.Equal(TokenSessionService.MaxReissuesPerToken + 1, (await ReadTokensAsync()).Count);
+        // The siblings issued within the window are benign concurrent refreshes, not reuse
+        AssertSingleReuseDetection("reissue_cap");
     }
 
     [Fact]

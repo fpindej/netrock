@@ -20,6 +20,8 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `RoleLockReason`, `RolePlacementLockReason`, `RoleAssignmentLockReason`, `UserHierarchyRelation` | Serialized by name into a closed OpenAPI enum: a new value affects clients. Copy in `role-ladder.ts`, `role-placement.ts` and `role-assignment.ts` (`#lib/utils/`), `admin_roles_reason*` keys |
 | `AuditAuthorityScopes`, `AuditTargetTypes` | Nothing to update: stored in `audit.AuditEvents`, so existing values are frozen. `HIDDEN_METADATA_KEYS` in `#lib/utils/audit.ts` repeats the `authorityScope` key |
 | `LogPropertyNames`, `ActorScopes` | Nothing to update: external log queries filter on these names and values, so they are frozen |
+| `AuthenticationMetrics`, `JobMetrics` (names, tag keys and values) | The metrics table in `docs/security.md`. External dashboards and alerts query them, so they are frozen |
+| `ApplicationMeter.Name` | The `AddMeter("MyProject")` literal in `ConfigureOpenTelemetry` (`MyProject.ServiceDefaults/Extensions.cs`), which does not reference Infrastructure |
 | `EmailDeliveryJob`, `ExecuteJobAsync` | Hangfire stores the type, method and parameters: jobs queued before a deploy fail after a rename or signature change |
 | `EmailTemplateModels.cs`, `EmailTemplateNames.cs` | `Templates/*.liquid`: properties are read as snake_case variables and names are file names (an unknown variable renders empty) |
 

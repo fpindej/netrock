@@ -10,6 +10,7 @@ using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
@@ -82,7 +83,8 @@ internal class TokenSessionService(
     HybridCache hybridCache,
     IOptions<AuthenticationOptions> authenticationOptions,
     MyProjectDbContext dbContext,
-    ILogger<TokenSessionService> logger) : ITokenSessionService
+    ILogger<TokenSessionService> logger,
+    AuthenticationMetrics metrics) : ITokenSessionService
 {
     /// <summary>
     /// Maximum number of sibling tokens that may be issued from one used refresh token within its reuse grace
@@ -323,6 +325,7 @@ internal class TokenSessionService(
             logger.LogWarning(
                 "Refresh token reuse detected for user {TargetUserId} (token {TokenId}), revoking all sessions",
                 storedToken.UserId, storedToken.Id);
+            metrics.RefreshTokenReuseDetected(RefreshTokenReuseReason.OutsideGracePeriod);
             return await RevokeForReuseAsync(storedToken, useCookies);
         }
 
@@ -331,6 +334,7 @@ internal class TokenSessionService(
             logger.LogWarning(
                 "Refresh token {TokenId} for user {TargetUserId} exceeded the reuse grace reissue cap, revoking all sessions",
                 storedToken.Id, storedToken.UserId);
+            metrics.RefreshTokenReuseDetected(RefreshTokenReuseReason.ReissueCapExceeded);
             return await RevokeForReuseAsync(storedToken, useCookies);
         }
 
