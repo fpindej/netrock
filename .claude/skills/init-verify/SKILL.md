@@ -22,6 +22,7 @@ Keep `$S` (a scratch dir outside the repo) for everything that must survive the 
 10. **Preview fixes cheaply.** Small fixes may be edited in the instantiated tree to preview live. They are throwaway; the real fix goes into the template form afterwards.
 11. **Teardown**, in this order:
     - Stop the AppHost: SIGTERM this worktree's `aspire run` (`pkill -TERM -f "aspire run --project $PWD/"`); SIGINT to a backgrounded run was ignored. Within seconds Aspire removes its session containers and anonymous volumes. Confirm nothing listens on base..base+10 and no process path contains the worktree.
+    - Before reverting the generated Web API project, run `dotnet user-secrets clear --project src/backend/<Name>.WebApi` only for this throwaway initialization. Check its UserSecretsId is the fresh one from this run. Never clear a shared project or the user’s own development store.
     - `git reset --hard "$(cat $S/pre-init-sha)"`. The project hook blocks a bare `git reset --hard`; always pass the target.
     - `git ls-files --others --exclude-standard`: check it lists only instantiation files, then `rm` them (the hook blocks `git clean`).
     - Gitignored `bin`/`obj` of the renamed projects are invisible to that listing: `rm -rf src/backend/<Name>.* src/backend/tests/<Name>.*`, then `find src/backend -type d -empty -delete`.

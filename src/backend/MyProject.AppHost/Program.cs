@@ -69,9 +69,12 @@ var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.
     .WithEnvironment("FileStorage__BucketName", "{INIT_PROJECT_SLUG}-files")
     .WithEnvironment("FileStorage__UseSSL", "false");
 
-// Mailpit only for local development - production uses real SMTP (configured via environment variables)
+// Local development only. Production uses real SMTP and its own provider configuration.
 if (builder.ExecutionContext.IsRunMode)
 {
+    // The Anthropic SDK would otherwise forward headers from unrelated tools in the developer's shell.
+    api.WithEnvironment("ANTHROPIC_CUSTOM_HEADERS", string.Empty);
+
     var mailpit = builder.AddMailPit("mailpit", httpPort: mailpitHttpPort, smtpPort: mailpitSmtpPort);
     api.WaitFor(mailpit)
         .WithEnvironment("Email__Smtp__Host", mailpit.Resource.Host)
