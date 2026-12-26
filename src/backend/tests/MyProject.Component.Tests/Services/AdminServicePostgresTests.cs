@@ -30,10 +30,97 @@ public class AdminServicePostgresTests
     private const string OriginalStamp = "original-stamp";
     private const string Email = "admin-create-rollback@example.com";
 
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid _callerId = Guid.NewGuid();
     private readonly ITemplatedEmailSender _templatedEmailSender = Substitute.For<ITemplatedEmailSender>();
     private readonly IAuditService _auditService = Substitute.For<IAuditService>();
     private readonly RoleManager<ApplicationRole> _roleManager = IdentityMockHelpers.CreateMockRoleManager();
+
+    [PostgresFact]
+    public async Task GetUsers_DefaultOrder_PaginatesByUsernameBeforeMappingRoles()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var manager = new ScriptedUserManager(context);
+        var sut = CreateService(manager, context);
+        var users = Enumerable.Range(1, 5).Select(i => CreateStoredUser(Guid.NewGuid(), $"user{i}@example.com")).ToArray();
+        context.Users.AddRange(users.Reverse());
+        await context.SaveChangesAsync();
+
+        var page = await sut.GetUsersAsync(2, 3, canViewPii: true);
+
+        Assert.Equal(5, page.TotalCount);
+        Assert.Equal(2, page.PageNumber);
+        Assert.Equal(3, page.PageSize);
+        Assert.Equal([users[3].Id, users[4].Id], page.Users.Select(u => u.Id));
+    }
+
+    [PostgresFact]
+    public async Task GetUsers_Search_MatchesNamesButOnlyProbesEmailWithPiiAccess()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var manager = new ScriptedUserManager(context);
+        var sut = CreateService(manager, context);
+        var alice = CreateStoredUser(Guid.NewGuid(), "private@example.com");
+        alice.FirstName = "Alice";
+        context.Users.AddRange(alice, CreateStoredUser(Guid.NewGuid(), "bob@example.com"));
+        await context.SaveChangesAsync();
+
+        var byName = await sut.GetUsersAsync(1, 10, canViewPii: false, search: "aLiCe");
+        Assert.Equal(alice.Id, Assert.Single(byName.Users).Id);
+        var byEmail = await sut.GetUsersAsync(1, 10, canViewPii: true, search: "PRIVATE");
+        Assert.Equal(alice.Id, Assert.Single(byEmail.Users).Id);
+        var hidden = await sut.GetUsersAsync(1, 10, canViewPii: false, search: "PRIVATE");
+        Assert.Equal(0, hidden.TotalCount);
+        Assert.Empty(hidden.Users);
+    }
+
+    [PostgresFact]
+    public async Task GetUsers_GroupsMultipleRolesPerUserAndIncludesUnassignedUsers()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var manager = new ScriptedUserManager(context);
+        var sut = CreateService(manager, context);
+        var assigned = CreateStoredUser(Guid.NewGuid(), "assigned@example.com");
+        var unassigned = CreateStoredUser(Guid.NewGuid(), "unassigned@example.com");
+        context.Users.AddRange(assigned, unassigned);
+        var admin = TestRoles.Create(AppRoles.Admin);
+        context.Roles.Add(admin);
+        context.UserRoles.AddRange(
+            new IdentityUserRole<Guid> { UserId = assigned.Id, RoleId = admin.Id },
+            new IdentityUserRole<Guid> { UserId = assigned.Id, RoleId = database.UserRoleId });
+        await context.SaveChangesAsync();
+
+        var page = await sut.GetUsersAsync(1, 10, canViewPii: true);
+
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal([AppRoles.Admin, AppRoles.User], page.Users.Single(u => u.Id == assigned.Id).Roles.Order(StringComparer.Ordinal));
+        Assert.Empty(page.Users.Single(u => u.Id == unassigned.Id).Roles);
+    }
+
+    [PostgresFact]
+    public async Task GetUsers_LockoutEndsAtTheCurrentInstant()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var manager = new ScriptedUserManager(context);
+        var sut = CreateService(manager, context);
+        var locked = CreateStoredUser(Guid.NewGuid(), "locked@example.com");
+        locked.LockoutEnabled = true;
+        locked.LockoutEnd = _clock.GetUtcNow().AddMinutes(1);
+        context.Users.AddRange(locked, CreateStoredUser(Guid.NewGuid(), "active@example.com"));
+        await context.SaveChangesAsync();
+
+        var before = await sut.GetUsersAsync(1, 10, canViewPii: true);
+        Assert.Equal(locked.Id, Assert.Single(before.Users, u => u.IsLockedOut).Id);
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var after = await sut.GetUsersAsync(1, 10, canViewPii: true);
+        Assert.Equal(2, after.Users.Count);
+        Assert.All(after.Users, u => Assert.False(u.IsLockedOut));
+    }
 
     [PostgresFact]
     public async Task GetUsers_Newest_PagesAcrossUnknownDatesAndCountsOnlyPendingAccounts()
@@ -252,7 +339,6 @@ public class AdminServicePostgresTests
 
     private AdminService CreateService(UserManager<ApplicationUser> userManager, MyProjectDbContext context)
     {
-        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2025, 1, 15, 12, 0, 0, TimeSpan.Zero));
         var authOptions = Options.Create(new AuthenticationOptions
         {
             Jwt = new AuthenticationOptions.JwtOptions
@@ -268,9 +354,9 @@ public class AdminServicePostgresTests
             _roleManager,
             context,
             Substitute.For<HybridCache>(),
-            timeProvider,
+            _clock,
             _templatedEmailSender,
-            new EmailTokenService(context, timeProvider, authOptions),
+            new EmailTokenService(context, _clock, authOptions),
             _auditService,
             new RoleAuthorityResolver(context),
             new TenantContext(),

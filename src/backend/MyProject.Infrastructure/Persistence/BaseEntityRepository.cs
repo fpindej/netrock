@@ -43,6 +43,7 @@ internal class BaseEntityRepository<TEntity>(
     {
         var query = _dbSet
             .OrderByDescending(e => e.CreatedAt)
+            .ThenByDescending(e => e.Id) // A batch shares one creation timestamp.
             .Paginate(pageNumber, pageSize);
 
         query = asTracking
