@@ -1,4 +1,9 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -31,6 +36,36 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
         Accept(Route, Workspace, Auth, Roles, new RequireWorkspacePermissionAttribute(AppPermissions.Assistant.Use));
         Accept("api/v1/t/{tenantId:workspaceId}", Workspace, Auth, Roles);
     }
+
+    [Fact]
+    public void WorkspaceAction_RejectsCompetingMvcBindings()
+    {
+        static ControllerActionDescriptor Action(string name, BindingSource source, Type type, string? alias = null) =>
+            new()
+            {
+                Parameters =
+                [
+                    new ParameterDescriptor
+                    {
+                        Name = name,
+                        ParameterType = type,
+                        BindingInfo = new BindingInfo { BindingSource = source, BinderModelName = alias }
+                    }
+                ]
+            };
+
+        Accept(Route, Workspace, Auth, Action("tenantId", BindingSource.Path, typeof(Guid)));
+        Accept(Route, Workspace, Auth, Action("name", BindingSource.Query, typeof(string)));
+        Reject(Route, Workspace, Auth, Action("tenantId", BindingSource.Header, typeof(Guid), "X-Org"));
+        Reject(Route, Workspace, Auth, Action("org", BindingSource.Query, typeof(Guid), "workspaceId"));
+        Reject(Route, Workspace, Auth, Action("TenantId", BindingSource.Form, typeof(Guid)));
+        Reject(Route, Workspace, Auth, Action("input", BindingSource.Body, typeof(BodySelector)));
+        Reject(Route, Workspace, Auth, Action("input", BindingSource.Form, typeof(FormSelector)));
+    }
+
+    private sealed record BodySelector([property: JsonPropertyName("tenantId")] Guid Organization);
+
+    private sealed record FormSelector([property: FromForm(Name = "WorkspaceId")] Guid Organization);
 
     [Fact]
     public void WorkspaceAction_RejectsGlobalAuthorityAndUnknownPolicies()

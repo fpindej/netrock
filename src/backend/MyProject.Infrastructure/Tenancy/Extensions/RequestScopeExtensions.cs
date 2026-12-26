@@ -48,7 +48,7 @@ public static class RequestScopeExtensions
     /// <summary>
     /// Enters the route's workspace for an active member. Every denial reads alike: a missing, pending
     /// or suspended workspace, a suspended or absent membership and a malformed ID all yield 404,
-    /// so the response never reveals which workspaces exist. Logs nothing about the target.
+    /// so the response never reveals which workspaces exist. The middleware does not log the denial reason.
     /// </summary>
     /// <returns>Null when admitted, otherwise the status to return.</returns>
     private static async Task<int?> AdmitWorkspaceAsync(HttpContext context)

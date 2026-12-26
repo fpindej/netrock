@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Identity.Constants;
@@ -26,6 +28,25 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     {
         _factory = factory;
         _factory.ResetMocks();
+    }
+
+    [Fact]
+    public async Task GeneratedGuidLink_RoundTripsToTheAdmittedWorkspace()
+    {
+        var workspace = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var member = await _factory.CreateAccountAsync();
+        await _factory.JoinAsync(workspace.TenantId, member.UserId);
+        var links = _factory.Services.GetRequiredService<LinkGenerator>();
+
+        string? Link(Guid tenantId) => links.GetPathByAction(nameof(WorkspaceProbeController.Member),
+            "WorkspaceProbe", new { tenantId });
+
+        Assert.Null(Link(Guid.Empty));
+        var path = Link(workspace.TenantId);
+        Assert.Equal(Probe(workspace.TenantId), path);
+        using var client = Client(member.Token);
+        var response = await client.GetFromJsonAsync<WorkspaceProbe>(path, Json);
+        Assert.Equal(workspace.TenantId, Assert.IsType<WorkspaceProbe>(response).TenantId);
     }
 
     [Fact]
@@ -234,6 +255,12 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
             using var response = await client.GetAsync($"{path}?{query}");
             await ProblemDetailsAssert.HasCodeAsync(response, 400, "bad_request");
         }
+
+        var outsider = await _factory.CreateAccountAsync();
+        using var other = Client(outsider.Token);
+        using var conflicting = await other.GetAsync($"{path}?tenantId={b.TenantId}");
+        await ProblemDetailsAssert.HasCodeAsync(conflicting, 400, "bad_request");
+        await AssertNotFoundAsync(outsider.Token, a.TenantId, "roles");
 
         foreach (var header in new[] { "X-Tenant-Id", "x-workspace-id" })
         {

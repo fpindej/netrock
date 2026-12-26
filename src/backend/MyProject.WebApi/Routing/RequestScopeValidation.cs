@@ -1,4 +1,8 @@
+using System.Reflection;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing.Patterns;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Tenancy;
@@ -66,12 +70,49 @@ internal static class RequestScopeValidation
     /// </summary>
     private static bool IsValidWorkspace(Endpoint endpoint, IReadOnlyList<IAuthorizeData> authorization, bool authenticated) =>
         endpoint is RouteEndpoint route && HasWorkspaceRoute(route.RoutePattern)
-        && authenticated
+        && authenticated && !HasCompetingBinding(endpoint)
         && endpoint.Metadata.GetMetadata<AuthorizationPolicy>() is null
         && endpoint.Metadata.GetMetadata<IAuthorizationRequirementData>() is null
         && authorization.All(a => a.Roles is null && a.AuthenticationSchemes is null
             && (a.Policy is null || (a.Policy.StartsWith(WorkspacePermissionRequirement.PolicyPrefix, StringComparison.Ordinal)
                 && WorkspacePermissionRequirement.IsGrantable(a.Policy[WorkspacePermissionRequirement.PolicyPrefix.Length..]))));
+
+    /// <summary>Reserve workspace selector names on MVC actions and their top-level input models.</summary>
+    private static bool HasCompetingBinding(Endpoint endpoint)
+    {
+        if (endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is not { } action)
+        {
+            return false;
+        }
+
+        foreach (var input in action.Parameters.Concat(action.BoundProperties))
+        {
+            var source = input.BindingInfo?.BindingSource;
+            if (source == BindingSource.Services)
+            {
+                continue;
+            }
+
+            var name = input.BindingInfo?.BinderModelName ?? input.Name;
+            if (IsSelector(input.Name) || IsSelector(name))
+            {
+                if (source != BindingSource.Path || !string.Equals(name, WorkspaceRoute.ParameterName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            if (input.ParameterType.GetProperties(BindingFlags.Instance | BindingFlags.Public).Any(property =>
+                    IsSelector(property.Name)
+                    || property.GetCustomAttribute<JsonPropertyNameAttribute>() is { } json && IsSelector(json.Name)
+                    || property.GetCustomAttributes().OfType<IModelNameProvider>().Any(a => a.Name is { } alias && IsSelector(alias))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Exactly <c>api/v1/t/{tenantId:workspaceId}</c> first, and no competing selector parameter.</summary>
     private static bool HasWorkspaceRoute(RoutePattern pattern)
