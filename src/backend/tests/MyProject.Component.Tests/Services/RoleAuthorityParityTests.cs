@@ -177,7 +177,7 @@ public class RoleAuthorityParityTests : IDisposable
         var user = CreateUser(roleSet);
         var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user));
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid()));
 
         var permissions = token.Claims
             .Where(c => c.Type == AppPermissions.ClaimType)
@@ -202,7 +202,7 @@ public class RoleAuthorityParityTests : IDisposable
         var user = CreateUser(roleSet);
         var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user));
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid()));
 
         var roles = token.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value);
         Assert.Equal(RoleSets[roleSet].Order(StringComparer.Ordinal), roles.Order(StringComparer.Ordinal));
@@ -376,7 +376,7 @@ public class RoleAuthorityParityTests : IDisposable
         SeedRole(CustomRoleName, permissions: [AppPermissions.Users.Manage]);
         var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user));
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid()));
 
         var permissions = token.Claims.Where(c => c.Type == AppPermissions.ClaimType).Select(c => c.Value);
         Assert.Equal(CustomPermissions.Order(StringComparer.Ordinal), permissions.Order(StringComparer.Ordinal));

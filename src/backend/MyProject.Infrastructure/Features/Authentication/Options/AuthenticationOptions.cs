@@ -91,6 +91,8 @@ public sealed class AuthenticationOptions
             JwtRegisteredClaimNames.Sub,
             JwtRegisteredClaimNames.Email,
             JwtRegisteredClaimNames.Jti,
+            JwtRegisteredClaimNames.Sid,
+            ClaimTypes.Sid,
             JwtRegisteredClaimNames.UniqueName,
             JwtRegisteredClaimNames.Iss,
             JwtRegisteredClaimNames.Aud,

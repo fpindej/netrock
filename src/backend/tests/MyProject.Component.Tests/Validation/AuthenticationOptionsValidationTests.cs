@@ -410,6 +410,8 @@ public class AuthenticationOptionsValidationTests
     [InlineData("sub")]
     [InlineData("email")]
     [InlineData("jti")]
+    [InlineData("sid")]
+    [InlineData(System.Security.Claims.ClaimTypes.Sid)]
     [InlineData("unique_name")]
     [InlineData("iss")]
     [InlineData("aud")]

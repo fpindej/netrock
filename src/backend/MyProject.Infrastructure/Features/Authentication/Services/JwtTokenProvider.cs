@@ -24,7 +24,7 @@ internal class JwtTokenProvider(
     private readonly AuthenticationOptions.JwtOptions _jwtOptions = authenticationOptions.Value.Jwt;
 
     /// <inheritdoc />
-    public async Task<string> GenerateAccessToken(ApplicationUser user)
+    public async Task<string> GenerateAccessToken(ApplicationUser user, Guid? sessionId)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtOptions.Key));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -38,6 +38,16 @@ internal class JwtTokenProvider(
             new(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+
+        if (sessionId == Guid.Empty)
+        {
+            throw new ArgumentException("Session ID cannot be empty.", nameof(sessionId));
+        }
+
+        if (sessionId is { } id)
+        {
+            claims.Add(new Claim(JwtRegisteredClaimNames.Sid, id.ToString()));
+        }
 
         if (string.IsNullOrEmpty(user.SecurityStamp))
         {

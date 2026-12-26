@@ -105,7 +105,8 @@ internal class TokenSessionService(
     public async Task<AuthenticationOutput?> GenerateTokensAsync(
         ApplicationUser user, bool useCookies, bool rememberMe)
     {
-        var accessToken = await tokenProvider.GenerateAccessToken(user);
+        var sessionId = Guid.NewGuid();
+        var accessToken = await tokenProvider.GenerateAccessToken(user, sessionId);
         var refreshTokenString = tokenProvider.GenerateRefreshToken();
         var utcNow = timeProvider.GetUtcNow();
 
@@ -120,7 +121,7 @@ internal class TokenSessionService(
             UserId = user.Id,
             CreatedAt = utcNow.UtcDateTime,
             ExpiredAt = utcNow.UtcDateTime.Add(refreshLifetime),
-            SessionId = Guid.NewGuid(),
+            SessionId = sessionId,
             IsUsed = false,
             IsInvalidated = false,
             IsPersistent = rememberMe
@@ -432,7 +433,7 @@ internal class TokenSessionService(
     private async Task<IssuedLineageToken> PrepareLineageTokenAsync(
         RefreshToken parent, ApplicationUser user, DateTimeOffset utcNow)
     {
-        var accessToken = await tokenProvider.GenerateAccessToken(user);
+        var accessToken = await tokenProvider.GenerateAccessToken(user, parent.SessionId);
         var refreshTokenString = tokenProvider.GenerateRefreshToken();
 
         var entity = new RefreshToken
