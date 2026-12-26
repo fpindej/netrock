@@ -4,6 +4,7 @@ import { browserClient } from '#lib/api';
 /** Per authenticated layout. A denial invalidates even a later successful response from an older check. */
 export class AssistantAccess {
 	available = $state(false);
+	retryable = $state(false);
 	private readonly lifetime = new AbortController();
 
 	constructor(
@@ -13,7 +14,9 @@ export class AssistantAccess {
 		this.available = allowed;
 	}
 
-	deny = () => {
+	deny = (temporary = false) => {
+		if (!this.available) return;
+		this.retryable = temporary;
 		this.available = false;
 		this.lifetime.abort();
 	};
@@ -27,18 +30,21 @@ export class AssistantAccess {
 				browserClient.GET('/api/users/me', { signal, cache: 'no-store' }),
 				browserClient.GET('/api/v1/assistant/status', { signal, cache: 'no-store' })
 			]);
-			if (
+			const wrongUser =
 				identity.response.ok &&
-				identity.data?.id === this.userId &&
-				hasPermission(identity.data, Permissions.Assistant.Use) &&
-				status.response.ok &&
-				status.data?.isAvailable === true
-			)
-				return this.available;
+				(identity.data?.id !== this.userId ||
+					!hasPermission(identity.data, Permissions.Assistant.Use));
+			const disabled = status.response.ok && status.data?.isAvailable !== true;
+			const forbidden = [identity.response, status.response].some((r) =>
+				[401, 403, 404].includes(r.status)
+			);
+			if (wrongUser || disabled || forbidden) this.deny();
+			else if (!identity.response.ok || !status.response.ok) this.deny(true);
+			else return this.available;
 		} catch {
-			// Unreadable identity or switch fails closed.
+			// Hide all controls until a new check succeeds.
+			this.deny(true);
 		}
-		this.deny();
 		return false;
 	};
 }

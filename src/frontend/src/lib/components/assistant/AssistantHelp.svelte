@@ -25,19 +25,9 @@
 		onExpand?: () => void;
 		verify?: () => Promise<boolean>;
 		onDenied?: () => void;
-		/** Prefix for element ids, so two instances on one page stay unique. */
-		idPrefix?: string;
 	}
 
-	let {
-		routeLabel,
-		suggestions,
-		onClose,
-		onExpand,
-		verify,
-		onDenied,
-		idPrefix = 'assistant-help'
-	}: Props = $props();
+	let { routeLabel, suggestions, onClose, onExpand, verify, onDenied }: Props = $props();
 
 	const MAX_QUESTION_LENGTH = 1000;
 	/** The counter appears only near the limit, to keep the composer quiet. */
@@ -75,10 +65,10 @@
 		]
 	);
 
-	const titleId = $derived(`${idPrefix}-title`);
-	const questionId = $derived(`${idPrefix}-question`);
-	const hintId = $derived(`${idPrefix}-hint`);
-	const counterId = $derived(`${idPrefix}-counter`);
+	const titleId = 'assistant-help-title';
+	const questionId = 'assistant-help-question';
+	const hintId = 'assistant-help-hint';
+	const counterId = 'assistant-help-counter';
 
 	async function send(
 		text: string,

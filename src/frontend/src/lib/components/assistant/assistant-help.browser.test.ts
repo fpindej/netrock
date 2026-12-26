@@ -156,7 +156,7 @@ describe('AssistantHelp', () => {
 
 	it('shows a close button only when the host can close it', async () => {
 		const onClose = vi.fn();
-		const closable = await render(AssistantHelp, { onClose, idPrefix: 'panel' });
+		const closable = await render(AssistantHelp, { onClose });
 
 		await closable.getByRole('button', { name: 'Close assistant' }).click();
 		expect(onClose).toHaveBeenCalledOnce();

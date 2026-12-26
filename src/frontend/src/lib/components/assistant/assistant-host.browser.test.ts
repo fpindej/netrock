@@ -69,6 +69,21 @@ it('uses a modal on phones and returns focus to the drawer toggle', async () => 
 	await expect.element(toggle).toHaveFocus();
 });
 
+it('clears private data offline and restores only a verified empty panel on reconnect', async () => {
+	status(true);
+	const screen = await render(MobileShell, { user, available: true });
+	const trigger = screen.getByRole('button', { name: 'Ask a question' });
+	await trigger.click();
+	await screen.getByLabelText('Your question').fill('Private draft');
+	window.dispatchEvent(new Event('offline'));
+	await expect.element(trigger).not.toBeInTheDocument();
+	await expect.element(screen.getByRole('heading', { name: 'Current page' })).toHaveFocus();
+	window.dispatchEvent(new Event('online'));
+	await expect.element(trigger).toBeVisible();
+	await trigger.click();
+	await expect.element(screen.getByLabelText('Your question')).toHaveValue('');
+});
+
 it('rejects a stale opening and removes all triggers', async () => {
 	status(false);
 	const screen = await render(MobileShell, { user, available: true });

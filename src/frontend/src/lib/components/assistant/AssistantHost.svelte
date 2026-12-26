@@ -121,23 +121,42 @@
 
 	$effect(() => {
 		if (!access.available) {
-			if (dialog?.contains(document.activeElement)) focusPage();
+			if (opened || expanded) void tick().then(focusPage);
 			opened = undefined;
 			previous = undefined;
 			returnTo = undefined;
 			opener = null;
 			if (expanded) void goto(resolve(routes.dashboard), { replace: true });
-			return;
+			if (!access.retryable || !allowed) return;
+			const failed = access;
+			let candidate: AssistantAccess | undefined;
+			const retry = async () => {
+				if (candidate || !navigator.onLine) return;
+				candidate = new AssistantAccess(id, allowed);
+				await candidate.verify();
+				if (access === failed && !candidate.retryable) access = candidate;
+				candidate = undefined;
+			};
+			window.addEventListener('online', retry);
+			window.addEventListener('focus', retry);
+			const timer = setInterval(retry, 30000);
+			return () => {
+				candidate?.deny();
+				clearInterval(timer);
+				window.removeEventListener('online', retry);
+				window.removeEventListener('focus', retry);
+			};
 		}
 		const gate = access;
 		const check = () => void gate.verify();
 		const timer = setInterval(check, visible ? 5000 : 30000);
 		window.addEventListener('focus', check);
-		window.addEventListener('offline', gate.deny);
+		const offline = () => gate.deny(true);
+		window.addEventListener('offline', offline);
 		return () => {
 			clearInterval(timer);
 			window.removeEventListener('focus', check);
-			window.removeEventListener('offline', gate.deny);
+			window.removeEventListener('offline', offline);
 		};
 	});
 
