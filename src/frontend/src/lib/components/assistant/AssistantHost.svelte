@@ -65,7 +65,10 @@
 	});
 
 	function focusComposer() {
-		dialog?.querySelector<HTMLElement>('textarea:enabled, button[data-stop]')?.focus();
+		const input = dialog?.querySelector<HTMLElement>('textarea:enabled, button[data-stop]');
+		input?.focus({ preventScroll: true });
+		const pane = input?.closest('section');
+		if (pane) pane.scrollTop = pane.scrollHeight;
 	}
 
 	async function show() {

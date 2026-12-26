@@ -77,6 +77,9 @@
 		} finally {
 			busy = false;
 			await refreshAll();
+			if (update?.revoke && document.activeElement === document.body) {
+				document.getElementById('assistant-credentials-heading')?.focus();
+			}
 		}
 	}
 </script>
@@ -160,7 +163,7 @@
 	{#snippet belowPrimary()}
 		<Card.Root>
 			<Card.Header>
-				<Card.Title>
+				<Card.Title id="assistant-credentials-heading" tabindex={-1}>
 					{m.admin_assistant_credentials()}
 				</Card.Title>
 				<Card.Description>

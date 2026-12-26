@@ -177,6 +177,9 @@ it('revokes a secondary deployment key without changing the default or sending a
 	expect(put).toHaveBeenLastCalledWith('/api/v1/admin/assistant/configuration', {
 		body: { revision: config.revision, provider: 'Second', revoke: true }
 	});
+	await expect
+		.element(screen.getByRole('heading', { name: m.admin_assistant_credentials() }))
+		.toHaveFocus();
 });
 
 it('wraps a retained provider name and returns focus to its revoke button after cancelling', async () => {
