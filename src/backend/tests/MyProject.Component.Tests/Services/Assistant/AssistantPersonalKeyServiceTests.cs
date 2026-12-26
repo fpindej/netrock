@@ -196,13 +196,16 @@ public class AssistantPersonalKeyServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    public async Task Disabled_RejectsUseAndSaveButOwnerCanStillRemove(bool allow, bool enabled, bool switchedOn)
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, false)]
+    public async Task Disabled_RejectsUseAndSaveButOwnerCanStillRemove(
+        bool allow, bool enabled, bool switchedOn, bool personalKeysGranted)
     {
         var revision = await SaveAsync(Create());
         var sut = Create(allow, enabled);
+        _user.HasPermission(AppPermissions.Assistant.PersonalKeys).Returns(personalKeysGranted);
         _setting.IsEnabled = switchedOn;
         await _db.SaveChangesAsync();
 
@@ -236,12 +239,9 @@ public class AssistantPersonalKeyServiceTests : IDisposable
         }
 
         _tenant.Current.Returns(TenantScope.SingleTenant);
-        foreach (var permission in new[] { AppPermissions.Assistant.Use, AppPermissions.Assistant.PersonalKeys })
-        {
-            _user.HasPermission(permission).Returns(false);
-            await AssertDenied();
-            _user.HasPermission(permission).Returns(true);
-        }
+        _user.HasPermission(AppPermissions.Assistant.Use).Returns(false);
+        await AssertDenied();
+        _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
 
         _user.UserId.Returns((Guid?)null);
         await AssertDenied();

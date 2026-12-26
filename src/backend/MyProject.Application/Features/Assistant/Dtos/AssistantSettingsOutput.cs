@@ -24,4 +24,6 @@ public sealed record AssistantConfigurationOutput(
 {
     /// <summary>Additional model permissions by provider and exact model identifier.</summary>
     public Dictionary<string, Dictionary<string, string[]>>? ModelGrants { get; init; }
+    /// <summary>Connections retaining operator credentials, including inaccessible saved keys.</summary>
+    public string[]? KeyProviders { get; init; }
 }

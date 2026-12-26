@@ -41,12 +41,13 @@ internal sealed class AssistantPersonalKeyService(
         public required string Key { get; init; }
     }
 
+    // Owners retain removal access after losing the right to supply a key.
     private Guid? Owner => tenant.Current.Kind == TenantScopeKind.SingleTenant
         && user.UserId is Guid id && id != Guid.Empty
-        && user.HasPermission(AppPermissions.Assistant.Use)
-        && user.HasPermission(AppPermissions.Assistant.PersonalKeys) ? id : null;
+        && user.HasPermission(AppPermissions.Assistant.Use) ? id : null;
 
     private async Task<bool> AllowedAsync(CancellationToken ct) =>
+        user.HasPermission(AppPermissions.Assistant.PersonalKeys) &&
         options.Value.Enabled && options.Value.AllowPersonalKeys &&
         await db.Set<AssistantSetting>().AnyAsync(x => x.Id == AssistantSetting.SingletonId && x.IsEnabled, ct);
 

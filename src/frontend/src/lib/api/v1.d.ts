@@ -1671,6 +1671,8 @@ export interface components {
 					[key: string]: string[];
 				};
 			};
+			/** @description Connections retaining operator credentials, including inaccessible saved keys. */
+			keyProviders?: null | string[];
 			/** @description Selected public name. */
 			provider: string;
 			/** @description Selected model, even when disabled. */
@@ -2677,7 +2679,7 @@ export interface components {
 			model?: null | string;
 			/** @description Replacement credential. */
 			apiKey?: null | string;
-			/** @description Remove the credential and suppress environment fallback. */
+			/** @description Remove the named provider credential without changing the default, suppressing environment fallback. */
 			revoke?: boolean;
 			/**
 			 * Format: int32

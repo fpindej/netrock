@@ -225,6 +225,31 @@ public class AssistantHistoryServiceTests : IDisposable
         Assert.Equal(ErrorType.Conflict, (await Create(protocol: "OpenAI").PrepareAsync(id, "Gateway", "one", false, default)).ErrorType);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RenameDuringAnswer_PreservesLatestTitleAndOnlyAcceptsOnePendingTurn(bool firstTurn)
+    {
+        var service = Create();
+        var id = await StartAsync(service);
+        if (!firstTurn)
+        {
+            await AddAsync(service, id, "original");
+        }
+        var pending = await PrepareAsync(service, id);
+        Assert.True((await service.RenameAsync(id, "draft", default)).IsSuccess);
+        var competing = await PrepareAsync(service, id);
+        Assert.True((await service.RenameAsync(id, "chosen title", default)).IsSuccess);
+
+        Assert.True((await service.AppendAsync(pending, "follow up", Answer, default)).IsSuccess);
+        Assert.Equal(ErrorType.Conflict, (await service.AppendAsync(competing, "stale", Answer, default)).ErrorType);
+        var saved = (await service.GetAsync(id, default)).Value;
+        Assert.Equal("chosen title", saved.Summary.Title);
+        Assert.Equal(firstTurn ? 1 : 2, saved.Turns.Count);
+        Assert.Equal("follow up", saved.Turns[^1].Question);
+        Assert.Equal(ErrorType.Conflict, (await service.PrepareAsync(id, "Other", "one", false, default)).ErrorType);
+    }
+
     [Fact]
     public async Task StaleOrDeletedConversation_CannotBeResurrectedByAnInFlightQuestion()
     {
@@ -283,6 +308,25 @@ public class AssistantHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplayedRename_CannotRestoreAnEarlierContentVersion()
+    {
+        var service = Create();
+        var id = await StartAsync(service);
+        await AddAsync(service, id);
+        var pending = await PrepareAsync(service, id);
+        Assert.True((await service.RenameAsync(id, "old title", default)).IsSuccess);
+        var old = (await _db.Set<AssistantConversation>().AsNoTracking().SingleAsync()).EncryptedMetadata;
+        await AddAsync(service, id, "winner");
+
+        var row = await _db.Set<AssistantConversation>().SingleAsync();
+        row.EncryptedMetadata = old;
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+        Assert.Equal(ErrorType.Conflict, (await service.AppendAsync(pending, "stale", Answer, default)).ErrorType);
+        Assert.Equal(2, await _db.Set<AssistantExchange>().CountAsync());
+    }
+
+    [Fact]
     public async Task EmptyMetadataReplay_CannotResetAnExistingProviderBinding()
     {
         var service = Create();
@@ -319,6 +363,48 @@ public class AssistantHistoryServiceTests : IDisposable
         var id = await StartAsync(second);
         Assert.Equal(id, Assert.Single((await second.ListAsync(default)).Value.Conversations).Id);
         Assert.Empty(await loser.Set<AssistantExchange>().ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task CompetingRenames_DoNotOverwriteTheWinningEdit()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var winnerDb = database.CreateContext();
+        winnerDb.Users.Add(new ApplicationUser { Id = _owner, UserName = "owner" });
+        await winnerDb.SaveChangesAsync();
+        var winner = Create(winnerDb);
+        var id = await StartAsync(winner);
+        var race = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<AssistantConversation>().Any(x => x.State == EntityState.Modified),
+            async () => Assert.True((await winner.RenameAsync(id, "winner", default)).IsSuccess));
+        await using var loserDb = database.CreateContext(race);
+        var result = await Create(loserDb).RenameAsync(id, "loser", default);
+
+        Assert.True(race.Ran);
+        Assert.Equal(ErrorType.Conflict, result.ErrorType);
+        Assert.Equal("winner", (await winner.GetAsync(id, default)).Value.Summary.Title);
+    }
+
+    [PostgresFact]
+    public async Task RenameDuringFinalSave_PreservesTitleAndAppendsExactlyOnce()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var editorDb = database.CreateContext();
+        editorDb.Users.Add(new ApplicationUser { Id = _owner, UserName = "owner" });
+        await editorDb.SaveChangesAsync();
+        var editor = Create(editorDb);
+        var id = await StartAsync(editor);
+        var race = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<AssistantExchange>().Any(x => x.State == EntityState.Added),
+            async () => Assert.True((await editor.RenameAsync(id, "edited", default)).IsSuccess));
+        await using var senderDb = database.CreateContext(race);
+        var sender = Create(senderDb);
+        await AddAsync(sender, id, "in flight");
+
+        Assert.True(race.Ran);
+        var saved = (await editor.GetAsync(id, default)).Value;
+        Assert.Equal("edited", saved.Summary.Title);
+        Assert.Equal("in flight", Assert.Single(saved.Turns).Question);
     }
 
     [PostgresFact]
