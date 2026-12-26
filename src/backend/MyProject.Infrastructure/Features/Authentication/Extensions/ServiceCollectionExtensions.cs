@@ -283,7 +283,8 @@ public static class ServiceCollectionExtensions
             }
 
             if (found || claim.Type != JwtRegisteredClaimNames.Sid
-                || !Guid.TryParseExact(claim.Value, "D", out var sessionId) || sessionId == Guid.Empty)
+                || !Guid.TryParseExact(claim.Value, "D", out var sessionId)
+                || sessionId == Guid.Empty || claim.Value != sessionId.ToString("D"))
             {
                 return false;
             }

@@ -63,15 +63,26 @@ public sealed class BearerSessionTests
         Assert.DoesNotContain(result.Principal.Claims, c => c.Type is JwtRegisteredClaimNames.Sid or ClaimTypes.Sid);
     }
 
+    private const string OtherId = "103b3b0f-6936-4185-8e17-d94ffc5409c9";
+    private const string InvalidSession = "Invalid or ambiguous session identifier.";
+    private const string InvalidAccount = "Invalid or ambiguous user identifier.";
+    private const string InvalidStamp = "Missing or ambiguous security stamp claim.";
+
     [PostgresTheory]
-    [InlineData("sid", "not-a-guid", false)]
-    [InlineData("sid", "00000000-0000-0000-0000-000000000000", false)]
-    [InlineData("SID", "103b3b0f-6936-4185-8e17-d94ffc5409c9", false)]
-    [InlineData(ClaimTypes.Sid, "103b3b0f-6936-4185-8e17-d94ffc5409c9", false)]
-    [InlineData("sid", "103b3b0f-6936-4185-8e17-d94ffc5409c9", true)]
-    [InlineData(ClaimTypes.NameIdentifier, "103b3b0f-6936-4185-8e17-d94ffc5409c9", true)]
-    [InlineData("security_stamp", "second-stamp", true)]
-    public async Task SignedToken_InvalidOrAmbiguousClaims_FailAuthentication(string type, string value, bool includeSession)
+    [InlineData("sid", "", false, InvalidSession)]
+    [InlineData("sid", "not-a-guid", false, InvalidSession)]
+    [InlineData("sid", "00000000-0000-0000-0000-000000000000", false, InvalidSession)]
+    [InlineData("sid", " " + OtherId, false, InvalidSession)]
+    [InlineData("sid", "103B3B0F-6936-4185-8E17-D94FFC5409C9", false, InvalidSession)]
+    [InlineData("SID", OtherId, false, InvalidSession)]
+    [InlineData(ClaimTypes.Sid, OtherId, false, InvalidSession)]
+    [InlineData("sid", OtherId, true, InvalidSession)]
+    [InlineData(ClaimTypes.NameIdentifier, OtherId, true, InvalidAccount)]
+    [InlineData("nameid", OtherId, true, InvalidAccount)]
+    [InlineData("security_stamp", "second-stamp", true, InvalidStamp)]
+    [InlineData("SECURITY_STAMP", "second-stamp", true, InvalidStamp)]
+    public async Task SignedToken_InvalidOrAmbiguousClaims_FailAuthentication(
+        string type, string value, bool includeSession, string expectedFailure)
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var services = CreateServices(database);
@@ -88,7 +99,7 @@ public sealed class BearerSessionTests
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Principal);
-        Assert.Contains("ambiguous", result.Failure?.Message);
+        Assert.Equal(expectedFailure, result.Failure?.Message);
     }
 
     private static ServiceProvider CreateServices(IdentityPostgresDatabase database)
