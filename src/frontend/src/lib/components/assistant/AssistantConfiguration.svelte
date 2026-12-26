@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ModelCostWarning from './ModelCostWarning.svelte';
 	import { Permissions } from '#lib/utils/permissions.ts';
 	import { tick, untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
@@ -44,6 +45,7 @@
 			!config.hasKey &&
 			!config.keyProviders?.length
 	);
+	let setup = $derived(firstConnection && !settings.isEnabled);
 	let keyProvider = $derived(firstConnection ? provider : config.provider);
 	let canSaveKey = $derived(
 		valid && (firstConnection || !changed) && settings.availability !== 'DisabledByEnvironment'
@@ -72,6 +74,8 @@
 
 	async function submit(update?: components['schemas']['UpdateAssistantConfigurationRequest']) {
 		if (busy) return;
+		const savingFirst = setup && !!update?.apiKey;
+		let savedFirst = false;
 		busy = true;
 		apiKey = '';
 		confirming = undefined;
@@ -81,14 +85,18 @@
 						body: { ...update, revision: config.revision }
 					})
 				: await browserClient.POST('/api/v1/admin/assistant/test');
-			if (response.ok)
+			if (response.ok) {
+				savedFirst = savingFirst;
 				toast.success(update ? m.admin_assistant_saved() : m.admin_assistant_tested());
-			else toast.error(getErrorMessage(error, m.admin_assistant_failed()));
+			} else toast.error(getErrorMessage(error, m.admin_assistant_failed()));
 		} catch {
 			toast.error(m.admin_assistant_failed());
 		} finally {
 			busy = false;
 			await refreshAll();
+			if (savedFirst && document.activeElement === document.body) {
+				document.getElementById('assistant-switch')?.focus();
+			}
 			if (update?.revoke && document.activeElement === document.body) {
 				document.getElementById('assistant-credentials-heading')?.focus();
 			}
@@ -96,42 +104,62 @@
 	}
 </script>
 
-<WorkspaceGrid pairedRows alignPanels>
+<WorkspaceGrid
+	pairedRows
+	alignPanels={!setup}
+	primary={setup ? connection : activation}
+	secondary={setup ? limits : connection}
+	belowPrimary={setup ? undefined : credentials}
+	belowSecondary={setup ? undefined : limits}
+>
 	{#snippet header()}
 		<PageHeader title={m.admin_assistant_title()} description={m.admin_assistant_description()} />
 	{/snippet}
-	{#snippet primary()}<AssistantSwitchCard {settings} />{/snippet}
-	{#snippet secondary()}
-		<Card.Root class="min-w-0">
-			<Card.Header>
-				<Card.Title>
-					{m.admin_assistant_connection()}
-				</Card.Title>
-				<Card.Description>
-					{m.admin_assistant_policy({ seconds: config.timeoutSeconds })}
-				</Card.Description>
-			</Card.Header>
-			<Card.Content class="space-y-4 text-sm">
-				{#if names.length}
-					<div class="grid gap-3 @min-[54rem]:grid-cols-2">
-						<div class="min-w-0 space-y-2">
-							<Label for="assistant-provider">{m.admin_assistant_provider()}</Label>
-							<Select.Root type="single" value={provider} onValueChange={choose} disabled={busy}>
-								<Select.Trigger id="assistant-provider" class="h-11">
-									<span class="truncate">{provider || m.admin_assistant_chooseProvider()}</span>
-								</Select.Trigger>
-								<Select.Content>
-									{#each names as name (name)}<Select.Item class="min-h-11 break-all" value={name}>
-											{name}
-										</Select.Item>{/each}
-								</Select.Content>
-							</Select.Root>
-						</div>
-						<div class="min-w-0 space-y-2">
+</WorkspaceGrid>
+{#snippet activation()}<AssistantSwitchCard {settings} />{/snippet}
+{#snippet connection()}
+	<Card.Root class="min-w-0">
+		<Card.Header>
+			<Card.Title>
+				{setup ? m.admin_assistant_setupTitle() : m.admin_assistant_connection()}
+			</Card.Title>
+			<Card.Description>
+				{setup
+					? m.admin_assistant_setupHint()
+					: m.admin_assistant_policy({ seconds: config.timeoutSeconds })}
+			</Card.Description>
+		</Card.Header>
+		<Card.Content class="space-y-4 text-sm">
+			{#if names.length}
+				<div class={setup && !provider ? 'grid gap-3' : 'grid gap-3 @min-[54rem]:grid-cols-2'}>
+					<div class="min-w-0 space-y-2">
+						<Label for="assistant-provider">{m.admin_assistant_provider()}</Label>
+						<Select.Root type="single" value={provider} onValueChange={choose} disabled={busy}>
+							<Select.Trigger
+								id="assistant-provider"
+								class="h-auto min-h-11 gap-2 text-left [&>span]:line-clamp-none"
+							>
+								<span class="min-w-0 [overflow-wrap:anywhere]">
+									{provider || m.admin_assistant_chooseProvider()}
+								</span>
+							</Select.Trigger>
+							<Select.Content>
+								{#each names as name (name)}<Select.Item class="min-h-11 break-all" value={name}>
+										{name}
+									</Select.Item>{/each}
+							</Select.Content>
+						</Select.Root>
+					</div>
+					{#if !setup || provider}<div class="min-w-0 space-y-2">
 							<Label for="assistant-model">{m.admin_assistant_modelLabel()}</Label>
 							<Select.Root type="single" bind:value={model} disabled={busy || !models.length}>
-								<Select.Trigger id="assistant-model" class="h-11">
-									<span class="truncate">{model || m.admin_assistant_chooseModel()}</span>
+								<Select.Trigger
+									id="assistant-model"
+									class="h-auto min-h-11 gap-2 text-left [&>span]:line-clamp-none"
+								>
+									<span class="min-w-0 [overflow-wrap:anywhere]">
+										{model || m.admin_assistant_chooseModel()}
+									</span>
 								</Select.Trigger>
 								<Select.Content>
 									{#each models as id (id)}<Select.Item class="min-h-11 break-all" value={id}>
@@ -139,217 +167,219 @@
 										</Select.Item>{/each}
 								</Select.Content>
 							</Select.Root>
-						</div>
-					</div>
-					{#if valid && config.modelGrants}
-						<p class="[overflow-wrap:anywhere] text-muted-foreground">
-							{m.admin_assistant_requires({
-								grants: [Permissions.Assistant.Use, ...grants].join(' + ')
-							})}
-						</p>
-					{/if}
-					{#if config.hasKey && provider !== config.provider}<p class="text-muted-foreground">
-							{m.admin_assistant_changeWarning()}
-						</p>{/if}
-					{#if !firstConnection}
-						<div class="flex flex-wrap gap-2">
-							<Button
-								class="h-11"
-								disabled={busy || !valid || !changed}
-								onclick={() => submit({ provider, model })}
-							>
-								{m.admin_assistant_saveConnection()}
-							</Button>
-							<Button
-								class="h-11"
-								variant="secondary"
-								disabled={busy ||
-									changed ||
-									!config.hasKey ||
-									settings.availability !== 'Available'}
-								onclick={() => submit()}
-							>
-								{m.admin_assistant_test()}
-							</Button>
 						</div>{/if}
-				{:else}<p>{m.admin_assistant_empty()}</p>{/if}
-			</Card.Content>
-		</Card.Root>
-	{/snippet}
-	{#snippet belowPrimary()}
-		<Card.Root>
-			<Card.Header>
-				<Card.Title id="assistant-credentials-heading" tabindex={-1}>
-					{m.admin_assistant_credentials()}
-				</Card.Title>
-				<Card.Description>
-					{firstConnection
-						? m.admin_assistant_firstKey()
-						: config.hasKey
-							? m.admin_assistant_hasKey()
-							: m.admin_assistant_noKey()}
-				</Card.Description>
-			</Card.Header>
-			<Card.Content>
-				{#if confirming}
-					<p class="mb-4 text-sm [overflow-wrap:anywhere]" role="alert">
-						{m.admin_assistant_confirm({ provider: confirming })}
+				</div>
+				<ModelCostWarning {model} />
+				{#if setup && valid}{@render keyForm()}{/if}
+				{#if valid && config.modelGrants && (!setup || grants.length)}
+					<p class="[overflow-wrap:anywhere] text-muted-foreground">
+						{m.admin_assistant_requires({
+							grants: [Permissions.Assistant.Use, ...grants].join(' + ')
+						})}
 					</p>
+				{/if}
+				{#if config.hasKey && provider !== config.provider}<p class="text-muted-foreground">
+						{m.admin_assistant_changeWarning()}
+					</p>{/if}
+				{#if !firstConnection}
 					<div class="flex flex-wrap gap-2">
-						<Button variant="secondary" class="h-11" bind:ref={cancel} onclick={cancelRevocation}>
-							{m.common_cancel()}
+						<Button
+							class="h-11"
+							disabled={busy || !valid || !changed}
+							onclick={() => submit({ provider, model })}
+						>
+							{m.admin_assistant_saveConnection()}
 						</Button>
 						<Button
-							variant="destructive"
 							class="h-11"
-							onclick={() =>
-								submit({
-									revoke: true,
-									provider: confirming === config.provider ? undefined : confirming
-								})}
+							variant="secondary"
+							disabled={busy || changed || !config.hasKey || settings.availability !== 'Available'}
+							onclick={() => submit()}
+						>
+							{m.admin_assistant_test()}
+						</Button>
+					</div>{/if}
+			{:else}<p>{m.admin_assistant_empty()}</p>{/if}
+		</Card.Content>
+	</Card.Root>
+{/snippet}
+
+{#snippet keyForm()}
+	<form
+		class="space-y-4"
+		onsubmit={(e) => {
+			e.preventDefault();
+			if (canSaveKey && apiKey.trim()) {
+				void submit(
+					firstConnection ? { provider, model, apiKey: apiKey.trim() } : { apiKey: apiKey.trim() }
+				);
+			}
+		}}
+	>
+		<div class="space-y-2">
+			<Label class="[overflow-wrap:anywhere]" for="assistant-key">
+				{keyProvider
+					? m.admin_assistant_key({ provider: keyProvider })
+					: m.admin_assistant_apiKey()}
+			</Label>
+			<Input
+				class="h-11"
+				id="assistant-key"
+				aria-describedby={setup ? 'assistant-key-hint' : undefined}
+				type="password"
+				autocomplete="new-password"
+				maxlength={4096}
+				required
+				disabled={busy || !canSaveKey}
+				bind:value={apiKey}
+			/>
+			{#if setup}<p id="assistant-key-hint" class="text-sm text-muted-foreground">
+					{m.admin_assistant_firstKey()}
+				</p>{/if}
+		</div>
+		<div class="flex flex-wrap gap-2">
+			<Button
+				class="h-11"
+				type="submit"
+				variant={firstConnection ? 'default' : 'secondary'}
+				disabled={busy || !canSaveKey || !apiKey.trim()}
+			>
+				{firstConnection ? m.admin_assistant_saveFirst() : m.admin_assistant_rotate()}
+			</Button>
+			{#if config.canRestoreEnvironmentKey}
+				<Button
+					variant="secondary"
+					class="h-11"
+					disabled={busy || changed}
+					onclick={() => submit({ useEnvironmentKey: true })}
+				>
+					{m.admin_assistant_restoreKey()}
+				</Button>
+			{/if}
+			{#if config.hasKey || config.keyProviders?.includes(config.provider)}<Button
+					class="h-11"
+					variant="ghost"
+					disabled={busy || changed}
+					id={`${uid}-revoke-${config.provider}`}
+					onclick={() => reviewRevocation(config.provider)}
+				>
+					{m.admin_assistant_revoke()}
+				</Button>{/if}
+		</div>
+	</form>
+{/snippet}
+{#snippet credentials()}
+	<Card.Root>
+		<Card.Header>
+			<Card.Title id="assistant-credentials-heading" tabindex={-1}>
+				{m.admin_assistant_credentials()}
+			</Card.Title>
+			<Card.Description>
+				{firstConnection
+					? m.admin_assistant_firstKey()
+					: config.hasKey
+						? m.admin_assistant_hasKey()
+						: m.admin_assistant_noKey()}
+			</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			{#if confirming}
+				<p class="mb-4 text-sm [overflow-wrap:anywhere]" role="alert">
+					{m.admin_assistant_confirm({ provider: confirming })}
+				</p>
+				<div class="flex flex-wrap gap-2">
+					<Button variant="secondary" class="h-11" bind:ref={cancel} onclick={cancelRevocation}>
+						{m.common_cancel()}
+					</Button>
+					<Button
+						variant="destructive"
+						class="h-11"
+						onclick={() =>
+							submit({
+								revoke: true,
+								provider: confirming === config.provider ? undefined : confirming
+							})}
+					>
+						{m.admin_assistant_revoke()}
+					</Button>
+				</div>
+			{:else}
+				{@render keyForm()}
+				{#each config.keyProviders?.filter((name) => name !== config.provider) ?? [] as name (name)}
+					<div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+						<span class="min-w-0 [overflow-wrap:anywhere]">
+							{m.admin_assistant_retained({ provider: name })}
+						</span>
+						<Button
+							variant="ghost"
+							class="min-h-11"
+							disabled={busy || changed}
+							aria-label={m.admin_assistant_revokeNamed({ provider: name })}
+							id={`${uid}-revoke-${name}`}
+							onclick={() => reviewRevocation(name)}
 						>
 							{m.admin_assistant_revoke()}
 						</Button>
 					</div>
-				{:else}
-					<form
-						class="space-y-4"
-						onsubmit={(e) => {
-							e.preventDefault();
-							if (canSaveKey && apiKey.trim()) {
-								void submit(
-									firstConnection
-										? { provider, model, apiKey: apiKey.trim() }
-										: { apiKey: apiKey.trim() }
-								);
-							}
-						}}
-					>
-						<div class="space-y-2">
-							<Label class="[overflow-wrap:anywhere]" for="assistant-key">
-								{keyProvider
-									? m.admin_assistant_key({ provider: keyProvider })
-									: m.admin_assistant_apiKey()}
-							</Label>
-							<Input
-								class="h-11"
-								id="assistant-key"
-								type="password"
-								autocomplete="new-password"
-								maxlength={4096}
-								required
-								disabled={busy || !canSaveKey}
-								bind:value={apiKey}
-							/>
-						</div>
-						<div class="flex flex-wrap gap-2">
-							<Button
-								class="h-11"
-								type="submit"
-								variant={firstConnection ? 'default' : 'secondary'}
-								disabled={busy || !canSaveKey || !apiKey.trim()}
-							>
-								{firstConnection ? m.admin_assistant_saveFirst() : m.admin_assistant_rotate()}
-							</Button>
-							{#if config.canRestoreEnvironmentKey}
-								<Button
-									variant="secondary"
-									class="h-11"
-									disabled={busy || changed}
-									onclick={() => submit({ useEnvironmentKey: true })}
-								>
-									{m.admin_assistant_restoreKey()}
-								</Button>
-							{/if}
-							{#if config.hasKey || config.keyProviders?.includes(config.provider)}<Button
-									class="h-11"
-									variant="ghost"
-									disabled={busy || changed}
-									id={`${uid}-revoke-${config.provider}`}
-									onclick={() => reviewRevocation(config.provider)}
-								>
-									{m.admin_assistant_revoke()}
-								</Button>{/if}
-						</div>
-					</form>
-					{#each config.keyProviders?.filter((name) => name !== config.provider) ?? [] as name (name)}
-						<div
-							class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
-						>
-							<span class="min-w-0 [overflow-wrap:anywhere]">
-								{m.admin_assistant_retained({ provider: name })}
-							</span>
-							<Button
-								variant="ghost"
-								class="min-h-11"
-								disabled={busy || changed}
-								aria-label={m.admin_assistant_revokeNamed({ provider: name })}
-								id={`${uid}-revoke-${name}`}
-								onclick={() => reviewRevocation(name)}
-							>
-								{m.admin_assistant_revoke()}
-							</Button>
-						</div>
-					{/each}
-				{/if}
-			</Card.Content>
-		</Card.Root>
-	{/snippet}
-	{#snippet belowSecondary()}
-		<Card.Root>
-			<Card.Header>
-				<Card.Title>
-					{m.admin_assistant_limits()}
-				</Card.Title>
-				<Card.Description>
-					{m.admin_assistant_usage({ used: config.usedToday, total: config.deploymentLimit })}
-				</Card.Description>
-			</Card.Header>
-			<Card.Content>
-				<form
-					class="space-y-4"
-					onsubmit={(e) => {
-						e.preventDefault();
-						void submit({ userLimit, deploymentLimit });
-					}}
-				>
-					<div class="grid gap-3 @min-[54rem]:grid-cols-2">
-						<div class="space-y-2">
-							<Label for="assistant-user-limit">{m.admin_assistant_userLimit()}</Label>
-							<Input
-								class="h-11"
-								type="number"
-								min={1}
-								max={deploymentLimit}
-								required
-								id="assistant-user-limit"
-								bind:value={userLimit}
-							/>
-						</div>
-						<div class="space-y-2">
-							<Label for="assistant-total-limit">{m.admin_assistant_deploymentLimit()}</Label>
-							<Input
-								class="h-11"
-								type="number"
-								min={1}
-								max={1000000}
-								required
-								id="assistant-total-limit"
-								bind:value={deploymentLimit}
-							/>
-						</div>
+				{/each}
+			{/if}
+		</Card.Content>
+	</Card.Root>
+{/snippet}
+{#snippet limits()}
+	<Card.Root>
+		<Card.Header>
+			<Card.Title>
+				{m.admin_assistant_limits()}
+			</Card.Title>
+			<Card.Description>
+				{m.admin_assistant_usage({ used: config.usedToday, total: config.deploymentLimit })}
+			</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			<form
+				class="space-y-4"
+				onsubmit={(e) => {
+					e.preventDefault();
+					void submit({ userLimit, deploymentLimit });
+				}}
+			>
+				<div class="grid gap-3 @min-[54rem]:grid-cols-2">
+					<div class="space-y-2">
+						<Label for="assistant-user-limit">{m.admin_assistant_userLimit()}</Label>
+						<Input
+							class="h-11"
+							type="number"
+							min={1}
+							max={deploymentLimit}
+							required
+							id="assistant-user-limit"
+							bind:value={userLimit}
+						/>
 					</div>
-					<Button
-						class="h-11"
-						type="submit"
-						variant="secondary"
-						disabled={busy ||
-							(userLimit === config.userLimit && deploymentLimit === config.deploymentLimit)}
-					>
-						{m.admin_assistant_saveLimits()}
-					</Button>
-				</form>
-			</Card.Content>
-		</Card.Root>
-	{/snippet}
-</WorkspaceGrid>
+					<div class="space-y-2">
+						<Label for="assistant-total-limit">{m.admin_assistant_deploymentLimit()}</Label>
+						<Input
+							class="h-11"
+							type="number"
+							min={1}
+							max={1000000}
+							required
+							id="assistant-total-limit"
+							bind:value={deploymentLimit}
+						/>
+					</div>
+				</div>
+				<Button
+					class="h-11"
+					type="submit"
+					variant="secondary"
+					disabled={busy ||
+						(userLimit === config.userLimit && deploymentLimit === config.deploymentLimit)}
+				>
+					{m.admin_assistant_saveLimits()}
+				</Button>
+			</form>
+		</Card.Content>
+	</Card.Root>
+{/snippet}

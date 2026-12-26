@@ -4,7 +4,9 @@ The assistant, personal credentials and saved history are off by default. An ins
 
 ## Local development
 
-After init, sign in as the development superuser and open **Platform → Assistant settings**. Choose OpenAI or Anthropic, select an approved model and enter its provider API key. Select **Save connection and key**, review daily limits, then turn on **Help assistant**. Saving does not enable chat or call the provider. **Test connection** makes one billable request. Grant `assistant.use` only to roles that need chat.
+After init, sign in as the development superuser and open **Platform → Assistant settings**. In **Set up the assistant**, choose OpenAI or Anthropic to reveal the model and API key fields. Check the model, then enter the provider API key. Select **Save connection and key**, review daily limits, then turn on **Help assistant**. Saving does not enable chat or call the provider. **Test connection** makes one billable request. Grant `assistant.use` only to roles that need chat.
+
+The development catalog includes GPT-5.4 mini. GPT-5.4 and Claude Opus 4.6 additionally require `assistant.premium`. The UI flags those two models and Claude Sonnet 4.6 before use. These warnings use exact model IDs and do not estimate charges for custom deployments. Daily limits count requests, not money. Check [OpenAI pricing](https://developers.openai.com/api/docs/pricing/) or [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) for current rates.
 
 The Web API reads the development catalog from `appsettings.Development.json`. Edit that catalog and restart the API to change approved models or destinations. Never send a provider key to an untrusted gateway. Set `Assistant__Enabled=false` on the API and restart it to override local setup. Aspire clears `ANTHROPIC_CUSTOM_HEADERS` for the local API. When starting the API directly, unset it before launch or the enabled Anthropic catalog will fail startup validation. Development omits the optional effort parameter for compatibility with Haiku. Production still requires explicit configuration.
 

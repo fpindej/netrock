@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ModelCostWarning from './ModelCostWarning.svelte';
 	import { onMount, tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { KeyRound } from '@lucide/svelte';
@@ -252,6 +253,7 @@
 								<p class="[overflow-wrap:anywhere]">
 									{m.assistant_keys_testConfirm({ provider: name, model })}
 								</p>
+								<ModelCostWarning {model} />
 								<div class="flex flex-wrap gap-2">
 									<Button
 										bind:ref={cancel}
