@@ -53,7 +53,7 @@ internal class OrderConfiguration : BaseEntityConfiguration<Order>
 }
 ```
 
-`BaseEntityConfiguration<T>` already sets the key, audit columns, the `IsDeleted` index and the soft-delete query filter. `AuditingInterceptor` fills the audit and soft-delete columns. Configurations are picked up by `ApplyConfigurationsFromAssembly`. State changes go through methods on the entity, never public setters.
+`BaseEntityConfiguration<T>` already sets the key, audit columns, the `IsDeleted` index and the named `SoftDelete` query filter. Give additional filters their own names so restore can leave them active. `AuditingInterceptor` fills the audit and soft-delete columns. Configurations are picked up by `ApplyConfigurationsFromAssembly`. State changes go through methods on the entity, never public setters.
 
 ## Couplings
 

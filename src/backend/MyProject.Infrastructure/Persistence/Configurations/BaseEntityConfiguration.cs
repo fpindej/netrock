@@ -11,6 +11,9 @@ namespace MyProject.Infrastructure.Persistence.Configurations;
 /// <remarks>Pattern documented in .claude/rules/backend.md.</remarks>
 public abstract class BaseEntityConfiguration<TEntity> : IEntityTypeConfiguration<TEntity> where TEntity : BaseEntity
 {
+    /// <summary>The only visibility filter a repository may bypass when restoring an entity.</summary>
+    internal const string SoftDeleteFilter = "SoftDelete";
+
     public virtual void Configure(EntityTypeBuilder<TEntity> builder)
     {
         builder.HasKey(e => e.Id);
@@ -31,9 +34,7 @@ public abstract class BaseEntityConfiguration<TEntity> : IEntityTypeConfiguratio
         // Add index on IsDeleted for better performance with soft delete filtering
         builder.HasIndex(e => e.IsDeleted);
 
-        // Global query filter - automatically excludes soft-deleted entities from all queries.
-        // Use .IgnoreQueryFilters() to explicitly query deleted entities (e.g., RestoreAsync).
-        builder.HasQueryFilter(e => !e.IsDeleted);
+        builder.HasQueryFilter(SoftDeleteFilter, e => !e.IsDeleted);
 
         // Configure entity-specific properties
         ConfigureEntity(builder);

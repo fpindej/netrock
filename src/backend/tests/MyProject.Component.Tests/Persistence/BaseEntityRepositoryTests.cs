@@ -158,6 +158,38 @@ public class BaseEntityRepositoryTests
     }
 
     [PostgresFact]
+    public async Task Restore_OutsideCurrentScope_LeavesDeletedRowUntouched()
+    {
+        await using var database = await PostgresTestDatabase.CreateAsync();
+        var otherScope = Guid.NewGuid();
+        Guid id;
+        await using (var owner = CreateContext(database, otherScope))
+        {
+            await owner.Database.EnsureCreatedAsync();
+            var item = new Item { Name = "Private", ScopeId = otherScope };
+            owner.Add(item);
+            await owner.SaveChangesAsync();
+            id = item.Id;
+            Assert.True((await owner.Repository.SoftDeleteAsync(id)).IsSuccess);
+            await owner.SaveChangesAsync();
+        }
+
+        await using (var outside = CreateContext(database, Guid.NewGuid()))
+        {
+            var result = await outside.Repository.RestoreAsync(id);
+            Assert.Equal(ErrorMessages.Entity.NotDeleted, result.Error);
+            Assert.Empty(outside.ChangeTracker.Entries<Item>());
+            Assert.Equal(0, await outside.SaveChangesAsync());
+        }
+
+        await using var verify = CreateContext(database, otherScope);
+        Assert.Null(await verify.Repository.GetByIdAsync(id));
+        Assert.True((await verify.Repository.RestoreAsync(id)).IsSuccess);
+        await verify.SaveChangesAsync();
+        Assert.NotNull(await verify.Repository.GetByIdAsync(id));
+    }
+
+    [PostgresFact]
     public async Task GetAll_WithTiedCreationTimes_PagesNewestFirstWithoutRepeatsOrGaps()
     {
         await using var database = await PostgresTestDatabase.CreateAsync();
@@ -205,14 +237,14 @@ public class BaseEntityRepositoryTests
         Assert.False(await db.Repository.ExistsAsync(x => x.Name == "Missing"));
     }
 
-    private RepositoryContext CreateContext(PostgresTestDatabase database)
+    private RepositoryContext CreateContext(PostgresTestDatabase database, Guid scopeId = default)
     {
         var user = Substitute.For<IUserContext>();
         user.UserId.Returns(_actor);
         return new RepositoryContext(new DbContextOptionsBuilder<MyProjectDbContext>()
             .UseNpgsql(database.ConnectionString)
             .AddInterceptors(new AuditingInterceptor(user, _clock))
-            .Options);
+            .Options, scopeId);
     }
 
     private static async Task<Guid> SeedAsync(RepositoryContext db)
@@ -227,10 +259,13 @@ public class BaseEntityRepositoryTests
     // Only the test model has this table. It must never enter a generated application's migration.
     private sealed class RepositoryContext : MyProjectDbContext
     {
-        public RepositoryContext(DbContextOptions<MyProjectDbContext> options) : base(options)
+        public RepositoryContext(DbContextOptions<MyProjectDbContext> options, Guid scopeId) : base(options)
         {
+            ScopeId = scopeId;
             Repository = new BaseEntityRepository<Item>(this, NullLogger<BaseEntityRepository<Item>>.Instance);
         }
+
+        private Guid ScopeId { get; }
 
         public BaseEntityRepository<Item> Repository { get; }
 
@@ -238,11 +273,13 @@ public class BaseEntityRepositoryTests
         {
             base.OnModelCreating(modelBuilder);
             modelBuilder.ApplyConfiguration(new ItemConfiguration());
+            modelBuilder.Entity<Item>().HasQueryFilter("Scope", item => item.ScopeId == ScopeId);
         }
     }
 
     private sealed class Item : BaseEntity
     {
+        public Guid ScopeId { get; init; }
         public string Name { get; set; } = string.Empty;
 
         public static Item Numbered(int number) => new()

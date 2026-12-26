@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MyProject.Application.Persistence;
 using MyProject.Domain.Entities;
+using MyProject.Infrastructure.Persistence.Configurations;
 using MyProject.Infrastructure.Persistence.Extensions;
 using MyProject.Shared;
 using static MyProject.Shared.ErrorMessages;
@@ -92,7 +93,7 @@ internal class BaseEntityRepository<TEntity>(
     public virtual async Task<Result<TEntity>> RestoreAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var entity = await _dbSet
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([BaseEntityConfiguration<TEntity>.SoftDeleteFilter])
             .FirstOrDefaultAsync(e => e.Id == id && e.IsDeleted, cancellationToken);
         if (entity is null)
         {

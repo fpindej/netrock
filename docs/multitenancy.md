@@ -76,7 +76,7 @@ Epic #590, roughly in dependency order:
 | 5 | Tenant-scoped role administration | #595 | Each custom role belongs to one tenant; `Admin` and `User` become templates shared by every tenant (notes below) |
 | 6 | Per-tenant cache keys | #596 | The cached current user (`user:{id}`) key gets the tenant; evictions by user id alone clear every tenant's entry |
 | 7 | Id-based role routes | #597 | Role assignment and removal use role names, which become ambiguous with per-tenant roles |
-| 8 | `TenantId` and EF Core named query filters | #598 | On tenant-owned data. `BaseEntityRepository.RestoreAsync` calls `IgnoreQueryFilters()`, which would also drop the tenant filter; it must ignore only the soft-delete filter, by name |
+| 8 | `TenantId` and EF Core named query filters | #598 | Restore now disables only the named `SoftDelete` filter. Tenant ownership, read filters and write enforcement are still pending |
 | 9 | Hangfire scope propagation | #599 | Enqueued work (such as email delivery) carries the enqueuer's scope; an unresolved scope denies. Today it runs in `SingleTenant` with no actor tag |
 | 10 | Per-tenant owner guard | #600 | Every tenant keeps an owner, separate from the platform operator guard; deleting an account checks every tenant it belongs to |
 | 11 | `UserAuthority` split per scope | #601 | Separate platform and tenant ranks and permission sets; combined values stay for existing consumers |
