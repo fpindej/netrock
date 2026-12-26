@@ -27,6 +27,8 @@ A session is a short-lived access token plus a refresh token that rotates on eve
 
 New access tokens carry the refresh family's session ID in `sid`. Each rotation issues a new `jti` and keeps the same `sid`. Legacy families without a session ID omit the claim until they expire. The bearer handler requires one account identifier and one security stamp. When present, `sid` must be a single nonzero UUID in lowercase hyphenated form. Ambiguous, malformed or aliased session claims require a fresh sign-in. Keep the security stamp claim name distinct from `sid`, `ClaimTypes.Sid`, `sub`, `nameid` and `ClaimTypes.NameIdentifier`. Session IDs identify a sign-in only. They grant no workspace access. Revocation still uses the account security stamp across all sessions.
 
+Each new sign-in writes an `auth.Sessions` row and its first refresh token together. The row records the account, issue time, absolute expiry and persistence. A replay after a lost commit response must match the stored account, session ID, token ID and token hash before returning credentials. Existing families without a row keep working. Rotation leaves the row unchanged. The hourly cleanup removes sessions more than one hour past absolute expiry, including revoked sessions. Revocation still uses tokens and the account stamp, so an empty `RevokedAt` alone cannot establish that a session is active.
+
 ### Home data and schema upgrade
 
 `GET /api/v1/admin/users` still requires `users.view` and masks other accounts without `users.view_pii`. The usual rank checks apply to mutations. With `sort=Newest`, users with a known UTC `createdAt` appear first, newest to oldest, with ID breaking ties. Home reads four rows and omits undated accounts. The default order is unchanged.

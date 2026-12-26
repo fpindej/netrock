@@ -193,7 +193,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         await using var database = await SeedAsync();
         // The lock commits, the caller's permission is revoked, and only then is the commit reported as failed: the
         // retry must recognise its own commit instead of re-authorizing and reporting a failure for a saved lock
-        var lostAcknowledgement = new LostAcknowledgementInterceptor(async () =>
+        var lostAcknowledgement = new FailFirstCommitAfterSuccessInterceptor(async () =>
         {
             await using var other = database.CreateContext();
             await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage).ExecuteDeleteAsync();
@@ -217,7 +217,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         await using var database = await SeedAsync();
         var cache = Substitute.For<HybridCache>();
         var lost = new InvalidOperationException("commit outcome unavailable");
-        var interruption = new LostAcknowledgementInterceptor(() => throw lost);
+        var interruption = new FailFirstCommitAfterSuccessInterceptor(() => throw lost);
         await using var context = database.CreateContext(interruption);
         var admin = AdminLockFixture.Create(context, _clock, _templatedEmailSender, _logger, cache);
 
@@ -237,7 +237,7 @@ public sealed class AdminLockPostgresTests : IDisposable
     public async Task LockUser_UnlockAfterLostAcknowledgement_DoesNotLockAgain()
     {
         await using var database = await SeedAsync();
-        var interruption = new LostAcknowledgementInterceptor(async () =>
+        var interruption = new FailFirstCommitAfterSuccessInterceptor(async () =>
         {
             await using var other = database.CreateContext();
             await other.Users.Where(u => u.Id == _targetId).ExecuteUpdateAsync(setters => setters
@@ -544,28 +544,6 @@ public sealed class AdminLockPostgresTests : IDisposable
             }
 
             return result;
-        }
-    }
-
-    /// <summary>
-    /// Reports the first commit as a transient failure after it was saved, running <paramref name="afterCommit"/> in
-    /// between.
-    /// </summary>
-    private sealed class LostAcknowledgementInterceptor(Func<Task> afterCommit) : DbTransactionInterceptor
-    {
-        public bool Fired { get; private set; }
-
-        public override async Task TransactionCommittedAsync(DbTransaction transaction,
-            TransactionEndEventData eventData, CancellationToken cancellationToken = default)
-        {
-            if (Fired)
-            {
-                return;
-            }
-
-            Fired = true;
-            await afterCommit();
-            throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException();
         }
     }
 
