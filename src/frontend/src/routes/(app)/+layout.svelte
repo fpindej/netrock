@@ -35,7 +35,7 @@
 			<EmailVerificationBanner />
 		{/if}
 		<!-- No desktop title bar: each page opens with its own PageHeader, and detail pages get a
-		     breadcrumb trail above it. The canvas is full width up to a very wide cap, so tables and
+		     breadcrumb trail above it. The canvas is full width, left-aligned up to a very wide cap, so tables and
 		     operational views use the room; form pages keep their own reading width. -->
 		<div
 			id={MAIN_CONTENT_ID}
@@ -44,7 +44,7 @@
 		>
 			{#key page.url.pathname}
 				<div
-					class="mx-auto w-full max-w-[120rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
+					class="w-full max-w-[120rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
 				>
 					<ContentHeader />
 					{@render children()}

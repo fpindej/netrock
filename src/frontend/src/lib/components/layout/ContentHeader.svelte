@@ -83,7 +83,7 @@
 						{#if crumb.href}
 							<Breadcrumb.Link
 								href={crumb.href}
-								class="inline-flex items-center pointer-coarse:min-h-11"
+								class="inline-flex items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11"
 							>
 								{crumb.label}
 							</Breadcrumb.Link>
