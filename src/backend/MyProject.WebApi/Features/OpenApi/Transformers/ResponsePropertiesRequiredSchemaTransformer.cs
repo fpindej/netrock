@@ -15,7 +15,7 @@ namespace MyProject.WebApi.Features.OpenApi.Transformers;
 /// </summary>
 /// <remarks>
 /// Property sub-schemas are transformed too: a type that only appears as a property (for example
-/// <c>RankRangeResponse</c>) still reaches its component schema. See .claude/rules/backend.md and FILEMAP.md.
+/// <c>RankRangeResponse</c>) still reaches its component schema. See .claude/rules/backend.md.
 /// </remarks>
 internal sealed class ResponsePropertiesRequiredSchemaTransformer : IOpenApiSchemaTransformer
 {

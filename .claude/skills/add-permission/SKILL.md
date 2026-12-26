@@ -25,4 +25,4 @@ Copy the closest existing class: `AppPermissions.Roles` (Tenant) or `AppPermissi
 ## Couplings outside src/
 
 - The `frontend` paths filter in `.github/workflows/ci.yml` matches `AppPermissions.cs`, so a backend-only permission change still runs `routes.test.ts`. Run the frontend checks too (see CLAUDE.md Verification). If the file ever moves, update the path there and in `docs/multitenancy.md` (Tests).
-- A new or moved platform-scope class changes the platform lists in `docs/security.md`, `docs/multitenancy.md`, `docs/troubleshooting.md`, `docs/architecture.md`, `docs/features.md` and `docs/before-you-ship.md` (FILEMAP.md, `AppPermissions.cs` row).
+- A new or moved platform-scope class changes the platform lists in `docs/security.md`, `docs/multitenancy.md`, `docs/troubleshooting.md`, `docs/architecture.md`, `docs/features.md` and `docs/before-you-ship.md`.
