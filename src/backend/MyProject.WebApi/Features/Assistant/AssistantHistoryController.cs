@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Assistant.Dtos;
 using MyProject.WebApi.Features.Assistant.Dtos.RenameConversation;
@@ -21,6 +22,7 @@ public sealed class AssistantHistoryController(IAssistantHistoryService history)
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If history is unavailable (assistant_not_available)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet(Conversations)]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.History)]
@@ -42,6 +44,7 @@ public sealed class AssistantHistoryController(IAssistantHistoryService history)
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If history is unavailable (assistant_not_available)</response>
     /// <response code="409">If another conversation was created concurrently (assistant_history_conflict)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost(Conversations)]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.History)]
@@ -67,6 +70,7 @@ public sealed class AssistantHistoryController(IAssistantHistoryService history)
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If history or this conversation is unavailable (assistant_not_available)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet(Conversation)]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.History)]
@@ -87,6 +91,7 @@ public sealed class AssistantHistoryController(IAssistantHistoryService history)
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If history or this conversation is unavailable (assistant_not_available)</response>
     /// <response code="409">If the conversation changed concurrently (assistant_history_conflict)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPatch(Conversation)]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.History)]
@@ -109,6 +114,7 @@ public sealed class AssistantHistoryController(IAssistantHistoryService history)
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If history or this conversation is unavailable (assistant_not_available)</response>
     /// <response code="409">If the conversation changed concurrently (assistant_history_conflict)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpDelete(Conversation)]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.History)]

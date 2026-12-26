@@ -38,6 +38,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `MaxReuseGracePeriod` | Must stay below `ExpirationGracePeriod` in `ExpiredRefreshTokenCleanupJob`, or cleanup deletes tokens that reuse detection still needs |
 | `CreateUserFromExternalAsync` | `AuthenticationService.Register` and `AdminService.CreateUserAsync` hold the same create-in-one-transaction code: fix all three together |
 | `OriginValidationMiddleware` (`UnsafeMethods`) | The same method list in `PipelineResponsesOperationTransformer` and `UNSAFE_METHODS` in the frontend proxy `src/frontend/src/routes/api/[...path]/+server.ts` |
+| HTTP actions and minimal endpoints | Declare one `RequestScope` per action. Keep `RequestScopeValidation`, `RequestScopeTests`, `TenancyTests` and `docs/multitenancy.md` in sync. |
 | `MyProject.WebApi/Program.cs` (pipeline order) | Order is pinned only by tests: `RequestLogEnrichmentMiddlewareTests`, `LoggerProviderTests`, `DatabaseInitializationLoggingTests`. Log tags also need `FromLogContext` in `appsettings.json` |
 
 ## Backend to frontend

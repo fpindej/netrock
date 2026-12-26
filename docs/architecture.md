@@ -123,7 +123,7 @@ The app runs as a single tenant, with seams for a tenancy layer.
 | `PermissionEvaluator` | Application | Decides every permission check. |
 | `PermissionEscalationGuard`, `IPlatformOperatorGuard` | Infrastructure | Enforce the invariants. |
 | `RoleManageAuthority`, `UserAssignmentAuthority`, `RolePlacementCalculator` | Infrastructure | Pure rules for role management, user role assignment and role placement. Mutations enforce them; read models report them. |
-| `ITenantContext` | Application | Tenant scope per unit of work: `SingleTenant` for HTTP requests, `System` for recurring jobs. |
+| `ITenantContext` | Application | Starts unresolved. Authenticated legacy routes enter `SingleTenant`. Only the recurring job dispatcher enters `System`. See [request scopes](multitenancy.md#request-scopes). |
 
 The user role editor submits the role ID from the assignment read model. Both the ID routes and legacy name routes share the same checks and persist the assignment by user and role ID. See [role assignment](security.md#user-role-assignment-read-model).
 

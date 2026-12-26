@@ -180,6 +180,14 @@ try
         app.UseHsts();
     }
 
+    Log.Debug("Setting endpoints => MapControllers");
+    app.MapControllers();
+
+    Log.Debug("Setting endpoints => MapHealthChecks");
+    app.MapHealthCheckEndpoints();
+
+    app.ValidateRequestScopes();
+
     Log.Debug("Initializing database");
     await app.InitializeDatabaseAsync();
 
@@ -225,6 +233,8 @@ try
     Log.Debug("Setting UseRateLimiter");
     app.UseRateLimiter();
 
+    app.UseRequestScope();
+
     Log.Debug("Setting UseAuthorization");
     app.UseAuthorization();
 
@@ -242,12 +252,6 @@ try
 
         await next();
     });
-
-    Log.Debug("Setting endpoints => MapControllers");
-    app.MapControllers();
-
-    Log.Debug("Setting endpoints => MapHealthChecks");
-    app.MapHealthCheckEndpoints();
 
     await app.RunAsync();
 }

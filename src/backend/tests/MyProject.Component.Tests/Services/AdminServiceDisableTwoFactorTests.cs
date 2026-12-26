@@ -19,7 +19,6 @@ using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using MyProject.Infrastructure.Identity.Services;
-using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -64,7 +63,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         _sut = new AdminService(
             _userManager, _roleManager, _dbContext, _hybridCache, _timeProvider,
             _templatedEmailSender, emailTokenService, _auditService,
-            new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
             new PlatformOperatorGuard(_dbContext),
             fileStorageService, authOptions, emailOptions, logger);
     }

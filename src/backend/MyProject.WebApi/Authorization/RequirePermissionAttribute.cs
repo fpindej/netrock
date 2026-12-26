@@ -9,4 +9,4 @@ namespace MyProject.WebApi.Authorization;
 /// </summary>
 /// <param name="permission">The required permission value (e.g. <c>"users.view"</c>).</param>
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = true)]
-public class RequirePermissionAttribute(string permission) : AuthorizeAttribute($"Permission:{permission}");
+public class RequirePermissionAttribute(string permission) : AuthorizeAttribute(PermissionPolicyProvider.Prefix + permission);

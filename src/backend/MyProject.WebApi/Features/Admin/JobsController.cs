@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Jobs;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Admin.Dtos.Jobs;
 using MyProject.WebApi.Shared;
@@ -28,6 +29,7 @@ public class JobsController(
     /// <response code="200">Returns the list of recurring jobs</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("jobs")]
     [RequirePermission(AppPermissions.Jobs.View)]
     [ProducesResponseType(typeof(IReadOnlyList<RecurringJobResponse>), StatusCodes.Status200OK)]
@@ -51,6 +53,7 @@ public class JobsController(
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("jobs/{jobId:jobId}")]
     [RequirePermission(AppPermissions.Jobs.View)]
     [ProducesResponseType(typeof(RecurringJobDetailResponse), StatusCodes.Status200OK)]
@@ -81,6 +84,7 @@ public class JobsController(
     /// <response code="400">If re-registering the job definitions failed (jobs_restore_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("jobs/restore")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -110,6 +114,7 @@ public class JobsController(
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("jobs/{jobId:jobId}/trigger")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -139,6 +144,7 @@ public class JobsController(
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpDelete("jobs/{jobId:jobId}")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -167,6 +173,7 @@ public class JobsController(
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("jobs/{jobId:jobId}/pause")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -195,6 +202,7 @@ public class JobsController(
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no recurring job has this ID (jobs_not_found)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("jobs/{jobId:jobId}/resume")]
     [RequirePermission(AppPermissions.Jobs.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]

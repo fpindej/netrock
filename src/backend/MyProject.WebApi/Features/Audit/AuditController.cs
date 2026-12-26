@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Audit.Dtos.ListAuditEvents;
 using MyProject.WebApi.Features.Audit.Dtos.SearchAuditEvents;
@@ -33,6 +34,7 @@ public class AuditController(
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet]
     [RequirePermission(AppPermissions.Audit.View)]
     [ProducesResponseType(typeof(ListAuditEventsResponse), StatusCodes.Status200OK)]

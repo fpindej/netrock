@@ -19,7 +19,6 @@ using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Persistence.Interceptors;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
@@ -652,7 +651,7 @@ public class AdminServicePostgresTests
             new EmailTokenService(context, _clock, authOptions),
             _auditService,
             new RoleAuthorityResolver(context),
-            new TenantContext(),
+            new SingleTenantContext(),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(),
             authOptions,

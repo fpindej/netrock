@@ -12,7 +12,6 @@ using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -334,7 +333,7 @@ public class RolePlacementParityTests : IDisposable
                 [new RoleValidator<ApplicationRole>()], new UpperInvariantLookupNormalizer(),
                 new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance),
             _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new TenantContext()),
-            new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new SingleTenantContext()),
+            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
             Substitute.For<ILogger<RoleManagementService>>());
 }

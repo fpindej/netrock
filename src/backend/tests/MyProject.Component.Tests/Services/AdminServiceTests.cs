@@ -21,7 +21,6 @@ using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using MyProject.Infrastructure.Identity.Services;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Application.Tenancy;
 
 namespace MyProject.Component.Tests.Services;
@@ -71,7 +70,7 @@ public class AdminServiceTests : IDisposable
             resolver, tenantContext,
             new PlatformOperatorGuard(_dbContext),
             _fileStorageService, authOptions, emailOptions, _logger);
-        _sut = _createService(new RoleAuthorityResolver(_dbContext), new TenantContext());
+        _sut = _createService(new RoleAuthorityResolver(_dbContext), new SingleTenantContext());
 
         // Role assignment and removal stage the (UserId, RoleId) row on the shared context and save it
         // through UserManager.UpdateAsync, so the mock saves like the real store does
@@ -1676,7 +1675,7 @@ public class AdminServiceTests : IDisposable
         }
 
         var resolver = new CountingRoleAuthorityResolver(new RoleAuthorityResolver(_dbContext));
-        var sut = _createService(resolver, new TenantContext());
+        var sut = _createService(resolver, new SingleTenantContext());
 
         var result = await sut.GetRolesAsync(_callerId);
 
@@ -2038,7 +2037,7 @@ public class AdminServiceTests : IDisposable
         SetupTargetAsUser();
         SeedAssignmentCatalog();
         var resolver = new CountingRoleAuthorityResolver(new RoleAuthorityResolver(_dbContext));
-        var sut = _createService(resolver, new TenantContext());
+        var sut = _createService(resolver, new SingleTenantContext());
 
         var result = await sut.GetUserRoleAssignmentAsync(_callerId, _targetId);
 

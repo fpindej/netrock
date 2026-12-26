@@ -10,12 +10,9 @@ namespace MyProject.Application.Tenancy;
 /// to a permissive default.
 /// </para>
 /// <para>
-/// Multitenancy seam: in single-tenant mode requests run in <see cref="SingleTenant"/> and
-/// recurring jobs in <see cref="System"/>. Enqueued background work, such as email delivery, runs
-/// in the default <see cref="SingleTenant"/> scope too, until the enqueuer's scope is carried into
-/// the job. Workspace requests will start <see cref="TenantScopeKind.Unresolved"/> and use
-/// <see cref="ForTenant"/> only after the server authorizes the target in the request path.
-/// No request selects a workspace yet.
+/// Legacy HTTP operations run in <see cref="SingleTenant"/> after authentication.
+/// Recurring jobs run in <see cref="System"/>. Account, platform and public requests
+/// and enqueued email have no tenant scope. No request selects a workspace yet.
 /// </para>
 /// </summary>
 public readonly record struct TenantScope
@@ -37,7 +34,7 @@ public readonly record struct TenantScope
     public Guid? TenantId { get; }
 
     /// <summary>
-    /// Gets the scope used by every request while the application runs as a single tenant.
+    /// Gets the scope used by authenticated legacy requests.
     /// </summary>
     public static TenantScope SingleTenant { get; } = new(TenantScopeKind.SingleTenant, null);
 

@@ -18,7 +18,6 @@ using MyProject.Infrastructure.Caching.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -240,7 +239,7 @@ public sealed class CurrentUserCacheTests : IDisposable
         new(_userManager, _userContext, cache, _dbContext, Substitute.For<ICookieService>(),
             Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
             Substitute.For<IImageProcessingService>(), resolver ?? new RoleAuthorityResolver(_dbContext),
-            tenantContext ?? new TenantContext(), new PlatformOperatorGuard(_dbContext),
+            tenantContext ?? new SingleTenantContext(), new PlatformOperatorGuard(_dbContext),
             TimeProvider.System, Substitute.For<ILogger<UserService>>());
 
     private ApplicationRole SeedRole(string name, params string[] permissions)

@@ -11,7 +11,6 @@ using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -128,7 +127,7 @@ public class RoleManagementServicePostgresTests
             [new RoleValidator<ApplicationRole>()], new UpperInvariantLookupNormalizer(),
             new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance);
         var resolver = new RoleAuthorityResolver(context);
-        var tenant = new TenantContext();
+        var tenant = new SingleTenantContext();
         var service = new RoleManagementService(manager, context, cache ?? Substitute.For<HybridCache>(),
             audit ?? Substitute.For<IAuditService>(), new PermissionEscalationGuard(resolver, tenant),
             resolver, tenant, NullLogger<RoleManagementService>.Instance);

@@ -10,7 +10,6 @@ using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
-using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.Component.Tests.Fixtures;
 
@@ -31,7 +30,7 @@ internal static class AdminLockFixture
             new EmailTokenService(context, clock, authOptions),
             Substitute.For<IAuditService>(),
             new RoleAuthorityResolver(context),
-            new TenantContext(),
+            new SingleTenantContext(),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(),
             authOptions,

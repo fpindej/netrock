@@ -4,6 +4,7 @@ using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Admin.Dtos.AssistantSettings;
 using MyProject.WebApi.Shared;
@@ -31,6 +32,7 @@ public class AssistantSettingsController(
     /// <response code="200">Returns the assistant settings</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("assistant")]
     [RequirePermission(AppPermissions.AssistantSettings.Manage)]
     [ProducesResponseType(typeof(AssistantSettingsResponse), StatusCodes.Status200OK)]
@@ -79,6 +81,7 @@ public class AssistantSettingsController(
     /// <response code="400">If validation fails (validation_failed), the server configuration disables the assistant (assistant_disabled_by_environment), or no provider key or model is configured (assistant_not_configured)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPut("assistant")]
     [RequirePermission(AppPermissions.AssistantSettings.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -112,6 +115,7 @@ public class AssistantSettingsController(
     /// <response code="403">Management permission required (auth_insufficient_permissions)</response>
     /// <response code="409">Stale configuration (assistant_configuration_conflict)</response>
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPut("assistant/configuration")]
     [RequirePermission(AppPermissions.AssistantSettings.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -135,6 +139,7 @@ public class AssistantSettingsController(
     /// <response code="424">Provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer)</response>
     /// <response code="409">Retry a busy quota reservation (assistant_reservation_conflict)</response>
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("assistant/test")]
     [RequirePermission(AppPermissions.AssistantSettings.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]

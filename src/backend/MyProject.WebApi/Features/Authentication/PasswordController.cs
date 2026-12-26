@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Captcha;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 using MyProject.WebApi.Features.Authentication.Dtos.ChangePassword;
 using MyProject.WebApi.Features.Authentication.Dtos.ForgotPassword;
@@ -30,6 +31,7 @@ public class PasswordController(
     /// </remarks>
     /// <response code="204">Request accepted whether or not the email belongs to an account; a reset link is emailed when it does</response>
     /// <response code="400">If validation fails (validation_failed) or the CAPTCHA token is rejected (auth_captcha_invalid)</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpPost("forgot")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -53,6 +55,7 @@ public class PasswordController(
     /// </remarks>
     /// <response code="204">Password reset; every refresh token of the user is revoked</response>
     /// <response code="400">If validation fails (validation_failed), the reset token is unknown, used or expired or its user no longer exists (auth_reset_password_failed), the reset token is rejected by Identity (auth_reset_password_token_invalid), or the new password breaks the password policy (auth_password_policy_violation)</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpPost("reset")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -79,6 +82,7 @@ public class PasswordController(
     /// <response code="400">If validation fails (validation_failed), the current password is wrong (auth_password_incorrect), or the new password breaks the password policy (auth_password_policy_violation)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPost("change")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

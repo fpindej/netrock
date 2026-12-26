@@ -26,7 +26,6 @@ using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
-using MyProject.Infrastructure.Tenancy;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -880,13 +879,13 @@ public class RoleAuthorityParityTests : IDisposable
         new(new RoleAuthorityResolver(_dbContext), _authOptions, _timeProvider);
 
     private PermissionEscalationGuard CreateEscalationGuard() =>
-        new(new RoleAuthorityResolver(_dbContext), new TenantContext());
+        new(new RoleAuthorityResolver(_dbContext), new SingleTenantContext());
 
     private UserService CreateUserService(IUserContext userContext) =>
         new(_userManager, userContext, Substitute.ForPartsOf<NoOpHybridCache>(), _dbContext,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(),
             Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
-            new RoleAuthorityResolver(_dbContext), new TenantContext(), new PlatformOperatorGuard(_dbContext),
+            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(), new PlatformOperatorGuard(_dbContext),
             TimeProvider.System, Substitute.For<ILogger<UserService>>());
 
     private RoleManager<ApplicationRole> CreateRoleManager() => new(
@@ -898,7 +897,7 @@ public class RoleAuthorityParityTests : IDisposable
 
     private RoleManagementService CreateRoleManagementService() =>
         new(CreateRoleManager(), _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
             Substitute.For<ILogger<RoleManagementService>>());
 
     /// <summary>
@@ -919,7 +918,7 @@ public class RoleAuthorityParityTests : IDisposable
         new(_userManager, CreateRoleManager(), _dbContext,
             Substitute.For<HybridCache>(), _timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(_dbContext, _timeProvider, _authOptions), Substitute.For<IAuditService>(),
-            new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
             new PlatformOperatorGuard(_dbContext), Substitute.For<IFileStorageService>(), _authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),
             Substitute.For<ILogger<AdminService>>());

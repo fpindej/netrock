@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Assistant.Dtos.PersonalKeys;
 using MyProject.WebApi.Shared;
@@ -19,6 +20,7 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If the scope is unsupported (assistant_not_available)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -53,6 +55,7 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If personal keys are unavailable (assistant_not_available)</response>
     /// <response code="409">If the credential has changed (assistant_configuration_conflict)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPut]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.PersonalKeys)]
@@ -76,6 +79,7 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If the scope is unsupported (assistant_not_available)</response>
     /// <response code="409">If the credential does not match the caller's current version (assistant_configuration_conflict)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpDelete("{revision:guid}")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]

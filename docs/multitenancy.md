@@ -10,7 +10,7 @@ Issue numbers in this document (such as #590) refer to the NETrock template's is
 - Planned under #590. See the [workspace design](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
 - Upgrading a project made from v1.3.0? See [Upgrading an Existing Project](#upgrading-an-existing-project).
 
-**Building features today:** `TenantId` does not exist yet (#598), so entities have no tenant column. Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
+**Building features today:** Classify [every HTTP action](#request-scopes). Workspace selection is still unavailable (#593). Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
 
 What is built today and what is planned under epic #590 (dashed = planned).
 
@@ -50,6 +50,21 @@ Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The 
 | Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant. Acting inside a tenant only through an explicit, audited elevation is planned (#602) |
 | Role ownership | Account data stays global. Each workspace has its own role copies and membership grants |
 
+## Request scopes
+
+**Upgrade before starting the API.** Add exactly one `[RequestScope(RequestScopeKind.Account)]` or another classification below to each custom action. Import `MyProject.Infrastructure.Tenancy` using your project name. For minimal routes use `.WithMetadata(new RequestScopeAttribute(RequestScopeKind.Account))` alongside `.RequireAuthorization()`. Register all routes before `ValidateRequestScopes()`. Startup checks the mapped endpoints before initializing the database. Missing, duplicate or inconsistent declarations stop startup.
+
+| Kind | Use for | Required protection |
+| --- | --- | --- |
+| `Public` | Login, refresh, registration, OAuth exchanges, health and non-production API docs | No authorization requirement. Credential exchanges still verify their inputs. |
+| `Account` | The caller's sessions, security settings and account deletion | Authentication and ownership checks. No role permission. |
+| `Platform` | Jobs, audit, OAuth provider configuration and shared assistant settings | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
+| `Legacy` | Single-installation operations that still combine authority, including user and role administration, profile responses with grants, assistant chats and connection tests | Authentication plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
+
+A classification grants no permission. Authentication runs first. An unauthenticated request still reaches the normal authorization challenge so clients can refresh. The tenant context starts unresolved and stays that way on public, account and platform requests. Only the recurring job dispatcher can enter `System`. Middleware such as the development Hangfire dashboard runs outside MVC and keeps its own access checks.
+
+No HTTP route selects a workspace yet. Token issuance still computes combined grants explicitly during the transition. Do not copy this shortcut into a new service. The [cutover](tenant-boundaries.md#changes-clients-must-plan-for) will retire these legacy operations and separate account, platform and workspace access.
+
 ## What Is in Place
 
 The rules that hold across these pieces are in [Security: Multitenancy seam](security.md#multitenancy-seam).
@@ -57,7 +72,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 | Capability | Where | What it does today |
 |---|---|---|
 | Workspace authority | `WorkspaceAuthorityReader` | Loads a single active membership and its local roles in one query. No workspace routes are enabled. |
-| Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Requests run in `SingleTenant`, recurring jobs in `System` |
+| Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Authenticated legacy requests run in `SingleTenant`, recurring jobs in `System` |
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Self-delete, admin delete and role removal never remove the last platform operator, even under concurrent requests |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |

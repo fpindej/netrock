@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Assistant.Dtos;
 using MyProject.WebApi.Features.Assistant.Dtos.AskForHelp;
@@ -30,6 +31,7 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
     /// <response code="200">Returns the assistant availability</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet("status")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [ProducesResponseType(typeof(AssistantStatusResponse), StatusCodes.Status200OK)]
@@ -60,6 +62,7 @@ public class AssistantController(IAssistantService assistantService) : ApiContro
     /// <response code="424">If the provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer)</response>
     /// <response code="409">Retry a busy quota reservation (assistant_reservation_conflict)</response>
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("help")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [EnableRateLimiting(RateLimitPolicies.Assistant)]

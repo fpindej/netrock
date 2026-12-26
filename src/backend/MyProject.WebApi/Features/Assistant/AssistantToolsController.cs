@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Assistant.Tools;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Assistant.Dtos.Tools;
 using MyProject.WebApi.Shared;
@@ -31,6 +32,7 @@ public class AssistantToolsController(IAssistantToolService toolService) : ApiCo
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If assistant tools are disabled, not configured or turned off (assistant_not_available)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet("jobs")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.Tools)]
@@ -58,6 +60,7 @@ public class AssistantToolsController(IAssistantToolService toolService) : ApiCo
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If assistant tools are unavailable (assistant_not_available) or the job does not exist (jobs_not_found)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet("jobs/{jobId:jobId}")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.Tools)]
@@ -90,6 +93,7 @@ public class AssistantToolsController(IAssistantToolService toolService) : ApiCo
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If assistant actions are unavailable (assistant_not_available) or the job does not exist (jobs_not_found)</response>
     /// <response code="409">If the job is already in the requested state (assistant_action_stale)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("jobs/{jobId:jobId}/proposals")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.Tools)]
@@ -129,6 +133,7 @@ public class AssistantToolsController(IAssistantToolService toolService) : ApiCo
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If assistant actions are unavailable (assistant_not_available) or the job no longer exists (jobs_not_found)</response>
     /// <response code="409">If the approval is not valid (assistant_approval_invalid) or the job changed since the proposal (assistant_action_stale)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("actions/confirm")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [RequirePermission(AppPermissions.Assistant.Tools)]
@@ -162,6 +167,7 @@ public class AssistantToolsController(IAssistantToolService toolService) : ApiCo
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If the request is outside a supported scope (assistant_not_available)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("actions/cancel")]
     [RequirePermission(AppPermissions.Assistant.Use)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]

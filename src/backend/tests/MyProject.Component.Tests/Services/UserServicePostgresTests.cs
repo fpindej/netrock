@@ -13,7 +13,6 @@ using MyProject.Application.Identity.Dtos;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 using MyProject.Infrastructure.Tenancy.Directory;
 
@@ -42,7 +41,7 @@ public class UserServicePostgresTests
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         var sut = new UserService(manager, caller, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
             new PlatformOperatorGuard(context), clock, Substitute.For<ILogger<UserService>>());
         var now = clock.GetUtcNow().UtcDateTime;
         var session = Guid.NewGuid();
@@ -101,7 +100,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
             new PlatformOperatorGuard(context), TimeProvider.System,
             Substitute.For<ILogger<UserService>>());
 
@@ -140,7 +139,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
             new PlatformOperatorGuard(context), TimeProvider.System,
             Substitute.For<ILogger<UserService>>());
         await using var writer = await UncommittedWrite.HoldAsync(database, """
@@ -177,7 +176,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new TenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
             new PlatformOperatorGuard(context), TimeProvider.System,
             Substitute.For<ILogger<UserService>>());
 
@@ -206,7 +205,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, hybridCache, context, cookieService, Substitute.For<IAuditService>(),
             Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
-            new RoleAuthorityResolver(context), new TenantContext(), new PlatformOperatorGuard(context),
+            new RoleAuthorityResolver(context), new SingleTenantContext(), new PlatformOperatorGuard(context),
             TimeProvider.System, Substitute.For<ILogger<UserService>>());
         interruption.Arm();
 

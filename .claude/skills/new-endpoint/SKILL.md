@@ -20,6 +20,7 @@ A success without a body returns `NoContent()` and declares 204, never a bodiles
 
 ## Couplings
 
+- Classify each action with exactly one `[RequestScope(RequestScopeKind.…)]` from `MyProject.Infrastructure.Tenancy`. Choose the boundary and authorization together using [request scopes](../../../docs/multitenancy.md#request-scopes). An unclassified endpoint stops startup.
 - Product endpoints extend `ApiController` (`[Authorize]`, `api/v1/...`). `api/auth/*` and `api/users` stay unversioned on purpose; do not move them.
 - A new feature gets a C# 14 `extension(IServiceCollection)` DI extension (copy `AddAdminServices` in `Infrastructure/Features/Admin/Extensions/ServiceCollectionExtensions.cs`), called from `src/backend/MyProject.WebApi/Program.cs` next to the other `Add*Services` calls.
 - Validators sit next to the request DTO and are discovered from the WebApi assembly.

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Authentication;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Features.Authentication.Dtos.External;
 using MyProject.WebApi.Features.Authentication.Dtos.SetPassword;
 using MyProject.WebApi.Shared;
@@ -24,6 +25,7 @@ public class ExternalAuthController(
     /// Clients should call this on startup to determine which OAuth buttons to render.
     /// </remarks>
     /// <response code="200">Returns the enabled providers (empty when none is enabled)</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpGet("providers")]
     [ProducesResponseType(typeof(IReadOnlyList<ExternalProviderResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ExternalProviderResponse>>> GetProviders(
@@ -47,6 +49,7 @@ public class ExternalAuthController(
     /// </remarks>
     /// <response code="200">Returns the provider's authorization URL to send the user to</response>
     /// <response code="400">If validation fails (validation_failed), the redirect URI is not allowed (external_auth_invalid_redirect_uri), or the provider is unknown or not configured (external_auth_provider_not_configured)</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpPost("challenge")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(typeof(ExternalChallengeResponse), StatusCodes.Status200OK)]
@@ -79,6 +82,7 @@ public class ExternalAuthController(
     /// <response code="200">Signed in, signed up (isNewUser true) or linked. A sign-in or sign-up carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. When the caller was signed in at the challenge, the provider is linked to their account instead (isLinkOnly true): accessToken and refreshToken are null and no authentication cookies are set</response>
     /// <response code="400">If validation fails (validation_failed), the state token is unknown, used, or was not started by this caller or browser (external_auth_invalid_state) or expired, or the account changed while signing in (external_auth_state_expired), the provider is not configured (external_auth_provider_not_configured), the code exchange with the provider fails (external_auth_code_exchange_failed), the external account is linked to another user (external_auth_already_linked_to_other_user), the provider does not report the email as verified, whether or not an account with it exists (no account is created), or an account with the same email has an unverified email (external_auth_email_not_verified), or linking or creating the account fails (external_auth_provider_error)</response>
     /// <response code="401">If the account is locked out (auth_login_account_locked), or the signed-in user linking the provider no longer exists (auth_user_not_found)</response>
+    [RequestScope(RequestScopeKind.Public)]
     [HttpPost("callback")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(typeof(ExternalCallbackResponse), StatusCodes.Status200OK)]
@@ -110,6 +114,7 @@ public class ExternalAuthController(
     /// <response code="400">If validation fails (validation_failed), the provider is not linked to the account (external_auth_provider_not_linked), it is the last sign-in method of an account without a password (external_auth_cannot_unlink_last_method), or the link could not be removed (external_auth_provider_error)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPost("unlink")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -139,6 +144,7 @@ public class ExternalAuthController(
     /// <response code="400">If validation fails (validation_failed), the account already has a password (external_auth_password_already_set), or the password is rejected (external_auth_password_set_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated), or the account no longer exists (auth_user_not_found)</response>
     [Authorize]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPost("set-password")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

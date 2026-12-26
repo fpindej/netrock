@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.WebApi.Features.Audit;
 using MyProject.WebApi.Features.Audit.Dtos.ListAuditEvents;
 using MyProject.WebApi.Features.Users.Dtos;
@@ -28,6 +29,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Returns user information</response>
     /// <response code="400">If the account no longer exists (user_not_found)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet("me")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -52,6 +54,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Returns updated user information</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the phone number is used by another account (user_phone_number_taken), or the update failed (user_update_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPatch("me")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -81,6 +84,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Avatar uploaded successfully</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the image is too large (avatar_file_too_large), its format is not supported (avatar_unsupported_format), it could not be processed or saved (avatar_processing_failed), or the upload to storage failed (file_storage_upload_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpPut("me/avatar")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(5 * 1024 * 1024)]
@@ -111,6 +115,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Avatar removed successfully</response>
     /// <response code="400">If the account no longer exists (user_not_found), or the account could not be updated (avatar_processing_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpDelete("me/avatar")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -136,6 +141,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="400">If the image could not be read from storage (file_storage_download_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="404">If no user has this ID or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found)</response>
+    [RequestScope(RequestScopeKind.Legacy)]
     [HttpGet("{userId:guid}/avatar")]
     [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
     [ProducesResponseType(typeof(Stream), StatusCodes.Status200OK, "image/webp")]
@@ -165,6 +171,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="204">Account successfully deleted</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), the account owns a workspace and must transfer ownership first (user_workspace_owner_cannot_delete), or the deletion failed (user_delete_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    [RequestScope(RequestScopeKind.Account)]
     [HttpDelete("me")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -194,6 +201,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <returns>The number of active sessions</returns>
     /// <response code="200">Returns the number of active sessions</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    [RequestScope(RequestScopeKind.Account)]
     [HttpGet("me/sessions")]
     [ProducesResponseType(typeof(UserSessionsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -217,6 +225,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Returns the audit events</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
+    [RequestScope(RequestScopeKind.Account)]
     [HttpGet("me/audit")]
     [ProducesResponseType(typeof(ListAuditEventsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

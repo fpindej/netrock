@@ -20,7 +20,6 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
-using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Tenancy.Directory;
 
 namespace MyProject.Component.Tests.Services;
@@ -53,7 +52,7 @@ public class UserServiceTests : IDisposable
         _sut = new UserService(
             _userManager, _userContext, _hybridCache, _dbContext, _cookieService,
             _auditService, _fileStorageService, _imageProcessingService,
-            new RoleAuthorityResolver(_dbContext), new TenantContext(),
+            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
             new PlatformOperatorGuard(_dbContext),
             TimeProvider.System, Substitute.For<ILogger<UserService>>());
     }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 using MyProject.WebApi.Authorization;
 using MyProject.WebApi.Features.Admin.Dtos.OAuthProviders;
@@ -26,6 +27,7 @@ public class OAuthProvidersController(
     /// <response code="200">Returns the list of provider configurations</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("oauth-providers")]
     [RequirePermission(AppPermissions.OAuthProviders.View)]
     [ProducesResponseType(typeof(IReadOnlyList<OAuthProviderConfigResponse>), StatusCodes.Status200OK)]
@@ -51,6 +53,7 @@ public class OAuthProvidersController(
     /// <response code="400">If the provider is not a known provider (external_auth_unknown_provider)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("oauth-providers/{provider:providerName}/dependent-users")]
     [RequirePermission(AppPermissions.OAuthProviders.View)]
     [ProducesResponseType(typeof(OAuthProviderDependentUsersResponse), StatusCodes.Status200OK)]
@@ -81,6 +84,7 @@ public class OAuthProvidersController(
     /// <response code="400">If validation fails (validation_failed), the provider is not a known provider (external_auth_unknown_provider), the provider is being enabled without a client secret while none is stored (external_auth_client_secret_required), or the configuration changed since the expected version (external_auth_provider_config_conflict)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPut("oauth-providers/{provider:providerName}")]
     [RequirePermission(AppPermissions.OAuthProviders.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -128,6 +132,7 @@ public class OAuthProvidersController(
     /// <response code="400">If the provider is not a known provider (external_auth_unknown_provider), no client ID and secret are stored for it (external_auth_test_connection_not_configured), the provider rejected the stored credentials (external_auth_test_connection_invalid_credentials), or the provider could not be reached (external_auth_test_connection_provider_unreachable)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("oauth-providers/{provider:providerName}/test")]
     [RequirePermission(AppPermissions.OAuthProviders.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
