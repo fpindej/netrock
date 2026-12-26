@@ -28,4 +28,10 @@ public sealed class AssistantConfigurationResponse
 
     /// <summary>Whether the operator can explicitly restore the default environment credential.</summary>
     public bool CanRestoreEnvironmentKey { get; init; }
+
+    /// <summary>Whether personal keys are on for users, after server policy.</summary>
+    public bool PersonalKeysEnabled { get; init; }
+
+    /// <summary>Whether server policy lets the operator turn personal keys on.</summary>
+    public bool CanEnablePersonalKeys { get; init; }
 }

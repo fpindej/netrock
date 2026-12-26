@@ -58,7 +58,9 @@ public class AssistantSettingsController(
                 DeploymentLimit = config.DeploymentLimit,
                 UsedToday = config.UsedToday,
                 TimeoutSeconds = config.TimeoutSeconds,
-                Revision = config.Revision
+                Revision = config.Revision,
+                PersonalKeysEnabled = config.PersonalKeysEnabled,
+                CanEnablePersonalKeys = config.CanEnablePersonalKeys
             } : null
         });
     }
@@ -99,7 +101,11 @@ public class AssistantSettingsController(
         return NoContent();
     }
 
-    /// <summary>Updates the connection, credential or daily request limits.</summary>
+    /// <summary>Updates the connection, credential, daily limits or personal key switch.</summary>
+    /// <remarks>
+    /// Turning personal keys on is refused when server policy does not allow it. Turning them off keeps saved
+    /// keys, which owners can still remove, and stops answers in flight on every connection.
+    /// </remarks>
     /// <response code="204">Saved</response>
     /// <response code="400">Invalid input (validation_failed) or configuration (assistant_invalid_configuration)</response>
     /// <response code="401">Not authenticated (auth_not_authenticated)</response>

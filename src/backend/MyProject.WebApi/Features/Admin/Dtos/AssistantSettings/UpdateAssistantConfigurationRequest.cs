@@ -22,6 +22,9 @@ public sealed class UpdateAssistantConfigurationRequest
     /// <summary>Explicitly return to the default environment credential.</summary>
     public bool UseEnvironmentKey { get; init; }
 
+    /// <summary>Turn personal keys on or off for every user, or null to leave them unchanged. Server policy still applies.</summary>
+    public bool? PersonalKeysEnabled { get; init; }
+
     /// <summary>Maps validated operator input without logging the credential.</summary>
     internal Application.Features.Assistant.Dtos.AssistantConfigurationInput ToInput() => new()
     {
@@ -30,6 +33,7 @@ public sealed class UpdateAssistantConfigurationRequest
         ApiKey = ApiKey,
         Revoke = Revoke,
         UseEnvironmentKey = UseEnvironmentKey,
+        PersonalKeysEnabled = PersonalKeysEnabled,
         UserLimit = UserLimit,
         DeploymentLimit = DeploymentLimit,
         Revision = Revision

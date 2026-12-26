@@ -26,4 +26,8 @@ public sealed record AssistantConfigurationOutput(
     public Dictionary<string, Dictionary<string, string[]>>? ModelGrants { get; init; }
     /// <summary>Connections retaining operator credentials, including inaccessible saved keys.</summary>
     public string[]? KeyProviders { get; init; }
+    /// <summary>Whether personal keys are on, after server policy.</summary>
+    public bool PersonalKeysEnabled { get; init; }
+    /// <summary>Whether server policy lets an operator turn personal keys on.</summary>
+    public bool CanEnablePersonalKeys { get; init; }
 }

@@ -46,10 +46,13 @@ internal sealed class AssistantPersonalKeyService(
         && user.UserId is Guid id && id != Guid.Empty
         && user.HasPermission(AppPermissions.Assistant.Use) ? id : null;
 
+    // Projected, never tracked, so a runtime change made in this scope is read as stored.
     private async Task<bool> AllowedAsync(CancellationToken ct) =>
         user.HasPermission(AppPermissions.Assistant.PersonalKeys) &&
-        options.Value.Enabled && options.Value.AllowPersonalKeys &&
-        await db.Set<AssistantSetting>().AnyAsync(x => x.Id == AssistantSetting.SingletonId && x.IsEnabled, ct);
+        options.Value.Enabled && options.Value.CanEnablePersonalKeys &&
+        await db.Set<AssistantSetting>().Where(x => x.Id == AssistantSetting.SingletonId && x.IsEnabled)
+            .Select(x => new { x.PersonalKeysEnabled }).SingleOrDefaultAsync(ct) is { } row
+        && options.Value.PersonalKeysOn(row.PersonalKeysEnabled);
 
     /// <inheritdoc />
     public async Task<Result<AssistantPersonalKeysOutput>> ListAsync(CancellationToken ct)

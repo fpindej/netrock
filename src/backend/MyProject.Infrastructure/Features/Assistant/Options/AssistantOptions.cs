@@ -32,8 +32,28 @@ public sealed class AssistantOptions : IValidatableObject
     /// </summary>
     public bool Enabled { get; init; }
 
-    /// <summary>Allow users with the additional permission to supply their own key.</summary>
-    public bool AllowPersonalKeys { get; init; }
+    /// <summary>
+    /// Server policy for personal keys. <c>true</c> allows them and starts them on until an administrator turns
+    /// them off. <c>false</c> is a hard server off that no runtime setting can override. Unset keeps them off,
+    /// and an administrator may turn them on only when <see cref="AllowPersonalKeyOptIn"/> is set.
+    /// </summary>
+    public bool? AllowPersonalKeys { get; init; }
+
+    /// <summary>
+    /// Lets an administrator turn on personal keys while <see cref="AllowPersonalKeys"/> is unset. Set only by
+    /// explicit configuration, such as the development settings. Ignored when <see cref="AllowPersonalKeys"/> is set.
+    /// </summary>
+    public bool AllowPersonalKeyOptIn { get; init; }
+
+    /// <summary>Whether server policy lets the runtime setting turn personal keys on.</summary>
+    internal bool CanEnablePersonalKeys => AllowPersonalKeys ?? AllowPersonalKeyOptIn;
+
+    /// <summary>
+    /// Whether personal keys are on: server policy must allow them, then the stored administrator choice
+    /// applies, or the server default when none is stored. A stored choice never overrides server policy.
+    /// </summary>
+    internal bool PersonalKeysOn(bool? stored) => CanEnablePersonalKeys && (stored ?? AllowPersonalKeys == true);
+
     /// <summary>Enable explicit tool reads for permitted users.</summary>
     public bool AllowTools { get; init; }
     /// <summary>Enable confirmed mutations through registered tools.</summary>

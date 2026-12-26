@@ -9,6 +9,7 @@
 	import * as Select from '#lib/components/ui/select';
 	import { Input } from '#lib/components/ui/input';
 	import { Button } from '#lib/components/ui/button';
+	import { Switch } from '#lib/components/ui/switch';
 	import { Label } from '#lib/components/ui/label';
 	import { toast } from '#lib/components/ui/sonner';
 	import * as m from '#lib/paraglide/messages';
@@ -36,7 +37,7 @@
 	let models = $derived(names.includes(provider) ? (config.providers[provider] ?? []) : []);
 	let grants = $derived(config.modelGrants?.[provider]?.[model] ?? []);
 	let valid = $derived(models.includes(model));
-	let changed = $derived(provider !== config.provider || model !== config.selectedModel);
+	let changed = $derived(provider !== config.provider || model !== (config.selectedModel ?? ''));
 	// The first credential and its exact destination can be saved atomically.
 	let firstConnection = $derived(
 		settings.availability !== 'DisabledByEnvironment' &&
@@ -45,7 +46,15 @@
 			!config.hasKey &&
 			!config.keyProviders?.length
 	);
-	let setup = $derived(firstConnection && !settings.isEnabled);
+	let setup = $derived(firstConnection && !settings.isEnabled && !config.personalKeysEnabled);
+	let policyLocked = $derived(!config.canEnablePersonalKeys && !config.personalKeysEnabled);
+	let pendingEdits = $derived(
+		!!apiKey ||
+			!!confirming ||
+			userLimit !== config.userLimit ||
+			deploymentLimit !== config.deploymentLimit ||
+			changed
+	);
 	let keyProvider = $derived(firstConnection ? provider : config.provider);
 	let canSaveKey = $derived(
 		valid && (firstConnection || !changed) && settings.availability !== 'DisabledByEnvironment'
@@ -94,6 +103,9 @@
 		} finally {
 			busy = false;
 			await refreshAll();
+			if (update?.personalKeysEnabled !== undefined && document.activeElement === document.body) {
+				document.getElementById('assistant-personal-keys')?.focus();
+			}
 			if (savedFirst && document.activeElement === document.body) {
 				document.getElementById('assistant-switch')?.focus();
 			}
@@ -109,7 +121,7 @@
 	alignPanels={!setup}
 	primary={setup ? connection : activation}
 	secondary={setup ? limits : connection}
-	belowPrimary={setup ? undefined : credentials}
+	belowPrimary={firstConnection ? undefined : credentials}
 	belowSecondary={setup ? undefined : limits}
 >
 	{#snippet header()}
@@ -121,17 +133,29 @@
 	<Card.Root class="min-w-0">
 		<Card.Header>
 			<Card.Title>
-				{setup ? m.admin_assistant_setupTitle() : m.admin_assistant_connection()}
+				{setup
+					? m.admin_assistant_setupTitle()
+					: firstConnection
+						? m.admin_assistant_sharedTitle()
+						: m.admin_assistant_connection()}
 			</Card.Title>
 			<Card.Description>
 				{setup
 					? m.admin_assistant_setupHint()
-					: m.admin_assistant_policy({ seconds: config.timeoutSeconds })}
+					: firstConnection
+						? config.personalKeysEnabled
+							? m.admin_assistant_sharedHint()
+							: m.admin_assistant_status_notConfigured()
+						: m.admin_assistant_policy({ seconds: config.timeoutSeconds })}
 			</Card.Description>
 		</Card.Header>
 		<Card.Content class="space-y-4 text-sm">
 			{#if names.length}
-				<div class={setup && !provider ? 'grid gap-3' : 'grid gap-3 @min-[54rem]:grid-cols-2'}>
+				<div
+					class={firstConnection && !provider
+						? 'grid gap-3'
+						: 'grid gap-3 @min-[54rem]:grid-cols-2'}
+				>
 					<div class="min-w-0 space-y-2">
 						<Label for="assistant-provider">{m.admin_assistant_provider()}</Label>
 						<Select.Root type="single" value={provider} onValueChange={choose} disabled={busy}>
@@ -150,7 +174,7 @@
 							</Select.Content>
 						</Select.Root>
 					</div>
-					{#if !setup || provider}<div class="min-w-0 space-y-2">
+					{#if !firstConnection || provider}<div class="min-w-0 space-y-2">
 							<Label for="assistant-model">{m.admin_assistant_modelLabel()}</Label>
 							<Select.Root type="single" bind:value={model} disabled={busy || !models.length}>
 								<Select.Trigger
@@ -170,7 +194,7 @@
 						</div>{/if}
 				</div>
 				<ModelCostWarning {model} />
-				{#if setup && valid}{@render keyForm()}{/if}
+				{#if firstConnection && valid}{@render keyForm()}{:else if firstConnection && provider}{@render cancelSetup()}{/if}
 				{#if valid && config.modelGrants && (!setup || grants.length)}
 					<p class="[overflow-wrap:anywhere] text-muted-foreground">
 						{m.admin_assistant_requires({
@@ -204,6 +228,21 @@
 	</Card.Root>
 {/snippet}
 
+{#snippet cancelSetup()}
+	<Button
+		type="button"
+		class="h-11"
+		variant="outline"
+		disabled={busy}
+		onclick={() => {
+			choose('');
+			document.getElementById('assistant-provider')?.focus();
+		}}
+	>
+		{m.common_cancel()}
+	</Button>
+{/snippet}
+
 {#snippet keyForm()}
 	<form
 		class="space-y-4"
@@ -225,7 +264,7 @@
 			<Input
 				class="h-11"
 				id="assistant-key"
-				aria-describedby={setup ? 'assistant-key-hint' : undefined}
+				aria-describedby={firstConnection ? 'assistant-key-hint' : undefined}
 				type="password"
 				autocomplete="new-password"
 				maxlength={4096}
@@ -233,8 +272,8 @@
 				disabled={busy || !canSaveKey}
 				bind:value={apiKey}
 			/>
-			{#if setup}<p id="assistant-key-hint" class="text-sm text-muted-foreground">
-					{m.admin_assistant_firstKey()}
+			{#if firstConnection}<p id="assistant-key-hint" class="text-sm text-muted-foreground">
+					{settings.isEnabled ? m.admin_assistant_sharedLive() : m.admin_assistant_firstKey()}
 				</p>{/if}
 		</div>
 		<div class="flex flex-wrap gap-2">
@@ -246,6 +285,7 @@
 			>
 				{firstConnection ? m.admin_assistant_saveFirst() : m.admin_assistant_rotate()}
 			</Button>
+			{#if firstConnection}{@render cancelSetup()}{/if}
 			{#if config.canRestoreEnvironmentKey}
 				<Button
 					variant="secondary"
@@ -275,11 +315,7 @@
 				{m.admin_assistant_credentials()}
 			</Card.Title>
 			<Card.Description>
-				{firstConnection
-					? m.admin_assistant_firstKey()
-					: config.hasKey
-						? m.admin_assistant_hasKey()
-						: m.admin_assistant_noKey()}
+				{config.hasKey ? m.admin_assistant_hasKey() : m.admin_assistant_noKey()}
 			</Card.Description>
 		</Card.Header>
 		<Card.Content>
@@ -380,6 +416,35 @@
 					{m.admin_assistant_saveLimits()}
 				</Button>
 			</form>
+			<div class="mt-5 flex items-start justify-between gap-4 border-t pt-5">
+				<div class="min-w-0 space-y-1.5">
+					<Label for="assistant-personal-keys" class="leading-snug">
+						{m.admin_assistant_personalToggle()}
+					</Label>
+					<p
+						id="assistant-personal-hint"
+						class="text-sm [overflow-wrap:anywhere] text-muted-foreground"
+					>
+						{policyLocked
+							? m.admin_assistant_personalLocked()
+							: pendingEdits
+								? m.admin_assistant_personalPending()
+								: m.admin_assistant_personalHint()}
+					</p>
+				</div>
+				<Switch
+					id="assistant-personal-keys"
+					class="relative mt-1 shrink-0 after:absolute after:-inset-3 after:content-['']"
+					aria-describedby="assistant-personal-hint"
+					disabled={busy || policyLocked || pendingEdits}
+					bind:checked={
+						() => !!config.personalKeysEnabled,
+						(personalKeysEnabled) => {
+							void submit({ personalKeysEnabled });
+						}
+					}
+				/>
+			</div>
 		</Card.Content>
 	</Card.Root>
 {/snippet}

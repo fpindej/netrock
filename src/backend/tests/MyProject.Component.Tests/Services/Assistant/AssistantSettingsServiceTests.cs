@@ -430,6 +430,124 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.Equal("environment-only", _connection.Settings?.ApiKey);
     }
 
+    private (AssistantSettingsService Sut, AssistantPersonalKeyService Personal) PersonalOnly(bool? allow, bool optIn = false)
+    {
+        var options = MsOptions.Create(new AssistantOptions
+        {
+            Enabled = true,
+            AllowPersonalKeys = allow,
+            AllowPersonalKeyOptIn = optIn,
+            Model = "standard"
+        });
+        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, options, _encryption, _auditService);
+        var sut = new AssistantSettingsService(_dbContext, options, _auditService, _timeProvider, _connection,
+            _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance, personal);
+        _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
+        _user.HasPermission(AppPermissions.Assistant.PersonalKeys).Returns(true);
+        return (sut, personal);
+    }
+
+    private async Task<Result> SetPersonalKeysAsync(AssistantSettingsService sut, bool enabled) =>
+        await sut.ConfigureAsync(_callerId, new AssistantConfigurationInput
+        {
+            PersonalKeysEnabled = enabled,
+            Revision = (await sut.GetAsync(default)).Configuration!.Revision
+        }, default);
+
+    [Fact]
+    public async Task PersonalKeysSwitch_Off_StopsInFlightDeploymentAnswer()
+    {
+        var sut = CreateSut(new AssistantOptions
+        {
+            Enabled = true,
+            AllowPersonalKeys = true,
+            ApiKey = "shared-key",
+            Model = "standard"
+        });
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        Assert.True((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
+        Assert.True(await sut.IsTurnedOnAsync(default));
+
+        Assert.True((await SetPersonalKeysAsync(sut, false)).IsSuccess);
+        Assert.False(await sut.IsTurnedOnAsync(default));
+    }
+
+    [Fact]
+    public async Task PersonalKeysSwitch_RapidOffOn_StopsInFlightPersonalAnswerAndAuditsWithoutSecrets()
+    {
+        var (sut, personal) = PersonalOnly(true);
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        Assert.True((await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
+        var revision = (await _dbContext.Set<AssistantPersonalKey>().SingleAsync()).Revision;
+        var request = Question("Default", "standard") with { PersonalKeyRevision = revision };
+        Assert.True((await sut.ReserveAsync(request, default)).IsSuccess);
+        Assert.True(await sut.IsTurnedOnAsync(default));
+
+        Assert.True((await SetPersonalKeysAsync(sut, false)).IsSuccess);
+        Assert.False(await sut.IsTurnedOnAsync(default));
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(request, default)).Error);
+        Assert.False((await sut.GetStatusAsync(default)).IsAvailable);
+        Assert.Single(await _dbContext.Set<AssistantPersonalKey>().ToListAsync());
+
+        Assert.True((await SetPersonalKeysAsync(sut, true)).IsSuccess);
+        Assert.False(await sut.IsTurnedOnAsync(default));
+        Assert.True((await sut.ReserveAsync(request, default)).IsSuccess);
+        Assert.True(await sut.IsTurnedOnAsync(default));
+        Assert.Equal("private-key", _connection.Settings?.ApiKey);
+
+        var audits = _auditService.ReceivedCalls()
+            .Where(call => Equals(call.GetArguments()[0], AuditActions.AdminConfigureAssistant))
+            .Select(call => call.GetArguments()[4]?.ToString() ?? string.Empty).ToList();
+        Assert.Equal(2, audits.Count);
+        Assert.Contains("\"personalKeys\":\"disabled\"", audits[0]);
+        Assert.Contains("\"personalKeys\":\"enabled\"", audits[1]);
+        Assert.All(audits, metadata => Assert.DoesNotContain("private-key", metadata));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(null, false)]
+    public async Task PersonalKeysSwitch_StoredOnNeverOverridesServerPolicy(bool? allow, bool optIn)
+    {
+        var (allowed, saved) = PersonalOnly(true);
+        Assert.True((await allowed.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        Assert.True((await SetPersonalKeysAsync(allowed, true)).IsSuccess);
+        Assert.True((await saved.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
+        var revision = (await _dbContext.Set<AssistantPersonalKey>().SingleAsync()).Revision;
+        Assert.True((await _dbContext.Set<AssistantSetting>().SingleAsync()).PersonalKeysEnabled);
+        var (sut, personal) = PersonalOnly(allow, optIn);
+
+        var settings = await sut.GetAsync(default);
+        Assert.False(settings.Configuration!.PersonalKeysEnabled);
+        Assert.False(settings.Configuration.CanEnablePersonalKeys);
+        Assert.Equal(AssistantAvailability.NotConfigured, settings.Availability);
+        Assert.False((await sut.GetStatusAsync(default)).IsAvailable);
+        Assert.False((await personal.ListAsync(default)).Value.Allowed);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable,
+            (await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).Error);
+        Assert.Equal(ErrorMessages.Assistant.InvalidConfiguration, (await SetPersonalKeysAsync(sut, true)).Error);
+        Assert.Null(await personal.ResolveAsync("Default", "standard", revision, default));
+        Assert.False(await personal.IsCurrentAsync("Default", revision, default));
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable,
+            (await sut.ReserveAsync(Question("Default", "standard") with { PersonalKeyRevision = revision }, default)).Error);
+        Assert.True((await personal.RevokeAsync(revision, default)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task PersonalKeysSwitch_UnsetWithOptIn_StartsOffAndAllowsPersonalOnlyEnable()
+    {
+        var (sut, personal) = PersonalOnly(null, optIn: true);
+        Assert.Equal(ErrorMessages.Assistant.NotConfigured, (await sut.SetEnabledAsync(_callerId, true, default)).Error);
+        Assert.False((await sut.GetAsync(default)).Configuration!.PersonalKeysEnabled);
+
+        Assert.True((await SetPersonalKeysAsync(sut, true)).IsSuccess);
+        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
+        Assert.True((await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
+        var models = (await sut.GetStatusAsync(default)).PersonalModels;
+        Assert.NotNull(models);
+        Assert.Equal(["standard"], models["Default"]);
+    }
+
     [Fact]
     public async Task ProviderChange_DoesNotReuseAnotherCredentialAndRejectsUnapprovedModelOrDestination()
     {
@@ -575,6 +693,30 @@ public class AssistantSettingsServiceTests : IDisposable
             Assert.Single(results, r => r.IsSuccess);
             Assert.Single(results, r => r.Error == ErrorMessages.Assistant.ConfigurationConflict && r.ErrorType == ErrorType.Conflict);
         }
+    }
+
+    [PostgresFact]
+    public async Task ConcurrentPersonalKeySwitch_SameRevision_HasExactlyOneWinner()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var reader = database.CreateContext();
+        var options = MultiProvider(personal: true);
+        var revision = (await CreateSut(options, reader).GetAsync(default)).Configuration!.Revision;
+        var barrier = new SaveBarrier(2);
+        async Task<Result> Write(bool enabled)
+        {
+            await using var db = database.CreateContext(barrier);
+            return await CreateSut(options, db).ConfigureAsync(_callerId,
+                new() { PersonalKeysEnabled = enabled, Revision = revision }, default);
+        }
+
+        var results = await Task.WhenAll(Write(false), Write(true));
+
+        Assert.Single(results, r => r.IsSuccess);
+        Assert.Single(results, r => r.Error == ErrorMessages.Assistant.ConfigurationConflict && r.ErrorType == ErrorType.Conflict);
+        await using var check = database.CreateContext();
+        var stored = await CreateSut(options, check).GetAsync(default);
+        Assert.Equal(results[1].IsSuccess, stored.Configuration!.PersonalKeysEnabled);
     }
 
     [PostgresFact]

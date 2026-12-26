@@ -21,4 +21,7 @@ public sealed class AssistantConfigurationInput
 
     /// <summary>Explicitly return to the default environment credential.</summary>
     public bool UseEnvironmentKey { get; init; }
+
+    /// <summary>Turn personal keys on or off at runtime, or null to leave them unchanged.</summary>
+    public bool? PersonalKeysEnabled { get; init; }
 }

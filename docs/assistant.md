@@ -53,6 +53,15 @@ The optional `Default` connection uses `Assistant__Model`, `Assistant__Protocol`
 - Grant `assistant.use` to the appropriate user roles. Each provider's `PremiumModels` and `RestrictedModels` lists contain exact IDs from its `Models` list. A model in either list additionally requires `assistant.premium` or `assistant.restricted`, respectively. The example's `advanced-model` requires all three permissions.
 - In **Platform → Assistant**, save the approved connection, enter the provider API key over HTTPS, set daily limits and turn on the runtime switch. **Test connection** sends a fixed question and counts toward the daily limits. Verify access with a limited user as well as an operator. Switching providers preserves the previous encrypted credential. The credentials card lists additional saved connections. Revoke a key there without changing the default. An endpoint or protocol change requires a matching credential.
 - To permit personal credentials, set `Assistant__AllowPersonalKeys=true` and grant `assistant.personal_keys`. Users still need the base and model permissions. In Settings, **Test connection** shows the first authorized model for that provider and requires confirmation. The test sends one fixed question using the saved personal key, consumes quota and discards the reply. Users who retain `assistant.use` can remove their own saved keys after losing `assistant.personal_keys`.
+- Operators can turn personal keys off and on in **Platform → Assistant** without a restart. Server configuration always wins:
+
+  | `Assistant__AllowPersonalKeys` | Runtime default | Operator can turn on |
+  |---|---|---|
+  | `true` | On | Yes |
+  | `false` | Off | No. A hard server off |
+  | Unset | Off | Only with `Assistant__AllowPersonalKeyOptIn=true` |
+
+  The development settings set `AllowPersonalKeyOptIn`. Production never allows the opt-in implicitly. An explicit off value saved through the API while the server blocks personal keys stays off if the server later permits them. Turning personal keys off stops answers in flight on every connection, hides personal models and blocks saving, testing and using personal keys. It never deletes saved keys. Owners who retain `assistant.use` can still remove them. Turning keys back on restores the saved keys without re-entry. When personal keys are on, the runtime switch can be turned on without a deployment key, for deployments where every user supplies their own.
 - To permit saved conversations, set `Assistant__History__Enabled=true` and grant `assistant.history`. Set `Assistant__History__RetentionDays` to 1–365 days. The default is 30. Review the retention period with users before enabling persistence.
 
 The environment switch overrides the runtime switch. Turning the assistant off stops access but does not revoke a credential with the upstream provider. Revoke compromised credentials at the provider immediately. Keep request headers, request bodies and provider payloads out of logs and tracing.
@@ -69,6 +78,8 @@ dotnet ef migrations add AssistantPlatform \
 ```
 
 Check the changes to assistant settings and usage, credential storage, conversations and exchanges. Existing installations may already have some of these tables.
+
+Upgrading from 2.6.2 or earlier adds one nullable boolean column, `AssistantSettings.PersonalKeysEnabled`, for the runtime personal key switch. Generate a migration as above, for example `AssistantPersonalKeySwitch`. Leave existing rows null. Projects initialized earlier also need `"AllowPersonalKeyOptIn": true` in the `Assistant` section of `appsettings.Development.json` to opt in locally. Published images exclude that file. Null follows server configuration, so an existing deployment keeps its behavior: `Assistant__AllowPersonalKeys=true` stays on until an operator turns it off, and `false` or unset stays off. Changing personal keys is audited under `AdminConfigureAssistant` with the change only, never a key.
 
 Earlier releases derived the operator credential key from `Authentication__ExternalProviders__EncryptionKey`. The assistant now reads only `Assistant__EncryptionKey`. Provision a fresh secret and re-enter or replace previously saved provider keys after upgrading. Leave OAuth configuration unchanged. If a development key protected real credentials, rotate those credentials upstream as well.
 
