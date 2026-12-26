@@ -48,9 +48,14 @@
 		}
 	}
 
+	// Give each read its own deadline so reloading after a timeout still works.
+	function readSignal() {
+		return AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+	}
+
 	async function load() {
 		const { data, error } = await browserClient.GET('/api/v1/assistant/tools/jobs', {
-			signal,
+			signal: readSignal(),
 			cache: 'no-store'
 		});
 		if (!data) throw error;
@@ -60,10 +65,11 @@
 	async function inspect(jobId: string) {
 		const { data, error } = await browserClient.GET('/api/v1/assistant/tools/jobs/{jobId}', {
 			params: { path: { jobId } },
-			signal,
+			signal: readSignal(),
 			cache: 'no-store'
 		});
 		if (!data) throw error;
+		if (data.job.id !== jobId) throw new Error();
 		detail = data;
 	}
 	async function propose(jobId: string, paused: boolean) {
@@ -183,7 +189,9 @@
 			</Badge>
 			{#if job.isPaused}<Badge variant="outline">{m.admin_jobs_status_paused()}</Badge>{/if}
 			<p>{m.admin_jobDetail_nextExecution()} · {formatJobDate(job.nextExecution)}</p>
-			<p class="text-muted-foreground">{m.admin_jobs_col_schedule()} · <code>{job.cron}</code></p>
+			<p class="text-muted-foreground">
+				{m.admin_jobs_col_schedule()} · <code class="[overflow-wrap:anywhere]">{job.cron}</code>
+			</p>
 			{#if canAct}<Button
 					class="min-h-11"
 					variant="outline"
