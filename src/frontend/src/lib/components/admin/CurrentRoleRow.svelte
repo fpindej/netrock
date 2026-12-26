@@ -12,7 +12,7 @@
 		removing: boolean;
 		/** Disables the Remove button, e.g. while a rate-limit cooldown runs. */
 		disabled: boolean;
-		onremove: (role: string) => void;
+		onremove: (roleId: string) => void;
 	}
 
 	let { role, removing, disabled, onremove }: Props = $props();
@@ -37,7 +37,7 @@
 			class="min-h-11 min-w-11 shrink-0"
 			aria-label={m.admin_userDetail_removeRoleNamed({ role: name })}
 			disabled={removing || disabled}
-			onclick={() => onremove(name)}
+			onclick={() => onremove(role.id)}
 		>
 			{#if removing}
 				<Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />

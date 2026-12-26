@@ -431,6 +431,8 @@ On top of the [error code table](#authorization-error-codes):
 
 ### User role-assignment read model
 
+Use the returned role ID in `PUT` or `DELETE /api/v1/admin/users/{id}/role-assignments/{roleId}`. Both require `users.assign_roles` and take no body. Names can change between viewing the list and submitting a change. The older name routes resolve the current name once and then use the same ID-based checks and writes. Assignment audit metadata includes the role ID and the name observed at lookup.
+
 `GET /api/v1/admin/users/{id}/role-assignment` (`users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the caller's and the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
 
 - **Same rule as the mutations.** Flags come from `UserAssignmentAuthority`, which the assign and remove endpoints enforce (`RoleAuthorityParityTests`).

@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
@@ -43,8 +44,8 @@ namespace MyProject.Component.Tests.Services;
 /// assignment and removal.
 /// <para>
 /// Role membership exists only as <c>UserRoles</c> rows pointing at the seeded roles, so every
-/// outcome is computed through <see cref="RoleAuthorityResolver"/>; nothing role-related is
-/// mocked on <c>UserManager</c>. The case-collision tests add unassigned roles that share an
+/// outcome is computed through <see cref="RoleAuthorityResolver"/>; on <c>UserManager</c> only the
+/// final save of an assignment or removal is stubbed, and it discards the row change. The case-collision tests add unassigned roles that share an
 /// assigned role's name or differ from it only by case while carrying extra claims, rank or
 /// platform-operator authority, pinning that authority is joined by role id and never by role name.
 /// </para>
@@ -683,7 +684,7 @@ public class RoleAuthorityParityTests : IDisposable
     {
         var (caller, target) = CreateCallerAndTarget(callerSet, targetSet);
         target.EmailConfirmed = targetEmailConfirmed;
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+        _userManager.UpdateAsync(Arg.Any<ApplicationUser>()).Returns(_ => DiscardRoleRowChanges());
         var sut = CreateAdminService();
 
         var view = (await sut.GetUserRoleAssignmentAsync(caller.Id, target.Id)).Value;
@@ -709,6 +710,11 @@ public class RoleAuthorityParityTests : IDisposable
 
             var result = await sut.AssignRoleAsync(caller.Id, target.Id, new AssignRoleInput(role.Name));
             var context = $"{callerSet} -> {targetSet}, {role.Name}: {role.LockReason}";
+
+            // The stable-id route runs the same checks, so it reaches the same outcome
+            var byId = await sut.AssignRoleByIdAsync(caller.Id, target.Id, role.Id);
+            Assert.True((result.Error, result.ErrorType) == (byId.Error, byId.ErrorType),
+                $"{context} by id was {byId.Error?.Code}");
 
             Assert.Equal(role.CanAssign, role.LockReason is null);
             switch (role.LockReason)
@@ -755,8 +761,7 @@ public class RoleAuthorityParityTests : IDisposable
     public async Task RoleAssignmentReadModel_RemoveOutcomeMatches(string callerSet, string targetSet)
     {
         var (caller, target) = CreateCallerAndTarget(callerSet, targetSet);
-        _userManager.IsInRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(true);
-        _userManager.RemoveFromRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+        _userManager.UpdateAsync(Arg.Any<ApplicationUser>()).Returns(_ => DiscardRoleRowChanges());
         var sut = CreateAdminService();
 
         var view = (await sut.GetUserRoleAssignmentAsync(caller.Id, target.Id)).Value;
@@ -778,6 +783,11 @@ public class RoleAuthorityParityTests : IDisposable
             }
 
             var result = await sut.RemoveRoleAsync(caller.Id, target.Id, role.Name);
+
+            // The stable-id route runs the same checks, so it reaches the same outcome
+            var byId = await sut.RemoveRoleByIdAsync(caller.Id, target.Id, role.Id);
+            Assert.True((result.Error, result.ErrorType) == (byId.Error, byId.ErrorType),
+                $"{context} by id was {byId.Error?.Code}");
 
             switch (role.LockReason)
             {
@@ -890,6 +900,20 @@ public class RoleAuthorityParityTests : IDisposable
         new(CreateRoleManager(), _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
             CreateEscalationGuard(), new RoleAuthorityResolver(_dbContext), new TenantContext(),
             Substitute.For<ILogger<RoleManagementService>>());
+
+    /// <summary>
+    /// Stands in for the store's save of a role assignment or removal and accepts it without
+    /// applying it, so every row of a case is evaluated against the same stored state.
+    /// </summary>
+    private IdentityResult DiscardRoleRowChanges()
+    {
+        foreach (var entry in _dbContext.ChangeTracker.Entries<IdentityUserRole<Guid>>().ToList())
+        {
+            entry.State = entry.State == EntityState.Added ? EntityState.Detached : EntityState.Unchanged;
+        }
+
+        return IdentityResult.Success;
+    }
 
     private AdminService CreateAdminService() =>
         new(_userManager, CreateRoleManager(), _dbContext,

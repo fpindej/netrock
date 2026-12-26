@@ -313,11 +313,11 @@ describe('AssignRoleSelect', () => {
 });
 
 describe('AssignRoleOptions', () => {
-	/** The markup of the option whose `data-value` is `name`, up to the next option. */
+	/** The markup of the option for the fixture named `name`, up to the next option. */
 	function optionOf(body: string, name: string): string {
-		const start = body.lastIndexOf('<div', body.indexOf(`data-value="${name}"`));
+		const start = body.lastIndexOf('<div', body.indexOf(`data-value="id-${name}"`));
 		expect(start, name).toBeGreaterThan(-1);
-		const next = body.indexOf('role="option"', body.indexOf(`data-value="${name}"`));
+		const next = body.indexOf('role="option"', body.indexOf(`data-value="id-${name}"`));
 		return body.slice(start, next === -1 ? undefined : next);
 	}
 
@@ -395,10 +395,10 @@ describe('AssignRoleOptions', () => {
 		const divider = body.indexOf('>Your level</span>');
 
 		expect(divider).toBeGreaterThan(-1);
-		expect(body.indexOf('data-value="Admin"')).toBeLessThan(divider);
-		expect(body.indexOf('data-value="Superuser"')).toBeLessThan(divider);
-		expect(body.indexOf('data-value="Support"')).toBeGreaterThan(divider);
-		expect(body.indexOf('data-value="Auditor"')).toBeGreaterThan(divider);
+		expect(body.indexOf('data-value="id-Admin"')).toBeLessThan(divider);
+		expect(body.indexOf('data-value="id-Superuser"')).toBeLessThan(divider);
+		expect(body.indexOf('data-value="id-Support"')).toBeGreaterThan(divider);
+		expect(body.indexOf('data-value="id-Auditor"')).toBeGreaterThan(divider);
 	});
 
 	it('names the group under the divider for screen readers as the roles below the caller', () => {
@@ -408,14 +408,14 @@ describe('AssignRoleOptions', () => {
 		// The visible "Your level" pin is hidden from screen readers, so the group is not
 		// announced as the caller's own level, which a RankEqualsCaller option also reads as.
 		expect(body).toContain('aria-hidden="true">Your level</span>');
-		expect(heading).toBeGreaterThan(body.indexOf('data-value="Admin"'));
-		expect(heading).toBeLessThan(body.indexOf('data-value="Support"'));
+		expect(heading).toBeGreaterThan(body.indexOf('data-value="id-Admin"'));
+		expect(heading).toBeLessThan(body.indexOf('data-value="id-Support"'));
 	});
 
 	it('renders no divider when no role ranks below the caller', () => {
 		const body = renderOpen([makeAssignable('Superuser', 300, { canAssign: false })]);
 
-		expect(body).toContain('data-value="Superuser"');
+		expect(body).toContain('data-value="id-Superuser"');
 		expect(body).not.toContain('>Your level</span>');
 	});
 });

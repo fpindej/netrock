@@ -24,19 +24,19 @@
 	let { userId, roles, callerRank, cooldown }: Props = $props();
 
 	let isAssigning = $state(false);
-	let selectedRole = $state('');
+	let selectedRoleId = $state('');
 
 	let anyAssignable = $derived(hasAssignableRole(roles));
 
-	let canAssign = $derived(roles.some((role) => role.name === selectedRole && role.canAssign));
+	let selected = $derived(roles.find((role) => role.id === selectedRoleId && role.canAssign));
 
 	async function assignRole() {
-		if (!canAssign) return;
+		if (!selected) return;
+		const roleId = selected.id;
 		const succeeded = await runAccessAction(
 			() =>
-				browserClient.POST('/api/v1/admin/users/{id}/roles', {
-					params: { path: { id: userId } },
-					body: { role: selectedRole }
+				browserClient.PUT('/api/v1/admin/users/{id}/role-assignments/{roleId}', {
+					params: { path: { id: userId, roleId } }
 				}),
 			{
 				setBusy: (busy) => (isAssigning = busy),
@@ -46,7 +46,7 @@
 		);
 		if (!succeeded) return;
 		toast.success(m.admin_userDetail_roleAssigned());
-		selectedRole = '';
+		selectedRoleId = '';
 		await refreshAll();
 	}
 </script>
@@ -63,14 +63,14 @@
 	</div>
 	<div class="flex flex-col gap-2 @sm:flex-row @sm:items-start">
 		<div class="min-w-0 flex-1">
-			<Select.Root type="single" bind:value={selectedRole}>
+			<Select.Root type="single" bind:value={selectedRoleId}>
 				<Select.Trigger
 					id="role-select"
 					class="min-h-11"
 					aria-describedby="role-select-description"
 				>
-					{#if canAssign}
-						<span class="truncate">{selectedRole}</span>
+					{#if selected}
+						<span class="truncate">{selected.name}</span>
 					{:else}
 						<span class="truncate text-muted-foreground">
 							{anyAssignable
@@ -89,7 +89,7 @@
 		</div>
 		<Button
 			class="min-h-11 w-full @sm:w-auto @sm:shrink-0"
-			disabled={!canAssign || isAssigning || cooldown.active}
+			disabled={!selected || isAssigning || cooldown.active}
 			onclick={assignRole}
 		>
 			{#if cooldown.active}

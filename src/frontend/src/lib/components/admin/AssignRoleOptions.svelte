@@ -21,7 +21,7 @@
 
 {#snippet option(role: AssignableRole)}
 	<Select.Item
-		value={role.name}
+		value={role.id}
 		label={role.name}
 		disabled={!role.canAssign}
 		class="min-h-11 data-[disabled]:opacity-100"

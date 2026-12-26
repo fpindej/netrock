@@ -861,6 +861,34 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/users/{id}/role-assignments/{roleId}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/**
+		 * Assigns a role to a user by the role's stable ID.
+		 * @description Enforces the same rules as assigning by name: the caller must outrank the target user, can only
+		 *     assign roles below their own rank and must hold every permission the role grants. The role is
+		 *     matched by ID only, so renaming it never changes which role this request targets.
+		 */
+		put: operations['Admin_AssignRoleById'];
+		post?: never;
+		/**
+		 * Removes a role from a user by the role's stable ID.
+		 * @description Enforces the same rules as removing by name: the caller must outrank the target user, cannot remove
+		 *     roles at or above their own rank or their own roles, and the last platform operator keeps the role.
+		 *     The role is matched by ID only, so renaming it never changes which role this request targets.
+		 */
+		delete: operations['Admin_RemoveRoleById'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users/{id}/lock': {
 		parameters: {
 			query?: never;
@@ -5915,6 +5943,142 @@ export interface operations {
 				};
 			};
 			/** @description If no user has this ID (admin_user_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	Admin_AssignRoleById: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The user ID */
+				id: string;
+				/** @description The ID of the role to assign */
+				roleId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Role assigned successfully */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If the caller does not outrank the user (admin_hierarchy_insufficient), the role is at or above the caller's rank (admin_role_assign_above_rank), the user already has the role (admin_role_already_assigned), the role has a rank above 0 and the user has no verified email (admin_email_verification_required), or the assignment failed, also when the role changed concurrently (admin_role_assign_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (admin_role_assign_escalation); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If no user has this ID (admin_user_not_found) or no role has this ID (admin_role_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	Admin_RemoveRoleById: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The user ID */
+				id: string;
+				/** @description The ID of the role to remove */
+				roleId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Role removed successfully */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If the user is the caller (admin_role_self_remove), the caller does not outrank the user (admin_hierarchy_insufficient), the role is at or above the caller's rank (admin_role_remove_above_rank), the user does not have the role (admin_role_not_assigned), removing it would leave no platform operator (admin_last_role_holder), or the removal failed (admin_role_remove_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If no user has this ID (admin_user_not_found) or no role has this ID (admin_role_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;
