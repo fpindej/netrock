@@ -7,7 +7,7 @@ const ACTOR = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
 
 async function renderFilters(filters: Filters = { ...EMPTY_AUDIT_LOG_FILTERS }) {
 	const onApply = vi.fn<(filters: Filters) => void>();
-	const screen = await render(AuditLogFilters, { filters, onApply });
+	const screen = await render(AuditLogFilters, { filters, onApply, total: 37 });
 	return { screen, onApply };
 }
 
@@ -37,6 +37,8 @@ describe('AuditLogFilters', () => {
 			targetType: 'Role'
 		});
 
+		await expect.element(screen.getByText('Active filters')).toBeInTheDocument();
+		await expect.element(screen.getByText('37 events')).toHaveAttribute('aria-hidden', 'true');
 		await expect.element(screen.getByLabelText('Action')).toHaveTextContent('Permissions updated');
 		await screen.getByRole('button', { name: 'Apply filters' }).click();
 

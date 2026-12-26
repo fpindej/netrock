@@ -66,6 +66,7 @@ export function formatJobDuration(duration: string | null | undefined): string {
 	return `${seconds}s`;
 }
 
+/** Share localized names across Home and Jobs, keeping custom IDs intact. */
 export function jobLabel(id: string) {
 	switch (id) {
 		case 'expired-refresh-token-cleanup':

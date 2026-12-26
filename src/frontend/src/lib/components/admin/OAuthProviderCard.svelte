@@ -237,7 +237,9 @@
 			<Card.Footer
 				class="flex flex-col gap-2 px-4 sm:px-6 @min-[42rem]:flex-row @min-[42rem]:justify-end"
 			>
-				<p class="me-auto text-xs text-muted-foreground">{m.admin_oauthProviders_testHint()}</p>
+				{#if !hasCredentials || isDirty}<p class="me-auto text-xs text-muted-foreground">
+						{m.admin_oauthProviders_testHint()}
+					</p>{/if}
 				<Button
 					variant="outline"
 					disabled={!hasCredentials || isDirty || isSaving || isTesting || cooldown.active}

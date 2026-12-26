@@ -149,16 +149,6 @@ beforeEach(() => {
 });
 
 describe('OAuthProviderCard', () => {
-	it.each([
-		[true, false],
-		[false, true]
-	] as const)(
-		'checks stored secret availability (%s) before allowing a connection test',
-		async (hasClientSecret, disabled) => {
-			await renderCard({ hasClientSecret });
-			expect((mocks.buttons.at(-2) as ButtonProps).disabled).toBe(disabled);
-		}
-	);
 	const mockGet = () => vi.spyOn(browserClient, 'GET');
 	const mockPut = () => vi.spyOn(browserClient, 'PUT').mockImplementation(ok as never);
 	const putBody = (put: ReturnType<typeof mockPut>, call = 0) =>

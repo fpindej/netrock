@@ -89,6 +89,7 @@
 	"meta_adminAudit_description": "Vyhledávání auditních událostí všech uživatelů.",
 	"audit_log_title": "Auditní log",
 	"audit_log_description": "Vyhledejte, co se stalo napříč všemi uživateli. Filtry se kombinují, nejnovější události jsou první.",
+	"audit_log_activeFilters": "Aktivní filtry",
 	"audit_log_filters": "Filtry",
 	"audit_log_filterAction": "Akce",
 	"audit_log_filterAnyAction": "Libovolná akce",

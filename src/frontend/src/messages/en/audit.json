@@ -89,6 +89,7 @@
 	"meta_adminAudit_description": "Search audit events across all users.",
 	"audit_log_title": "Audit Log",
 	"audit_log_description": "Search what happened across all users. Filters combine, newest events first.",
+	"audit_log_activeFilters": "Active filters",
 	"audit_log_filters": "Filters",
 	"audit_log_filterAction": "Action",
 	"audit_log_filterAnyAction": "Any action",

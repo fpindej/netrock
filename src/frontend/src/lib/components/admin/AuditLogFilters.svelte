@@ -78,13 +78,15 @@
 			class="flex cursor-pointer list-none items-center gap-2 rounded-xl p-4 text-sm font-medium hover:bg-muted/50 sm:px-6 [&::-webkit-details-marker]:hidden"
 		>
 			<SlidersHorizontal class="size-4 text-primary" aria-hidden="true" />
-			{m.audit_log_filters()}
+			<span>{m.audit_log_filters()}</span>
 			{#if hasAuditLogFilters(filters)}<span
 					class="rounded-full bg-primary px-2 text-xs text-primary-foreground"
 				>
-					{Object.values(filters).filter(Boolean).length}
+					<span class="sr-only">{m.audit_log_activeFilters()} </span>{Object.values(filters).filter(
+						Boolean
+					).length}
 				</span>{/if}
-			<span class="ms-auto font-normal text-muted-foreground" aria-live="polite">
+			<span class="ms-auto font-normal text-muted-foreground" aria-hidden="true">
 				{#if total !== undefined}{m.audit_log_totalEvents({ count: total })}{/if}
 			</span>
 			<ChevronDown aria-hidden="true" class="size-4 group-open:rotate-180" />
