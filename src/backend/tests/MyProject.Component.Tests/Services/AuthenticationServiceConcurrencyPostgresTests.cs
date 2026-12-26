@@ -31,6 +31,7 @@ public class AuthenticationServiceConcurrencyPostgresTests
 {
     private const string Email = "owner@example.com";
     private const string Password = "Correct-Password1";
+    private const string InvalidUserName = "own er@example.com";
     private const string ChallengeToken = "challenge-token";
     private const string ValidCode = "123456";
     private const int MaxAttempts = 5;
@@ -57,6 +58,10 @@ public class AuthenticationServiceConcurrencyPostgresTests
             outcomes.Count(o => o.Result.Error == ErrorMessages.TwoFactor.ChallengeLocked));
         await using var verify = database.CreateContext();
         Assert.Equal(MaxAttempts, (await verify.TwoFactorChallenges.SingleAsync()).FailedAttempts);
+
+        // Every checked code also counted towards the account lockout, which began once
+        Assert.True((await verify.Users.SingleAsync()).LockoutEnd > DateTimeOffset.UtcNow);
+        await AssertOwnerNotifiedOnceAsync();
         await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginFailure, requests);
     }
 
@@ -104,13 +109,7 @@ public class AuthenticationServiceConcurrencyPostgresTests
     public async Task RecoveryLogin_ParallelUseOfOneCode_SignsInOnceAndAuditsTheRejectedUse()
     {
         await using var database = await CreateDatabaseAsync();
-        string recoveryCode;
-        await using (var context = database.CreateContext())
-        {
-            using var userManager = new ScriptedUserManager(context);
-            var user = await context.Users.SingleAsync();
-            recoveryCode = (await userManager.GenerateNewTwoFactorRecoveryCodesAsync(user, 2))!.First();
-        }
+        var recoveryCode = await CreateRecoveryCodeAsync(database);
 
         var outcomes = await RunInParallelAsync(database, "UserTokens", 2,
             (sut, _) => sut.CompleteTwoFactorRecoveryLoginAsync(ChallengeToken, recoveryCode, false));
@@ -119,7 +118,171 @@ public class AuthenticationServiceConcurrencyPostgresTests
         Assert.Single(outcomes, o => o.Result.Error == ErrorMessages.TwoFactor.RecoveryCodeInvalid);
         await AssertAuditCountAsync(database, AuditActions.TwoFactorRecoveryCodeUsed, 1);
         await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginFailure, 1);
+        await using var verify = database.CreateContext();
+        Assert.Equal(0, (await verify.Users.SingleAsync()).AccessFailedCount);
     }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoFactorLogin_WrongCodesAcrossSignIns_LockTheAccount(bool recovery)
+    {
+        await using var database = await CreateDatabaseAsync();
+
+        for (var signIn = 1; signIn <= MaxAttempts; signIn++)
+        {
+            // The correct password must not clear the count, or every new sign-in would give more guesses
+            var signedIn = await SignInAsync(database, sut => sut.Login(Email, Password));
+            Assert.NotNull(signedIn.Value.ChallengeToken);
+
+            var result = await SignInAsync(database, sut => recovery
+                ? sut.CompleteTwoFactorRecoveryLoginAsync(signedIn.Value.ChallengeToken, "wrong-code", false)
+                : sut.CompleteTwoFactorLoginAsync(signedIn.Value.ChallengeToken, "000000", false));
+
+            Assert.Equal(recovery ? ErrorMessages.TwoFactor.RecoveryCodeInvalid : ErrorMessages.TwoFactor.InvalidCode,
+                result.Error);
+            await using var context = database.CreateContext();
+            Assert.Equal(signIn == MaxAttempts, (await context.Users.SingleAsync()).LockoutEnd is not null);
+        }
+
+        var locked = await SignInAsync(database, sut => sut.Login(Email, Password));
+
+        Assert.Equal(ErrorMessages.Auth.LoginInvalidCredentials, locked.Error);
+        await AssertOwnerNotifiedOnceAsync();
+        await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginFailure, MaxAttempts);
+        await using var verify = database.CreateContext();
+        var metadata = await verify.AuditEvents.Where(e => e.Action == AuditActions.TwoFactorLoginFailure)
+            .Select(e => e.Metadata).ToListAsync();
+        Assert.Single(metadata, value => value is not null && value.Contains("lockout_triggered"));
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoFactorLogin_Completed_ClearsTheFailedAttempts(bool recovery)
+    {
+        await using var database = await CreateDatabaseAsync(accessFailedCount: MaxAttempts - 1);
+        var code = recovery ? await CreateRecoveryCodeAsync(database) : ValidCode;
+
+        var result = await SignInAsync(database, sut => recovery
+            ? sut.CompleteTwoFactorRecoveryLoginAsync(ChallengeToken, code, false)
+            : sut.CompleteTwoFactorLoginAsync(ChallengeToken, code, false));
+
+        Assert.True(result.IsSuccess);
+        await using var verify = database.CreateContext();
+        Assert.Equal(0, (await verify.Users.SingleAsync()).AccessFailedCount);
+    }
+
+    [PostgresFact]
+    public async Task TwoFactorLogin_CountResetLosesToAnotherSave_StillSignsIn()
+    {
+        await using var database = await CreateDatabaseAsync(accessFailedCount: 1);
+        var conflict = new ConcurrentUserWriteInterceptor();
+        conflict.ConflictOnNextSaves(async userId =>
+        {
+            await using var other = database.CreateContext();
+            await other.Users.Where(user => user.Id == userId)
+                .ExecuteUpdateAsync(user => user.SetProperty(u => u.AccessFailedCount, 2));
+        });
+
+        var result = await SignInAsync(database,
+            sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, ValidCode, false), conflict);
+
+        Assert.Equal(1, conflict.Conflicts);
+        Assert.True(result.IsSuccess);
+        await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginSuccess, 1);
+    }
+
+    [PostgresFact]
+    public async Task TwoFactorLogin_CountResetThrows_StillSignsInAndAudits()
+    {
+        await using var database = await CreateDatabaseAsync(accessFailedCount: 1);
+
+        // Every save of the user fails, so the audit event is only saved if the edit is not left pending
+        var failure = new ConcurrentUserWriteInterceptor();
+        failure.ConflictOnNextSaves(_ => throw new InvalidOperationException("simulated database failure"),
+            saves: int.MaxValue);
+
+        var result = await SignInAsync(database,
+            sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, ValidCode, false), failure);
+
+        Assert.Equal(1, failure.Saves);
+        Assert.True(result.IsSuccess);
+        await AssertAuditCountAsync(database, AuditActions.TwoFactorLoginSuccess, 1);
+    }
+
+    [PostgresFact]
+    public async Task TwoFactorLogin_UserNoLongerPassesValidation_CountsLocksAndNotifies()
+    {
+        await using var database = await CreateDatabaseAsync(accessFailedCount: MaxAttempts - 2);
+        var recoveryCode = await CreateRecoveryCodeAsync(database);
+        await MakeUserInvalidAsync(database);
+
+        // The code is right but its use cannot be saved, so it is rejected without counting
+        await SignInAsync(database, sut => sut.CompleteTwoFactorRecoveryLoginAsync(ChallengeToken, recoveryCode, false));
+        Assert.Equal(MaxAttempts - 2, await ReadFailedCountAsync());
+
+        await SignInAsync(database, sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, "000000", false));
+        Assert.Equal(MaxAttempts - 1, await ReadFailedCountAsync());
+
+        await SignInAsync(database, sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, "000000", false));
+        await using var verify = database.CreateContext();
+        Assert.True((await verify.Users.SingleAsync()).LockoutEnd > DateTimeOffset.UtcNow);
+        await AssertOwnerNotifiedOnceAsync();
+
+        async Task<int> ReadFailedCountAsync()
+        {
+            await using var context = database.CreateContext();
+            return (await context.Users.SingleAsync()).AccessFailedCount;
+        }
+    }
+
+    [PostgresFact]
+    public async Task TwoFactorLogin_CompletedByUserWhoNoLongerPassesValidation_ClearsTheFailedAttempts()
+    {
+        await using var database = await CreateDatabaseAsync(accessFailedCount: 1);
+        await MakeUserInvalidAsync(database);
+
+        var result = await SignInAsync(database,
+            sut => sut.CompleteTwoFactorLoginAsync(ChallengeToken, ValidCode, false));
+
+        Assert.True(result.IsSuccess);
+        await using var verify = database.CreateContext();
+        Assert.Equal(0, (await verify.Users.SingleAsync()).AccessFailedCount);
+    }
+
+    /// <summary>Gives the user a name that Identity refuses, as after a change of the allowed characters.</summary>
+    private static async Task MakeUserInvalidAsync(IdentityPostgresDatabase database)
+    {
+        await using var context = database.CreateContext();
+        await context.Users.ExecuteUpdateAsync(user => user
+            .SetProperty(u => u.UserName, InvalidUserName)
+            .SetProperty(u => u.NormalizedUserName, InvalidUserName.ToUpperInvariant()));
+    }
+
+    private static async Task<string> CreateRecoveryCodeAsync(IdentityPostgresDatabase database)
+    {
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        return (await userManager.GenerateNewTwoFactorRecoveryCodesAsync(await context.Users.SingleAsync(), 2))!.First();
+    }
+
+    /// <summary>Runs one request on its own context, for a user whose authenticator app is set up.</summary>
+    private async Task<Result<T>> SignInAsync<T>(IdentityPostgresDatabase database,
+        Func<AuthenticationService, Task<Result<T>>> request, params IInterceptor[] interceptors)
+    {
+        await using var context = database.CreateContext(interceptors);
+        using var userManager = new ScriptedUserManager(context) { ValidTwoFactorCode = ValidCode };
+        var authenticator = Substitute.For<IUserTwoFactorTokenProvider<ApplicationUser>>();
+        authenticator.CanGenerateTwoFactorTokenAsync(Arg.Any<UserManager<ApplicationUser>>(), Arg.Any<ApplicationUser>())
+            .Returns(true);
+        userManager.RegisterTokenProvider(TokenOptions.DefaultAuthenticatorProvider, authenticator);
+        return await request(CreateService(userManager, context));
+    }
+
+    private Task AssertOwnerNotifiedOnceAsync() =>
+        _emailSender.Received(1).SendSafeAsync(EmailTemplateNames.AccountLocked, Arg.Any<AccountLockedModel>(), Email,
+            Arg.Any<CancellationToken>());
 
     [PostgresFact]
     public async Task Login_ParallelWrongPasswords_CountsAndAuditsEveryAttempt()
@@ -151,8 +314,7 @@ public class AuthenticationServiceConcurrencyPostgresTests
         await AssertAuditCountAsync(database, AuditActions.LoginFailure, requests);
         var metadata = await verify.AuditEvents.Select(auditEvent => auditEvent.Metadata).ToListAsync();
         Assert.Single(metadata, value => value is not null && value.Contains("lockout_triggered"));
-        await _emailSender.Received(1).SendSafeAsync(EmailTemplateNames.AccountLocked, Arg.Any<AccountLockedModel>(),
-            Email, Arg.Any<CancellationToken>());
+        await AssertOwnerNotifiedOnceAsync();
     }
 
     [PostgresFact]
@@ -229,16 +391,10 @@ public class AuthenticationServiceConcurrencyPostgresTests
     [PostgresFact]
     public async Task Login_UserNoLongerPassesValidation_CountsWrongPasswordsAndLetsTheOwnerBackIn()
     {
-        const string invalidUserName = "own er@example.com";
         await using var database = await CreateDatabaseAsync(twoFactorEnabled: false);
-        await using (var context = database.CreateContext())
-        {
-            await context.Users.ExecuteUpdateAsync(user => user
-                .SetProperty(u => u.UserName, invalidUserName)
-                .SetProperty(u => u.NormalizedUserName, invalidUserName.ToUpperInvariant()));
-        }
+        await MakeUserInvalidAsync(database);
 
-        await RunInParallelAsync(database, "Users", 1, (sut, _) => sut.Login(invalidUserName, "Wrong-Password1"));
+        await RunInParallelAsync(database, "Users", 1, (sut, _) => sut.Login(InvalidUserName, "Wrong-Password1"));
 
         await using (var verify = database.CreateContext())
         {
@@ -247,8 +403,8 @@ public class AuthenticationServiceConcurrencyPostgresTests
 
         // Identity answers the first correct password with a failure because it refuses to save the count reset,
         // which is then saved with the audit event
-        await RunInParallelAsync(database, "Users", 1, (sut, _) => sut.Login(invalidUserName, Password));
-        var second = await RunInParallelAsync(database, "Users", 1, (sut, _) => sut.Login(invalidUserName, Password));
+        await RunInParallelAsync(database, "Users", 1, (sut, _) => sut.Login(InvalidUserName, Password));
+        var second = await RunInParallelAsync(database, "Users", 1, (sut, _) => sut.Login(InvalidUserName, Password));
 
         Assert.True(second[0].Result.IsSuccess);
         await AssertAuditCountAsync(database, AuditActions.LoginFailure, 2);

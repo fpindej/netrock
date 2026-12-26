@@ -23,7 +23,7 @@ public class TwoFactorController(
     /// </summary>
     /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here</response>
     /// <response code="400">If validation fails (validation_failed)</response>
-    /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt (two_factor_invalid_code), or the user no longer exists (auth_user_not_found)</response>
+    /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_invalid_code), or the user no longer exists (auth_user_not_found)</response>
     [HttpPost("login")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(typeof(AuthenticationResponse), StatusCodes.Status200OK)]
@@ -50,7 +50,7 @@ public class TwoFactorController(
     /// </summary>
     /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here. The recovery code is used up</response>
     /// <response code="400">If validation fails (validation_failed)</response>
-    /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found)</response>
+    /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found)</response>
     [HttpPost("login/recovery")]
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     [ProducesResponseType(typeof(AuthenticationResponse), StatusCodes.Status200OK)]
