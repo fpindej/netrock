@@ -403,6 +403,98 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         Assert.Equal(sibling && conflict ? 1 : 0, parent.ReissueCount);
     }
 
+    [PostgresFact]
+    public async Task Refresh_ClaimedDuringSlowLookup_IsConcurrentEvenWhenTheReadFinishesAfterGrace()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateContext();
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        Assert.NotNull(signIn);
+        var hold = new HeldCommand("FROM auth.\"RefreshTokens\"");
+        await using var slow = database.CreateContext(hold);
+        var pending = CreateSut(slow).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+        try
+        {
+            await hold.Reached.WaitAsync(TimeSpan.FromSeconds(30));
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
+            await using var winner = database.CreateContext();
+            var rotated = await CreateSut(winner).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+            Assert.True(rotated.IsSuccess);
+            _timeProvider.Advance(_options.Jwt.RefreshToken.ReuseGracePeriod + TimeSpan.FromSeconds(1));
+        }
+        finally
+        {
+            hold.Release();
+            await pending.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+
+        Assert.True((await pending).IsSuccess);
+        await using var read = database.CreateContext();
+        Assert.Equal(1, (await read.RefreshTokens.SingleAsync(t => t.IsUsed)).ReissueCount);
+        Assert.Equal(Stamp, (await ReadUserAsync(read)).SecurityStamp);
+    }
+
+    [PostgresTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Refresh_DelayedLoser_UsesOriginalPresentationForGraceAndCurrentTimeForExpiry(
+        bool sibling, bool expiresDuringWait)
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateContext();
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        Assert.NotNull(signIn);
+        var parent = await setup.RefreshTokens.SingleAsync();
+        if (expiresDuringWait)
+        {
+            _timeProvider.Advance(parent.ExpiredAt - _timeProvider.GetUtcNow().UtcDateTime - TimeSpan.FromSeconds(2));
+        }
+
+        var presentedAt = _timeProvider.GetUtcNow();
+        if (sibling)
+        {
+            var first = await CreateSut(setup).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+            Assert.True(first.IsSuccess);
+        }
+
+        var race = new RunOnceBeforeSaveInterceptor(_ => true, async () =>
+        {
+            await using var winner = database.CreateContext();
+            var rotated = await CreateSut(winner).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+            Assert.True(rotated.IsSuccess);
+            _timeProvider.Advance(_options.Jwt.RefreshToken.ReuseGracePeriod + TimeSpan.FromSeconds(3));
+        });
+        await using var loser = database.CreateContext(race);
+        var result = await CreateSut(loser).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+
+        Assert.True(race.Ran);
+        await using var read = database.CreateContext();
+        var family = await read.RefreshTokens.ToListAsync();
+        var claimed = family.Single(t => t.Id == parent.Id);
+        Assert.Equal(presentedAt.UtcDateTime, claimed.UsedAt);
+        Assert.Equal(Stamp, (await ReadUserAsync(read)).SecurityStamp);
+        Assert.Null((await read.Set<UserSession>().SingleAsync()).RevokedAt);
+        Assert.All(family, t => Assert.False(t.IsInvalidated));
+        var competingReissues = sibling ? 1 : 0;
+        if (expiresDuringWait)
+        {
+            Assert.Equal(ErrorMessages.Auth.TokenExpired, result.Error);
+            Assert.Equal(competingReissues, claimed.ReissueCount);
+            Assert.Equal(2 + competingReissues, family.Count);
+        }
+        else
+        {
+            Assert.True(result.IsSuccess);
+            Assert.Equal(competingReissues + 1, claimed.ReissueCount);
+            Assert.Equal(3 + competingReissues, family.Count);
+            var child = family.Single(t => t.Token == HashHelper.Sha256(result.Value.RefreshToken));
+            Assert.Equal(_timeProvider.GetUtcNow().UtcDateTime, child.CreatedAt);
+            Assert.Equal(parent.ExpiredAt, child.ExpiredAt);
+        }
+    }
+
     [PostgresTheory]
     [InlineData(false)]
     [InlineData(true)]

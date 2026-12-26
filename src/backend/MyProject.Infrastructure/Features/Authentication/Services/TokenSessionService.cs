@@ -163,6 +163,9 @@ internal class TokenSessionService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.TokenMissing, ErrorType.Unauthorized);
         }
 
+        // Measure presentation once on the server. A slow query or a lost claim must
+        // not turn a timely concurrent request into a second, late presentation.
+        var presentedAt = timeProvider.GetUtcNow();
         var hashedToken = HashHelper.Sha256(refreshToken);
         var storedToken = await dbContext.RefreshTokens
             .Include(rt => rt.User)
@@ -182,7 +185,7 @@ internal class TokenSessionService(
 
         if (storedToken.IsUsed)
         {
-            return await HandleUsedTokenAsync(storedToken, useCookies);
+            return await HandleUsedTokenAsync(storedToken, useCookies, presentedAt);
         }
 
         var utcNow = timeProvider.GetUtcNow();
@@ -236,7 +239,7 @@ internal class TokenSessionService(
                 "Refresh token {TokenId} for user {TargetUserId} was claimed by a concurrent request",
                 storedToken.Id, storedToken.UserId);
 
-            return await HandleUsedTokenAsync(storedToken, useCookies);
+            return await HandleUsedTokenAsync(storedToken, useCookies, presentedAt);
         }
 
         return Result<AuthenticationOutput>.Success(CompleteIssuance(issued, useCookies));
@@ -316,9 +319,10 @@ internal class TokenSessionService(
     /// </summary>
     /// <param name="storedToken">The used token being presented.</param>
     /// <param name="useCookies">Whether cookie mode is in use.</param>
+    /// <param name="presentedAt">Server time at the start of this refresh, used only for the reuse grace window.</param>
     /// <param name="attempt">Re-decision depth after lost sibling races; bounded by <see cref="MaxDecisionAttempts"/>.</param>
     private async Task<Result<AuthenticationOutput>> HandleUsedTokenAsync(
-        RefreshToken storedToken, bool useCookies, int attempt = 1)
+        RefreshToken storedToken, bool useCookies, DateTimeOffset presentedAt, int attempt = 1)
     {
         if (attempt > MaxDecisionAttempts)
         {
@@ -329,9 +333,7 @@ internal class TokenSessionService(
             return Fail(ErrorMessages.Auth.TokenInvalidated, useCookies);
         }
 
-        var utcNow = timeProvider.GetUtcNow();
-
-        if (!IsWithinReuseGracePeriod(storedToken, utcNow))
+        if (!IsWithinReuseGracePeriod(storedToken, presentedAt))
         {
             logger.LogWarning(
                 "Refresh token reuse detected for user {TargetUserId} (token {TokenId}), revoking all sessions",
@@ -350,7 +352,7 @@ internal class TokenSessionService(
         }
 
         // A sibling never outlives the family either; at or effectively past its deadline it is expired, not stolen.
-        if (ResolveAccessTokenWindow(storedToken.ExpiredAt, utcNow) is not { } window)
+        if (ResolveAccessTokenWindow(storedToken.ExpiredAt, timeProvider.GetUtcNow()) is not { } window)
         {
             return Fail(ErrorMessages.Auth.TokenExpired, useCookies);
         }
@@ -382,7 +384,7 @@ internal class TokenSessionService(
             // Another sibling was issued concurrently (ReissueCount moved). Decide again on fresh state; this
             // recursion is bounded because ReissueCount only grows and the cap routes to revocation, and the
             // explicit attempt counter guarantees termination regardless.
-            return await HandleUsedTokenAsync(storedToken, useCookies, attempt + 1);
+            return await HandleUsedTokenAsync(storedToken, useCookies, presentedAt, attempt + 1);
         }
 
         logger.LogInformation(
@@ -421,12 +423,12 @@ internal class TokenSessionService(
     /// Returns whether a used token is still inside the reuse grace window. The window is inclusive of
     /// its upper bound: a token used exactly <c>ReuseGracePeriod</c> ago is still inside it.
     /// </summary>
-    private bool IsWithinReuseGracePeriod(RefreshToken token, DateTimeOffset utcNow)
+    private bool IsWithinReuseGracePeriod(RefreshToken token, DateTimeOffset presentedAt)
     {
         var gracePeriod = _jwtOptions.RefreshToken.ReuseGracePeriod;
         return gracePeriod > TimeSpan.Zero
             && token.UsedAt is { } usedAt
-            && utcNow.UtcDateTime - usedAt <= gracePeriod;
+            && presentedAt.UtcDateTime - usedAt <= gracePeriod;
     }
 
     /// <summary>
