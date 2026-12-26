@@ -25,6 +25,10 @@ public class AssistantStatusResponse
     public Dictionary<string, string[]>? PersonalModels { [UsedImplicitly] get; [UsedImplicitly] init; }
     /// <summary>The caller can explicitly save conversations.</summary>
     public bool HistoryEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Can inspect recurring jobs locally.</summary>
+    public bool ToolsEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Can propose and confirm changes to recurring jobs.</summary>
+    public bool ActionsEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
     /// <summary>Questions reserved for this user today.</summary>
     public int UsedToday { [UsedImplicitly] get; [UsedImplicitly] init; }
     /// <summary>Daily per-user budget.</summary>

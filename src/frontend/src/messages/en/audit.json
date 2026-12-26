@@ -116,5 +116,7 @@
 	"audit_log_actor": "By {id}",
 	"audit_log_anonymousActor": "Anonymous",
 	"serverError_failedToLoadAuditLog": "Failed to load the audit log",
-	"audit_action_assistantPersonalKeyChanged": "Personal assistant key changed"
+	"audit_action_assistantPersonalKeyChanged": "Personal assistant key changed",
+	"audit_action_assistantProposeAction": "Assistant action proposed",
+	"audit_action_assistantConfirmAction": "Assistant action confirmation"
 }

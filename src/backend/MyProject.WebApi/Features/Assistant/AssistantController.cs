@@ -16,6 +16,7 @@ namespace MyProject.WebApi.Features.Assistant;
 /// the assistant on and the caller holds <c>assistant.use</c>.
 /// </summary>
 [Tags("Assistant")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AssistantController(IAssistantService assistantService) : ApiController
 {
     /// <summary>

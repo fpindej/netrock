@@ -1,8 +1,9 @@
 {
+	"assistant_jobs_commands": "inspect jobs|check jobs|show job status",
 	"admin_assistant_requires": "Required permissions: {grants}",
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"meta_adminAssistant_title": "Assistant",
-	"meta_adminAssistant_description": "Turn the read-only help assistant on or off.",
+	"meta_adminAssistant_description": "Manage the assistant and provider connections.",
 	"nav_adminAssistant": "Assistant settings",
 	"assistant_help_title": "Assistant",
 	"assistant_help_close": "Close assistant",
@@ -119,5 +120,20 @@
 	"assistant_nav_unknown": "I couldn’t open that page. Try “Open Settings” or use workspace search.",
 	"assistant_history_cleanup": "Expired assistant chats",
 	"error_assistant_historyLimit": "Chat limit reached. Start another chat or delete an old one.",
-	"error_assistant_historyConflict": "This conversation changed. Reopen it with its original model and key source."
+	"error_assistant_historyConflict": "This conversation changed. Reopen it with its original model and key source.",
+	"assistant_jobs_privacy": "Job details stay in this panel. They aren’t sent to the model or saved in chat.",
+	"assistant_jobs_failed": "Couldn’t verify the job state. Reload to check it.",
+	"assistant_jobs_reload": "Reload jobs",
+	"assistant_jobs_pause": "Pause job",
+	"assistant_jobs_resume": "Resume job",
+	"assistant_jobs_pauseImpact": "Scheduled runs will stop until you resume this job. A run already in progress can finish.",
+	"assistant_jobs_resumeImpact": "This job will run automatically again according to its schedule.",
+	"assistant_jobs_expired": "Confirmation expired. Cancel and review the job again.",
+	"assistant_jobs_expiry": "Confirm by {date}.",
+	"assistant_jobs_confirmPause": "Confirm pause",
+	"assistant_jobs_confirmResume": "Confirm resume",
+	"assistant_jobs_truncated": "Showing the first 100 jobs.",
+	"assistant_jobs_unavailable": "Job inspection is unavailable.",
+	"error_assistant_actionStale": "The job changed. Review it again.",
+	"error_assistant_approvalInvalid": "Confirmation is no longer valid. Review the job again."
 }

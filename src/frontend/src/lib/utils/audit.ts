@@ -55,6 +55,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
 	'AdminTestOAuthProvider',
 	'AdminConfigureAssistant',
 	'AssistantPersonalKeyChanged',
+	'AssistantProposeAction',
+	'AssistantConfirmAction',
 	'AssistantUsage',
 	'AdminEnableAssistant',
 	'AdminDisableAssistant',
@@ -166,6 +168,10 @@ export function getAuditActionLabel(action: string): string {
 			return m.audit_action_adminConfigureAssistant();
 		case 'AssistantPersonalKeyChanged':
 			return m.audit_action_assistantPersonalKeyChanged();
+		case 'AssistantProposeAction':
+			return m.audit_action_assistantProposeAction();
+		case 'AssistantConfirmAction':
+			return m.audit_action_assistantConfirmAction();
 		case 'AssistantUsage':
 			return m.audit_action_assistantUsage();
 		case 'AdminEnableAssistant':
@@ -239,6 +245,8 @@ export function getAuditActionVariant(action: string): TimelineVariant {
 		case 'AdminTestOAuthProvider':
 		case 'AdminConfigureAssistant':
 		case 'AssistantPersonalKeyChanged':
+		case 'AssistantProposeAction':
+		case 'AssistantConfirmAction':
 		case 'AssistantUsage':
 		case 'AdminEnableAssistant':
 		case 'AdminDisableAssistant':

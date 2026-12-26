@@ -222,6 +222,8 @@
 		>
 			<AssistantHelp
 				{status}
+				{visible}
+				usedToday={access.usedToday}
 				{navigate}
 				{...context}
 				onClose={close}

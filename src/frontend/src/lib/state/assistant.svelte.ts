@@ -4,12 +4,19 @@ import { browserClient } from '#lib/api';
 
 /** Replacing a grant or provider catalog must also destroy any visible private transcript. */
 export function assistantPolicy(status?: AssistantStatus) {
-	return JSON.stringify([status?.historyEnabled, status?.models, status?.personalModels]);
+	return JSON.stringify([
+		status?.toolsEnabled,
+		status?.actionsEnabled,
+		status?.historyEnabled,
+		status?.models,
+		status?.personalModels
+	]);
 }
 
 /** Per authenticated layout. A denial invalidates even a later successful response from an older check. */
 export class AssistantAccess {
 	available = $state(false);
+	usedToday = $state<number>();
 	retryable = $state(false);
 	private readonly lifetime = new AbortController();
 
@@ -49,7 +56,10 @@ export class AssistantAccess {
 				this.policy && status.response.ok && this.policy !== assistantPolicy(status.data);
 			if (wrongUser || disabled || forbidden || changed) this.deny();
 			else if (!identity.response.ok || !status.response.ok) this.deny(true);
-			else return this.available;
+			else {
+				this.usedToday = status.data?.usedToday;
+				return this.available;
+			}
 		} catch {
 			// Hide all controls until a new check succeeds.
 			this.deny(true);

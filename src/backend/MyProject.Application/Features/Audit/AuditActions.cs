@@ -149,6 +149,12 @@ public static class AuditActions
     /// <summary>Personal assistant credential changed.</summary>
     public const string AssistantPersonalKeyChanged = "AssistantPersonalKeyChanged";
 
+    /// <summary>A user asked the assistant to prepare a sensitive action for explicit approval.</summary>
+    public const string AssistantProposeAction = "AssistantProposeAction";
+
+    /// <summary>A user confirmed an assistant action proposal; metadata records the outcome.</summary>
+    public const string AssistantConfirmAction = "AssistantConfirmAction";
+
     /// <summary>Admin manually triggered an immediate run of a recurring job.</summary>
     public const string AdminTriggerJob = "AdminTriggerJob";
 

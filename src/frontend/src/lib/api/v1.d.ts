@@ -642,6 +642,116 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/assistant/tools/jobs': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists recurring jobs for the assistant as safe, bounded projections.
+		 * @description Returns at most 100 jobs ordered by identifier, with schedule and state only: no arguments, background job
+		 *     ids or error text. Requires the assistant tools opt-in, an available assistant and jobs.view. Treat values as
+		 *     untrusted text.
+		 */
+		get: operations['AssistantTools_ListJobs'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assistant/tools/jobs/{jobId}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Reads one recurring job and its recent runs for the assistant.
+		 * @description Returns the job and at most 10 recent runs with status, time and duration only: no exception text or
+		 *     background job ids. Requires the assistant tools opt-in, an available assistant and jobs.view.
+		 */
+		get: operations['AssistantTools_GetJob'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assistant/tools/jobs/{jobId}/proposals': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Proposes pausing or resuming a recurring job, pending explicit confirmation.
+		 * @description Changes nothing. Issues a single-use approval token that expires after 5 minutes and is bound to the caller,
+		 *     the scope, the operation, the job, its current state and the assistant connection, and replaces the caller's
+		 *     earlier outstanding proposal. Requires the assistant actions opt-in, assistant.actions, jobs.view and
+		 *     jobs.manage. Keep the token in memory only.
+		 */
+		post: operations['AssistantTools_ProposeJobAction'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assistant/tools/actions/confirm': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Confirms a proposed job action and performs it.
+		 * @description Consumes the approval first, so it is never accepted twice, even when the action then fails. The operation
+		 *     and job must match the proposal exactly. Permissions, the assistant switch and connection, and the job's
+		 *     state are checked again. An unknown, used, expired, foreign, changed or invalidated approval gets the same
+		 *     assistant_approval_invalid response.
+		 */
+		post: operations['AssistantTools_ConfirmJobAction'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/assistant/tools/actions/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Withdraws the caller's outstanding job action proposal.
+		 * @description Idempotent: succeeds when the approval is unknown, already used or belongs to someone else, and changes
+		 *     nothing in that case. Works while the assistant is turned off.
+		 */
+		post: operations['AssistantTools_CancelJobAction'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/admin/users': {
 		parameters: {
 			query?: never;
@@ -1510,6 +1620,34 @@ export interface components {
 			 */
 			lockReason?: null | components['schemas']['RoleAssignmentLockReason'];
 		};
+		/**
+		 * @description A proposed action awaiting explicit confirmation. Show the operation, the job and the consequence, and send
+		 *     the token back only when the user confirms.
+		 */
+		AssistantActionProposalResponse: {
+			/** @description The opaque single-use approval token. Keep it in memory only; never store or log it. */
+			approvalToken: string;
+			/** @description The proposed change: Pause or Resume. */
+			operation: components['schemas']['AssistantJobOperation'];
+			/** @description The affected job. */
+			jobId: string;
+			/** @description Whether the job was paused when the action was proposed. */
+			isPaused: boolean;
+			/**
+			 * Format: date-time
+			 * @description When the approval stops being accepted.
+			 */
+			expiresAt: string;
+		};
+		/** @description The outcome of a confirmed action. */
+		AssistantActionResultResponse: {
+			/** @description The change that was made: Pause or Resume. */
+			operation: components['schemas']['AssistantJobOperation'];
+			/** @description The affected job. */
+			jobId: string;
+			/** @description Whether the job is paused now. */
+			isPaused: boolean;
+		};
 		/** @description An assistant answer with model attribution. */
 		AssistantAnswerResponse: {
 			/** @description The answer as plain text. Untrusted model output: render it as text, never as HTML or Markdown. */
@@ -1602,6 +1740,69 @@ export interface components {
 			retentionDays: number;
 			conversations: components['schemas']['AssistantConversationSummaryResponse'][];
 		};
+		/** @description The result of the job detail tool. */
+		AssistantJobDetailResponse: {
+			/** @description The job. */
+			job: components['schemas']['AssistantJobResponse'];
+			/** @description The most recent runs, newest first, at most 10. */
+			recentRuns: components['schemas']['AssistantJobRunResponse'][];
+		};
+		/** @description The bounded result of the job list tool. */
+		AssistantJobListResponse: {
+			/** @description The jobs, ordered by identifier, at most 100. */
+			jobs: components['schemas']['AssistantJobResponse'][];
+			/** @description Whether more jobs exist than were returned. */
+			truncated: boolean;
+		};
+		/** @enum {string} */
+		AssistantJobOperation: 'Pause' | 'Resume';
+		/**
+		 * @description A recurring job as an assistant tool returns it: schedule and state only, never arguments, background job ids
+		 *     or error text. Render every value as text.
+		 */
+		AssistantJobResponse: {
+			/** @description The recurring job identifier. */
+			id: string;
+			/** @description The cron schedule (the original schedule while paused). */
+			cron: string;
+			/** @description Whether the job is paused. */
+			isPaused: boolean;
+			/**
+			 * Format: date-time
+			 * @description The next scheduled run, or null.
+			 */
+			nextExecution?: null | string;
+			/**
+			 * Format: date-time
+			 * @description The last run, or null if it never ran.
+			 */
+			lastExecution?: null | string;
+			/**
+			 * @description How the latest run went: NeverRun, Running, Succeeded, Retrying, Failed or Unknown. Treat a value you do not
+			 *     know as Unknown.
+			 */
+			lastRunOutcome: components['schemas']['JobRunOutcome'];
+			/**
+			 * Format: date-time
+			 * @description When a pending retry is due, or null.
+			 */
+			nextRetryAt?: null | string;
+		};
+		/** @description One recent run of a job, without its background job id or exception text. */
+		AssistantJobRunResponse: {
+			/** @description "Succeeded" or "Failed". */
+			status: string;
+			/**
+			 * Format: date-time
+			 * @description When the run reached that state, or null.
+			 */
+			startedAt?: null | string;
+			/**
+			 * Format: int64
+			 * @description How long the run took in milliseconds, or null.
+			 */
+			durationMs?: null | number;
+		};
 		/** @description Public metadata about a personal key. The secret is never returned. */
 		AssistantPersonalKeyResponse: {
 			/** @description Server-approved provider name when saved. */
@@ -1655,6 +1856,10 @@ export interface components {
 			};
 			/** @description The caller can explicitly save conversations. */
 			historyEnabled: boolean;
+			/** @description Can inspect recurring jobs locally. */
+			toolsEnabled: boolean;
+			/** @description Can propose and confirm changes to recurring jobs. */
+			actionsEnabled: boolean;
 			/**
 			 * Format: int32
 			 * @description Questions reserved for this user today.
@@ -1763,12 +1968,26 @@ export interface components {
 			 */
 			tenantRankCeiling?: null | number;
 		};
+		/** @description Withdraws an outstanding proposal. */
+		CancelJobActionRequest: {
+			/** @description The approval token from the proposal. */
+			approvalToken?: string;
+		};
 		/** @description Represents a request to change the current user's password. */
 		ChangePasswordRequest: {
 			/** @description The user's current password for verification. */
 			currentPassword: string;
 			/** @description The new password to set for the account. */
 			newPassword: string;
+		};
+		/** @description The user's confirmation: the approval token and the exact operation and job they were shown. */
+		ConfirmJobActionRequest: {
+			/** @description The single-use approval token from the proposal. */
+			approvalToken?: string;
+			/** @description The proposed operation, unchanged. */
+			operation?: components['schemas']['AssistantJobOperation'];
+			/** @description The proposed job, unchanged. */
+			jobId?: string;
 		};
 		/** @description Request to create a new custom role. */
 		CreateRoleRequest: {
@@ -2011,6 +2230,11 @@ export interface components {
 			instance?: null | string;
 			/** @description Stable, machine-readable error code (snake_case). Use it to branch on the error or as a translation key instead of matching the human-readable detail. */
 			code?: string;
+		};
+		/** @description The change the user explicitly asked the assistant to prepare. */
+		ProposeJobActionRequest: {
+			/** @description The proposed change: Pause or Resume. */
+			operation?: components['schemas']['AssistantJobOperation'];
 		};
 		/**
 		 * @description The inclusive range of ranks the caller may give a custom role. The upper bound is one below the
@@ -4877,6 +5101,350 @@ export interface operations {
 			};
 			/** @description If the credential does not match the caller's current version (assistant_configuration_conflict) */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantTools_ListJobs: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the jobs */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantJobListResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If assistant tools are disabled, not configured or turned off (assistant_not_available) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantTools_GetJob: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The recurring job identifier */
+				jobId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the job */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantJobDetailResponse'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If assistant tools are unavailable (assistant_not_available) or the job does not exist (jobs_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantTools_ProposeJobAction: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The recurring job identifier */
+				jobId: string;
+			};
+			cookie?: never;
+		};
+		/** @description The proposed operation */
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ProposeJobActionRequest'];
+			};
+		};
+		responses: {
+			/** @description Returns the proposal */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantActionProposalResponse'];
+				};
+			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If assistant actions are unavailable (assistant_not_available) or the job does not exist (jobs_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the job is already in the requested state (assistant_action_stale) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantTools_ConfirmJobAction: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description The approval token and the proposed operation and job */
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ConfirmJobActionRequest'];
+			};
+		};
+		responses: {
+			/** @description Returns the outcome */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantActionResultResponse'];
+				};
+			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If assistant actions are unavailable (assistant_not_available) or the job no longer exists (jobs_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the approval is not valid (assistant_approval_invalid) or the job changed since the proposal (assistant_action_stale) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantTools_CancelJobAction: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** @description The approval token */
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CancelJobActionRequest'];
+			};
+		};
+		responses: {
+			/** @description The proposal is withdrawn or no longer exists */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If validation fails (validation_failed) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated (auth_not_authenticated) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request is outside a supported scope (assistant_not_available) */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
