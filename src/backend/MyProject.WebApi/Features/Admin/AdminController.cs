@@ -208,6 +208,80 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     }
 
     /// <summary>
+    /// Assigns a role to a user by the role's stable ID.
+    /// </summary>
+    /// <remarks>
+    /// Enforces the same rules as assigning by name: the caller must outrank the target user, can only
+    /// assign roles below their own rank and must hold every permission the role grants. The role is
+    /// matched by ID only, so renaming it never changes which role this request targets.
+    /// </remarks>
+    /// <param name="id">The user ID</param>
+    /// <param name="roleId">The ID of the role to assign</param>
+    /// <returns>No content on success</returns>
+    /// <response code="204">Role assigned successfully</response>
+    /// <response code="400">If the caller does not outrank the user (admin_hierarchy_insufficient), the role is at or above the caller's rank (admin_role_assign_above_rank), the user already has the role (admin_role_already_assigned), the role has a rank above 0 and the user has no verified email (admin_email_verification_required), or the assignment failed, also when the role changed concurrently (admin_role_assign_failed)</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (admin_role_assign_escalation)</response>
+    /// <response code="404">If no user has this ID (admin_user_not_found) or no role has this ID (admin_role_not_found)</response>
+    [HttpPut("users/{id:guid}/role-assignments/{roleId:guid}")]
+    [RequirePermission(AppPermissions.Users.AssignRoles)]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> AssignRoleById(Guid id, Guid roleId, CancellationToken cancellationToken)
+    {
+        var callerUserId = userContext.AuthenticatedUserId;
+        var result = await adminService.AssignRoleByIdAsync(callerUserId, id, roleId, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Removes a role from a user by the role's stable ID.
+    /// </summary>
+    /// <remarks>
+    /// Enforces the same rules as removing by name: the caller must outrank the target user, cannot remove
+    /// roles at or above their own rank or their own roles, and the last platform operator keeps the role.
+    /// The role is matched by ID only, so renaming it never changes which role this request targets.
+    /// </remarks>
+    /// <param name="id">The user ID</param>
+    /// <param name="roleId">The ID of the role to remove</param>
+    /// <returns>No content on success</returns>
+    /// <response code="204">Role removed successfully</response>
+    /// <response code="400">If the user is the caller (admin_role_self_remove), the caller does not outrank the user (admin_hierarchy_insufficient), the role is at or above the caller's rank (admin_role_remove_above_rank), the user does not have the role (admin_role_not_assigned), removing it would leave no platform operator (admin_last_role_holder), or the removal failed (admin_role_remove_failed)</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
+    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
+    /// <response code="404">If no user has this ID (admin_user_not_found) or no role has this ID (admin_role_not_found)</response>
+    [HttpDelete("users/{id:guid}/role-assignments/{roleId:guid}")]
+    [RequirePermission(AppPermissions.Users.AssignRoles)]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> RemoveRoleById(Guid id, Guid roleId, CancellationToken cancellationToken)
+    {
+        var callerUserId = userContext.AuthenticatedUserId;
+        var result = await adminService.RemoveRoleByIdAsync(callerUserId, id, roleId, cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
+        return NoContent();
+    }
+
+    /// <summary>
     /// Locks a user account, preventing login.
     /// </summary>
     /// <remarks>

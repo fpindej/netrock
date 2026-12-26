@@ -664,6 +664,197 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
     #endregion
 
+    #region AssignRoleById
+
+    [Fact]
+    public async Task AssignRoleById_WithPermission_PassesBothIdsAndReturns204()
+    {
+        var userId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        _factory.AdminService.AssignRoleByIdAsync(
+                Arg.Any<Guid>(), userId, roleId, Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
+                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await _factory.AdminService.Received(1).AssignRoleByIdAsync(
+            Arg.Any<Guid>(), userId, roleId, Arg.Any<CancellationToken>());
+        await _factory.AdminService.DidNotReceive().AssignRoleAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<AssignRoleInput>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AssignRoleById_Unauthenticated_Returns401()
+    {
+        var response = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put,
+            $"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{Guid.NewGuid()}"));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AssignRoleById_WithoutPermission_Returns403()
+    {
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{Guid.NewGuid()}",
+                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await _factory.AdminService.DidNotReceive().AssignRoleByIdAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("User")]
+    [InlineData("not-a-guid")]
+    public async Task AssignRoleById_RoleSegmentNotAGuid_Returns404WithoutCallingTheService(string roleSegment)
+    {
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{roleSegment}",
+                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await _factory.AdminService.DidNotReceive().AssignRoleByIdAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await _factory.AdminService.DidNotReceive().AssignRoleAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<AssignRoleInput>(), Arg.Any<CancellationToken>());
+    }
+
+    public static TheoryData<string, ErrorType, int> AssignRoleByIdFailures() => new()
+    {
+        { ErrorMessages.Admin.RoleNotFound.Code, ErrorType.NotFound, 404 },
+        { ErrorMessages.Admin.UserNotFound.Code, ErrorType.NotFound, 404 },
+        { ErrorMessages.Admin.HierarchyInsufficient.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.RoleAssignAboveRank.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.RoleAlreadyAssigned.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.EmailVerificationRequired.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.RoleAssignFailed.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.RoleAssignEscalation.Code, ErrorType.Forbidden, 403 }
+    };
+
+    [Theory]
+    [MemberData(nameof(AssignRoleByIdFailures))]
+    public async Task AssignRoleById_ServiceFailure_ReturnsProblemDetails(string code, ErrorType errorType,
+        int status)
+    {
+        var error = AdminErrorByCode(code);
+        var userId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        _factory.AdminService.AssignRoleByIdAsync(Arg.Any<Guid>(), userId, roleId, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(error, errorType));
+
+        var response = await _client.SendAsync(
+            Put($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
+                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+
+        Assert.Equal(status, (int)response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, status, error);
+    }
+
+    #endregion
+
+    #region RemoveRoleById
+
+    [Fact]
+    public async Task RemoveRoleById_WithPermission_PassesBothIdsAndReturns204()
+    {
+        var userId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        _factory.AdminService.RemoveRoleByIdAsync(
+                Arg.Any<Guid>(), userId, roleId, Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+
+        var response = await _client.SendAsync(
+            Delete($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
+                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        await _factory.AdminService.Received(1).RemoveRoleByIdAsync(
+            Arg.Any<Guid>(), userId, roleId, Arg.Any<CancellationToken>());
+        await _factory.AdminService.DidNotReceive().RemoveRoleAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RemoveRoleById_Unauthenticated_Returns401()
+    {
+        var response = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Delete,
+            $"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{Guid.NewGuid()}"));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RemoveRoleById_WithoutPermission_Returns403()
+    {
+        var response = await _client.SendAsync(
+            Delete($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{Guid.NewGuid()}",
+                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Roles.View)));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        await _factory.AdminService.DidNotReceive().RemoveRoleByIdAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("User")]
+    [InlineData("not-a-guid")]
+    public async Task RemoveRoleById_RoleSegmentNotAGuid_Returns404WithoutCallingTheService(string roleSegment)
+    {
+        var response = await _client.SendAsync(
+            Delete($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{roleSegment}",
+                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await _factory.AdminService.DidNotReceive().RemoveRoleByIdAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        await _factory.AdminService.DidNotReceive().RemoveRoleAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    public static TheoryData<string, ErrorType, int> RemoveRoleByIdFailures() => new()
+    {
+        { ErrorMessages.Admin.RoleNotFound.Code, ErrorType.NotFound, 404 },
+        { ErrorMessages.Admin.UserNotFound.Code, ErrorType.NotFound, 404 },
+        { ErrorMessages.Admin.RoleSelfRemove.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.HierarchyInsufficient.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.RoleRemoveAboveRank.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.RoleNotAssigned.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.LastRoleHolder.Code, ErrorType.Validation, 400 },
+        { ErrorMessages.Admin.RoleRemoveFailed.Code, ErrorType.Validation, 400 }
+    };
+
+    [Theory]
+    [MemberData(nameof(RemoveRoleByIdFailures))]
+    public async Task RemoveRoleById_ServiceFailure_ReturnsProblemDetails(string code, ErrorType errorType,
+        int status)
+    {
+        var error = AdminErrorByCode(code);
+        var userId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        _factory.AdminService.RemoveRoleByIdAsync(Arg.Any<Guid>(), userId, roleId, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(error, errorType));
+
+        var response = await _client.SendAsync(
+            Delete($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
+                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+
+        Assert.Equal(status, (int)response.StatusCode);
+        await ProblemDetailsAssert.MatchesAsync(response, status, error);
+    }
+
+    /// <summary>Finds the <see cref="ErrorMessages.Admin"/> entry with this wire code.</summary>
+    private static Error AdminErrorByCode(string code) =>
+        typeof(ErrorMessages.Admin).GetFields()
+            .Select(field => field.GetValue(null))
+            .OfType<Error>()
+            .Single(error => error.Code == code);
+
+    #endregion
+
     #region LockUser
 
     [Fact]

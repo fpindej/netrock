@@ -26,14 +26,14 @@
 
 	let isRemovingRole = $state<string | null>(null);
 
-	async function removeRole(role: string) {
+	async function removeRole(roleId: string) {
 		const succeeded = await runAccessAction(
 			() =>
-				browserClient.DELETE('/api/v1/admin/users/{id}/roles/{role}', {
-					params: { path: { id: user.id, role } }
+				browserClient.DELETE('/api/v1/admin/users/{id}/role-assignments/{roleId}', {
+					params: { path: { id: user.id, roleId } }
 				}),
 			{
-				setBusy: (busy) => (isRemovingRole = busy ? role : null),
+				setBusy: (busy) => (isRemovingRole = busy ? roleId : null),
 				cooldown,
 				fallback: m.admin_userDetail_roleRemoveError()
 			}
@@ -60,7 +60,7 @@
 				{#each assignment.currentRoles as role (role.id)}
 					<CurrentRoleRow
 						{role}
-						removing={isRemovingRole === role.name}
+						removing={isRemovingRole === role.id}
 						disabled={isRemovingRole !== null || cooldown.active}
 						onremove={removeRole}
 					/>

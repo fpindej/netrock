@@ -75,6 +75,20 @@ public interface IAdminService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Assigns a role, identified by its stable id, to a user. Enforces exactly the rules of
+    /// <see cref="AssignRoleAsync"/>; the role is resolved once by id and every check and the write
+    /// key on that id, so a concurrent rename can never redirect the assignment to another role.
+    /// </summary>
+    /// <param name="callerUserId">The ID of the admin performing the action.</param>
+    /// <param name="userId">The target user ID.</param>
+    /// <param name="roleId">The ID of the role to assign.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Success, a not-found failure when no role has this id, or the failures of
+    /// <see cref="AssignRoleAsync"/>.</returns>
+    Task<Result> AssignRoleByIdAsync(Guid callerUserId, Guid userId, Guid roleId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Removes a role from a user. The caller must have a strictly higher role rank than the target user,
     /// and cannot remove roles at or above their own rank.
     /// </summary>
@@ -84,6 +98,20 @@ public interface IAdminService
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>Success or failure with an error message.</returns>
     Task<Result> RemoveRoleAsync(Guid callerUserId, Guid userId, string role,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes a role, identified by its stable id, from a user. Enforces exactly the rules of
+    /// <see cref="RemoveRoleAsync"/>, including the platform-operator lockout guard; the role is
+    /// resolved once by id and every check and the delete key on that id.
+    /// </summary>
+    /// <param name="callerUserId">The ID of the admin performing the action.</param>
+    /// <param name="userId">The target user ID.</param>
+    /// <param name="roleId">The ID of the role to remove.</param>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>Success, a not-found failure when no role has this id, or the failures of
+    /// <see cref="RemoveRoleAsync"/>.</returns>
+    Task<Result> RemoveRoleByIdAsync(Guid callerUserId, Guid userId, Guid roleId,
         CancellationToken cancellationToken = default);
 
     /// <summary>

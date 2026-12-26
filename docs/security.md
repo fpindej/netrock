@@ -410,7 +410,7 @@ On top of the [error code table](#authorization-error-codes):
 
 - **Description-only edits** of a role you hold skip the level and permission checks; renames and rank changes never do.
 - **A role at the lowest level** needs only `roles.manage` to create, because it grants nothing.
-- **Assignment and re-rank race.** Assigning a custom role writes its concurrency stamp, so a concurrent assignment and re-rank cannot both succeed and an unverified user cannot slip past the check.
+- **Concurrent role changes.** An admin assignment writes the role's concurrency stamp with the grant. A change to rank or permissions after the checks forces the administrator to retry. This includes permission changes to built-in roles.
 - **Rank is never cached.** It is read from the database on every request and lives in no token, so a rank change rotates no stamps and applies on the next request.
 - **System roles** (`IsSystem`) cannot be deleted or renamed; the Superuser's permission set cannot be edited.
 - You cannot grant a permission you do not hold.
@@ -428,6 +428,8 @@ On top of the [error code table](#authorization-error-codes):
 - **Known limitation.** A rank set by role create or update is not serializable and can interleave with a move; when it changes a role the move does not write, the two may end up on one level. Each change still passes every rule on its own, so no one gains authority they could not already grant.
 
 ### User role-assignment read model
+
+Use the returned role ID in `PUT` or `DELETE /api/v1/admin/users/{id}/role-assignments/{roleId}`. Both require `users.assign_roles` and take no body. Names can change between viewing the list and submitting a change. The older name routes resolve the current name once and then use the same ID-based checks and writes. Assignment audit metadata includes the role ID and the name observed at lookup.
 
 `GET /api/v1/admin/users/{id}/role-assignment` (`users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the caller's and the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
 

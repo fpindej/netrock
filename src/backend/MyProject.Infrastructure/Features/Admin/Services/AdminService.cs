@@ -116,6 +116,59 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.RoleNotFound);
         }
 
+        return await AssignResolvedRoleAsync(callerUserId, userId, role, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> AssignRoleByIdAsync(Guid callerUserId, Guid userId, Guid roleId,
+        CancellationToken cancellationToken = default)
+    {
+        var role = await roleManager.FindByIdAsync(roleId.ToString());
+        if (role is null)
+        {
+            return Result.Failure(ErrorMessages.Admin.RoleNotFound, ErrorType.NotFound);
+        }
+
+        return await AssignResolvedRoleAsync(callerUserId, userId, role, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> RemoveRoleAsync(Guid callerUserId, Guid userId, string role,
+        CancellationToken cancellationToken = default)
+    {
+        var roleEntity = await roleManager.FindByNameAsync(role);
+        if (roleEntity is null)
+        {
+            return Result.Failure(ErrorMessages.Admin.RoleNotFound);
+        }
+
+        return await RemoveResolvedRoleAsync(callerUserId, userId, roleEntity, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> RemoveRoleByIdAsync(Guid callerUserId, Guid userId, Guid roleId,
+        CancellationToken cancellationToken = default)
+    {
+        var role = await roleManager.FindByIdAsync(roleId.ToString());
+        if (role is null)
+        {
+            return Result.Failure(ErrorMessages.Admin.RoleNotFound, ErrorType.NotFound);
+        }
+
+        return await RemoveResolvedRoleAsync(callerUserId, userId, role, cancellationToken);
+    }
+
+    /// <summary>
+    /// Assigns an already resolved role to a user. Every check and the write key on the role's id,
+    /// never its name: a custom role can be renamed at runtime, and Identity's name-based
+    /// <c>AddToRoleAsync</c> resolves the name again inside the store, where a concurrent rename could
+    /// make it find no role or a different one. The assignment row is staged by
+    /// <c>(UserId, RoleId)</c> and saved by <see cref="UserManager{TUser}.UpdateAsync"/>, which also
+    /// checks and rotates the user's concurrency stamp exactly as <c>AddToRoleAsync</c> does.
+    /// </summary>
+    private async Task<Result> AssignResolvedRoleAsync(Guid callerUserId, Guid userId, ApplicationRole role,
+        CancellationToken cancellationToken)
+    {
         var user = await userManager.FindByIdAsync(userId.ToString());
 
         if (user is null)
@@ -144,7 +197,7 @@ internal class AdminService(
             return escalationResult;
         }
 
-        if (await userManager.IsInRoleAsync(user, input.Role))
+        if (await HoldsRoleAsync(userId, role.Id, cancellationToken))
         {
             return Result.Failure(ErrorMessages.Admin.RoleAlreadyAssigned);
         }
@@ -156,24 +209,33 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.EmailVerificationRequired);
         }
 
-        if (!role.IsSystem)
-        {
-            // The rank and email checks above read a custom role's rank, which can change at runtime
-            // (RoleManagementService.UpdateRoleAsync). A new concurrency stamp on the tracked role is
-            // saved with the assignment, so a concurrent re-rank, which saves against the stamp it
-            // read, either sees this holder or fails on the stamp, and an assignment racing a
-            // committed re-rank fails here on the stale stamp instead. Without it a role raised to or
-            // above the caller's rank, or above 0 for an unverified user, could still be handed out.
-            // A system role's rank is fixed, so its assignments need no stamp and never conflict.
-            role.ConcurrencyStamp = Guid.NewGuid().ToString();
-        }
+        // Save the role stamp with the assignment. Even a built-in role with a fixed rank
+        // can gain permissions between the escalation check and this write. A concurrent
+        // change must invalidate the checked grant and require a fresh decision.
+        role.ConcurrencyStamp = Guid.NewGuid().ToString();
 
-        var result = await userManager.AddToRoleAsync(user, input.Role);
+        var assignment = new IdentityUserRole<Guid> { UserId = userId, RoleId = role.Id };
+        dbContext.UserRoles.Add(assignment);
+
+        IdentityResult result;
+        try
+        {
+            result = await userManager.UpdateAsync(user);
+        }
+        catch (DbUpdateException ex)
+        {
+            // A concurrent identical assignment (primary key) or a vanished user or role (foreign
+            // key); stale user and role stamps surface as a failed IdentityResult instead
+            dbContext.Entry(assignment).State = EntityState.Detached;
+            logger.LogWarning(ex, "Saving role '{RoleId}' for user '{TargetUserId}' failed", role.Id, userId);
+            return Result.Failure(ErrorMessages.Admin.RoleAssignFailed);
+        }
 
         if (!result.Succeeded)
         {
-            logger.LogWarning("AddToRoleAsync failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", result.Errors.Select(e => e.Code)));
+            dbContext.Entry(assignment).State = EntityState.Detached;
+            logger.LogWarning("Assigning role '{RoleId}' failed for user '{TargetUserId}': {Errors}",
+                role.Id, userId, string.Join(", ", result.Errors.Select(e => e.Code)));
             return Result.Failure(ErrorMessages.Admin.RoleAssignFailed);
         }
 
@@ -181,7 +243,7 @@ internal class AdminService(
         // event is written first (LogAsync never throws)
         await auditService.LogAsync(AuditActions.AdminAssignRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
-            metadata: JsonSerializer.Serialize(new { role = input.Role }), ct: CancellationToken.None);
+            metadata: JsonSerializer.Serialize(new { role = role.Name, roleId = role.Id }), ct: CancellationToken.None);
         logger.LogInformation("Role '{RoleId}' assigned to user '{TargetUserId}' by admin '{CallerUserId}'",
             role.Id, userId, callerUserId);
 
@@ -190,16 +252,16 @@ internal class AdminService(
         return Result.Success();
     }
 
-    /// <inheritdoc />
-    public async Task<Result> RemoveRoleAsync(Guid callerUserId, Guid userId, string role,
-        CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Removes an already resolved role from a user. The membership checks and the delete key on the
+    /// role's id, never its name, so a concurrent rename cannot redirect the removal to another role
+    /// (a removal writes no role stamp that would catch it). The assignment row is deleted by
+    /// <c>(UserId, RoleId)</c> and saved by <see cref="UserManager{TUser}.UpdateAsync"/>, which also
+    /// checks and rotates the user's concurrency stamp exactly as <c>RemoveFromRoleAsync</c> does.
+    /// </summary>
+    private async Task<Result> RemoveResolvedRoleAsync(Guid callerUserId, Guid userId, ApplicationRole role,
+        CancellationToken cancellationToken)
     {
-        var roleEntity = await roleManager.FindByNameAsync(role);
-        if (roleEntity is null)
-        {
-            return Result.Failure(ErrorMessages.Admin.RoleNotFound);
-        }
-
         var user = await userManager.FindByIdAsync(userId.ToString());
 
         if (user is null)
@@ -212,21 +274,7 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.RoleSelfRemove);
         }
 
-        var hierarchyResult = await EnforceHierarchyAsync(callerUserId, user, cancellationToken);
-        if (!hierarchyResult.IsSuccess)
-        {
-            return hierarchyResult;
-        }
-
-        if (UserAssignmentAuthority.EvaluateRoleRank(hierarchyResult.Value, roleEntity.Rank) is not null)
-        {
-            return Result.Failure(ErrorMessages.Admin.RoleRemoveAboveRank);
-        }
-
-        if (!await userManager.IsInRoleAsync(user, role))
-        {
-            return Result.Failure(ErrorMessages.Admin.RoleNotAssigned);
-        }
+        var roleId = role.Id;
 
         // Lockout invariant: removing this one assignment may not leave zero platform
         // operators (a user holding two operator roles may still drop one). Startup validation
@@ -266,8 +314,9 @@ internal class AdminService(
                 user = reloaded;
 
                 // A lost commit acknowledgement can trigger a retry after the removal was saved
-                if (commitAttempted && !await userManager.IsInRoleAsync(user, role))
+                if (commitAttempted && !await HoldsRoleAsync(userId, roleId, cancellationToken))
                 {
+                    removalResult = Result.Success();
                     return;
                 }
             }
@@ -278,7 +327,30 @@ internal class AdminService(
                 ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
                 : await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-            var operatorCapture = await platformOperatorGuard.CaptureForRoleRemovalAsync(userId, roleEntity.Id,
+            // Re-evaluate the caller and target inside every serializable attempt. The target's
+            // current rank includes the assigned role even if it changed after the initial lookup.
+            var hierarchy = await EnforceHierarchyAsync(callerUserId, user, cancellationToken);
+            if (!hierarchy.IsSuccess)
+            {
+                removalResult = hierarchy;
+                return;
+            }
+
+            if (UserAssignmentAuthority.EvaluateRoleRank(hierarchy.Value, role.Rank) is not null)
+            {
+                removalResult = Result.Failure(ErrorMessages.Admin.RoleRemoveAboveRank);
+                return;
+            }
+
+            var assignment = await dbContext.UserRoles
+                .SingleOrDefaultAsync(ur => ur.UserId == userId && ur.RoleId == roleId, cancellationToken);
+            if (assignment is null)
+            {
+                removalResult = Result.Failure(ErrorMessages.Admin.RoleNotAssigned);
+                return;
+            }
+
+            var operatorCapture = await platformOperatorGuard.CaptureForRoleRemovalAsync(userId, roleId,
                 ErrorMessages.Admin.LastRoleHolder, cancellationToken);
             if (operatorCapture.IsFailure)
             {
@@ -286,11 +358,13 @@ internal class AdminService(
                 return;
             }
 
-            var result = await userManager.RemoveFromRoleAsync(user, role);
+            dbContext.UserRoles.Remove(assignment);
+            var result = await userManager.UpdateAsync(user);
             if (!result.Succeeded)
             {
-                logger.LogWarning("RemoveFromRoleAsync failed for user '{TargetUserId}': {Errors}",
-                    userId, string.Join(", ", result.Errors.Select(e => e.Code)));
+                dbContext.Entry(assignment).State = EntityState.Unchanged;
+                logger.LogWarning("Removing role '{RoleId}' failed for user '{TargetUserId}': {Errors}",
+                    roleId, userId, string.Join(", ", result.Errors.Select(e => e.Code)));
                 removalResult = Result.Failure(ErrorMessages.Admin.RoleRemoveFailed);
                 return;
             }
@@ -316,14 +390,20 @@ internal class AdminService(
         // event is written first (LogAsync never throws)
         await auditService.LogAsync(AuditActions.AdminRemoveRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
-            metadata: JsonSerializer.Serialize(new { role }), ct: CancellationToken.None);
+            metadata: JsonSerializer.Serialize(new { role = role.Name, roleId = role.Id }), ct: CancellationToken.None);
         logger.LogInformation("Role '{RoleId}' removed from user '{TargetUserId}' by admin '{CallerUserId}'",
-            roleEntity.Id, userId, callerUserId);
+            roleId, userId, callerUserId);
 
         await RefreshUserAuthorityAsync(userId);
 
         return Result.Success();
     }
+
+    /// <summary>
+    /// Whether the user holds the role, matched by role id so a rename never changes the answer.
+    /// </summary>
+    private Task<bool> HoldsRoleAsync(Guid userId, Guid roleId, CancellationToken cancellationToken)
+        => dbContext.UserRoles.AnyAsync(ur => ur.UserId == userId && ur.RoleId == roleId, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Result> LockUserAsync(Guid callerUserId, Guid userId,
