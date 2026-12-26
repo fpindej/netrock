@@ -411,6 +411,7 @@
 	"admin_userDetail_roleRemoveSelf": "Vlastnímu účtu nemůžete odebrat roli.",
 	"admin_userDetail_lockSelf": "Vlastní účet nemůžete zamknout.",
 	"admin_userDetail_deleteSelf": "Vlastní účet zde nemůžete smazat.",
+	"admin_userDetail_deleteWorkspaceOwner": "Tento uživatel vlastní pracovní prostor. Před smazáním účtu převeďte jeho vlastnictví na jiného uživatele.",
 	"admin_userDetail_deleteLastSuperuser": "Tohoto uživatele nelze smazat, protože je posledním uživatelem s rolí Superuser.",
 	"admin_userDetail_roleAlreadyAssigned": "Uživatel již tuto roli má.",
 	"admin_userDetail_roleNotAssigned": "Uživatel tuto roli nemá.",

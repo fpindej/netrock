@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using MyProject.Application.Caching.Constants;
@@ -20,6 +21,7 @@ using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using MyProject.Infrastructure.Tenancy;
+using MyProject.Infrastructure.Tenancy.Directory;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -108,7 +110,7 @@ public class UserServiceTests : IDisposable
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"), request.Token);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AccountDeletion);
+        Assert.Equal(AuditActions.AccountDeletion, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), CancellationToken.None);
         await _fileStorageService.Received(1).DeleteAsync($"avatars/{_userId}.webp", CancellationToken.None);
     }
@@ -280,13 +282,11 @@ public class UserServiceTests : IDisposable
         var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AccountDeletion,
-            userId: _userId,
-            targetEntityType: Arg.Any<string?>(),
-            targetEntityId: Arg.Any<Guid?>(),
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        var audit = Assert.Single(await _dbContext.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AccountDeletion, audit.Action);
+        Assert.Equal(_userId, audit.UserId);
+        Assert.Null(audit.TargetEntityId);
+        Assert.Null(audit.TargetEntityType);
     }
 
     [Fact]
@@ -330,6 +330,74 @@ public class UserServiceTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.User.LastPlatformOperatorCannotDelete, result.Error);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_WorkspaceOwner_ReturnsFailureWithoutDeleting()
+    {
+        var user = ArrangeDeletableUser();
+        var tenant = Guid.NewGuid();
+        SeedMembership(tenant, _userId, owner: true);
+        SeedMembership(tenant, Guid.NewGuid(), owner: true);
+
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
+
+        Assert.Equal(ErrorMessages.User.WorkspaceOwnerCannotDelete, result.Error);
+        await _userManager.DidNotReceive().DeleteAsync(user);
+        Assert.Equal(2, await _dbContext.Set<WorkspaceMembership>().CountAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAccount_LastSuperuserWhoOwnsWorkspace_ReportsOperatorGuardFirst()
+    {
+        ArrangeDeletableUser();
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        SeedMembership(Guid.NewGuid(), _userId, owner: true);
+
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
+
+        Assert.Equal(ErrorMessages.User.LastPlatformOperatorCannotDelete, result.Error);
+    }
+
+    [Fact]
+    public async Task DeleteAccount_WorkspaceMember_RemovesOnlyOwnMembershipsBeforeDeleting()
+    {
+        var user = ArrangeDeletableUser();
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        var other = Guid.NewGuid();
+        SeedMembership(first, _userId, owner: false);
+        SeedMembership(second, _userId, owner: false);
+        SeedMembership(first, other, owner: true);
+        var remainingWhenDeleted = -1;
+        _userManager.DeleteAsync(user).Returns(_ =>
+        {
+            remainingWhenDeleted = _dbContext.Set<WorkspaceMembership>().Count(m => m.UserId == _userId);
+            return Task.FromResult(IdentityResult.Success);
+        });
+
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, remainingWhenDeleted);
+        var remaining = Assert.Single(await _dbContext.Set<WorkspaceMembership>().ToListAsync());
+        Assert.Equal(other, remaining.UserId);
+        Assert.True(remaining.IsOwner);
+    }
+
+    private ApplicationUser ArrangeDeletableUser()
+    {
+        var user = new ApplicationUser { Id = _userId, UserName = "member@example.com" };
+        _userContext.UserId.Returns(_userId);
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
+        _userManager.CheckPasswordAsync(user, "correct").Returns(true);
+        _userManager.DeleteAsync(user).Returns(IdentityResult.Success);
+        return user;
+    }
+
+    private void SeedMembership(Guid tenantId, Guid userId, bool owner)
+    {
+        _dbContext.Add(new WorkspaceMembership { TenantId = tenantId, Id = Guid.NewGuid(), UserId = userId, IsOwner = owner });
+        _dbContext.SaveChanges();
     }
 
     [Fact]
@@ -382,13 +450,7 @@ public class UserServiceTests : IDisposable
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.User.DeleteFailed, result.Error);
 
-        await _auditService.DidNotReceive().LogAsync(
-            AuditActions.AccountDeletion,
-            userId: Arg.Any<Guid?>(),
-            targetEntityType: Arg.Any<string?>(),
-            targetEntityId: Arg.Any<Guid?>(),
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        Assert.Empty(await _dbContext.AuditEvents.ToListAsync());
         await _fileStorageService.DidNotReceive()
             .DeleteAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         _cookieService.DidNotReceive().DeleteCookie(Arg.Any<string>());

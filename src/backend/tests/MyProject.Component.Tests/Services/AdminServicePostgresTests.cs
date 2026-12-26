@@ -21,6 +21,7 @@ using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Persistence.Interceptors;
+using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -312,7 +313,295 @@ public class AdminServicePostgresTests
         interruption.AssertHappened();
         await using var verify = database.CreateContext();
         Assert.False(await verify.Users.AnyAsync(user => user.Id == target.Id));
-        await AssertAuditCountAsync(1, AuditActions.AdminDeleteUser);
+        var audit = Assert.Single(await verify.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AdminDeleteUser, audit.Action);
+        Assert.Equal(_callerId, audit.UserId);
+        Assert.Equal(target.Id, audit.TargetEntityId);
+        Assert.Equal(AuditTargetTypes.User, audit.TargetEntityType);
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_AnotherRequestDeletedAfterRollback_DoesNotClaimSuccess()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var setup = database.CreateContext();
+        var target = await SeedCallerAndTargetAsync(database, setup);
+        var interruption = new RollbackBeforeCommitInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            Assert.Equal(1, await other.Users.Where(u => u.Id == target.Id).ExecuteDeleteAsync());
+        });
+        await using var context = database.CreateContext(interruption);
+        using var userManager = new ScriptedUserManager(context);
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.Equal(ErrorMessages.Admin.UserNotFound, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_AuditRejected_RollsBackAccountMembershipAndAssignment()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await SeedWorkspaceAsync(database, Guid.NewGuid(), (target.Id, false));
+        await context.Database.ExecuteSqlRawAsync("""ALTER TABLE audit."AuditEvents" ADD CHECK (false)""");
+
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id));
+
+        Assert.False(context.ChangeTracker.HasChanges());
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        var member = await verify.Set<WorkspaceMembership>().SingleAsync();
+        Assert.Equal(target.Id, member.UserId);
+        Assert.Equal(member.Id, (await verify.Set<WorkspaceRoleAssignment>().SingleAsync()).MembershipId);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_WorkspaceOwner_RejectsAndKeepsAccountAndMemberships()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+        await SeedWorkspaceAsync(database, first, (target.Id, true));
+        await SeedWorkspaceAsync(database, second, (target.Id, false));
+        await context.Set<Workspace>().Where(w => w.Id == first)
+            .ExecuteUpdateAsync(s => s.SetProperty(w => w.Status, WorkspaceStatus.Suspended));
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.Equal(ErrorMessages.Admin.WorkspaceOwnerCannotDelete, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(user => user.Id == target.Id));
+        Assert.Equal(2, await verify.Set<WorkspaceMembership>().CountAsync(m => m.UserId == target.Id));
+        Assert.Equal(2, await verify.Set<WorkspaceRoleAssignment>().CountAsync());
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_Member_RemovesOnlyTheirMembershipsAndGrants()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var (first, second, unrelated) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await SeedWorkspaceAsync(database, first, (_callerId, true), (target.Id, false));
+        await SeedWorkspaceAsync(database, second, (target.Id, false));
+        await SeedWorkspaceAsync(database, unrelated, (_callerId, true));
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.True(result.IsSuccess);
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.Users.AnyAsync(user => user.Id == target.Id));
+        var memberships = await verify.Set<WorkspaceMembership>().ToListAsync();
+        Assert.Equal(2, memberships.Count);
+        Assert.All(memberships, m => Assert.True(m.UserId == _callerId && m.IsOwner));
+        var assignments = await verify.Set<WorkspaceRoleAssignment>().ToListAsync();
+        Assert.Equal(memberships.Select(m => m.Id).Order(), assignments.Select(a => a.MembershipId).Order());
+        Assert.Equal(3, await verify.Set<Workspace>().CountAsync());
+        Assert.Equal(3, await verify.Set<WorkspaceRole>().CountAsync());
+        var audit = Assert.Single(await verify.AuditEvents.ToListAsync());
+        Assert.Equal(AuditActions.AdminDeleteUser, audit.Action);
+        Assert.Equal(_callerId, audit.UserId);
+        Assert.Equal(target.Id, audit.TargetEntityId);
+        Assert.Equal(AuditTargetTypes.User, audit.TargetEntityType);
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_StaleAccount_RollsBackMembershipAndRoleDeletion()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var workspace = Guid.NewGuid();
+        await SeedWorkspaceAsync(database, workspace, (target.Id, false));
+
+        // Identity still tracks the old stamp. Its guarded delete fails after the
+        // membership and cascading role assignment deletes have run in PostgreSQL.
+        await using var editor = database.CreateContext();
+        await editor.Users.Where(u => u.Id == target.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.ConcurrencyStamp, "changed"));
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.Equal(ErrorMessages.Admin.DeleteFailed, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        var member = await verify.Set<WorkspaceMembership>().SingleAsync();
+        Assert.Equal(target.Id, member.UserId);
+        Assert.Equal(member.Id, (await verify.Set<WorkspaceRoleAssignment>().SingleAsync()).MembershipId);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_RepeatedMembershipConflict_StopsAfterThreeAttemptsWithCleanTracker()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await SeedWorkspaceAsync(database, Guid.NewGuid(), (target.Id, false));
+        // Sequence increments survive rollback. Fail each attempt with the same constraint
+        // PostgreSQL reports for the concurrent insert exercised below.
+        await context.Database.ExecuteSqlRawAsync("""
+            CREATE SEQUENCE deletion_attempts;
+            CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                PERFORM nextval('deletion_attempts');
+                RAISE EXCEPTION 'membership conflict' USING
+                    ERRCODE = '23503', CONSTRAINT = 'FK_WorkspaceMemberships_Users_UserId';
+            END $$;
+            CREATE TRIGGER refuse_delete BEFORE DELETE ON auth."Users"
+                FOR EACH ROW EXECUTE FUNCTION refuse_delete();
+            """);
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.Equal(ErrorMessages.Admin.DeleteFailed, result.Error);
+        Assert.False(context.ChangeTracker.HasChanges());
+        await using var verify = database.CreateContext();
+        Assert.Equal(3, await verify.Database.SqlQuery<long>(
+            $"""SELECT last_value AS "Value" FROM deletion_attempts""").SingleAsync());
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        Assert.True(await verify.Set<WorkspaceMembership>().AnyAsync(m => m.UserId == target.Id));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUser_MembershipInsertedConcurrently_DecidesFromTheCommittedMembership(bool owner)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var workspace = Guid.NewGuid();
+        await SeedWorkspaceAsync(database, workspace);
+
+        await using var writer = await UncommittedWrite.HoldAsync(database, """
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES (@workspace, @membership, @user, @owner, false)
+            """, ("workspace", workspace), ("membership", Guid.NewGuid()), ("user", target.Id), ("owner", owner));
+
+        var deletion = CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await deletion;
+
+        await using var verify = database.CreateContext();
+        if (owner)
+        {
+            Assert.Equal(ErrorMessages.Admin.WorkspaceOwnerCannotDelete, result.Error);
+            Assert.True(await verify.Users.AnyAsync(user => user.Id == target.Id));
+            Assert.Single(await verify.Set<WorkspaceMembership>().ToListAsync());
+        }
+        else
+        {
+            Assert.True(result.IsSuccess);
+            Assert.False(await verify.Users.AnyAsync(user => user.Id == target.Id));
+            Assert.Empty(await verify.Set<WorkspaceMembership>().ToListAsync());
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUser_RetryAfterLossOfAuthority_PreservesAccountAndMembership(bool demoted)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var workspace = Guid.NewGuid();
+        await SeedWorkspaceAsync(database, workspace);
+
+        // Revoke only one prerequisite while a concurrent membership forces a retry.
+        await using var writer = await UncommittedWrite.HoldAsync(database, """
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES (@workspace, @membership, @user, false, false)
+            """, ("workspace", workspace), ("membership", Guid.NewGuid()), ("user", target.Id));
+        var deletion = CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await using var editor = database.CreateContext();
+        if (demoted)
+        {
+            Assert.Equal(1, await editor.Roles.Where(r => r.Name == AppRoles.Admin)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Rank, 0)));
+        }
+        else
+        {
+            Assert.Equal(1, await editor.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
+                .ExecuteDeleteAsync());
+        }
+        await writer.CommitAsync();
+
+        var result = await deletion;
+        Assert.Equal(demoted ? ErrorMessages.Admin.HierarchyInsufficient : ErrorMessages.Auth.InsufficientPermissions,
+            result.Error);
+        if (!demoted)
+        {
+            Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        }
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        Assert.True(await verify.Set<WorkspaceMembership>().AnyAsync(m => m.UserId == target.Id));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_PromotedToOwnerConcurrently_Rejects()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var workspace = Guid.NewGuid();
+        await SeedWorkspaceAsync(database, workspace, (_callerId, true), (target.Id, false));
+
+        await using var writer = await UncommittedWrite.HoldAsync(database, """
+            UPDATE auth."WorkspaceMemberships" SET "Owner" = true WHERE "UserId" = @user
+            """, ("user", target.Id));
+
+        var deletion = CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await deletion;
+
+        Assert.Equal(ErrorMessages.Admin.WorkspaceOwnerCannotDelete, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(user => user.Id == target.Id));
+        Assert.Equal(2, await verify.Set<WorkspaceMembership>().CountAsync(m => m.IsOwner));
+    }
+
+    /// <summary>Stores a workspace with one role, and a membership holding that role for each given account.</summary>
+    private static async Task SeedWorkspaceAsync(IdentityPostgresDatabase database, Guid workspace,
+        params (Guid UserId, bool Owner)[] members)
+    {
+        await using var context = database.CreateContext();
+        var role = Guid.NewGuid();
+        context.AddRange(new Workspace { Id = workspace, Name = "Workspace" },
+            new WorkspaceRole { TenantId = workspace, Id = role, Name = "Support", NormalizedName = "SUPPORT", Rank = 10 });
+        foreach (var (userId, owner) in members)
+        {
+            var membership = Guid.NewGuid();
+            context.AddRange(new WorkspaceMembership { TenantId = workspace, Id = membership, UserId = userId, IsOwner = owner },
+                new WorkspaceRoleAssignment { TenantId = workspace, MembershipId = membership, RoleId = role });
+        }
+
+        await context.SaveChangesAsync();
     }
 
     /// <summary>Stores an Admin caller and a target that holds the User role.</summary>
@@ -323,7 +612,7 @@ public class AdminServicePostgresTests
         context.Users.AddRange(CreateStoredUser(_callerId, "caller@example.com"), target);
         context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = target.Id, RoleId = database.UserRoleId });
         await context.SaveChangesAsync();
-        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin);
+        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin, AppPermissions.Users.Manage);
         _roleManager.FindByNameAsync(AppRoles.User).Returns(TestRoles.Create(AppRoles.User, database.UserRoleId));
         return target;
     }

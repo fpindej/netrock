@@ -89,6 +89,8 @@ public static class ErrorMessages
         public static readonly Error DeleteFailed = new("user_delete_failed", "Failed to delete account.");
         /// <summary>Self-deletion would leave zero platform operators. Wire code frozen for API compatibility.</summary>
         public static readonly Error LastPlatformOperatorCannotDelete = new("user_last_superuser_cannot_delete", "Cannot delete your account while you are the last superuser.");
+        /// <summary>Self-deletion was refused because the account owns a workspace; ownership must be transferred first.</summary>
+        public static readonly Error WorkspaceOwnerCannotDelete = new("user_workspace_owner_cannot_delete", "Cannot delete your account while you own a workspace. Transfer ownership first.");
     }
 
     /// <summary>
@@ -119,6 +121,8 @@ public static class ErrorMessages
         public static readonly Error CreateUserFailed = new("admin_create_user_failed", "Failed to create user account.");
         /// <summary>Deleting the user would leave zero platform operators. Wire code frozen for API compatibility.</summary>
         public static readonly Error LastPlatformOperatorCannotDelete = new("admin_last_superuser_cannot_delete", "Cannot delete this user - they are the last superuser.");
+        /// <summary>Deletion was refused because the user owns a workspace; ownership must be transferred first.</summary>
+        public static readonly Error WorkspaceOwnerCannotDelete = new("admin_workspace_owner_cannot_delete", "Cannot delete this user while they own a workspace. Ownership must be transferred first.");
         public static readonly Error TwoFactorNotEnabled = new("admin_two_factor_not_enabled", "Two-factor authentication is not enabled for this user.");
         public static readonly Error DisableTwoFactorSelfAction = new("admin_disable_two_factor_self_action", "You cannot disable your own two-factor authentication from the admin panel.");
         public static readonly Error DisableTwoFactorFailed = new("admin_disable_two_factor_failed", "Failed to disable two-factor authentication.");

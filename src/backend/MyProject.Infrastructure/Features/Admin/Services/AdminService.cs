@@ -524,99 +524,26 @@ internal class AdminService(
             return Result.Failure(ErrorMessages.Admin.DeleteSelfAction);
         }
 
-        var hierarchyResult = await EnforceHierarchyAsync(callerUserId, user, cancellationToken);
-        if (!hierarchyResult.IsSuccess)
+        var hadAvatar = false;
+        var deletion = new AccountDeletion(dbContext, userManager, platformOperatorGuard, timeProvider, logger);
+        var deletionResult = await deletion.ExecuteAsync(user, callerUserId, async target =>
         {
-            return hierarchyResult;
-        }
-
-        // Captured before the mutation: the entity is detached after a committed delete.
-        var hadAvatar = user.HasAvatar;
-
-        // Lockout invariant: deleting the target may not leave zero platform operators.
-        // The capture is taken inside the transaction but before the mutation, so the
-        // re-check still fires after the target's role assignments are gone.
-        //
-        // Capture, mutation and re-check share one transaction so two concurrent deletions
-        // of the last two platform operators cannot jointly leave zero holders, and a target
-        // that becomes an operator concurrently cannot slip past a stale capture.
-        // Serializable is required: at READ COMMITTED a reader neither blocks on nor sees a
-        // concurrent uncommitted delete of a different row, so both re-checks could still
-        // pass; under serializable isolation Postgres aborts one transaction as transient and
-        // the retrying execution strategy re-runs it, where the fresh capture fails with the
-        // stable error code. The InMemory test provider is not relational and ignores
-        // transactions, hence the provider guard.
-        var deletionResult = Result.Success();
-        var isRetry = false;
-        var commitAttempted = false;
-        var strategy = dbContext.Database.CreateExecutionStrategy();
-        await strategy.ExecuteAsync(async () =>
-        {
-            if (isRetry)
+            hadAvatar = target.HasAvatar;
+            var hierarchy = await EnforceHierarchyAsync(callerUserId, target, cancellationToken);
+            if (hierarchy.IsFailure)
             {
-                // A failed attempt leaves the change tracker dirty (Identity rotated the
-                // tracked user's ConcurrencyStamp and staged row changes that were rolled
-                // back), so retry from a clean tracker and a freshly loaded user.
-                dbContext.ChangeTracker.Clear();
-                var reloaded = await userManager.FindByIdAsync(userId.ToString());
-                if (reloaded is null)
-                {
-                    // A lost commit acknowledgement can trigger a retry after the delete was saved
-                    if (commitAttempted)
-                    {
-                        return;
-                    }
-
-                    deletionResult = Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
-                    return;
-                }
-
-                user = reloaded;
+                return hierarchy;
             }
 
-            isRetry = true;
-
-            await using var transaction = dbContext.Database.IsRelational()
-                ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
-                : await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
-            var operatorCapture = await platformOperatorGuard.CaptureForUserDeletionAsync(userId,
-                ErrorMessages.Admin.LastPlatformOperatorCannotDelete, cancellationToken);
-            if (operatorCapture.IsFailure)
-            {
-                deletionResult = operatorCapture;
-                return;
-            }
-
-            var result = await userManager.DeleteAsync(user);
-            if (!result.Succeeded)
-            {
-                logger.LogWarning("DeleteAsync failed for user '{TargetUserId}': {Errors}",
-                    userId, string.Join(", ", result.Errors.Select(e => e.Code)));
-                deletionResult = Result.Failure(ErrorMessages.Admin.DeleteFailed);
-                return;
-            }
-
-            deletionResult = await platformOperatorGuard.RecheckAsync(operatorCapture.Value, cancellationToken);
-            if (deletionResult.IsFailure)
-            {
-                return;
-            }
-
-            commitAttempted = true;
-            // Not cancellable: a commit cancelled by a client disconnect can still be saved, which would
-            // skip the audit event and everything after it
-            await transaction.CommitAsync(CancellationToken.None);
-        });
-
+            return PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.Users.Manage])
+                ? Result.Success()
+                : Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+        }, cancellationToken);
         if (deletionResult.IsFailure)
         {
             return deletionResult;
         }
 
-        // Audit first (LogAsync never throws). Nothing below observes the request's token.
-        await auditService.LogAsync(AuditActions.AdminDeleteUser, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
         logger.LogWarning("User '{TargetUserId}' has been deleted by admin '{CallerUserId}'",
             userId, callerUserId);
 

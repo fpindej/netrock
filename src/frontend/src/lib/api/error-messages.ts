@@ -56,6 +56,7 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	user_phone_number_taken: m.profile_personalInfo_phoneNumberTaken,
 	user_update_failed: m.profile_personalInfo_updateError,
 	user_delete_failed: m.settings_deleteAccount_error,
+	user_workspace_owner_cannot_delete: m.settings_deleteAccount_workspaceOwner,
 	user_last_superuser_cannot_delete: m.settings_deleteAccount_lastSuperuser,
 
 	admin_user_not_found: m.error_userNotFound,
@@ -79,6 +80,7 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	admin_delete_failed: m.admin_userDetail_deleteError,
 	admin_email_verification_failed: m.admin_userDetail_verifyEmailError,
 	admin_create_user_failed: m.admin_users_inviteError,
+	admin_workspace_owner_cannot_delete: m.admin_userDetail_deleteWorkspaceOwner,
 	admin_last_superuser_cannot_delete: m.admin_userDetail_deleteLastSuperuser,
 	admin_two_factor_not_enabled: m.admin_userDetail_disable2faNotEnabled,
 	admin_disable_two_factor_self_action: m.admin_userDetail_disable2faSelf,
