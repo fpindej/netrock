@@ -27,7 +27,7 @@ Home, Profile and Settings use the same `WorkspaceGrid`. Center the content with
 
 ## Current data limits
 
-Count active failed and retrying jobs separately from paused jobs. Link a single failure to its detail and multiple failures to the filtered list. When results are unavailable, show unknown instead of reporting zero. Show the audit total only for operators with audit access but no job access. Until #781 supplies sessions, invitations and recent users, members see email verification, administrators see user and role totals, and the activity list stays personal without audit access. Keep the account summary when no reliable operational summary is available.
+Count active failed and retrying jobs separately from paused jobs. Link a single failure to its detail and multiple failures to the filtered list. When results are unavailable, show unknown instead of reporting zero. Show the audit total only for operators with audit access but no job access. Show recent users and invitations with `users.view`, and the invitation action only with `users.manage` as well. Omit accounts with unknown creation dates from recent users. Fall back to personal activity when neither recent users nor shared activity is available. Keep the account summary when no reliable operational summary is available.
 
 ## Look
 

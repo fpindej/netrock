@@ -5,6 +5,8 @@ import type { components } from '#lib/api/v1';
  * Centralizes type definitions to avoid repetition across components.
  */
 export type User = components['schemas']['UserResponse'];
+export type UserSessions = components['schemas']['UserSessionsResponse'];
+export type AdminUserPage = components['schemas']['ListUsersResponse'];
 export type AdminUser = components['schemas']['AdminUserResponse'];
 export type AdminRole = components['schemas']['AdminRoleResponse'];
 export type RoleScope = components['schemas']['RoleScope'];
