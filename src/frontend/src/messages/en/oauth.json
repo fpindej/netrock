@@ -55,9 +55,11 @@
 	"admin_oauthProviders_saveSuccess": "Provider configuration saved.",
 	"admin_oauthProviders_saveError": "Failed to save provider configuration.",
 	"admin_oauthProviders_conflict": "The provider configuration changed in the meantime, so nothing was saved. Review the current settings and make your changes again.",
-	"admin_oauthProviders_toggleEnabled": "Toggle provider enabled",
-	"admin_oauthProviders_providerEnabled": "This provider is enabled for external login.",
-	"admin_oauthProviders_providerDisabled": "This provider is disabled.",
+	"admin_oauthProviders_unsaved": "Unsaved changes",
+	"admin_oauthProviders_testHint": "Save both credentials before testing. The test uses the saved settings.",
+	"admin_oauthProviders_toggleEnabled": "Enable external sign-in",
+	"admin_oauthProviders_providerEnabled": "Enabled",
+	"admin_oauthProviders_providerDisabled": "Disabled",
 	"admin_oauthProviders_disableTitle": "Disable {provider}?",
 	"admin_oauthProviders_disableDescription": [
 		{

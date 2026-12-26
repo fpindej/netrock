@@ -72,6 +72,7 @@ export default defineConfig({
 						'@lucide/svelte/icons/minus',
 						'@lucide/svelte/icons/panel-left',
 						'@lucide/svelte/icons/search',
+						'@lucide/svelte/icons/sliders-horizontal',
 						'@lucide/svelte/icons/x',
 						'bits-ui',
 						'openapi-fetch',

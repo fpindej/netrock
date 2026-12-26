@@ -76,7 +76,7 @@ describe('AuditEventButton', () => {
 		const { body } = render(AuditEventButton, { props: { event: EVENT, onclick: () => {} } });
 
 		expect(buttonClassesFor(body, 'Signed in')).toEqual(
-			expect.arrayContaining(['flex', 'flex-col', 'justify-start', 'text-start'])
+			expect.arrayContaining(['flex', 'items-start', 'text-start'])
 		);
 	});
 });

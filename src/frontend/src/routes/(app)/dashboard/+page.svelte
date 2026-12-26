@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { jobLabel } from '#lib/utils/jobs.ts';
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { WorkspaceGrid } from '#lib/components/common';
@@ -50,18 +51,6 @@
 		afternoon: m.home_afternoon,
 		evening: m.home_evening
 	};
-	function jobLabel(id: string) {
-		switch (id) {
-			case 'expired-refresh-token-cleanup':
-				return m.home_refreshCleanup();
-			case 'expired-email-token-cleanup':
-				return m.home_emailCleanup();
-			case 'expired-two-factor-challenge-cleanup':
-				return m.home_twoFactorCleanup();
-			default:
-				return id;
-		}
-	}
 	let upcoming = $derived(now ? upcomingJobs(resources.jobs.data ?? [], now) : []);
 	const hints = {
 		jobs: m.home_jobHint,

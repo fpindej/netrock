@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
-import { formatJobDate } from './jobs';
+import { jobLabel, formatJobDate } from './jobs';
+
+it('names known jobs and preserves a custom job identifier', () => {
+	expect(jobLabel('expired-refresh-token-cleanup')).toBe('Expired session cleanup');
+	expect(jobLabel('custom-export')).toBe('custom-export');
+});
 
 describe('formatJobDate', () => {
 	// Midday UTC keeps the calendar day the same in every common test timezone

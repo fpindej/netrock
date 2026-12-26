@@ -90,3 +90,9 @@ Before implementation, sketch the primary task at desktop and phone widths. Iden
 | Authentication | Stable brand row and one form | Allow scrolling on short phones. Keep errors near fields and preserve safe input on retry. |
 
 Compare the implementation with the study at 1440px and attach sanitized evidence to the pull request. Include a narrow phone, a short landscape viewport and a dark example. Check English and Czech, keyboard focus, touch, reduced motion and all three palettes. Show the empty, failure and restricted-access cases relevant to the task. Record any unverified cases explicitly.
+
+## Administration and platform grids
+
+Use the same centered 100rem workspace for these routes and Home. Choose columns from the space remaining beside the sidebar. At 64rem, [Roles](preview/roles.png) places authority and rank guidance in a 22rem rail. On narrower screens, show the operator first and keep the rules after the ladder.
+
+[Job detail](preview/job-detail.png) reserves a rail for operators who can act. Hide that rail for viewers. [Phone rows](preview/jobs-phone.png) retain the schedule, last run, next run and status. [Audit](preview/audit.png) opens filters for a filtered URL. [Providers](preview/providers.png) keeps saved status visible while credentials are collapsed. Opening a row must never change its configuration.

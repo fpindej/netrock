@@ -103,12 +103,12 @@
 		<Card.Description>{m.admin_jobDetail_actionsDescription()}</Card.Description>
 	</Card.Header>
 	<Card.Content>
-		<div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+		<div class="flex flex-col gap-2">
 			<!-- Trigger -->
 			<Dialog.Root bind:open={triggerDialogOpen}>
 				<Dialog.Trigger>
 					{#snippet child({ props })}
-						<Button variant="outline" class="w-full sm:w-auto" {...props}>
+						<Button variant="outline" class="min-h-11 w-full justify-start" {...props}>
 							<Play class="me-2 h-4 w-4" />
 							{m.admin_jobDetail_trigger()}
 						</Button>
@@ -141,7 +141,7 @@
 			{#if isPaused}
 				<Button
 					variant="outline"
-					class="w-full sm:w-auto"
+					class="min-h-11 w-full justify-start"
 					disabled={isResuming || cooldown.active}
 					onclick={resumeJob}
 				>
@@ -158,7 +158,7 @@
 			{:else}
 				<Button
 					variant="outline"
-					class="w-full sm:w-auto"
+					class="min-h-11 w-full justify-start"
 					disabled={isPausing || cooldown.active}
 					onclick={pauseJob}
 				>
@@ -178,7 +178,11 @@
 			<AlertDialog.Root bind:open={deleteDialogOpen}>
 				<AlertDialog.Trigger>
 					{#snippet child({ props })}
-						<Button variant="destructive" class="w-full sm:w-auto" {...props}>
+						<Button
+							variant="outline"
+							class="min-h-11 w-full justify-start text-destructive hover:text-destructive"
+							{...props}
+						>
 							<Trash2 class="me-2 h-4 w-4" />
 							{m.admin_jobDetail_delete()}
 						</Button>

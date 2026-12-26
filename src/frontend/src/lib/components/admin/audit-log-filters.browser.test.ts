@@ -14,6 +14,8 @@ async function renderFilters(filters: Filters = { ...EMPTY_AUDIT_LOG_FILTERS }) 
 describe('AuditLogFilters', () => {
 	it('applies the typed filters, trimmed', async () => {
 		const { screen, onApply } = await renderFilters();
+		await expect.element(screen.getByLabelText('Target ID')).not.toBeVisible();
+		await screen.getByText('Filters', { exact: true }).click();
 
 		await screen.getByLabelText('Performed by (user ID)').fill(`  ${ACTOR} `);
 		await screen.getByLabelText('From (UTC)').fill('2026-01-01');
@@ -45,6 +47,8 @@ describe('AuditLogFilters', () => {
 
 	it('refuses a malformed id and says why', async () => {
 		const { screen, onApply } = await renderFilters();
+		await expect.element(screen.getByLabelText('Target ID')).not.toBeVisible();
+		await screen.getByText('Filters', { exact: true }).click();
 		const target = screen.getByLabelText('Target ID');
 
 		await target.fill('42');

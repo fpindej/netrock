@@ -16,7 +16,7 @@
 	<meta name="description" content={m.meta_adminOAuthProviders_description()} />
 </svelte:head>
 
-<div class="space-y-6">
+<div class="workspace-canvas">
 	<PageHeader
 		title={m.admin_oauthProviders_title()}
 		description={m.admin_oauthProviders_description()}
@@ -25,7 +25,7 @@
 	{#if data.providers.length === 0}
 		<EmptyState icon={KeyRound} message={m.admin_oauthProviders_noProviders()} />
 	{:else}
-		<div class="grid gap-6 lg:grid-cols-2">
+		<div class="rounded-xl border bg-card shadow-card">
 			{#each data.providers as provider (provider.provider)}
 				<OAuthProviderCard {provider} {canManage} />
 			{/each}

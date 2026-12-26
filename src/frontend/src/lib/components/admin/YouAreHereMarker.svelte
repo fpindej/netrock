@@ -23,7 +23,7 @@
 <RoleLadderRow rail={last ? 'end' : 'full'} class={last ? 'pt-4 pb-0' : undefined}>
 	<div
 		role="note"
-		class="flex items-start gap-3 rounded-xl border-2 border-primary bg-muted/60 px-4 py-3 text-sm"
+		class="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm"
 	>
 		<MapPin class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 		<p class="min-w-0 break-words">

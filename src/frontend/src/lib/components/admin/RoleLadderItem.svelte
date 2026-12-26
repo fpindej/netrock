@@ -81,7 +81,7 @@
 		aria-busy={saving || undefined}
 		class={cn(
 			'relative flex h-full flex-col gap-x-4 gap-y-2 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:border-foreground/25 @xl:grid @xl:grid-cols-[minmax(0,1fr)_auto] @xl:grid-rows-[auto_1fr_auto]',
-			!role.canManage && 'border-dashed bg-muted/40 shadow-none',
+			!role.canManage && 'border-dashed bg-card shadow-none',
 			dragged && '[&>:not(:first-child)]:opacity-40'
 		)}
 	>

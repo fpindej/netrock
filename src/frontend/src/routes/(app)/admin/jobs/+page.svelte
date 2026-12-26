@@ -43,7 +43,7 @@
 	<meta name="description" content={m.meta_adminJobs_description()} />
 </svelte:head>
 
-<div class="space-y-6">
+<div class="workspace-canvas">
 	<PageHeader title={m.admin_jobs_title()} description={m.admin_jobs_description()}>
 		{#snippet actions()}
 			{#if canManageJobs}

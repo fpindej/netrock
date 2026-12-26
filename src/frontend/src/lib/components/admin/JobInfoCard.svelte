@@ -28,7 +28,7 @@
 			<code class="text-xs">{job.cron}</code>
 		</InfoItem>
 
-		<InfoItem icon={Clock} label={m.admin_jobDetail_schedule()}>
+		<InfoItem icon={Clock} label={m.admin_jobs_col_status()}>
 			<Badge variant={getJobStatusVariant(job.lastStatus, job.isPaused)}>
 				{getJobStatusLabel(job.lastStatus, job.isPaused)}
 			</Badge>

@@ -111,3 +111,8 @@
 	mask-composite: exclude;
 	pointer-events: none;
 }
+
+/* Page grids respond to the space left by the sidebar. */
+.workspace-canvas {
+	@apply @container mx-auto w-full max-w-[100rem] space-y-5 sm:space-y-6;
+}

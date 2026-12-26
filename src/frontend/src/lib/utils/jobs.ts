@@ -65,3 +65,16 @@ export function formatJobDuration(duration: string | null | undefined): string {
 	if (minutes > 0) return `${minutes}m ${seconds}s`;
 	return `${seconds}s`;
 }
+
+export function jobLabel(id: string) {
+	switch (id) {
+		case 'expired-refresh-token-cleanup':
+			return m.home_refreshCleanup();
+		case 'expired-email-token-cleanup':
+			return m.home_emailCleanup();
+		case 'expired-two-factor-challenge-cleanup':
+			return m.home_twoFactorCleanup();
+		default:
+			return id;
+	}
+}
