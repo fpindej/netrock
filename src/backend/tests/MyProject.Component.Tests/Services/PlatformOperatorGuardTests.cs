@@ -21,6 +21,18 @@ public class PlatformOperatorGuardTests : IDisposable
     {
         _dbContext = TestDbContextFactory.Create();
         _sut = new PlatformOperatorGuard(_dbContext);
+        TestUsers.Seed(_dbContext, _userId);
+        TestUsers.Seed(_dbContext, _otherUserId);
+    }
+
+    private static readonly DateTime InvitationSentAt = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Seeds a user whose account cannot recover the platform.</summary>
+    private Guid SeedIneligibleUser(bool emailConfirmed, bool invitationPending)
+    {
+        var id = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, id, emailConfirmed, invitationPending ? InvitationSentAt : null);
+        return id;
     }
 
     public void Dispose() => _dbContext.Dispose();
@@ -150,6 +162,95 @@ public class PlatformOperatorGuardTests : IDisposable
         Assert.Equal(DeletionError, result.Error);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task CaptureForUserDeletion_OnlyRemainingOperatorIneligible_ReturnsCallerError(bool emailConfirmed,
+        bool invitationPending)
+    {
+        // An unconfirmed or still-invited operator cannot recover the platform, so it does not count
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        SeedOperatorRole(SeedIneligibleUser(emailConfirmed, invitationPending), "Owner");
+
+        var result = await _sut.CaptureForUserDeletionAsync(_userId, DeletionError);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(DeletionError, result.Error);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task CaptureForUserDeletion_IneligibleOperatorTarget_StillAffectsOperator(bool emailConfirmed,
+        bool invitationPending)
+    {
+        // The affected side counts any operator assignment: deleting the sole operator is refused
+        // even when that account is itself ineligible, and a capture never skips the recheck
+        var targetId = SeedIneligibleUser(emailConfirmed, invitationPending);
+        SeedOperatorRole(targetId, "Owner");
+
+        var refused = await _sut.CaptureForUserDeletionAsync(targetId, DeletionError);
+        Assert.True(refused.IsFailure);
+
+        TestRoles.SeedAssigned(_dbContext, _otherUserId, AppRoles.Superuser);
+        var capture = await _sut.CaptureForUserDeletionAsync(targetId, DeletionError);
+
+        Assert.True(capture.IsSuccess);
+        Assert.True(capture.Value.AffectsOperator);
+    }
+
+    [Fact]
+    public async Task CaptureForUserDeletion_EligibleOperatorAlongsideIneligibleOnes_Succeeds()
+    {
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        var operatorRole = SeedOperatorRole(SeedIneligibleUser(emailConfirmed: false, invitationPending: false), "Owner");
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _otherUserId, RoleId = operatorRole });
+        await _dbContext.SaveChangesAsync();
+
+        var capture = await _sut.CaptureForUserDeletionAsync(_userId, DeletionError);
+
+        Assert.True(capture.IsSuccess);
+        Assert.True((await _sut.RecheckAsync(capture.Value)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task CaptureForUserDeletion_RemainingOperatorLockedOut_StillCounts()
+    {
+        // A lockout is not part of eligibility: an automatic lockout after failed sign-ins looks
+        // the same as an administrative lock, and excluding it would let anyone block deletions
+        // by failing sign-ins against the other operators
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        SeedOperatorRole(_otherUserId, "Owner");
+        var other = _dbContext.Users.Single(u => u.Id == _otherUserId);
+        other.LockoutEnabled = true;
+        other.LockoutEnd = DateTimeOffset.MaxValue;
+        await _dbContext.SaveChangesAsync();
+
+        var capture = await _sut.CaptureForUserDeletionAsync(_userId, DeletionError);
+
+        Assert.True(capture.IsSuccess);
+    }
+
+    [Fact]
+    public async Task RecheckAfterUserDeletionCapture_OtherOperatorRowDeletedConcurrently_ReturnsCallerError()
+    {
+        // The account row of the only other operator disappears between capture and recheck
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
+        SeedOperatorRole(_otherUserId, "Owner");
+
+        var capture = await _sut.CaptureForUserDeletionAsync(_userId, DeletionError);
+        Assert.True(capture.IsSuccess);
+
+        _dbContext.Users.Remove(_dbContext.Users.Single(u => u.Id == _otherUserId));
+        await _dbContext.SaveChangesAsync();
+
+        var recheck = await _sut.RecheckAsync(capture.Value);
+
+        Assert.True(recheck.IsFailure);
+        Assert.Equal(DeletionError, recheck.Error);
+    }
+
     #endregion
 
     #region Role removal
@@ -248,6 +349,38 @@ public class PlatformOperatorGuardTests : IDisposable
         await _dbContext.SaveChangesAsync();
 
         var result = await _sut.CaptureForRoleRemovalAsync(_userId, operatorRoleId, RemovalError);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(RemovalError, result.Error);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task CaptureForRoleRemoval_OnlyRemainingOperatorIneligible_ReturnsCallerError(bool emailConfirmed,
+        bool invitationPending)
+    {
+        var roleId = SeedOperatorRole(_userId, "Owner");
+        TestRoles.SeedAssigned(_dbContext, SeedIneligibleUser(emailConfirmed, invitationPending), AppRoles.Superuser);
+
+        var result = await _sut.CaptureForRoleRemovalAsync(_userId, roleId, RemovalError);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(RemovalError, result.Error);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task CaptureForRoleRemoval_IneligibleUserHoldsTwoOperatorRoles_MayNotDropOne(bool emailConfirmed,
+        bool invitationPending)
+    {
+        // The user's other operator role keeps nobody able to recover the platform
+        var userId = SeedIneligibleUser(emailConfirmed, invitationPending);
+        var ownerRoleId = SeedOperatorRole(userId, "Owner");
+        TestRoles.SeedAssigned(_dbContext, userId, AppRoles.Superuser);
+
+        var result = await _sut.CaptureForRoleRemovalAsync(userId, ownerRoleId, RemovalError);
 
         Assert.True(result.IsFailure);
         Assert.Equal(RemovalError, result.Error);

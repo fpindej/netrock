@@ -22,6 +22,7 @@ using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Persistence.Interceptors;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
+using Npgsql;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -583,6 +584,66 @@ public class AdminServicePostgresTests
         await using var verify = database.CreateContext();
         Assert.True(await verify.Users.AnyAsync(user => user.Id == target.Id));
         Assert.Equal(2, await verify.Set<WorkspaceMembership>().CountAsync(m => m.IsOwner));
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_OperatorTargetWithOnlyPendingOperatorRemaining_RejectsAndKeepsAccount()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var operatorRole = TestRoles.AddOperatorRole(context, target.Id);
+        TestUsers.AddOperator(context, operatorRole, invitedAt: _clock.GetUtcNow().UtcDateTime);
+        TestUsers.AddOperator(context, operatorRole, emailConfirmed: false);
+        await context.SaveChangesAsync();
+
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, target.Id);
+
+        Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.Users.AnyAsync(u => u.Id == target.Id));
+        Assert.True(await verify.UserRoles.AnyAsync(ur => ur.UserId == target.Id && ur.RoleId == operatorRole));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task DeleteUser_OtherEligibleOperatorDeletedBeforeRetry_RejectsOnTheFreshCapture()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        Guid targetId;
+        Guid operatorRole;
+        Guid eligibleId;
+        await using (var setup = database.CreateContext())
+        {
+            var target = await SeedCallerAndTargetAsync(database, setup);
+            targetId = target.Id;
+            operatorRole = TestRoles.AddOperatorRole(setup, targetId);
+            eligibleId = TestUsers.AddOperator(setup, operatorRole);
+            TestUsers.AddOperator(setup, operatorRole, invitedAt: _clock.GetUtcNow().UtcDateTime);
+            await setup.SaveChangesAsync();
+        }
+
+        // The first attempt captures with the eligible operator present. It is deleted before the
+        // save, and a serialization failure forces the retry a real conflict would cause.
+        var conflict = new RunOnceBeforeSaveInterceptor(
+            db => db.ChangeTracker.Entries<ApplicationUser>().Any(e => e.State == EntityState.Deleted),
+            async () =>
+            {
+                await using var writer = database.CreateContext();
+                Assert.Equal(1, await writer.Users.Where(u => u.Id == eligibleId).ExecuteDeleteAsync());
+                throw new PostgresException("Retry after concurrent deletion", "ERROR", "ERROR",
+                    PostgresErrorCodes.SerializationFailure);
+            });
+        await using var context = database.CreateContext(conflict);
+        using var userManager = new ScriptedUserManager(context);
+        var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, targetId);
+
+        Assert.True(conflict.Ran);
+        Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.UserRoles.AnyAsync(ur => ur.UserId == targetId && ur.RoleId == operatorRole));
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
     }
 
     /// <summary>Stores a workspace with one role, and a membership holding that role for each given account.</summary>
