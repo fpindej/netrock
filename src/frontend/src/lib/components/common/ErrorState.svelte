@@ -5,7 +5,7 @@
 	import { Button } from '#lib/components/ui/button';
 	import * as Card from '#lib/components/ui/card';
 	import {
-		Ghost,
+		CircleAlert,
 		Ban,
 		Timer,
 		TriangleAlert,
@@ -70,7 +70,7 @@
 				return {
 					title: m.error_default_title,
 					description: m.error_default_description,
-					icon: Ghost,
+					icon: CircleAlert,
 					iconColor: 'text-warning'
 				};
 		}
@@ -84,7 +84,7 @@
 	<title>{m.meta_titleTemplate({ title: content.title() })}</title>
 </svelte:head>
 
-<Card.Root class="mx-auto w-full max-w-md text-center shadow-lg">
+<Card.Root class="mx-auto w-full max-w-md text-center">
 	<Card.Header class="[@media(max-height:40rem)]:py-3">
 		<div
 			class="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-muted/50 p-4 [@media(max-height:40rem)]:hidden"
@@ -95,7 +95,7 @@
 		<h1 class="mt-2 text-xl font-semibold">{content.title()}</h1>
 	</Card.Header>
 	<Card.Content>
-		<p class="text-muted-foreground">{content.description()}</p>
+		<p class="text-sm text-balance text-muted-foreground">{content.description()}</p>
 	</Card.Content>
 	<Card.Footer class="flex justify-center">
 		{#if action}

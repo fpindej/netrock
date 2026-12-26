@@ -11,7 +11,7 @@ describe('ErrorState', () => {
 		[429, m.error_429_title, m.error_429_description, 'lucide-timer'],
 		[500, m.error_500_title, m.error_500_description, 'lucide-triangle-alert'],
 		[503, m.error_503_title, m.error_503_description, 'lucide-wifi-off'],
-		[418, m.error_default_title, m.error_default_description, 'lucide-ghost']
+		[418, m.error_default_title, m.error_default_description, 'lucide-circle-alert']
 	])('maps %i to its content under a single h1', (status, title, description, icon) => {
 		const { head, body } = render(ErrorState, { props: { status } });
 

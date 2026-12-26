@@ -29,7 +29,7 @@
 
 	async function submit(e: Event) {
 		e.preventDefault();
-		if (isLoading || cooldown.active) return;
+		if (isLoading || cooldown.active || !captchaToken) return;
 
 		isLoading = true;
 
@@ -85,7 +85,6 @@
 				<TurnstileWidget
 					siteKey={turnstileSiteKey}
 					onVerified={(t) => (captchaToken = t)}
-					onError={() => toast.error(m.auth_captcha_error())}
 					resetRef={(fn) => (resetCaptcha = fn)}
 				/>
 

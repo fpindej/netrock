@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { browserClient, getErrorMessage } from '#lib/api';
+	import { browserClient, getErrorMessage, getErrorCode } from '#lib/api';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { routes } from '#lib/config';
@@ -35,11 +35,14 @@
 				await refreshAll();
 			} else {
 				status = 'error';
-				errorMessage = getErrorMessage(apiError, m.auth_verifyEmail_error());
+				errorMessage = getErrorMessage(
+					{ code: getErrorCode(apiError) },
+					m.auth_verifyEmail_retry()
+				);
 			}
 		} catch {
 			status = 'error';
-			errorMessage = m.auth_verifyEmail_error();
+			errorMessage = m.auth_verifyEmail_retry();
 		}
 	}
 </script>
@@ -48,6 +51,12 @@
 	<title>{m.meta_titleTemplate({ title: m.meta_verifyEmail_title() })}</title>
 	<meta name="description" content={m.meta_verifyEmail_description()} />
 </svelte:head>
+
+{#snippet nextStep()}
+	<Button href={resolve(data.user ? routes.dashboard : routes.login)} class="min-h-11 w-full">
+		{data.user ? m.auth_goHome() : m.auth_login_submit()}
+	</Button>
+{/snippet}
 
 <AuthShell>
 	<p class="sr-only" role="status">
@@ -60,7 +69,7 @@
 	<div>
 		{#if status === 'verifying'}
 			<div class="flex flex-col items-center gap-4 py-8">
-				<LoaderCircle class="h-10 w-10 animate-spin text-muted-foreground" />
+				<LoaderCircle class="h-10 w-10 text-muted-foreground motion-safe:animate-spin" />
 				<h1 class="text-center text-2xl font-bold">
 					{m.auth_verifyEmail_verifying()}
 				</h1>
@@ -76,19 +85,7 @@
 						{m.auth_verifyEmail_successDescription()}
 					</p>
 				</div>
-				<div class="flex w-full flex-col gap-2">
-					<Button href={resolve(routes.dashboard)} class="min-h-11 w-full">
-						{m.auth_verifyEmail_goToDashboard()}
-					</Button>
-					<div class="text-center text-sm">
-						<a
-							href={resolve(routes.login)}
-							class="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
-						>
-							{m.auth_verifyEmail_goToLogin()}
-						</a>
-					</div>
-				</div>
+				{@render nextStep()}
 			</div>
 		{:else}
 			<div class="flex flex-col items-center gap-4 py-4">
@@ -101,9 +98,7 @@
 						{errorMessage}
 					</p>
 				</div>
-				<Button href={resolve(routes.login)} class="min-h-11 w-full">
-					{m.common_backToLogin()}
-				</Button>
+				{@render nextStep()}
 			</div>
 		{/if}
 	</div>
