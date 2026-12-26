@@ -6,11 +6,15 @@ namespace MyProject.Application.Caching.Constants;
 public static class CacheKeys
 {
     /// <summary>
-    /// Returns the cache key for a user's profile data.
+    /// Returns the cache key for a user's stable account data. The entry holds no roles or
+    /// permissions; those are resolved on every read. The key is versioned because the entry
+    /// shape changed: the earlier <c>user:{userId}</c> entries also held roles and permissions
+    /// and must never be read back as the current shape (a shared second-level cache can still
+    /// hold them during a rolling deploy).
     /// </summary>
     /// <param name="userId">The user's unique identifier.</param>
-    /// <returns>A cache key in the format <c>user:{userId}</c>.</returns>
-    public static string User(Guid userId) => $"user:{userId}";
+    /// <returns>A cache key in the format <c>user:v2:{userId}</c>.</returns>
+    public static string User(Guid userId) => $"user:v2:{userId}";
 
     /// <summary>
     /// Returns the cache key for a user's hashed security stamp.
