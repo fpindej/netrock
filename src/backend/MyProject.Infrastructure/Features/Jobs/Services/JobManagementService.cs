@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using Hangfire;
+using Hangfire.Common;
+using Hangfire.States;
 using Hangfire.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -59,6 +62,12 @@ internal sealed class JobManagementService(
     /// </summary>
     internal const string NeverCron = "0 0 31 2 *";
 
+    /// <summary>
+    /// Most reads one request may add to tell a pending retry from a first attempt and to find when it is due. Only
+    /// runs that are neither executing nor finished need one, so a list reaches it only with this many waiting at once.
+    /// </summary>
+    internal const int MaxRetryLookups = 50;
+
     private const string UnknownJobLabel = "(unknown)";
 
     /// <inheritdoc />
@@ -67,21 +76,31 @@ internal sealed class JobManagementService(
         using var connection = jobStorage.GetConnection();
         var recurringJobs = connection.GetRecurringJobs();
 
-        var result = recurringJobs.Select(job => new RecurringJobOutput(
-            Id: job.Id,
-            Cron: PausedJobCrons.TryGetValue(job.Id, out var pausedCron) ? pausedCron : job.Cron,
-            NextExecution: job.NextExecution.HasValue
-                ? new DateTimeOffset(job.NextExecution.Value, TimeSpan.Zero)
-                : null,
-            LastExecution: job.LastExecution.HasValue
-                ? new DateTimeOffset(job.LastExecution.Value, TimeSpan.Zero)
-                : null,
-            LastStatus: job.LastJobState,
-            IsPaused: pausedCron is not null,
-            CreatedAt: job.CreatedAt.HasValue
-                ? new DateTimeOffset(job.CreatedAt.Value, TimeSpan.Zero)
-                : null
-        )).ToList();
+        var retryLookupsLeft = MaxRetryLookups;
+        var result = new List<RecurringJobOutput>(recurringJobs.Count);
+        foreach (var job in recurringJobs)
+        {
+            var isPaused = PausedJobCrons.TryGetValue(job.Id, out var pausedCron);
+            var (outcome, nextRetryAt) = ReadLastRun(connection, job, ref retryLookupsLeft);
+
+            result.Add(new RecurringJobOutput(
+                Id: job.Id,
+                Cron: pausedCron ?? job.Cron,
+                NextExecution: job.NextExecution.HasValue
+                    ? new DateTimeOffset(job.NextExecution.Value, TimeSpan.Zero)
+                    : null,
+                LastExecution: job.LastExecution.HasValue
+                    ? new DateTimeOffset(job.LastExecution.Value, TimeSpan.Zero)
+                    : null,
+                LastStatus: job.LastJobState,
+                LastRunOutcome: outcome,
+                NextRetryAt: nextRetryAt,
+                IsPaused: isPaused,
+                CreatedAt: job.CreatedAt.HasValue
+                    ? new DateTimeOffset(job.CreatedAt.Value, TimeSpan.Zero)
+                    : null
+            ));
+        }
 
         return Task.FromResult<IReadOnlyList<RecurringJobOutput>>(result);
     }
@@ -100,6 +119,9 @@ internal sealed class JobManagementService(
 
         var displayCron = PausedJobCrons.TryGetValue(job.Id, out var pausedCron) ? pausedCron : job.Cron;
 
+        var retryLookupsLeft = MaxRetryLookups;
+        var (outcome, nextRetryAt) = ReadLastRun(connection, job, ref retryLookupsLeft);
+
         var executionHistory = GetRecentExecutions(job);
 
         var detail = new RecurringJobDetailOutput(
@@ -112,6 +134,8 @@ internal sealed class JobManagementService(
                 ? new DateTimeOffset(job.LastExecution.Value, TimeSpan.Zero)
                 : null,
             LastStatus: job.LastJobState,
+            LastRunOutcome: outcome,
+            NextRetryAt: nextRetryAt,
             IsPaused: pausedCron is not null,
             CreatedAt: job.CreatedAt.HasValue
                 ? new DateTimeOffset(job.CreatedAt.Value, TimeSpan.Zero)
@@ -350,6 +374,77 @@ internal sealed class JobManagementService(
 
     private string DescribeMissingJob(string jobId) =>
         jobDefinitions.FirstOrDefault(d => d.JobId == jobId)?.JobId ?? UnknownJobLabel;
+
+    /// <summary>
+    /// Derives how the latest run went from its current scheduler state. A failed attempt with retries left never
+    /// stays in the failed state: Hangfire's automatic retry moves the run to scheduled, and back to enqueued when the
+    /// retry is due, so those two states need one more read each.
+    /// </summary>
+    /// <param name="connection">The storage connection the job was read from.</param>
+    /// <param name="job">The recurring job.</param>
+    /// <param name="retryLookupsLeft">
+    /// How many extra reads the request may still make. Without one, a scheduled run still counts as retrying but has
+    /// no due time, and an enqueued run has an unknown outcome.
+    /// </param>
+    private static (JobRunOutcome Outcome, DateTimeOffset? NextRetryAt) ReadLastRun(
+        IStorageConnection connection, RecurringJobDto job, ref int retryLookupsLeft)
+    {
+        if (string.IsNullOrEmpty(job.LastJobId))
+        {
+            return (job.LastExecution is null ? JobRunOutcome.NeverRun : JobRunOutcome.Unknown, null);
+        }
+
+        if (job.LastJobState == ScheduledState.StateName)
+        {
+            // A schedule or trigger enqueues a run directly, so only a retry puts it here. The state's reason holds
+            // the exception message: never expose it.
+            return (JobRunOutcome.Retrying, retryLookupsLeft-- > 0 ? ReadRetryTime(connection, job.LastJobId) : null);
+        }
+
+        if (job.LastJobState == EnqueuedState.StateName)
+        {
+            if (retryLookupsLeft <= 0)
+            {
+                return (JobRunOutcome.Unknown, null);
+            }
+
+            retryLookupsLeft--;
+            return (HasFailedAttempt(connection, job.LastJobId)
+                ? JobRunOutcome.Retrying
+                : JobRunOutcome.Running, null);
+        }
+
+        // The retry count outlives the retries, so any other run is judged by its state alone
+        var outcome = JobRunOutcome.Unknown;
+        if (job.LastJobState == ProcessingState.StateName)
+        {
+            outcome = JobRunOutcome.Running;
+        }
+        else if (job.LastJobState == SucceededState.StateName)
+        {
+            outcome = JobRunOutcome.Succeeded;
+        }
+        else if (job.LastJobState == FailedState.StateName)
+        {
+            outcome = JobRunOutcome.Failed;
+        }
+
+        return (outcome, null);
+    }
+
+    /// <summary>Reads when a scheduled run is due, or <c>null</c> when it has left the scheduled state meanwhile.</summary>
+    private static DateTimeOffset? ReadRetryTime(IStorageConnection connection, string backgroundJobId) =>
+        connection.GetStateData(backgroundJobId)?.Data is { } data
+        && data.TryGetValue("EnqueueAt", out var enqueueAt)
+        && JobHelper.DeserializeNullableDateTime(enqueueAt) is { } dueAt
+            ? new DateTimeOffset(dueAt, TimeSpan.Zero)
+            : null;
+
+    /// <summary>Tells whether an attempt of the run already failed: the automatic retry counts them on the run.</summary>
+    private static bool HasFailedAttempt(IStorageConnection connection, string backgroundJobId) =>
+        int.TryParse(connection.GetJobParameter(backgroundJobId, "RetryCount"),
+            NumberStyles.None, CultureInfo.InvariantCulture, out var retryCount)
+        && retryCount > 0;
 
     private IReadOnlyList<JobExecutionOutput> GetRecentExecutions(RecurringJobDto job)
     {

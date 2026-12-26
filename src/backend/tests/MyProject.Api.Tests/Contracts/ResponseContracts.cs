@@ -53,9 +53,11 @@ internal record PermissionGroupResponse(string Category, string Scope, List<stri
 
 // Jobs
 internal record RecurringJobResponse(string Id, string Cron, DateTimeOffset? NextExecution,
-    DateTimeOffset? LastExecution, string? LastStatus, bool IsPaused, DateTimeOffset? CreatedAt);
+    DateTimeOffset? LastExecution, string? LastStatus, string LastRunOutcome, DateTimeOffset? NextRetryAt,
+    bool IsPaused, DateTimeOffset? CreatedAt);
 internal record RecurringJobDetailResponse(string Id, string Cron, DateTimeOffset? NextExecution,
-    DateTimeOffset? LastExecution, string? LastStatus, bool IsPaused, DateTimeOffset? CreatedAt,
+    DateTimeOffset? LastExecution, string? LastStatus, string LastRunOutcome, DateTimeOffset? NextRetryAt,
+    bool IsPaused, DateTimeOffset? CreatedAt,
     List<JobExecutionResponse> ExecutionHistory);
 internal record JobExecutionResponse(string JobId, string Status, DateTimeOffset? StartedAt,
     TimeSpan? Duration, string? Error);

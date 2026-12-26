@@ -1,7 +1,8 @@
 import * as m from '#lib/paraglide/messages';
 import { getLocale } from '#lib/paraglide/runtime';
+import type { Job, JobRunOutcome } from '#lib/types';
 
-type BadgeVariant = 'successSoft' | 'secondary' | 'destructive' | 'outline';
+type BadgeVariant = 'successSoft' | 'secondary' | 'warning' | 'destructive' | 'outline';
 
 /**
  * Format a nullable date string for job-related display, in the app language.
@@ -15,13 +16,9 @@ export function formatJobDate(date: string | null | undefined, fallback: string 
 }
 
 /**
- * Map a job execution status (and optional pause state) to a Badge variant.
+ * Map a job execution status to a Badge variant.
  */
-export function getJobStatusVariant(
-	status: string | null | undefined,
-	isPaused?: boolean
-): BadgeVariant {
-	if (isPaused) return 'outline';
+export function getJobStatusVariant(status: string | null | undefined): BadgeVariant {
 	switch (status) {
 		case 'Succeeded':
 			return 'successSoft';
@@ -35,10 +32,9 @@ export function getJobStatusVariant(
 }
 
 /**
- * Map a job execution status (and optional pause state) to a human-readable i18n label.
+ * Map a job execution status to a human-readable i18n label.
  */
-export function getJobStatusLabel(status: string | null | undefined, isPaused?: boolean): string {
-	if (isPaused) return m.admin_jobs_status_paused();
+export function getJobStatusLabel(status: string | null | undefined): string {
 	switch (status) {
 		case 'Succeeded':
 			return m.admin_jobs_status_succeeded();
@@ -48,6 +44,44 @@ export function getJobStatusLabel(status: string | null | undefined, isPaused?: 
 			return m.admin_jobs_status_running();
 		default:
 			return status ?? m.admin_jobs_status_idle();
+	}
+}
+
+/**
+ * Map the outcome of a job's latest run to a Badge variant. The pause state is shown apart from it.
+ */
+export function getJobOutcomeVariant(outcome: JobRunOutcome): BadgeVariant {
+	switch (outcome) {
+		case 'Succeeded':
+			return 'successSoft';
+		case 'Retrying':
+			return 'warning';
+		case 'Failed':
+			return 'destructive';
+		case 'Running':
+			return 'secondary';
+		default:
+			return 'outline';
+	}
+}
+
+/**
+ * Map the outcome of a job's latest run to an i18n label. An outcome added by a later API version reads as unknown.
+ */
+export function getJobOutcomeLabel(outcome: JobRunOutcome): string {
+	switch (outcome) {
+		case 'NeverRun':
+			return m.admin_jobs_outcome_neverRun();
+		case 'Running':
+			return m.admin_jobs_status_running();
+		case 'Succeeded':
+			return m.admin_jobs_status_succeeded();
+		case 'Retrying':
+			return m.admin_jobs_outcome_retrying();
+		case 'Failed':
+			return m.admin_jobs_status_failed();
+		default:
+			return m.admin_jobs_outcome_unknown();
 	}
 }
 
@@ -78,4 +112,9 @@ export function jobLabel(id: string) {
 		default:
 			return id;
 	}
+}
+
+/** A pause stops future runs, so it is distinct from an active failure on Home. */
+export function isFailingJob(job: Pick<Job, 'isPaused' | 'lastRunOutcome'>): boolean {
+	return !job.isPaused && (job.lastRunOutcome === 'Failed' || job.lastRunOutcome === 'Retrying');
 }

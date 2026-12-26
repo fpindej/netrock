@@ -24,5 +24,6 @@ export type AuditEvent = components['schemas']['AuditEventResponse'];
 export type AuditEventPage = components['schemas']['ListAuditEventsResponse'];
 export type Job = components['schemas']['RecurringJobResponse'];
 export type JobDetail = components['schemas']['RecurringJobDetailResponse'];
+export type JobRunOutcome = components['schemas']['JobRunOutcome'];
 export type JobExecution = components['schemas']['JobExecutionResponse'];
 export type OAuthProviderConfig = components['schemas']['OAuthProviderConfigResponse'];

@@ -44,12 +44,14 @@ describe('Home', () => {
 	it('uses the highest permitted view without exposing other platform actions', () => {
 		const html = home(['users.view', 'jobs.view']);
 		expect(html).toContain('Review jobs');
+		expect(html).toContain('Failing jobs');
 		expect(html).not.toContain('Manage providers');
 		expect(html).not.toContain('Find a user');
 		expect(html).toContain('Your activity');
 	});
 	it('shows shared events only with audit access', () => {
 		expect(home(['audit.view'])).toContain('Recent activity');
+		expect(home(['audit.view'])).not.toContain('Failing jobs');
 	});
 	it('uses local time for the greeting', () => {
 		expect([4, 5, 11, 12, 17, 18].map((hour) => getDayPart(new Date(2026, 1, 1, hour)))).toEqual([

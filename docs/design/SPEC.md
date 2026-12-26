@@ -27,7 +27,7 @@ Home, Profile and Settings use the same `WorkspaceGrid`. Center the content with
 
 ## Current data limits
 
-Until #780 exposes the last job outcome, use the authorized audit total when available. Operators with job access only see a neutral paused count. Until #781 supplies sessions, invitations and recent users, members see email verification, administrators see user and role totals, and the activity list stays personal without audit access. Keep the account summary when no reliable operational summary is available.
+Count active failed and retrying jobs separately from paused jobs. Link a single failure to its detail and multiple failures to the filtered list. When results are unavailable, show unknown instead of reporting zero. Show the audit total only for operators with audit access but no job access. Until #781 supplies sessions, invitations and recent users, members see email verification, administrators see user and role totals, and the activity list stays personal without audit access. Keep the account summary when no reliable operational summary is available.
 
 ## Look
 

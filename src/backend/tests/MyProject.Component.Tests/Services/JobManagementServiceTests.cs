@@ -1,5 +1,6 @@
 using Hangfire;
 using Hangfire.Common;
+using Hangfire.States;
 using Hangfire.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -7,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Features.Audit;
+using MyProject.Application.Features.Jobs.Dtos;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Jobs;
 using MyProject.Infrastructure.Features.Jobs.Models;
@@ -67,6 +69,7 @@ public class JobManagementServiceTests : IDisposable
     public void Dispose()
     {
         JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
+        JobManagementService.PausedJobCrons.TryRemove(_otherJobId, out _);
         foreach (var context in _otherInstanceContexts)
         {
             context.Dispose();
@@ -107,6 +110,27 @@ public class JobManagementServiceTests : IDisposable
         _registeredJobIds.Add(_jobId);
         _connection.GetAllEntriesFromHash($"recurring-job:{_jobId}")
             .Returns(new Dictionary<string, string> { ["Cron"] = cron });
+    }
+
+    /// <summary>
+    /// Makes <paramref name="jobId"/> a registered recurring job whose latest run is in the given scheduler state, or
+    /// is no longer stored when the state is <c>null</c>.
+    /// </summary>
+    private void RegisterJobWithRun(
+        string jobId, string? state, Dictionary<string, string>? stateData = null, string? retryCount = null)
+    {
+        var runId = $"run-of-{jobId}";
+        _registeredJobIds.Add(jobId);
+        _connection.GetAllEntriesFromHash($"recurring-job:{jobId}").Returns(new Dictionary<string, string>
+        {
+            ["Cron"] = OriginalCron,
+            ["LastJobId"] = runId,
+            ["LastExecution"] = "2025-06-15T11:00:00.0000000Z"
+        });
+        _connection.GetStateData(runId).Returns(state is null
+            ? null
+            : new StateData { Name = state, Reason = "Retry attempt 1 of 10: secret", Data = stateData ?? [] });
+        _connection.GetJobParameter(runId, "RetryCount").Returns(retryCount);
     }
 
     /// <summary>Makes a removal take the job out of the stubbed Hangfire storage, as the real scheduler does.</summary>
@@ -228,6 +252,105 @@ public class JobManagementServiceTests : IDisposable
         Assert.True(result.IsSuccess);
         Assert.False(result.Value.IsPaused);
         Assert.Equal(OriginalCron, result.Value.Cron);
+    }
+
+    /// <summary>
+    /// Every scheduler state a run can be in, with the retry count Hangfire keeps on the run. The count survives the
+    /// retries, so it must not turn a finished run back into a failing one.
+    /// </summary>
+    public static TheoryData<string?, string?, JobRunOutcome> RunStates => new()
+    {
+        { EnqueuedState.StateName, null, JobRunOutcome.Running },
+        { EnqueuedState.StateName, "1", JobRunOutcome.Retrying },
+        { ProcessingState.StateName, null, JobRunOutcome.Running },
+        { ProcessingState.StateName, "1", JobRunOutcome.Running },
+        { ScheduledState.StateName, "1", JobRunOutcome.Retrying },
+        { SucceededState.StateName, null, JobRunOutcome.Succeeded },
+        { SucceededState.StateName, "10", JobRunOutcome.Succeeded },
+        { FailedState.StateName, "10", JobRunOutcome.Failed },
+        { DeletedState.StateName, null, JobRunOutcome.Unknown },
+        { null, null, JobRunOutcome.Unknown }
+    };
+
+    [Theory]
+    [MemberData(nameof(RunStates))]
+    public async Task GetRecurringJobs_LatestRunInState_ReportsOutcomeAndKeepsLastStatus(
+        string? state, string? retryCount, JobRunOutcome expected)
+    {
+        RegisterJobWithRun(_jobId, state, retryCount: retryCount);
+
+        var job = Assert.Single(await _sut.GetRecurringJobsAsync());
+
+        Assert.Equal(expected, job.LastRunOutcome);
+        Assert.Equal(state, job.LastStatus);
+        Assert.Null(job.NextRetryAt);
+    }
+
+    [Fact]
+    public async Task GetRecurringJobs_NeverRunOrPaused_ReportsOutcomeApartFromPause()
+    {
+        RegisterJob();
+        RegisterJobWithRun(_otherJobId, FailedState.StateName, retryCount: "10");
+        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
+        JobManagementService.PausedJobCrons[_otherJobId] = OriginalCron;
+
+        var jobs = await _sut.GetRecurringJobsAsync();
+
+        Assert.All(jobs, job => Assert.True(job.IsPaused));
+        Assert.Equal(JobRunOutcome.NeverRun, Assert.Single(jobs, j => j.Id == _jobId).LastRunOutcome);
+        Assert.Equal(JobRunOutcome.Failed, Assert.Single(jobs, j => j.Id == _otherJobId).LastRunOutcome);
+    }
+
+    [Fact]
+    public async Task GetRecurringJobs_QueuedRunsBeyondTheLimit_HaveUnknownOutcome()
+    {
+        for (var i = 0; i <= JobManagementService.MaxRetryLookups; i++)
+        {
+            RegisterJobWithRun($"{_jobId}-{i}", EnqueuedState.StateName, retryCount: "1");
+        }
+
+        var jobs = await _sut.GetRecurringJobsAsync();
+
+        Assert.Equal(JobManagementService.MaxRetryLookups,
+            jobs.Count(job => job.LastRunOutcome == JobRunOutcome.Retrying));
+        Assert.Single(jobs, job => job.LastRunOutcome == JobRunOutcome.Unknown);
+    }
+
+    [Fact]
+    public async Task GetRecurringJobs_MoreRetriesThanTheLimit_StopsReadingAndStillReportsThemFailing()
+    {
+        const int jobCount = JobManagementService.MaxRetryLookups + 5;
+        for (var i = 0; i < jobCount; i++)
+        {
+            RegisterJobWithRun($"{_jobId}-{i}", ScheduledState.StateName,
+                new Dictionary<string, string> { ["EnqueueAt"] = "2025-06-15T12:00:30.0000000Z" }, retryCount: "1");
+        }
+
+        var jobs = await _sut.GetRecurringJobsAsync();
+
+        // Hangfire itself reads each run's state once to list the jobs; the rest is what the outcome adds
+        Assert.Equal(jobCount + JobManagementService.MaxRetryLookups,
+            _connection.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IStorageConnection.GetStateData)));
+        _connection.DidNotReceive().GetJobParameter(Arg.Any<string>(), Arg.Any<string>());
+        _jobStorage.DidNotReceive().GetMonitoringApi();
+        Assert.Equal(jobCount, jobs.Count);
+        Assert.All(jobs, job => Assert.Equal(JobRunOutcome.Retrying, job.LastRunOutcome));
+        Assert.Equal(JobManagementService.MaxRetryLookups,
+            jobs.Count(j => j.NextRetryAt == new DateTimeOffset(2025, 6, 15, 12, 0, 30, TimeSpan.Zero)));
+        Assert.Equal(5, jobs.Count(j => j.NextRetryAt is null));
+    }
+
+    [Fact]
+    public async Task GetRecurringJobs_FinishedRuns_AddNoStorageReads()
+    {
+        RegisterJobWithRun(_jobId, SucceededState.StateName);
+        RegisterJobWithRun(_otherJobId, FailedState.StateName, retryCount: "10");
+        _connection.ClearReceivedCalls();
+
+        await _sut.GetRecurringJobsAsync();
+
+        _connection.Received(2).GetStateData(Arg.Any<string>());
+        _connection.DidNotReceive().GetJobParameter(Arg.Any<string>(), Arg.Any<string>());
     }
 
     #endregion
