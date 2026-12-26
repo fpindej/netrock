@@ -81,7 +81,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     [Fact]
     public async Task ListUsers_WithPermission_Returns200()
     {
-        _factory.AdminService.GetUsersAsync(1, 10, false, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, false, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput([], 0, 1, 10));
 
         var response = await _client.SendAsync(
@@ -94,6 +94,30 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Equal(1, body.PageNumber);
         Assert.Equal(10, body.PageSize);
         Assert.NotNull(body.Items);
+    }
+
+    [Fact]
+    public async Task ListUsers_NewestPending_MasksEmailAndPreservesCreationTime()
+    {
+        var created = DateTime.UnixEpoch;
+        _factory.AdminService.GetUsersAsync(1, 1, false, null, AdminUserSort.Newest, true, Arg.Any<CancellationToken>())
+            .Returns(new AdminUserListOutput(
+            [
+                new AdminUserOutput(Guid.NewGuid(), "other@test.com", null, null, null, null, false,
+                    [], false, true, null, 0, false, false, created)
+            ], 7, 1, 1));
+        var response = await _client.SendAsync(
+            Get("/api/v1/admin/users?pageSize=1&sort=Newest&pendingInvitationsOnly=true",
+                TestAuth.WithPermissions(AppPermissions.Users.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(7, body.TotalCount);
+        var item = Assert.Single(body.Items);
+        Assert.Contains("***", item.Username);
+        Assert.Contains("***", item.Email);
+        Assert.Equal(created, item.CreatedAt);
     }
 
     [Fact]
@@ -118,7 +142,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     [Fact]
     public async Task ListUsers_Superuser_Returns200()
     {
-        _factory.AdminService.GetUsersAsync(1, 10, true, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, true, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput([], 0, 1, 10));
 
         var response = await _client.SendAsync(
@@ -189,7 +213,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var callerId = Guid.Parse(TestAuthHandler.DefaultUserId);
         var otherId = Guid.NewGuid();
-        _factory.AdminService.GetUsersAsync(1, 10, false, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, false, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
                 new AdminUserOutput(callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false, ["User"], true, true, null, 0, false, false),
@@ -262,7 +286,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     public async Task ListUsers_Superuser_ReturnsUnmaskedPii()
     {
         var userId = Guid.NewGuid();
-        _factory.AdminService.GetUsersAsync(1, 10, true, null, Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, true, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
                 new AdminUserOutput(userId, "user@test.com", "John", "D", "+420123456789", null, false, ["User"], true, true, null, 0, false, false)
@@ -285,7 +309,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     /// </summary>
     private void StubUserListFrom(params ApplicationUser[] users)
     {
-        _factory.AdminService.GetUsersAsync(1, 10, Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        _factory.AdminService.GetUsersAsync(1, 10, Arg.Any<bool>(), Arg.Any<string?>(), null, false, Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 var canViewPii = call.ArgAt<bool>(2);
@@ -322,7 +346,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.NotNull(body);
         Assert.Equal(0, body.TotalCount);
         Assert.Empty(body.Items);
-        await _factory.AdminService.Received(1).GetUsersAsync(1, 10, false, search, Arg.Any<CancellationToken>());
+        await _factory.AdminService.Received(1).GetUsersAsync(1, 10, false, search, null, false, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -341,7 +365,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.NotNull(body);
         Assert.Equal(1, body.TotalCount);
         Assert.Equal("ceo@corp.com", Assert.Single(body.Items).Email);
-        await _factory.AdminService.Received(1).GetUsersAsync(1, 10, true, search, Arg.Any<CancellationToken>());
+        await _factory.AdminService.Received(1).GetUsersAsync(1, 10, true, search, null, false, Arg.Any<CancellationToken>());
     }
 
     [Theory]

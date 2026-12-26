@@ -531,10 +531,16 @@ internal class AuthenticationService(
             return Result.Failure(ErrorMessages.Auth.ResetPasswordFailed);
         }
 
+        // Setting a password accepts an invitation, whichever reset link was used. Identity saves both together.
+        var invitedAt = user.InvitedAt;
+        user.InvitedAt = null;
         var resetResult = await userManager.ResetPasswordAsync(user, emailToken.IdentityToken, input.NewPassword);
 
         if (!resetResult.Succeeded)
         {
+            // Nothing was saved, so a later save on the shared context must not clear the invitation
+            user.InvitedAt = invitedAt;
+
             logger.LogWarning("Password reset rejected by Identity for user '{TargetUserId}': {ErrorCodes}",
                 user.Id, string.Join(", ", resetResult.Errors.Select(e => e.Code)));
 

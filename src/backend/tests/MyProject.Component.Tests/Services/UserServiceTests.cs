@@ -53,7 +53,7 @@ public class UserServiceTests : IDisposable
             _auditService, _fileStorageService, _imageProcessingService,
             new RoleAuthorityResolver(_dbContext), new TenantContext(),
             new PlatformOperatorGuard(_dbContext),
-            Substitute.For<ILogger<UserService>>());
+            TimeProvider.System, Substitute.For<ILogger<UserService>>());
     }
 
     public void Dispose()

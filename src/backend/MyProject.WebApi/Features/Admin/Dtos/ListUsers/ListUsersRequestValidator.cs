@@ -21,5 +21,8 @@ public class ListUsersRequestValidator : AbstractValidator<ListUsersRequest>
         RuleFor(x => x.Search)
             .MaximumLength(200)
             .When(x => x.Search is not null);
+
+        RuleFor(x => x.Sort)
+            .IsInEnum();
     }
 }

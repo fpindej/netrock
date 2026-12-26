@@ -26,6 +26,13 @@ public interface IUserService
     Task<Result<UserOutput>> UpdateProfileAsync(UpdateProfileInput input, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Counts the current user's sessions that could still be refreshed now, the calling one included. Not cached.
+    /// </summary>
+    /// <param name="cancellationToken">A cancellation token.</param>
+    /// <returns>A Result containing the number of sessions, or failure if not authenticated.</returns>
+    Task<Result<int>> GetActiveSessionCountAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Deletes the current user's account after password confirmation.
     /// Revokes all tokens, clears auth cookies, and permanently removes the user.
     /// </summary>

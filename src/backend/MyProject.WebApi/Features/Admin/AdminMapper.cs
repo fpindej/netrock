@@ -35,7 +35,8 @@ internal static class AdminMapper
         LockoutEnd = output.LockoutEnd,
         AccessFailedCount = output.AccessFailedCount,
         IsLockedOut = output.IsLockedOut,
-        TwoFactorEnabled = output.IsTwoFactorEnabled
+        TwoFactorEnabled = output.IsTwoFactorEnabled,
+        CreatedAt = output.CreatedAt
     };
 
     /// <summary>
@@ -266,7 +267,8 @@ internal static class AdminMapper
         LockoutEnd = response.LockoutEnd,
         AccessFailedCount = response.AccessFailedCount,
         IsLockedOut = response.IsLockedOut,
-        TwoFactorEnabled = response.TwoFactorEnabled
+        TwoFactorEnabled = response.TwoFactorEnabled,
+        CreatedAt = response.CreatedAt
     };
 
     /// <summary>

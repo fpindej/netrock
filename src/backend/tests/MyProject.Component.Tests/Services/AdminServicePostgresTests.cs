@@ -9,6 +9,7 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
+using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
@@ -19,6 +20,7 @@ using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy;
+using MyProject.Infrastructure.Persistence.Interceptors;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -32,6 +34,44 @@ public class AdminServicePostgresTests
     private readonly ITemplatedEmailSender _templatedEmailSender = Substitute.For<ITemplatedEmailSender>();
     private readonly IAuditService _auditService = Substitute.For<IAuditService>();
     private readonly RoleManager<ApplicationRole> _roleManager = IdentityMockHelpers.CreateMockRoleManager();
+
+    [PostgresFact]
+    public async Task GetUsers_Newest_PagesAcrossUnknownDatesAndCountsOnlyPendingAccounts()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using (var seed = database.CreateContext())
+        {
+            seed.Users.AddRange(new ApplicationUser { UserName = "legacy" }, new ApplicationUser { UserName = "older" });
+            await seed.SaveChangesAsync();
+        }
+
+        var clock = new FakeTimeProvider();
+        await using var context = database.CreateContext(new AuditingInterceptor(Substitute.For<IUserContext>(), clock));
+        using var manager = new ScriptedUserManager(context);
+        var sut = CreateService(manager, context);
+        var registered = new ApplicationUser { UserName = "registered" };
+        context.Users.Add(registered);
+        await context.SaveChangesAsync();
+        clock.Advance(TimeSpan.FromDays(1));
+        var invited = await sut.CreateUserAsync(_callerId, CreateInput());
+        Assert.True(invited.IsSuccess);
+
+        var first = await sut.GetUsersAsync(1, 3, false, sort: AdminUserSort.Newest);
+        Assert.Equal(4, first.TotalCount);
+        Assert.Equal(invited.Value, first.Users[0].Id);
+        Assert.Equal(clock.GetUtcNow().UtcDateTime, first.Users[0].CreatedAt);
+        Assert.Equal(registered.Id, first.Users[1].Id);
+        Assert.Null(first.Users[2].CreatedAt);
+        var second = await sut.GetUsersAsync(2, 3, false, sort: AdminUserSort.Newest);
+        Assert.NotEqual(first.Users[2].Id, Assert.Single(second.Users).Id);
+
+        await context.EmailTokens.ExecuteDeleteAsync();
+        var pending = await sut.GetUsersAsync(1, 1, false, pendingInvitationsOnly: true);
+        Assert.Equal(invited.Value, Assert.Single(pending.Users).Id);
+        Assert.Equal(1, pending.TotalCount);
+        await context.Users.Where(u => u.Id == invited.Value).ExecuteDeleteAsync();
+        Assert.Equal(0, (await sut.GetUsersAsync(1, 1, false, pendingInvitationsOnly: true)).TotalCount);
+    }
 
     [PostgresFact]
     public async Task CreateUser_RoleAssignFails_RollsBackUserAndAllowsCreatingAgain()

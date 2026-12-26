@@ -184,6 +184,31 @@ public class UsersController(IUserService userService, IAuditService auditServic
     }
 
     /// <summary>
+    /// Gets how many active sessions the current user has.
+    /// </summary>
+    /// <remarks>
+    /// Counts sign-ins that could still be refreshed now, the calling one included. Signing out, a password change or
+    /// an admin lock ends every session. A browser that only cleared its cookies counts until its session expires.
+    /// </remarks>
+    /// <returns>The number of active sessions</returns>
+    /// <response code="200">Returns the number of active sessions</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    [HttpGet("me/sessions")]
+    [ProducesResponseType(typeof(UserSessionsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<UserSessionsResponse>> GetMySessions(CancellationToken cancellationToken)
+    {
+        var result = await userService.GetActiveSessionCountAsync(cancellationToken);
+
+        if (!result.IsSuccess)
+        {
+            return ProblemFactory.Create(result.Error, result.ErrorType);
+        }
+
+        return Ok(new UserSessionsResponse { ActiveCount = result.Value });
+    }
+
+    /// <summary>
     /// Gets the current authenticated user's audit activity log.
     /// </summary>
     /// <param name="request">Pagination parameters</param>

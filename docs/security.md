@@ -23,6 +23,23 @@ Full production checklist: [Before You Ship](before-you-ship.md).
 
 A session is a short-lived access token plus a refresh token that rotates on every use.
 
+`GET /api/users/me/sessions` returns the caller's uncached `activeCount`. Each sign-in gets a session ID. Rotation and grace-period siblings inherit it, the absolute expiry and persistence. The count uses distinct combinations of those fields among unused, unrevoked refresh tokens whose expiry has not passed. Clearing cookies locally cannot revoke a server-side session. For older tokens with no ID, two sign-ins with identical persistence and expiry down to the microsecond count once until they expire.
+
+### Home data and schema upgrade
+
+`GET /api/v1/admin/users` still requires `users.view` and masks other accounts without `users.view_pii`. The usual rank checks apply to mutations. With `sort=Newest`, users with a known UTC `createdAt` appear first, newest to oldest, with ID breaking ties. Home reads four rows and omits undated accounts. The default order is unchanged.
+
+With `pendingInvitationsOnly=true`, the filtered `totalCount` counts accounts created by an administrator still waiting for a first password or verified external sign-in. A successful password reset or external link clears the marker permanently. Expired or undelivered links and temporary lockouts leave the invitation pending. Another password reset link can activate the account. Account deletion removes the marker. Self-registration and external registration never set it.
+
+**Existing projects** need an EF migration before deploying the API. Deploy the API before the frontend because older APIs ignore the new query parameters. Fresh databases use the model directly. The template ships no migration. Add these nullable columns without defaults or backfills. Historical creation and invitation state cannot be inferred reliably.
+
+| Table | Columns | Indexes |
+|---|---|---|
+| `auth.Users` | `CreatedAt`, `InvitedAt` (timestamp with time zone) | `(CreatedAt, Id)` and `(InvitedAt) WHERE "InvitedAt" IS NOT NULL` |
+| `auth.RefreshTokens` | `SessionId` (uuid) | `(UserId, ExpiredAt) WHERE "Used" = FALSE AND "Invalidated" = FALSE` |
+
+### Session flow
+
 Sign-in, request validation and refresh token rotation, including what happens when a used refresh token comes back.
 
 ```mermaid

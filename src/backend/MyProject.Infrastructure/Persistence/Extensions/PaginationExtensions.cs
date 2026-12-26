@@ -8,7 +8,10 @@ namespace MyProject.Infrastructure.Persistence.Extensions;
 /// </summary>
 public static class PaginationExtensions
 {
-    private const int MaxPageSize = 100;
+    /// <summary>
+    /// The largest page <see cref="Paginate{T}"/> returns. A larger page size is reduced to it.
+    /// </summary>
+    internal const int MaxPageSize = 100;
 
     /// <summary>
     /// Applies pagination to an IQueryable collection
