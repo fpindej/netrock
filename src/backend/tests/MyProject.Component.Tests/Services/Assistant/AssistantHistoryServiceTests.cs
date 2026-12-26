@@ -134,20 +134,37 @@ public class AssistantHistoryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task WrongOwner_IsIndistinguishableFromMissingOnEveryOperation()
+    public Task WrongOwner_IsIndistinguishableFromMissingOnEveryOperation() =>
+        AssertOwnerIsolationAsync(Create(), Create(), Guid.NewGuid());
+
+    [PostgresFact]
+    public async Task SeparatePostgresSessions_EnforceConversationOwnership()
     {
-        var service = Create();
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var owner = database.CreateContext();
+        var otherId = Guid.NewGuid();
+        owner.Users.AddRange(
+            new ApplicationUser { Id = _owner, UserName = "owner" },
+            new ApplicationUser { Id = otherId, UserName = "other" });
+        await owner.SaveChangesAsync();
+        await using var other = database.CreateContext();
+        await AssertOwnerIsolationAsync(Create(owner), Create(other), otherId);
+    }
+
+    private async Task AssertOwnerIsolationAsync(AssistantHistoryService service,
+        AssistantHistoryService outsider, Guid otherId)
+    {
         var id = await StartAsync(service);
         await AddAsync(service, id);
         var context = await PrepareAsync(service, id);
-        _user.UserId.Returns(Guid.NewGuid());
+        _user.UserId.Returns(otherId);
 
-        Assert.Empty((await service.ListAsync(default)).Value.Conversations);
-        Assert.Equal(ErrorType.NotFound, (await service.GetAsync(id, default)).ErrorType);
-        Assert.Equal(ErrorType.NotFound, (await service.RenameAsync(id, "new", default)).ErrorType);
-        Assert.Equal(ErrorType.NotFound, (await service.DeleteAsync(id, default)).ErrorType);
-        Assert.Equal(ErrorType.NotFound, (await service.PrepareAsync(id, "Gateway", "one", false, default)).ErrorType);
-        Assert.Equal(ErrorType.NotFound, (await service.AppendAsync(context, "question", Answer, default)).ErrorType);
+        Assert.Empty((await outsider.ListAsync(default)).Value.Conversations);
+        Assert.Equal(ErrorType.NotFound, (await outsider.GetAsync(id, default)).ErrorType);
+        Assert.Equal(ErrorType.NotFound, (await outsider.RenameAsync(id, "new", default)).ErrorType);
+        Assert.Equal(ErrorType.NotFound, (await outsider.DeleteAsync(id, default)).ErrorType);
+        Assert.Equal(ErrorType.NotFound, (await outsider.PrepareAsync(id, "Gateway", "one", false, default)).ErrorType);
+        Assert.Equal(ErrorType.NotFound, (await outsider.AppendAsync(context, "question", Answer, default)).ErrorType);
         _user.UserId.Returns(_owner);
         Assert.Single((await service.GetAsync(id, default)).Value.Turns);
     }

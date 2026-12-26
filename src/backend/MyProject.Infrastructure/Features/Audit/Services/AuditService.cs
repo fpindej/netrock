@@ -98,6 +98,7 @@ internal class AuditService(
 
         var events = await query
             .OrderByDescending(e => e.CreatedAt)
+            .ThenByDescending(e => e.Id)
             .Paginate(pageNumber, pageSize)
             .Select(e => new AuditEventOutput(
                 e.Id,

@@ -388,68 +388,21 @@ internal class RoleManagementService(
     public async Task<Result> SetRolePermissionsAsync(Guid roleId, SetRolePermissionsInput input,
         Guid callerUserId, CancellationToken cancellationToken = default)
     {
-        var role = await roleManager.FindByIdAsync(roleId.ToString());
-        if (role is null)
-        {
-            return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
-        }
-
-        // Only a platform-operator role is fixed: a grants-all flag on a tenant-scope role grants
-        // nothing, so such a role is edited like any other tenant-scope role.
-        if (RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions))
-        {
-            return Result.Failure(ErrorMessages.Roles.PlatformOperatorPermissionsFixed);
-        }
-
-        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
-        var authorityResult = await EnsureCanManageAsync(caller, role);
-        if (authorityResult.IsFailure)
-        {
-            return authorityResult;
-        }
-
-        var invalidPermissions = input.Permissions
-            .Where(p => !AppPermissions.All.Contains(p))
-            .ToList();
-
-        if (invalidPermissions.Count > 0)
-        {
-            return Result.Failure(ErrorMessages.Roles.InvalidPermission);
-        }
-
-        // A tenant-scope role can never grant a platform-scope permission, so storing one is
-        // rejected rather than silently ignored. Checked after the authority and validity checks
-        // (every value is a defined permission here) and before the escalation guard, so a
-        // platform permission the caller does not hold reports the scope violation.
-        if (role.Scope != RoleScope.Platform
-            && input.Permissions.Any(p => AppPermissions.GetScope(p) == RoleScope.Platform))
-        {
-            return Result.Failure(ErrorMessages.Roles.PlatformPermissionNotAssignable);
-        }
-
-        // Escalation guard: callers cannot grant permissions they don't hold
-        var escalationResult = await escalationGuard.EnsureCallerHoldsAllAsync(callerUserId,
-            input.Permissions, ErrorMessages.Roles.CannotGrantUnheldPermission, cancellationToken);
-        if (escalationResult.IsFailure)
-        {
-            return escalationResult;
-        }
-
         // Shared by the stored claims and the audit metadata, so the audit trail records
         // exactly the set the role grants after the change
         var distinctPermissions = input.Permissions.Distinct(StringComparer.Ordinal).ToList();
 
-        IReadOnlyList<Guid> rotatedUserIds;
+        (Result Outcome, string? RoleName, IReadOnlyList<Guid> Rotated) committed;
         try
         {
-            var committed = await dbContext.CommitRoleChangeAsync<IReadOnlyList<Guid>?>(async () =>
+            committed = await dbContext.CommitRoleChangeAsync<(Result, string?, IReadOnlyList<Guid>)>(async () =>
             {
                 // Read the concurrency token before the claims on every attempt. Updating it even
                 // for legacy clients serializes replacements when there are no old rows to delete.
                 var current = await dbContext.Roles.SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
                 if (current is null)
                 {
-                    return null;
+                    return (Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound), null, []);
                 }
 
                 // Replaces every stored permission claim, including values the role does not
@@ -458,13 +411,21 @@ internal class RoleManagementService(
                 var storedClaims = await dbContext.RoleClaims
                     .Where(rc => rc.RoleId == roleId && rc.ClaimType == AppPermissions.ClaimType)
                     .ToListAsync(cancellationToken);
-                if (input.ExpectedPermissions is { } expected)
+
+                // A retry can see a different rank, scope or caller authority even when the
+                // client still has the correct claim set. Authorize the rows this attempt will write.
+                var grants = RolePermissionPolicy.Effective(current.Scope, storedClaims.Select(c => c.ClaimValue));
+                var authorization = await AuthorizePermissionChangeAsync(current, grants, distinctPermissions,
+                    callerUserId, cancellationToken);
+                if (authorization.IsFailure)
                 {
-                    var grants = RolePermissionPolicy.Effective(current.Scope, storedClaims.Select(c => c.ClaimValue));
-                    if (!expected.ToHashSet(StringComparer.Ordinal).SetEquals(grants))
-                    {
-                        return null;
-                    }
+                    return (authorization, null, []);
+                }
+
+                if (input.ExpectedPermissions is { } expected
+                    && !expected.ToHashSet(StringComparer.Ordinal).SetEquals(grants))
+                {
+                    return (Result.Failure(ErrorMessages.Roles.PermissionsUpdateConflict), null, []);
                 }
 
                 current.ConcurrencyStamp = Guid.NewGuid().ToString();
@@ -479,16 +440,12 @@ internal class RoleManagementService(
                     }));
 
                 // The holders' access tokens carry the old permissions, so they re-authenticate
-                return await dbContext.RotateRoleHolderStampsAsync(roleId, cancellationToken);
-            }, cancellationToken);
-            if (committed is null)
-            {
-                return Result.Failure(ErrorMessages.Roles.PermissionsUpdateConflict);
-            }
-
-            rotatedUserIds = committed;
+                var rotated = await dbContext.RotateRoleHolderStampsAsync(roleId, cancellationToken);
+                return (Result.Success(), current.Name, rotated);
+            }, cancellationToken, IsolationLevel.Serializable);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
+            ex is RetryLimitExceededException && IsSerializationConflict(ex))
         {
             // Nothing was committed: the role keeps its previous permissions until a retry succeeds
             logger.LogWarning(
@@ -497,21 +454,65 @@ internal class RoleManagementService(
             return Result.Failure(ErrorMessages.Roles.PermissionsUpdateConflict);
         }
 
-        await hybridCache.EvictUserAuthCachesAsync(rotatedUserIds);
+        if (committed.Outcome.IsFailure)
+        {
+            return committed.Outcome;
+        }
+
+        await hybridCache.EvictUserAuthCachesAsync(committed.Rotated);
 
         logger.LogInformation("Permissions updated for role '{RoleId}': {PermissionCount} permission(s) granted",
             roleId, distinctPermissions.Count);
         logger.LogInformation(
-            "Rotated security stamps for {UserCount} user(s) in role '{RoleId}'", rotatedUserIds.Count, roleId);
+            "Rotated security stamps for {UserCount} user(s) in role '{RoleId}'", committed.Rotated.Count, roleId);
 
         // Not cancellable: the change is committed, and an audit save cancelled by a client
         // disconnect stays pending for a later save that this request never makes
         await auditService.LogAsync(AuditActions.AdminSetRolePermissions, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: BuildSetPermissionsAuditMetadata(role.Name, distinctPermissions),
+            metadata: BuildSetPermissionsAuditMetadata(committed.RoleName, distinctPermissions),
             ct: CancellationToken.None);
 
         return Result.Success();
+    }
+
+    /// <summary>Checks authority and requested permissions against one role change attempt.</summary>
+    private async Task<Result> AuthorizePermissionChangeAsync(ApplicationRole role,
+        IReadOnlyList<string> currentGrants, IReadOnlyList<string> permissions,
+        Guid callerUserId, CancellationToken cancellationToken)
+    {
+        // Only a platform-operator role is fixed: a grants-all flag on a tenant-scope role grants
+        // nothing, so such a role is edited like any other tenant-scope role.
+        if (RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions))
+        {
+            return Result.Failure(ErrorMessages.Roles.PlatformOperatorPermissionsFixed);
+        }
+
+        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
+        var authorityResult = await EnsureCanManageAsync(caller, role, currentGrants);
+        if (authorityResult.IsFailure)
+        {
+            return authorityResult;
+        }
+
+        if (permissions.Any(p => !AppPermissions.All.Contains(p)))
+        {
+            return Result.Failure(ErrorMessages.Roles.InvalidPermission);
+        }
+
+        // A tenant-scope role can never grant a platform-scope permission, so storing one is
+        // rejected rather than silently ignored. Checked after the authority and validity checks
+        // (every value is a defined permission here) and before the escalation guard, so a
+        // platform permission the caller does not hold reports the scope violation.
+        if (role.Scope != RoleScope.Platform
+            && permissions.Any(p => AppPermissions.GetScope(p) == RoleScope.Platform))
+        {
+            return Result.Failure(ErrorMessages.Roles.PlatformPermissionNotAssignable);
+        }
+
+        // Escalation guard: callers cannot grant permissions they don't hold
+        return await escalationGuard.EnsureCallerHoldsAllAsync(callerUserId,
+            permissions, ErrorMessages.Roles.CannotGrantUnheldPermission, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -788,11 +789,12 @@ internal class RoleManagementService(
 
     /// <summary>
     /// Applies the role authority rule (see the class remarks) to a role loaded for mutation,
-    /// reading the role's effective permissions first.
+    /// reusing the role's effective permissions when the mutation already read them.
     /// </summary>
-    private async Task<Result> EnsureCanManageAsync(UserAuthority caller, ApplicationRole role)
+    private async Task<Result> EnsureCanManageAsync(UserAuthority caller, ApplicationRole role,
+        IReadOnlyCollection<string>? effectivePermissions = null)
     {
-        var effectivePermissions = await roleManager.GetEffectivePermissionsAsync(role);
+        effectivePermissions ??= await roleManager.GetEffectivePermissionsAsync(role);
         var result = CheckManageAuthority(caller, role, effectivePermissions);
 
         if (result.IsFailure)
