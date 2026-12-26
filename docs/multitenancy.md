@@ -26,15 +26,17 @@ flowchart LR
     end
     subgraph next["Planned: epic #590, roughly in order"]
         direction TB
-        P1["#591 to #593: membership,<br/>explicit request target"]
-        P2["#594 and #595: workspace administration"]
-        P3["#596 to #598, #601: cache, role IDs,<br/>storage and authority boundaries"]
-        P4["Lifecycle, jobs, elevation,<br/>assistant, UI and release checks"]
-        P3 --> P1 --> P2 --> P4
+        P1["#826, #596 to #598, #601: foundations"]
+        P2["#591, #600, #828: data and recovery"]
+        P3["#592, #593: requests and sessions"]
+        P4["#594, #595, #602, #827: administration"]
+        P5["#599, #829, #831: related services"]
+        P6["#830, #832: client and activation"]
+        P1 --> P2 --> P3 --> P4 --> P5 --> P6
     end
     built -->|"foundation for"| next
     classDef planned stroke-dasharray: 5 5
-    class P1,P2,P3,P4 planned
+    class P1,P2,P3,P4,P5,P6 planned
 ```
 
 Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The planned order is approximate, not a strict dependency chain.
@@ -72,7 +74,7 @@ The [workspace design](tenant-boundaries.md) supersedes the original refresh-tok
 | Foundations | #826, #596, #597, #598, #601 | Isolation tests, current authority, stable IDs and safe read and write boundaries |
 | Data and recovery | #591, #600, #828 | Explicit memberships, last-owner protection and rehearsed upgrade |
 | Request and session | #592, #593 | Select the workspace on each request. Preserve the target across refresh and revalidate access. |
-| Administration | #594, #595, #602, #827 | Scoped membership, role and invitation management, explicit operator elevation |
+| Administration | #594, #595, #602, #827 | Replace account-wide tenant admin actions with membership operations, scope roles and invitations, require operator elevation |
 | Related services | #599, #829, #831 | Scoped jobs, credentials, usage, files and audit |
 | Client and activation | #830, #832 | Rendered workflows, [isolation verification](tenant-isolation-tests.md) and reviewed cutover |
 
@@ -154,6 +156,9 @@ Users affected by step 1 or 3 get one 401 (`auth_not_authenticated`); their refr
 - When startup stops (the abort cases above), the exception is still logged only to the console.
 
 ### API Consumers
+
+For the upcoming workspace release, review the [planned breaking changes](tenant-boundaries.md#changes-clients-must-plan-for) to JWTs, `/api/users/me` and administrator operations before upgrading. The table below describes the earlier authority changes.
+
 
 | Change | Endpoint or field | Kind | Code and status |
 |---|---|---|---|

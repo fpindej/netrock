@@ -20,6 +20,23 @@ Use one schema and one authorization model. The proposed default is a single con
 
 While the legacy implementation exists, deny activation. Introduce the new contract as a coordinated upgrade with all clients and guards ready. Never silently interpret a missing membership as a legacy grant.
 
+Persist the deployment mode and singleton workspace ID in a single installation record. Only a platform maintenance command may transition to explicit selection. Stop writers, drain queues, invalidate sessions and synchronize all replicas first. Fail startup if configuration disagrees with stored mode. No live downgrade by deleting workspaces. Reverting requires a tested offline recovery.
+
+## Changes clients must plan for
+
+These are breaking changes for the coordinated tenant release. Today the unversioned `GET /api/users/me` and JWT describe combined authority. At cutover, the account response will list platform roles and expanded platform permissions only. JWTs identify the account and session, without role, wildcard or permission grants. Clients must load workspace capabilities from `GET /api/v1/t/{tenantId}/authority`. Navigation and forms must use the matching response. Public API consumers need the new contract before deployment.
+
+Replace the five-minute process-local stamp lookup in `ValidateSecurityStampAsync` for protected operations. Check the current database stamp, session state and platform grants as well as workspace access. A revoked operator must not be able to elevate from old claims. Reject tokens missing the new session binding. Invalidate all old refresh families, including rows with a null session ID. Require fresh authentication.
+
+Tenant `users.manage` and `users.manage_2fa` must cease authorizing global actions. Close the old routes before granting tenant administration. Never silently reinterpret a delete as removal.
+
+| Current admin operation | After cutover |
+| --- | --- |
+| Create account or invite | A workspace admin invites a verified recipient. Only the account flow creates global credentials. Existing accounts accept the same invitation without disclosing whether they are registered. |
+| Lock, unlock or delete account | Separate workspace suspension, reinstatement and membership removal. Global actions require independent platform authority or an applicable self-service flow. |
+| Verify email, send password reset, disable 2FA | Account recovery or a separately authorized platform process. No workspace equivalent. |
+| Read user audit history | Workspace events for the target membership only, subject to PII and rank checks. Exclude global and unrelated activity. |
+
 ## Who owns what
 
 | Owner | Records and decisions |
@@ -55,9 +72,18 @@ Read current grants from the database. Measure query plans, request fan-out and 
 
 The server and platform switches set upper bounds. Workspace policy may narrow access, including disabling personal credentials. Require the current member's assistant and model permissions, explicit key selection and ownership. Never fall back to another key or payer. Reserve deployment, workspace and membership usage atomically. Keep platform connection tests outside workspace budgets. Recheck policy during streams and before writing history. Account owners retain the ability to remove private keys without workspace access. Never copy secrets across workspaces.
 
+## Alternatives considered
+
+- A tenant on a shared refresh cookie can redirect a stale tab's edit. Explicit paths preserve intent.
+- Implicit membership would undo revocation. A single remaining tenant cannot determine deployment mode.
+- Combined ranks and a propagated wildcard bypass elevation. Keep the two authorities disjoint.
+- Shared roles permit cross-workspace changes. Per-workspace copies allow local constraints and controlled upgrades.
+- Two EF contexts require coordinated transactions and migration tooling. Keep one history and separate permitted operations.
+- A tenant-wide exclusive lock for every change stalls unrelated writes. Lock only affected memberships for local changes.
+
 ## Upgrade and release gate
 
 1. Rehearse on disposable copies of fresh and populated v2.6.3 applications. Inventory custom data, memberships, media, grants, history and jobs. Require an explicit verified owner map. Stop on ambiguous ownership. Generate the migration in the initialized project. The template ships no application migrations.
-2. Report counts and permission differences in a dry run. Verify restore from backups including protected key material. Stop writers, drain queues and inspect delayed retries. Reject legacy envelopes without scope. Repeat the inventory under maintenance.
+2. Report counts, removed admin operations, token contract changes and permission differences in a dry run. Verify external clients have migrated. Verify restore from backups including protected key material. Stop writers, drain queues and inspect delayed retries. Reject legacy envelopes without scope. Repeat the inventory under maintenance.
 3. Backfill, verify access and enforce constraints before enabling scoped traffic. Invalidate old access and refresh sessions. Reject mixed software versions. Keep the installation offline on failure. Restore the consistent backup and old version before reopening. After new writes, reconcile them before any rollback.
 4. Verify the [isolation matrix](tenant-isolation-tests.md), migration drift, query plans, all client contracts and independent integrated review. Publish compatibility notes and recovery instructions. Track progress on [the project board](https://github.com/users/fpindej/projects/5).
