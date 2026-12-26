@@ -11,6 +11,7 @@
 	}: WithElementRef<HTMLAttributes<HTMLHeadingElement>> = $props();
 </script>
 
+<!-- NETrock page sections follow the page h1. -->
 <h2
 	bind:this={ref}
 	class={cn('mb-1 leading-none font-medium tracking-tight', className)}

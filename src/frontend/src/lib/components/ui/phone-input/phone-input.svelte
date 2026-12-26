@@ -112,7 +112,7 @@
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger {disabled}>
 			{#snippet child({ props })}
-				<Button variant="outline" class="flex h-11 shrink-0 items-center gap-1.5 px-2.5" {...props}>
+				<Button variant="outline" class="flex shrink-0 items-center gap-1.5 px-2.5" {...props}>
 					<span class="sr-only">{getCountryName(selectedCountry.code)}</span>
 					<span class={`fi fi-${selectedCountry.code} h-3 w-4 shrink-0 rounded-sm`}></span>
 					<span class="text-xs font-normal text-muted-foreground">{selectedCountry.dialCode}</span>
@@ -145,6 +145,6 @@
 		{disabled}
 		aria-invalid={ariaInvalid}
 		aria-describedby={ariaDescribedby}
-		class={cn('h-11 flex-1', className)}
+		class={cn('flex-1', className)}
 	/>
 </div>

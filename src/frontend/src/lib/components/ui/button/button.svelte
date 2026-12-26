@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	// NETrock keeps compact mouse controls and provides 44px targets for touch.
 	import { cn, type WithElementRef } from '#lib/utils';
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 	import { type VariantProps, tv } from 'tailwind-variants';

@@ -1,4 +1,5 @@
 <script lang="ts">
+	// NETrock keeps compact mouse controls and provides 44px targets for touch.
 	import { cn } from '#lib/utils';
 	import { DropdownMenu as DropdownMenuPrimitive } from 'bits-ui';
 

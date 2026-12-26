@@ -1,4 +1,5 @@
 <script lang="ts">
+	// NETrock keeps compact mouse controls and provides 44px targets for touch.
 	import { Select as SelectPrimitive } from 'bits-ui';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { cn } from '#lib/utils';
