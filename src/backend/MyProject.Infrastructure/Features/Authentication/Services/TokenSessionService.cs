@@ -27,10 +27,12 @@ internal interface ITokenSessionService
     /// <param name="user">The user to generate tokens for.</param>
     /// <param name="useCookies">Whether to set authentication cookies on the response.</param>
     /// <param name="rememberMe">Whether to use persistent (remember-me) token lifetimes.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The generated access and refresh tokens.</returns>
-    Task<AuthenticationOutput> GenerateTokensAsync(
-        ApplicationUser user, bool useCookies, bool rememberMe, CancellationToken cancellationToken);
+    /// <returns>
+    /// The generated access and refresh tokens, or <c>null</c> when the user was locked or deleted, or their
+    /// security stamp changed, since <paramref name="user"/> was read. No session then exists, and the caller must reject the sign-in.
+    /// </returns>
+    /// <remarks>Deliberately not cancellable: the sign-in was already accepted.</remarks>
+    Task<AuthenticationOutput?> GenerateTokensAsync(ApplicationUser user, bool useCookies, bool rememberMe);
 
     /// <summary>
     /// Rotates a refresh token: validates the existing token, atomically marks it as used together with
@@ -46,7 +48,7 @@ internal interface ITokenSessionService
         string refreshToken, bool useCookies, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Revokes all active refresh tokens for a user, updates the security stamp
+    /// Revokes all active refresh tokens and open two-factor challenges for a user, updates the security stamp
     /// to invalidate existing JWTs, and clears the security stamp cache.
     /// Deliberately not cancellable: a client disconnect must not abort a revocation.
     /// </summary>
@@ -98,8 +100,8 @@ internal class TokenSessionService(
     private readonly AuthenticationOptions.JwtOptions _jwtOptions = authenticationOptions.Value.Jwt;
 
     /// <inheritdoc />
-    public async Task<AuthenticationOutput> GenerateTokensAsync(
-        ApplicationUser user, bool useCookies, bool rememberMe, CancellationToken cancellationToken)
+    public async Task<AuthenticationOutput?> GenerateTokensAsync(
+        ApplicationUser user, bool useCookies, bool rememberMe)
     {
         var accessToken = await tokenProvider.GenerateAccessToken(user);
         var refreshTokenString = tokenProvider.GenerateRefreshToken();
@@ -121,8 +123,12 @@ internal class TokenSessionService(
             IsPersistent = rememberMe
         };
 
-        dbContext.RefreshTokens.Add(refreshTokenEntity);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        if (!await dbContext.TrySaveIssuedAsync(user, refreshTokenEntity, utcNow))
+        {
+            logger.LogWarning("Sign-in of user {TargetUserId} rejected: the account changed while it was in progress",
+                user.Id);
+            return null;
+        }
 
         if (useCookies)
         {

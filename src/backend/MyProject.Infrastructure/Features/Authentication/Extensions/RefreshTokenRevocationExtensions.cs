@@ -34,15 +34,21 @@ internal static class RefreshTokenRevocationExtensions
     extension(MyProjectDbContext dbContext)
     {
         /// <summary>
-        /// Revokes every session of a user: invalidates all refresh tokens, then rotates the security stamp
-        /// (invalidating all access tokens) and evicts the cached stamp.
+        /// Revokes every session of a user: invalidates all refresh tokens and open two-factor challenges, then
+        /// rotates the security stamp (invalidating all access tokens) and evicts the cached stamp.
         /// <para>
-        /// Fails safe: the stamp rotation runs in a <c>finally</c> block, after detaching any pending refresh token
-        /// edit so it cannot poison the stamp save on the shared context, and the cache eviction runs even if the
-        /// rotation fails. Nothing here observes a cancellation token, and <see cref="UserManager{TUser}"/> is
-        /// deliberately not used (it returns a failed save as a result instead of retrying, and a project that registers
-        /// <c>AspNetUserManager</c> would make it cancel on <c>RequestAborted</c>), so a
-        /// client disconnect cannot abort logout, password change, or theft revocation.
+        /// A sign-in that read the user before the rotation cannot outlive this. If the rotation came first,
+        /// <see cref="SignInIssuanceExtensions"/> rejects it. If its token was saved first, the invalidation that
+        /// follows the rotation finds it. That token may already have been refreshed into an access token with the new
+        /// stamp, so the stamp is then rotated once more.
+        /// </para>
+        /// <para>
+        /// Fails safe: every step runs in a <c>finally</c> block, so a failure in one never skips the next. Pending
+        /// refresh token edits are detached first, so they cannot poison the stamp save on the shared context, and the
+        /// cache eviction runs even if the rotation fails. Nothing here observes a cancellation token, and
+        /// <see cref="UserManager{TUser}"/> is deliberately not used (it returns a failed save as a result instead of
+        /// retrying, and a project that registers <c>AspNetUserManager</c> would make it cancel on
+        /// <c>RequestAborted</c>), so a client disconnect cannot abort logout, password change, or theft revocation.
         /// </para>
         /// </summary>
         /// <param name="userId">The user whose sessions should be revoked.</param>
@@ -53,11 +59,46 @@ internal static class RefreshTokenRevocationExtensions
         {
             try
             {
-                await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
+                await dbContext.InvalidateIssuedAsync(userId, logger);
+            }
+            finally
+            {
+                try
+                {
+                    await dbContext.RotateSecurityStampAsync(userId, hybridCache, logger);
+                }
+                finally
+                {
+                    var rotateAgain = true;
+                    try
+                    {
+                        rotateAgain = await dbContext.InvalidateIssuedAsync(userId, logger);
+                    }
+                    finally
+                    {
+                        if (rotateAgain)
+                        {
+                            await dbContext.RotateSecurityStampAsync(userId, hybridCache, logger);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Invalidates the user's refresh tokens and closes their open two-factor challenges, the second even if the
+        /// first fails.
+        /// </summary>
+        /// <returns><c>true</c> if there were active refresh tokens.</returns>
+        private async Task<bool> InvalidateIssuedAsync(Guid userId, ILogger logger)
+        {
+            try
+            {
+                return await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
             }
             catch (Exception ex)
             {
-                // Log before the finally: if the stamp rotation throws too, its exception replaces this one.
+                // Log here: if a later step throws too, its exception replaces this one.
                 logger.LogError(ex, "Refresh token invalidation failed for user {TargetUserId} during session revocation",
                     userId);
                 throw;
@@ -65,8 +106,33 @@ internal static class RefreshTokenRevocationExtensions
             finally
             {
                 dbContext.DetachPendingRefreshTokenEdits();
-                await dbContext.RotateSecurityStampAsync(userId, hybridCache, logger);
+                await dbContext.InvalidateTwoFactorChallengesAsync(userId);
             }
+        }
+
+        /// <summary>
+        /// Marks every open two-factor challenge of the user as used, so a sign-in that is waiting for its code must
+        /// start again. Not cancellable.
+        /// </summary>
+        private async Task InvalidateTwoFactorChallengesAsync(Guid userId)
+        {
+            var open = dbContext.TwoFactorChallenges.Where(challenge => challenge.UserId == userId && !challenge.IsUsed);
+
+            // Unconditional, so attempts that keep changing a challenge cannot hold off the revocation
+            if (dbContext.Database.IsRelational())
+            {
+                await open.ExecuteUpdateAsync(
+                    setters => setters.SetProperty(challenge => challenge.IsUsed, true), CancellationToken.None);
+                return;
+            }
+
+            // The InMemory test provider has no bulk updates
+            foreach (var challenge in await open.ToListAsync(CancellationToken.None))
+            {
+                challenge.IsUsed = true;
+            }
+
+            await dbContext.SaveChangesAsync(CancellationToken.None);
         }
 
         /// <summary>
@@ -94,13 +160,14 @@ internal static class RefreshTokenRevocationExtensions
         /// </summary>
         /// <param name="userId">The user whose refresh tokens should be invalidated.</param>
         /// <param name="logger">Logger for the persistent-conflict fallback.</param>
-        public async Task InvalidateUserRefreshTokensAsync(Guid userId, ILogger logger)
+        /// <returns><c>true</c> if there were active tokens to invalidate.</returns>
+        public async Task<bool> InvalidateUserRefreshTokensAsync(Guid userId, ILogger logger)
         {
             try
             {
-                if (await dbContext.TryInvalidateTrackedAsync(userId))
+                if (await dbContext.TryInvalidateTrackedAsync(userId) is { } hadActiveTokens)
                 {
-                    return;
+                    return hadActiveTokens;
                 }
 
                 logger.LogError(
@@ -108,6 +175,7 @@ internal static class RefreshTokenRevocationExtensions
                     userId);
 
                 await dbContext.InvalidateInBulkAsync(userId, logger);
+                return true;
             }
             catch
             {
@@ -133,8 +201,10 @@ internal static class RefreshTokenRevocationExtensions
         /// <summary>
         /// Invalidates the user's tokens through guarded tracked updates, retrying on concurrency conflicts.
         /// </summary>
-        /// <returns><c>true</c> when done; <c>false</c> when conflicts persisted for every attempt.</returns>
-        private async Task<bool> TryInvalidateTrackedAsync(Guid userId)
+        /// <returns>
+        /// Whether there were active tokens, or <c>null</c> when conflicts persisted for every attempt.
+        /// </returns>
+        private async Task<bool?> TryInvalidateTrackedAsync(Guid userId)
         {
             for (var attempt = 1; attempt <= MaxAttempts; attempt++)
             {
@@ -144,7 +214,7 @@ internal static class RefreshTokenRevocationExtensions
 
                 if (tokens.Count == 0)
                 {
-                    return true;
+                    return attempt > 1;
                 }
 
                 foreach (var token in tokens)
@@ -175,7 +245,7 @@ internal static class RefreshTokenRevocationExtensions
                 }
             }
 
-            return false;
+            return null;
         }
 
         /// <summary>

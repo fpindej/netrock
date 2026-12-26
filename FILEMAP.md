@@ -29,6 +29,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 |---|---|
 | `RefreshToken` | `IsUsed`, `IsInvalidated` and `ReissueCount` are concurrency tokens: a new tracked update must handle `DbUpdateConcurrencyException` or go through `RefreshTokenRevocationExtensions` |
 | `TwoFactorChallenge` | `IsUsed` and `FailedAttempts` are concurrency tokens: a new tracked update must handle `DbUpdateConcurrencyException`, as `ReserveChallengeAttemptAsync` and `TryClaimChallengeAsync` do |
+| `RefreshToken`, `TwoFactorChallenge` (a new sign-in path) | Save what the sign-in issues through `TrySaveIssuedAsync`: it relies on `RevokeUserSessionsAsync` closing challenges and invalidating tokens again after it rotates the stamp |
 | `RefreshTokenRevocationExtensions` | `TokenSessionService` and `AdminService` each wrap `RevokeUserSessionsAsync`: a new path that ends sessions must call it too, never its own update |
 | `MaxReuseGracePeriod` | Must stay below `ExpirationGracePeriod` in `ExpiredRefreshTokenCleanupJob`, or cleanup deletes tokens that reuse detection still needs |
 | `CreateUserFromExternalAsync` | `AuthenticationService.Register` and `AdminService.CreateUserAsync` hold the same create-in-one-transaction code: fix all three together |

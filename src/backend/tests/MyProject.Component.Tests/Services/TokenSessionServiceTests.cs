@@ -11,6 +11,7 @@ using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cookies;
 using MyProject.Application.Cookies.Constants;
+using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
@@ -785,6 +786,59 @@ public class TokenSessionServiceTests : IDisposable
         Assert.Matches("^[A-Z2-7]{32}$", StoredStamp());
     }
 
+    [Theory]
+    [InlineData("rotated-stamp", false)]
+    [InlineData(OriginalStamp, true)]
+    public async Task GenerateTokens_AccountChangedSinceItWasRead_IssuesNothing(string storedStamp, bool locked)
+    {
+        await ConcurrentlyUpdateUser(user =>
+        {
+            user.SecurityStamp = storedStamp;
+            user.LockoutEnabled = true;
+            user.LockoutEnd = locked ? _timeProvider.GetUtcNow().AddMinutes(5) : null;
+        })();
+
+        var tokens = await CreateSut(CreateContext()).GenerateTokensAsync(_user, useCookies: true, rememberMe: false);
+
+        Assert.Null(tokens);
+        _cookieService.DidNotReceiveWithAnyArgs().SetSecureCookie(default!, default!, default);
+        await using var read = CreateContext();
+        Assert.Empty(await read.RefreshTokens.ToListAsync());
+    }
+
+    [Fact]
+    public async Task RevokeUserTokens_TokenSavedBeforeTheRotation_IsInvalidatedAndTheStampRotatesAgain()
+    {
+        // Its token could already have been refreshed into an access token with the first new stamp
+        var interceptor = new ConcurrentWriteInterceptor(
+            () => SeedTokenAsync(PresentedToken), watchedEntity: typeof(ApplicationUser));
+
+        await CreateSut(CreateContext(interceptor)).RevokeUserTokensAsync(_userId);
+
+        await using var read = CreateContext();
+        Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
+        await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RevokeUserTokens_RotationFails_StillInvalidatesATokenSavedBeforeItAndRotates()
+    {
+        var failure = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<ApplicationUser>().Any(e => e.State == EntityState.Modified),
+            async () =>
+            {
+                await SeedTokenAsync(PresentedToken);
+                throw new InvalidOperationException("simulated rotation failure");
+            });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            CreateSut(CreateContext(failure)).RevokeUserTokensAsync(_userId));
+
+        await using var read = CreateContext();
+        Assert.True((await read.RefreshTokens.SingleAsync()).IsInvalidated);
+        Assert.NotEqual(OriginalStamp, StoredStamp());
+    }
+
     [Fact]
     public async Task RevokeUserTokens_PersistentConflicts_ReachesBulkFallbackAndStillRotatesStamp()
     {
@@ -801,7 +855,8 @@ public class TokenSessionServiceTests : IDisposable
         Assert.True(ErrorLogged("falling back to a bulk update"));
         Assert.True(ErrorLogged("Refresh token invalidation failed"));
         Assert.NotEqual(OriginalStamp, StoredStamp());
-        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+        // The invalidation is tried again after the rotation, and the stamp rotates again because it failed
+        await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -809,6 +864,11 @@ public class TokenSessionServiceTests : IDisposable
     {
         await SeedTokenAsync(PresentedToken);
         await SeedTokenAsync("other-device-token");
+        await using (var seed = CreateContext())
+        {
+            seed.TwoFactorChallenges.Add(new TwoFactorChallenge { Id = Guid.NewGuid(), Token = "open", UserId = _userId });
+            await seed.SaveChangesAsync();
+        }
 
         // The interceptor fails every save that still carries a modified refresh token, so the stamp
         // rotation's own save can only succeed if the pending token edits were detached first.
@@ -817,8 +877,11 @@ public class TokenSessionServiceTests : IDisposable
 
         Assert.Equal(FailingSaveInterceptor.Message, ex.Message);
         Assert.True(ErrorLogged("Refresh token invalidation failed"));
+        await using var read = CreateContext();
+        Assert.True((await read.TwoFactorChallenges.SingleAsync()).IsUsed);
         Assert.NotEqual(OriginalStamp, StoredStamp());
-        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
+        // The invalidation is tried again after the rotation, and the stamp rotates again because it failed
+        await _hybridCache.Received(2).RemoveAsync(CacheKeys.SecurityStamp(_userId), Arg.Any<CancellationToken>());
     }
 
     [Fact]

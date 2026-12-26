@@ -71,8 +71,7 @@ public class ExternalAuthServiceTests : IDisposable
 
         _tokenSessionService = Substitute.For<ITokenSessionService>();
         _tokenSessionService
-            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(),
-                Arg.Any<CancellationToken>())
+            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
             .Returns(new AuthenticationOutput("test-access-token", "test-refresh-token"));
 
         _sut = CreateSut(_googleProvider);
@@ -187,9 +186,8 @@ public class ExternalAuthServiceTests : IDisposable
         _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
         _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
         _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
-        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(),
-                Arg.Any<CancellationToken>())
-            .Returns<AuthenticationOutput>(_ => throw new InvalidOperationException("simulated token failure"));
+        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
+            .Returns<AuthenticationOutput?>(_ => throw new InvalidOperationException("simulated token failure"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             RunCallbackAsync("new@example.com", CancellationToken.None));
@@ -209,7 +207,7 @@ public class ExternalAuthServiceTests : IDisposable
         var result = await RunCallbackAsync(user.Email!, request.Token);
 
         Assert.True(result.IsSuccess);
-        await AssertTokensIssuedWithoutTheRequestToken(user);
+        await AssertTokensIssued(user);
         await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalAccountLinked, user.Id);
         await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalLoginSuccess, user.Id);
     }
@@ -235,7 +233,7 @@ public class ExternalAuthServiceTests : IDisposable
         Assert.Equal(!locked, result.IsSuccess);
         if (!locked)
         {
-            await AssertTokensIssuedWithoutTheRequestToken(user);
+            await AssertTokensIssued(user);
         }
 
         await AssertAuditedWithoutTheRequestToken(
@@ -259,6 +257,41 @@ public class ExternalAuthServiceTests : IDisposable
         Assert.True(result.IsFailure);
         await AssertAuditedWithoutTheRequestToken(AuditActions.ExternalLoginFailure,
             reason == "provider_email_not_verified" ? null : user.Id);
+    }
+
+    [Theory]
+    [InlineData("linked")]
+    [InlineData("auto-linked")]
+    [InlineData("new")]
+    public async Task Callback_AccountChangedDuringSignIn_IsRejectedAndAudited(string account)
+    {
+        var user = CreateTestUser();
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.FindByEmailAsync(user.Email!).Returns(account == "auto-linked" ? user : null);
+        _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
+        _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
+        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
+        if (account == "linked")
+        {
+            _dbContext.Set<IdentityUserLogin<Guid>>().Add(new IdentityUserLogin<Guid>
+            {
+                LoginProvider = "Google",
+                ProviderKey = "google-key",
+                UserId = user.Id
+            });
+        }
+
+        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
+            .Returns((AuthenticationOutput?)null);
+
+        var result = await RunCallbackAsync(user.Email!, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.ExternalAuth.StateExpired, result.Error);
+        await _auditService.Received(1).LogAsync(AuditActions.ExternalLoginFailure, Arg.Any<Guid?>(),
+            Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Is<string?>(metadata => metadata!.Contains("account_changed")),
+            CancellationToken.None);
+        await _auditService.DidNotReceive().LogAsync(AuditActions.ExternalLoginSuccess, Arg.Any<Guid?>(),
+            Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     private async Task<Result<ExternalCallbackOutput>> RunCallbackAsync(string email, CancellationToken requestToken,
@@ -286,8 +319,8 @@ public class ExternalAuthServiceTests : IDisposable
         _hybridCache.RemoveAsync(CacheKeys.User(userId), Arg.Any<CancellationToken>())
             .Returns(_ => throw new InvalidOperationException("simulated cache failure"));
 
-    private Task AssertTokensIssuedWithoutTheRequestToken(ApplicationUser user) =>
-        _tokenSessionService.Received(1).GenerateTokensAsync(user, false, false, CancellationToken.None);
+    private Task AssertTokensIssued(ApplicationUser user) =>
+        _tokenSessionService.Received(1).GenerateTokensAsync(user, false, false);
 
     private Task AssertAuditedWithoutTheRequestToken(string action, Guid? userId) =>
         _auditService.Received(1).LogAsync(action, userId, Arg.Any<string?>(), Arg.Any<Guid?>(),
@@ -850,7 +883,7 @@ public class ExternalAuthServiceTests : IDisposable
         await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
         await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
     }
 
     [Fact]
@@ -871,7 +904,7 @@ public class ExternalAuthServiceTests : IDisposable
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
         await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
         await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
         await _auditService.Received(1).LogAsync(
             AuditActions.ExternalLoginFailure,
             userId: null,
@@ -944,7 +977,7 @@ public class ExternalAuthServiceTests : IDisposable
         Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
         await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
         await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
     }
 
     [Fact]
@@ -1066,7 +1099,7 @@ public class ExternalAuthServiceTests : IDisposable
 
     private async Task AssertNotSignedInAsync()
     {
-        await _tokenSessionService.DidNotReceiveWithAnyArgs().GenerateTokensAsync(default!, default, default, default);
+        await _tokenSessionService.DidNotReceiveWithAnyArgs().GenerateTokensAsync(default!, default, default);
         await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
     }
 

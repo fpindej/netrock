@@ -34,7 +34,7 @@ public class ExternalAuthServiceCreateUserPostgresTests
     public ExternalAuthServiceCreateUserPostgresTests()
     {
         _tokenSessionService
-            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
             .Returns(new AuthenticationOutput("test-access-token", "test-refresh-token"));
     }
 
@@ -204,14 +204,14 @@ public class ExternalAuthServiceCreateUserPostgresTests
         var userRole = Assert.Single(await verify.UserRoles.ToListAsync());
         Assert.Equal((user.Id, database.UserRoleId), (userRole.UserId, userRole.RoleId));
         await _tokenSessionService.Received(1).GenerateTokensAsync(
-            Arg.Is<ApplicationUser>(u => u.Id == user.Id), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+            Arg.Is<ApplicationUser>(u => u.Id == user.Id), Arg.Any<bool>(), Arg.Any<bool>());
         await AssertSideEffectCountAsync(1);
     }
 
     private async Task AssertSideEffectCountAsync(int count)
     {
         await _tokenSessionService.Received(count).GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
         await _auditService.Received(count).LogAsync(
             AuditActions.ExternalAccountCreated,
             userId: Arg.Any<Guid?>(),
