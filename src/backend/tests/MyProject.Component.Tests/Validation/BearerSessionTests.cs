@@ -120,16 +120,37 @@ public sealed class BearerSessionTests
         return services.BuildServiceProvider(validateScopes: true);
     }
 
-    private static AccessTokenWindow ValidWindow() =>
-        new(TimeProvider.System.GetUtcNow(), TimeProvider.System.GetUtcNow().AddMinutes(10));
-
-    private static async Task<string> IssueAsync(IServiceProvider services, ApplicationUser user, Guid? sessionId)
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SignedToken_FamilyDeadlinePassed_RejectsEvenWithinConfiguredLifetime(bool useCookie)
     {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var services = CreateServices(database);
+        var user = new ApplicationUser { UserName = "member", SecurityStamp = "original" };
+        var now = TimeProvider.System.GetUtcNow();
+        var window = Assert.IsType<AccessTokenWindow>(AccessTokenWindow.TryCreate(
+            now.AddMinutes(-2), TimeSpan.FromMinutes(10), now.AddMinutes(-1).UtcDateTime));
+        var token = await IssueAsync(services, user, Guid.NewGuid(), window);
+
+        var result = await AuthenticateAsync(services, token, useCookie);
+
+        Assert.False(result.Succeeded);
+        Assert.Null(result.Principal);
+        Assert.IsType<SecurityTokenExpiredException>(result.Failure);
+    }
+
+    private static async Task<string> IssueAsync(IServiceProvider services, ApplicationUser user, Guid? sessionId,
+        AccessTokenWindow? window = null)
+    {
+        var now = TimeProvider.System.GetUtcNow();
+        window ??= AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), now.AddDays(1).UtcDateTime);
+        Assert.NotNull(window);
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
         db.Users.Add(user);
         await db.SaveChangesAsync();
-        return await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, sessionId, ValidWindow());
+        return await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, sessionId, window.Value);
     }
 
     private static async Task<AuthenticateResult> AuthenticateAsync(IServiceProvider services, string token, bool useCookie)

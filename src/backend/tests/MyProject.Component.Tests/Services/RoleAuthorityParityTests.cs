@@ -878,8 +878,11 @@ public class RoleAuthorityParityTests : IDisposable
     private JwtTokenProvider CreateTokenProvider() =>
         new(new RoleAuthorityResolver(_dbContext), _authOptions);
 
-    private AccessTokenWindow TokenWindow() =>
-        new(_timeProvider.GetUtcNow(), _timeProvider.GetUtcNow().AddMinutes(10));
+    private AccessTokenWindow TokenWindow()
+    {
+        var now = _timeProvider.GetUtcNow();
+        return Assert.IsType<AccessTokenWindow>(AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), now.AddDays(1).UtcDateTime));
+    }
 
     private PermissionEscalationGuard CreateEscalationGuard() =>
         new(new RoleAuthorityResolver(_dbContext), new SingleTenantContext());

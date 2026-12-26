@@ -4,10 +4,20 @@ namespace MyProject.Infrastructure.Features.Authentication.Services;
 /// The validity window of one access token: written to its <c>nbf</c> and <c>exp</c> claims and, for a persistent
 /// session, to the access cookie's expiry. <see cref="TryCreate"/> is the single place the expiry is calculated.
 /// </summary>
-/// <param name="IssuedAt">The issuance instant, written as <c>nbf</c>.</param>
-/// <param name="ExpiresAt">The expiry on a whole second, written as <c>exp</c>. Always later than <see cref="IssuedAt"/>'s second.</param>
-internal readonly record struct AccessTokenWindow(DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt)
+internal readonly struct AccessTokenWindow
 {
+    private AccessTokenWindow(DateTimeOffset issuedAt, DateTimeOffset expiresAt)
+    {
+        IssuedAt = issuedAt;
+        ExpiresAt = expiresAt;
+    }
+
+    /// <summary>The issuance instant, written as <c>nbf</c>.</summary>
+    public DateTimeOffset IssuedAt { get; }
+
+    /// <summary>The capped, whole-second expiry written as <c>exp</c>.</summary>
+    public DateTimeOffset ExpiresAt { get; }
+
     /// <summary>
     /// Resolves the window of an access token issued at <paramref name="utcNow"/> for a refresh family that ends at
     /// <paramref name="familyExpiresAt"/>. The expiry is the earlier of the configured lifetime and the family's
