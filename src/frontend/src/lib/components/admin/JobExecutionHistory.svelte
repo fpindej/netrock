@@ -23,9 +23,11 @@
 	let { executions }: Props = $props();
 
 	let selected = $state<JobExecution | null>(null);
+	let opener: HTMLButtonElement | null = null;
 	let dialogOpen = $state(false);
 
-	function openError(execution: JobExecution): void {
+	function openError(execution: JobExecution, button: HTMLButtonElement): void {
+		opener = button;
 		selected = execution;
 		dialogOpen = true;
 	}
@@ -37,7 +39,7 @@
 		class="min-h-11"
 		aria-haspopup="dialog"
 		aria-label={m.admin_jobDetail_viewErrorFrom({ date: formatJobDate(execution.startedAt) })}
-		onclick={() => openError(execution)}
+		onclick={(event) => openError(execution, event.currentTarget as HTMLButtonElement)}
 	>
 		{m.admin_jobDetail_viewError()}
 	</Button>
@@ -131,7 +133,13 @@
 </Card.Root>
 
 <Dialog.Root bind:open={dialogOpen}>
-	<Dialog.Content>
+	<Dialog.Content
+		class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+		onCloseAutoFocus={(event) => {
+			event.preventDefault();
+			opener?.focus({ preventScroll: true });
+		}}
+	>
 		{#if selected?.error}
 			<JobErrorDetails error={selected.error} startedAt={selected.startedAt} />
 		{/if}

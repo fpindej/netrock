@@ -7,7 +7,7 @@
 	import { FieldError } from '#lib/components/common';
 	import { Switch } from '#lib/components/ui/switch';
 	import { ProviderIcon } from '#lib/components/oauth';
-	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
+	import { browserClient, getErrorCode, isValidationProblemDetails } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { createCooldown, createFieldShakes } from '#lib/state';
@@ -51,8 +51,21 @@
 		isEnabled !== loaded.isEnabled || clientId !== loaded.clientId || clientSecret !== ''
 	);
 
+	// Invalidate outstanding checks on revocation or navigation, even if access returns.
+	let accessVersion = 0;
 	$effect(() => {
-		if (!isDirty && !isSaving && provider.version !== loaded.version) resetForm();
+		if (canManage)
+			return () => {
+				accessVersion++;
+			};
+	});
+
+	$effect(() => {
+		if (!canManage) {
+			disableDialogOpen = false;
+			fieldErrors = {};
+			resetForm();
+		} else if (!isDirty && !isSaving && provider.version !== loaded.version) resetForm();
 	});
 
 	function resetForm() {
@@ -63,12 +76,13 @@
 	}
 
 	async function save() {
-		if (isSaving) return;
+		if (!canManage || isSaving) return;
 		isSaving = true;
 		try {
 			if (loaded.isEnabled && !isEnabled) {
+				const access = accessVersion;
 				const count = await loadDependentUserCount(provider.provider, cooldown);
-				if (count === null) return;
+				if (access !== accessVersion || count === null) return;
 				if (count > 0) {
 					dependentUserCount = count;
 					disableDialogOpen = true;
@@ -82,7 +96,7 @@
 	}
 
 	async function confirmDisable() {
-		if (isSaving) return;
+		if (!canManage || !disableDialogOpen || isSaving) return;
 		isSaving = true;
 		try {
 			await submit();
@@ -113,16 +127,28 @@
 						expectedVersion: loaded.version
 					}
 				});
-				outcome.hasConflict =
-					getErrorCode(result.error) === 'external_auth_provider_config_conflict';
-				return result;
+
+				// Provider diagnostics can echo credentials. Only pass known error codes
+				// and field names through to the UI.
+				const code = getErrorCode(result.error);
+				outcome.hasConflict = code === 'external_auth_provider_config_conflict';
+				return {
+					response: result.response,
+					error: isValidationProblemDetails(result.error)
+						? { errors: result.error.errors }
+						: { code }
+				};
 			},
 			{
 				cooldown,
 				fallback: m.admin_oauthProviders_saveError(),
 				onValidationError(errors) {
-					fieldErrors = errors;
-					fieldShakes.triggerFields(Object.keys(errors));
+					if (!canManage) return;
+					for (const field of ['clientId', 'clientSecret']) {
+						if (field in errors) fieldErrors[field] = m.admin_oauthProviders_invalidCredential();
+					}
+					if (!Object.keys(fieldErrors).length) toast.error(m.admin_oauthProviders_saveError());
+					fieldShakes.triggerFields(Object.keys(fieldErrors));
 				}
 			}
 		);
@@ -137,23 +163,24 @@
 	let hasCredentials = $derived(!!provider.clientId && provider.hasClientSecret);
 
 	async function testConnection() {
-		isTesting = true;
-		const { response, error } = await browserClient.POST(
-			'/api/v1/admin/oauth-providers/{provider}/test',
+		if (!canManage || isSaving || isTesting || isDirty || !hasCredentials) return;
+		const access = accessVersion;
+		const succeeded = await runAdminAction(
+			async () => {
+				const { response, error } = await browserClient.POST(
+					'/api/v1/admin/oauth-providers/{provider}/test',
+					{ params: { path: { provider: provider.provider } } }
+				);
+				return { response, error: { code: getErrorCode(error) } };
+			},
 			{
-				params: { path: { provider: provider.provider } }
-			}
-		);
-		isTesting = false;
-
-		if (response.ok) {
-			toast.success(m.admin_oauthProviders_testConnectionSuccess());
-		} else {
-			handleMutationError(response, error, {
+				setBusy: (busy) => (isTesting = busy),
 				cooldown,
 				fallback: m.admin_oauthProviders_testConnectionError()
-			});
-		}
+			}
+		);
+		if (succeeded && access === accessVersion)
+			toast.success(m.admin_oauthProviders_testConnectionSuccess());
 	}
 </script>
 
@@ -186,6 +213,7 @@
 				<Label for="{provider.provider}-enabled">{m.admin_oauthProviders_toggleEnabled()}</Label>
 				<Switch
 					bind:ref={enabledSwitch}
+					class="relative after:absolute after:start-1/2 after:top-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2"
 					checked={isEnabled}
 					onCheckedChange={(v) => (isEnabled = v)}
 					disabled={!canManage || isSaving}
@@ -200,7 +228,7 @@
 						bind:value={clientId}
 						placeholder={m.admin_oauthProviders_clientIdPlaceholder()}
 						disabled={!canManage || isSaving}
-						class={fieldShakes.class('clientId')}
+						class={`min-h-11 ${fieldShakes.class('clientId')}`}
 						aria-invalid={!!fieldErrors.clientId}
 						aria-describedby={fieldErrors.clientId
 							? `${provider.provider}-client-id-error`
@@ -215,17 +243,27 @@
 					<Input
 						id="{provider.provider}-client-secret"
 						type="password"
+						autocomplete="new-password"
 						bind:value={clientSecret}
 						placeholder={provider.hasClientSecret
-							? m.admin_oauthProviders_secretUnchanged()
-							: m.admin_oauthProviders_clientSecretPlaceholder()}
+							? m.admin_oauthProviders_secretSaved()
+							: canManage
+								? m.admin_oauthProviders_clientSecretPlaceholder()
+								: m.admin_oauthProviders_secretMissing()}
 						disabled={!canManage || isSaving}
-						class={fieldShakes.class('clientSecret')}
+						class={`min-h-11 ${fieldShakes.class('clientSecret')}`}
 						aria-invalid={!!fieldErrors.clientSecret}
 						aria-describedby={fieldErrors.clientSecret
 							? `${provider.provider}-client-secret-error`
-							: undefined}
+							: provider.hasClientSecret && canManage
+								? `${provider.provider}-secret-hint`
+								: undefined}
 					/>
+					{#if provider.hasClientSecret && canManage}
+						<p id="{provider.provider}-secret-hint" class="text-xs text-muted-foreground">
+							{m.admin_oauthProviders_secretUnchanged()}
+						</p>
+					{/if}
 					<FieldError
 						id="{provider.provider}-client-secret-error"
 						message={fieldErrors.clientSecret}
@@ -244,7 +282,7 @@
 					variant="outline"
 					disabled={!hasCredentials || isDirty || isSaving || isTesting || cooldown.active}
 					onclick={testConnection}
-					class="w-full @min-[42rem]:w-auto"
+					class="min-h-11 w-full @min-[42rem]:w-auto"
 				>
 					{#if isTesting}
 						<Loader2 class="me-2 h-4 w-4 animate-spin" />
@@ -254,7 +292,7 @@
 				<Button
 					disabled={!isDirty || isTesting || isSaving || cooldown.active}
 					onclick={save}
-					class="w-full @min-[42rem]:w-auto"
+					class="min-h-11 w-full @min-[42rem]:w-auto"
 				>
 					{#if cooldown.active}
 						{m.common_waitSeconds({ seconds: cooldown.remaining })}

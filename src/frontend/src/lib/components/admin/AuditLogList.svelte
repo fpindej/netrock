@@ -19,11 +19,18 @@
 
 	let { events, filtered, linkUsers }: Props = $props();
 
-	let selectedEvent = $state<AuditEvent | null>(null);
+	let selectedId = $state<string | null>(null);
+	let selectedEvent = $derived(events.find((event) => event.id === selectedId) ?? null);
+	let opener: HTMLElement | null = null;
 	let dialogOpen = $state(false);
 
+	$effect(() => {
+		if (!selectedEvent) dialogOpen = false;
+	});
+
 	function openDetail(event: AuditEvent): void {
-		selectedEvent = event;
+		opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		selectedId = event.id;
 		dialogOpen = true;
 	}
 </script>
@@ -43,4 +50,12 @@
 	</Timeline>
 {/if}
 
-<AuditEventDetailDialog event={selectedEvent} bind:open={dialogOpen} showActor {linkUsers} />
+{#if selectedEvent}
+	<AuditEventDetailDialog
+		event={selectedEvent}
+		bind:open={dialogOpen}
+		showActor
+		{linkUsers}
+		returnFocus={() => opener?.focus({ preventScroll: true })}
+	/>
+{/if}

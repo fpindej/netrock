@@ -6,8 +6,8 @@
 	import * as Card from '#lib/components/ui/card';
 	import { Button } from '#lib/components/ui/button';
 	import * as Dialog from '#lib/components/ui/dialog';
-	import { JobTable } from '#lib/components/admin';
-	import { browserClient, handleMutationError } from '#lib/api';
+	import { JobTable, runAdminAction } from '#lib/components/admin';
+	import { browserClient } from '#lib/api';
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { createCooldown } from '#lib/state';
@@ -22,24 +22,27 @@
 	let jobs = $derived(failingOnly ? data.jobs.filter(isFailingJob) : data.jobs);
 	let canManageJobs = $derived(hasPermission(data.user, Permissions.Jobs.Manage));
 	let isRestoring = $state(false);
+	let restoreDialog = $state<HTMLElement | null>(null);
 	let restoreDialogOpen = $state(false);
 	const cooldown = createCooldown();
 
+	$effect(() => {
+		if (!canManageJobs) restoreDialogOpen = false;
+	});
+
 	async function restoreJobs() {
-		isRestoring = true;
-		const { response, error } = await browserClient.POST('/api/v1/admin/jobs/restore');
-		isRestoring = false;
+		if (!canManageJobs || isRestoring) return;
+		const succeeded = await runAdminAction(() => browserClient.POST('/api/v1/admin/jobs/restore'), {
+			setBusy: (busy) => (isRestoring = busy),
+			getDialog: () => restoreDialog,
+			cooldown,
+			fallback: m.admin_jobs_restoreError()
+		});
+		if (!succeeded) return;
 		restoreDialogOpen = false;
 
-		if (response.ok) {
-			toast.success(m.admin_jobs_restoreSuccess());
-			await refreshAll();
-		} else {
-			handleMutationError(response, error, {
-				cooldown,
-				fallback: m.admin_jobs_restoreError()
-			});
-		}
+		toast.success(m.admin_jobs_restoreSuccess());
+		await refreshAll();
 	}
 </script>
 
@@ -55,22 +58,30 @@
 				<Dialog.Root bind:open={restoreDialogOpen}>
 					<Dialog.Trigger>
 						{#snippet child({ props })}
-							<Button variant="outline" class="w-full sm:w-auto" {...props}>
+							<Button variant="outline" class="min-h-11 w-full sm:w-auto" {...props}>
 								<RefreshCw class="me-2 h-4 w-4" />
 								{m.admin_jobs_restore()}
 							</Button>
 						{/snippet}
 					</Dialog.Trigger>
-					<Dialog.Content>
+					<Dialog.Content bind:ref={restoreDialog}>
 						<Dialog.Header>
 							<Dialog.Title>{m.admin_jobs_restore()}</Dialog.Title>
 							<Dialog.Description>{m.admin_jobs_restoreConfirm()}</Dialog.Description>
 						</Dialog.Header>
 						<Dialog.Footer class="flex-col-reverse sm:flex-row">
-							<Button variant="outline" onclick={() => (restoreDialogOpen = false)}>
+							<Button
+								class="min-h-11"
+								variant="outline"
+								onclick={() => (restoreDialogOpen = false)}
+							>
 								{m.common_cancel()}
 							</Button>
-							<Button disabled={isRestoring || cooldown.active} onclick={restoreJobs}>
+							<Button
+								class="min-h-11"
+								disabled={isRestoring || cooldown.active}
+								onclick={restoreJobs}
+							>
 								{#if cooldown.active}
 									{m.common_waitSeconds({ seconds: cooldown.remaining })}
 								{:else}

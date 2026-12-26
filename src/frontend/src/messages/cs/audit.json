@@ -19,6 +19,7 @@
 	"audit_detail_timestamp": "Čas",
 	"audit_detail_targetType": "Typ cíle",
 	"audit_detail_targetId": "ID cíle",
+	"audit_detail_missing": "Údaj nebyl zaznamenán nebo je skrytý kvůli ochraně soukromí.",
 	"audit_detail_metadata": "Metadata",
 	"audit_detail_eventId": "ID události",
 

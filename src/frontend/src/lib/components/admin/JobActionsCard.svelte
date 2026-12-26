@@ -120,10 +120,14 @@
 						<Dialog.Description>{m.admin_jobDetail_triggerConfirm()}</Dialog.Description>
 					</Dialog.Header>
 					<Dialog.Footer class="flex-col-reverse sm:flex-row">
-						<Button variant="outline" onclick={() => (triggerDialogOpen = false)}>
+						<Button class="min-h-11" variant="outline" onclick={() => (triggerDialogOpen = false)}>
 							{m.common_cancel()}
 						</Button>
-						<Button disabled={isTriggering || cooldown.active} onclick={triggerJob}>
+						<Button
+							class="min-h-11"
+							disabled={isTriggering || cooldown.active}
+							onclick={triggerJob}
+						>
 							{#if cooldown.active}
 								{m.common_waitSeconds({ seconds: cooldown.remaining })}
 							{:else}

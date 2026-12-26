@@ -22,9 +22,16 @@
 		showActor?: boolean;
 		/** Links the actor and a user target to the user detail page (needs `users.view`). */
 		linkUsers?: boolean;
+		returnFocus?: () => void;
 	}
 
-	let { event, open = $bindable(), showActor = false, linkUsers = false }: Props = $props();
+	let {
+		event,
+		open = $bindable(),
+		showActor = false,
+		linkUsers = false,
+		returnFocus
+	}: Props = $props();
 
 	function formatMetadata(metadata: string): string {
 		try {
@@ -50,13 +57,21 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="max-w-md">
+	<Dialog.Content
+		class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+		onCloseAutoFocus={(event) => {
+			if (returnFocus) {
+				event.preventDefault();
+				returnFocus();
+			}
+		}}
+	>
 		<Dialog.Header>
 			<Dialog.Title>{m.audit_detail_title()}</Dialog.Title>
 		</Dialog.Header>
 
 		{#if event}
-			<div class="space-y-4">
+			<div class="min-w-0 space-y-4 wrap-anywhere">
 				<div class="flex items-center justify-between gap-4">
 					<span class="text-sm text-muted-foreground">{m.audit_detail_action()}</span>
 					<Badge variant={getAuditActionVariant(event.action)}>
@@ -101,10 +116,14 @@
 				{#if event.metadata}
 					<div>
 						<span class="text-sm text-muted-foreground">{m.audit_detail_metadata()}</span>
-						<pre class="mt-1 overflow-x-auto rounded-md bg-muted p-2 text-xs">{formatMetadata(
+						<pre class="mt-1 rounded-md bg-muted p-2 text-xs whitespace-pre-wrap">{formatMetadata(
 								event.metadata
 							)}</pre>
 					</div>
+				{:else}
+					<p class="text-sm text-muted-foreground">
+						{m.audit_detail_metadata()}: {m.audit_detail_missing()}
+					</p>
 				{/if}
 
 				<div class="flex items-center justify-between gap-4 border-t pt-4">
