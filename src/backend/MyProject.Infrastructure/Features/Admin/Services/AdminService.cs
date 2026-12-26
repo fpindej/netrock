@@ -435,6 +435,8 @@ internal class AdminService(
                     return Result.Success();
                 }
 
+                // Only commit verification outlives the request. A fresh attempt can
+                // still respect cancellation before changing the account.
                 var authorized = await AuthorizeLockAsync(callerUserId, user, cancellationToken);
                 if (authorized.IsFailure || user is null)
                 {
@@ -470,6 +472,21 @@ internal class AdminService(
                 return Result.Success();
             });
         }
+        catch (Exception) when (lockedUser is not null)
+        {
+            // The database may have committed even if the outcome could not be verified.
+            // Evict the profile and legacy stamp, but preserve the original exception.
+            try
+            {
+                await InvalidateLockCachesAsync(userId);
+            }
+            catch (Exception cacheError)
+            {
+                logger.LogError(cacheError, "Cache eviction failed after uncertain lock of {TargetUserId}", userId);
+            }
+
+            throw;
+        }
         finally
         {
             dbContext.ChangeTracker.Clear();
@@ -485,14 +502,7 @@ internal class AdminService(
 
         try
         {
-            try
-            {
-                await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
-            }
-            finally
-            {
-                await InvalidateUserCacheAsync(userId);
-            }
+            await InvalidateLockCachesAsync(userId);
         }
         finally
         {
@@ -501,6 +511,18 @@ internal class AdminService(
         }
 
         return Result.Success();
+    }
+
+    private async Task InvalidateLockCachesAsync(Guid userId)
+    {
+        try
+        {
+            await hybridCache.RemoveAsync(CacheKeys.SecurityStamp(userId), CancellationToken.None);
+        }
+        finally
+        {
+            await InvalidateUserCacheAsync(userId);
+        }
     }
 
     /// <summary>

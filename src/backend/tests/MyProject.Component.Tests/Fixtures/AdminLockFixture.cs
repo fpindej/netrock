@@ -18,14 +18,14 @@ namespace MyProject.Component.Tests.Fixtures;
 internal static class AdminLockFixture
 {
     internal static AdminService Create(MyProjectDbContext context, TimeProvider clock,
-        ITemplatedEmailSender emailSender, ILogger<AdminService> logger)
+        ITemplatedEmailSender emailSender, ILogger<AdminService> logger, HybridCache? cache = null)
     {
         var authOptions = CreateAuthOptions();
         return new AdminService(
             new ScriptedUserManager(context),
             IdentityMockHelpers.CreateMockRoleManager(),
             context,
-            Substitute.For<HybridCache>(),
+            cache ?? Substitute.For<HybridCache>(),
             clock,
             emailSender,
             new EmailTokenService(context, clock, authOptions),

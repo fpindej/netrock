@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using MyProject.Application.Caching.Constants;
 using MyProject.Application.Cookies;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication.Dtos;
@@ -121,8 +122,10 @@ public sealed class AdminLockPostgresTests : IDisposable
         await AssertAnnouncedAsync(database, 0);
     }
 
-    [PostgresFact]
-    public async Task LockUser_PermissionRevokedDuringTokenInvalidation_RollsBack()
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LockUser_AuthorityLostDuringTokenInvalidation_RollsBack(bool targetPromoted)
     {
         await using var database = await SeedAsync();
         var hold = new HeldCommand("UPDATE auth.\"RefreshTokens\"");
@@ -132,8 +135,17 @@ public sealed class AdminLockPostgresTests : IDisposable
         {
             await hold.Reached.WaitAsync(Timeout);
             await using var other = database.CreateContext();
-            Assert.Equal(1, await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
-                .ExecuteDeleteAsync());
+            if (targetPromoted)
+            {
+                // Raise the target's existing role to the caller's rank without touching the locked user.
+                Assert.Equal(1, await other.Roles.Where(r => r.Id == database.UserRoleId)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Rank, 200)));
+            }
+            else
+            {
+                Assert.Equal(1, await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
+                    .ExecuteDeleteAsync());
+            }
         }
         finally
         {
@@ -141,7 +153,8 @@ public sealed class AdminLockPostgresTests : IDisposable
             await SettleAsync(locking);
         }
 
-        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, (await locking).Error);
+        Assert.Equal(targetPromoted ? ErrorMessages.Admin.HierarchyInsufficient : ErrorMessages.Auth.InsufficientPermissions,
+            (await locking).Error);
         await using var verify = database.CreateContext();
         var user = await verify.Users.SingleAsync(u => u.Id == _targetId);
         Assert.Null(user.LockoutEnd);
@@ -199,6 +212,28 @@ public sealed class AdminLockPostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task LockUser_CommitOutcomeUnknown_EvictsCachesWithoutAnnouncingSuccess()
+    {
+        await using var database = await SeedAsync();
+        var cache = Substitute.For<HybridCache>();
+        var lost = new InvalidOperationException("commit outcome unavailable");
+        var interruption = new LostAcknowledgementInterceptor(() => throw lost);
+        await using var context = database.CreateContext(interruption);
+        var admin = AdminLockFixture.Create(context, _clock, _templatedEmailSender, _logger, cache);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => admin.LockUserAsync(_callerId, _targetId));
+
+        Assert.Same(lost, error);
+        await AssertLockedWithoutLiveSessionAsync(database);
+        await using var verify = database.CreateContext();
+        Assert.Equal(AuditActions.AdminLockUser, (await verify.AuditEvents.SingleAsync()).Action);
+        await cache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), CancellationToken.None);
+        await cache.Received(1).RemoveAsync(CacheKeys.User(_targetId), CancellationToken.None);
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(EmailTemplateNames.AdminLockAccount,
+            Arg.Any<AdminLockAccountModel>(), TargetEmail, CancellationToken.None);
+    }
+
+    [PostgresFact]
     public async Task LockUser_UnlockAfterLostAcknowledgement_DoesNotLockAgain()
     {
         await using var database = await SeedAsync();
@@ -239,7 +274,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             await hold.Reached.WaitAsync(Timeout);
 
             issue = signInContext.TrySaveIssuedAsync(signedIn, NewToken(_targetId), _clock.GetUtcNow());
-            await WaitForLockWaitAsync(database);
+            await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
             Assert.False(issue.IsCompleted);
 
             hold.Release();
@@ -271,7 +306,7 @@ public sealed class AdminLockPostgresTests : IDisposable
 
             refresh = CreateTokenSessionService(refreshContext)
                 .RefreshTokenAsync(RefreshTokenValue, useCookies: false, CancellationToken.None);
-            await WaitForLockWaitAsync(database);
+            await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
             Assert.False(refresh.IsCompleted);
 
             hold.Release();
@@ -303,7 +338,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             await hold.Reached.WaitAsync(Timeout);
 
             locking = CreateService(lockContext).LockUserAsync(_callerId, _targetId);
-            await WaitForLockWaitAsync(database);
+            await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
             Assert.False(locking.IsCompleted);
 
             hold.Release();
@@ -340,7 +375,7 @@ public sealed class AdminLockPostgresTests : IDisposable
 
             refresh = CreateTokenSessionService(refreshContext)
                 .RefreshTokenAsync(RefreshTokenValue, useCookies: false, CancellationToken.None);
-            await WaitForLockWaitAsync(database);
+            await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
 
             hold.Release();
             Assert.True((await locking.WaitAsync(Timeout)).IsSuccess);
@@ -438,29 +473,6 @@ public sealed class AdminLockPostgresTests : IDisposable
         return new TokenSessionService(tokenProvider, _clock, Substitute.For<ICookieService>(),
             Substitute.For<HybridCache>(), AdminLockFixture.CreateAuthOptions(), context, NullLogger<TokenSessionService>.Instance,
             new AuthenticationMetrics(_meterFactory));
-    }
-
-    /// <summary>
-    /// Waits until a session of the test database waits for a lock, so a test proves that a request is blocked by
-    /// the other one instead of assuming it from timing.
-    /// </summary>
-    private static async Task WaitForLockWaitAsync(IdentityPostgresDatabase database)
-    {
-        await using var probe = database.CreateContext();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (true)
-        {
-            var waiting = await probe.Database.SqlQuery<int>($"""
-                SELECT count(*)::int AS "Value" FROM pg_stat_activity
-                WHERE datname = current_database() AND wait_event_type = 'Lock'
-                """).SingleAsync(deadline.Token);
-            if (waiting > 0)
-            {
-                return;
-            }
-
-            await Task.Delay(20, deadline.Token);
-        }
     }
 
     /// <summary>
