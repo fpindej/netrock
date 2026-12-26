@@ -33,6 +33,10 @@ pgAdmin, RustFS and MailPit use the ports right after the API port and are linke
 
 A superuser is seeded for local development from `src/backend/MyProject.WebApi/appsettings.Development.json` (`Seed:Users`). It exists only for local development: never reuse these credentials anywhere else. See [docs/before-you-ship.md](docs/before-you-ship.md).
 
+### Optional assistant
+
+Open **Platform → Assistant settings** to choose a model, save a provider key and enable chat. Init prepares [local development](docs/assistant.md#local-development) for the current user. Production requires separate configuration.
+
 ## Documentation
 
 | Document | Covers |

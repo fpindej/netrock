@@ -2,6 +2,21 @@
 
 The assistant, personal credentials and saved history are off by default. An installation with the assistant disabled can start without an assistant encryption key. Without key material, the server refuses encryption and decryption operations.
 
+## Local development
+
+After init, sign in as the development superuser and open **Platform → Assistant settings**. Choose OpenAI or Anthropic, select an approved model and enter its provider API key. Select **Save connection and key**, review daily limits, then turn on **Help assistant**. Saving does not enable chat or call the provider. **Test connection** makes one billable request. Grant `assistant.use` only to roles that need chat.
+
+The Web API reads the development catalog from `appsettings.Development.json`. Edit that catalog and restart the API to change approved models or destinations. Never send a provider key to an untrusted gateway. The environment variable `Assistant__Enabled=false` overrides local setup. Production still requires explicit configuration.
+
+Init gives the API a unique `UserSecretsId` and stores `Assistant:Enabled` and a dedicated random `Assistant:EncryptionKey` in .NET User Secrets for the current OS user. User Secrets are local plaintext development storage outside Git. Keep the key stable for the lifetime of the database. A different developer or machine does not inherit it.
+
+For a fresh local database on a second machine, or if init reports that setup failed, run this once from the initialized repository with the .NET SDK installed. **Do not overwrite a key for an existing database.** Restore the original key instead. Older projects without a UserSecretsId also need `dotnet user-secrets init --project src/backend/MyProject.WebApi` and the development provider catalog.
+
+```bash
+printf '{"Assistant:Enabled":"true","Assistant:EncryptionKey":"%s"}' "$(openssl rand -base64 32)" |
+  dotnet user-secrets set --project src/backend/MyProject.WebApi
+```
+
 ## Prepare the deployment
 
 1. Generate a dedicated random secret for this deployment. Use at least 32 random bytes encoded as Base64. Store it in your deployment secret manager and inject it into the API as `Assistant__EncryptionKey`. Every API instance that shares a database needs the same value. Startup fails if the assistant is enabled and the secret is missing or shorter than 32 characters after trimming.

@@ -2156,6 +2156,11 @@ step_configure() {
         fail_script_step
     fi
     key=$SECRET
+    if ! generate_secret; then
+        problem 'could not generate a user secrets ID'
+        fail_script_step
+    fi
+    USER_SECRETS_ID=$SECRET
     SECRET=''
     script="$PRIV_DIR/configure.sed"
     if ! (umask 077 && printf '%s\n' \
@@ -2168,6 +2173,7 @@ step_configure() {
         "s/[{]INIT_OTLP_PORT[}]/$((PORT + 9))/g" \
         "s/[{]INIT_RESOURCE_SERVICE_PORT[}]/$((PORT + 10))/g" \
         "s/[{]INIT_PROJECT_SLUG[}]/$SLUG/g" \
+        "s/[{]INIT_USER_SECRETS_ID[}]/$USER_SECRETS_ID/g" \
         "s/[{]INIT_JWT_SECRET[}]/$jwt/g" \
         "s/[{]INIT_ENCRYPTION_KEY[}]/$key/g" >"$script") 2>/dev/null; then
         problem 'could not write the private sed script'
@@ -2595,6 +2601,14 @@ main() {
     fi
     confirm_plan
     execute
+    # Only after successful initialization. Never pass the key in argv or through the step log.
+    if generate_secret && printf '{"Assistant:Enabled":"true","Assistant:EncryptionKey":"%s"}' "$SECRET" |
+        dotnet user-secrets set --id "netrock-$USER_SECRETS_ID" >/dev/null 2>&1; then
+        out 'Development assistant ready for setup in Platform > Assistant. Chat is off.'
+    else
+        out 'Development assistant remains disabled. See docs/assistant.md to set up User Secrets.'
+    fi
+    SECRET=''
     print_summary
     offer_aspire
     finish 0

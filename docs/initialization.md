@@ -85,6 +85,8 @@ A ZIP download without `.git` works: init creates a repository and a baseline co
 
 Steps that will not run are not numbered and are listed under `Skipped` in the plan. Init makes no intermediate commits. Command output goes to a log file in the OS temp folder (`netrock-init-<yyyyMMdd-HHmmss>.log`), never into the project; the path is printed when execution starts and on failure.
 
+After successful initialization, the scripts provision a separate development assistant encryption key and enable setup in .NET User Secrets for the API. Chat stays off. If the SDK or secret store is unavailable, init warns and leaves setup disabled. See [local assistant setup](assistant.md#local-development).
+
 At the end, init prints the URLs and the dev login. In an interactive terminal it offers to start the app (`dotnet run --project src/backend/<Name>.AppHost`) unless you pass `--no-aspire`.
 
 ---

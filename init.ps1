@@ -2217,6 +2217,7 @@ function Get-RandomSecret {
 function Invoke-ConfigureStep {
     $jwt = Get-RandomSecret
     $enc = Get-RandomSecret
+    $script:UserSecretsId = Get-RandomSecret
     if (-not ($jwt -cmatch '^[A-Za-z0-9]{64}\z') -or -not ($enc -cmatch '^[A-Za-z0-9]{64}\z')) {
         $script:StepFailure = Get-ProblemFailure @('secrets: could not generate a secret')
         return
@@ -2231,6 +2232,7 @@ function Invoke-ConfigureStep {
         @('{INIT_OTLP_PORT}', [string]($script:BasePort + 9)),
         @('{INIT_RESOURCE_SERVICE_PORT}', [string]($script:BasePort + 10)),
         @('{INIT_PROJECT_SLUG}', $script:Slug),
+        @('{INIT_USER_SECRETS_ID}', $script:UserSecretsId),
         @('{INIT_JWT_SECRET}', $jwt),
         @('{INIT_ENCRYPTION_KEY}', $enc)
     )
@@ -2771,6 +2773,20 @@ function Invoke-Main {
     $script:ExitCode = 0
     Write-InitLog ''
     Write-InitLog 'result: success'
+    # Only after successful initialization. Keep the key out of argv and the step log.
+    $configured = $false
+    try {
+        $json = @{ 'Assistant:Enabled' = 'true'; 'Assistant:EncryptionKey' = (Get-RandomSecret) } | ConvertTo-Json -Compress
+        $json | dotnet user-secrets set --id "netrock-$script:UserSecretsId" *> $null
+        $configured = $LASTEXITCODE -eq 0
+    }
+    catch { $configured = $false }
+    if ($configured) {
+        Write-Host 'Development assistant ready for setup in Platform > Assistant. Chat is off.'
+    }
+    else {
+        Write-Host 'Development assistant remains disabled. See docs/assistant.md to set up User Secrets.'
+    }
     Write-Summary
     Invoke-AspireOffer
 }
