@@ -18,7 +18,9 @@
      a strong title, a quiet supporting line and no rule under it. Long unbroken names wrap. -->
 <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
 	<div class="min-w-0 space-y-1.5">
-		<h1 class="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">
+		<h1
+			class="text-[1.75rem] leading-tight font-bold tracking-[-0.035em] [overflow-wrap:anywhere] sm:text-[2rem]"
+		>
 			{title}
 		</h1>
 		{#if description}
