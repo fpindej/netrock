@@ -32,12 +32,6 @@ internal sealed class AssistantAnswerSanitizer
     internal string Append(string fragment)
     {
         var previous = Length;
-        Accumulate(fragment);
-        return _buffer.ToString(previous, Length - previous);
-    }
-
-    internal void Accumulate(string fragment)
-    {
         foreach (var character in fragment)
         {
             if (_buffer.Length >= MaxAnswerLength)
@@ -57,5 +51,7 @@ internal sealed class AssistantAnswerSanitizer
                 Length = _buffer.Length;
             }
         }
+
+        return _buffer.ToString(previous, Length - previous);
     }
 }

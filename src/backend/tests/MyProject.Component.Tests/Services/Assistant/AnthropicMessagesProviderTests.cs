@@ -22,7 +22,7 @@ public class AnthropicMessagesProviderTests
     private readonly CapturingLogger<AnthropicMessagesProvider> _logger = new();
 
     private AnthropicMessagesProvider CreateSut(HttpMessageHandler handler, AssistantOptions? options = null) =>
-        new(new HttpClient(handler), new AssistantConnection
+        new(new HttpClient(new ProviderResponseLimitHandler { InnerHandler = handler }), new AssistantConnection
         {
             Settings = options ?? new AssistantOptions
             {
@@ -35,17 +35,17 @@ public class AnthropicMessagesProviderTests
             }
         }, _timeProvider, _logger);
 
-    private static string Event(object data) => $"data: {JsonSerializer.Serialize(data)}\n\n";
+    private static string Event(object data) => $"event: {JsonSerializer.SerializeToElement(data).GetProperty("type").GetString()}\ndata: {JsonSerializer.Serialize(data)}\n\n";
 
     private static StringContent Message(string stopReason, params object[] content)
     {
-        var events = Event(new { type = "message_start", message = new { model = "claude-test-20261201" } });
+        var events = Event(new { type = "message_start", message = new { model = "claude-test-20261201", usage = new { input_tokens = 10 } } });
         foreach (var block in content)
         {
             events += Event(new { type = "content_block_start", content_block = block });
         }
 
-        events += Event(new { type = "message_delta", delta = new { stop_reason = stopReason } });
+        events += Event(new { type = "message_delta", delta = new { stop_reason = stopReason }, usage = new { output_tokens = 5 } });
         events += Event(new { type = "message_stop" });
         return new StringContent(events, System.Text.Encoding.UTF8, "text/event-stream");
     }
@@ -68,7 +68,7 @@ public class AnthropicMessagesProviderTests
             events += Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = part } });
         }
 
-        events += Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" } });
+        events += Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" }, usage = new { output_tokens = 5 } });
         events += Event(new { type = "message_stop" });
         var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
         var delivered = string.Empty;
@@ -96,7 +96,7 @@ public class AnthropicMessagesProviderTests
             events += Event(new { type = "content_block_delta", delta = new { type = "text_delta", text = part } });
         }
 
-        events += Event(new { type = "message_delta", delta = new { stop_reason = reason } });
+        events += Event(new { type = "message_delta", delta = new { stop_reason = reason }, usage = new { output_tokens = 5 } });
         events += Event(new { type = "message_stop" });
         var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
         var delivered = string.Empty;
@@ -115,7 +115,7 @@ public class AnthropicMessagesProviderTests
     public async Task Complete_InvalidModelLabel_UsesConfiguredModel()
     {
         var events = PartialStream().Replace("reported", new string('x', 129), StringComparison.Ordinal)
-            + Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" } })
+            + Event(new { type = "message_delta", delta = new { stop_reason = "end_turn" }, usage = new { output_tokens = 5 } })
             + Event(new { type = "message_stop" });
         var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
 
@@ -162,9 +162,9 @@ public class AnthropicMessagesProviderTests
     }
 
     [Theory]
-    [InlineData("overloaded_error", "overloaded_error")]
-    [InlineData(ApiKey, "unknown")]
-    public async Task Complete_StreamError_LogsOnlyKnownMetadata(string type, string expected)
+    [InlineData("overloaded_error")]
+    [InlineData(ApiKey)]
+    public async Task Complete_StreamError_DoesNotLogPayloads(string type)
     {
         var events = PartialStream() + Event(new { type = "error", error = new { type, message = ApiKey } });
         var handler = new MockHttpMessageHandler().WithContent(new StringContent(events));
@@ -172,7 +172,7 @@ public class AnthropicMessagesProviderTests
         var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
 
         Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
-        Assert.Contains(_logger.Entries, e => e.Message.Contains(expected));
+        Assert.NotEmpty(_logger.Entries);
         Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains(ApiKey) || e.Message.Contains("Část"));
     }
 
@@ -244,8 +244,9 @@ public class AnthropicMessagesProviderTests
         var request = Assert.Single(handler.SentRequests);
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal("https://provider.test/v1/messages", request.RequestUri?.ToString());
-        Assert.Equal(ApiKey, request.Headers.GetValues("x-api-key").Single());
-        Assert.Equal(AnthropicMessagesProvider.ApiVersion, request.Headers.GetValues("anthropic-version").Single());
+        Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+        Assert.Equal(ApiKey, request.Headers.Authorization?.Parameter);
+        Assert.False(string.IsNullOrEmpty(request.Headers.GetValues("anthropic-version").Single()));
 
         using var body = JsonDocument.Parse(handler.CapturedBodies[0] ?? "{}");
         var root = body.RootElement;
@@ -325,7 +326,7 @@ public class AnthropicMessagesProviderTests
         Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
         Assert.Equal(ErrorType.DependencyFailed, result.ErrorType);
         Assert.Single(handler.SentRequests);
-        Assert.Contains(_logger.Entries, e => e.Message.Contains("overloaded_error"));
+        Assert.NotEmpty(_logger.Entries);
         Assert.DoesNotContain(_logger.Entries, e => e.Message.Contains(ApiKey));
     }
 

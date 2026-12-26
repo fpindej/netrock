@@ -7,7 +7,7 @@ using MyProject.Infrastructure.Features.Assistant.Services;
 namespace MyProject.Infrastructure.Features.Assistant.Extensions;
 
 /// <summary>
-/// Extension methods for registering the read-only help assistant.
+/// Extension methods for registering the assistant.
 /// </summary>
 public static class ServiceCollectionExtensions
 {
@@ -16,6 +16,7 @@ public static class ServiceCollectionExtensions
 #pragma warning disable EXTEXP0001
         services.AddHttpClient<T>(client => client.Timeout = Timeout.InfiniteTimeSpan)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+            .AddHttpMessageHandler(() => new ProviderResponseLimitHandler())
             .RedactLoggedHeaders(_ => true)
             .RemoveAllResilienceHandlers();
 #pragma warning restore EXTEXP0001
@@ -24,8 +25,8 @@ public static class ServiceCollectionExtensions
     extension(IServiceCollection services)
     {
         /// <summary>
-        /// Registers the assistant options, the runtime switch, the assistant service and the Anthropic
-        /// Messages provider. The provider's HTTP client has no resilience handler: a billed request is
+        /// Registers the assistant options, the runtime switch, the assistant service and both SDK adapters.
+        /// The HTTP clients have no resilience handler: a billed request is
         /// never retried, and the configured timeout is the only one that applies.
         /// </summary>
         /// <returns>The service collection for chaining.</returns>

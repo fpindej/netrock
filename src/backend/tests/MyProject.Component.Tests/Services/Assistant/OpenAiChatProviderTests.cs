@@ -25,7 +25,7 @@ public class OpenAiChatProviderTests
     private readonly CapturingLogger<OpenAiChatProvider> _logger = new();
 
     private OpenAiChatProvider CreateSut(HttpMessageHandler handler) =>
-        new(new HttpClient(handler), new AssistantConnection
+        new(new HttpClient(new ProviderResponseLimitHandler { InnerHandler = handler }), new AssistantConnection
         {
             Provider = "Gateway",
             Settings = new AssistantOptions
@@ -59,6 +59,8 @@ public class OpenAiChatProviderTests
         var request = Assert.Single(handler.SentRequests);
         Assert.Equal(HttpMethod.Post, request.Method);
         Assert.Equal(new Uri("https://provider.test/prefix/v1/chat/completions"), request.RequestUri);
+        Assert.False(request.Headers.Contains("x-api-key"));
+        Assert.False(request.Headers.Contains("anthropic-version"));
         Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
         Assert.Equal(ApiKey, request.Headers.Authorization?.Parameter);
         var body = Assert.Single(handler.CapturedBodies)!;
@@ -134,6 +136,8 @@ public class OpenAiChatProviderTests
     [InlineData("")]
     [InlineData(Done)]
     [InlineData("data: not json\n\n")]
+    [InlineData("data: null\n\n")]
+    [InlineData("data: {\"choices\":[null]}\n\n")]
     [InlineData("data: {\"error\":{\"message\":\"sk-test-never-logged\"}}\n\n")]
     [InlineData("data: {\"choices\":[{\"index\":1,\"delta\":{}}]}\n\n")]
     public async Task Complete_BrokenStream_NeverCommitsPartialText(string ending)
@@ -195,6 +199,23 @@ public class OpenAiChatProviderTests
         var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
 
         Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+    }
+
+    [Fact]
+    public async Task Complete_ChunkedStreamWithoutLength_EnforcesLimitBeforeValidAnswer()
+    {
+        var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0));
+        var events = ": " + new string('x', ProviderResponseStream.MaxBytes) + "\n\n" + Chunk("Hello", "stop") + Done;
+        await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(events));
+        await pipe.Writer.CompleteAsync();
+        var content = new StreamContent(pipe.Reader.AsStream());
+        Assert.Null(content.Headers.ContentLength);
+        var handler = new MockHttpMessageHandler().WithContent(content);
+
+        var result = await CreateSut(handler).CompleteAsync(Prompt, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.ProviderFailed, result.Error);
+        Assert.Single(handler.SentRequests);
     }
 
     [Fact]

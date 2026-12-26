@@ -26,7 +26,7 @@ export Assistant__AllowPersonalKeys=false
 export Assistant__History__Enabled=false
 ```
 
-`Anthropic` uses streaming Messages at `/v1/messages`. `OpenAI` uses streaming Chat Completions at `/v1/chat/completions`. Use HTTPS for deployed services. Only approve trusted destinations. Each endpoint receives the selected provider credential and the submitted context, including prior exchanges when continuing a saved chat. Review the provider's data retention policy separately.
+`Anthropic` uses streaming Messages at `/v1/messages`. `OpenAI` uses streaming Chat Completions at `/v1/chat/completions`. The official .NET SDKs send credentials using Bearer authorization. Check that custom gateways accept this header and the SDK’s API version before upgrading. Anthropic-compatible gateways must include named events in their event streams. Use HTTPS for deployed services. Only approve trusted destinations. Each endpoint receives the selected provider credential and the submitted context, including prior exchanges when continuing a saved chat. Review the provider's data retention policy separately.
 
 The optional `Default` connection uses `Assistant__Model`, `Assistant__Protocol` and `Assistant__BaseUrl`. To manage its API key through your secret manager, inject `Assistant__ApiKey`. For models with additional access requirements, use named providers and avoid also exposing those models through an unrestricted alias or `Default`.
 
