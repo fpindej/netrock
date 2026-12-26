@@ -29,7 +29,8 @@
 		{/if}
 	</div>
 	{#if actions}
-		<div class="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
+		<!-- empty:hidden: a view-only page may render no actions at all; drop the gap with them. -->
+		<div class="flex shrink-0 flex-col gap-2 empty:hidden sm:flex-row sm:items-center">
 			{@render actions()}
 		</div>
 	{/if}

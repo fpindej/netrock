@@ -32,4 +32,4 @@ Route groups: `(app)` is authenticated (the default), `(public)` is unauthentica
 
 ## Every `(app)` page
 
-Add the route segment to `segmentLabels` and `segmentHrefs` in `src/frontend/src/lib/components/layout/ContentHeader.svelte`. The breadcrumbs depend on it and nothing type-checks it.
+Breadcrumbs render only on detail pages. If the new page is a section that will have detail pages below it, add its segment to `sections` in `src/frontend/src/lib/components/layout/ContentHeader.svelte` (nothing type-checks it); a detail page sets its own label with `setDynamicLabel`. A plain section page needs no entry.
