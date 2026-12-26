@@ -118,7 +118,7 @@
 					{/if}
 				</span>
 			{/if}
-			<span class="font-semibold break-words">{role.name}</span>
+			<span class="font-semibold wrap-anywhere">{role.name}</span>
 			<Badge variant="outline" class="shrink-0 font-medium">
 				{role.isSystem ? m.admin_roles_system() : m.admin_roles_custom()}
 			</Badge>

@@ -50,12 +50,12 @@
 	<Card.Header>
 		<Card.Title>{m.admin_jobDetail_executionHistory()}</Card.Title>
 	</Card.Header>
-	<Card.Content class="p-0">
+	<Card.Content class="@container p-0">
 		{#if executions.length === 0}
 			<EmptyState icon={History} message={m.admin_jobDetail_noHistory()} />
 		{:else}
 			<!-- Mobile: card list -->
-			<div class="divide-y md:hidden">
+			<div class="divide-y @min-[48rem]:hidden">
 				{#each executions as execution (execution.jobId)}
 					<div class="space-y-1 p-4">
 						<div class="flex items-center justify-between">
@@ -82,7 +82,7 @@
 			</div>
 
 			<!-- Desktop: table -->
-			<div class="hidden md:block">
+			<div class="hidden @min-[48rem]:block">
 				<Table.Root>
 					<Table.Header>
 						<Table.Row class="bg-muted/50">
@@ -135,7 +135,6 @@
 
 <Dialog.Root bind:open={dialogOpen}>
 	<Dialog.Content
-		class="max-h-[calc(100dvh-2rem)] overflow-y-auto"
 		onCloseAutoFocus={(event) => {
 			event.preventDefault();
 			if (opener?.isConnected) opener.focus({ preventScroll: true });

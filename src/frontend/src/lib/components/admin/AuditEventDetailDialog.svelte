@@ -58,7 +58,7 @@
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+		class="sm:max-w-md"
 		onCloseAutoFocus={(event) => {
 			if (returnFocus) {
 				event.preventDefault();
