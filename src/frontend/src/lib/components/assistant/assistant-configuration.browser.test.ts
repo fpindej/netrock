@@ -14,6 +14,8 @@ import '../../../styles/index.css';
 const originalLocale = getLocale;
 const config = {
 	provider: 'Gateway',
+	personalKeysEnabled: false,
+	canEnablePersonalKeys: true,
 	keyProviders: ['Gateway', 'Second'],
 	providers: { Gateway: ['test-model', 'other-model'], Second: ['second-model'] },
 	selectedModel: 'test-model',
@@ -98,7 +100,9 @@ it('sends a replacement only on submit, clears it and requires confirmation to r
 
 it('keeps configuration reachable while off and prevents a test', async () => {
 	const screen = await show({ availability: 'TurnedOff', isEnabled: false });
-	await expect.element(screen.getByRole('switch')).toBeEnabled();
+	await expect
+		.element(screen.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+		.toBeEnabled();
 	await expect.element(screen.getByRole('button', { name: 'Test connection' })).toBeDisabled();
 	await expect.element(screen.getByLabelText('New API key for Gateway')).toBeEnabled();
 });
@@ -218,7 +222,7 @@ it('binds the first key to the chosen provider without enabling chat or contacti
 	await expect
 		.element(screen.getByRole('heading', { name: m.admin_assistant_setupTitle() }))
 		.toBeVisible();
-	expect(screen.getByRole('switch').query()).toBeNull();
+	expect(screen.getByRole('switch', { name: m.admin_assistant_switchLabel() }).query()).toBeNull();
 	expect(document.getElementById('assistant-key')).toBeNull();
 	expect(document.getElementById('assistant-model')).toBeNull();
 	const picker = screen.getByLabelText('Provider', { exact: true });
@@ -296,7 +300,9 @@ it('keeps the server restriction visible instead of offering first setup', async
 	await expect
 		.element(screen.getByText(m.admin_assistant_status_disabledByEnvironment()))
 		.toBeVisible();
-	await expect.element(screen.getByRole('switch')).toBeDisabled();
+	await expect
+		.element(screen.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+		.toBeDisabled();
 	expect(screen.getByText(m.admin_assistant_setupHint()).query()).toBeNull();
 });
 
@@ -306,8 +312,12 @@ it('allows turning off a stored switch even without a connection', async () => {
 		config: initial,
 		settings: { isEnabled: true, availability: 'NotConfigured', configuration: initial }
 	});
-	await expect.element(screen.getByRole('switch')).toBeEnabled();
-	await expect.element(screen.getByRole('switch')).toBeChecked();
+	await expect
+		.element(screen.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+		.toBeEnabled();
+	await expect
+		.element(screen.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+		.toBeChecked();
 });
 
 it('focuses the off switch when the first saved revision replaces setup', async () => {
@@ -337,6 +347,61 @@ it('focuses the off switch when the first saved revision replaces setup', async 
 	await expect.element(field).toHaveAccessibleDescription(m.admin_assistant_firstKey());
 	await field.fill('test-only');
 	await userEvent.keyboard('{Enter}');
-	await expect.element(page.getByRole('switch')).toHaveFocus();
-	await expect.element(page.getByRole('switch')).not.toBeChecked();
+	await expect
+		.element(page.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+		.toHaveFocus();
+	await expect
+		.element(page.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+		.not.toBeChecked();
+});
+
+it.each([false, true])(
+	'changes only the personal-key policy from %s using the reviewed revision',
+	async (enabled) => {
+		const put = vi
+			.spyOn(browserClient, 'PUT')
+			.mockResolvedValue({ response: new Response(null, { status: 204 }) } as Awaited<
+				ReturnType<typeof browserClient.PUT>
+			>);
+		vi.spyOn(toast, 'success').mockReturnValue('ok');
+		const initial = {
+			...config,
+			provider: '',
+			selectedModel: '',
+			hasKey: false,
+			keyProviders: [],
+			personalKeysEnabled: enabled
+		};
+		const screen = await render(AssistantConfiguration, {
+			config: initial,
+			settings: {
+				isEnabled: false,
+				availability: enabled ? 'TurnedOff' : 'NotConfigured',
+				configuration: initial
+			}
+		});
+		const toggle = screen.getByRole('switch', { name: m.admin_assistant_personalToggle() });
+		await expect.element(toggle).toBeEnabled();
+		if (enabled) {
+			await expect
+				.element(screen.getByRole('switch', { name: m.admin_assistant_switchLabel() }))
+				.toBeEnabled();
+			await expect.element(screen.getByText(m.admin_assistant_sharedHint())).toBeVisible();
+		}
+		await toggle.click();
+		expect(put).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/assistant/configuration', {
+			body: { revision: config.revision, personalKeysEnabled: !enabled }
+		});
+	}
+);
+
+it('explains the server restriction on personal credentials', async () => {
+	const initial = { ...config, canEnablePersonalKeys: false };
+	const screen = await render(AssistantConfiguration, {
+		config: initial,
+		settings: { isEnabled: true, availability: 'Available', configuration: initial }
+	});
+	const toggle = screen.getByRole('switch', { name: m.admin_assistant_personalToggle() });
+	await expect.element(toggle).toBeDisabled();
+	await expect.element(toggle).toHaveAccessibleDescription(m.admin_assistant_personalLocked());
 });
