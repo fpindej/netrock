@@ -34,12 +34,17 @@ public sealed class WorkspaceAuthorityPostgresTests
         Assert.True(a.IsOwner);
         Assert.Equal(45, a.Rank);
         Assert.Equal(_role, Assert.Single(a.RoleIds));
-        Assert.Equal(AppPermissions.Roles.View, Assert.Single(a.Permissions));
+        Assert.Equal(AppPermissions.Roles.View, Assert.Single(Grants(a)));
+        Assert.False(a.HasPermission(_b, _user, _member, AppPermissions.Roles.View));
+        Assert.False(a.HasPermission(_a, Guid.NewGuid(), _member, AppPermissions.Roles.View));
+        Assert.False(a.HasPermission(_a, _user, Guid.NewGuid(), AppPermissions.Roles.View));
+        Assert.False(a.HasPermission(_a, _user, _member, "removed.permission"));
+        Assert.False(a.HasPermission(_a, _user, _member, AppPermissions.Wildcard));
         Assert.NotNull(b);
         Assert.Equal(_b, b.TenantId);
         Assert.False(b.IsOwner);
         Assert.Equal(3, b.Rank);
-        Assert.Equal(AppPermissions.Assistant.Use, Assert.Single(b.Permissions));
+        Assert.Equal(AppPermissions.Assistant.Use, Assert.Single(Grants(b)));
         Assert.Equal(2, counter.Count);
         Assert.Empty(db.ChangeTracker.Entries());
     }
@@ -66,7 +71,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         var scope = TenantScope.ForTenant(_a);
         var initial = await db.ReadWorkspaceAuthorityAsync(_user, scope);
         Assert.NotNull(initial);
-        Assert.DoesNotContain(AppPermissions.Roles.Manage, initial.Permissions);
+        Assert.DoesNotContain(AppPermissions.Roles.Manage, Grants(initial));
         writer.Add(new WorkspaceRoleAssignment { TenantId = _a, MembershipId = _member, RoleId = extra });
         await writer.SaveChangesAsync();
 
@@ -74,7 +79,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         Assert.NotNull(promoted);
         Assert.Equal(60, promoted.Rank);
         Assert.True(promoted.RoleIds.SetEquals([_role, extra]));
-        Assert.True(promoted.Permissions.SetEquals([AppPermissions.Roles.View, AppPermissions.Roles.Manage]));
+        Assert.True(Grants(promoted).SetEquals([AppPermissions.Roles.View, AppPermissions.Roles.Manage]));
         await writer.Set<WorkspaceRoleAssignment>()
             .Where(a => a.TenantId == _a && a.RoleId == extra && a.MembershipId == _member)
             .ExecuteDeleteAsync();
@@ -82,7 +87,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         var demoted = await db.ReadWorkspaceAuthorityAsync(_user, scope);
         Assert.NotNull(demoted);
         Assert.Equal(45, demoted.Rank);
-        Assert.Equal(AppPermissions.Roles.View, Assert.Single(demoted.Permissions));
+        Assert.Equal(AppPermissions.Roles.View, Assert.Single(Grants(demoted)));
         Assert.Equal(3, counter.Count);
     }
 
@@ -138,10 +143,14 @@ public sealed class WorkspaceAuthorityPostgresTests
         Assert.NotNull(rejoined);
         Assert.Equal(replacement, rejoined.MembershipId);
         Assert.False(rejoined.IsOwner);
-        Assert.Empty(rejoined.Permissions);
+        Assert.Empty(Grants(rejoined));
         Assert.Empty(rejoined.RoleIds);
         Assert.Equal(0, rejoined.Rank);
     }
+
+    private static HashSet<string> Grants(WorkspaceAuthority authority) =>
+        AppPermissions.All.Where(p => authority.HasPermission(authority.TenantId, authority.UserId, authority.MembershipId, p))
+            .ToHashSet(StringComparer.Ordinal);
 
     private async Task SeedAsync(IdentityPostgresDatabase database)
     {
@@ -161,7 +170,8 @@ public sealed class WorkspaceAuthorityPostgresTests
                      {
                          id == _a ? AppPermissions.Roles.View : AppPermissions.Assistant.Use,
                          AppPermissions.Jobs.Manage, AppPermissions.Users.Manage,
-                         AppPermissions.Users.ManageTwoFactor, "removed.permission"
+                         AppPermissions.Users.ManageTwoFactor, AppPermissions.Users.View, AppPermissions.Users.ViewPii,
+                         AppPermissions.Users.AssignRoles, "removed.permission"
                      })
             {
                 db.Add(new WorkspaceRolePermission { TenantId = id, RoleId = _role, Permission = permission });

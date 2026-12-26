@@ -1,93 +1,38 @@
 using System.Collections.Frozen;
-using Microsoft.EntityFrameworkCore;
-using MyProject.Application.Identity.Constants;
-using MyProject.Application.Tenancy;
-using MyProject.Infrastructure.Identity.Services;
-using MyProject.Infrastructure.Persistence;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
 
 /// <summary>
-/// One active membership's grants at the time of the read. Ownership is a governance
-/// decision and never synthesizes a wildcard. This value cannot authorize global actions.
+/// One active membership's authority at the time of the read. Keep grants private so they
+/// cannot be passed to a global permission check or copied into a claims principal.
 /// </summary>
-/// <param name="TenantId">The workspace whose membership was checked.</param>
-/// <param name="UserId">The authenticated account.</param>
-/// <param name="MembershipId">The current membership, distinct from any earlier membership.</param>
-/// <param name="IsOwner">Whether the member owns the workspace.</param>
-/// <param name="Rank">Highest assigned workspace rank, or zero without roles.</param>
-/// <param name="RoleIds">Only roles assigned to this membership in this workspace.</param>
-/// <param name="Permissions">Recognized workspace permissions from those roles.</param>
-internal sealed record WorkspaceAuthority(
-    Guid TenantId,
-    Guid UserId,
-    Guid MembershipId,
-    bool IsOwner,
-    int Rank,
-    IReadOnlySet<Guid> RoleIds,
-    IReadOnlySet<string> Permissions);
-
-/// <summary>Reads workspace grants independently of the global Identity store.</summary>
-internal static class WorkspaceAuthorityReader
+internal sealed class WorkspaceAuthority(Guid tenantId, Guid userId, Guid membershipId, bool isOwner,
+    int rank, FrozenSet<Guid> roleIds, FrozenSet<string> permissions)
 {
-    /// <param name="db">The current unit of work, including any transaction and locks.</param>
-    extension(MyProjectDbContext db)
-    {
-        /// <summary>
-        /// Reads an active membership and its roles in one snapshot. A roleless member has
-        /// empty grants. Missing or suspended membership and inactive workspaces yield null.
-        /// Call again inside each protected write attempt after acquiring the required locks.
-        /// </summary>
-        /// <param name="userId">Account established by authentication.</param>
-        /// <param name="scope">The explicit target workspace.</param>
-        /// <param name="cancellationToken">Cancellation for the database read.</param>
-        /// <returns>Current workspace authority, or null when access is denied.</returns>
-        public async Task<WorkspaceAuthority?> ReadWorkspaceAuthorityAsync(Guid userId, TenantScope scope,
-            CancellationToken cancellationToken = default)
-        {
-            if (userId == Guid.Empty || scope.Kind != TenantScopeKind.Tenant || scope.TenantId is not { } tenantId)
-            {
-                return null;
-            }
+    /// <summary>The workspace whose membership was checked.</summary>
+    public Guid TenantId { get; } = tenantId;
 
-            var member = await db.Set<WorkspaceMembership>()
-                .AsSingleQuery()
-                .Where(m => m.TenantId == tenantId && m.UserId == userId && !m.IsSuspended)
-                .Where(m => db.Set<Workspace>().Any(w => w.Id == m.TenantId && w.Status == WorkspaceStatus.Active))
-                .Select(m => new
-                {
-                    m.Id,
-                    m.IsOwner,
-                    Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
-                             join role in db.Set<WorkspaceRole>()
-                                 on new { assignment.TenantId, assignment.RoleId } equals new { role.TenantId, RoleId = role.Id }
-                             where assignment.TenantId == m.TenantId && assignment.MembershipId == m.Id
-                             select new
-                             {
-                                 role.Id,
-                                 role.Rank,
-                                 Permissions = db.Set<WorkspaceRolePermission>()
-                                     .Where(p => p.TenantId == role.TenantId && p.RoleId == role.Id)
-                                     .Select(p => p.Permission)
-                                     .ToList()
-                             }).ToList()
-                })
-                .SingleOrDefaultAsync(cancellationToken);
+    /// <summary>The authenticated account.</summary>
+    public Guid UserId { get; } = userId;
 
-            if (member is null)
-            {
-                return null;
-            }
+    /// <summary>The current membership, distinct from any earlier membership.</summary>
+    public Guid MembershipId { get; } = membershipId;
 
-            // These legacy permissions control global account operations, even though
-            // the single-installation catalogue groups them under tenant roles.
-            var grants = RolePermissionPolicy.Effective(RoleScope.Tenant, member.Roles.SelectMany(r => r.Permissions))
-                .Where(p => p is not (AppPermissions.Users.Manage or AppPermissions.Users.ManageTwoFactor))
-                .ToFrozenSet(StringComparer.Ordinal);
+    /// <summary>Ownership is a governance decision and never synthesizes permissions.</summary>
+    public bool IsOwner { get; } = isOwner;
 
-            return new WorkspaceAuthority(tenantId, userId, member.Id, member.IsOwner,
-                member.Roles.Select(r => r.Rank).DefaultIfEmpty().Max(),
-                member.Roles.Select(r => r.Id).ToFrozenSet(), grants);
-        }
-    }
+    /// <summary>Highest assigned workspace rank, or zero without roles.</summary>
+    public int Rank { get; } = rank;
+
+    /// <summary>Roles assigned to this membership in this workspace.</summary>
+    public IReadOnlySet<Guid> RoleIds { get; } = roleIds;
+
+    /// <summary>Checks an exact grant for the requesting account and membership in the target workspace.</summary>
+    /// <param name="workspaceId">Workspace targeted by the operation.</param>
+    /// <param name="accountId">Account established by authentication.</param>
+    /// <param name="memberId">Membership bound to the operation.</param>
+    /// <param name="permission">Required workspace permission.</param>
+    /// <returns>True only for a matching identity with the requested grant.</returns>
+    public bool HasPermission(Guid workspaceId, Guid accountId, Guid memberId, string permission)
+        => TenantId == workspaceId && UserId == accountId && MembershipId == memberId && permissions.Contains(permission);
 }
