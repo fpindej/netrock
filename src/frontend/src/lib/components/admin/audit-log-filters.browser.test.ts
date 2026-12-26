@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { AuditLogFilters } from '#lib/components/admin';
+import AuditLogFilters from './AuditLogFilters.svelte';
 import { EMPTY_AUDIT_LOG_FILTERS, type AuditLogFilters as Filters } from '#lib/utils/audit-log.ts';
 
 const ACTOR = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';

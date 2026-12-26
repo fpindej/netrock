@@ -140,7 +140,7 @@ describe('toAuditLogQuery', () => {
 			targetEntityType: 'Role',
 			targetEntityId: TARGET,
 			from: '2026-01-01T00:00:00.000Z',
-			to: '2026-01-31T23:59:59.999Z',
+			to: '2026-01-31T23:59:59.999999Z',
 			pageNumber: 2,
 			pageSize: AUDIT_LOG_PAGE_SIZE
 		});

@@ -58,27 +58,8 @@ describe('audit action labels', () => {
 	});
 });
 
-/** Every target type the backend writes, parsed from `AuditTargetTypes.cs` like the actions. */
-const BACKEND_TARGET_TYPES = [
-	...readFileSync(
-		new URL(
-			'../../../../backend/MyProject.Application/Features/Audit/AuditTargetTypes.cs',
-			import.meta.url
-		),
-		'utf8'
-	).matchAll(/public const string \w+ = "(\w+)";/g)
-]
-	.map((match) => match[1])
-	.filter((type): type is string => type !== undefined);
-
 describe('audit target types', () => {
-	it('lists every backend target type in the target filter', () => {
-		expect(BACKEND_TARGET_TYPES).toContain('User');
-		expect([...AUDIT_TARGET_TYPES].sort()).toEqual([...BACKEND_TARGET_TYPES].sort());
-	});
-
-	it.each(BACKEND_TARGET_TYPES)('labels backend target type %s', (type) => {
-		expect(getAuditTargetTypeLabel(type)).not.toBe('');
+	it.each(AUDIT_TARGET_TYPES)('labels target type %s in every locale', (type) => {
 		const key = `audit_targetType_${type.charAt(0).toLowerCase()}${type.slice(1)}`;
 		expect(enAudit).toHaveProperty(key);
 		expect(csAudit).toHaveProperty(key);

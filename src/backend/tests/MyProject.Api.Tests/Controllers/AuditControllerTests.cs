@@ -74,7 +74,7 @@ public class AuditControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var targetId = Guid.NewGuid();
         var query = $"actorUserId={actorId}&action={AuditActions.AdminSetRolePermissions}" +
                     $"&targetEntityType={AuditTargetTypes.Role}&targetEntityId={targetId}" +
-                    "&from=2026-01-01T02:00:00%2B02:00&to=2026-01-31T23:59:59Z&pageNumber=3&pageSize=25";
+                    "&from=2026-01-01T02:00:00%2B02:00&to=2026-01-31T23:59:59.999999Z&pageNumber=3&pageSize=25";
 
         var response = await _client.SendAsync(Get($"{Url}?{query}", TestAuth.Superuser()));
 
@@ -87,7 +87,7 @@ public class AuditControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                 && i.TargetEntityId == targetId
                 && i.From == new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc)
                 && i.From.Value.Kind == DateTimeKind.Utc
-                && i.To == new DateTime(2026, 1, 31, 23, 59, 59, DateTimeKind.Utc)
+                && i.To == new DateTime(2026, 1, 31, 23, 59, 59, DateTimeKind.Utc).AddTicks(9_999_990)
                 && i.To.Value.Kind == DateTimeKind.Utc
                 && i.PageNumber == 3
                 && i.PageSize == 25),

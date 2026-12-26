@@ -127,7 +127,7 @@ export interface AuditLogQuery {
 
 /**
  * Turns parsed filters into the API query. `from` is the start of its UTC day and `to` the last
- * millisecond of its UTC day, so both days are included.
+ * microsecond of its UTC day (the database precision), so both days are included.
  */
 export function toAuditLogQuery(filters: AuditLogFilters, page: number): AuditLogQuery {
 	return {
@@ -136,7 +136,7 @@ export function toAuditLogQuery(filters: AuditLogFilters, page: number): AuditLo
 		targetEntityType: filters.targetType || undefined,
 		targetEntityId: filters.targetId || undefined,
 		from: filters.from ? `${filters.from}T00:00:00.000Z` : undefined,
-		to: filters.to ? `${filters.to}T23:59:59.999Z` : undefined,
+		to: filters.to ? `${filters.to}T23:59:59.999999Z` : undefined,
 		pageNumber: page,
 		pageSize: AUDIT_LOG_PAGE_SIZE
 	};

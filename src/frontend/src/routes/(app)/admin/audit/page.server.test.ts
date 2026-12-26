@@ -105,7 +105,7 @@ describe('admin audit page server load', () => {
 					targetEntityType: 'Role',
 					targetEntityId: undefined,
 					from: '2026-01-01T00:00:00.000Z',
-					to: '2026-01-02T23:59:59.999Z',
+					to: '2026-01-02T23:59:59.999999Z',
 					pageNumber: 2,
 					pageSize: 20
 				}

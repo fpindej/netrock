@@ -18,7 +18,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `CookieNames` | `REFRESH_TOKEN_COOKIE` in `#lib/auth/index.ts` (repeats the literal cookie name) |
 | `RoleScope` | Stored in `Roles.Scope`; literals in `isPlatformScope` (`#lib/utils/roles.ts`) and `adminRoutes`; a new value needs a place in `adminScopes` (`#lib/config/routes.ts`, not checked for completeness) |
 | `RoleLockReason`, `RolePlacementLockReason`, `RoleAssignmentLockReason`, `UserHierarchyRelation` | Serialized by name into a closed OpenAPI enum: a new value affects clients. Copy in `role-ladder.ts`, `role-placement.ts` and `role-assignment.ts` (`#lib/utils/`), `admin_roles_reason*` keys |
-| `AuditAuthorityScopes`, `AuditTargetTypes` | Nothing to update: stored in `audit.AuditEvents`, so existing values are frozen. `HIDDEN_METADATA_KEYS` in `#lib/utils/audit.ts` repeats the `authorityScope` key |
+| `AuditAuthorityScopes`, `AuditTargetTypes` | Stored in `audit.AuditEvents`, so existing values are frozen. `HIDDEN_METADATA_KEYS` in `#lib/utils/audit.ts` repeats the `authorityScope` key; a new target type needs `AUDIT_TARGET_TYPES` and an `audit_targetType_*` label there |
 | `LogPropertyNames`, `ActorScopes` | Nothing to update: external log queries filter on these names and values, so they are frozen |
 | `EmailDeliveryJob`, `ExecuteJobAsync` | Hangfire stores the type, method and parameters: jobs queued before a deploy fail after a rename or signature change |
 | `EmailTemplateModels.cs`, `EmailTemplateNames.cs` | `Templates/*.liquid`: properties are read as snake_case variables and names are file names (an unknown variable renders empty) |
