@@ -47,8 +47,7 @@
 					role.canAssign ? 'font-medium text-foreground' : 'text-muted-foreground'
 				)}
 			>
-				<!-- The icon carries the success color: success-colored small text is below AA on the
-				     light theme, as in the success Alert. -->
+				<!-- Only the icon carries the success color, as in the success Alert. -->
 				{#if role.canAssign}
 					<CircleCheck class="mt-px h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
 				{:else}

@@ -1,7 +1,11 @@
 <script lang="ts">
 	import type { Palette } from '#lib/config/palettes.ts';
 
-	let { id }: { id: Palette } = $props();
+	interface Props {
+		id: Palette;
+	}
+
+	let { id }: Props = $props();
 </script>
 
 <!-- Scope only the miniature so the selection ring always uses the active palette. -->
