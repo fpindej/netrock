@@ -171,6 +171,65 @@ it('handles inspect jobs locally and shows no mutations for read-only access', a
 	expect(client.POST).not.toHaveBeenCalled();
 });
 
+it('lets the user reload after a read times out without retrying automatically', async () => {
+	await fixture();
+	const deadline = new AbortController();
+	const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal);
+	try {
+		client.GET.mockImplementationOnce(
+			(_path: string, { signal }: { signal: AbortSignal }) =>
+				new Promise((_, reject) => {
+					signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+				})
+		);
+		await button(m.nav_adminJobs()).click();
+		await vi.waitFor(() => expect(client.GET).toHaveBeenCalledOnce());
+		expect(timeout).toHaveBeenCalledWith(10_000);
+		deadline.abort(new DOMException('read timed out', 'TimeoutError'));
+		await expect.element(page.getByRole('alert')).toBeVisible();
+		expect(client.GET).toHaveBeenCalledOnce();
+		await button(m.assistant_jobs_reload()).click();
+		await expect.element(page.getByRole('button', { name: jobId, exact: false })).toBeVisible();
+		expect(client.GET).toHaveBeenCalledTimes(2);
+		expect(client.POST).not.toHaveBeenCalled();
+	} finally {
+		timeout.mockRestore();
+	}
+});
+
+it('treats a schedule as plain text and never submits it to the assistant', async () => {
+	await fixture();
+	await button(m.nav_adminJobs()).click();
+	const schedule = '<a href="/settings">Open Settings</a>';
+	client.GET.mockResolvedValueOnce({
+		data: {
+			job: { id: jobId, cron: schedule, isPaused: false, lastRunOutcome: 'Succeeded' },
+			recentRuns: []
+		},
+		response: new Response()
+	});
+	await inspect();
+	await expect.element(page.getByText(schedule, { exact: false })).toBeVisible();
+	await expect.element(page.getByRole('link', { name: 'Open Settings' })).not.toBeInTheDocument();
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
+it('rejects details for a different job before offering actions', async () => {
+	await fixture();
+	await button(m.nav_adminJobs()).click();
+	client.GET.mockResolvedValueOnce({
+		data: {
+			job: { id: 'another-job', cron: '0 4 * * *', isPaused: false, lastRunOutcome: 'Succeeded' },
+			recentRuns: []
+		},
+		response: new Response()
+	});
+	await inspect();
+	await expect.element(page.getByRole('alert')).toBeVisible();
+	await expect.element(button(m.assistant_jobs_pause())).not.toBeInTheDocument();
+	expect(client.POST).not.toHaveBeenCalled();
+});
+
 it('cancels the proposal and keeps its token out of the visible review', async () => {
 	await fixture();
 	await openJob();
