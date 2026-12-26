@@ -5007,7 +5007,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user is not authenticated (auth_not_authenticated) */
+			/** @description If the user is not authenticated (auth_not_authenticated) or the account no longer exists (auth_user_not_found) */
 			401: {
 				headers: {
 					[name: string]: unknown;

@@ -49,7 +49,7 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
     /// <summary>Adds or rotates the caller's key for an approved assistant provider.</summary>
     /// <response code="204">Saved</response>
     /// <response code="400">If validation fails (validation_failed) or the provider is not approved (assistant_invalid_configuration)</response>
-    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
+    /// <response code="401">If the user is not authenticated (auth_not_authenticated) or the account no longer exists (auth_user_not_found)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If personal keys are unavailable (assistant_not_available)</response>
     /// <response code="409">If the credential has changed (assistant_configuration_conflict)</response>
