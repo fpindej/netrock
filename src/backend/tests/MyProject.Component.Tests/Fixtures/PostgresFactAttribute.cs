@@ -4,7 +4,9 @@ namespace MyProject.Component.Tests.Fixtures;
 /// A test that needs a real PostgreSQL database. It runs only when the <see cref="ConnectionStringVariable"/>
 /// environment variable holds a connection string to a disposable database, and is skipped otherwise, so the
 /// default test run needs no database. Some of these tests create and drop their own databases next to the
-/// configured one, so the connection's role needs <c>CREATEDB</c>.
+/// configured one, so the connection's role needs <c>CREATEDB</c>. Restricted-role tests
+/// (<see cref="PostgresRestrictedRoleDatabase"/>) also create and drop cluster roles, so they need a superuser on a
+/// loopback server with the <c>test_disposable</c> maintenance database used by the test script and CI.
 /// </summary>
 internal sealed class PostgresFactAttribute : FactAttribute
 {
@@ -16,7 +18,7 @@ internal sealed class PostgresFactAttribute : FactAttribute
     {
         if (ConnectionString is null)
         {
-            Skip = $"Set {ConnectionStringVariable} to a disposable PostgreSQL database (role with CREATEDB) to run this test.";
+            Skip = $"Run src/backend/test-postgres.sh to provision a disposable server and set {ConnectionStringVariable}.";
         }
     }
 
