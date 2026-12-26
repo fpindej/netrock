@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Separator } from '#lib/components/ui/separator';
+	import { PageHeader } from '#lib/components/common';
 	import { JobInfoCard, JobActionsCard, JobExecutionHistory } from '#lib/components/admin';
 	import { hasPermission, Permissions } from '#lib/utils';
 	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';
@@ -22,11 +22,11 @@
 </svelte:head>
 
 <div class="space-y-6">
-	<div class="space-y-1">
-		<h1 class="text-lg font-medium [overflow-wrap:anywhere]">{data.job.id}</h1>
-		<p class="font-mono text-sm text-muted-foreground">{data.job.cron}</p>
-	</div>
-	<Separator />
+	<PageHeader title={data.job.id}>
+		{#snippet meta()}
+			<p class="font-mono text-sm text-muted-foreground">{data.job.cron}</p>
+		{/snippet}
+	</PageHeader>
 
 	<div class="grid gap-6 lg:grid-cols-2">
 		<JobInfoCard job={data.job} />

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Separator } from '#lib/components/ui/separator';
+	import { PageHeader } from '#lib/components/common';
 	import { UserDetailCards, AuditTrailCard } from '#lib/components/admin';
 	import { EyeOff } from '@lucide/svelte';
 	import { getUserDisplayName, hasPermission, Permissions } from '#lib/utils';
@@ -28,18 +28,18 @@
 </svelte:head>
 
 <div class="space-y-6">
-	<div class="space-y-1">
-		<h1 class="text-lg font-medium [overflow-wrap:anywhere]">{displayName}</h1>
-		{#if piiMasked}
-			<p class="inline-flex items-center gap-1.5 text-sm text-muted-foreground italic">
-				<EyeOff class="h-3.5 w-3.5" aria-hidden="true" />
-				{m.admin_pii_emailMasked()}
-			</p>
-		{:else}
-			<p class="text-sm text-muted-foreground">{data.adminUser.email}</p>
-		{/if}
-	</div>
-	<Separator />
+	<PageHeader title={displayName}>
+		{#snippet meta()}
+			{#if piiMasked}
+				<p class="inline-flex items-center gap-1.5 text-sm text-muted-foreground italic">
+					<EyeOff class="h-3.5 w-3.5" aria-hidden="true" />
+					{m.admin_pii_emailMasked()}
+				</p>
+			{:else}
+				<p class="text-sm [overflow-wrap:anywhere] text-muted-foreground">{data.adminUser.email}</p>
+			{/if}
+		{/snippet}
+	</PageHeader>
 
 	<UserDetailCards user={data.adminUser} assignment={data.assignment} currentUser={data.user} />
 

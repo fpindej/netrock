@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Badge } from '#lib/components/ui/badge';
-	import { Separator } from '#lib/components/ui/separator';
+	import { PageHeader } from '#lib/components/common';
 	import {
 		RoleDetailsCard,
 		RolePermissionsSection,
@@ -104,27 +104,26 @@
 </svelte:head>
 
 <div class="space-y-6">
-	<!-- The title and its badges sit together above the rule, as on user detail. A long unbroken
-	     role name wraps instead of overflowing. -->
-	<div class="space-y-2">
-		<h1 class="text-lg font-medium [overflow-wrap:anywhere]">{data.role.name}</h1>
-		<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-			{#if isSystem}
-				<Badge variant="outline">{m.admin_roles_system()}</Badge>
-			{/if}
-			{#if isPlatform}
-				<Badge variant="outline">{m.admin_roles_platform()}</Badge>
-			{/if}
-			<Badge variant={ROLE_STATUS_BADGE_VARIANTS[status.status]} class="shrink-0 gap-1">
-				<StatusIcon class="size-3.5" aria-hidden="true" />
-				{status.text}
-			</Badge>
-			{#if status.reason}
-				<span class="min-w-0 text-xs break-words text-muted-foreground">{status.reason}</span>
-			{/if}
-		</div>
-	</div>
-	<Separator />
+	<!-- The title and its badges sit together, as on user detail. -->
+	<PageHeader title={data.role.name}>
+		{#snippet meta()}
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
+				{#if isSystem}
+					<Badge variant="outline">{m.admin_roles_system()}</Badge>
+				{/if}
+				{#if isPlatform}
+					<Badge variant="outline">{m.admin_roles_platform()}</Badge>
+				{/if}
+				<Badge variant={ROLE_STATUS_BADGE_VARIANTS[status.status]} class="shrink-0 gap-1">
+					<StatusIcon class="size-3.5" aria-hidden="true" />
+					{status.text}
+				</Badge>
+				{#if status.reason}
+					<span class="min-w-0 text-xs break-words text-muted-foreground">{status.reason}</span>
+				{/if}
+			</div>
+		{/snippet}
+	</PageHeader>
 
 	<!-- One column in DOM order (details, position, permissions, delete), so the role's level and
 	     Move come right after the details on narrow screens. From xl the Position card is a side

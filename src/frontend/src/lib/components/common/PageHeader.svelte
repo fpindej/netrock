@@ -1,33 +1,36 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Separator } from '#lib/components/ui/separator';
 
 	interface Props {
 		title: string;
+		/** Plain supporting line under the title. */
 		description?: string;
-		/** Optional actions rendered to the right of the title on larger screens */
+		/** Rich supporting content under the title (badges, masked values); rendered after `description`. */
+		meta?: Snippet;
+		/** Optional actions rendered beside the title from `sm` up, below it on narrow screens. */
 		actions?: Snippet;
 	}
 
-	let { title, description, actions }: Props = $props();
+	let { title, description, meta, actions }: Props = $props();
 </script>
 
-<div>
+<!-- The one page heading. The shell shows no other title bar, so this carries the hierarchy:
+     a strong title, a quiet supporting line and no rule under it. Long unbroken names wrap. -->
+<header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+	<div class="min-w-0 space-y-1.5">
+		<h1 class="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-3xl">
+			{title}
+		</h1>
+		{#if description}
+			<p class="max-w-prose text-sm text-muted-foreground">{description}</p>
+		{/if}
+		{#if meta}
+			{@render meta()}
+		{/if}
+	</div>
 	{#if actions}
-		<div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-			<div>
-				<h1 class="text-lg font-medium">{title}</h1>
-				{#if description}
-					<p class="text-sm text-muted-foreground">{description}</p>
-				{/if}
-			</div>
+		<div class="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center">
 			{@render actions()}
 		</div>
-	{:else}
-		<h1 class="text-lg font-medium">{title}</h1>
-		{#if description}
-			<p class="text-sm text-muted-foreground">{description}</p>
-		{/if}
 	{/if}
-</div>
-<Separator />
+</header>
