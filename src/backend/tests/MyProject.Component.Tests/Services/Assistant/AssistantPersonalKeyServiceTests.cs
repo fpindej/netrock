@@ -142,7 +142,7 @@ public class AssistantPersonalKeyServiceTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task FirstSave_OwnerDeletedBeforeInsert_ConflictsWithoutOrphanOrAudit()
+    public async Task FirstSave_OwnerDeletedBeforeInsert_RejectsSessionWithoutOrphanOrAudit()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var admin = database.CreateContext();
@@ -156,7 +156,8 @@ public class AssistantPersonalKeyServiceTests : IDisposable
         var result = await Create(dbContext: db).SaveAsync(Provider, Key, Guid.Empty, default);
 
         Assert.True(deletion.Ran);
-        Assert.Equal(ErrorType.Conflict, result.ErrorType);
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        Assert.Equal(ErrorMessages.Auth.UserNotFound, result.Error);
         Assert.Empty(db.ChangeTracker.Entries<AssistantPersonalKey>());
         Assert.False(await admin.Set<AssistantPersonalKey>().AnyAsync());
         Assert.Empty(_audit.ReceivedCalls());

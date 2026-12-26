@@ -143,6 +143,10 @@ public class AdminServicePostgresTests
         var invited = await sut.CreateUserAsync(_callerId, CreateInput());
         Assert.True(invited.IsSuccess);
 
+        var distant = await sut.GetUsersAsync(1_073_741_825, 4, false, sort: AdminUserSort.Newest);
+        Assert.Empty(distant.Users);
+        Assert.Equal(4, distant.TotalCount);
+
         var first = await sut.GetUsersAsync(1, 3, false, sort: AdminUserSort.Newest);
         Assert.Equal(4, first.TotalCount);
         Assert.Equal(invited.Value, first.Users[0].Id);

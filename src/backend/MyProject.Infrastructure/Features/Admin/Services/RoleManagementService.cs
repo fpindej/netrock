@@ -442,9 +442,10 @@ internal class RoleManagementService(
                 // The holders' access tokens carry the old permissions, so they re-authenticate
                 var rotated = await dbContext.RotateRoleHolderStampsAsync(roleId, cancellationToken);
                 return (Result.Success(), current.Name, rotated);
-            }, cancellationToken);
+            }, cancellationToken, IsolationLevel.Serializable);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
+            ex is RetryLimitExceededException && IsSerializationConflict(ex))
         {
             // Nothing was committed: the role keeps its previous permissions until a retry succeeds
             logger.LogWarning(
