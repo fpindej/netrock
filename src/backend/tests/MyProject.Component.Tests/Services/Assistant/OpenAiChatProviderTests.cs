@@ -216,6 +216,9 @@ public class OpenAiChatProviderTests
     public async Task Complete_StreamsBeforeEofAndDistinguishesCallerCancellationFromTimeout(bool callerCancels)
     {
         var pipe = new Pipe();
+        // Make the first event immediately readable, then keep the writer open so the next
+        // read must wait for cancellation. No worker scheduling is needed to publish the event.
+        await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(Chunk("First")));
         var handler = new MockHttpMessageHandler().WithContent(new StreamContent(pipe.Reader.AsStream()));
         using var caller = new CancellationTokenSource();
         var first = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -225,7 +228,6 @@ public class OpenAiChatProviderTests
             return Task.CompletedTask;
         });
 
-        await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(Chunk("First")));
         Assert.Equal("First", await first.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.False(pending.IsCompleted);
 
