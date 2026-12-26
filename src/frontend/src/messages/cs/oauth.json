@@ -55,9 +55,11 @@
 	"admin_oauthProviders_saveSuccess": "Konfigurace poskytovatele uložena.",
 	"admin_oauthProviders_saveError": "Nepodařilo se uložit konfiguraci poskytovatele.",
 	"admin_oauthProviders_conflict": "Konfigurace poskytovatele se mezitím změnila, takže se nic neuložilo. Zkontrolujte aktuální nastavení a proveďte změny znovu.",
-	"admin_oauthProviders_toggleEnabled": "Přepnout stav poskytovatele",
-	"admin_oauthProviders_providerEnabled": "Tento poskytovatel je zapnutý pro externí přihlášení.",
-	"admin_oauthProviders_providerDisabled": "Tento poskytovatel je vypnutý.",
+	"admin_oauthProviders_unsaved": "Neuložené změny",
+	"admin_oauthProviders_testHint": "Před testem uložte oba přihlašovací údaje. Test používá uložené nastavení.",
+	"admin_oauthProviders_toggleEnabled": "Povolit externí přihlášení",
+	"admin_oauthProviders_providerEnabled": "Zapnuto",
+	"admin_oauthProviders_providerDisabled": "Vypnuto",
 	"admin_oauthProviders_disableTitle": "Vypnout {provider}?",
 	"admin_oauthProviders_disableDescription": [
 		{

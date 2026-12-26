@@ -11,7 +11,8 @@
 	import { toast } from '#lib/components/ui/sonner';
 	import { refreshAll } from '$app/navigation';
 	import { createCooldown, createFieldShakes } from '#lib/state';
-	import { Loader2 } from '@lucide/svelte';
+	import { Badge } from '#lib/components/ui/badge';
+	import { ChevronDown, Loader2 } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import type { OAuthProviderConfig } from '#lib/types';
 	import { runAdminAction } from './admin-action';
@@ -32,9 +33,10 @@
 
 	// The configuration the form was filled from. Another card's save also reloads `provider`, and
 	// sending its new version with the older form values would defeat the conflict check.
-	let loaded = $state.raw(snapshot());
-	let isEnabled = $state(provider.isEnabled);
-	let clientId = $state(provider.clientId ?? '');
+	const initial = snapshot();
+	let loaded = $state.raw(initial);
+	let isEnabled = $state(initial.isEnabled);
+	let clientId = $state(initial.clientId);
 	let clientSecret = $state('');
 	let isSaving = $state(false);
 	let isTesting = $state(false);
@@ -132,7 +134,7 @@
 		resetForm();
 	}
 
-	let hasCredentials = $derived(!!(clientId || provider.clientId));
+	let hasCredentials = $derived(!!provider.clientId && provider.hasClientSecret);
 
 	async function testConnection() {
 		isTesting = true;
@@ -155,91 +157,117 @@
 	}
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<div class="flex items-center justify-between">
-			<div class="flex min-w-0 items-center gap-2">
-				<ProviderIcon provider={provider.provider} class="h-5 w-5 shrink-0" />
-				<Card.Title class="truncate">{provider.displayName}</Card.Title>
+<Card.Root class="rounded-none border-0 bg-transparent shadow-none not-last:border-b">
+	<details class="group">
+		<summary
+			class="flex cursor-pointer list-none items-center gap-3 rounded-xl p-4 hover:bg-muted/50 sm:px-6 [&::-webkit-details-marker]:hidden"
+		>
+			<span class="grid size-10 shrink-0 place-items-center rounded-xl border bg-background">
+				<ProviderIcon provider={provider.provider} class="size-5" />
+			</span>
+			<span class="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">
+				{provider.displayName}
+				{#if isDirty}<span class="block text-xs font-normal text-muted-foreground">
+						{m.admin_oauthProviders_unsaved()}
+					</span>{/if}
+			</span>
+			<Badge variant={provider.isEnabled ? 'successSoft' : 'secondary'}>
+				{provider.isEnabled
+					? m.admin_oauthProviders_providerEnabled()
+					: m.admin_oauthProviders_providerDisabled()}
+			</Badge>
+			<ChevronDown
+				class="size-4 shrink-0 text-muted-foreground group-open:rotate-180"
+				aria-hidden="true"
+			/>
+		</summary>
+		<Card.Content class="space-y-4 px-4 sm:px-6">
+			<div class="flex items-center justify-between gap-2 border-t pt-4">
+				<Label for="{provider.provider}-enabled">{m.admin_oauthProviders_toggleEnabled()}</Label>
+				<Switch
+					bind:ref={enabledSwitch}
+					checked={isEnabled}
+					onCheckedChange={(v) => (isEnabled = v)}
+					disabled={!canManage || isSaving}
+					id="{provider.provider}-enabled"
+				/>
 			</div>
-			<Switch
-				bind:ref={enabledSwitch}
-				checked={isEnabled}
-				onCheckedChange={(v) => (isEnabled = v)}
-				disabled={!canManage || isSaving}
-				aria-label={m.admin_oauthProviders_toggleEnabled()}
-			/>
-		</div>
-		<Card.Description>
-			{isEnabled
-				? m.admin_oauthProviders_providerEnabled()
-				: m.admin_oauthProviders_providerDisabled()}
-		</Card.Description>
-	</Card.Header>
-	<Card.Content class="space-y-4">
-		<div class="space-y-2">
-			<Label for="{provider.provider}-client-id">{m.admin_oauthProviders_clientId()}</Label>
-			<Input
-				id="{provider.provider}-client-id"
-				bind:value={clientId}
-				placeholder={m.admin_oauthProviders_clientIdPlaceholder()}
-				disabled={!canManage || isSaving}
-				class={fieldShakes.class('clientId')}
-				aria-invalid={!!fieldErrors.clientId}
-				aria-describedby={fieldErrors.clientId ? `${provider.provider}-client-id-error` : undefined}
-			/>
-			<FieldError id="{provider.provider}-client-id-error" message={fieldErrors.clientId} />
-		</div>
-		<div class="space-y-2">
-			<Label for="{provider.provider}-client-secret">
-				{m.admin_oauthProviders_clientSecret()}
-			</Label>
-			<Input
-				id="{provider.provider}-client-secret"
-				type="password"
-				bind:value={clientSecret}
-				placeholder={provider.hasClientSecret
-					? m.admin_oauthProviders_secretUnchanged()
-					: m.admin_oauthProviders_clientSecretPlaceholder()}
-				disabled={!canManage || isSaving}
-				class={fieldShakes.class('clientSecret')}
-				aria-invalid={!!fieldErrors.clientSecret}
-				aria-describedby={fieldErrors.clientSecret
-					? `${provider.provider}-client-secret-error`
-					: undefined}
-			/>
-			<FieldError id="{provider.provider}-client-secret-error" message={fieldErrors.clientSecret} />
-		</div>
-	</Card.Content>
-	{#if canManage}
-		<Card.Footer class="flex flex-col gap-2 sm:flex-row sm:justify-end">
-			<Button
-				variant="outline"
-				disabled={!hasCredentials || isTesting || cooldown.active}
-				onclick={testConnection}
-				class="w-full sm:w-auto"
+			<div class="grid gap-4 @min-[54rem]:grid-cols-2">
+				<div class="space-y-2">
+					<Label for="{provider.provider}-client-id">{m.admin_oauthProviders_clientId()}</Label>
+					<Input
+						id="{provider.provider}-client-id"
+						bind:value={clientId}
+						placeholder={m.admin_oauthProviders_clientIdPlaceholder()}
+						disabled={!canManage || isSaving}
+						class={fieldShakes.class('clientId')}
+						aria-invalid={!!fieldErrors.clientId}
+						aria-describedby={fieldErrors.clientId
+							? `${provider.provider}-client-id-error`
+							: undefined}
+					/>
+					<FieldError id="{provider.provider}-client-id-error" message={fieldErrors.clientId} />
+				</div>
+				<div class="space-y-2">
+					<Label for="{provider.provider}-client-secret">
+						{m.admin_oauthProviders_clientSecret()}
+					</Label>
+					<Input
+						id="{provider.provider}-client-secret"
+						type="password"
+						bind:value={clientSecret}
+						placeholder={provider.hasClientSecret
+							? m.admin_oauthProviders_secretUnchanged()
+							: m.admin_oauthProviders_clientSecretPlaceholder()}
+						disabled={!canManage || isSaving}
+						class={fieldShakes.class('clientSecret')}
+						aria-invalid={!!fieldErrors.clientSecret}
+						aria-describedby={fieldErrors.clientSecret
+							? `${provider.provider}-client-secret-error`
+							: undefined}
+					/>
+					<FieldError
+						id="{provider.provider}-client-secret-error"
+						message={fieldErrors.clientSecret}
+					/>
+				</div>
+			</div>
+		</Card.Content>
+		{#if canManage}
+			<Card.Footer
+				class="flex flex-col gap-2 px-4 sm:px-6 @min-[42rem]:flex-row @min-[42rem]:justify-end"
 			>
-				{#if isTesting}
-					<Loader2 class="me-2 h-4 w-4 animate-spin" />
-				{/if}
-				{m.admin_oauthProviders_testConnection()}
-			</Button>
-			<Button
-				disabled={!isDirty || isSaving || cooldown.active}
-				onclick={save}
-				class="w-full sm:w-auto"
-			>
-				{#if cooldown.active}
-					{m.common_waitSeconds({ seconds: cooldown.remaining })}
-				{:else}
-					{#if isSaving}
+				{#if !hasCredentials || isDirty}<p class="me-auto text-xs text-muted-foreground">
+						{m.admin_oauthProviders_testHint()}
+					</p>{/if}
+				<Button
+					variant="outline"
+					disabled={!hasCredentials || isDirty || isSaving || isTesting || cooldown.active}
+					onclick={testConnection}
+					class="w-full @min-[42rem]:w-auto"
+				>
+					{#if isTesting}
 						<Loader2 class="me-2 h-4 w-4 animate-spin" />
 					{/if}
-					{m.admin_oauthProviders_save()}
-				{/if}
-			</Button>
-		</Card.Footer>
-	{/if}
+					{m.admin_oauthProviders_testConnection()}
+				</Button>
+				<Button
+					disabled={!isDirty || isTesting || isSaving || cooldown.active}
+					onclick={save}
+					class="w-full @min-[42rem]:w-auto"
+				>
+					{#if cooldown.active}
+						{m.common_waitSeconds({ seconds: cooldown.remaining })}
+					{:else}
+						{#if isSaving}
+							<Loader2 class="me-2 h-4 w-4 animate-spin" />
+						{/if}
+						{m.admin_oauthProviders_save()}
+					{/if}
+				</Button>
+			</Card.Footer>
+		{/if}
+	</details>
 </Card.Root>
 
 <AlertDialog.Root bind:open={() => disableDialogOpen, setDisableDialogOpen}>

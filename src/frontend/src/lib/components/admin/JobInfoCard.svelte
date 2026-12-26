@@ -1,7 +1,7 @@
 <script lang="ts">
 	import * as Card from '#lib/components/ui/card';
 	import { Badge } from '#lib/components/ui/badge';
-	import { Clock, Calendar, History, Code } from '@lucide/svelte';
+	import { Activity, Calendar, History, Code } from '@lucide/svelte';
 	import { InfoItem } from '#lib/components/profile';
 	import * as m from '#lib/paraglide/messages';
 	import type { JobDetail } from '#lib/types';
@@ -28,7 +28,7 @@
 			<code class="text-xs">{job.cron}</code>
 		</InfoItem>
 
-		<InfoItem icon={Clock} label={m.admin_jobDetail_schedule()}>
+		<InfoItem icon={Activity} label={m.admin_jobs_col_status()}>
 			<Badge variant={getJobStatusVariant(job.lastStatus, job.isPaused)}>
 				{getJobStatusLabel(job.lastStatus, job.isPaused)}
 			</Badge>

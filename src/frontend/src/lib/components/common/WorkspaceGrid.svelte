@@ -21,7 +21,7 @@
 
 <!-- The container follows the sidebar. On phones the primary task comes first,
      followed by the secondary task and then supporting history. -->
-<div class="@container mx-auto w-full max-w-[100rem] space-y-5 sm:space-y-6">
+<div class="workspace-canvas">
 	{@render header()}
 	<div
 		class={cn(

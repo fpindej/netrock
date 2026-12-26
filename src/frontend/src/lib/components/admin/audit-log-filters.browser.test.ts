@@ -7,13 +7,15 @@ const ACTOR = '3f2504e0-4f89-11d3-9a0c-0305e82c3301';
 
 async function renderFilters(filters: Filters = { ...EMPTY_AUDIT_LOG_FILTERS }) {
 	const onApply = vi.fn<(filters: Filters) => void>();
-	const screen = await render(AuditLogFilters, { filters, onApply });
+	const screen = await render(AuditLogFilters, { filters, onApply, total: 37 });
 	return { screen, onApply };
 }
 
 describe('AuditLogFilters', () => {
 	it('applies the typed filters, trimmed', async () => {
 		const { screen, onApply } = await renderFilters();
+		await expect.element(screen.getByLabelText('Target ID')).not.toBeVisible();
+		await screen.getByText('Filters', { exact: true }).click();
 
 		await screen.getByLabelText('Performed by (user ID)').fill(`  ${ACTOR} `);
 		await screen.getByLabelText('From (UTC)').fill('2026-01-01');
@@ -35,6 +37,8 @@ describe('AuditLogFilters', () => {
 			targetType: 'Role'
 		});
 
+		await expect.element(screen.getByText('Active filters')).toBeInTheDocument();
+		await expect.element(screen.getByText('37 events')).toHaveAttribute('aria-hidden', 'true');
 		await expect.element(screen.getByLabelText('Action')).toHaveTextContent('Permissions updated');
 		await screen.getByRole('button', { name: 'Apply filters' }).click();
 
@@ -45,6 +49,8 @@ describe('AuditLogFilters', () => {
 
 	it('refuses a malformed id and says why', async () => {
 		const { screen, onApply } = await renderFilters();
+		await expect.element(screen.getByLabelText('Target ID')).not.toBeVisible();
+		await screen.getByText('Filters', { exact: true }).click();
 		const target = screen.getByLabelText('Target ID');
 
 		await target.fill('42');

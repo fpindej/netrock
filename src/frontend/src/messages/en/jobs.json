@@ -30,7 +30,6 @@
 	"admin_jobDetail_infoDescription": "Schedule and execution details for this job.",
 	"admin_jobDetail_actions": "Actions",
 	"admin_jobDetail_actionsDescription": "Manage this job's execution and lifecycle.",
-	"admin_jobDetail_schedule": "Schedule",
 	"admin_jobDetail_cronExpression": "Cron Expression",
 	"admin_jobDetail_lastExecution": "Last Execution",
 	"admin_jobDetail_nextExecution": "Next Execution",

@@ -41,11 +41,11 @@
 </script>
 
 <div
-	class="flex flex-col gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-sm lg:flex-row lg:items-center lg:justify-between"
+	class="flex flex-col gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-card sm:p-6"
 >
 	<div class="flex min-w-0 items-start gap-3">
 		<span
-			class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"
+			class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
 			aria-hidden="true"
 		>
 			<MapPin class="size-5" />
@@ -57,7 +57,7 @@
 			{/if}
 		</div>
 	</div>
-	<ul class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+	<ul class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-4 text-xs">
 		{#if authority.canManageRoles}
 			<li class="flex items-center gap-1.5">
 				<CircleCheck class="size-5 text-success" aria-hidden="true" />

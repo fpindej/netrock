@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ChevronRight } from '@lucide/svelte';
 	import { TimelineContent } from '#lib/components/ui/timeline';
 	import * as m from '#lib/paraglide/messages';
 	import type { AuditEvent } from '#lib/types';
@@ -19,10 +20,11 @@
      timeline dot however tall the row is. -->
 <button
 	type="button"
-	class="flex min-h-11 w-full flex-col items-stretch justify-start rounded-md px-2 py-1 text-start transition-colors hover:bg-muted/50"
+	class="flex min-h-11 w-full items-start gap-2 rounded-md px-2 py-1 text-start transition-colors hover:bg-muted/50"
 	{onclick}
 >
 	<TimelineContent
+		class="flex-1"
 		title={getAuditActionLabel(event.action)}
 		timestamp={formatAuditDate(event.createdAt)}
 		description={getAuditDescription(event.action, event.metadata)}
@@ -39,4 +41,5 @@
 			</p>
 		{/if}
 	</TimelineContent>
+	<ChevronRight class="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
 </button>

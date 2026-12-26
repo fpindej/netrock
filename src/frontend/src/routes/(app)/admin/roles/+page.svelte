@@ -45,7 +45,7 @@
 	<meta name="description" content={m.meta_adminRoles_description()} />
 </svelte:head>
 
-<div class="space-y-6">
+<div class="workspace-canvas">
 	<PageHeader title={m.admin_roles_title()} description={m.admin_roles_description()}>
 		{#snippet actions()}
 			{#if canManageRoles}
@@ -67,18 +67,23 @@
 		</Alert.Root>
 	{/if}
 
-	{#if data.authority}
-		<RoleAuthorityBanner authority={data.authority} roles={data.roles} {offersDrag} />
-	{/if}
-
-	<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
-		<RoleLadder
-			roles={data.roles}
-			authority={data.authority}
-			onMove={canManageRoles ? openMoveDialog : undefined}
-			cooldown={moveCooldown}
-		/>
-		<RankRulesPanel class="xl:sticky xl:top-6" />
+	<div
+		class="grid items-start gap-4 sm:gap-5 @min-[64rem]:grid-cols-[minmax(0,1fr)_22rem] @min-[64rem]:grid-rows-[auto_1fr]"
+	>
+		{#if data.authority}
+			<div class="@min-[64rem]:col-start-2 @min-[64rem]:row-start-1">
+				<RoleAuthorityBanner authority={data.authority} roles={data.roles} {offersDrag} />
+			</div>
+		{/if}
+		<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-span-2 @min-[64rem]:row-start-1">
+			<RoleLadder
+				roles={data.roles}
+				authority={data.authority}
+				onMove={canManageRoles ? openMoveDialog : undefined}
+				cooldown={moveCooldown}
+			/>
+		</div>
+		<RankRulesPanel class="@min-[64rem]:col-start-2" />
 	</div>
 </div>
 

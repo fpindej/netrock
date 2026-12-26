@@ -103,7 +103,7 @@
 	<title>{m.meta_titleTemplate({ title: data.role.name })}</title>
 </svelte:head>
 
-<div class="space-y-6">
+<div class="workspace-canvas">
 	<!-- The title and its badges sit together, as on user detail. -->
 	<PageHeader title={data.role.name}>
 		{#snippet meta()}
@@ -129,8 +129,10 @@
 	     Move come right after the details on narrow screens. From xl the Position card is a side
 	     column next to details and permissions; the 1fr row takes its extra height, so the details
 	     never get a gap under them. -->
-	<div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] xl:grid-rows-[auto_1fr]">
-		<div class="min-w-0 xl:col-start-1 xl:row-start-1">
+	<div
+		class="grid gap-4 sm:gap-5 @min-[64rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[64rem]:grid-rows-[auto_1fr]"
+	>
+		<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-1">
 			<RoleDetailsCard
 				roleId={data.role.id}
 				bind:name={details.values.name}
@@ -148,7 +150,9 @@
 
 		<!-- Without the roles list it still names the user count and API rank; Move then stays
 		     hidden, as its preview names the neighbouring levels from that list. -->
-		<div class="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start">
+		<div
+			class="min-w-0 @min-[64rem]:col-start-2 @min-[64rem]:row-span-2 @min-[64rem]:row-start-1 @min-[64rem]:self-start"
+		>
 			<RolePositionCard
 				role={data.role}
 				roles={data.roles}
@@ -159,7 +163,7 @@
 			/>
 		</div>
 
-		<div class="min-w-0 xl:col-start-1 xl:row-start-2">
+		<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-2">
 			<RolePermissionsSection
 				roleId={data.role.id}
 				roleScope={data.role.scope}
@@ -177,7 +181,7 @@
 		<!-- Shown for every custom role the caller can manage; while users still hold the role the
 		     button stays disabled and the section says how many. -->
 		{#if editor.showsDelete}
-			<div class="min-w-0 xl:col-start-1 xl:row-start-3">
+			<div class="min-w-0 @min-[64rem]:col-start-1 @min-[64rem]:row-start-3">
 				<RoleDeleteSection
 					roleId={data.role.id}
 					roleName={data.role.name}

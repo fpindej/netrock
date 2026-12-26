@@ -15,7 +15,7 @@
 </script>
 
 <div class={cn('min-w-0', className)} {...restProps}>
-	<div class="flex items-start justify-between gap-2">
+	<div class="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
 		<p class="text-sm leading-tight font-medium">{title}</p>
 		<span class="shrink-0 text-xs text-muted-foreground">{timestamp}</span>
 	</div>

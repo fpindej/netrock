@@ -41,19 +41,17 @@
 	<meta name="description" content={m.meta_adminAudit_description()} />
 </svelte:head>
 
-<div class="space-y-6">
+<div class="workspace-canvas">
 	<PageHeader title={m.audit_log_title()} description={m.audit_log_description()} />
+
+	<p class="sr-only" aria-live="polite" aria-atomic="true">
+		{m.audit_log_totalEvents({ count: data.events.totalCount })}
+	</p>
 
 	<!-- Re-created when the URL filters change, so Back and Clear reset the form -->
 	{#key toAuditLogSearch(data.filters)}
-		<AuditLogFilters filters={data.filters} onApply={applyFilters} />
+		<AuditLogFilters total={data.events.totalCount} filters={data.filters} onApply={applyFilters} />
 	{/key}
-
-	<div class="flex justify-end">
-		<p class="text-sm text-muted-foreground" aria-live="polite">
-			{m.audit_log_totalEvents({ count: data.events.totalCount })}
-		</p>
-	</div>
 
 	<Card.Root>
 		<Card.Content class="p-4 sm:p-6">
