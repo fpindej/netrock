@@ -44,7 +44,7 @@
 		>
 			{#key page.url.pathname}
 				<div
-					class="w-full max-w-[120rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
+					class="w-full max-w-[160rem] motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
 				>
 					<ContentHeader />
 					{@render children()}

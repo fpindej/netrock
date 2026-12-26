@@ -95,8 +95,9 @@
 	</Card.Header>
 	<Card.Content>
 		<form onsubmit={handleSubmit}>
+			<!-- Fields keep a password-sized width; the notice and button row span the card. -->
 			<div class="grid gap-4">
-				<div class="grid gap-2">
+				<div class="grid max-w-md gap-2">
 					<Label for="currentPassword">{m.settings_changePassword_currentPassword()}</Label>
 					<Input
 						id="currentPassword"
@@ -115,7 +116,7 @@
 					<FieldError id="currentPassword-error" message={fieldErrors.currentPassword} />
 				</div>
 
-				<div class="grid gap-2">
+				<div class="grid max-w-md gap-2">
 					<Label for="newPassword">{m.settings_changePassword_newPassword()}</Label>
 					<Input
 						id="newPassword"
@@ -135,7 +136,7 @@
 					<FieldError id="newPassword-error" message={fieldErrors.newPassword} />
 				</div>
 
-				<div class="grid gap-2">
+				<div class="grid max-w-md gap-2">
 					<Label for="confirmPassword">{m.settings_changePassword_confirmPassword()}</Label>
 					<Input
 						id="confirmPassword"
