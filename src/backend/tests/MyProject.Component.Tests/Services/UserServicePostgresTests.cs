@@ -27,7 +27,7 @@ public class UserServicePostgresTests
     private const string Password = "Password1";
 
     [PostgresFact]
-    public async Task GetActiveSessionCount_CountsDistinctRefreshableSignInsForCallerOnly()
+    public async Task GetActiveSessionCount_CountsLiveSessionRecordsWithUsableMatchingTokenForCallerOnly()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
@@ -38,34 +38,85 @@ public class UserServicePostgresTests
         await context.SaveChangesAsync();
         var caller = Substitute.For<IUserContext>();
         caller.UserId.Returns(user.Id);
-        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, 500, TimeSpan.Zero));
         var sut = new UserService(manager, caller, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
             Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
             new PlatformOperatorGuard(context), clock, Substitute.For<ILogger<UserService>>());
         var now = clock.GetUtcNow().UtcDateTime;
-        var session = Guid.NewGuid();
-        RefreshToken Token(Guid? id) => new()
+        var nextSecond = now.AddMilliseconds(500);
+        var day = now.AddDays(1);
+
+        UserSession Session(Guid owner, DateTime expiresAt, bool persistent = false, DateTime? revokedAt = null)
         {
-            UserId = user.Id,
-            Token = Guid.NewGuid().ToString(),
-            CreatedAt = now,
-            SessionId = id,
-            ExpiredAt = now.AddDays(1)
-        };
-        var used = Token(Guid.NewGuid());
-        used.IsUsed = true;
-        var revoked = Token(Guid.NewGuid());
-        revoked.IsInvalidated = true;
-        var expired = Token(Guid.NewGuid());
-        expired.ExpiredAt = now.AddSeconds(-1);
-        var another = Token(Guid.NewGuid());
-        another.UserId = other.Id;
-        context.RefreshTokens.AddRange(Token(session), Token(session), Token(Guid.NewGuid()), Token(null), Token(null),
-            used, revoked, expired, another);
+            var session = new UserSession
+            {
+                Id = Guid.NewGuid(),
+                UserId = owner,
+                CreatedAt = now.AddHours(-1),
+                ExpiresAt = expiresAt,
+                IsPersistent = persistent,
+                RevokedAt = revokedAt
+            };
+            context.Add(session);
+            return session;
+        }
+
+        RefreshToken Token(Guid? sessionId, Guid owner, DateTime expiresAt, bool persistent = false,
+            bool used = false, bool invalidated = false)
+        {
+            var token = new RefreshToken
+            {
+                UserId = owner,
+                Token = Guid.NewGuid().ToString(),
+                CreatedAt = now.AddHours(-1),
+                SessionId = sessionId,
+                ExpiredAt = expiresAt,
+                IsPersistent = persistent,
+                IsUsed = used,
+                IsInvalidated = invalidated
+            };
+            context.RefreshTokens.Add(token);
+            return token;
+        }
+
+        RefreshToken Matching(UserSession session, Guid? owner = null, bool used = false, bool invalidated = false) =>
+            Token(session.Id, owner ?? session.UserId, session.ExpiresAt, session.IsPersistent, used, invalidated);
+
+        // Counted: two usable siblings count once; a used parent with a usable sibling; persistent; at the boundary.
+        var siblings = Session(user.Id, day);
+        Matching(siblings);
+        Matching(siblings);
+        var rotated = Session(user.Id, day, persistent: true);
+        Matching(rotated, used: true);
+        Matching(rotated);
+        var boundary = Session(user.Id, nextSecond);
+        Matching(boundary);
+
+        // Not counted: no usable credential, revoked record, mismatched credential, legacy or missing record.
+        var spent = Session(user.Id, day);
+        Matching(spent, used: true);
+        Matching(spent, invalidated: true);
+        Session(user.Id, day);
+        Matching(Session(user.Id, day, revokedAt: now.AddMinutes(-1)));
+        var persistence = Session(user.Id, day);
+        Token(persistence.Id, user.Id, day, persistent: true);
+        var expiry = Session(user.Id, day);
+        Token(expiry.Id, user.Id, day.AddTicks(-10));
+        Matching(Session(user.Id, day), owner: other.Id);
+        Matching(Session(user.Id, nextSecond.AddTicks(-10)));
+        Token(null, user.Id, day);
+        Token(Guid.NewGuid(), user.Id, day);
+        Matching(Session(other.Id, day));
+        Token(Session(other.Id, day).Id, user.Id, day);
         await context.SaveChangesAsync();
 
         Assert.Equal(3, (await sut.GetActiveSessionCountAsync()).Value);
+        clock.Advance(TimeSpan.FromMilliseconds(499));
+        Assert.Equal(3, (await sut.GetActiveSessionCountAsync()).Value);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(2, (await sut.GetActiveSessionCountAsync()).Value);
         clock.Advance(TimeSpan.FromDays(2));
         Assert.Equal(0, (await sut.GetActiveSessionCountAsync()).Value);
     }

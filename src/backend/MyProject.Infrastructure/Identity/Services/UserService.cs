@@ -240,9 +240,10 @@ internal sealed class UserService(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Siblings share the session ID and absolute expiry. Before session IDs were recorded, expiry and
-    /// persistence were the only shared identifiers. Legacy sign-ins expiring in the same microsecond
-    /// with the same persistence count once until those sessions expire.
+    /// Counts <see cref="UserSession"/> records of the caller that no account-wide revocation marked and that still
+    /// hold at least one unused, unrevoked refresh token matching the record's user, persistence and absolute expiry.
+    /// A family without a session record is not counted. The expiry must reach the next whole UTC second, because
+    /// <see cref="Features.Authentication.Services.AccessTokenWindow.TryCreate"/> rejects a refresh before that.
     /// </remarks>
     public async Task<Result<int>> GetActiveSessionCountAsync(CancellationToken cancellationToken = default)
     {
@@ -253,12 +254,16 @@ internal sealed class UserService(
             return Result<int>.Failure(ErrorMessages.User.NotAuthenticated, ErrorType.Unauthorized);
         }
 
-        // Usable exactly when TokenSessionService.RefreshTokenAsync would rotate it
+        var callerId = userId.Value;
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
-        var count = await dbContext.RefreshTokens
-            .Where(t => t.UserId == userId.Value && !t.IsUsed && !t.IsInvalidated && t.ExpiredAt >= utcNow)
-            .Select(t => new { t.SessionId, t.ExpiredAt, t.IsPersistent })
-            .Distinct()
+        var refreshableUntil = utcNow.AddTicks(-(utcNow.Ticks % TimeSpan.TicksPerSecond)).AddSeconds(1);
+        var count = await dbContext.Set<UserSession>()
+            .Where(s => s.UserId == callerId && s.Id != Guid.Empty && s.RevokedAt == null
+                        && s.ExpiresAt >= refreshableUntil
+                        && dbContext.RefreshTokens.Any(t => t.SessionId == s.Id && t.UserId == callerId
+                                                            && !t.IsUsed && !t.IsInvalidated
+                                                            && t.IsPersistent == s.IsPersistent
+                                                            && t.ExpiredAt == s.ExpiresAt))
             .CountAsync(cancellationToken);
 
         return Result<int>.Success(count);

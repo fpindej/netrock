@@ -213,21 +213,6 @@ public sealed class AccessTokenExpiryTests : IDisposable
     }
 
     [Fact]
-    public async Task Refresh_LegacyFamilyNearDeadline_CapsJwtWithoutInventingSession()
-    {
-        _timeProvider.SetUtcNow(T.AddMilliseconds(300));
-        await SeedTokenAsync(At(900_500), legacy: true);
-
-        var result = await CreateSut().RefreshTokenAsync(PresentedToken, true, CancellationToken.None);
-
-        Assert.True(result.IsSuccess);
-        var jwt = Read(result.Value.AccessToken);
-        Assert.Equal(T.AddSeconds(900).UtcDateTime, jwt.ValidTo);
-        Assert.DoesNotContain(jwt.Claims, c => c.Type == JwtRegisteredClaimNames.Sid);
-        Assert.Equal(T.AddSeconds(900), Cookie(CookieNames.AccessToken).Expires);
-    }
-
-    [Fact]
     public async Task Refresh_UnderOneSecondLeftButLaterSecondExists_IssuesOneSecondToken()
     {
         _timeProvider.SetUtcNow(T.AddMilliseconds(300));
@@ -405,14 +390,14 @@ public sealed class AccessTokenExpiryTests : IDisposable
     }
 
     private async Task<Guid> SeedTokenAsync(
-        DateTime expiredAt, DateTime? usedAt = null, bool isPersistent = true, bool legacy = false)
+        DateTime expiredAt, DateTime? usedAt = null, bool isPersistent = true)
     {
         await using var seed = CreateContext();
         var id = Guid.NewGuid();
-        seed.RefreshTokens.Add(new RefreshToken
+        seed.AddSessionWithToken(new RefreshToken
         {
             Id = id,
-            SessionId = legacy ? null : id,
+            SessionId = id,
             Token = HashHelper.Sha256(PresentedToken),
             UserId = _user.Id,
             CreatedAt = T.AddHours(-1).UtcDateTime,

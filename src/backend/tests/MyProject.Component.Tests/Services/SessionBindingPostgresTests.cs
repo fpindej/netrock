@@ -19,10 +19,8 @@ namespace MyProject.Component.Tests.Services;
 
 public class SessionBindingPostgresTests
 {
-    [PostgresTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RotationAndGraceSibling_PreserveSessionBindingAndIssueDistinctTokens(bool legacy)
+    [PostgresFact]
+    public async Task RotationAndGraceSibling_PreserveSessionBindingAndIssueDistinctTokens()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -57,13 +55,6 @@ public class SessionBindingPostgresTests
         var tokenIds = new HashSet<Guid>();
         await AuthenticateAsync(signIn.AccessToken, cookie: false);
 
-        if (legacy)
-        {
-            // Simulate a pre-upgrade family before either refresh request reads the row.
-            await db.RefreshTokens.ExecuteUpdateAsync(s => s.SetProperty(t => t.SessionId, (Guid?)null));
-            sessionId = null;
-        }
-
         for (var i = 0; i < 2; i++)
         {
             await using var request = container.CreateAsyncScope();
@@ -97,14 +88,7 @@ public class SessionBindingPostgresTests
             var tokenId = Assert.Single(result.Principal.FindAll(JwtRegisteredClaimNames.Jti));
             Assert.True(tokenIds.Add(Guid.Parse(tokenId.Value)));
             var sessionClaims = result.Principal.FindAll(JwtRegisteredClaimNames.Sid);
-            if (sessionId is { } id)
-            {
-                Assert.Equal(id.ToString(), Assert.Single(sessionClaims).Value);
-            }
-            else
-            {
-                Assert.Empty(sessionClaims);
-            }
+            Assert.Equal(sessionId.Value.ToString(), Assert.Single(sessionClaims).Value);
         }
     }
 }

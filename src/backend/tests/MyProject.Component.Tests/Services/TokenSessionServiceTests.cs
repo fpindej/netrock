@@ -55,7 +55,7 @@ public class TokenSessionServiceTests : IDisposable
             UserName = "concurrent@test.com",
             SecurityStamp = OriginalStamp
         };
-        _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("new-access");
+        _tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid>(), Arg.Any<AccessTokenWindow>()).Returns("new-access");
         _tokenProvider.GenerateRefreshToken().Returns("new-refresh");
         _reuseDetections = new MetricCollector<long>(_meterFactory, "MyProject", "myproject.auth.refresh_token.reuse_detected");
 
@@ -187,7 +187,7 @@ public class TokenSessionServiceTests : IDisposable
     {
         await using var seed = CreateContext();
         var id = Guid.NewGuid();
-        seed.RefreshTokens.Add(new RefreshToken
+        seed.AddSessionWithToken(new RefreshToken
         {
             Id = id,
             SessionId = id,
@@ -327,7 +327,7 @@ public class TokenSessionServiceTests : IDisposable
         foreach (var token in tokens)
         {
             Assert.NotNull(token.SessionId);
-            await _tokenProvider.Received(1).GenerateAccessToken(_user, token.SessionId, Arg.Any<AccessTokenWindow>());
+            await _tokenProvider.Received(1).GenerateAccessToken(_user, token.SessionId.Value, Arg.Any<AccessTokenWindow>());
         }
 
         Assert.Equal(2, tokens.Select(token => token.SessionId).Distinct().Count());
@@ -349,7 +349,7 @@ public class TokenSessionServiceTests : IDisposable
         var original = Assert.Single(await ReadTokensAsync());
         Assert.Equal(used, original.IsUsed);
         Assert.Equal(0, original.ReissueCount);
-        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>());
+        await _tokenProvider.DidNotReceive().GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid>(), Arg.Any<AccessTokenWindow>());
     }
 
     #region Normal rotation
@@ -847,9 +847,7 @@ public class TokenSessionServiceTests : IDisposable
         await using (var seed = CreateContext())
         {
             seed.Users.Add(new ApplicationUser { Id = otherUserId, UserName = "other@test.com" });
-            seed.AddRange(
-                new UserSession { Id = sessionId, UserId = _userId, CreatedAt = UtcNow, ExpiresAt = UtcNow.AddDays(1), IsPersistent = false },
-                new UserSession { Id = Guid.NewGuid(), UserId = otherUserId, CreatedAt = UtcNow, ExpiresAt = UtcNow.AddDays(1), IsPersistent = false });
+            seed.Add(new UserSession { Id = Guid.NewGuid(), UserId = otherUserId, CreatedAt = UtcNow, ExpiresAt = UtcNow.AddDays(1), IsPersistent = false });
             await seed.SaveChangesAsync();
         }
 
@@ -867,6 +865,12 @@ public class TokenSessionServiceTests : IDisposable
     public async Task RevokeUserTokens_InMemory_LegacyFamiliesWithoutRecords_WriteNoSessions()
     {
         await SeedTokenAsync(PresentedToken);
+
+        await using (var seed = CreateContext())
+        {
+            seed.Remove(await seed.Set<UserSession>().SingleAsync());
+            await seed.SaveChangesAsync();
+        }
 
         await CreateSut(CreateContext()).RevokeUserTokensAsync(_userId);
 
@@ -952,7 +956,7 @@ public class TokenSessionServiceTests : IDisposable
             IsPersistent = true
         };
         seed.Users.Add(_user);
-        seed.RefreshTokens.Add(parent);
+        seed.AddSessionWithToken(parent);
         await seed.SaveChangesAsync();
         return parent;
     }

@@ -49,7 +49,7 @@ public static class ServiceCollectionExtensions
         {
             services.AddPersistedDataProtection<TContext>();
             services.ConfigureIdentity<TContext>(configuration);
-            services.ConfigureJwtAuthentication(configuration);
+            services.ConfigureJwtAuthentication<TContext>(configuration);
 
             services.AddMetrics();
             services.AddSingleton<AuthenticationMetrics>();
@@ -112,7 +112,7 @@ public static class ServiceCollectionExtensions
             return services;
         }
 
-        private IServiceCollection ConfigureJwtAuthentication(IConfiguration configuration)
+        private IServiceCollection ConfigureJwtAuthentication<TContext>(IConfiguration configuration) where TContext : DbContext
         {
             services.AddOptions<AuthenticationOptions>()
                 .BindConfiguration(AuthenticationOptions.SectionName)
@@ -168,7 +168,7 @@ public static class ServiceCollectionExtensions
 
                         OnTokenValidated = async context =>
                         {
-                            await ValidateSecurityStampAsync(context, securityStampClaimType);
+                            await ValidateSessionAsync<TContext>(context, securityStampClaimType);
                         },
                     };
 
@@ -221,12 +221,11 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Validates the security stamp claim in the JWT token against the current stamp in the database.
-    /// Projects only the current stamp so neither a warm replica nor a tracked account can mask revocation.
-    /// Tokens without the claim are rejected (fail closed), as are tokens whose stamp has changed
-    /// (password change, role update, session revocation).
+    /// Reads the current account stamp and session together. Projecting scalars prevents a tracked account
+    /// or session from masking a committed revocation on another replica.
     /// </summary>
-    internal static async Task ValidateSecurityStampAsync(TokenValidatedContext context, string securityStampClaimType)
+    internal static async Task ValidateSessionAsync<TContext>(TokenValidatedContext context, string securityStampClaimType)
+        where TContext : DbContext
     {
         var principal = context.Principal;
         if (principal is null || SingleClaimValue(principal, securityStampClaimType) is not { Length: > 0 } stampClaim)
@@ -241,58 +240,35 @@ public static class ServiceCollectionExtensions
             return;
         }
 
-        if (!HasValidSessionClaim(principal))
+        var sessionClaim = SingleClaimValue(principal, JwtRegisteredClaimNames.Sid);
+        if (!Guid.TryParseExact(sessionClaim, "D", out var sessionId) || sessionId == Guid.Empty
+            || sessionClaim != sessionId.ToString("D")
+            || principal.Claims.Any(c => c.Type.Equals(ClaimTypes.Sid, StringComparison.OrdinalIgnoreCase)))
         {
             context.Fail("Invalid or ambiguous session identifier.");
             return;
         }
 
-        var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
-        var stamp = await userManager.Users
-            .Where(user => user.Id == userId)
-            .Select(user => user.SecurityStamp)
+        var services = context.HttpContext.RequestServices;
+        var db = services.GetRequiredService<TContext>();
+        var binding = await (
+            from session in db.Set<UserSession>()
+            join user in db.Set<ApplicationUser>() on session.UserId equals user.Id
+            where session.Id == sessionId && session.UserId == userId && session.RevokedAt == null
+            select new { session.ExpiresAt, user.SecurityStamp })
             .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
 
-        if (string.IsNullOrEmpty(stamp))
+        if (binding is null || string.IsNullOrEmpty(binding.SecurityStamp)
+            || binding.ExpiresAt <= services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime)
         {
-            context.Fail("User not found.");
+            context.Fail("Session is no longer active.");
             return;
         }
 
-        if (!string.Equals(stampClaim, HashHelper.Sha256(stamp), StringComparison.Ordinal))
+        if (!string.Equals(stampClaim, HashHelper.Sha256(binding.SecurityStamp), StringComparison.Ordinal))
         {
             context.Fail("Security stamp has changed.");
         }
-    }
-
-    // Legacy families may omit sid. Check aliases explicitly because the bearer
-    // handler uses case-sensitive lookup while other principal implementations may not.
-    private static bool HasValidSessionClaim(ClaimsPrincipal principal)
-    {
-        var found = false;
-        foreach (var claim in principal.Claims)
-        {
-            if (claim.Type.Equals(ClaimTypes.Sid, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            if (!claim.Type.Equals(JwtRegisteredClaimNames.Sid, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (found || claim.Type != JwtRegisteredClaimNames.Sid
-                || !Guid.TryParseExact(claim.Value, "D", out var sessionId)
-                || sessionId == Guid.Empty || claim.Value != sessionId.ToString("D"))
-            {
-                return false;
-            }
-
-            found = true;
-        }
-
-        return true;
     }
 
     private static string? SingleClaimValue(ClaimsPrincipal principal, string type)

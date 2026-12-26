@@ -532,7 +532,7 @@ public sealed class AdminLockPostgresTests : IDisposable
     private TokenSessionService CreateTokenSessionService(MyProjectDbContext context)
     {
         var tokenProvider = Substitute.For<ITokenProvider>();
-        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access-token");
+        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid>(), Arg.Any<AccessTokenWindow>()).Returns("access-token");
         tokenProvider.GenerateRefreshToken().Returns(_ => Guid.NewGuid().ToString());
         return new TokenSessionService(tokenProvider, _clock, Substitute.For<ICookieService>(),
             Substitute.For<HybridCache>(), AdminLockFixture.CreateAuthOptions(), context, NullLogger<TokenSessionService>.Instance,

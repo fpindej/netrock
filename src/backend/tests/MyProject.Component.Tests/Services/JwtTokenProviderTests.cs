@@ -42,7 +42,7 @@ public class JwtTokenProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task GenerateAccessToken_LegacyFamilyIncludesStampWithoutInventingSession()
+    public async Task GenerateAccessToken_IncludesSessionAndStamp()
     {
         var user = new ApplicationUser
         {
@@ -51,10 +51,11 @@ public class JwtTokenProviderTests : IDisposable
             SecurityStamp = "stamp-value"
         };
 
-        var token = await _sut.GenerateAccessToken(user, null, Window);
+        var id = Guid.NewGuid();
+        var token = await _sut.GenerateAccessToken(user, id, Window);
 
         var parsed = new JwtSecurityTokenHandler().ReadJwtToken(token);
-        Assert.DoesNotContain(parsed.Claims, c => c.Type == JwtRegisteredClaimNames.Sid);
+        Assert.Equal(id.ToString(), Assert.Single(parsed.Claims, c => c.Type == JwtRegisteredClaimNames.Sid).Value);
         var stampClaim = Assert.Single(parsed.Claims, c => c.Type == "security_stamp");
         Assert.Equal(HashHelper.Sha256("stamp-value"), stampClaim.Value);
     }

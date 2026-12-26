@@ -15,10 +15,10 @@ internal interface ITokenProvider
     /// Generates an access token for the specified user.
     /// </summary>
     /// <param name="user">The user for whom to generate the access token.</param>
-    /// <param name="sessionId">Stable refresh family ID, null only for a legacy family.</param>
+    /// <param name="sessionId">Nonempty ID of the account session.</param>
     /// <param name="window">The token's <c>nbf</c> and <c>exp</c>, resolved by <see cref="AccessTokenWindow.TryCreate"/>.</param>
     /// <returns>A string representing the generated access token.</returns>
-    Task<string> GenerateAccessToken(ApplicationUser user, Guid? sessionId, AccessTokenWindow window);
+    Task<string> GenerateAccessToken(ApplicationUser user, Guid sessionId, AccessTokenWindow window);
 
     /// <summary>
     /// Generates a refresh token.

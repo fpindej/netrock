@@ -375,7 +375,7 @@ public sealed class SessionRevocationPostgresTests : IDisposable
     private TokenSessionService CreateTokenSessionService(MyProjectDbContext context)
     {
         var tokenProvider = Substitute.For<ITokenProvider>();
-        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid?>(), Arg.Any<AccessTokenWindow>()).Returns("access");
+        tokenProvider.GenerateAccessToken(Arg.Any<ApplicationUser>(), Arg.Any<Guid>(), Arg.Any<AccessTokenWindow>()).Returns("access");
         tokenProvider.GenerateRefreshToken().Returns(_ => Guid.NewGuid().ToString("N"));
         var options = new AuthenticationOptions
         {

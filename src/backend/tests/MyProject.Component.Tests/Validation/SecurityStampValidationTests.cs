@@ -14,6 +14,7 @@ namespace MyProject.Component.Tests.Validation;
 
 public sealed class SecurityStampValidationTests
 {
+    private static readonly Guid SessionId = Guid.NewGuid();
     private const string StampClaimType = "security_stamp";
 
     [Theory]
@@ -28,7 +29,7 @@ public sealed class SecurityStampValidationTests
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
         var user = new ApplicationUser { Id = Guid.NewGuid(), SecurityStamp = stored };
-        db.Users.Add(user);
+        db.AddRange(user, Session(user.Id));
         await db.SaveChangesAsync();
 
         Assert.Equal(allowed, await ValidateAsync(scope.ServiceProvider, user.Id.ToString(), token));
@@ -60,7 +61,7 @@ public sealed class SecurityStampValidationTests
         await using var second = CreateReplica(() => database.CreateContext());
         await using var writer = database.CreateContext();
         var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = "member", SecurityStamp = "original" };
-        writer.Users.Add(user);
+        writer.AddRange(user, Session(user.Id));
         await writer.SaveChangesAsync();
 
         var id = user.Id.ToString();
@@ -90,7 +91,7 @@ public sealed class SecurityStampValidationTests
         await using var replica = CreateReplica(() => database.CreateContext());
         await using var writer = database.CreateContext();
         var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = "member", SecurityStamp = "original" };
-        writer.Users.Add(user);
+        writer.AddRange(user, Session(user.Id));
         await writer.SaveChangesAsync();
 
         var id = user.Id.ToString();
@@ -119,7 +120,7 @@ public sealed class SecurityStampValidationTests
         await using var request = services.CreateAsyncScope();
         var db = request.ServiceProvider.GetRequiredService<MyProjectDbContext>();
         var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = "member", SecurityStamp = "original" };
-        db.Users.Add(user);
+        db.AddRange(user, Session(user.Id));
         await db.SaveChangesAsync();
 
         await using var writer = database.CreateContext();
@@ -129,6 +130,15 @@ public sealed class SecurityStampValidationTests
         Assert.True(await ValidateAsync(request.ServiceProvider, user.Id.ToString(), "rotated"));
     }
 
+    private static UserSession Session(Guid accountId) => new()
+    {
+        Id = SessionId,
+        UserId = accountId,
+        CreatedAt = TimeProvider.System.GetUtcNow().UtcDateTime.AddMinutes(-1),
+        ExpiresAt = TimeProvider.System.GetUtcNow().UtcDateTime.AddDays(1),
+        IsPersistent = false
+    };
+
     private static ServiceProvider CreateReplica(Func<MyProjectDbContext> contextFactory)
     {
         var services = new ServiceCollection();
@@ -136,13 +146,14 @@ public sealed class SecurityStampValidationTests
         // Each replica has a real independent cache to catch a regression to cached validation.
         services.AddHybridCache();
         services.AddScoped(_ => contextFactory());
-        services.AddIdentityCore<ApplicationUser>().AddEntityFrameworkStores<MyProjectDbContext>();
+        services.AddSingleton(TimeProvider.System);
         return services.BuildServiceProvider(validateScopes: true);
     }
 
     private static async Task<bool> ValidateAsync(IServiceProvider services, string id, string? stamp)
     {
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id)], "test");
+        identity.AddClaim(new Claim("sid", SessionId.ToString()));
         if (stamp is not null)
         {
             identity.AddClaim(new Claim(StampClaimType, HashHelper.Sha256(stamp)));
@@ -155,7 +166,7 @@ public sealed class SecurityStampValidationTests
             Principal = new ClaimsPrincipal(identity)
         };
 
-        await ServiceCollectionExtensions.ValidateSecurityStampAsync(context, StampClaimType);
+        await ServiceCollectionExtensions.ValidateSessionAsync<MyProjectDbContext>(context, StampClaimType);
         return context.Result is null;
     }
 }
