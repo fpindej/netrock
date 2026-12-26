@@ -875,77 +875,114 @@ public class TokenSessionServiceTests : IDisposable
         Assert.NotEqual(OriginalStamp, StoredStamp());
     }
 
-    [PostgresTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Refresh_CompetingCommit_RollsBackStaleSuccessorAndUsesCurrentState(bool revoke)
+    private async Task<RefreshToken> SeedSessionAsync(IdentityPostgresDatabase database)
+    {
+        await using var seed = database.CreateContext();
+        var id = Guid.NewGuid();
+        var parent = new RefreshToken
+        {
+            Id = id,
+            SessionId = id,
+            Token = HashHelper.Sha256(PresentedToken),
+            UserId = _userId,
+            CreatedAt = UtcNow.AddHours(-1),
+            ExpiredAt = UtcNow.AddDays(1),
+            IsPersistent = true
+        };
+        seed.Users.Add(_user);
+        seed.RefreshTokens.Add(parent);
+        await seed.SaveChangesAsync();
+        return parent;
+    }
+
+    [PostgresFact]
+    public async Task Refresh_CompetingRefreshCommits_OnlyWinnerAndGraceSiblingSurvive()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
-        var session = Guid.NewGuid();
-        var expiry = UtcNow.AddDays(1);
-        await using (var seed = database.CreateContext())
-        {
-            seed.Users.Add(_user);
-            seed.RefreshTokens.Add(new RefreshToken
-            {
-                Id = session,
-                SessionId = session,
-                Token = HashHelper.Sha256(PresentedToken),
-                UserId = _userId,
-                CreatedAt = UtcNow.AddHours(-1),
-                ExpiredAt = expiry,
-                IsPersistent = true
-            });
-            await seed.SaveChangesAsync();
-        }
-
-        // Pause the stale claim after preparing its successor, then commit a competing request.
+        var original = await SeedSessionAsync(database);
+        var claimedAt = UtcNow;
         _tokenProvider.GenerateRefreshToken().Returns("stale", "winner", "sibling");
+        var saves = new TokenSaveCountingInterceptor();
         var interceptor = new ConcurrentWriteInterceptor(async () =>
         {
             await using var other = database.CreateContext();
-            var competing = CreateSut(other);
-            if (revoke)
-            {
-                await competing.RevokeUserTokensAsync(_userId);
-                return;
-            }
-
-            var winner = await competing.RefreshTokenAsync(PresentedToken, false, CancellationToken.None);
+            var winner = await CreateSut(other).RefreshTokenAsync(PresentedToken, false, CancellationToken.None);
             Assert.True(winner.IsSuccess);
             Assert.Equal("winner", winner.Value.RefreshToken);
+            _timeProvider.Advance(TimeSpan.FromSeconds(1));
         });
-        await using var context = database.CreateContext(interceptor);
+        await using var context = database.CreateContext(interceptor, saves);
         var result = await CreateSut(context).RefreshTokenAsync(PresentedToken, false, CancellationToken.None);
-
-        await using var read = database.CreateContext();
-        var tokens = await read.RefreshTokens.ToListAsync();
-        var parent = Assert.Single(tokens, t => t.Id == session);
-        if (revoke)
-        {
-            Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
-            Assert.Single(tokens);
-            Assert.True(parent.IsInvalidated);
-            Assert.False(parent.IsUsed);
-            return;
-        }
 
         Assert.True(result.IsSuccess);
         Assert.Equal("sibling", result.Value.RefreshToken);
+        // Failed claim and sibling only. A compensating delete would require another save.
+        Assert.Equal(2, saves.Count);
+        await using var read = database.CreateContext();
+        var tokens = await read.RefreshTokens.ToListAsync();
+        Assert.DoesNotContain(tokens, t => t.Token == HashHelper.Sha256("stale"));
+        var parent = Assert.Single(tokens, t => t.Id == original.Id);
         Assert.True(parent.IsUsed);
+        Assert.Equal(claimedAt, parent.UsedAt);
         Assert.Equal(1, parent.ReissueCount);
-        Assert.Equal(3, tokens.Count);
-        var successors = tokens.Where(t => t.Id != session).ToList();
+        var successors = tokens.Where(t => t.Id != original.Id).ToList();
+        Assert.Equal(2, successors.Count);
         Assert.Contains(successors, t => t.Token == HashHelper.Sha256("winner"));
         Assert.Contains(successors, t => t.Token == HashHelper.Sha256("sibling"));
         Assert.All(successors, token =>
         {
-            Assert.Equal(session, token.SessionId);
+            Assert.Equal(original.SessionId, token.SessionId);
             Assert.Equal(_userId, token.UserId);
-            Assert.Equal(expiry, token.ExpiredAt);
+            Assert.Equal(original.ExpiredAt, token.ExpiredAt);
             Assert.True(token.IsPersistent);
             Assert.False(token.IsUsed || token.IsInvalidated);
         });
+    }
+
+    [PostgresFact]
+    public async Task Refresh_CompetingRevocationCommits_StaleClaimLeavesNoSuccessor()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedSessionAsync(database);
+        var saves = new TokenSaveCountingInterceptor();
+        var interceptor = new ConcurrentWriteInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            await CreateSut(other).RevokeUserTokensAsync(_userId);
+        });
+        await using var context = database.CreateContext(interceptor, saves);
+        var result = await CreateSut(context).RefreshTokenAsync(PresentedToken, false, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
+        Assert.Equal(1, saves.Count);
+        await using var read = database.CreateContext();
+        var parent = Assert.Single(await read.RefreshTokens.ToListAsync());
+        Assert.True(parent.IsInvalidated);
+        Assert.False(parent.IsUsed);
+        Assert.NotEqual(OriginalStamp, (await read.Users.SingleAsync(u => u.Id == _userId)).SecurityStamp);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_userId), CancellationToken.None);
+    }
+
+    [PostgresFact]
+    public async Task RevokeUserTokens_CompetingRefreshCommits_RetryInvalidatesSuccessor()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedSessionAsync(database);
+        var interceptor = new ConcurrentWriteInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            var result = await CreateSut(other).RefreshTokenAsync(PresentedToken, false, CancellationToken.None);
+            Assert.True(result.IsSuccess);
+        });
+        await using var context = database.CreateContext(interceptor);
+        await CreateSut(context).RevokeUserTokensAsync(_userId);
+
+        await using var read = database.CreateContext();
+        var tokens = await read.RefreshTokens.ToListAsync();
+        Assert.Equal(2, tokens.Count);
+        Assert.Contains(tokens, t => t.Token == HashHelper.Sha256("new-refresh"));
+        Assert.All(tokens, token => Assert.True(token.IsInvalidated));
+        Assert.NotEqual(OriginalStamp, (await read.Users.SingleAsync(u => u.Id == _userId)).SecurityStamp);
     }
 
     [PostgresFact]
