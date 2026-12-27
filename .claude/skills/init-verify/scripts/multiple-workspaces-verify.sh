@@ -161,6 +161,20 @@ done
 [ "$(q "$DB" "$FORCED")" = 13 ] || fail 'dry run left row security unforced'
 echo 'ok: inventory and dry run list owner, operator, closures and revocations, change nothing'
 
+step 'Restore the full pre-transition backup with forced row security'
+if docker exec "$CONTAINER" pg_dump -U app_owner -d "$DB" -Fc -f /tmp/owner.dump >"$WORK/owner.log" 2>&1; then
+    fail 'owner unexpectedly bypassed forced row security'
+fi
+grep -q 'row-level security policy' "$WORK/owner.log" || { cat "$WORK/owner.log" >&2; fail 'unexpected owner dump failure'; }
+docker exec "$CONTAINER" pg_dump -U postgres -d "$DB" -Fc -f /tmp/before-mode.dump
+q postgres 'CREATE DATABASE rollback TEMPLATE template0' >/dev/null
+docker exec "$CONTAINER" pg_restore -U postgres -d rollback --exit-on-error /tmp/before-mode.dump
+[ "$(fingerprint rollback)" = "$BEFORE" ] || fail 'restore changed table counts or contents'
+[ "$(q rollback "$FORCED")" = 13 ] && [ "$(q rollback "$POLICIES")" = "$BASE_POLICIES" ] || fail 'restore changed row security'
+[ "$(inventory rollback)" = "$INV" ] || fail 'restored inventory differs'
+runtime_verify rollback
+echo 'ok: owner dump refused, full restore matches rows, policies, inventory and runtime checks'
+
 step 'Refusals'
 rejects 'apply without decisions' 'apply needs default_workspace' -v apply=on
 rejects 'apply without the reviewed inventory' 'apply needs default_workspace' "${DECIDE[@]}" -v apply=on

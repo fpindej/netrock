@@ -303,7 +303,18 @@ Review the `appsettings.json` defaults for your traffic. See [Security](security
 
 ### Backups
 
-Automate PostgreSQL backups.
+Automate complete PostgreSQL backups. For an offline change, stop all writers first and keep a separate pre-upgrade copy. Save matching database roles, protected keys, configuration and file storage. Restrict archive access as tightly as production access.
+
+**Forced row security applies to the application owner.** A normal owner dump fails. Never add `--enable-row-security` to get past the error. A filtered dump can restore successfully with entire workspaces missing. Use a provider snapshot that includes all rows, or an isolated database administrator with full read access across row security. Keep those credentials out of the application. Never grant the owner or runtime login `BYPASSRLS`.
+
+For a logical backup, select the source with the backup service's PostgreSQL environment. Restore to a new empty isolated database with the original roles present. Keep ownership and grants intact. Skip neither ACLs nor owners.
+
+```sh
+pg_dump -Fc -f before-change.dump
+pg_restore --exit-on-error -d "$EMPTY_REHEARSAL_DB" before-change.dump
+```
+
+Compare every table's row count and contents under full access, including workspace memberships, audit and encrypted history. Check policies, forced row security and runtime grants. Repeat the relevant offline inventory as the owner and compare its fingerprint with the source. Stop if anything differs. Before serving traffic, repeat [database preparation](#database-preparation) with the matching release, finish the required offline steps and verify startup with the restricted runtime login. Use the original release procedure for a pre-upgrade restore.
 
 ### Monitoring
 
@@ -325,7 +336,8 @@ Run **one API instance**. Each process keeps its own copy of the following state
 | Current user cache (1 minute) | `GET /api/users/me` can return old profile fields for up to 1 minute, even on one instance if a concurrent read refills the cache before a transaction commits. The response resolves roles and permissions on every read. |
 | OAuth provider cache (5 minutes) | Another instance can continue using old credentials or a disabled provider for up to 5 minutes. |
 | Rate limits | Each instance counts alone, so N instances allow up to N times every limit, sign-in and registration included. |
-| Paused job display | The Jobs page can show an outdated paused state and schedule until that job is changed on the same instance or it restarts. The schedule itself is shared. |
+
+Workspace admission and privileged writes read live authority from the primary. Workers read pause state from shared job storage. Neither depends on the local profile cache.
 
 JWT validation reads one security stamp from PostgreSQL per authenticated request. Route these reads to the primary. Drain older API instances during upgrade because they can still accept a cached stamp for up to five minutes.
 
@@ -335,6 +347,5 @@ Before scaling out, address these limits.
 
 1. Set `Caching__Enabled=false`, which reads profiles and provider configuration from the database on demand, or add cross-instance invalidation. A shared second-level cache alone is not enough: HybridCache does not clear the in-process copy on other instances.
 2. Replace the in-memory limiters in `src/backend/MyProject.WebApi/Extensions/RateLimiterExtensions.cs` with ones that share their counters.
-3. Read paused jobs from shared storage or synchronize the local paused-job display across instances.
 
 Back to the [README](../README.md) / [docs index](../README.md#documentation).

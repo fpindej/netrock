@@ -13,8 +13,8 @@ The [cutover script](../src/backend/database/workspace-cutover.sql) upgrades a p
 - Drain the job queue, including delayed retries. The script refuses while the job store holds enqueued, processing, scheduled or awaiting jobs.
 - At least one confirmed platform operator must have password sign-in, no pending invitation and no administrative lock. Reissuing an offer needs recent local authentication. Only an operator can reissue an expired offer, and a repeat run changes nothing. Resolve [operator recovery](offline-operator-recovery.md) first if necessary.
 - Agree on the first owner with the deployment owner, out of band. The nominee needs a confirmed email, no pending invitation, no administrative lock, a password or external login, and must not be a platform operator. Record the decision in a change ticket.
-- Take a backup with `pg_dump -Fc` immediately before apply and verify that it restores. Keep the pre-upgrade backup too.
-- Connect directly (no pooler) as the owner of the application tables, as for preparation. Use the same login for every run. If the owner has `NOLOGIN`, connect as an authorized maintenance login and put `-c 'SET ROLE app_owner'` before `-f` in each command. Superusers and roles that bypass row security are refused, so the production policies check every write. PostgreSQL 18 is the verified target.
+- Take and verify a [full backup under forced row security](before-you-ship.md#backups) immediately before apply. Keep the pre-upgrade backup too.
+- Connect directly (no pooler) as the owner of the application tables, as for preparation. Use the same login for every run. Sign in as the dedicated owner login. Preparation rejects delegated role membership. Superusers and roles that bypass row security are refused, so the production policies check every write. PostgreSQL 18 is the verified target.
 
 ## Cutover steps
 
@@ -106,6 +106,6 @@ The refusal matrix has the following limits.
 - The base is built by hand (ownership transfer, grants, the row security files), not by `--prepare-database`.
 - The job table is a stub with only the `statename` column. The state names follow the Hangfire PostgreSQL store.
 - The SQL matrix checks the installation row. The separate upgrade rehearsal exercises application startup.
-- It does not exercise `SET ROLE` from a maintenance login, the refusal of a table owned by another role, the commit-time client recheck, or a full HTTP sign-in.
+- It does not exercise the refusal of a table owned by another role, the commit-time client recheck, or a full HTTP sign-in.
 
 The separate [upgrade rehearsal](../.claude/skills/init-verify/scripts/upgrade-verify.sh) runs the real owner command on an isolated restore, enables Hangfire, checks startup refusal before cutover, applies the script, checks repeated restricted startup and unchanged grants and exercises the operator directory and recipient services. The probe creates synthetic fresh sessions in that disposable database. It checks the operator has no implicit membership, the first offer can be accepted only once and a workspace receipt exists.

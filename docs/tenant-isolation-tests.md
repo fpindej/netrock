@@ -88,7 +88,7 @@ The production directory reader and account deletion guard bind scope on every P
 
 **Use a disposable database for this rehearsal.** Production rollout still requires separate owner and runtime credentials, mandatory scope checks, deployment verification and a complete rehearsal of the role split.
 
-Apply version 1 offline after migrations. Connect as the directory table owner. For a non-login owner, select it with `SET ROLE` in the same session. Run the file outside any existing transaction. From the repository root with the owner and database already selected in the PostgreSQL client environment, run
+Apply version 1 offline after migrations. Sign in directly as the directory table owner. Run the file outside any existing transaction. From the repository root with the owner and database already selected in the PostgreSQL client environment, run
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f src/backend/database/workspace-directory-row-security.sql

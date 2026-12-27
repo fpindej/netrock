@@ -24,8 +24,8 @@ Changing mode revokes sessions and outstanding sign-in challenges. It creates no
 - Stop every API and worker instance, scheduled job and admin tool, and block new connections, for example in `pg_hba.conf`. The script refuses other clients before the changes and again just before `COMMIT`. Without `pg_read_all_stats`, the owner cannot see other logins' session types and treats them as clients. It takes every lock with `NOWAIT`, so a remaining writer stops the run.
 - Drain the job queue, including delayed retries. The script refuses while the job store holds enqueued, processing, scheduled or awaiting jobs.
 - Record the decision and the confirmed default workspace ID in a change ticket.
-- Take a backup with `pg_dump -Fc` immediately before apply and verify that it restores.
-- Connect directly (no pooler) as the owner of the application tables, as for preparation and the cutover. If the owner has `NOLOGIN`, connect as an authorized maintenance login and put `-c 'SET ROLE app_owner'` before `-f` in each command. Superusers, roles that bypass row security and the runtime login are refused. PostgreSQL 18 is the verified target.
+- Take and verify a [full backup under forced row security](before-you-ship.md#backups) immediately before apply.
+- Connect directly (no pooler) as the owner of the application tables, as for preparation and the cutover. Sign in as the dedicated owner login. Preparation rejects delegated role membership. Superusers, roles that bypass row security and the runtime login are refused. PostgreSQL 18 is the verified target.
 
 ### Assistant budgets
 
@@ -115,4 +115,5 @@ The refusal matrix has the following limits.
 - The first owner's acceptance is simulated in SQL, not run through the application.
 - The job table is a stub with only the `statename` column.
 - It does not start an API, so it does not exercise explicit selection, the ambiguous route errors or the assistant budget settings.
-- It does not exercise `SET ROLE` from a maintenance login, the refusal of a table owned by another role or the commit-time client recheck.
+- The rehearsal checks that an owner dump fails and that an administrator backup restores the same per-table counts and contents, policies, forced flags, inventory fingerprint and runtime access.
+- It does not exercise the refusal of a table owned by another role or the commit-time client recheck.

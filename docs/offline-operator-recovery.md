@@ -20,8 +20,8 @@ The database cannot tell whether a person can sign in. An online administrative 
     ```
 
 - Stop the application and all jobs, and disconnect every other database client. The script refuses both connected clients and unidentified sessions. Without statistics access, PostgreSQL can also hide the type of a background worker. Ask the database administrator to check unidentified sessions. Retry after transient workers finish. For persistent workers, use an owner with approved `pg_read_all_stats` access during maintenance. Never grant this to the application. Remove temporary grants, including any membership in the owner role, before database preparation. A conflicting table lock stops the procedure immediately. Check for remaining writers before retrying.
-- Take a backup.
-- Connect directly (no pooler) as the owner of the `auth` and `audit` tables. PostgreSQL 18 is the verified target. Use the same login and owner role for the dry run and apply. If the owner has `NOLOGIN`, connect as an authorized maintenance login and put `-c 'SET ROLE app_owner'` immediately before `-f` in both commands below, substituting the actual owner role. The effective role must own all affected tables.
+- Take and verify a [full backup](before-you-ship.md#backups).
+- Connect directly (no pooler) as the owner of the `auth` and `audit` tables. PostgreSQL 18 is the verified target. Use the same login and owner role for the dry run and apply. The effective role must own all affected tables.
 
 ## Steps
 
