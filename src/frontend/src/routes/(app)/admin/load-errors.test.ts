@@ -50,25 +50,30 @@ const LOADERS = [
 	}
 ];
 
+const user = { id: 'entity-id' };
+const role = { id: 'entity-id', scope: 'Platform' };
 const PARTIAL_LOADERS = [
 	{
 		page: 'user detail',
 		load: loadUser,
 		primaryPath: '/api/v1/admin/users/entity-id',
-		expected: { adminUser: { id: 'entity-id' }, assignment: null }
+		body: user,
+		expected: { adminUser: user, assignment: null }
 	},
 	{
 		page: 'roles',
 		load: loadRoles,
 		primaryPath: '/api/v1/admin/roles',
-		expected: { roles: { id: 'entity-id' }, authority: null, authorityLoadFailed: true }
+		body: [role],
+		expected: { roles: [role], authority: null, authorityLoadFailed: true }
 	},
 	{
 		page: 'role detail',
 		load: loadRole,
 		primaryPath: '/api/v1/admin/roles/entity-id',
+		body: role,
 		expected: {
-			role: { id: 'entity-id' },
+			role,
 			roles: [],
 			rolesLoadFailed: true,
 			authority: null,
@@ -92,13 +97,16 @@ describe.each(LOADERS)('admin $page load error', ({ load, message }) => {
 	);
 });
 
-describe.each(PARTIAL_LOADERS)('admin $page partial success', ({ load, primaryPath, expected }) => {
-	it('returns the page data without the failed secondary response', async () => {
-		vi.spyOn(console, 'warn').mockImplementation(() => {});
-		for (const problem of PROBLEMS) {
-			const event = mockLoadEvent(500, problem, { [primaryPath]: { id: 'entity-id' } });
+describe.each(PARTIAL_LOADERS)(
+	'admin $page partial success',
+	({ load, primaryPath, body, expected }) => {
+		it('returns the page data without the failed secondary response', async () => {
+			vi.spyOn(console, 'warn').mockImplementation(() => {});
+			for (const problem of PROBLEMS) {
+				const event = mockLoadEvent(500, problem, { [primaryPath]: body });
 
-			expect(await load(event as never)).toEqual(expected);
-		}
-	});
-});
+				expect(await load(event as never)).toEqual(expected);
+			}
+		});
+	}
+);
