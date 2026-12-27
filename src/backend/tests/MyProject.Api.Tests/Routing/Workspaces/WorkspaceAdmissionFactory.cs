@@ -182,11 +182,10 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     {
         var tenantId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
+        var ownerId = await CreateUserAsync(operatorRole: false);
         await WriteAsync(db =>
         {
             db.Add(new Workspace { Id = tenantId, Name = "Workspace", Status = status });
-            var ownerId = Guid.NewGuid();
-            db.Add(new ApplicationUser { Id = ownerId, UserName = $"owner-{ownerId:N}", EmailConfirmed = true });
             db.Add(new WorkspaceMembership { TenantId = tenantId, Id = Guid.NewGuid(), UserId = ownerId, IsOwner = true });
             // Every workspace uses the same role name, as the isolation matrix requires.
             db.Add(new WorkspaceRole { TenantId = tenantId, Id = roleId, Name = "Support", NormalizedName = "SUPPORT", Rank = 10 });

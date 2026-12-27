@@ -207,7 +207,7 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
         var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
         var member = await _factory.CreateAccountAsync();
-        await _factory.JoinAsync(a.TenantId, member.UserId, a.RoleId);
+        var membership = await _factory.JoinAsync(a.TenantId, member.UserId, a.RoleId);
         await _factory.JoinAsync(b.TenantId, member.UserId);
         var incident = Guid.NewGuid();
         await _factory.WriteAsync(db =>
@@ -237,6 +237,12 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         var unknown = await NotFoundShapeAsync(client, "/unknown-resource");
         Assert.Equal(unknown, await NotFoundShapeAsync(client, Probe(a.TenantId, "roles")));
         Assert.Equal(unknown, await NotFoundShapeAsync(client, Authority(a.TenantId)));
+        // Directory discovery sees only this account's membership, even while admission is frozen.
+        const string directory = "/api/v1/account/workspaces";
+        Assert.Contains((await client.GetFromJsonAsync<WorkspaceDestination[]>(directory))!, w => w.TenantId == a.TenantId);
+        using var rejected = await client.PutAsJsonAsync($"/api/v1/t/{a.TenantId}/name",
+            new { expectedMembershipId = membership, name = "Changed" });
+        await ProblemDetailsAssert.HasCodeAsync(rejected, 404, "not_found");
         Assert.Equal(b.TenantId, (await ProbeAsync(member.Token, b.TenantId)).TenantId);
         await _factory.WriteAsync(db =>
         {
@@ -244,6 +250,11 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
             db.Users.Single(u => u.Id == active.UserId).LockoutEnd = null;
             db.Remove(active);
         });
+        await using var verify = _factory.CreateAdminContext();
+        var ownerId = verify.Set<WorkspaceMembership>().Single(m => m.TenantId == a.TenantId && m.IsOwner).UserId;
+        using var unlocked = Client((await _factory.SignInAsync(ownerId, TimeSpan.Zero)).Token);
+        Assert.Empty((await unlocked.GetFromJsonAsync<WorkspaceDestination[]>(directory))!);
+        Assert.False(verify.Set<WorkspaceAuditEvent>().Any(e => e.TenantId == a.TenantId));
         Assert.Equal(unknown, await NotFoundShapeAsync(client, Probe(a.TenantId)));
         Assert.Equal(b.TenantId, (await ProbeAsync(member.Token, b.TenantId)).TenantId);
     }

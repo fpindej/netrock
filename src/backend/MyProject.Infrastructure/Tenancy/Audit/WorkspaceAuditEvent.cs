@@ -10,7 +10,7 @@ internal sealed class WorkspaceAuditEvent
     /// <summary>Workspace that owns this receipt.</summary>
     public required Guid TenantId { get; init; }
 
-    /// <summary>Identifier of this receipt, chosen by the writer so a retry can recognize a committed write.</summary>
+    /// <summary>Identifier of this receipt, fixed across attempts of the same transaction.</summary>
     public required Guid Id { get; init; }
 
     /// <summary>
