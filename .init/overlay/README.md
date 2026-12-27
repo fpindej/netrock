@@ -22,7 +22,7 @@ dotnet run --project src/backend/MyProject.AppHost
 Aspire starts PostgreSQL, RustFS and MailPit as containers, then the API and the frontend dev server. The dashboard sign-in link appears in the console.
 
 {INIT_IF_SINGLE}This project starts with a single workspace. To support separate memberships and invitations later, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
-{INIT_IF_MULTIPLE}This project starts with multiple workspaces. `DatabasePreparation:InitializeMultipleWorkspaces` in `src/backend/MyProject.AppHost/appsettings.json` applies it when Aspire prepares a new, empty database, also with a later normal launch from a new shell. No environment variable is needed, and later starts leave the stored mode unchanged. An existing single-workspace database refuses this setting and keeps its data. See [multiple workspaces](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode).
+{INIT_IF_MULTIPLE}Aspire starts in multiple-workspace mode with one pending workspace. The AppHost saves `DatabasePreparation:InitializeMultipleWorkspaces` in `src/backend/MyProject.AppHost/appsettings.json`, so a new shell needs no extra setup. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on the first preparation of an empty database. For existing single-workspace installations, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
 
 | Service | URL |
 |---|---|
@@ -50,7 +50,7 @@ The owner then manages members and local roles under **Workspace**. See [where t
 {INIT_IF_SINGLE}A new ordinary account joins the workspace without permissions. The owner assigns local roles under **Workspace → Members**.
 {INIT_IF_MULTIPLE}A new ordinary account joins no workspace. The owner admits each verified account with a workspace invitation under **Workspace → Members**, and the recipient accepts on **Home**. An account invitation under **Users** never grants a membership.
 {INIT_IF_MULTIPLE}
-{INIT_IF_MULTIPLE}To add a workspace, the operator chooses **Create workspace** in **Platform → Workspaces**, enters a name and nominates a verified account as its first owner. That account accepts on **Home**. The operator joins none of the workspaces.
+{INIT_IF_MULTIPLE}To add a workspace, the operator chooses **Create workspace** in **Platform → Workspaces**, enters a name and nominates a verified account as its first owner. That account accepts on **Home**. Creating a workspace does not give the operator a membership.
 
 ### Optional assistant
 

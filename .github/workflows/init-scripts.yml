@@ -641,7 +641,7 @@ jobs:
           # Without the opt-in, the AppHost passes no workspace setting and the README describes one workspace.
           $appHostSettings = Read-Json "src/backend/$name.AppHost/appsettings.json"
           Check ($appHostSettings -and $null -eq $appHostSettings.PSObject.Properties['DatabasePreparation']) 'default keeps the AppHost free of a workspace setting'
-          Check ((Read-Text 'README.md').Contains('This project starts with a single workspace.') -and -not (Read-Text 'README.md').Contains('starts with multiple workspaces')) 'README describes the single-workspace default'
+          Check ((Read-Text 'README.md').Contains('This project starts with a single workspace.') -and -not (Read-Text 'README.md').Contains('multiple-workspace mode')) 'README describes the single-workspace default'
 
           $removed = @(
             'init.sh', 'init.ps1', '.init', 'docs/initialization.md', 'docs/sessions/assets',
@@ -1160,7 +1160,7 @@ jobs:
           Check ($settings.DatabasePreparation.InitializeMultipleWorkspaces -eq $true) 'AppHost settings store the first-preparation opt-in'
           Check ($settings.Ports.Frontend -eq 14000 -and $settings.Parameters.'runtime-db-password' -cmatch '^[A-Za-z0-9]{64}\z') 'the other AppHost settings are unchanged'
           $readme = [IO.File]::ReadAllText([IO.Path]::Combine($dir, 'README.md'))
-          Check ($readme.Contains('This project starts with multiple workspaces.')) 'README describes multiple workspaces'
+          Check ($readme.Contains('Aspire starts in multiple-workspace mode with one pending workspace.')) 'README describes multiple workspaces'
           Check ($readme.Contains('**Create workspace**') -and $readme.Contains('An account invitation under **Users** never grants a membership.')) 'README explains additional workspaces and invitations'
           Check (-not $readme.Contains('starts with a single workspace') -and -not $readme.Contains('{INIT_')) 'README has no single-workspace lines or tokens'
           Complete-Checks

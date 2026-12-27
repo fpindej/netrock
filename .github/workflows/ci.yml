@@ -331,9 +331,8 @@ jobs:
       - name: Initialize the template
         if: hashFiles('init.sh') != ''
         run: |
-          ./init.sh --name SmokeApp --yes --no-commit --no-build --no-aspire
+          ./init.sh --name SmokeApp --multitenancy --yes --no-commit --no-build --no-aspire
           echo "E2E_DISPOSABLE_WORKSPACE=1" >> "$GITHUB_ENV"
-          echo "DatabasePreparation__InitializeMultipleWorkspaces=true" >> "$GITHUB_ENV"
 
       - name: Install frontend dependencies
         working-directory: src/frontend
@@ -388,6 +387,9 @@ jobs:
 
       - name: Test
         working-directory: src/frontend
+        # Select the assertions only here. Aspire must get the mode from the initialized AppHost.
+        env:
+          DatabasePreparation__InitializeMultipleWorkspaces: ${{ env.E2E_DISPOSABLE_WORKSPACE == '1' && 'true' || 'false' }}
         run: pnpm run test:e2e
 
       - name: Collect the stack log

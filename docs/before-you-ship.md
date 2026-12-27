@@ -289,6 +289,8 @@ The API image strips `appsettings.Development.json` and `appsettings.Testing.jso
 
 ### Database preparation
 
+Choose the mode before preparing a new database. The default is a single workspace. With `--multitenancy` or `-Multitenancy`, Aspire passes the opt-in to the preparation process, including in its published manifest. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on that process for the first run. Either mode creates one pending workspace. An existing single-workspace installation requires the [offline transition](enable-multiple-workspaces.md#change-an-existing-installation). A conflicting opt-in stops preparation, possibly after schema migrations have run.
+
 For upgrades from v2.6.3, check which role owns the database and application objects. If they belong to `postgres`, follow the [offline owner transfer guide](owner-transfer.md) first. Rehearse on an isolated restore before the maintenance window. Keep the application offline until the [legacy lock reconciliation](legacy-lock-reconciliation.md) and all remaining upgrade checks are complete.
 
 Give the API and worker processes a dedicated PostgreSQL login. Provision it before deployment with `LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, a secret from your deployment system and no role memberships. It must own no application objects and have no schema creation privileges. Use a separate non-superuser owner for migrations. It must own the database, application schemas and their tables. Keep the owner connection out of the web and worker environments.
