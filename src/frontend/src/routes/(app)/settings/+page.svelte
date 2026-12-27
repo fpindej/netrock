@@ -62,13 +62,14 @@
 				{hasPassword}
 			/>
 		</div>
-		{#if hasPermission(data.user, Permissions.Assistant.Use)}
-			{#key data.user.id}<AssistantPersonalKeys
-					providers={hasPermission(data.user, Permissions.Assistant.PersonalKeys)
-						? (data.assistantStatus?.personalModels ?? {})
-						: {}}
-				/>{/key}
-		{/if}
+		{#key data.user.id}
+			<AssistantPersonalKeys
+				providers={hasPermission(data.user, Permissions.Assistant.Use) &&
+				hasPermission(data.user, Permissions.Assistant.PersonalKeys)
+					? (data.assistantStatus?.personalModels ?? {})
+					: {}}
+			/>
+		{/key}
 		<ConnectedAccountsCard
 			bind:linkedProviders={
 				() => linkedProviders,

@@ -1,0 +1,260 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using MyProject.Api.Tests.Fixtures;
+using MyProject.Api.Tests.Routing.Workspaces;
+using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Assistant.Models;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy.Directory;
+
+namespace MyProject.Api.Tests.Controllers;
+
+/// <summary>
+/// Listing and removal of personal keys as account operations, under signed access tokens and real session
+/// validation. With PostgreSQL configured, the app runs as the restricted runtime login.
+/// </summary>
+public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory factory)
+    : IClassFixture<WorkspaceAdmissionFactory>
+{
+    private const string Url = "/api/v1/assistant/personal-keys";
+    private const string TestKey = "sk-private-account-key";
+
+    [Fact]
+    public async Task OwnerWithoutPermissionsOrMemberships_ListsMetadataAndRemovesExactRevision_ButCannotSave()
+    {
+        await using var host = await EnabledHostAsync();
+        var (ownerId, token) = await CreateKeyOwnerAsync();
+        using var owner = SignedIn(host, token);
+        var revision = await SaveAsync(owner, Guid.Empty);
+        Assert.True(Assert.Single(await KeysAsync(owner)).GetProperty("usable").GetBoolean());
+
+        // Lose every grant. The account has no workspace membership.
+        await factory.WriteAsync(db => db.Remove(db.Set<IdentityUserRole<Guid>>().Single(r => r.UserId == ownerId)));
+        var (_, plain) = await factory.SignInAsync(ownerId, proofAge: null);
+        using var client = SignedIn(host, plain);
+
+        using var response = await client.GetAsync(Url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(TestKey, body);
+        Assert.DoesNotContain("encrypted", body, StringComparison.OrdinalIgnoreCase);
+        var list = JsonSerializer.Deserialize<JsonElement>(body);
+        Assert.False(list.GetProperty("allowed").GetBoolean());
+        var key = Assert.Single(list.GetProperty("keys").EnumerateArray());
+        Assert.Equal(("Default", revision, false),
+            (key.GetProperty("provider").GetString(), key.GetProperty("revision").GetGuid(), key.GetProperty("usable").GetBoolean()));
+
+        using var save = await client.PutAsJsonAsync(Url, new { provider = "Default", apiKey = TestKey, revision });
+        await ProblemDetailsAssert.HasCodeAsync(save, 403, "auth_insufficient_permissions");
+        await ProblemDetailsAssert.HasCodeAsync(await client.DeleteAsync($"{Url}/{Guid.NewGuid()}"), 409,
+            "assistant_configuration_conflict");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Url}/{revision}")).StatusCode);
+        await ProblemDetailsAssert.HasCodeAsync(await client.DeleteAsync($"{Url}/{revision}"), 409,
+            "assistant_configuration_conflict");
+        Assert.Empty(await KeysAsync(client));
+    }
+
+    [Fact]
+    public async Task AnotherAccount_EvenAPlatformOperator_CannotSeeOrRemoveTheKey()
+    {
+        await using var host = await EnabledHostAsync();
+        var (_, token) = await CreateKeyOwnerAsync();
+        using var owner = SignedIn(host, token);
+        var revision = await SaveAsync(owner, Guid.Empty);
+        var stranger = await factory.CreateAccountAsync();
+        var operatorAccount = await factory.CreateAccountAsync(operatorRole: true);
+
+        foreach (var other in new[] { stranger.Token, operatorAccount.Token })
+        {
+            using var client = SignedIn(host, other);
+            Assert.Empty(await KeysAsync(client));
+            await ProblemDetailsAssert.HasCodeAsync(await client.DeleteAsync($"{Url}/{revision}"), 409,
+                "assistant_configuration_conflict");
+        }
+
+        Assert.Equal(revision, Assert.Single(await KeysAsync(owner)).GetProperty("revision").GetGuid());
+    }
+
+    [Fact]
+    public async Task RotatedRevision_IsStaleAndOnlyTheCurrentOneIsRemoved()
+    {
+        await using var host = await EnabledHostAsync();
+        var (_, token) = await CreateKeyOwnerAsync();
+        using var owner = SignedIn(host, token);
+        var first = await SaveAsync(owner, Guid.Empty);
+        var current = await SaveAsync(owner, first);
+
+        await ProblemDetailsAssert.HasCodeAsync(await owner.DeleteAsync($"{Url}/{first}"), 409,
+            "assistant_configuration_conflict");
+        Assert.Equal(current, Assert.Single(await KeysAsync(owner)).GetProperty("revision").GetGuid());
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"{Url}/{current}")).StatusCode);
+        Assert.Empty(await KeysAsync(owner));
+    }
+
+    [Fact]
+    public async Task DisabledAssistantWithoutEncryptionKey_StillListsAndRemoves()
+    {
+        await using var host = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Assistant:Enabled", "false");
+            builder.UseSetting("Assistant:EncryptionKey", "");
+        });
+        var account = await factory.CreateAccountAsync();
+        var revision = await SeedUnreadableKeyAsync(host, account.UserId);
+        using var client = SignedIn(host, account.Token);
+
+        var list = await client.GetFromJsonAsync<JsonElement>(Url);
+        Assert.False(list.GetProperty("allowed").GetBoolean());
+        Assert.False(Assert.Single(list.GetProperty("keys").EnumerateArray()).GetProperty("usable").GetBoolean());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Url}/{revision}")).StatusCode);
+        Assert.Empty(await KeysAsync(client));
+    }
+
+    [Theory]
+    [InlineData("session")]
+    [InlineData("stamp")]
+    [InlineData("deleted")]
+    public async Task RevokedSession_IsRejectedAndKeepsTheKey(string revocation)
+    {
+        await using var host = factory.WithWebHostBuilder(_ => { });
+        var account = await factory.CreateAccountAsync();
+        var revision = await SeedUnreadableKeyAsync(host, account.UserId);
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        await factory.WriteAsync(db =>
+        {
+            var session = db.Set<UserSession>().Single(s => s.Id == account.SessionId);
+            switch (revocation)
+            {
+                case "session":
+                    session.RevokedAt = now;
+                    break;
+                case "stamp":
+                    db.Users.Single(u => u.Id == account.UserId).SecurityStamp = Guid.NewGuid().ToString();
+                    break;
+                default:
+                    db.Remove(session);
+                    break;
+            }
+        });
+
+        using var client = SignedIn(host, account.Token);
+        await ProblemDetailsAssert.HasCodeAsync(await client.GetAsync(Url), 401, "auth_not_authenticated");
+        await ProblemDetailsAssert.HasCodeAsync(await client.DeleteAsync($"{Url}/{revision}"), 401, "auth_not_authenticated");
+
+        var (_, fresh) = await factory.SignInAsync(account.UserId, proofAge: null);
+        using var restored = SignedIn(host, fresh);
+        Assert.Equal(revision, Assert.Single(await KeysAsync(restored)).GetProperty("revision").GetGuid());
+    }
+
+    [Theory]
+    [InlineData("?tenantId=00000000-0000-0000-0000-000000000001", null)]
+    [InlineData("?workspaceId=00000000-0000-0000-0000-000000000001", null)]
+    [InlineData("", "X-Tenant-Id")]
+    [InlineData("", "X-Workspace-Id")]
+    public async Task CompetingWorkspaceSelector_IsRejectedForMembersAndKeepsTheKey(string query, string? header)
+    {
+        await using var host = factory.WithWebHostBuilder(_ => { });
+        var account = await factory.CreateAccountAsync();
+        var workspace = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        await factory.JoinAsync(workspace.TenantId, account.UserId, workspace.RoleId);
+        var revision = await SeedUnreadableKeyAsync(host, account.UserId);
+        using var client = SignedIn(host, account.Token);
+
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Delete })
+        {
+            using var request = new HttpRequestMessage(method, (method == HttpMethod.Get ? Url : $"{Url}/{revision}") + query);
+            if (header is not null)
+            {
+                request.Headers.Add(header, workspace.TenantId.ToString());
+            }
+
+            await ProblemDetailsAssert.HasCodeAsync(await client.SendAsync(request), 400, "bad_request");
+        }
+
+        using var withBody = new HttpRequestMessage(HttpMethod.Delete, $"{Url}/{revision}")
+        {
+            Content = JsonContent.Create(new { tenantId = workspace.TenantId })
+        };
+        await ProblemDetailsAssert.HasCodeAsync(await client.SendAsync(withBody), 400, "bad_request");
+        Assert.Equal(revision, Assert.Single(await KeysAsync(client)).GetProperty("revision").GetGuid());
+    }
+
+    private async Task<WebApplicationFactory<Program>> EnabledHostAsync()
+    {
+        var host = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Assistant:Enabled", "true");
+            builder.UseSetting("Assistant:AllowPersonalKeys", "true");
+            builder.UseSetting("Assistant:EncryptionKey", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+            builder.UseSetting("Assistant:Model", "approved-model");
+        });
+        await WriteAsync(host, db =>
+        {
+            if (db.Set<AssistantSetting>().Find(AssistantSetting.SingletonId) is { } setting)
+            {
+                setting.IsEnabled = true;
+            }
+            else
+            {
+                db.Add(new AssistantSetting { Id = AssistantSetting.SingletonId, IsEnabled = true });
+            }
+        });
+        return host;
+    }
+
+    private async Task<(Guid UserId, string Token)> CreateKeyOwnerAsync()
+    {
+        var (userId, _, token) = await factory.CreateAccountWithGrantsAsync(
+            AppPermissions.Assistant.Use, AppPermissions.Assistant.PersonalKeys);
+        return (userId, token);
+    }
+
+    private static async Task<Guid> SeedUnreadableKeyAsync(WebApplicationFactory<Program> host, Guid userId)
+    {
+        var revision = Guid.NewGuid();
+        await WriteAsync(host, db => db.Add(new AssistantPersonalKey
+        {
+            UserId = userId,
+            Provider = "Default",
+            Revision = revision,
+            EncryptedKey = "unreadable"
+        }));
+        return revision;
+    }
+
+    /// <summary>
+    /// Writes assistant rows through the app's own runtime connection: they live in the fixture's default schema,
+    /// which only that connection's search path resolves, and are not under row security.
+    /// </summary>
+    private static async Task WriteAsync(WebApplicationFactory<Program> host, Action<MyProjectDbContext> change)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        change(db);
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<Guid> SaveAsync(HttpClient client, Guid revision)
+    {
+        using var save = await client.PutAsJsonAsync(Url, new { provider = "Default", apiKey = TestKey, revision });
+        Assert.Equal(HttpStatusCode.NoContent, save.StatusCode);
+        return Assert.Single(await KeysAsync(client)).GetProperty("revision").GetGuid();
+    }
+
+    private static async Task<JsonElement[]> KeysAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>(Url)).GetProperty("keys").EnumerateArray().ToArray();
+
+    private static HttpClient SignedIn(WebApplicationFactory<Program> host, string token)
+    {
+        var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        return client;
+    }
+}

@@ -49,6 +49,7 @@ const activity = ['LoginSuccess', 'LoginSuccess', 'Logout'].map((action, index) 
 const audit = { items: activity, totalCount: activity.length };
 const responses = new Map<string, unknown>([
 	['/api/users/me/audit', audit],
+	['/api/v1/assistant/personal-keys', { allowed: false, keys: [] }],
 	['/api/users/me/sessions', { activeCount: 2 }],
 	['/api/v1/admin/audit', audit],
 	[

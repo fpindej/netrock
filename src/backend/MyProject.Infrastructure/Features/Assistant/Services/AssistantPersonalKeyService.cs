@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -12,6 +13,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Assistant.Models;
 using MyProject.Infrastructure.Features.Assistant.Options;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using Npgsql;
@@ -20,12 +22,14 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 
 /// <summary>
 /// Owner-scoped key management. Only the internal reservation path can obtain a plaintext key,
-/// and only for the revision and destination the user explicitly selected.
+/// and only for the revision and destination the user explicitly selected. Listing and removal act on
+/// the signed-in account alone, so an owner keeps them after losing every permission or membership.
 /// </summary>
 internal sealed class AssistantPersonalKeyService(
     MyProjectDbContext db,
     IUserContext user,
     ITenantContext tenant,
+    IHttpContextAccessor http,
     IOptions<AssistantOptions> options,
     [FromKeyedServices("AssistantPersonalKeys")] ISecretEncryptionService encryption,
     IAuditService audit) : IAssistantPersonalKeyService
@@ -41,10 +45,17 @@ internal sealed class AssistantPersonalKeyService(
         public required string Key { get; init; }
     }
 
-    // Owners retain removal access after losing the right to supply a key.
+    // Saving and use need the legacy scope and the assistant permission.
     private Guid? Owner => tenant.Current.Kind == TenantScopeKind.SingleTenant
         && user.UserId is Guid id && id != Guid.Empty
         && user.HasPermission(AppPermissions.Assistant.Use) ? id : null;
+
+    // Listing and removal need only the account whose session the JWT validation accepted for this request.
+    // No permission, membership or selector contributes, and a workspace or system scope never qualifies.
+    private Guid? AccountOwner => tenant.Current.Kind == TenantScopeKind.Unresolved
+        && http.HttpContext?.Features.Get<ValidatedSession>() is { } session
+        && session.UserId != Guid.Empty && session.SessionId != Guid.Empty
+        && user.UserId == session.UserId ? session.UserId : null;
 
     // Projected, never tracked, so a runtime change made in this scope is read as stored.
     private async Task<bool> AllowedAsync(CancellationToken ct) =>
@@ -57,13 +68,15 @@ internal sealed class AssistantPersonalKeyService(
     /// <inheritdoc />
     public async Task<Result<AssistantPersonalKeysOutput>> ListAsync(CancellationToken ct)
     {
-        if (Owner is not Guid owner)
+        if (AccountOwner is not Guid owner)
         {
             return Result<AssistantPersonalKeysOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
         }
 
         var catalog = options.Value.Catalog();
-        var allowed = await AllowedAsync(ct) && catalog.Values.Any(CanUseProvider);
+        // An account request needs no permission, so saving's own permission is checked here before any decryption.
+        var allowed = user.HasPermission(AppPermissions.Assistant.Use) && await AllowedAsync(ct)
+            && catalog.Values.Any(CanUseProvider);
         var rows = await db.Set<AssistantPersonalKey>().AsNoTracking()
             .Where(x => x.UserId == owner).OrderBy(x => x.Provider).ToListAsync(ct);
         var keys = rows.Select(row => new AssistantPersonalKeyOutput(row.Provider, row.Revision,
@@ -119,7 +132,7 @@ internal sealed class AssistantPersonalKeyService(
     /// <inheritdoc />
     public async Task<Result> RevokeAsync(Guid revision, CancellationToken ct)
     {
-        if (Owner is not Guid owner)
+        if (AccountOwner is not Guid owner)
         {
             return Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
         }

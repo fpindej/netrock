@@ -37,9 +37,11 @@ public class AssistantSettingsServiceTests : IDisposable
     private readonly ISecretEncryptionService _encryption = new AesGcmEncryptionService(
         MsOptions.Create(new ExternalAuthOptions { EncryptionKey = new string('x', 32) }), "assistant-provider-encryption"u8);
     private readonly AssistantConnection _connection = new();
+    private readonly AccountRequest _account;
 
     public AssistantSettingsServiceTests()
     {
+        _account = new AccountRequest(_tenant, _user);
         _tenant.Current.Returns(TenantScope.SingleTenant);
         _user.UserId.Returns(_callerId);
     }
@@ -405,7 +407,7 @@ public class AssistantSettingsServiceTests : IDisposable
     public async Task PersonalKey_StaleOrRevokedRevision_NeverFallsBackToDeploymentOrCharges()
     {
         var options = MsOptions.Create(MultiProvider(personal: true));
-        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, options, _encryption, _auditService);
+        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, _account.Accessor, options, _encryption, _auditService);
         var sut = new AssistantSettingsService(_dbContext, options, _auditService, _timeProvider, _connection,
             _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance, personal);
         _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
@@ -421,7 +423,7 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.Empty(await _dbContext.Set<AssistantUsage>().ToListAsync());
         Assert.True((await sut.ReserveAsync(request, default)).IsSuccess);
         Assert.Equal("private-key", _connection.Settings?.ApiKey);
-        Assert.True((await personal.RevokeAsync(revision, default)).IsSuccess);
+        Assert.True((await _account.RunAsync(() => personal.RevokeAsync(revision, default))).IsSuccess);
         Assert.False(await sut.IsTurnedOnAsync(default));
         Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(request, default)).Error);
         Assert.Null(_connection.Settings);
@@ -439,7 +441,7 @@ public class AssistantSettingsServiceTests : IDisposable
             AllowPersonalKeyOptIn = optIn,
             Model = "standard"
         });
-        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, options, _encryption, _auditService);
+        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, _account.Accessor, options, _encryption, _auditService);
         var sut = new AssistantSettingsService(_dbContext, options, _auditService, _timeProvider, _connection,
             _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance, personal);
         _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
@@ -522,7 +524,7 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.False(settings.Configuration.CanEnablePersonalKeys);
         Assert.Equal(AssistantAvailability.NotConfigured, settings.Availability);
         Assert.False((await sut.GetStatusAsync(default)).IsAvailable);
-        Assert.False((await personal.ListAsync(default)).Value.Allowed);
+        Assert.False((await _account.RunAsync(() => personal.ListAsync(default))).Value.Allowed);
         Assert.Equal(ErrorMessages.Assistant.NotAvailable,
             (await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).Error);
         Assert.Equal(ErrorMessages.Assistant.InvalidConfiguration, (await SetPersonalKeysAsync(sut, true)).Error);
@@ -530,7 +532,7 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.False(await personal.IsCurrentAsync("Default", revision, default));
         Assert.Equal(ErrorMessages.Assistant.NotAvailable,
             (await sut.ReserveAsync(Question("Default", "standard") with { PersonalKeyRevision = revision }, default)).Error);
-        Assert.True((await personal.RevokeAsync(revision, default)).IsSuccess);
+        Assert.True((await _account.RunAsync(() => personal.RevokeAsync(revision, default))).IsSuccess);
     }
 
     [Fact]

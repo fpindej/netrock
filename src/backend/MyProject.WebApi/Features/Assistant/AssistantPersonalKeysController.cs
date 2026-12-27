@@ -9,27 +9,36 @@ using MyProject.WebApi.Shared;
 
 namespace MyProject.WebApi.Features.Assistant;
 
-/// <summary>Manage the current user's own provider credentials.</summary>
+/// <summary>Manage the current user's own provider credentials. Listing and removal are account-scoped.</summary>
 [Route("api/v1/assistant/personal-keys")]
 [Tags("Assistant")]
 public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService personalKeys) : ApiController
 {
-    /// <summary>Lists the caller's personal assistant keys without their secrets.</summary>
-    /// <remarks>Keys can still be listed for removal while personal billing is disabled.</remarks>
+    /// <summary>Lists the signed-in account's personal assistant keys without secrets.</summary>
+    /// <remarks>
+    /// Acts only on the account whose session signed the request and needs no permission or workspace membership,
+    /// so keys can still be found for removal after access is lost or personal billing is disabled. Whether a key
+    /// is usable still follows the caller's assistant permissions and the deployment policy. Workspace selectors
+    /// are rejected.
+    /// </remarks>
     /// <response code="200">The caller's key metadata and current policy</response>
+    /// <response code="400">If a workspace selector is present (bad_request)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    /// <response code="404">If the scope is unsupported (assistant_not_available)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    /// <response code="404">If the request carries no signed account session (assistant_not_available)</response>
+    [RequestScope(RequestScopeKind.Account)]
     [HttpGet]
-    [RequirePermission(AppPermissions.Assistant.Use)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(AssistantPersonalKeysResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<AssistantPersonalKeysResponse>> ListPersonalKeys(CancellationToken cancellationToken)
     {
+        if (WorkspaceRoute.HasCompetingSelector(Request))
+        {
+            return BadRequest();
+        }
+
         var result = await personalKeys.ListAsync(cancellationToken);
         if (result.IsFailure)
         {
@@ -72,24 +81,33 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
         return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
     }
 
-    /// <summary>Removes the caller's stored key for the specified revision.</summary>
-    /// <remarks>This removes the local copy. Revoke the original credential at the provider separately.</remarks>
+    /// <summary>Removes the signed-in account's stored key for the specified revision.</summary>
+    /// <remarks>
+    /// Acts only on the account whose session signed the request and needs no permission or workspace membership,
+    /// even while the assistant is disabled. Another account's revision and a replaced revision both conflict.
+    /// This removes the local copy. Revoke the original credential at the provider separately. Workspace selectors
+    /// and a request body are rejected.
+    /// </remarks>
     /// <response code="204">Removed</response>
+    /// <response code="400">If a workspace selector or a request body is present (bad_request)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    /// <response code="404">If the scope is unsupported (assistant_not_available)</response>
+    /// <response code="404">If the request carries no signed account session (assistant_not_available)</response>
     /// <response code="409">If the credential does not match the caller's current version (assistant_configuration_conflict)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpDelete("{revision:guid}")]
-    [RequirePermission(AppPermissions.Assistant.Use)]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> RevokePersonalKey(Guid revision, CancellationToken cancellationToken)
     {
+        if (await WorkspaceRoute.HasUnexpectedInputAsync(Request, cancellationToken))
+        {
+            return BadRequest();
+        }
+
         var result = await personalKeys.RevokeAsync(revision, cancellationToken);
         return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
     }

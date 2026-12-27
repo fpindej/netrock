@@ -939,8 +939,11 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Lists the caller's personal assistant keys without their secrets.
-		 * @description Keys can still be listed for removal while personal billing is disabled.
+		 * Lists the signed-in account's personal assistant keys without secrets.
+		 * @description Acts only on the account whose session signed the request and needs no permission or workspace membership,
+		 *     so keys can still be found for removal after access is lost or personal billing is disabled. Whether a key
+		 *     is usable still follows the caller's assistant permissions and the deployment policy. Workspace selectors
+		 *     are rejected.
 		 */
 		get: operations['AssistantPersonalKeys_ListPersonalKeys'];
 		/** Adds or rotates the caller's key for an approved assistant provider. */
@@ -963,8 +966,11 @@ export interface paths {
 		put?: never;
 		post?: never;
 		/**
-		 * Removes the caller's stored key for the specified revision.
-		 * @description This removes the local copy. Revoke the original credential at the provider separately.
+		 * Removes the signed-in account's stored key for the specified revision.
+		 * @description Acts only on the account whose session signed the request and needs no permission or workspace membership,
+		 *     even while the assistant is disabled. Another account's revision and a replaced revision both conflict.
+		 *     This removes the local copy. Revoke the original credential at the provider separately. Workspace selectors
+		 *     and a request body are rejected.
 		 */
 		delete: operations['AssistantPersonalKeys_RevokePersonalKey'];
 		options?: never;
@@ -7346,6 +7352,15 @@ export interface operations {
 					'application/json': components['schemas']['AssistantPersonalKeysResponse'];
 				};
 			};
+			/** @description If a workspace selector is present (bad_request) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
@@ -7355,16 +7370,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
-			403: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ProblemDetails'];
-				};
-			};
-			/** @description If the scope is unsupported (assistant_not_available) */
+			/** @description If the request carries no signed account session (assistant_not_available) */
 			404: {
 				headers: {
 					[name: string]: unknown;
@@ -7478,6 +7484,15 @@ export interface operations {
 				};
 				content?: never;
 			};
+			/** @description If a workspace selector or a request body is present (bad_request) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the user is not authenticated (auth_not_authenticated) */
 			401: {
 				headers: {
@@ -7487,7 +7502,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;
@@ -7496,7 +7511,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If the scope is unsupported (assistant_not_available) */
+			/** @description If the request carries no signed account session (assistant_not_available) */
 			404: {
 				headers: {
 					[name: string]: unknown;

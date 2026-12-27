@@ -112,6 +112,26 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
         return (id, sessionId, token);
     }
 
+    /// <summary>
+    /// Creates an account whose only role is a tenant-scope role holding <paramref name="permissions"/>, with a live
+    /// session, and returns its signed access token.
+    /// </summary>
+    internal async Task<(Guid UserId, Guid SessionId, string Token)> CreateAccountWithGrantsAsync(params string[] permissions)
+    {
+        var id = await CreateUserAsync(operatorRole: false);
+        var roleId = Guid.NewGuid();
+        var name = $"Grants-{roleId:N}";
+        await WriteAsync(db =>
+        {
+            db.Add(new ApplicationRole { Id = roleId, Name = name, NormalizedName = name.ToUpperInvariant(), Scope = RoleScope.Tenant });
+            db.AddRange(permissions.Select(permission =>
+                new IdentityRoleClaim<Guid> { RoleId = roleId, ClaimType = AppPermissions.ClaimType, ClaimValue = permission }));
+            db.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = roleId });
+        });
+        var (sessionId, token) = await SignInAsync(id, proofAge: null);
+        return (id, sessionId, token);
+    }
+
     /// <summary>Creates a confirmed operator without issuing a session.</summary>
     internal Task<Guid> CreateOperatorAsync() => CreateUserAsync(operatorRole: true);
 
