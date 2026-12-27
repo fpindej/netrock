@@ -134,9 +134,15 @@ public class RolePlacementParityTests : IDisposable
         {
             // Legacy data: neither readable nor movable, and nothing is written
             AssertRefused(read, ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+            // A caller without platform.roles.manage is refused before the role is read
+            var holdsRolesManage = (await new RoleAuthorityResolver(_dbContext).ResolvePlatformAsync(callerId))
+                .Permissions.Contains(AppPermissions.PlatformRoles.Manage);
+            var (error, errorType) = holdsRolesManage
+                ? (ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound)
+                : (ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
             AssertRefused(await service.SetRolePositionAsync(mover.Id,
                     new SetRolePositionInput(null, RolePlacement.NoAuthority), callerId),
-                ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+                error, errorType);
             Assert.Equal(_ranks[mover.Id], StoredRank(mover.Id));
             return;
         }
@@ -226,8 +232,9 @@ public class RolePlacementParityTests : IDisposable
                 Assert.Equal(result.Value.Rank, StoredRank(mover.Id));
                 break;
             case RolePlacementLockReason.RolesManageNotHeld:
-                // An endpoint-level lock: the move endpoint refuses the caller with a 403
+                // The move refuses the caller at its caller gate, like the endpoint
                 Assert.DoesNotContain(AppPermissions.PlatformRoles.Manage, PlatformPermissionsOf(callerRole));
+                AssertRefused(result, ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
                 break;
             case RolePlacementLockReason.SystemRoleFixed:
                 AssertRefused(result, ErrorMessages.Roles.SystemRoleRankCannotBeChanged, ErrorType.Validation);
@@ -378,6 +385,6 @@ public class RolePlacementParityTests : IDisposable
                 [new RoleValidator<ApplicationRole>()], new UpperInvariantLookupNormalizer(),
                 new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance),
             _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext)),
-            new RoleAuthorityResolver(_dbContext), Substitute.For<ILogger<RoleManagementService>>());
+            new PermissionEscalationGuard(),
+            new RoleAuthorityResolver(_dbContext), TimeProvider.System, Substitute.For<ILogger<RoleManagementService>>());
 }

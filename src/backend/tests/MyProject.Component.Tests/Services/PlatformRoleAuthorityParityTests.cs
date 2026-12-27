@@ -125,14 +125,19 @@ public class PlatformRoleAuthorityParityTests : IDisposable
         var role = _roles[roleName];
         var service = CreateService();
 
+        // Every mutation refuses a caller without platform.roles.manage before it reads the role
+        var holdsRolesManage = (await new RoleAuthorityResolver(_dbContext).ResolvePlatformAsync(callerId))
+            .Permissions.Contains(AppPermissions.PlatformRoles.Manage);
         var read = await service.GetRoleDetailAsync(role.Id, callerId);
         if (role.Scope != RoleScope.Platform)
         {
+            var (error, errorType) = holdsRolesManage
+                ? (ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound)
+                : (ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
             AssertRefused(read, ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
             AssertRefused(await service.UpdateRoleAsync(role.Id, new UpdateRoleInput(null, "Probe", null), callerId),
-                ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
-            AssertRefused(await service.DeleteRoleAsync(role.Id, callerId),
-                ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+                error, errorType);
+            AssertRefused(await service.DeleteRoleAsync(role.Id, callerId), error, errorType);
             return;
         }
 
@@ -143,6 +148,19 @@ public class PlatformRoleAuthorityParityTests : IDisposable
             permission => Assert.Contains(permission, AppPermissions.Platform));
 
         var probe = await ProbeAuthorityAsync(service, detail, callerId);
+        if (!holdsRolesManage)
+        {
+            // Read flags still name the first rule that locks the role; the mutation refuses at the caller gate
+            Assert.False(detail.CanManage);
+            Assert.False(detail.CanEditDescription);
+            if (probe is not null)
+            {
+                AssertRefused(probe, ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+            }
+
+            return;
+        }
+
         if (probe is null)
         {
             // Only a held operator system role has no mutation that reaches the rule, and nobody outranks its holder
@@ -160,12 +178,6 @@ public class PlatformRoleAuthorityParityTests : IDisposable
                 break;
             case RoleLockReason.PermissionsNotHeld:
                 AssertRefused(probe, ErrorMessages.Roles.TargetPermissionsUnheld, ErrorType.Forbidden);
-                break;
-            case RoleLockReason.RolesManageNotHeld:
-                // An endpoint-level lock: the service rule passes, and the mutation endpoints refuse a
-                // caller without platform.roles.manage (AdminControllerTests)
-                Assert.DoesNotContain(AppPermissions.PlatformRoles.Manage, PlatformPermissionsOf(callerSet));
-                Assert.True(probe.IsSuccess, probe.Error?.Code);
                 break;
             default:
                 Assert.Fail($"Unexpected lock reason {detail.LockReason}");
@@ -292,10 +304,10 @@ public class PlatformRoleAuthorityParityTests : IDisposable
         { "Steward", 149, "roles_rank_insufficient" },
         // The legacy Admin's rank 200 counts for nothing: only the platform Steward rank does
         { "LegacyAdminSteward", 149, "roles_rank_insufficient" },
-        // Rank 0: only rank 0 can be created, and it always can
-        { "LegacyAdmin", null, "roles_rank_insufficient" },
-        { "Auditor", null, "roles_rank_insufficient" },
-        { "None", null, "roles_rank_insufficient" }
+        // Rank 0 and no platform.roles.manage: no range, and not even a rank-0 role can be created
+        { "LegacyAdmin", null, "auth_insufficient_permissions" },
+        { "Auditor", null, "auth_insufficient_permissions" },
+        { "None", null, "auth_insufficient_permissions" }
     };
 
     [Theory]
@@ -314,6 +326,14 @@ public class PlatformRoleAuthorityParityTests : IDisposable
         var atMax = await service.CreateRoleAsync(new CreateRoleInput("AtMax", null, max), callerId);
 
         Assert.Equal(refusalCode, above.Error?.Code);
+        if (refusalCode == ErrorMessages.Auth.InsufficientPermissions.Code)
+        {
+            // The caller gate refuses every create of a caller without platform.roles.manage
+            Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, atMax.Error);
+            Assert.False(_dbContext.Roles.Any(r => r.Name == "AtMax"));
+            return;
+        }
+
         Assert.True(atMax.IsSuccess);
         Assert.Equal(RoleScope.Platform, _dbContext.Roles.Single(r => r.Id == atMax.Value).Scope);
     }
@@ -525,8 +545,8 @@ public class PlatformRoleAuthorityParityTests : IDisposable
 
     private RoleManagementService CreateService() =>
         new(CreateRoleManager(), _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext)),
-            new RoleAuthorityResolver(_dbContext), Substitute.For<ILogger<RoleManagementService>>());
+            new PermissionEscalationGuard(),
+            new RoleAuthorityResolver(_dbContext), TimeProvider.System, Substitute.For<ILogger<RoleManagementService>>());
 
     private AdminService CreateAdminService()
     {

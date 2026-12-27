@@ -228,7 +228,7 @@ public class RolePlacementServiceTests : IDisposable
         Assert.All(legacyOnly, o => Assert.Equal(RolePlacementLockReason.RolesManageNotHeld, o.LockReason));
         AssertRefused(await CreateService().SetRolePositionAsync(auditor.Id,
                 new SetRolePositionInput(null, RolePlacement.NoAuthority), legacyOnlyId),
-            ErrorMessages.Roles.RankInsufficient, ErrorType.Validation);
+            ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
 
         // Platform rank 50 counts, the legacy rank 200 does not: nothing at or above 50 is placeable
         var mixed = (await CreateService().GetRolePlacementsAsync(auditor.Id, mixedId)).Value.Options;
@@ -256,10 +256,8 @@ public class RolePlacementServiceTests : IDisposable
         var stored = await StoredRoleAsync(auditor.Id);
         Assert.Equal(150, stored.Rank);
         Assert.NotEqual(stamp, stored.ConcurrencyStamp);
-        await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
-            auditor.Id,
-            $$"""{"role":"Auditor","rank":150,"previousRank":0,"anchorRoleId":"{{_admin.Id}}","placement":"Below","respacedRoleIds":[],"authorityScope":"platform"}""",
-            CancellationToken.None);
+        await AssertCommittedAuditAsync(auditor.Id,
+            $$"""{"role":"Auditor","rank":150,"previousRank":0,"anchorRoleId":"{{_admin.Id}}","placement":"Below","respacedRoleIds":[],"authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -271,10 +269,8 @@ public class RolePlacementServiceTests : IDisposable
             new SetRolePositionInput(null, RolePlacement.NoAuthority), _callerId);
 
         Assert.Equal(0, result.Value.Rank);
-        await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
-            support.Id,
-            """{"role":"Support","rank":0,"previousRank":150,"anchorRoleId":null,"placement":"NoAuthority","respacedRoleIds":[],"authorityScope":"platform"}""",
-            CancellationToken.None);
+        await AssertCommittedAuditAsync(support.Id,
+            """{"role":"Support","rank":0,"previousRank":150,"anchorRoleId":null,"placement":"NoAuthority","respacedRoleIds":[],"authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -296,13 +292,10 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal(150, storedLower.Rank);
         Assert.NotEqual(lowerStamp, storedLower.ConcurrencyStamp);
         Assert.Equal(152, (await StoredRoleAsync(upper.Id)).Rank);
-        await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
-            auditor.Id,
-            $$"""{"role":"Auditor","rank":151,"previousRank":0,"anchorRoleId":"{{upper.Id}}","placement":"Below","respacedRoleIds":["{{lower.Id}}"],"authorityScope":"platform"}""",
-            CancellationToken.None);
-        await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
-            lower.Id, $$"""{"role":"Lower","rank":150,"previousRank":151,"respacedFor":"{{auditor.Id}}","authorityScope":"platform"}""",
-            CancellationToken.None);
+        await AssertCommittedAuditAsync(auditor.Id,
+            $$"""{"role":"Auditor","rank":151,"previousRank":0,"anchorRoleId":"{{upper.Id}}","placement":"Below","respacedRoleIds":["{{lower.Id}}"],"authorityScope":"platform"}""");
+        await AssertCommittedAuditAsync(lower.Id,
+            $$"""{"role":"Lower","rank":150,"previousRank":151,"respacedFor":"{{auditor.Id}}","authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -320,10 +313,8 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal(151, result.Value.Rank);
         Assert.Equal([helpdesk.Id], result.Value.RespacedRoleIds);
         Assert.Equal(150, (await StoredRoleAsync(helpdesk.Id)).Rank);
-        await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
-            support.Id,
-            $$"""{"role":"Support","rank":151,"previousRank":151,"anchorRoleId":"{{helpdesk.Id}}","placement":"Above","respacedRoleIds":["{{helpdesk.Id}}"],"authorityScope":"platform"}""",
-            CancellationToken.None);
+        await AssertCommittedAuditAsync(support.Id,
+            $$"""{"role":"Support","rank":151,"previousRank":151,"anchorRoleId":"{{helpdesk.Id}}","placement":"Above","respacedRoleIds":["{{helpdesk.Id}}"],"authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -339,7 +330,7 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal(150, result.Value.Rank);
         Assert.Empty(result.Value.RespacedRoleIds);
         Assert.Equal(stamp, (await StoredRoleAsync(support.Id)).ConcurrencyStamp);
-        Assert.Empty(_auditService.ReceivedCalls());
+        await AssertNothingAuditedAsync();
     }
 
     [Fact]
@@ -399,7 +390,7 @@ public class RolePlacementServiceTests : IDisposable
 
         var stored = await StoredRoleAsync(_legacyCustom.Id);
         Assert.Equal((175, stamp), (stored.Rank, stored.ConcurrencyStamp));
-        Assert.Empty(_auditService.ReceivedCalls());
+        await AssertNothingAuditedAsync();
     }
 
     [Fact]
@@ -492,7 +483,7 @@ public class RolePlacementServiceTests : IDisposable
         AssertRefused(result, ErrorMessages.Roles.PositionConflict, ErrorType.Validation);
         Assert.Equal(3, _concurrentRoleWrites.Saves);
         Assert.Equal(0, (await StoredRoleAsync(auditor.Id)).Rank);
-        Assert.Empty(_auditService.ReceivedCalls());
+        await AssertNothingAuditedAsync();
     }
 
     [Fact]
@@ -606,6 +597,28 @@ public class RolePlacementServiceTests : IDisposable
 
     #region Fixture
 
+    /// <summary>
+    /// Asserts one <see cref="AuditActions.AdminUpdateRole"/> event committed with the move for the role, by the
+    /// caller, with the exact metadata. Placement events commit with the move, never after it.
+    /// </summary>
+    private async Task AssertCommittedAuditAsync(Guid roleId, string expectedMetadata)
+    {
+        await using var verify = TestDbContextFactory.Create(_databaseName, _databaseRoot);
+        var auditEvent = Assert.Single(await verify.AuditEvents.AsNoTracking()
+            .Where(e => e.TargetEntityId == roleId).ToListAsync());
+        Assert.Equal((AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role, expectedMetadata),
+            (auditEvent.Action, auditEvent.UserId, auditEvent.TargetEntityType, auditEvent.Metadata));
+        Assert.Empty(_auditService.ReceivedCalls());
+    }
+
+    /// <summary>Asserts that no audit event was logged or committed.</summary>
+    private async Task AssertNothingAuditedAsync()
+    {
+        await using var verify = TestDbContextFactory.Create(_databaseName, _databaseRoot);
+        Assert.Empty(await verify.AuditEvents.AsNoTracking().ToListAsync());
+        Assert.Empty(_auditService.ReceivedCalls());
+    }
+
     /// <summary>Adds a custom platform role at the given rank with the given stored permissions.</summary>
     private ApplicationRole AddRole(string name, int rank, params string[] permissions)
     {
@@ -668,8 +681,8 @@ public class RolePlacementServiceTests : IDisposable
 
     private RoleManagementService CreateService() =>
         new(CreateRoleManager(_dbContext), _dbContext, Substitute.For<HybridCache>(), _auditService,
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext)),
-            new RoleAuthorityResolver(_dbContext), Substitute.For<ILogger<RoleManagementService>>());
+            new PermissionEscalationGuard(),
+            new RoleAuthorityResolver(_dbContext), TimeProvider.System, Substitute.For<ILogger<RoleManagementService>>());
 
     private static RoleManager<ApplicationRole> CreateRoleManager(MyProjectDbContext context) => new(
         new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(context),

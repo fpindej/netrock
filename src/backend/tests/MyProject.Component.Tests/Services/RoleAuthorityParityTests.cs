@@ -298,9 +298,9 @@ public class RoleAuthorityParityTests : IDisposable
     public async Task EscalationGuard_HoldsOnlyPlatformGrants(string callerSet, string[] required, bool allowed)
     {
         var caller = CreateUser(callerSet);
-        var sut = new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext));
+        var authority = await new RoleAuthorityResolver(_dbContext).ResolvePlatformAsync(caller.Id);
 
-        var result = await sut.EnsureCallerHoldsAllAsync(caller.Id, required,
+        var result = new PermissionEscalationGuard().EnsureCallerHoldsAll(authority, required,
             ErrorMessages.Roles.CannotGrantUnheldPermission);
 
         Assert.Equal(allowed, result.IsSuccess);
