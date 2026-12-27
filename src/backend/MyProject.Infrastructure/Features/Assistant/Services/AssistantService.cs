@@ -132,7 +132,8 @@ internal sealed class AssistantService(
 
         if (turnedOff || !inScope() || !await IsStillOnAsync(cancellationToken))
         {
-            logger.LogInformation("Assistant was turned off while a question was in flight, answer stopped");
+            // Neutral on purpose: the switch, the connection, the member's grant or a failed recheck can stop it.
+            logger.LogInformation("Assistant answer withdrawn because a recheck did not confirm the request");
             return NotAvailable();
         }
 
@@ -273,7 +274,8 @@ internal sealed class AssistantService(
         catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
         {
             token.ThrowIfCancellationRequested();
-            logger.LogError(ex, "Failed to recheck the assistant switch, answer stopped");
+            // Only the type: database and provider exception messages can carry request details.
+            logger.LogError("Assistant recheck failed ({ExceptionType}), answer withdrawn", ex.GetType().Name);
             return false;
         }
     }

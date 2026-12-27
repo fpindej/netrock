@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity;
@@ -396,6 +397,14 @@ public sealed class AssistantServiceTests : IDisposable
 
         Assert.Single(_provider.Prompts);
         Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        var failure = Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.Contains(nameof(InvalidOperationException), failure.Message, StringComparison.Ordinal);
+        Assert.All(_logger.Entries, e =>
+        {
+            Assert.Null(e.Exception);
+            Assert.DoesNotContain("synthetic read failure", e.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("turned off", e.Message, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     [Fact]
