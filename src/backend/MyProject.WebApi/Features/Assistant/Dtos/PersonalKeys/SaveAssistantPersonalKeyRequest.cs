@@ -1,7 +1,7 @@
 namespace MyProject.WebApi.Features.Assistant.Dtos.PersonalKeys;
 
 /// <summary>One write-only personal key for a server-approved provider.</summary>
-public sealed class SaveAssistantPersonalKeyRequest
+public class SaveAssistantPersonalKeyRequest
 {
     /// <summary>Provider name from the server catalog, never a URL.</summary>
     public required string Provider { get; init; }

@@ -49,8 +49,8 @@ public class AssignRoleReRankRaceTests : IDisposable
         _assignContext = TestDbContextFactory.Create(_databaseName, _databaseRoot);
         _reRankContext = TestDbContextFactory.Create(_databaseName, _databaseRoot);
 
-        TestRoles.SeedAssigned(_assignContext, _callerId, AppRoles.Admin);
-        var role = TestRoles.Create(RoleName);
+        TestRoles.SeedPlatformAssigned(_assignContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.AssignRoles);
+        var role = TestRoles.CreatePlatform(RoleName);
         _roleId = role.Id;
         _assignContext.Roles.Add(role);
         _assignContext.Users.Add(new ApplicationUser
@@ -201,7 +201,7 @@ public class AssignRoleReRankRaceTests : IDisposable
             CreateUserManager(context), roleManager ?? CreateRoleManager(context), context,
             Substitute.For<HybridCache>(), timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(context, timeProvider, authOptions), Substitute.For<IAuditService>(),
-            new RoleAuthorityResolver(context), new SingleTenantContext(),
+            new RoleAuthorityResolver(context),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(), authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),

@@ -10,7 +10,7 @@
 import * as m from '#lib/paraglide/messages';
 import { getLocale } from '#lib/paraglide/runtime';
 import type { AdminRole, CallerRoleAuthority, RoleLockReason } from '#lib/types';
-import { isPlatformScope } from './roles';
+import { isPlatformScoped } from './roles';
 
 /** A role's permissions under one category, such as `users` with `view` and `manage`. */
 export interface PermissionsByCategory {
@@ -19,13 +19,13 @@ export interface PermissionsByCategory {
 }
 
 /**
- * Groups permission values by the part before the first dot (`users.view` goes to `users`),
+ * Groups permission values by the part before the last dot (`platform.users.view` goes to `platform.users`),
  * in the order they first appear. Underscores in an action read as spaces.
  */
 export function groupPermissions(permissions: string[]): PermissionsByCategory[] {
 	const groups = new Map<string, string[]>();
 	for (const permission of permissions) {
-		const dotIndex = permission.indexOf('.');
+		const dotIndex = permission.lastIndexOf('.');
 		const category = dotIndex > 0 ? permission.slice(0, dotIndex) : permission;
 		const action = dotIndex > 0 ? permission.slice(dotIndex + 1) : permission;
 		const actions = groups.get(category) ?? [];
@@ -40,7 +40,7 @@ export type RoleStatus = 'canManage' | 'viewOnly' | 'locked';
 
 /**
  * The status pill of a role: `canManage` from the server flag, `viewOnly` when the only thing
- * missing is the `roles.manage` permission, and `locked` for every other reason, including a
+ * missing is the `platform.roles.manage` permission, and `locked` for every other reason, including a
  * reason this client does not know yet (the lock reasons are an open set).
  */
 export function getRoleStatus(role: AdminRole): RoleStatus {
@@ -134,7 +134,7 @@ export interface RoleDetailStatus {
 }
 
 /**
- * The role detail status pill. A caller whose session lacks `roles.manage` only views, whatever
+ * The role detail status pill. A caller whose session lacks `platform.roles.manage` only views, whatever
  * the server flags say, and the reason says so; otherwise the pill and its reason are the ones
  * the roles page shows for the role.
  */
@@ -158,11 +158,9 @@ export type RoleLevel = AdminRole[];
  * page can show order without numbers; every lock still comes from the server flags.
  */
 export interface RoleLadderLevels {
-	/** Platform scope levels, highest first. */
+	/** Platform levels above No authority, highest first. */
 	platform: RoleLevel[];
-	/** Tenant scope levels above No authority, highest first. */
-	tenant: RoleLevel[];
-	/** The tenant roles at rank 0: the No authority level, always shown last, even when empty. */
+	/** Rank zero, always shown last, even when empty. */
 	noAuthority: AdminRole[];
 }
 
@@ -177,49 +175,26 @@ export function groupRolesIntoLevels(roles: AdminRole[]): RoleLevel[] {
 	return [...levels].sort(([a], [b]) => b - a).map(([, level]) => level);
 }
 
-/** Splits the roles list into the ladder's platform levels, tenant levels and No authority. */
+/** Only platform roles participate in the account administration ladder. */
 export function getRoleLadderLevels(roles: AdminRole[]): RoleLadderLevels {
-	const platform = roles.filter((role) => isPlatformScope(role.scope));
-	const tenant = roles.filter((role) => !isPlatformScope(role.scope));
+	const platform = roles.filter(isPlatformScoped);
 	return {
-		platform: groupRolesIntoLevels(platform),
-		tenant: groupRolesIntoLevels(tenant.filter((role) => role.rank > 0)),
-		noAuthority: tenant.filter((role) => role.rank <= 0)
+		platform: groupRolesIntoLevels(platform.filter((role) => role.rank > 0)),
+		noAuthority: platform.filter((role) => role.rank <= 0)
 	};
 }
 
-/**
- * Where the "You are here" marker sits: after `index` levels of a section, or after the No
- * authority level for a caller without authority.
- */
+/** The marker follows the entire caller level, including ties. */
 export type YouAreHerePlacement =
-	{ section: 'platform' | 'tenant'; index: number } | { section: 'noAuthority' };
+	{ section: 'platform'; index: number } | { section: 'noAuthority' };
 
-/** The rank of a level (every role on it shares one). */
-function levelRank(level: RoleLevel): number {
-	return level[0]?.rank ?? 0;
-}
-
-/** The number of leading levels at or above `rank`. */
-function countLevelsAtOrAbove(levels: RoleLevel[], rank: number): number {
-	return levels.findLastIndex((level) => levelRank(level) >= rank) + 1;
-}
-
-/**
- * Places the "You are here" marker right after the caller's level, so every role above it is one
- * the caller cannot manage by rank and a tie is never split. A caller as high as a platform role
- * gets it in the platform section, a caller without authority after the No authority level, and
- * everyone else in the tenant section.
- */
 export function getYouAreHerePlacement(
 	levels: RoleLadderLevels,
 	callerRank: number
 ): YouAreHerePlacement {
 	if (callerRank <= 0) return { section: 'noAuthority' };
-	const reachesPlatform = levels.platform.some((level) => levelRank(level) <= callerRank);
-	return reachesPlatform
-		? { section: 'platform', index: countLevelsAtOrAbove(levels.platform, callerRank) }
-		: { section: 'tenant', index: countLevelsAtOrAbove(levels.tenant, callerRank) };
+	const index = levels.platform.findLastIndex((level) => (level[0]?.rank ?? 0) >= callerRank) + 1;
+	return { section: 'platform', index };
 }
 
 /**
@@ -232,7 +207,9 @@ export function getCallerPinRank(
 	authority: CallerRoleAuthority | null | undefined
 ): number | undefined {
 	if (authority) return authority.rank;
-	const heldRanks = roles.filter((role) => role.heldByCaller).map((role) => role.rank);
+	const heldRanks = roles
+		.filter((role) => isPlatformScoped(role) && role.heldByCaller)
+		.map((role) => role.rank);
 	return heldRanks.length > 0 ? Math.max(...heldRanks) : undefined;
 }
 
@@ -244,25 +221,7 @@ export function isCallerRankRole(
 	return role.heldByCaller && pinRank !== undefined && role.rank === pinRank;
 }
 
-/**
- * Whether the roles page offers Move for a role: a custom tenant role the server says the caller
- * can manage. System and platform roles keep a fixed level. The server checks every place again.
- */
+/** Only manageable custom platform roles may move. The server checks every place again. */
 export function canMoveRole(role: AdminRole): boolean {
-	return role.canManage && !role.isSystem && !isPlatformScope(role.scope);
-}
-
-/**
- * Whether a role shows the "Fixed level · roles can join it" hint: a built-in tenant role below
- * the caller, so the Move dialog can offer its level. A built-in role on the caller's level or
- * above keeps a fixed level too, but the caller can never move a role there, so the hint would
- * promise a place the dialog does not offer.
- */
-export function showsFixedLevelHint(role: AdminRole): boolean {
-	return (
-		role.isSystem &&
-		!isPlatformScope(role.scope) &&
-		role.lockReason !== 'RankAboveCaller' &&
-		role.lockReason !== 'RankEqualsCaller'
-	);
+	return role.canManage && !role.isSystem && isPlatformScoped(role);
 }

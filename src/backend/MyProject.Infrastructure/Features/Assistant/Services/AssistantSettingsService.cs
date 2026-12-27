@@ -1,8 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MyProject.Application.Cryptography;
-using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -24,7 +22,7 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// Stores the runtime assistant switch in the database. Every read goes to the database (no cache),
 /// so a change takes effect on the next request on every API instance.
 /// </summary>
-internal sealed class AssistantSettingsService(
+internal sealed partial class AssistantSettingsService(
     MyProjectDbContext dbContext,
     IOptions<AssistantOptions> options,
     IAuditService auditService,
@@ -32,12 +30,11 @@ internal sealed class AssistantSettingsService(
     AssistantConnection connection,
     [FromKeyedServices(AssistantOptions.SectionName)] ISecretEncryptionService encryption,
     IMemoryCache cache,
-    IUserContext user,
     ITenantContext tenant,
     ILogger<AssistantSettingsService> logger,
     AssistantPersonalKeyService? personalKeys = null,
-    IOptions<AssistantHistoryOptions>? historyOptions = null,
-    IServiceProviderIsService? services = null) : IAssistantSettingsService
+    WorkspaceAssistantAccess? workspace = null,
+    PlatformAssistantAccess? platform = null) : IAssistantSettingsService
 {
     private const int MaxWriteAttempts = 3;
 
@@ -88,18 +85,19 @@ internal sealed class AssistantSettingsService(
     /// <inheritdoc />
     public async Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct)
     {
-        var row = options.Value.Enabled ? await TryReadAsync(ct) : null;
-        if (row is not { IsEnabled: true })
-        {
-            return new AssistantStatusOutput(false, null);
-        }
+        var unavailable = new AssistantStatusOutput(false, null);
+        return tenant.Current.Kind != TenantScopeKind.Tenant || workspace is null ? unavailable
+            : await workspace.ReadAsync(unavailable, StatusAsync, ct);
+    }
 
+    private async Task<AssistantStatusOutput> StatusAsync(WorkspaceAssistantGrant grant, CancellationToken ct)
+    {
+        var row = grant.Deployment;
         var models = new Dictionary<string, string[]>();
         var personal = new Dictionary<string, string[]>();
-        var allowPersonal = options.Value.PersonalKeysOn(row.PersonalKeysEnabled) && user.HasPermission(AppPermissions.Assistant.PersonalKeys);
         foreach (var (name, destination) in options.Value.Catalog())
         {
-            var allowed = destination.Models.Where(model => destination.CanUse(model, user)).ToArray();
+            var allowed = destination.Models.Where(model => destination.RequiredGrants(model).All(grant.Allows)).ToArray();
             if (allowed.Length == 0)
             {
                 continue;
@@ -112,11 +110,12 @@ internal sealed class AssistantSettingsService(
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
                 return Resolve(row, name, allowed[0]).IsConfigured;
             });
-            if (valid)
+            var shared = allowed.Where(model => grant.AllowsShared(destination, model)).ToArray();
+            if (valid && shared.Length > 0)
             {
-                models[name] = allowed;
+                models[name] = shared;
             }
-            if (allowPersonal)
+            if (grant.PersonalKeys)
             {
                 personal[name] = allowed;
             }
@@ -133,22 +132,33 @@ internal sealed class AssistantSettingsService(
         var selected = row.Model ?? options.Value.Model;
         var model = provider == preferred && choices.Contains(selected) ? selected : choices[0];
         var today = Today;
-        var used = await dbContext.Set<AssistantUsage>().AsNoTracking()
-            .Where(x => x.Id == user.UserId && x.Day == today).Select(x => x.Requests).SingleOrDefaultAsync(ct);
-        var tools = options.Value.AllowTools && user.HasPermission(AppPermissions.Assistant.Tools)
-            && user.HasPermission(AppPermissions.Jobs.View)
-            && services?.IsService(typeof(MyProject.Application.Features.Jobs.IJobManagementService)) == true;
+        var global = await dbContext.Set<AssistantUsage>().AsNoTracking()
+            .Where(x => (x.Id == grant.UserId || x.Id == Guid.Empty) && x.Day == today)
+            .ToDictionaryAsync(x => x.Id, x => x.Requests, ct);
+        var used = global.GetValueOrDefault(grant.UserId);
+        var sharedLimitReached = global.GetValueOrDefault(Guid.Empty) >= row.DeploymentLimit;
+        var userLimit = row.UserLimit;
+        // Report the tighter remaining personal budget. Never disclose another member's usage.
+        var local = await dbContext.Set<AssistantWorkspaceUsage>().AsNoTracking()
+            .Where(x => x.TenantId == grant.TenantId && (x.AccountId == grant.UserId || x.AccountId == Guid.Empty)
+                && x.Day == today)
+            .ToDictionaryAsync(x => x.AccountId, x => x.Requests, ct);
+        sharedLimitReached |= local.GetValueOrDefault(Guid.Empty) >= grant.WorkspaceLimit;
+        var localUsed = local.GetValueOrDefault(grant.UserId);
+        if (grant.MemberLimit - localUsed < userLimit - used)
+        {
+            (used, userLimit) = (localUsed, grant.MemberLimit);
+        }
         return new AssistantStatusOutput(true, model)
         {
             Provider = provider,
             Models = models,
             PersonalModels = personal,
-            ToolsEnabled = tools,
-            ActionsEnabled = tools && options.Value.AllowActions && user.HasPermission(AppPermissions.Assistant.Actions)
-                && user.HasPermission(AppPermissions.Jobs.Manage),
+            MembershipId = grant.MembershipId,
+            SharedLimitReached = sharedLimitReached,
             UsedToday = used,
-            UserLimit = row.UserLimit,
-            HistoryEnabled = historyOptions?.Value.Enabled == true && user.HasPermission(AppPermissions.Assistant.History)
+            UserLimit = userLimit,
+            HistoryEnabled = grant.History
         };
     }
 
@@ -254,10 +264,15 @@ internal sealed class AssistantSettingsService(
     /// <inheritdoc />
     public async Task<bool> IsTurnedOnAsync(CancellationToken cancellationToken)
     {
+        if (tenant.Current.Kind == TenantScopeKind.Tenant || connection.Workspace is not null)
+        {
+            return await IsWorkspaceConnectionCurrentAsync(cancellationToken);
+        }
+
+        // Outside a workspace only the platform connection test runs, and it never uses a personal key.
         var row = await TryReadAsync(cancellationToken);
-        return row is { IsEnabled: true } && (connection.Revision is null || row.ConnectionRevision == connection.Revision)
-            && (connection.PersonalKeyRevision is not Guid revision
-                || (personalKeys is not null && connection.Provider is string name && await personalKeys.IsCurrentAsync(name, revision, cancellationToken)));
+        return row is { IsEnabled: true } && connection.PersonalKeyRevision is null
+            && (connection.Revision is null || row.ConnectionRevision == connection.Revision);
     }
 
     /// <inheritdoc />
@@ -378,100 +393,12 @@ internal sealed class AssistantSettingsService(
     }
 
     /// <inheritdoc />
-    public Task<Result> ReserveAsync(CancellationToken ct) => ReserveCoreAsync(null, ct);
-
-    /// <inheritdoc />
-    public Task<Result> ReserveAsync(AssistantQuestionInput question, CancellationToken ct) => ReserveCoreAsync(question, ct);
-
-    private async Task<Result> ReserveCoreAsync(AssistantQuestionInput? question, CancellationToken ct)
+    public async Task<Result> ReserveAsync(AssistantQuestionInput question, CancellationToken ct)
     {
         connection.PersonalKeyRevision = null;
         connection.Settings = null;
-        if (tenant.Current.Kind != TenantScopeKind.SingleTenant || user.UserId is not Guid id || id == Guid.Empty)
-        {
-            return Unavailable();
-        }
-
-        for (var attempt = 0; attempt < MaxWriteAttempts; attempt++)
-        {
-            var setting = await TryReadAsync(ct);
-            var name = question?.Provider ?? setting?.Provider ?? AssistantOptions.DefaultProvider;
-            var model = question?.Model ?? setting?.Model ?? options.Value.Model;
-            if (setting is not { IsEnabled: true } || !options.Value.Enabled ||
-                (question is not null && (question.Provider is null || question.Model is null)) ||
-                !options.Value.Catalog().TryGetValue(name, out var destination) || !destination.CanUse(model, user))
-            {
-                return Unavailable();
-            }
-
-            string? personalKey = null;
-            if (question?.PersonalKeyRevision is Guid revision)
-            {
-                if (personalKeys is null || (personalKey = await personalKeys.ResolveAsync(name, model, revision, ct)) is null)
-                {
-                    return Unavailable();
-                }
-            }
-
-            var settings = Resolve(setting, name, model, personalKey);
-            if (!settings.IsConfigured)
-            {
-                return Unavailable();
-            }
-
-            var day = Today;
-            var rows = await dbContext.Set<AssistantUsage>().Where(x => x.Id == id || x.Id == Guid.Empty)
-                .ToListAsync(ct);
-            var total = Counter(rows, Guid.Empty, day);
-            var personal = Counter(rows, id, day);
-            if (total.Requests >= setting.DeploymentLimit || personal.Requests >= setting.UserLimit)
-            {
-                return Result.Failure(ErrorMessages.Assistant.QuotaExceeded, ErrorType.Validation);
-            }
-
-            // One transactional save. A competing insert or version change forces a fresh read of both.
-            foreach (var counter in new[] { total, personal })
-            {
-                counter.Requests++;
-                counter.Revision = Guid.NewGuid();
-                if (dbContext.Entry(counter).State == EntityState.Detached)
-                {
-                    dbContext.Add(counter);
-                }
-            }
-
-            try
-            {
-                await dbContext.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateException ex) when (IsConflict(ex))
-            {
-                dbContext.Entry(total).State = EntityState.Detached;
-                dbContext.Entry(personal).State = EntityState.Detached;
-                continue;
-            }
-
-            connection.Provider = name;
-            connection.PersonalKeyRevision = question?.PersonalKeyRevision;
-            connection.Revision = setting.ConnectionRevision;
-            // Bound audit volume to first use, halfway and exhaustion per stable daily limit.
-            if (total.Requests == 1 || total.Requests == setting.DeploymentLimit / 2 || total.Requests == setting.DeploymentLimit)
-            {
-                await auditService.LogAsync(AuditActions.AssistantUsage,
-                    metadata: JsonSerializer.Serialize(new { day, requests = total.Requests, authorityScope = AuditAuthorityScopes.Platform }),
-                    ct: CancellationToken.None);
-            }
-            if (!await IsTurnedOnAsync(ct))
-            {
-                return Unavailable();
-            }
-
-            connection.Settings = settings;
-            return Result.Success();
-        }
-
-        logger.LogInformation("Assistant quota reservation deferred after concurrent writes");
-        return Result.Failure(ErrorMessages.Assistant.ReservationConflict, ErrorType.Conflict);
+        connection.Workspace = null;
+        return tenant.Current.Kind == TenantScopeKind.Tenant ? await ReserveWorkspaceAsync(question, ct) : Unavailable();
     }
 
     private static Result ConfigurationConflict() =>
@@ -479,17 +406,6 @@ internal sealed class AssistantSettingsService(
 
     private static bool IsConflict(DbUpdateException ex) => ex is DbUpdateConcurrencyException
         || ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
-
-    private static AssistantUsage Counter(List<AssistantUsage> rows, Guid id, DateOnly day)
-    {
-        var counter = rows.SingleOrDefault(x => x.Id == id) ?? new AssistantUsage { Id = id, UserId = id == Guid.Empty ? null : id };
-        if (counter.Day != day)
-        {
-            counter.Day = day;
-            counter.Requests = 0;
-        }
-        return counter;
-    }
 
     private static Result Unavailable() => Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
 

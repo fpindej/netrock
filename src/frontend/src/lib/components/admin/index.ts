@@ -1,4 +1,5 @@
 export { default as UserTable } from './UserTable.svelte';
+export { default as OperatorRecoveryCard } from './OperatorRecoveryCard.svelte';
 export { default as UserDetailCards } from './UserDetailCards.svelte';
 export { default as RoleLadder } from './RoleLadder.svelte';
 export { default as RoleAuthorityBanner } from './RoleAuthorityBanner.svelte';

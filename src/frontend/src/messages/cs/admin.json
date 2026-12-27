@@ -1,21 +1,17 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-
 	"meta_adminUsers_title": "Uživatelé",
 	"meta_adminUsers_description": "Správa uživatelských účtů.",
 	"meta_adminUserDetail_title": "Detail uživatele",
 	"meta_adminUserDetail_description": "Zobrazení a správa detailů uživatelského účtu.",
 	"meta_adminRoles_title": "Role",
 	"meta_adminRoles_description": "Zobrazení rolí a přiřazených uživatelů.",
-
 	"nav_admin": "Administrace",
 	"nav_adminUsers": "Uživatelé",
 	"nav_adminRoles": "Role",
 	"nav_platform": "Platforma",
-
 	"commandPalette_admin": "Administrace",
 	"commandPalette_platform": "Platforma",
-
 	"admin_pagination_label": "Stránkování",
 	"admin_pagination_previous": "Předchozí",
 	"admin_pagination_next": "Další",
@@ -56,7 +52,6 @@
 	"admin_users_inviteLastNamePlaceholder": "Nepovinné",
 	"admin_users_inviteSuccess": "Účet byl vytvořen a odeslání pozvánky bylo vyžádáno",
 	"admin_users_inviteError": "Nepodařilo se pozvat uživatele",
-
 	"admin_userDetail_accountInfo": "Informace o účtu",
 	"admin_userDetail_accountInfoDescription": "Detaily a stav uživatelského účtu.",
 	"admin_userDetail_userId": "ID uživatele",
@@ -89,6 +84,18 @@
 	"admin_userDetail_lockError": "Nepodařilo se zamknout uživatelský účet",
 	"admin_userDetail_lockLastSuperuser": "Po zamknutí tohoto účtu by nezůstal žádný dostupný správce platformy.",
 	"admin_userDetail_operatorRecovery": "Tento účet vyžaduje obnovení přístupu správce platformy. Pokud je přihlášení dočasně zablokované po neúspěšných pokusech, počkejte a zkuste to znovu.",
+	"admin_userDetail_recoverOperator": "Obnovit přístup správce",
+	"admin_userDetail_recoveryTitle": "Přístup k platformě",
+	"admin_userDetail_recoveryLocked": "Přihlášení bylo zablokováno dne {date}.",
+	"admin_userDetail_recoveryConfirm": "Obnovit přístup k platformě pro uživatele {name}?",
+	"admin_userDetail_recoveryDescription": "Uživatel se bude muset znovu přihlásit. Předchozí relace zůstanou zneplatněné a vlastnictví pracovních prostorů zůstane pozastavené. Akce se zaznamená do protokolu auditu.",
+	"admin_userDetail_recoverySuccess": "Přístup k platformě byl obnoven. Správce se může znovu přihlásit.",
+	"admin_userDetail_recoveryFailed": "Přístup k platformě se nepodařilo obnovit. Před dalším pokusem ověřte stav uzamčení.",
+	"admin_userDetail_recoveryUnavailable": "Možnosti obnovení se nepodařilo ověřit. Načtěte stránku znovu. Pokud obnovení stále není dostupné, požádejte správce nasazení o kontrolu záznamu uzamčení.",
+	"admin_userDetail_recoverySignIn": "Pro obnovení přístupu správce se odhlaste, přihlaste se pomocí hesla a do 15 minut se sem vraťte.",
+	"admin_userDetail_recoveryIneligible": "Přístup může obnovit jen jiný aktivní a ověřený správce platformy.",
+	"admin_userDetail_recoveryChanged": "Toto uzamčení již není aktuální. Před dalším pokusem zkontrolujte účet.",
+	"admin_userDetail_recoverySelf": "Váš přístup musí obnovit jiný správce.",
 	"admin_userDetail_unlockSuccess": "Uživatelský účet byl odemčen",
 	"admin_userDetail_unlockError": "Nepodařilo se odemknout uživatelský účet",
 	"admin_userDetail_lockConfirmTitle": "Zamknout uživatelský účet",
@@ -155,7 +162,7 @@
 	"admin_userDetail_canAssign": "Lze přiřadit",
 	"admin_userDetail_assignmentUnavailable": "Nepodařilo se načíst, co můžete s tímto uživatelem dělat. Akce s rolemi a účtem jsou dočasně nedostupné.",
 	"admin_userDetail_needsVerifiedEmail": "Vyžaduje ověřený e-mail",
-	"admin_userDetail_reasonAssignRolesNotHeld": "Ke změně rolí je potřeba users.assign_roles",
+	"admin_userDetail_reasonAssignRolesNotHeld": "Ke změně rolí je potřeba platform.users.assign_roles",
 	"admin_userDetail_reasonSelf": "Vlastní role měnit nemůžete",
 	"admin_userDetail_reasonTargetNotOutranked": "Tento uživatel nemá nižší úroveň než vy",
 	"admin_userDetail_noAssignableRoles": "Žádné role, které můžete přiřadit",
@@ -173,11 +180,9 @@
 	"admin_userDetail_resetConfirmDescription": "Odeslat uživateli {name} odkaz pro nastavení nového hesla?",
 	"admin_userDetail_resetSuccess": "Odeslání e-mailu pro reset hesla bylo vyžádáno",
 	"admin_userDetail_resetError": "Nepodařilo se odeslat e-mail pro reset hesla",
-
 	"admin_pii_masked": "Skryto",
 	"admin_pii_maskedTooltip": "Nemáte oprávnění k zobrazení osobních údajů",
 	"admin_pii_emailMasked": "E-mail skryt",
-
 	"admin_roles_title": "Role",
 	"admin_roles_description": "Seřazeno podle úrovně od nejvyšší. Role může spravovat role a uživatele na úrovních pod ní.",
 	"admin_roles_name": "Role",
@@ -225,15 +230,11 @@
 			}
 		}
 	],
-	"admin_roles_viewOnlyBanner": "Role můžete zobrazit, ale ne měnit: ke změnám je potřeba oprávnění roles.manage.",
+	"admin_roles_viewOnlyBanner": "Role můžete zobrazit, ale ne měnit: ke změnám je potřeba oprávnění platform.roles.manage.",
 	"admin_roles_legendYourLevel": "Vaše úroveň",
 	"admin_roles_platformScope": "Platformní rozsah",
-	"admin_roles_platformScopeHint": "Platformní role mají vždy vyšší úroveň než všechny role tenanta.",
-	"admin_roles_tenantScope": "Rozsah tenanta",
-	"admin_roles_tenantScopeHint": "Vestavěné role mají pevnou úroveň. Vlastní role se mohou k úrovni připojit, nebo stát mezi dvěma.",
+	"admin_roles_platformScopeHint": "Vestavěné role mají pevnou úroveň. Vlastní role můžete přesouvat pod svou úrovní.",
 	"admin_roles_platformLadderLabel": "Role platformního rozsahu, od nejvyšší úrovně",
-	"admin_roles_tenantLadderLabel": "Role rozsahu tenanta, od nejvyšší úrovně",
-	"admin_roles_scopeBoundary": "Hranice platformy a tenanta",
 	"admin_roles_custom": "Vlastní",
 	"admin_roles_youHoldThis": "Tuto roli máte",
 	"admin_roles_canManage": "Můžete měnit",
@@ -244,7 +245,7 @@
 	"admin_roles_reasonHeld": "Vaše úroveň - jen popis",
 	"admin_roles_reasonPermissionsNotHeld": "Uděluje {permissions}, které nemáte",
 	"admin_roles_reasonPermissionsNotHeldGeneric": "Uděluje oprávnění, která nemáte",
-	"admin_roles_reasonRolesManageNotHeld": "Ke změně rolí je potřeba roles.manage",
+	"admin_roles_reasonRolesManageNotHeld": "Ke změně rolí je potřeba platform.roles.manage",
 	"admin_roles_reasonSystemPermissionsOnly": "Jen oprávnění - systémová role",
 	"admin_roles_moreCount": [
 		{
@@ -260,11 +261,10 @@
 	],
 	"admin_roles_youAreHere": "Jste zde.",
 	"admin_roles_youAreHereBody": "Vše nad touto čarou je pro vás uzamčeno. Pod ní můžete měnit role, které udělují jen oprávnění, jež máte, a uživatele, jejichž nejvyšší role je pod vaší úrovní.",
-	"admin_roles_youAreHereBodyViewOnly": "Role pod touto čarou jsou pod vaší úrovní. K jejich změně je potřeba oprávnění roles.manage.",
+	"admin_roles_youAreHereBodyViewOnly": "Role pod touto čarou jsou pod vaší úrovní. K jejich změně je potřeba oprávnění platform.roles.manage.",
 	"admin_roles_youAreHereBodyNoAuthority": "Jste na úrovni Bez pravomoci, proto jsou pro vás všechny role uzamčeny.",
 	"admin_roles_you": "Vy",
 	"admin_roles_sameLevel": "Stejná úroveň: žádná z rolí nemá přednost před druhou.",
-	"admin_roles_fixedLevel": "Pevná úroveň · role se k ní mohou připojit",
 	"admin_roles_noAuthority": "Bez pravomoci",
 	"admin_roles_noAuthorityStart": "Zde začínají nové role",
 	"admin_roles_noAuthorityBody": "Role zde udělují oprávnění, ale nemají přednost před nikým.",
@@ -274,7 +274,7 @@
 	"admin_roles_ruleStrictlyHigher": "Uživatele nebo roli můžete spravovat jen tehdy, když je vaše úroveň nad jejich.",
 	"admin_roles_ruleHoldPermissions": "Ke správě role musíte mít i všechna oprávnění, která uděluje.",
 	"admin_roles_ruleFixedLevels": "Vestavěné role mají pevnou úroveň. Vlastní role se mohou k úrovni připojit, nebo stát mezi dvěma, vždy pod vaší vlastní. Nové role začínají v úrovni Bez pravomoci.",
-	"admin_roles_rulePlatform": "Platformní role jsou vždy nad rolemi tenanta.",
+	"admin_roles_rulePlatform": "Platformní role neudělují přístup do pracovních prostorů.",
 	"admin_roles_openRole": "Otevřít roli",
 	"admin_roles_viewRole": "Zobrazit roli",
 	"admin_roles_openRoleNamed": "Otevřít roli {name}, {status}",
@@ -303,7 +303,7 @@
 	"admin_roles_placementGapAbove": "nad {roles}",
 	"admin_roles_placementGapBelow": "pod {roles}",
 	"admin_roles_placementCurrent": "(současné místo)",
-	"admin_roles_placementReasonSystemRoleFixed": "Systémové a platformní role mají pevnou úroveň",
+	"admin_roles_placementReasonSystemRoleFixed": "Systémové role mají pevnou úroveň",
 	"admin_roles_placementReasonRoleAtOrAboveYou": "Tato role je na vaší úrovni nebo výš",
 	"admin_roles_placementReasonAtOrAboveYou": "Vaše úroveň nebo výš",
 	"admin_roles_placementReasonHoldersNotVerified": "Všichni uživatelé s touto rolí musí ověřit e-mail",
@@ -364,16 +364,13 @@
 	"admin_roles_descriptionOnlyNotice": "Tuto roli máte přiřazenou, takže můžete upravit její popis, ale ne její název, úroveň ani oprávnění.",
 	"admin_roles_permissionsFixedNotice": "Tato role implicitně uděluje všechna oprávnění, proto její oprávnění nelze upravit.",
 	"admin_roles_permissionsRankNotice": "Nemůžete měnit oprávnění role na stejné nebo vyšší úrovni, než je ta vaše.",
-
 	"admin_roles_positionTitle": "Pozice",
 	"admin_roles_positionDescription": "Kde tato role stojí mezi ostatními rolemi.",
 	"admin_roles_positionListLabel": "Úrovně kolem role {role}, od nejvyšší",
 	"admin_roles_positionSameLevel": "Na stejné úrovni jako {roles}",
 	"admin_roles_positionBelow": "Pod {roles}",
 	"admin_roles_positionAbove": "Nad {roles}",
-	"admin_roles_positionBelowPlatform": "Pod platformními rolemi",
 	"admin_roles_positionHighest": "Nejvyšší úroveň",
-	"admin_roles_positionAboveTenant": "Nad všemi rolemi tenanta",
 	"admin_roles_positionMoreAbove": "Další úrovně výše",
 	"admin_roles_positionMoreBelow": "Další úrovně níže",
 	"admin_roles_positionOutranks": "Uživatelé, jejichž nejvyšší role je {role}, mají přednost před uživateli, jejichž nejvyšší role je {roles}.",
@@ -384,7 +381,6 @@
 	"admin_roles_thisRole": "Tato role",
 	"admin_roles_apiRank": "Hodnota rank v API: {rank}",
 	"admin_roles_youDoNotHold": "Toto oprávnění nemáte",
-	"admin_roles_platformGroupsHidden": "Skupiny platformních oprávnění ({groups}) zde nejsou: lze je udělit jen platformním rolím.",
 	"admin_roles_deleteDescription": "Smazání role nelze vrátit. Smazat lze jen vlastní role, které nemá žádný uživatel.",
 	"admin_roles_deleteBlocked": [
 		{
@@ -398,14 +394,11 @@
 			}
 		}
 	],
-
 	"admin_warning_permissionsUnavailable": "Nepodařilo se načíst oprávnění. Úprava oprávnění je dočasně nedostupná.",
-
 	"serverError_failedToLoadUsers": "Nepodařilo se načíst uživatele",
 	"serverError_failedToLoadUserDetails": "Nepodařilo se načíst detail uživatele",
 	"serverError_failedToLoadRoles": "Nepodařilo se načíst role",
 	"serverError_failedToLoadRole": "Nepodařilo se načíst roli",
-
 	"admin_users_emailAlreadyRegistered": "Uživatel s touto e-mailovou adresou již existuje.",
 	"admin_userDetail_hierarchyInsufficient": "Spravovat můžete jen uživatele pod vaší úrovní.",
 	"admin_userDetail_roleAssignAboveLevel": "Nemůžete přiřadit roli na vaší úrovni nebo výš.",

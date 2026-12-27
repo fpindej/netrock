@@ -1,6 +1,6 @@
 namespace MyProject.Infrastructure.Features.Assistant.Models;
 
-/// <summary>One encrypted credential per owner and approved provider in the single-tenant scope.</summary>
+/// <summary>One encrypted credential per account and approved provider. Workspace access never transfers ownership.</summary>
 internal sealed class AssistantPersonalKey
 {
     public required Guid UserId { get; init; }

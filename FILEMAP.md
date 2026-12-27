@@ -67,7 +67,12 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `AddPersistedDataProtection` | A new application name or store invalidates every outstanding email link: `docs/security.md` (Data Protection key ring). Every `appsettings*.json` must keep the `Microsoft.AspNetCore` override above Debug, which logs the keys |
 | `HealthCheckExtensions.cs` (paths) | `src/frontend/src/routes/api/health/+server.ts`, `HealthProbe/Program.cs` and the trace filter in `MyProject.ServiceDefaults/Extensions.cs` (literal paths) |
 | PostgreSQL test fixture paths (`src/backend/tests/Postgres/`, `MyProject.Component.Tests/Fixtures/*Postgres*.cs`, `src/backend/database/workspace-directory-row-security.sql`) | Path globs: the `init` filter in `.github/workflows/init-scripts.yml` and the `Compile Include` and artifact `None Include` links in the component and API test `.csproj` files |
-| `workspace-directory-row-security.sql` (policy names, tables or version) | Its version line and policy comments, the managed policy list, the expected version and policy counts and owner setup in `upgrade-verify.sh`, `WorkspaceDirectorySchema.Tables` and `docs/tenant-isolation-tests.md` (Directory policies) |
+| New EF table or changed schema | Classify the exact mapping in `Persistence/TableOwnership.cs`. Review runtime grants, owner policy installer, startup verifier and [extension checks](docs/tenant-boundaries.md#adding-a-mapped-table) |
+| `workspace-directory-row-security.sql` (policy names, tables or version) | Its version line and policy comments, the managed policy list, the runtime contract in `verify-workspace-directory.sql`, the expected version and policy counts and owner setup in `upgrade-verify.sh`, `WorkspaceDirectorySchema.Tables` and `docs/tenant-isolation-tests.md` (Directory policies) |
+| `workspace-invitation-row-security.sql` (policy names, settings or version) | `verify-workspace-invitations.sql`, the `app.invitation_owner` and `app.invitation` keys in `DirectoryTransaction`, the embedded resource names, `WorkspaceDirectorySchema.InvitationPolicies`, policy counts in `upgrade-verify.sh` and `docs/tenant-isolation-tests.md` (Invitation tests) |
+| `workspace-audit-row-security.sql` | `verify-workspace-audit.sql`, the embedded resource names, `WorkspaceDirectorySchema`, append-only grants in `DatabasePreparationQueries`, policy counts in `upgrade-verify.sh` and `docs/tenant-isolation-tests.md` |
+| Ownership checks or public application tables | Update the explicit public table list in `owner-transfer.sql`, the inventory checks in `owner-transfer-verify.sh` and `docs/owner-transfer.md` |
+| Owner preparation or migrations | AppHost run and publish connections, `RuntimeDatabaseVerifier`, `docs/before-you-ship.md` and `upgrade-verify.sh`. Forced row security makes unscoped owner data migrations fail. |
 | `CorsOptions` (allowed origins) | `ALLOWED_ORIGINS` for the frontend proxy: a separate list with the same purpose |
 
 ## Frontend only, not type-checked
@@ -87,7 +92,7 @@ Docs restate these in prose, without the symbol names. Sections are in parenthes
 
 | When you change | Also update |
 |---|---|
-| `AdministrativeLock`, operator eligibility and audit retention | `docs/before-you-ship.md`, `.claude/rules/backend.md` |
+| `AdministrativeLock`, `OwnershipRevocation`, `PlatformOperatorGuard`, `RoleAuthorityRules`, session revocation and `AdminLockUser` receipts | `src/backend/database/legacy-lock-*.sql`, `offline-operator-recovery.sql`, `AuditService`, `docs/offline-operator-recovery.md`, `docs/legacy-lock-reconciliation.md`, `docs/before-you-ship.md`, `.claude/rules/backend.md` |
 | `RoleAuthorityRules`, `RolePermissionPolicy`, `IRoleAuthorityResolver`, `IPlatformOperatorGuard`, `PermissionEvaluator`, `TenantScope`, `ITenantContext` | `docs/security.md` (Multitenancy seam), `docs/multitenancy.md` (What Is in Place), `docs/architecture.md` (Authority and Tenancy) |
 | `RoleManagementService`, `AdminService`, `RoleCatalogReader`, `AdminRoleResponse`, `RoleDetailResponse` | `docs/security.md` (Role management rules, Role placement, User role-assignment read model), `docs/multitenancy.md` (API Consumers) |
 | `SeedRolesAsync`, `ValidateRoleDefinitions` | `docs/multitenancy.md` (Database and First Start, Operations), `docs/security.md` (Role and permission scope), `docs/troubleshooting.md` (Permission changes not taking effect) |

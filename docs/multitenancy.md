@@ -4,50 +4,25 @@
 
 Issue numbers in this document (such as #590) refer to the NETrock template's issue tracker.
 
-**TL;DR**
-- Status: single tenant today.
-- Built: role and permission scopes, the authority resolver and tenant scope seam, the platform operator (Superuser) and its lockout guard.
-- Planned under #590. See the [workspace design](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
-- Upgrading a project made from v1.3.0? See [Upgrading an Existing Project](#upgrading-an-existing-project).
+## Deployment status
 
-**Building features today:** Classify [every HTTP action](#request-scopes). Workspace selection is still unavailable (#593). Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
+Every installation starts with a single pending workspace and a platform operator. Sign in as the operator and invite a separate ordinary account under **Users**. Have that person finish setting up their password. Open **Platform → Workspaces**, choose **Nominate owner**, find the verified account and send the offer. The recipient has 72 hours to open **Home → Review offer → Accept ownership**. The operator stays outside the workspace.
 
-What is built today and what is planned under epic #590 (dashed = planned).
+The owner opens **Workspace** from the sidebar to manage members, roles, assistant policy and activity. A new ordinary account in one-workspace mode joins without permissions. In [multiple-workspace mode](enable-multiple-workspaces.md) the owner must invite the account. Switching changes the workspace ID in the URL. Tabs can work in different workspaces at the same time.
 
-```mermaid
-flowchart LR
-    subgraph built["Built today (single tenant)"]
-        direction TB
-        B1["Role and permission scopes"]
-        B2["Authority resolver + TenantScope"]
-        B3["Superuser platform operator<br/>+ lockout guard"]
-        B4["Audited platform actions<br/>+ actor tags on logs"]
-        B1 ~~~ B2 ~~~ B3 ~~~ B4
-    end
-    subgraph next["Planned: epic #590, roughly in order"]
-        direction TB
-        P1["#826, #596 to #598, #601: foundations"]
-        P2["#591, #600, #828: data and recovery"]
-        P3["#592, #593: requests and sessions"]
-        P4["#594, #595, #602, #827: administration"]
-        P5["#599, #829, #831: related services"]
-        P6["#830, #832: client and activation"]
-        P1 --> P2 --> P3 --> P4 --> P5 --> P6
-    end
-    built -->|"foundation for"| next
-    classDef planned stroke-dasharray: 5 5
-    class P1,P2,P3,P4,P5,P6 planned
-```
+**Upgrading from v2.6.3** requires a coordinated [offline cutover](workspace-cutover.md). Review [API changes](tenant-boundaries.md#changes-clients-must-plan-for) before deploying any client or server.
 
-Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The planned order is approximate, not a strict dependency chain.
+Classify [every HTTP action](#request-scopes). Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start. See [permission scopes](security.md#role-and-permission-scope), [workspace boundaries](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
+
+For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an-existing-project).
 
 ## Direction
 
 | Topic | Decision |
 |---|---|
-| Isolation | One shared database. Tenant-owned rows get a `TenantId` column, filtered by EF Core named query filters |
+| Isolation | One shared database. Workspace-owned records use explicit workspace keys and PostgreSQL row security. Bind scope inside a transaction with the restricted runtime login |
 | Identity | One global account per person, with a membership in each tenant it belongs to. Roles are assigned on the membership |
-| Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant. Acting inside a tenant only through an explicit, audited elevation is planned (#602) |
+| Platform operator | The seeded `Superuser` manages the installation. [Temporary diagnostics](tenant-boundaries.md#operator-diagnostics) expose counts and status for 15 minutes. Workspace content requires independent membership. |
 | Role ownership | Account data stays global. Each workspace has its own role copies and membership grants |
 
 ## Request scopes
@@ -57,22 +32,25 @@ Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The 
 | Kind | Use for | Required protection |
 | --- | --- | --- |
 | `Public` | Login, refresh, registration, OAuth exchanges, health and non-production API docs | No authorization requirement. On a controller with plain `[Authorize]`, also declare `[AllowAnonymous]` on the public action. Credential exchanges still verify their inputs. |
-| `Account` | The caller's sessions, security settings and account deletion | Authentication and ownership checks. No role permission. |
-| `Platform` | Jobs, audit, OAuth provider configuration and shared assistant settings | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
-| `Legacy` | Single-installation operations that still combine authority, including user and role administration, profile responses with grants, assistant chats and connection tests | Default authentication scheme plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
+| `Account` | The caller's sessions, security settings, account deletion and exit from a support grant | Authentication and ownership checks. No role permission. |
+| `Platform` | Global account and role administration, jobs, platform audit, OAuth provider configuration, shared assistant settings and [operator diagnostics](tenant-boundaries.md#operator-diagnostics) | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
 | `Workspace` | Operations in one workspace, under `api/v1/t/{tenantId:workspaceId}` | Default authentication scheme, then plain `[Authorize]` for any active member or `[RequireWorkspacePermission]` with an allowlisted workspace grant. No roles, schemes, global permissions or other policies. Only this kind may use the prefix, a `tenantId` or `workspaceId` parameter or a workspace requirement. |
 
 A classification grants no permission. Authentication runs first. An unauthenticated request still reaches the normal authorization challenge so clients can refresh. The tenant context starts unresolved and stays that way on public, account and platform requests. Only the recurring job dispatcher can enter `System`. Middleware such as the development Hangfire dashboard runs outside MVC and keeps its own access checks.
 
 ### Workspace admission
 
-No production route selects a workspace yet. The admission path is in place and tested with test-only actions. The `workspaceId` constraint accepts only a nonempty UUID in canonical lowercase hyphenated form. Send lowercase IDs even on clients whose UUID formatter defaults to uppercase. Startup checks reserve selector names on MVC parameters and top-level input properties. Always take the workspace from `ITenantContext`. Never use a request payload or a global account administration service to establish workspace authority.
+`GET /api/v1/t/{tenantId}/authority` returns the current member’s workspace name, tenant ID, membership ID, approved ownership flag and effective workspace permissions. It reads them from the admission query and sends `Cache-Control: no-store`. Use the IDs to distinguish duplicate names and separate memberships across a leave and rejoin. Never persist these grants as credentials. The read does not change the session or select a workspace for other tabs.
 
-After authentication, the request scope middleware passes anonymous requests to the normal challenge. It returns 400 when the query has a `tenantId` or `workspaceId` key, or the request has an `X-Tenant-Id` or `X-Workspace-Id` header. Otherwise it reads the active membership for the route's workspace and the authenticated account. A missing, pending or suspended workspace and a missing or suspended membership return the same 404 body as an unknown route. An admitted member enters the `Tenant` scope once, and the request keeps that member's current authority privately. The grants never reach claims.
+The `workspaceId` constraint accepts only a nonempty UUID in canonical lowercase hyphenated form. Send lowercase IDs even on clients whose UUID formatter defaults to uppercase. Startup checks reserve selector names on MVC parameters and top-level input properties. Always take the workspace from `ITenantContext`. Never use a request payload or a global account administration service to establish workspace authority.
+
+After authentication, the request scope middleware passes anonymous requests to the normal challenge. It returns 400 when the query has a `tenantId` or `workspaceId` key, or the request has an `X-Tenant-Id` or `X-Workspace-Id` header. Otherwise it reads the active membership for the route's workspace and the authenticated account. Missing, pending, suspended or [frozen workspaces](tenant-boundaries.md) and missing, suspended or revoked memberships return the same 404 body as an unknown route. An admitted member enters the `Tenant` scope once, and the request keeps that member's current authority privately. The grants never reach claims.
 
 `[RequireWorkspacePermission]` is satisfied only from that authority, for the routed workspace and the authenticated account. JWT permissions, the platform wildcard and role names never count. `[RequirePermission]` and `IUserContext.HasPermission` always deny in a workspace request. Admission checks only request entry. Every workspace write must read the authority again inside its transaction after taking the required locks, because a membership can change during the request.
 
-Token issuance still computes combined grants explicitly during the transition. Do not copy this shortcut into a new service. The [cutover](tenant-boundaries.md#changes-clients-must-plan-for) will retire these legacy operations and separate account, platform and workspace access.
+Access tokens identify the account and session. After validation, the server discards token authority claims and loads live permissions for the endpoint. Platform operations use named grants from platform roles only. Global account and role administration require `platform.users.*` and `platform.roles.*` permissions. Historical `users.*` and `roles.*` grants never transfer automatically.
+
+An approved workspace owner can read `GET /api/v1/t/{tenantId}/audit?expectedMembershipId={ownerMembershipId}`. Optional `membershipId` selects actions by or about one membership, including a removed membership. The server verifies the owner again and reads the count and rows inside the same workspace snapshot. The response includes local membership and subject IDs, action codes and UTC timestamps. It omits global accounts, receipt IDs, personal details, prompts and credentials. Platform audit access grants no access to this endpoint.
 
 ## What Is in Place
 
@@ -80,20 +58,20 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 
 | Capability | Where | What it does today |
 |---|---|---|
-| Workspace authority | `WorkspaceAuthorityReader` | Binds or checks the PostgreSQL workspace scope, then loads the active membership and its roles in one query. |
-| Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. No production workspace routes are enabled. |
-| Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Authenticated legacy requests run in `SingleTenant`, recurring jobs in `System` |
+| Workspace authority | `WorkspaceAuthorityReader` | Binds or checks the PostgreSQL workspace scope, then checks owner availability and loads the active membership and its roles in one query. |
+| Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. The authority endpoint is read-only. Operator nomination and verified acceptance activate a pending workspace. |
+| Platform authority by role ID | `IRoleAuthorityResolver` | Resolves only platform roles and grants for the account API, hierarchy checks and global administration. Tokens carry no authority |
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Deleting, demoting or administratively locking an operator must leave an operator with confirmed email, no pending invitation and no administrative lock. Temporary failed-login throttling does not affect eligibility. See [upgrade requirements](before-you-ship.md). |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
 | Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*`, `oauth_providers.*`, `audit.*` and `assistant_settings.*` are platform); a tenant role never grants a platform permission |
-| Admin navigation split | `adminRoutes` in `#lib/config/routes.ts` | Administration (users, roles) and Platform (jobs, OAuth providers, audit log) sections, by the scope of each page's gating permission |
-| Rankable custom roles | `RoleRankRules`, `RoleManagementService` | An admin can place a custom role below their own level and every platform role, such as a "Support" role above `User` but below `Admin` |
+| Admin navigation split | `adminRoutes` in `#lib/config/routes.ts` | Both Administration and Platform pages require platform grants. Workspace roles and members have separate routes |
+| Rankable custom roles | `RoleRankRules`, `RoleManagementService` | A platform role manager can place a custom platform role below their own rank and the operator ceiling. Legacy `User` and `Admin` roles contribute no platform rank |
 | Actor tags on logs | Request and recurring job logs | `ActorScope` (`user`, `anonymous` or `system`) and, when authenticated, `UserId`, never an email or username; the tenant id joins them later ([PII Compliance](security.md#pii-compliance)) |
 
 ## Roadmap
 
-The [workspace design](tenant-boundaries.md) supersedes the original refresh-token selector and shared role templates. These are coordinated release gates under #590. The application still runs in single-tenant mode.
+The [workspace design](tenant-boundaries.md) supersedes the original refresh-token selector and shared role templates. These are coordinated release gates under #590.
 
 | Area | Issues | Required outcome |
 |---|---|---|
@@ -106,7 +84,20 @@ The [workspace design](tenant-boundaries.md) supersedes the original refresh-tok
 
 ## Upgrading an Existing Project
 
-Deep reference for projects created from v1.3.0, or a later commit before these changes. Newer projects need none of it: their initial migration already has the new column. Projects older than the data-driven role model (`RoleDefinition` entries in `AppRoles.Definitions`, `Rank`, `IsSystem` and `GrantsAllPermissions` metadata) must adopt that model first.
+**From v2.6.3 to v3.0.0.** Keep the application’s existing migrations and snapshot. [Classify custom tables](tenant-boundaries.md#adding-a-mapped-table), then generate one migration for the full model delta. Use your initialized project name.
+
+```bash
+dotnet ef migrations add AddWorkspaces \
+  --project src/backend/MyProject.Infrastructure \
+  --startup-project src/backend/MyProject.WebApi \
+  --output-dir Persistence/Migrations
+```
+
+Review the generated SQL, including session and incident records, membership constraints, audit retention and assistant tables. Follow [owner preparation](before-you-ship.md#database-preparation) and [offline cutover](workspace-cutover.md) on an isolated restore before scheduling downtime. Applying EF migrations alone leaves an upgraded installation unavailable. Never run the v2.6.3 application on the upgraded schema.
+
+### Historical upgrades from v1.3.0
+
+This reference describes the earlier role-scope migration. It does not replace the v3.0.0 cutover. Projects older than the data-driven role model (`RoleDefinition` entries in `AppRoles.Definitions`, `Rank`, `IsSystem` and `GrantsAllPermissions` metadata) must adopt that model first.
 
 Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to #579); gapped built-in ranks and custom role ranks in v1.5.0 (#580); single-copy console logging ([Operations](#operations), #629) after v1.5.0. The NETrock template's release notes cover the rest.
 
@@ -183,7 +174,7 @@ Users affected by step 1 or 3 get one 401 (`auth_not_authenticated`); their refr
 
 ### API Consumers
 
-For the upcoming workspace release, review the [planned breaking changes](tenant-boundaries.md#changes-clients-must-plan-for) to JWTs, `/api/users/me` and administrator operations before upgrading. The table below describes the earlier authority changes.
+For v3.0.0, review the [breaking changes](tenant-boundaries.md#changes-clients-must-plan-for) to JWTs, `/api/users/me` and administrator operations before upgrading. The table below records historical changes for projects upgrading from v1.3.0. The v3.0.0 scope rules supersede those examples.
 
 
 | Change | Endpoint or field | Kind | Code and status |

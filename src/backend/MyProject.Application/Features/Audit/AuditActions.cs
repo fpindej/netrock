@@ -49,6 +49,51 @@ public static class AuditActions
     /// <summary>Admin unlocked a user account.</summary>
     public const string AdminUnlockUser = "AdminUnlockUser";
 
+    /// <summary>
+    /// A platform operator released the administrative lock of another platform operator (peer recovery). Metadata
+    /// carries the released <c>lockId</c>.
+    /// </summary>
+    public const string AdminRecoverPlatformOperator = "AdminRecoverPlatformOperator";
+
+    /// <summary>Pending workspace created by a platform operator.</summary>
+    public const string AdminCreateWorkspace = "AdminCreateWorkspace";
+
+    /// <summary>Offline transition to multiple workspaces. Staff details stay on the stored receipt.</summary>
+    public const string AdminEnableMultipleWorkspaces = "AdminEnableMultipleWorkspaces";
+
+    /// <summary>Workspace ownership offered by a platform operator.</summary>
+    public const string AdminIssueWorkspaceOwnerOffer = "AdminIssueWorkspaceOwnerOffer";
+
+    /// <summary>Workspace ownership offer cancelled by a platform operator.</summary>
+    public const string AdminCancelWorkspaceOwnerOffer = "AdminCancelWorkspaceOwnerOffer";
+
+    /// <summary>Active workspace suspended by a platform operator. Members, roles and offers are unchanged.</summary>
+    public const string AdminSuspendWorkspace = "AdminSuspendWorkspace";
+
+    /// <summary>Suspended workspace resumed by a platform operator. Members, roles and offers are unchanged.</summary>
+    public const string AdminResumeWorkspace = "AdminResumeWorkspace";
+
+    /// <summary>
+    /// A platform operator opened time-limited diagnostic access to a workspace. The event shares its identifier with
+    /// the grant. Metadata carries <c>tenantId</c> and the fixed <c>reason</c>.
+    /// </summary>
+    public const string AdminStartWorkspaceSupport = "AdminStartWorkspaceSupport";
+
+    /// <summary>A platform operator ended their own diagnostic access. Metadata carries <c>tenantId</c> and <c>grantId</c>.</summary>
+    public const string AdminExitWorkspaceSupport = "AdminExitWorkspaceSupport";
+
+    /// <summary>
+    /// A platform operator revoked another operator's diagnostic access. Metadata carries <c>tenantId</c> and
+    /// <c>grantId</c>.
+    /// </summary>
+    public const string AdminRevokeWorkspaceSupport = "AdminRevokeWorkspaceSupport";
+
+    /// <summary>
+    /// Diagnostic access reached its deadline and was closed, by the system or on the next change by an operator.
+    /// Metadata carries <c>tenantId</c> and <c>grantId</c>.
+    /// </summary>
+    public const string ExpireWorkspaceSupport = "ExpireWorkspaceSupport";
+
     /// <summary>Admin deleted a user account.</summary>
     public const string AdminDeleteUser = "AdminDeleteUser";
 

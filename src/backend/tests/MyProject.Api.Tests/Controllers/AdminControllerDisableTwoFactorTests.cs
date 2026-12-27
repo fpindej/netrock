@@ -38,7 +38,7 @@ public class AdminControllerDisableTwoFactorTests : IClassFixture<CustomWebAppli
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/disable-2fa",
-                TestAuth.WithPermissions(AppPermissions.Users.ManageTwoFactor),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.ManageTwoFactor),
                 JsonContent.Create(new { Reason = "Lost device" })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -77,7 +77,7 @@ public class AdminControllerDisableTwoFactorTests : IClassFixture<CustomWebAppli
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/disable-2fa",
-                TestAuth.WithPermissions(AppPermissions.Users.ManageTwoFactor),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.ManageTwoFactor),
                 JsonContent.Create(new { Reason = (string?)null })));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -94,7 +94,7 @@ public class AdminControllerDisableTwoFactorTests : IClassFixture<CustomWebAppli
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/disable-2fa",
-                TestAuth.WithPermissions(AppPermissions.Users.ManageTwoFactor),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.ManageTwoFactor),
                 JsonContent.Create(new { Reason = (string?)null })));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -106,7 +106,7 @@ public class AdminControllerDisableTwoFactorTests : IClassFixture<CustomWebAppli
     {
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{Guid.NewGuid()}/disable-2fa",
-                TestAuth.WithPermissions(AppPermissions.Users.ManageTwoFactor),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.ManageTwoFactor),
                 JsonContent.Create(new { Reason = new string('a', 501) })));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -122,7 +122,7 @@ public class AdminControllerDisableTwoFactorTests : IClassFixture<CustomWebAppli
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/disable-2fa",
-                TestAuth.WithPermissions(AppPermissions.Users.ManageTwoFactor),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.ManageTwoFactor),
                 JsonContent.Create(new { Reason = (string?)null })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -131,10 +131,10 @@ public class AdminControllerDisableTwoFactorTests : IClassFixture<CustomWebAppli
     [Fact]
     public async Task DisableTwoFactor_UsersManagePermission_Returns403()
     {
-        // users.manage alone should NOT grant access - needs users.manage_2fa
+        // platform.users.manage alone should NOT grant access - needs platform.users.manage_2fa
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{Guid.NewGuid()}/disable-2fa",
-                TestAuth.WithPermissions(AppPermissions.Users.Manage),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage),
                 JsonContent.Create(new { Reason = (string?)null })));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);

@@ -13,18 +13,17 @@ import {
 	getYouAreHerePlacement,
 	groupPermissions,
 	groupRolesIntoLevels,
-	isCallerRankRole,
-	showsFixedLevelHint
+	isCallerRankRole
 } from './role-ladder';
 
-/** Creates a role as the roles list returns it: a locked custom tenant role unless overridden. */
+/** Creates a role as the roles list returns it: a locked custom platform role unless overridden. */
 function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
 	return {
 		id: `id-${name}`,
 		name,
 		rank,
 		isSystem: false,
-		scope: 'Tenant',
+		scope: 'Platform',
 		userCount: 0,
 		permissions: [],
 		grantsAllPermissions: false,
@@ -69,9 +68,15 @@ afterEach(() => {
 
 describe('groupPermissions', () => {
 	it('groups by category in first-seen order and reads underscores as spaces', () => {
-		expect(groupPermissions(['users.view', 'roles.view', 'users.assign_roles'])).toEqual([
-			{ category: 'users', actions: ['view', 'assign roles'] },
-			{ category: 'roles', actions: ['view'] }
+		expect(
+			groupPermissions([
+				'platform.users.view',
+				'platform.roles.view',
+				'platform.users.assign_roles'
+			])
+		).toEqual([
+			{ category: 'platform.users', actions: ['view', 'assign roles'] },
+			{ category: 'platform.roles', actions: ['view'] }
 		]);
 	});
 
@@ -89,7 +94,7 @@ describe('getRoleStatus', () => {
 		expect(getRoleStatus(SUPPORT)).toBe('canManage');
 	});
 
-	it('is view only when the caller only lacks roles.manage', () => {
+	it('is view only when the caller only lacks platform.roles.manage', () => {
 		expect(getRoleStatus(makeRole('User', 100, { lockReason: 'RolesManageNotHeld' }))).toBe(
 			'viewOnly'
 		);
@@ -148,24 +153,24 @@ describe('getRoleStatusLabel', () => {
 	it('names a single missing permission', () => {
 		const role = makeRole('Compliance', 120, {
 			lockReason: 'PermissionsNotHeld',
-			missingPermissions: ['users.view_pii']
+			missingPermissions: ['platform.users.view_pii']
 		});
-		expect(getRoleStatusLabel(role)).toBe('Grants users.view_pii, which you do not hold');
+		expect(getRoleStatusLabel(role)).toBe('Grants platform.users.view_pii, which you do not hold');
 	});
 
 	it('names two missing permissions as a list in the app language', () => {
 		const role = makeRole('Compliance', 120, {
 			lockReason: 'PermissionsNotHeld',
-			missingPermissions: ['users.view_pii', 'jobs.manage']
+			missingPermissions: ['platform.users.view_pii', 'jobs.manage']
 		});
 		expect(getRoleStatusLabel(role)).toBe(
-			'Grants users.view_pii and jobs.manage, which you do not hold'
+			'Grants platform.users.view_pii and jobs.manage, which you do not hold'
 		);
 
 		// Czech keeps the one-letter conjunction on the line with a no-break space.
 		overwriteGetLocale(() => 'cs');
 		expect(getRoleStatusLabel(role)?.replaceAll('\u00a0', ' ')).toBe(
-			'Uděluje users.view_pii a jobs.manage, které nemáte'
+			'Uděluje platform.users.view_pii a jobs.manage, které nemáte'
 		);
 	});
 
@@ -185,9 +190,9 @@ describe('getRoleStatusLabel', () => {
 		expect(getRoleStatusLabel(role)).toBe('Grants permissions you do not hold');
 	});
 
-	it('explains a missing roles.manage', () => {
+	it('explains a missing platform.roles.manage', () => {
 		const role = makeRole('User', 100, { lockReason: 'RolesManageNotHeld' });
-		expect(getRoleStatusLabel(role)).toBe('Changing roles requires roles.manage');
+		expect(getRoleStatusLabel(role)).toBe('Changing roles requires platform.roles.manage');
 	});
 
 	it('adds no line for an unknown or missing lock reason, as the Locked pill says it all', () => {
@@ -218,22 +223,24 @@ describe('groupRolesIntoLevels', () => {
 });
 
 describe('getRoleLadderLevels', () => {
-	it('splits platform levels, tenant levels and the No authority roles', () => {
+	it('groups platform roles by rank, with rank zero in No authority', () => {
 		expect(getRoleLadderLevels(ROLES)).toEqual({
-			platform: [[SUPERUSER]],
-			tenant: [[ADMIN], [SUPPORT], [USER]],
+			platform: [[SUPERUSER], [ADMIN], [SUPPORT], [USER]],
 			noAuthority: [DRAFT]
 		});
 	});
 
-	it('reads an unknown scope as tenant', () => {
-		const role = makeRole('Legacy', 10, { scope: 'SomethingNewer' as RoleScope });
-		expect(getRoleLadderLevels([role])).toEqual({
-			platform: [],
-			tenant: [[role]],
-			noAuthority: []
-		});
-	});
+	it.each<RoleScope>(['Tenant', 'SomethingNewer' as RoleScope])(
+		'excludes %s roles from every level and the caller pin',
+		(scope) => {
+			const roles = [
+				makeRole('Legacy', 10, { scope, heldByCaller: true }),
+				makeRole('LegacyDraft', 0, { scope })
+			];
+			expect(getRoleLadderLevels(roles)).toEqual({ platform: [], noAuthority: [] });
+			expect(getCallerPinRank(roles, null)).toBeUndefined();
+		}
+	);
 
 	it('keeps an empty No authority level', () => {
 		expect(getRoleLadderLevels([ADMIN]).noAuthority).toEqual([]);
@@ -243,31 +250,26 @@ describe('getRoleLadderLevels', () => {
 describe('getYouAreHerePlacement', () => {
 	const levels = getRoleLadderLevels(ROLES);
 
-	it('sits below the caller level of the tenant section', () => {
-		expect(getYouAreHerePlacement(levels, 200)).toEqual({ section: 'tenant', index: 1 });
+	it('sits below the caller level of the platform section', () => {
+		expect(getYouAreHerePlacement(levels, 200)).toEqual({ section: 'platform', index: 2 });
 	});
 
 	it('never splits a tie: the whole caller level stays above the marker', () => {
 		const tied = getRoleLadderLevels([SUPERUSER, ADMIN, makeRole('Auditor', 200), SUPPORT, USER]);
-		expect(tied.tenant[0]).toHaveLength(2);
-		expect(getYouAreHerePlacement(tied, 200)).toEqual({ section: 'tenant', index: 1 });
+		expect(tied.platform[1]).toHaveLength(2);
+		expect(getYouAreHerePlacement(tied, 200)).toEqual({ section: 'platform', index: 2 });
 	});
 
 	it('sits in the platform section, below the operator level, for an operator', () => {
 		expect(getYouAreHerePlacement(levels, 300)).toEqual({ section: 'platform', index: 1 });
 	});
 
-	it('sits at the top of the tenant section for a caller between the scopes', () => {
-		expect(getYouAreHerePlacement(levels, 250)).toEqual({ section: 'tenant', index: 0 });
+	it('sits at the top of the platform section for a caller between the scopes', () => {
+		expect(getYouAreHerePlacement(levels, 250)).toEqual({ section: 'platform', index: 1 });
 	});
 
 	it('sits after the No authority level for a caller without authority', () => {
 		expect(getYouAreHerePlacement(levels, 0)).toEqual({ section: 'noAuthority' });
-	});
-
-	it('uses the tenant section when there are no platform roles', () => {
-		const tenantOnly = getRoleLadderLevels([ADMIN, USER]);
-		expect(getYouAreHerePlacement(tenantOnly, 200)).toEqual({ section: 'tenant', index: 1 });
 	});
 });
 
@@ -307,7 +309,7 @@ describe('isCallerRankRole', () => {
 });
 
 describe('canMoveRole', () => {
-	it('moves a custom tenant role the caller can manage', () => {
+	it('moves a custom platform role the caller can manage', () => {
 		expect(canMoveRole(SUPPORT)).toBe(true);
 		expect(canMoveRole(DRAFT)).toBe(true);
 	});
@@ -316,46 +318,27 @@ describe('canMoveRole', () => {
 		expect(canMoveRole(USER)).toBe(false);
 	});
 
-	it('never moves a platform role or a role the caller cannot manage', () => {
-		expect(canMoveRole({ ...SUPPORT, scope: 'Platform' })).toBe(false);
+	it('never moves a historical role or a role the caller cannot manage', () => {
+		expect(canMoveRole({ ...SUPPORT, scope: 'Tenant' })).toBe(false);
 		expect(canMoveRole({ ...SUPPORT, canManage: false })).toBe(false);
 	});
 });
 
-describe('showsFixedLevelHint', () => {
-	it('shows on a built-in tenant role below the caller', () => {
-		expect(showsFixedLevelHint(USER)).toBe(true);
-		expect(
-			showsFixedLevelHint({ ...USER, canManage: false, lockReason: 'PermissionsNotHeld' })
-		).toBe(true);
-	});
-
-	it('hides on a built-in role on the caller level or above, whose level no move can join', () => {
-		expect(showsFixedLevelHint(ADMIN)).toBe(false);
-		expect(showsFixedLevelHint({ ...ADMIN, lockReason: 'RankAboveCaller' })).toBe(false);
-	});
-
-	it('hides on platform and custom roles', () => {
-		expect(showsFixedLevelHint(SUPERUSER)).toBe(false);
-		expect(showsFixedLevelHint(SUPPORT)).toBe(false);
-	});
-});
-
 describe('getRoleDetailStatus', () => {
-	it('is view only without roles.manage in the session, whatever the server flags say', () => {
+	it('is view only without platform.roles.manage in the session, whatever the server flags say', () => {
 		expect(getRoleDetailStatus(USER, false)).toEqual({
 			status: 'viewOnly',
 			text: 'View only',
-			reason: 'Changing roles requires roles.manage'
+			reason: 'Changing roles requires platform.roles.manage'
 		});
 	});
 
-	it('is view only when the server says roles.manage is not held', () => {
+	it('is view only when the server says platform.roles.manage is not held', () => {
 		const role = makeRole('User', 100, { lockReason: 'RolesManageNotHeld' });
 		expect(getRoleDetailStatus(role, true)).toEqual({
 			status: 'viewOnly',
 			text: 'View only',
-			reason: 'Changing roles requires roles.manage'
+			reason: 'Changing roles requires platform.roles.manage'
 		});
 	});
 

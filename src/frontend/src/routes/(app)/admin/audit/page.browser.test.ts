@@ -97,7 +97,9 @@ it('updates an open event after access changes and returns keyboard focus withou
 			data: {
 				user: {
 					...MOCK_USER,
-					permissions: allowed ? ['audit.view', 'users.view', 'users.view_pii'] : ['audit.view']
+					permissions: allowed
+						? ['audit.view', 'platform.users.view', 'platform.users.view_pii']
+						: ['audit.view']
 				},
 				filters: EMPTY_AUDIT_LOG_FILTERS,
 				events: {

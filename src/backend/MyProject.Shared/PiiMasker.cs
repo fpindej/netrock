@@ -24,7 +24,7 @@ public static class PiiMasker
         }
 
         var atIndex = email.IndexOf('@');
-        if (atIndex < 1)
+        if (atIndex < 1 || atIndex == email.Length - 1 || atIndex != email.LastIndexOf('@'))
         {
             return MaskedPlaceholder;
         }

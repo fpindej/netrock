@@ -20,7 +20,7 @@ internal record UserMeResponse(Guid Id, string Username, string Email, string? F
 internal record AdminUserResponse(Guid Id, string Username, string Email, string? FirstName, string? LastName,
     string? PhoneNumber, string? Bio, bool HasAvatar, List<string> Roles,
     bool EmailConfirmed, bool LockoutEnabled, DateTimeOffset? LockoutEnd, int AccessFailedCount, bool IsLockedOut,
-    bool TwoFactorEnabled, DateTime? CreatedAt);
+    bool TwoFactorEnabled, bool RequiresOperatorRecovery, DateTime? CreatedAt);
 internal record AdminUserListResponse(List<AdminUserResponse> Items, int TotalCount, int PageNumber, int PageSize,
     int TotalPages, bool HasPreviousPage, bool HasNextPage);
 
@@ -40,6 +40,9 @@ internal record RolePlacementsResponse(Guid RoleId, int CurrentRank, List<RolePl
 internal record RolePlacementOptionResponse(Guid? AnchorRoleId, string? AnchorRoleName, string Placement, bool CanPlace,
     string? LockReason, bool IsCurrent, int RespacedRoleCount);
 internal record RolePositionResponse(int Rank, List<Guid> RespacedRoleIds);
+
+// Admin - Platform operator recovery
+internal record LockedPlatformOperatorResponse(Guid UserId, Guid LockId, DateTime LockedAt);
 
 // Admin - User role assignment
 internal record UserRoleAssignmentResponse(string Relation, int CallerRank, int TargetRank,
@@ -76,3 +79,17 @@ internal record ListAuditEventsContract(List<AuditEventContract> Items, int Tota
 internal record AssistantStatusContract(bool IsAvailable, string? Model);
 internal record AssistantAnswerContract(string Answer, string Model);
 internal record AssistantSettingsContract(bool IsEnabled, string Availability, string? Model, DateTime? UpdatedAt);
+
+// Admin - Workspace support
+internal record WorkspaceSupportReceiptContract(Guid Id, Guid TenantId, DateTime ExpiresAt);
+internal record WorkspaceSupportGrantContract(Guid Id, Guid OperatorUserId, Guid TenantId, string Reason,
+    DateTime StartedAt, DateTime ExpiresAt, bool CanInspect);
+internal record WorkspaceSupportDiagnosticsContract(Guid GrantId, Guid TenantId, string Name, string Status,
+    DateTime ExpiresAt, int MemberCount, int SuspendedMemberCount, int OwnerCount, int SuspendedOwnerCount,
+    int RecoverableOwnerCount);
+
+// Workspace audit
+internal record WorkspaceAuditContract(Guid TenantId, Guid MembershipId, int TotalCount, int PageNumber, int PageSize,
+    List<WorkspaceAuditEventContract> Items);
+internal record WorkspaceAuditEventContract(string Action, DateTime OccurredAt, Guid ActorMembershipId, string? TargetType,
+    Guid? TargetId);

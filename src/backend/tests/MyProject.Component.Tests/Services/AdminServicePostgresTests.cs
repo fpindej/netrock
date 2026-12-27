@@ -13,6 +13,7 @@ using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
@@ -86,7 +87,7 @@ public class AdminServicePostgresTests
         var assigned = CreateStoredUser(Guid.NewGuid(), "assigned@example.com");
         var unassigned = CreateStoredUser(Guid.NewGuid(), "unassigned@example.com");
         context.Users.AddRange(assigned, unassigned);
-        var admin = TestRoles.Create(AppRoles.Admin);
+        var admin = TestRoles.CreatePlatform(AppRoles.Admin);
         context.Roles.Add(admin);
         context.UserRoles.AddRange(
             new IdentityUserRole<Guid> { UserId = assigned.Id, RoleId = admin.Id },
@@ -96,7 +97,7 @@ public class AdminServicePostgresTests
         var page = await sut.GetUsersAsync(1, 10, canViewPii: true);
 
         Assert.Equal(2, page.TotalCount);
-        Assert.Equal([AppRoles.Admin, AppRoles.User], page.Users.Single(u => u.Id == assigned.Id).Roles.Order(StringComparer.Ordinal));
+        Assert.Equal([AppRoles.Admin], page.Users.Single(u => u.Id == assigned.Id).Roles.Order(StringComparer.Ordinal));
         Assert.Empty(page.Users.Single(u => u.Id == unassigned.Id).Roles);
     }
 
@@ -123,6 +124,56 @@ public class AdminServicePostgresTests
     }
 
     [PostgresFact]
+    public async Task GetUsers_OperatorRecoveryFlag_OnlyForAdministrativelyLockedOperators()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var manager = new ScriptedUserManager(context);
+        var sut = CreateService(manager, context);
+        // Unconfirmed and without ownership revocation: incomplete recovery evidence still needs operator recovery.
+        var lockedOperator = CreateStoredUser(Guid.NewGuid(), "locked-operator@example.com");
+        lockedOperator.EmailConfirmed = false;
+        var throttledOperator = CreateStoredUser(Guid.NewGuid(), "throttled-operator@example.com");
+        throttledOperator.LockoutEnabled = true;
+        throttledOperator.LockoutEnd = _clock.GetUtcNow().AddMinutes(5);
+        var lockedTenantGrantAll = CreateStoredUser(Guid.NewGuid(), "locked-tenant@example.com");
+        var lockedUser = CreateStoredUser(Guid.NewGuid(), "locked-user@example.com");
+        context.Users.AddRange(lockedOperator, throttledOperator, lockedTenantGrantAll, lockedUser);
+        var operatorRole = TestRoles.CreatePlatform("Owner");
+        operatorRole.Scope = RoleScope.Platform;
+        operatorRole.GrantsAllPermissions = true;
+        var tenantGrantAll = TestRoles.Create("Workspace owner");
+        tenantGrantAll.GrantsAllPermissions = true;
+        context.Roles.AddRange(operatorRole, tenantGrantAll);
+        context.UserRoles.AddRange(
+            new IdentityUserRole<Guid> { UserId = lockedOperator.Id, RoleId = operatorRole.Id },
+            new IdentityUserRole<Guid> { UserId = lockedOperator.Id, RoleId = database.UserRoleId },
+            new IdentityUserRole<Guid> { UserId = throttledOperator.Id, RoleId = operatorRole.Id },
+            new IdentityUserRole<Guid> { UserId = lockedTenantGrantAll.Id, RoleId = tenantGrantAll.Id },
+            new IdentityUserRole<Guid> { UserId = lockedUser.Id, RoleId = database.UserRoleId });
+        foreach (var userId in new[] { lockedOperator.Id, lockedTenantGrantAll.Id, lockedUser.Id })
+        {
+            var lockId = Guid.NewGuid();
+            context.AuditEvents.Add(new AuditEvent
+            {
+                Id = lockId,
+                Action = AuditActions.AdminLockUser,
+                TargetEntityId = userId,
+                CreatedAt = _clock.GetUtcNow().UtcDateTime
+            });
+            context.Add(new AdministrativeLock { UserId = userId, LockId = lockId });
+        }
+
+        await context.SaveChangesAsync();
+
+        var page = await sut.GetUsersAsync(1, 10, canViewPii: true);
+
+        Assert.Equal(4, page.Users.Count);
+        Assert.All(page.Users, u => Assert.True(u.IsLockedOut));
+        Assert.Equal(lockedOperator.Id, Assert.Single(page.Users, u => u.RequiresOperatorRecovery).Id);
+    }
+
+    [PostgresFact]
     public async Task GetUsers_Newest_PagesAcrossUnknownDatesAndCountsOnlyPendingAccounts()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
@@ -139,8 +190,9 @@ public class AdminServicePostgresTests
         var registered = new ApplicationUser { UserName = "registered" };
         context.Users.Add(registered);
         await context.SaveChangesAsync();
+        TestRoles.SeedPlatformAssigned(context, registered.Id, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
         clock.Advance(TimeSpan.FromDays(1));
-        var invited = await sut.CreateUserAsync(_callerId, CreateInput());
+        var invited = await sut.CreateUserAsync(registered.Id, CreateInput());
         Assert.True(invited.IsSuccess);
 
         var distant = await sut.GetUsersAsync(1_073_741_825, 4, false, sort: AdminUserSort.Newest);
@@ -165,14 +217,16 @@ public class AdminServicePostgresTests
     }
 
     [PostgresFact]
-    public async Task CreateUser_RoleAssignFails_RollsBackUserAndAllowsCreatingAgain()
+    public async Task CreateUser_FailsAfterUserSaved_RollsBackUserAndAllowsCreatingAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
+        await SeedCreatingCallerAsync(context);
 
-        userManager.AfterAddToRole = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+        // Fail after Identity saved the user row, so only the rollback can remove it
+        userManager.AfterCreate = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "CreateError" }));
 
         var failed = await sut.CreateUserAsync(_callerId, CreateInput());
 
@@ -180,7 +234,7 @@ public class AdminServicePostgresTests
         Assert.Equal(ErrorType.Validation, failed.ErrorType);
         await AssertNothingCreatedAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterCreate = null;
 
         var retried = await sut.CreateUserAsync(_callerId, CreateInput());
 
@@ -189,19 +243,20 @@ public class AdminServicePostgresTests
     }
 
     [PostgresFact]
-    public async Task CreateUser_RoleAssignThrows_RollsBackUserAndAllowsCreatingAgain()
+    public async Task CreateUser_ThrowsAfterUserSaved_RollsBackUserAndAllowsCreatingAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
+        await SeedCreatingCallerAsync(context);
 
-        userManager.AfterAddToRole = () => throw new InvalidOperationException("simulated role failure");
+        userManager.AfterCreate = () => throw new InvalidOperationException("simulated failure after create");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => sut.CreateUserAsync(_callerId, CreateInput()));
         await AssertNothingCreatedAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterCreate = null;
 
         var retried = await sut.CreateUserAsync(_callerId, CreateInput());
 
@@ -216,9 +271,10 @@ public class AdminServicePostgresTests
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
+        await SeedCreatingCallerAsync(context);
 
         var attempts = 0;
-        userManager.AfterAddToRole = () => ++attempts == 1
+        userManager.AfterCreate = () => ++attempts == 1
             ? throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException()
             : Task.FromResult(IdentityResult.Success);
 
@@ -234,6 +290,11 @@ public class AdminServicePostgresTests
     {
         var commitFailure = new FailFirstCommitAfterSuccessInterceptor();
         await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using (var seed = database.CreateContext())
+        {
+            await SeedCreatingCallerAsync(seed);
+        }
+
         await using var context = database.CreateContext(commitFailure);
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
@@ -252,6 +313,7 @@ public class AdminServicePostgresTests
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
+        await SeedCreatingCallerAsync(context);
         await context.Database.ExecuteSqlRawAsync("DROP TABLE auth.\"EmailTokens\"");
 
         await Assert.ThrowsAsync<DbUpdateException>(() => sut.CreateUserAsync(_callerId, CreateInput()));
@@ -285,7 +347,527 @@ public class AdminServicePostgresTests
         Assert.False(await verify.UserRoles.AnyAsync(userRole => userRole.UserId == target.Id));
         var stored = await verify.Users.SingleAsync(user => user.Id == target.Id);
         Assert.NotEqual(OriginalStamp, stored.SecurityStamp);
-        await AssertAuditCountAsync(1, AuditActions.AdminRemoveRole);
+        await AssertSingleRoleReceiptAsync(verify, AuditActions.AdminRemoveRole, target.Id);
+    }
+
+    [PostgresFact]
+    public Task AssignRole_CommitSucceedsButReportsTransientFailure_CompletesOnce() =>
+        AssertRoleAssignmentSurvivesAsync(lostAcknowledgement: true);
+
+    [PostgresFact]
+    public Task AssignRole_RequestAbortedDuringCommit_CompletesOnce() =>
+        AssertRoleAssignmentSurvivesAsync(lostAcknowledgement: false);
+
+    private async Task AssertRoleAssignmentSurvivesAsync(bool lostAcknowledgement)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        using var interruption = new CommitInterruption(lostAcknowledgement);
+        await using var context = database.CreateContext(interruption.Interceptors);
+        using var userManager = new ScriptedUserManager(context);
+        var sut = CreateService(userManager, context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var support = await SeedAssignableRoleAsync(context);
+        var originalRoleStamp = support.ConcurrencyStamp;
+        interruption.Arm();
+
+        var result = await sut.AssignRoleByIdAsync(_callerId, target.Id, support.Id, interruption.RequestToken);
+
+        Assert.True(result.IsSuccess);
+        interruption.AssertHappened();
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.UserRoles.AnyAsync(ur => ur.UserId == target.Id && ur.RoleId == support.Id));
+        Assert.NotEqual(OriginalStamp, (await verify.Users.SingleAsync(user => user.Id == target.Id)).SecurityStamp);
+        Assert.NotEqual(originalRoleStamp,
+            await verify.Roles.Where(r => r.Id == support.Id).Select(r => r.ConcurrencyStamp).SingleAsync());
+        await AssertSingleRoleReceiptAsync(verify, AuditActions.AdminAssignRole, target.Id);
+    }
+
+    [PostgresFact]
+    public async Task RemoveRole_AnotherRequestRemovedAfterRollback_DoesNotClaimSuccess()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var setup = database.CreateContext();
+        var target = await SeedCallerAndTargetAsync(database, setup);
+        var interruption = new RollbackBeforeCommitInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            Assert.Equal(1, await other.UserRoles.Where(ur => ur.UserId == target.Id).ExecuteDeleteAsync());
+        });
+        await using var context = database.CreateContext(interruption);
+        using var userManager = new ScriptedUserManager(context);
+
+        var result = await CreateService(userManager, context).RemoveRoleAsync(_callerId, target.Id, AppRoles.User);
+
+        Assert.True(interruption.Fired);
+        Assert.Equal(ErrorMessages.Admin.RoleNotAssigned, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.Equal(OriginalStamp, (await verify.Users.SingleAsync(user => user.Id == target.Id)).SecurityStamp);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task AssignRole_AnotherRequestAssignedAfterRollback_DoesNotClaimSuccess()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var setup = database.CreateContext();
+        var target = await SeedCallerAndTargetAsync(database, setup);
+        var support = await SeedAssignableRoleAsync(setup);
+        var interruption = new RollbackBeforeCommitInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            other.UserRoles.Add(new IdentityUserRole<Guid> { UserId = target.Id, RoleId = support.Id });
+            await other.SaveChangesAsync();
+        });
+        await using var context = database.CreateContext(interruption);
+        using var userManager = new ScriptedUserManager(context);
+
+        var result = await CreateService(userManager, context).AssignRoleByIdAsync(_callerId, target.Id, support.Id);
+
+        Assert.True(interruption.Fired);
+        Assert.Equal(ErrorMessages.Admin.RoleAlreadyAssigned, result.Error);
+        await using var verify = database.CreateContext();
+        Assert.Equal(OriginalStamp, (await verify.Users.SingleAsync(user => user.Id == target.Id)).SecurityStamp);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AssignRole_CallerLockedOrRevokedWhileWaiting_RejectsWithoutChanges(bool locked)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        var support = await SeedAssignableRoleAsync(context);
+
+        // The shape of a concurrent administrative lock or permission change: it writes the caller's account row
+        // (a new stamp) together with the lock or the revoked grant, and commits while the assignment waits
+        await using var writer = await HoldCallerChangeAsync(database, locked);
+        var assignment = CreateService(userManager, context).AssignRoleByIdAsync(_callerId, target.Id, support.Id);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await assignment;
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.UserRoles.AnyAsync(ur => ur.UserId == target.Id && ur.RoleId == support.Id));
+        Assert.Equal(OriginalStamp, (await verify.Users.SingleAsync(user => user.Id == target.Id)).SecurityStamp);
+        Assert.DoesNotContain(await verify.AuditEvents.Select(e => e.Action).ToListAsync(),
+            action => action == AuditActions.AdminAssignRole);
+    }
+
+    [PostgresFact]
+    public async Task RemoveRole_CallerLockedWhileWaitingForTheOperatorGate_RejectsAndKeepsAssignment()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+
+        // An administrative lock holds the operator gate's table until it commits
+        await using var writer = await HoldCallerChangeAsync(database, locked: true);
+        var removal = CreateService(userManager, context).RemoveRoleAsync(_callerId, target.Id, AppRoles.User);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await removal;
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.UserRoles.AnyAsync(ur => ur.UserId == target.Id));
+        Assert.Equal(OriginalStamp, (await verify.Users.SingleAsync(user => user.Id == target.Id)).SecurityStamp);
+        Assert.DoesNotContain(await verify.AuditEvents.Select(e => e.Action).ToListAsync(),
+            action => action == AuditActions.AdminRemoveRole);
+    }
+
+    [PostgresFact]
+    public async Task RemoveRole_GrantRevokedBeforeRetry_RejectsAndKeepsAssignment()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+
+        // A concurrent write to the target forces a serializable retry; the grant is revoked meanwhile
+        await using var writer = await UncommittedWrite.HoldAsync(database, """
+            UPDATE auth."Users" SET "AccessFailedCount" = 1 WHERE "Id" = @user
+            """, ("user", target.Id));
+        var removal = CreateService(userManager, context).RemoveRoleAsync(_callerId, target.Id, AppRoles.User);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await using (var editor = database.CreateContext())
+        {
+            Assert.Equal(1, await editor.RoleClaims
+                .Where(c => c.ClaimValue == AppPermissions.PlatformUsers.AssignRoles).ExecuteDeleteAsync());
+        }
+        await writer.CommitAsync();
+        var result = await removal;
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await using var verify = database.CreateContext();
+        Assert.True(await verify.UserRoles.AnyAsync(ur => ur.UserId == target.Id));
+        Assert.Equal(OriginalStamp, (await verify.Users.SingleAsync(user => user.Id == target.Id)).SecurityStamp);
+        Assert.Empty(await verify.AuditEvents.ToListAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateUser_CallerLockedOrRevokedWhileWaiting_RejectsWithoutCreating(bool locked)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        await SeedCreatingCallerAsync(context);
+
+        await using var writer = await HoldCallerChangeAsync(database, locked, AppPermissions.PlatformUsers.Manage);
+        var creation = CreateService(userManager, context).CreateUserAsync(_callerId, CreateInput());
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await creation;
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await AssertNothingCreatedAsync(database);
+    }
+
+    [PostgresFact]
+    public async Task CreateUser_GrantRevokedBeforeRetry_RejectsWithoutCreating()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        await SeedCreatingCallerAsync(context);
+
+        // The first attempt fails transiently after saving the account; the grant is revoked before the retry
+        var attempts = 0;
+        userManager.AfterCreate = async () =>
+        {
+            if (++attempts > 1)
+            {
+                return IdentityResult.Success;
+            }
+
+            await using (var editor = database.CreateContext())
+            {
+                Assert.Equal(1, await editor.RoleClaims
+                    .Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage).ExecuteDeleteAsync());
+            }
+
+            throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException();
+        };
+
+        var result = await CreateService(userManager, context).CreateUserAsync(_callerId, CreateInput());
+
+        Assert.Equal(1, attempts);
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await AssertNothingCreatedAsync(database);
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VerifyEmail_CallerLockedOrRevokedWhileWaiting_RejectsWithoutConfirming(bool locked)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await context.Users.Where(u => u.Id == target.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.EmailConfirmed, false));
+
+        await using var writer = await HoldCallerChangeAsync(database, locked, AppPermissions.PlatformUsers.Manage);
+        var verification = CreateService(userManager, context).VerifyEmailAsync(_callerId, target.Id);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await verification;
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await using var verify = database.CreateContext();
+        Assert.False((await verify.Users.SingleAsync(u => u.Id == target.Id)).EmailConfirmed);
+        Assert.DoesNotContain(await verify.AuditEvents.Select(e => e.Action).ToListAsync(),
+            action => action == AuditActions.AdminVerifyEmail);
+    }
+
+    [PostgresFact]
+    public Task VerifyEmail_CommitSucceedsButReportsTransientFailure_CompletesOnce() =>
+        AssertEmailVerificationSurvivesAsync(lostAcknowledgement: true);
+
+    [PostgresFact]
+    public Task VerifyEmail_RequestAbortedDuringCommit_CompletesOnce() =>
+        AssertEmailVerificationSurvivesAsync(lostAcknowledgement: false);
+
+    private async Task AssertEmailVerificationSurvivesAsync(bool lostAcknowledgement)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        using var interruption = new CommitInterruption(lostAcknowledgement);
+        await using var context = database.CreateContext(interruption.Interceptors);
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await context.Users.Where(u => u.Id == target.Id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.EmailConfirmed, false));
+        userManager.RegisterTokenProvider(TokenOptions.DefaultProvider, new ConfirmTokenProvider());
+        interruption.Arm();
+
+        var result = await CreateService(userManager, context)
+            .VerifyEmailAsync(_callerId, target.Id, interruption.RequestToken);
+
+        Assert.True(result.IsSuccess);
+        interruption.AssertHappened();
+        await using var verify = database.CreateContext();
+        Assert.True((await verify.Users.SingleAsync(u => u.Id == target.Id)).EmailConfirmed);
+        await AssertSingleAccountReceiptAsync(verify, AuditActions.AdminVerifyEmail, target.Id);
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SendPasswordReset_CallerLockedOrRevokedWhileWaiting_RejectsWithoutTokenOrEmail(bool locked)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+
+        await using var writer = await HoldCallerChangeAsync(database, locked, AppPermissions.PlatformUsers.Manage);
+        var reset = CreateService(userManager, context).SendPasswordResetAsync(_callerId, target.Id);
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await reset;
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await using var verify = database.CreateContext();
+        Assert.Empty(await verify.EmailTokens.ToListAsync());
+        await _templatedEmailSender.DidNotReceiveWithAnyArgs()
+            .SendSafeAsync<AdminResetPasswordModel>(default!, default!, default!, default);
+        await AssertAuditCountAsync(0, AuditActions.AdminSendPasswordReset);
+    }
+
+    [PostgresFact]
+    public async Task SendPasswordReset_CommitSucceedsButReportsTransientFailure_StoresAndSendsOneToken()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        using var interruption = new CommitInterruption(lostAcknowledgement: true);
+        await using var context = database.CreateContext(interruption.Interceptors);
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        interruption.Arm();
+
+        var result = await CreateService(userManager, context).SendPasswordResetAsync(_callerId, target.Id);
+
+        Assert.True(result.IsSuccess);
+        interruption.AssertHappened();
+        await using var verify = database.CreateContext();
+        Assert.Equal(target.Id, Assert.Single(await verify.EmailTokens.ToListAsync()).UserId);
+        await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.AdminResetPassword,
+            Arg.Any<AdminResetPasswordModel>(), "target@example.com", CancellationToken.None);
+        await AssertAuditCountAsync(1, AuditActions.AdminSendPasswordReset);
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisableTwoFactor_CallerLockedOrRevokedWhileWaiting_RejectsAndKeepsSessions(bool locked)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await SeedTwoFactorSessionAsync(context, target.Id);
+
+        await using var writer = await HoldCallerChangeAsync(database, locked,
+            AppPermissions.PlatformUsers.ManageTwoFactor);
+        var disable = CreateService(userManager, context).DisableTwoFactorAsync(_callerId, target.Id, "Lost device");
+        await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+        await writer.CommitAsync();
+        var result = await disable;
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await using var verify = database.CreateContext();
+        var stored = await verify.Users.SingleAsync(u => u.Id == target.Id);
+        Assert.True(stored.TwoFactorEnabled);
+        Assert.Equal(OriginalStamp, stored.SecurityStamp);
+        Assert.False(Assert.Single(await verify.RefreshTokens.ToListAsync()).IsInvalidated);
+        Assert.Null(Assert.Single(await verify.Set<UserSession>().ToListAsync()).RevokedAt);
+        Assert.DoesNotContain(await verify.AuditEvents.Select(e => e.Action).ToListAsync(),
+            action => action == AuditActions.AdminDisableTwoFactor);
+        await _templatedEmailSender.DidNotReceiveWithAnyArgs()
+            .SendSafeAsync<AdminDisableTwoFactorModel>(default!, default!, default!, default);
+    }
+
+    [PostgresFact]
+    public Task DisableTwoFactor_CommitSucceedsButReportsTransientFailure_CompletesOnce() =>
+        AssertTwoFactorDisableSurvivesAsync(lostAcknowledgement: true);
+
+    [PostgresFact]
+    public Task DisableTwoFactor_RequestAbortedDuringCommit_CompletesOnce() =>
+        AssertTwoFactorDisableSurvivesAsync(lostAcknowledgement: false);
+
+    private async Task AssertTwoFactorDisableSurvivesAsync(bool lostAcknowledgement)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        using var interruption = new CommitInterruption(lostAcknowledgement);
+        await using var context = database.CreateContext(interruption.Interceptors);
+        using var userManager = new ScriptedUserManager(context);
+        var target = await SeedCallerAndTargetAsync(database, context);
+        await SeedTwoFactorSessionAsync(context, target.Id);
+        interruption.Arm();
+
+        var result = await CreateService(userManager, context)
+            .DisableTwoFactorAsync(_callerId, target.Id, "Lost device", interruption.RequestToken);
+
+        Assert.True(result.IsSuccess);
+        interruption.AssertHappened();
+        await using var verify = database.CreateContext();
+        var stored = await verify.Users.SingleAsync(u => u.Id == target.Id);
+        Assert.False(stored.TwoFactorEnabled);
+        Assert.NotEqual(OriginalStamp, stored.SecurityStamp);
+        Assert.True(Assert.Single(await verify.RefreshTokens.ToListAsync()).IsInvalidated);
+        Assert.NotNull(Assert.Single(await verify.Set<UserSession>().ToListAsync()).RevokedAt);
+        Assert.True(Assert.Single(await verify.TwoFactorChallenges.ToListAsync()).IsUsed);
+        var receipt = await AssertSingleAccountReceiptAsync(verify, AuditActions.AdminDisableTwoFactor, target.Id);
+        Assert.Contains("Lost device", receipt.Metadata);
+        await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.AdminDisableTwoFactor,
+            Arg.Any<AdminDisableTwoFactorModel>(), "target@example.com", CancellationToken.None);
+    }
+
+    /// <summary>Accepts only the fixed token <see cref="ScriptedUserManager"/> generates for email confirmation.</summary>
+    private sealed class ConfirmTokenProvider : IUserTwoFactorTokenProvider<ApplicationUser>
+    {
+        public Task<string> GenerateAsync(string purpose, UserManager<ApplicationUser> manager, ApplicationUser user) =>
+            Task.FromResult("confirm-token");
+
+        public Task<bool> ValidateAsync(string purpose, string token, UserManager<ApplicationUser> manager,
+            ApplicationUser user) => Task.FromResult(token == "confirm-token");
+
+        public Task<bool> CanGenerateTwoFactorTokenAsync(UserManager<ApplicationUser> manager, ApplicationUser user) =>
+            Task.FromResult(false);
+    }
+
+    /// <summary>Enables two-factor authentication on the target and stores one live session with an open challenge.</summary>
+    private async Task SeedTwoFactorSessionAsync(MyProjectDbContext context, Guid targetId)
+    {
+        var now = _clock.GetUtcNow().UtcDateTime;
+        var session = Guid.NewGuid();
+        await context.Users.Where(u => u.Id == targetId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.TwoFactorEnabled, true));
+        context.Add(new UserSession
+        {
+            Id = session,
+            UserId = targetId,
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(7),
+            IsPersistent = false
+        });
+        context.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            Token = "hashed",
+            UserId = targetId,
+            SessionId = session,
+            CreatedAt = now,
+            ExpiredAt = now.AddDays(7)
+        });
+        context.TwoFactorChallenges.Add(new TwoFactorChallenge
+        {
+            Id = Guid.NewGuid(),
+            Token = "challenge",
+            UserId = targetId,
+            CreatedAt = now,
+            ExpiresAt = now.AddMinutes(5)
+        });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+    }
+
+    /// <summary>
+    /// Asserts that the account change committed exactly one audit receipt naming the caller and the target, stored
+    /// with the change rather than logged afterwards.
+    /// </summary>
+    private async Task<AuditEvent> AssertSingleAccountReceiptAsync(MyProjectDbContext verify, string action,
+        Guid targetId)
+    {
+        var receipt = Assert.Single(await verify.AuditEvents.ToListAsync());
+        Assert.Equal(action, receipt.Action);
+        Assert.Equal(_callerId, receipt.UserId);
+        Assert.Equal(AuditTargetTypes.User, receipt.TargetEntityType);
+        Assert.Equal(targetId, receipt.TargetEntityId);
+        await AssertAuditCountAsync(0, action);
+        return receipt;
+    }
+
+    /// <summary>Stores the caller's account holding an Admin role with <c>platform.users.manage</c>.</summary>
+    private async Task SeedCreatingCallerAsync(MyProjectDbContext context)
+    {
+        context.Users.Add(CreateStoredUser(_callerId, "caller@example.com"));
+        await context.SaveChangesAsync();
+        TestRoles.SeedPlatformAssigned(context, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
+        context.ChangeTracker.Clear();
+    }
+
+    /// <summary>
+    /// Holds a write to the caller's account row together with either an administrative lock of the caller
+    /// (whose receipt is committed first) or the removal of the <paramref name="permission"/> grant
+    /// (<c>platform.users.assign_roles</c> by default).
+    /// </summary>
+    private async Task<UncommittedWrite> HoldCallerChangeAsync(IdentityPostgresDatabase database, bool locked,
+        string permission = AppPermissions.PlatformUsers.AssignRoles)
+    {
+        if (!locked)
+        {
+            return await UncommittedWrite.HoldAsync(database, """
+                WITH revoked AS (DELETE FROM auth."RoleClaims" WHERE "ClaimValue" = @permission)
+                UPDATE auth."Users" SET "SecurityStamp" = 'rotated' WHERE "Id" = @caller
+                """, ("permission", permission), ("caller", _callerId));
+        }
+
+        var receipt = Guid.NewGuid();
+        await using (var audit = database.CreateContext())
+        {
+            audit.AuditEvents.Add(new AuditEvent
+            {
+                Id = receipt,
+                Action = AuditActions.AdminLockUser,
+                TargetEntityType = AuditTargetTypes.User,
+                TargetEntityId = _callerId,
+                CreatedAt = _clock.GetUtcNow().UtcDateTime
+            });
+            await audit.SaveChangesAsync();
+        }
+
+        return await UncommittedWrite.HoldAsync(database, """
+            WITH incident AS (INSERT INTO auth."AdministrativeLocks" ("UserId", "LockId") VALUES (@caller, @receipt))
+            UPDATE auth."Users" SET "SecurityStamp" = 'locked' WHERE "Id" = @caller
+            """, ("caller", _callerId), ("receipt", receipt));
+    }
+
+    /// <summary>
+    /// Stores a rank-0 custom platform role granting nothing, resolvable by id through the role manager as the
+    /// instance <paramref name="context"/> tracks.
+    /// </summary>
+    private async Task<ApplicationRole> SeedAssignableRoleAsync(MyProjectDbContext context)
+    {
+        var role = TestRoles.CreatePlatform("Support");
+        context.Roles.Add(role);
+        await context.SaveChangesAsync();
+        _roleManager.FindByIdAsync(role.Id.ToString()).Returns(role);
+        return role;
+    }
+
+    private async Task AssertSingleRoleReceiptAsync(MyProjectDbContext verify, string action, Guid targetId)
+    {
+        var receipt = Assert.Single(await verify.AuditEvents.ToListAsync());
+        Assert.Equal(action, receipt.Action);
+        Assert.Equal(_callerId, receipt.UserId);
+        Assert.Equal(AuditTargetTypes.User, receipt.TargetEntityType);
+        Assert.Equal(targetId, receipt.TargetEntityId);
+        await AssertAuditCountAsync(0, action);
     }
 
     [PostgresFact]
@@ -542,7 +1124,7 @@ public class AdminServicePostgresTests
         }
         else
         {
-            Assert.Equal(1, await editor.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
+            Assert.Equal(1, await editor.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage)
                 .ExecuteDeleteAsync());
         }
         await writer.CommitAsync();
@@ -665,10 +1247,15 @@ public class AdminServicePostgresTests
     {
         var target = CreateStoredUser(Guid.NewGuid(), "target@example.com");
         context.Users.AddRange(CreateStoredUser(_callerId, "caller@example.com"), target);
-        context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = target.Id, RoleId = database.UserRoleId });
+        var assignedRole = await context.Roles.SingleAsync(r => r.Id == database.UserRoleId);
+        assignedRole.Scope = RoleScope.Platform;
+        context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = target.Id, RoleId = assignedRole.Id });
         await context.SaveChangesAsync();
-        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin, AppPermissions.Users.Manage);
-        _roleManager.FindByNameAsync(AppRoles.User).Returns(TestRoles.Create(AppRoles.User, database.UserRoleId));
+        TestRoles.SeedPlatformAssigned(context, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage,
+            AppPermissions.PlatformUsers.AssignRoles, AppPermissions.PlatformUsers.ManageTwoFactor);
+        var userRole = TestRoles.CreatePlatform(AppRoles.User, database.UserRoleId);
+        _roleManager.FindByNameAsync(AppRoles.User).Returns(userRole);
+        _roleManager.FindByIdAsync(database.UserRoleId.ToString()).Returns(userRole);
         return target;
     }
 
@@ -707,7 +1294,6 @@ public class AdminServicePostgresTests
             new EmailTokenService(context, _clock, authOptions),
             _auditService,
             new RoleAuthorityResolver(context),
-            new SingleTenantContext(),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(),
             authOptions,
@@ -718,8 +1304,8 @@ public class AdminServicePostgresTests
     private async Task AssertNothingCreatedAsync(IdentityPostgresDatabase database)
     {
         await using var verify = database.CreateContext();
-        Assert.Empty(await verify.Users.ToListAsync());
-        Assert.Empty(await verify.UserRoles.ToListAsync());
+        Assert.Empty(await verify.Users.Where(u => u.Id != _callerId).ToListAsync());
+        Assert.Empty(await verify.UserRoles.Where(ur => ur.UserId != _callerId).ToListAsync());
         Assert.Empty(await verify.EmailTokens.ToListAsync());
         await _templatedEmailSender.DidNotReceive().SendSafeAsync(
             Arg.Any<string>(), Arg.Any<InvitationModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
@@ -729,11 +1315,10 @@ public class AdminServicePostgresTests
     private async Task AssertCreatedOnceAsync(IdentityPostgresDatabase database, Guid userId)
     {
         await using var verify = database.CreateContext();
-        var user = Assert.Single(await verify.Users.ToListAsync());
+        var user = Assert.Single(await verify.Users.Where(u => u.Id != _callerId).ToListAsync());
         Assert.Equal(userId, user.Id);
-        var userRole = Assert.Single(await verify.UserRoles.ToListAsync());
-        Assert.Equal(userId, userRole.UserId);
-        Assert.Equal(database.UserRoleId, userRole.RoleId);
+        Assert.Empty(await verify.UserRoles.Where(ur => ur.UserId != _callerId).ToListAsync());
+        await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
         Assert.Equal(userId, Assert.Single(await verify.EmailTokens.ToListAsync()).UserId);
         await _templatedEmailSender.Received(1).SendSafeAsync(
             Arg.Any<string>(), Arg.Any<InvitationModel>(), Email, Arg.Any<CancellationToken>());

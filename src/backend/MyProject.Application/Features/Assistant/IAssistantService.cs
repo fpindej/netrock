@@ -26,4 +26,13 @@ public interface IAssistantService
     /// <returns>The answer, or a failure when the assistant is unavailable or the provider fails.</returns>
     Task<Result<AssistantAnswerOutput>> AskAsync(AssistantQuestionInput input, CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? onText = null);
+
+    /// <summary>
+    /// Sends one fixed test message over the saved shared connection for a platform operator and discards the reply.
+    /// Takes no input, consumes the deployment and caller budgets and never retries or falls back to another
+    /// connection. Only for platform requests.
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token of the caller.</param>
+    /// <returns>Success when the provider answered, otherwise the reason the test failed.</returns>
+    Task<Result> TestConnectionAsync(CancellationToken cancellationToken);
 }

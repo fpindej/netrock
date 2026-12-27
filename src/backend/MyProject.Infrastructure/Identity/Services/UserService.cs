@@ -13,7 +13,6 @@ using MyProject.Application.Features.FileStorage.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Identity.Dtos;
-using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
@@ -22,6 +21,11 @@ namespace MyProject.Infrastructure.Identity.Services;
 
 /// <summary>
 /// Identity-backed implementation of <see cref="IUserService"/> with HybridCache caching.
+/// <para>
+/// The current user's roles and permissions are account-level: only platform authority, resolved by
+/// <see cref="IRoleAuthorityResolver.ResolvePlatformAsync"/> from the database on every call. Tenant-scope roles,
+/// their permissions, the wildcard and workspace grants never appear in them.
+/// </para>
 /// </summary>
 internal sealed class UserService(
     UserManager<ApplicationUser> userManager,
@@ -33,7 +37,6 @@ internal sealed class UserService(
     IFileStorageService fileStorageService,
     IImageProcessingService imageProcessingService,
     IRoleAuthorityResolver roleAuthorityResolver,
-    ITenantContext tenantContext,
     IPlatformOperatorGuard platformOperatorGuard,
     TimeProvider timeProvider,
     ILogger<UserService> logger) : IUserService
@@ -53,9 +56,9 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.User.NotAuthenticated, ErrorType.Unauthorized);
         }
 
-        // Only stable account data is cached. Roles and permissions are resolved on every call in
-        // this request's own scope (database and tenant), so a warm entry can never serve authority
-        // that was revoked, or that was resolved for another scope.
+        // Only stable account data is cached. Platform roles and permissions are read from the database on
+        // every call, so an entry warmed or left by any replica, under any earlier shape, can never serve
+        // authority that was revoked since.
         var account = await hybridCache.GetOrCreateAsync<CachedUserAccount?>(
             CacheKeys.User(userId.Value),
             async _ =>
@@ -80,7 +83,7 @@ internal sealed class UserService(
             return Result<UserOutput>.Failure(ErrorMessages.User.NotFound);
         }
 
-        var authority = await roleAuthorityResolver.ResolveAsync(account.Id, tenantContext.Current, cancellationToken);
+        var authority = await roleAuthorityResolver.ResolvePlatformAsync(account.Id, cancellationToken);
 
         return Result<UserOutput>.Success(ToOutput(account, authority));
     }
@@ -127,7 +130,7 @@ internal sealed class UserService(
         await auditService.LogAsync(AuditActions.ProfileUpdate, userId: userId.Value, ct: CancellationToken.None);
         await InvalidateUserCacheAsync(userId.Value);
 
-        var authority = await roleAuthorityResolver.ResolveAsync(user.Id, tenantContext.Current, cancellationToken);
+        var authority = await roleAuthorityResolver.ResolvePlatformAsync(user.Id, cancellationToken);
         var logins = await userManager.GetLoginsAsync(user);
         var hasPassword = await userManager.HasPasswordAsync(user);
 
@@ -227,6 +230,12 @@ internal sealed class UserService(
     /// <inheritdoc />
     public async Task<Result<FileDownloadOutput>> GetAvatarAsync(Guid userId, CancellationToken ct)
     {
+        // A shared workspace or platform grant never conveys access to another account's files.
+        if (userId == Guid.Empty || userContext.UserId != userId)
+        {
+            return Result<FileDownloadOutput>.Failure(ErrorMessages.Avatar.NotFound, ErrorType.NotFound);
+        }
+
         var user = await userManager.FindByIdAsync(userId.ToString());
 
         if (user is null || !user.HasAvatar)
@@ -335,7 +344,7 @@ internal sealed class UserService(
     }
 
     /// <summary>
-    /// Combines stable account data with authority resolved for the current call.
+    /// Combines stable account data with the platform authority resolved for the current call.
     /// </summary>
     private static UserOutput ToOutput(CachedUserAccount account, UserAuthority authority) =>
         new(
@@ -354,14 +363,13 @@ internal sealed class UserService(
             HasPassword: account.HasPassword);
 
     /// <summary>
-    /// Converts an effective permission set into the list exposed to API consumers. A set
-    /// holding the wildcard expands to the full permission catalogue so consumers can keep
-    /// doing exact membership checks; the wildcard itself is never exposed.
+    /// Converts platform authority into the list exposed to API consumers: only defined platform-scope
+    /// permissions, by name, in catalogue order. The platform resolver already expands an operator role by
+    /// name, so nothing is expanded here; a wildcard, a tenant-scope permission or an unknown value fails
+    /// closed and is never exposed.
     /// </summary>
     private static IReadOnlyList<string> ToPublicPermissions(IReadOnlySet<string> permissions) =>
-        permissions.Contains(AppPermissions.Wildcard)
-            ? AppPermissions.All
-            : permissions.ToList();
+        AppPermissions.Platform.Where(permissions.Contains).ToList();
 
     /// <summary>
     /// Checks whether any existing user already has the given normalized phone number.
@@ -377,8 +385,9 @@ internal sealed class UserService(
 
     /// <summary>
     /// The account data cached under <see cref="CacheKeys.User"/>: everything the current user
-    /// endpoint returns except roles and permissions, which depend on the caller's scope and are
-    /// never cached. Serialized by <see cref="HybridCache"/>, so it holds only plain values.
+    /// endpoint returns except roles and permissions, which are never cached: the cache may be shared
+    /// across replicas and is evicted best-effort. Serialized by <see cref="HybridCache"/>, so it holds
+    /// only plain values, and any extra member in a stored entry is ignored on read.
     /// </summary>
     /// <param name="Id">The user's unique identifier.</param>
     /// <param name="UserName">The user's username (same as email in this system).</param>

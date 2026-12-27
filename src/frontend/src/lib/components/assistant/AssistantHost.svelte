@@ -6,7 +6,7 @@
 	import { page } from '$app/state';
 	import { routes } from '#lib/config';
 	import type { User, AssistantStatus } from '#lib/types';
-	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
+
 	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { AssistantAccess, assistantPolicy } from '#lib/state/assistant.svelte.ts';
 	import * as m from '#lib/paraglide/messages';
@@ -18,15 +18,17 @@
 		user: User;
 		available: boolean;
 		status?: AssistantStatus;
+		tenantId?: string;
+		workspaceLabel?: string;
 		shell: Snippet<[Snippet]>;
 	}
-	let { user, available, shell, status }: Props = $props();
+	let { user, available, shell, status, tenantId, workspaceLabel }: Props = $props();
 	const phone = new MediaQuery('(max-width: 47.999rem)');
 	let id = $derived(user.id);
-	let allowed = $derived(available && hasPermission(user, Permissions.Assistant.Use));
+	let allowed = $derived(available && !!tenantId && !!status?.membershipId);
 	let policy = $derived(status ? assistantPolicy(status) : undefined);
-	let access = $derived(new AssistantAccess(id, allowed, policy));
-	let expanded = $derived(page.route.id === '/(app)/assistant');
+	let access = $derived(new AssistantAccess(id, allowed, policy, tenantId));
+	let expanded = $derived(page.route.id === '/(app)/t/[tenantId]/assistant');
 	let modal = $derived(phone.current && !expanded);
 	let tab = $state<AssistantAccess>();
 	let dialog = $state<HTMLDialogElement>();
@@ -35,35 +37,9 @@
 	// or a revoked grant destroys the composer, its request and all in-memory history.
 	let visible = $derived(access.available && (opened === access || expanded));
 	let opener: HTMLElement | null = null;
-	let previous = $state<string>();
+
 	let returnTo: URL | undefined;
 	let current = $derived(page.route.id);
-	let source = $derived(expanded ? previous : current);
-	let context = $derived.by(() => {
-		switch (source) {
-			case '/(app)/dashboard':
-				return {
-					routeLabel: m.nav_dashboard(),
-					suggestions: [
-						m.assistant_help_suggestion_sessions(),
-						m.assistant_help_suggestion_activity()
-					]
-				};
-			case '/(app)/profile':
-				return {
-					routeLabel: m.nav_profile(),
-					suggestions: [
-						m.assistant_help_suggestion_profile(),
-						m.assistant_help_suggestion_password()
-					]
-				};
-			case '/(app)/settings':
-				return { routeLabel: m.nav_settings() };
-			default:
-				return {};
-		}
-	});
-
 	function focusComposer() {
 		const input = dialog?.querySelector<HTMLElement>('textarea:enabled, button[data-stop]');
 		input?.focus({ preventScroll: true });
@@ -97,14 +73,17 @@
 	async function expand() {
 		const gate = access;
 		if (!(await gate.verify()) || gate !== access || !visible) return;
-		await goto(resolve(routes.assistant));
+		if (tenantId) await goto(resolve(`t/${tenantId}/assistant`));
 	}
 
 	// Expansion, sidebar links and browser history all enter the same workspace tab.
 	afterNavigate(({ from }) => {
 		if (!expanded || !access.available || from?.route.id === current) return;
-		const origin = from?.route.id?.startsWith('/(app)/') ? from : undefined;
-		previous = origin?.route.id ?? undefined;
+		const origin =
+			from?.route.id?.startsWith('/(app)/') && from.params?.tenantId === tenantId
+				? from
+				: undefined;
+
 		returnTo = origin?.url;
 		opener = null;
 		// The root layout first focuses the page heading on navigation.
@@ -119,7 +98,7 @@
 		if (!(await gate.verify()) || gate !== access) return 'unknown';
 		opened = undefined;
 		opener = null;
-		previous = undefined;
+
 		returnTo = undefined;
 		await goto(resolve(target));
 		focusPage();
@@ -131,13 +110,15 @@
 		if (expanded) {
 			tab = undefined;
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- returnTo is the resolved app URL supplied by SvelteKit
-			await goto(returnTo ?? resolve(routes.dashboard), { replace: true });
+			await goto(returnTo ?? (tenantId ? resolve(`t/${tenantId}`) : resolve(routes.dashboard)), {
+				replace: true
+			});
 		}
 		await tick();
 		if (opener?.isConnected) opener.focus();
 		else focusPage();
 		opener = null;
-		previous = undefined;
+
 		returnTo = undefined;
 	}
 
@@ -148,7 +129,7 @@
 			tab = undefined;
 			opened = undefined;
 			opener = null;
-			previous = undefined;
+
 			returnTo = undefined;
 		};
 	});
@@ -157,16 +138,19 @@
 		if (!access.available) {
 			if (opened || expanded) void tick().then(focusPage);
 			opened = undefined;
-			previous = undefined;
+
 			returnTo = undefined;
 			opener = null;
-			if (expanded) void goto(resolve(routes.dashboard), { replace: true });
+			if (expanded)
+				void goto(tenantId ? resolve(`t/${tenantId}`) : resolve(routes.dashboard), {
+					replace: true
+				});
 			if (!access.retryable || !allowed) return;
 			const failed = access;
 			let candidate: AssistantAccess | undefined;
 			const retry = async () => {
 				if (candidate || !navigator.onLine) return;
-				candidate = new AssistantAccess(id, allowed, policy);
+				candidate = new AssistantAccess(id, allowed, policy, tenantId);
 				await candidate.verify();
 				if (access === failed && !candidate.retryable) access = candidate;
 				candidate = undefined;
@@ -229,7 +213,7 @@
 {@render shell(panel)}
 
 {#snippet panel()}
-	{#if access.available}
+	{#if access.available && tenantId && status?.membershipId}
 		{#key access}
 			<dialog
 				bind:this={dialog}
@@ -246,8 +230,12 @@
 					{status}
 					{visible}
 					usedToday={access.usedToday}
+					sharedLimitReached={access.sharedLimitReached}
+					userLimit={access.userLimit}
+					workspace={{ tenantId, expectedMembershipId: status.membershipId }}
+					{workspaceLabel}
 					{navigate}
-					{...context}
+					routeLabel={m.workspace_singular()}
 					onClose={close}
 					onExpand={expanded ? undefined : expand}
 					verify={access.verify}

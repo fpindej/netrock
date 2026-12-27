@@ -28,6 +28,9 @@ function home(permissions: string[], overrides?: Partial<DashboardResources>) {
 			data: {
 				user,
 				sidebarOpen: true,
+				ownerOffers: [],
+				invitations: [],
+				destinations: [],
 				assistantAvailable: false,
 				backendError: null,
 				hadSession: true,
@@ -65,6 +68,7 @@ describe('Home', () => {
 			lockoutEnabled: true,
 			accessFailedCount: 0,
 			isLockedOut: false,
+			requiresOperatorRecovery: false,
 			twoFactorEnabled: false
 		};
 		const users = ready({
@@ -72,7 +76,7 @@ describe('Home', () => {
 			totalCount: 23,
 			items: [masked, { ...masked, id: 'historic', createdAt: null }]
 		});
-		const html = home(['users.view'], { users, invitations: ready(emptyPage) });
+		const html = home(['platform.users.view'], { users, invitations: ready(emptyPage) });
 		expect(html).toContain('0 pending invitations');
 		expect(html).toContain('settings#security');
 		expect(html).toContain('23');
@@ -80,22 +84,24 @@ describe('Home', () => {
 		expect(html).toContain('admin/users/recent');
 		expect(html).not.toContain('admin/users/historic');
 		expect(html).not.toContain('Invite a user');
-		const partial = home(['users.view'], { users, invitations: unavailable });
+		const partial = home(['platform.users.view'], { users, invitations: unavailable });
 		expect(partial).not.toContain('Invitations');
 		expect(partial).not.toContain('pending invitations');
 		expect(partial).toContain('admin/users/recent');
 	});
-	it('requires users.view for the list and users.manage for inviting', () => {
-		const roles = home(['roles.view', 'users.manage']);
+	it('requires platform.users.view for the list and platform.users.manage for inviting', () => {
+		const roles = home(['platform.roles.view', 'platform.users.manage']);
 		expect(roles).not.toContain('Recent users');
 		expect(roles).not.toContain('Invitations');
 		expect(roles).toContain('Your activity');
-		const html = home(['users.view', 'users.manage'], { users: ready(emptyPage) });
+		const html = home(['platform.users.view', 'platform.users.manage'], {
+			users: ready(emptyPage)
+		});
 		expect(html).toContain('Invite a user');
 		expect(html).toContain('No users with a known creation date');
 	});
 	it('keeps the invitation count when the users request is unavailable', () => {
-		const html = home(['users.view'], {
+		const html = home(['platform.users.view'], {
 			users: unavailable,
 			invitations: ready({ ...emptyPage, totalCount: 1 })
 		});
@@ -111,14 +117,14 @@ describe('Home', () => {
 		expect(html).not.toContain('admin/');
 	});
 	it('keeps administration separate from platform access', () => {
-		const html = home(['users.view', 'roles.view']);
+		const html = home(['platform.users.view', 'platform.roles.view']);
 		expect(html).toContain('Find a user');
 		expect(html).toContain('Review roles');
 		expect(html).not.toContain('Open audit log');
 		expect(html).not.toContain('Recent activity');
 	});
 	it('uses the highest permitted view without exposing other platform actions', () => {
-		const html = home(['users.view', 'jobs.view']);
+		const html = home(['platform.users.view', 'jobs.view']);
 		expect(html).toContain('Review jobs');
 		expect(html).toContain('Failing jobs');
 		expect(html).not.toContain('Manage providers');

@@ -1,28 +1,22 @@
 using System.IdentityModel.Tokens.Jwt;
 using Microsoft.Extensions.Options;
-using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
-using MyProject.Infrastructure.Persistence;
-using MyProject.Infrastructure.Identity.Services;
 
 namespace MyProject.Component.Tests.Services;
 
-public class JwtTokenProviderTests : IDisposable
+public class JwtTokenProviderTests
 {
     private static readonly DateTimeOffset IssuedAt = new(2025, 1, 15, 12, 0, 0, TimeSpan.Zero);
     private static readonly AccessTokenWindow Window = Assert.IsType<AccessTokenWindow>(
         AccessTokenWindow.TryCreate(IssuedAt, TimeSpan.FromMinutes(10), IssuedAt.AddDays(1).UtcDateTime));
 
-    private readonly MyProjectDbContext _dbContext;
     private readonly JwtTokenProvider _sut;
 
     public JwtTokenProviderTests()
     {
-        _dbContext = TestDbContextFactory.Create();
-
         var authOptions = Options.Create(new AuthenticationOptions
         {
             Jwt = new AuthenticationOptions.JwtOptions
@@ -33,12 +27,7 @@ public class JwtTokenProviderTests : IDisposable
             }
         });
 
-        _sut = new JwtTokenProvider(new RoleAuthorityResolver(_dbContext), authOptions);
-    }
-
-    public void Dispose()
-    {
-        _dbContext.Dispose();
+        _sut = new JwtTokenProvider(authOptions);
     }
 
     [Fact]
@@ -58,6 +47,26 @@ public class JwtTokenProviderTests : IDisposable
         Assert.Equal(id.ToString(), Assert.Single(parsed.Claims, c => c.Type == JwtRegisteredClaimNames.Sid).Value);
         var stampClaim = Assert.Single(parsed.Claims, c => c.Type == "security_stamp");
         Assert.Equal(HashHelper.Sha256("stamp-value"), stampClaim.Value);
+    }
+
+    [Fact]
+    public async Task GenerateAccessToken_CarriesOnlyAccountAndSessionClaims()
+    {
+        // Authority is restored per request from the database, so the token never carries roles,
+        // permissions or the operator wildcard, whatever the account holds.
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = "operator",
+            Email = "operator@example.com",
+            SecurityStamp = "stamp-value"
+        };
+
+        var parsed = new JwtSecurityTokenHandler().ReadJwtToken(await _sut.GenerateAccessToken(user, Guid.NewGuid(), Window));
+
+        Assert.Equal(
+            ["aud", "email", "exp", "iss", "jti", "nbf", "security_stamp", "sid", "sub", "unique_name"],
+            parsed.Claims.Select(c => c.Type).Order(StringComparer.Ordinal));
     }
 
     [Theory]

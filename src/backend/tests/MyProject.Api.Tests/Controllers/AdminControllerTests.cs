@@ -85,7 +85,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(new AdminUserListOutput([], 0, 1, 10));
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/users?pageNumber=1&pageSize=10", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get("/api/v1/admin/users?pageNumber=1&pageSize=10", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -104,11 +104,11 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(new AdminUserListOutput(
             [
                 new AdminUserOutput(Guid.NewGuid(), "other@test.com", null, null, null, null, false,
-                    [], false, true, null, 0, false, false, created)
+                    [], false, true, null, 0, false, false, false, created)
             ], 7, 1, 1));
         var response = await _client.SendAsync(
             Get("/api/v1/admin/users?pageSize=1&sort=Newest&pendingInvitationsOnly=true",
-                TestAuth.WithPermissions(AppPermissions.Users.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -168,10 +168,10 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(userId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 userId, "user@test.com", "John", "Doe", null, null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Users.ViewPii)));
+            Get($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.ViewPii)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserResponse>();
@@ -182,6 +182,26 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     }
 
     [Fact]
+    public async Task GetUser_RequiresOperatorRecovery_SurvivesPiiMasking()
+    {
+        var userId = Guid.NewGuid();
+        _factory.AdminService.GetUserByIdAsync(userId, Arg.Any<CancellationToken>())
+            .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
+                userId, "user@test.com", "John", "Doe", null, null, false,
+                ["Superuser"], true, true, null, 0, true, false, true)));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserResponse>();
+        Assert.NotNull(body);
+        Assert.NotEqual("user@test.com", body.Email);
+        Assert.True(body.IsLockedOut);
+        Assert.True(body.RequiresOperatorRecovery);
+    }
+
+    [Fact]
     public async Task GetUser_NotFound_Returns404WithProblemDetails()
     {
         var userId = Guid.NewGuid();
@@ -189,7 +209,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<AdminUserOutput>.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Admin.UserNotFound);
@@ -216,12 +236,12 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUsersAsync(1, 10, false, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
-                new AdminUserOutput(callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false, ["User"], true, true, null, 0, false, false),
-                new AdminUserOutput(otherId, "other@test.com", "Bob", "B", "+420999888777", null, false, ["User"], true, true, null, 0, false, false)
+                new AdminUserOutput(callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false, ["User"], true, true, null, 0, false, false, false),
+                new AdminUserOutput(otherId, "other@test.com", "Bob", "B", "+420999888777", null, false, ["User"], true, true, null, 0, false, false, false)
             ], 2, 1, 10));
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/users?pageNumber=1&pageSize=10", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get("/api/v1/admin/users?pageNumber=1&pageSize=10", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -245,10 +265,10 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(otherId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 otherId, "other@test.com", "Bob", "B", "+420999888777", null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/users/{otherId}", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get($"/api/v1/admin/users/{otherId}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserResponse>();
@@ -269,10 +289,10 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(callerId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/users/{callerId}", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get($"/api/v1/admin/users/{callerId}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserResponse>();
@@ -289,7 +309,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUsersAsync(1, 10, true, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
-                new AdminUserOutput(userId, "user@test.com", "John", "D", "+420123456789", null, false, ["User"], true, true, null, 0, false, false)
+                new AdminUserOutput(userId, "user@test.com", "John", "D", "+420123456789", null, false, ["User"], true, true, null, 0, false, false, false)
             ], 1, 1, 10));
 
         var response = await _client.SendAsync(
@@ -319,7 +339,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                     .OrderedForAdminList(canViewPii)
                     .AsEnumerable()
                     .Select(u => new AdminUserOutput(u.Id, u.UserName ?? string.Empty, u.FirstName, u.LastName,
-                        null, null, false, ["User"], true, true, null, 0, false, false))
+                        null, null, false, ["User"], true, true, null, 0, false, false, false))
                     .ToList();
                 return new AdminUserListOutput(matched, matched.Count, 1, 10);
             });
@@ -339,7 +359,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users?pageNumber=1&pageSize=10&search={Uri.EscapeDataString(search)}",
-                TestAuth.WithPermissions(AppPermissions.Users.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -358,7 +378,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users?pageNumber=1&pageSize=10&search={Uri.EscapeDataString(search)}",
-                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Users.ViewPii)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.ViewPii)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -377,7 +397,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users?pageNumber=1&pageSize=10&search={search}",
-                TestAuth.WithPermissions(AppPermissions.Users.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -396,7 +416,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             ListedUser("cecil@test.com", "Cecil", "Moore"));
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/users?pageNumber=1&pageSize=10", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get("/api/v1/admin/users?pageNumber=1&pageSize=10", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -414,7 +434,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get("/api/v1/admin/users?pageNumber=1&pageSize=10",
-                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Users.ViewPii)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.ViewPii)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AdminUserListResponse>();
@@ -429,7 +449,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(userId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 userId, "user@test.com", "John", "D", "+420123456789", null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}", TestAuth.Superuser()));
@@ -456,7 +476,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/roles",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles),
                 JsonContent.Create(new { Role = "User" })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -483,7 +503,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/roles",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles),
                 JsonContent.Create(new { Role = "Admin" })));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -500,7 +520,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/roles",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles),
                 JsonContent.Create(new { Role = "PrivilegedRole" })));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -517,7 +537,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Post($"/api/v1/admin/users/{userId}/roles",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles),
                 JsonContent.Create(new { Role = "User" })));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -544,12 +564,12 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                 [new AssignedRoleOutput(userRoleId, "User", 100, RoleScope.Tenant, true, true, null)],
                 [
                     new AssignableRoleOutput(auditorId, "Auditor", 0, RoleScope.Tenant, false, false,
-                        RoleAssignmentLockReason.PermissionsNotHeld, [AppPermissions.Users.ViewPii])
+                        RoleAssignmentLockReason.PermissionsNotHeld, [AppPermissions.PlatformUsers.ViewPii])
                 ])));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}/role-assignment",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Users.View)));
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<UserRoleAssignmentResponse>();
@@ -567,7 +587,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var auditor = Assert.Single(body.AssignableRoles);
         Assert.Equal((auditorId, "Auditor", false, "PermissionsNotHeld"),
             (auditor.Id, auditor.Name, auditor.CanAssign, auditor.LockReason));
-        Assert.Equal([AppPermissions.Users.ViewPii], auditor.MissingPermissions);
+        Assert.Equal([AppPermissions.PlatformUsers.ViewPii], auditor.MissingPermissions);
     }
 
     [Fact]
@@ -586,7 +606,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                 ])));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/users/{userId}/role-assignment", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get($"/api/v1/admin/users/{userId}/role-assignment", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -606,7 +626,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<UserRoleAssignmentOutput>.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/users/{userId}/role-assignment", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get($"/api/v1/admin/users/{userId}/role-assignment", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Admin.UserNotFound);
@@ -617,7 +637,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignment",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles, AppPermissions.Roles.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles, AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await _factory.AdminService.DidNotReceive().GetUserRoleAssignmentAsync(
@@ -648,7 +668,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Delete($"/api/v1/admin/users/{userId}/roles/User",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -677,7 +697,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await _factory.AdminService.Received(1).AssignRoleByIdAsync(
@@ -700,7 +720,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{Guid.NewGuid()}",
-                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Roles.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await _factory.AdminService.DidNotReceive().AssignRoleByIdAsync(
@@ -714,7 +734,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{roleSegment}",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await _factory.AdminService.DidNotReceive().AssignRoleByIdAsync(
@@ -748,7 +768,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles)));
 
         Assert.Equal(status, (int)response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, status, error);
@@ -769,7 +789,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Delete($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await _factory.AdminService.Received(1).RemoveRoleByIdAsync(
@@ -792,7 +812,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var response = await _client.SendAsync(
             Delete($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{Guid.NewGuid()}",
-                TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Roles.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await _factory.AdminService.DidNotReceive().RemoveRoleByIdAsync(
@@ -806,7 +826,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var response = await _client.SendAsync(
             Delete($"/api/v1/admin/users/{Guid.NewGuid()}/role-assignments/{roleSegment}",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await _factory.AdminService.DidNotReceive().RemoveRoleByIdAsync(
@@ -840,7 +860,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Delete($"/api/v1/admin/users/{userId}/role-assignments/{roleId}",
-                TestAuth.WithPermissions(AppPermissions.Users.AssignRoles)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.AssignRoles)));
 
         Assert.Equal(status, (int)response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, status, error);
@@ -865,7 +885,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Success());
 
         var response = await _client.SendAsync(
-            Post($"/api/v1/admin/users/{userId}/lock", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Post($"/api/v1/admin/users/{userId}/lock", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -891,7 +911,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Success());
 
         var response = await _client.SendAsync(
-            Post($"/api/v1/admin/users/{userId}/unlock", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Post($"/api/v1/admin/users/{userId}/unlock", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -908,7 +928,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Success());
 
         var response = await _client.SendAsync(
-            Delete($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Delete($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -921,7 +941,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Delete($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Delete($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Admin.UserNotFound);
@@ -948,7 +968,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Success());
 
         var response = await _client.SendAsync(
-            Post($"/api/v1/admin/users/{userId}/verify-email", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Post($"/api/v1/admin/users/{userId}/verify-email", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -970,7 +990,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Post($"/api/v1/admin/users/{userId}/verify-email", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Post($"/api/v1/admin/users/{userId}/verify-email", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Admin.UserNotFound);
@@ -984,7 +1004,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Failure(ErrorMessages.Auth.EmailAlreadyVerified));
 
         var response = await _client.SendAsync(
-            Post($"/api/v1/admin/users/{userId}/verify-email", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Post($"/api/v1/admin/users/{userId}/verify-email", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Auth.EmailAlreadyVerified);
@@ -1002,7 +1022,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Success());
 
         var response = await _client.SendAsync(
-            Post($"/api/v1/admin/users/{userId}/send-password-reset", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Post($"/api/v1/admin/users/{userId}/send-password-reset", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -1024,7 +1044,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Post($"/api/v1/admin/users/{userId}/send-password-reset", TestAuth.WithPermissions(AppPermissions.Users.Manage)));
+            Post($"/api/v1/admin/users/{userId}/send-password-reset", TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Admin.UserNotFound);
@@ -1043,7 +1063,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Post("/api/v1/admin/users",
-                TestAuth.WithPermissions(AppPermissions.Users.Manage),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage),
                 JsonContent.Create(new { Email = "new@test.com", FirstName = "John", LastName = "Doe" })));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -1069,7 +1089,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Post("/api/v1/admin/users",
-                TestAuth.WithPermissions(AppPermissions.Users.Manage),
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.Manage),
                 JsonContent.Create(new { Email = "existing@test.com" })));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -1086,23 +1106,23 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetRolesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(new List<AdminRoleOutput>
             {
-                new(Guid.NewGuid(), "Admin", "Administrator role", true, 3, ["users.view", "roles.manage"], 200,
-                    RoleScope.Tenant, false, false, false, true, RoleLockReason.RankEqualsCaller, []),
+                new(Guid.NewGuid(), "Account support", "Support role", false, 3, ["platform.users.view", "platform.roles.manage"], 200,
+                    RoleScope.Platform, false, false, false, true, RoleLockReason.RankEqualsCaller, []),
                 new(Guid.NewGuid(), "Superuser", "Platform operator role", true, 1, [], 300, RoleScope.Platform, true,
                     false, false, false, RoleLockReason.RankAboveCaller, [])
             });
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<List<AdminRoleResponse>>();
         Assert.NotNull(body);
         Assert.Equal(2, body.Count);
-        Assert.Equal("Admin", body[0].Name);
+        Assert.Equal("Account support", body[0].Name);
         Assert.NotEqual(Guid.Empty, body[0].Id);
         Assert.Equal(200, body[0].Rank);
-        Assert.Equal("Tenant", body[0].Scope);
+        Assert.Equal("Platform", body[0].Scope);
         Assert.False(body[0].GrantsAllPermissions);
         Assert.Equal("Platform", body[1].Scope);
         Assert.True(body[1].GrantsAllPermissions);
@@ -1125,7 +1145,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             });
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/roles", TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.View)));
+            Get("/api/v1/admin/roles", TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<List<AdminRoleResponse>>();
@@ -1139,21 +1159,21 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetRolesAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(new List<AdminRoleOutput>
             {
-                new(Guid.NewGuid(), "Auditor", null, false, 0, [AppPermissions.Users.ViewPii], 0, RoleScope.Tenant,
-                    false, false, false, false, RoleLockReason.PermissionsNotHeld, [AppPermissions.Users.ViewPii]),
+                new(Guid.NewGuid(), "Auditor", null, false, 0, [AppPermissions.PlatformUsers.ViewPii], 0, RoleScope.Tenant,
+                    false, false, false, false, RoleLockReason.PermissionsNotHeld, [AppPermissions.PlatformUsers.ViewPii]),
                 new(Guid.NewGuid(), "Support", null, false, 0, [], 0, RoleScope.Tenant, false, true, true, false,
                     null, [])
             });
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var locked = json.RootElement[0];
         Assert.Equal(JsonValueKind.String, locked.GetProperty("lockReason").ValueKind);
         Assert.Equal("PermissionsNotHeld", locked.GetProperty("lockReason").GetString());
-        Assert.Equal(AppPermissions.Users.ViewPii, locked.GetProperty("missingPermissions")[0].GetString());
+        Assert.Equal(AppPermissions.PlatformUsers.ViewPii, locked.GetProperty("missingPermissions")[0].GetString());
         Assert.Equal(JsonValueKind.Null, json.RootElement[1].GetProperty("lockReason").ValueKind);
     }
 
@@ -1168,7 +1188,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get("/api/v1/admin/roles/authority",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.View)));
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<CallerRoleAuthorityResponse>();
@@ -1187,7 +1207,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(new CallerRoleAuthorityOutput(0, [], false, null, null));
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/roles/authority", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get("/api/v1/admin/roles/authority", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -1234,7 +1254,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                     true, true, RoleLockReason.RankEqualsCaller, [], null, null, [])));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<RoleDetailResponse>();
@@ -1259,7 +1279,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                     false, false, RoleLockReason.RankAboveCaller, [], null, null, [])));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -1276,11 +1296,11 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.RoleManagementService.GetRoleDetailAsync(roleId, callerId, Arg.Any<CancellationToken>())
             .Returns(Result<RoleDetailOutput>.Success(
                 new RoleDetailOutput(roleId, "Custom", null, false, [], 0, 0, RoleScope.Tenant, false, true, true,
-                    false, null, [], new RankRangeOutput(0, 199, false), false, [AppPermissions.Users.View])));
+                    false, null, [], new RankRangeOutput(0, 199, false), false, [AppPermissions.PlatformUsers.View])));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/roles/{roleId}",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.View)));
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<RoleDetailResponse>();
@@ -1290,7 +1310,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Empty(body.MissingPermissions);
         Assert.Equal(new RankRangeResponse(0, 199, false), body.RankRange);
         Assert.False(body.HasUnverifiedHolders);
-        Assert.Equal([AppPermissions.Users.View], body.GrantablePermissions);
+        Assert.Equal([AppPermissions.PlatformUsers.View], body.GrantablePermissions);
     }
 
     [Fact]
@@ -1299,12 +1319,12 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var roleId = Guid.NewGuid();
         _factory.RoleManagementService.GetRoleDetailAsync(roleId, Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Result<RoleDetailOutput>.Success(
-                new RoleDetailOutput(roleId, "Auditor", null, false, [AppPermissions.Users.ViewPii], 0, 0,
+                new RoleDetailOutput(roleId, "Auditor", null, false, [AppPermissions.PlatformUsers.ViewPii], 0, 0,
                     RoleScope.Tenant, false, false, false, false, RoleLockReason.PermissionsNotHeld,
-                    [AppPermissions.Users.ViewPii], null, null, [])));
+                    [AppPermissions.PlatformUsers.ViewPii], null, null, [])));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -1322,7 +1342,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<RoleDetailOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Roles.RoleNotFound);
@@ -1339,7 +1359,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Post("/api/v1/admin/roles",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.Manage),
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Name = "CustomRole", Description = "A custom role" })));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -1351,7 +1371,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         var response = await _client.SendAsync(
             Post("/api/v1/admin/roles",
-                TestAuth.WithPermissions(AppPermissions.Roles.View),
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.View),
                 JsonContent.Create(new { Name = "CustomRole" })));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -1367,7 +1387,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.Manage),
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Name = "NewName" })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -1383,7 +1403,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         object body = sentRank is { } rank ? new { Name = "Support", Rank = rank } : new { Name = "Support" };
 
         var response = await _client.SendAsync(
-            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.Manage), JsonContent.Create(body)));
+            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage), JsonContent.Create(body)));
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         await _factory.RoleManagementService.Received(1).CreateRoleAsync(
@@ -1395,7 +1415,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     public async Task CreateRole_NegativeRank_Returns400ValidationFailed()
     {
         var response = await _client.SendAsync(
-            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Name = "Support", Rank = -1 })));
 
         await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
@@ -1412,7 +1432,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<Guid>.Failure(error));
 
         var response = await _client.SendAsync(
-            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Post("/api/v1/admin/roles", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Name = "Support", Rank = 250 })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, error);
@@ -1426,7 +1446,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Success());
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Rank = 150 })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -1443,7 +1463,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Success());
 
         await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Description = "Support desk" })));
 
         await _factory.RoleManagementService.Received(1).UpdateRoleAsync(roleId,
@@ -1456,7 +1476,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var roleId = Guid.NewGuid();
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Rank = -1 })));
 
         await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
@@ -1476,7 +1496,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Failure(error));
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Rank = 250 })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, error);
@@ -1503,7 +1523,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Name = "NewName" })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Roles.RankInsufficient);
@@ -1518,7 +1538,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Name = "NewName" })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 403, ErrorMessages.Roles.TargetPermissionsUnheld);
@@ -1534,7 +1554,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Delete($"/api/v1/admin/roles/{roleId}",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.Manage)));
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.Manage)));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -1547,7 +1567,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result.Failure(ErrorMessages.Roles.TargetPermissionsUnheld, ErrorType.Forbidden));
 
         var response = await _client.SendAsync(
-            Delete($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.Roles.Manage)));
+            Delete($"/api/v1/admin/roles/{roleId}", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage)));
 
         await ProblemDetailsAssert.MatchesAsync(response, 403, ErrorMessages.Roles.TargetPermissionsUnheld);
     }
@@ -1562,8 +1582,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" } })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Roles.RankInsufficient);
     }
@@ -1578,7 +1598,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Permissions = new[] { AppPermissions.Jobs.View } })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Roles.PlatformPermissionNotAssignable);
@@ -1595,8 +1615,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage),
-                JsonContent.Create(new { Permissions = new[] { "users.view" }, ExpectedPermissions = Array.Empty<string>() })));
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" }, ExpectedPermissions = Array.Empty<string>() })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, ErrorMessages.Roles.PermissionsUpdateConflict);
     }
@@ -1623,7 +1643,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/roles/{roleId}/placements",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.View)));
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<RolePlacementsResponse>();
@@ -1645,7 +1665,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<RolePlacementsOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/roles/{Guid.NewGuid()}/placements", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get($"/api/v1/admin/roles/{Guid.NewGuid()}/placements", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Roles.RoleNotFound);
     }
@@ -1682,7 +1702,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/position",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Roles.Manage),
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { AnchorRoleId = anchorId, Placement = "Below" })));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -1701,7 +1721,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<RolePositionOutput>.Success(new RolePositionOutput(0, [])));
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{roleId}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{roleId}/position", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Placement = "NoAuthority" })));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -1724,7 +1744,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     public async Task SetRolePosition_InvalidBody_Returns400ValidationFailed(string body)
     {
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 new StringContent(body, System.Text.Encoding.UTF8, "application/json")));
 
         await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
@@ -1741,7 +1761,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var roleId = Guid.NewGuid();
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{roleId}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{roleId}/position", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { AnchorRoleId = roleId, Placement = placement })));
 
         await ProblemDetailsAssert.HasCodeAsync(response, 400, ProblemFactory.ValidationFailedCode);
@@ -1776,7 +1796,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<RolePositionOutput>.Failure(error));
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { AnchorRoleId = Guid.NewGuid(), Placement = "Above" })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 400, error);
@@ -1790,7 +1810,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<RolePositionOutput>.Failure(ErrorMessages.Roles.TargetPermissionsUnheld, ErrorType.Forbidden));
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { AnchorRoleId = Guid.NewGuid(), Placement = "SameAs" })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 403, ErrorMessages.Roles.TargetPermissionsUnheld);
@@ -1804,7 +1824,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(Result<RolePositionOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound));
 
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.Manage),
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
                 JsonContent.Create(new { Placement = "NoAuthority" })));
 
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Roles.RoleNotFound);
@@ -1815,7 +1835,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     {
         // The read model reports RolesManageNotHeld for every place; the move itself is refused here
         var response = await _client.SendAsync(
-            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.Roles.View),
+            Put($"/api/v1/admin/roles/{Guid.NewGuid()}/position", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View),
                 JsonContent.Create(new { Placement = "NoAuthority" })));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -1848,8 +1868,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage, AppPermissions.Users.View),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.View),
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" } })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -1865,8 +1885,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage, AppPermissions.Users.View),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.View),
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" } })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await _factory.RoleManagementService.Received(1).SetRolePermissionsAsync(
@@ -1880,7 +1900,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{Guid.NewGuid()}/permissions",
                 TestAuth.User(),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" } })));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -1895,8 +1915,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" } })));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 403, ErrorMessages.Roles.CannotGrantUnheldPermission);
@@ -1912,8 +1932,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage),
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" } })));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         await ProblemDetailsAssert.MatchesAsync(response, 404, ErrorMessages.Roles.RoleNotFound);
@@ -1930,7 +1950,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
                 TestAuth.Superuser(),
-                JsonContent.Create(new { Permissions = new[] { "users.view", "users.manage", "roles.manage" } })));
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view", "platform.users.manage", "platform.roles.manage" } })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -1945,8 +1965,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Put($"/api/v1/admin/roles/{roleId}/permissions",
-                TestAuth.WithPermissions(AppPermissions.Roles.Manage, AppPermissions.Users.View),
-                JsonContent.Create(new { Permissions = new[] { "users.view" } })));
+                TestAuth.WithPermissions(AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.View),
+                JsonContent.Create(new { Permissions = new[] { "platform.users.view" } })));
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -1957,21 +1977,21 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.RoleManagementService.GetAllPermissions()
             .Returns(new List<PermissionGroupOutput>
             {
-                new("Users", RoleScope.Tenant, ["users.view", "users.manage"]),
+                new("PlatformUsers", RoleScope.Platform, ["platform.users.view", "platform.users.manage"]),
                 new("Jobs", RoleScope.Platform, ["jobs.view"])
             });
 
         var response = await _client.SendAsync(
-            Get("/api/v1/admin/permissions", TestAuth.WithPermissions(AppPermissions.Roles.View)));
+            Get("/api/v1/admin/permissions", TestAuth.WithPermissions(AppPermissions.PlatformRoles.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<List<PermissionGroupResponse>>();
         Assert.NotNull(body);
         Assert.Equal(2, body.Count);
-        Assert.Equal("Users", body[0].Category);
-        Assert.Equal("Tenant", body[0].Scope);
+        Assert.Equal("PlatformUsers", body[0].Category);
+        Assert.Equal("Platform", body[0].Scope);
         Assert.NotNull(body[0].Permissions);
-        Assert.Contains("users.view", body[0].Permissions);
+        Assert.Contains("platform.users.view", body[0].Permissions);
         Assert.Equal("Jobs", body[1].Category);
         Assert.Equal("Platform", body[1].Scope);
     }
@@ -1999,7 +2019,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}/audit?pageNumber=1&pageSize=10",
-                TestAuth.WithUserAndPermissions(callerId, AppPermissions.Users.View)));
+                TestAuth.WithUserAndPermissions(callerId, AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<ListAuditEventsContract>();
@@ -2016,7 +2036,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     public async Task GetUserAuditTrail_InvalidPagination_Returns400ValidationFailed(string query)
     {
         var response = await _client.SendAsync(
-            Get($"/api/v1/admin/users/{Guid.NewGuid()}/audit?{query}", TestAuth.WithPermissions(AppPermissions.Users.View)));
+            Get($"/api/v1/admin/users/{Guid.NewGuid()}/audit?{query}", TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         await ProblemDetailsAssert.HasCodeAsync(response, 400, "validation_failed");
         await _factory.AdminService.DidNotReceiveWithAnyArgs()
@@ -2059,7 +2079,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}/audit?pageNumber=1&pageSize=10",
-                TestAuth.WithPermissions(AppPermissions.Users.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         await ProblemDetailsAssert.MatchesAsync(response, 403, ErrorMessages.Admin.HierarchyInsufficient);
     }
@@ -2091,7 +2111,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}/audit?pageNumber=1&pageSize=10",
-                TestAuth.WithPermissions(AppPermissions.Users.View)));
+                TestAuth.WithPermissions(AppPermissions.PlatformUsers.View)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<ListAuditEventsContract>();
@@ -2116,8 +2136,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserAuditTrailAsync(Arg.Any<Guid>(), userId, 1, 10, Arg.Any<CancellationToken>())
             .Returns(Result<AuditEventListOutput>.Success(new AuditEventListOutput(events, 2, 1, 10)));
         string[] permissions = canViewPii
-            ? [AppPermissions.Users.View, AppPermissions.Users.ViewPii]
-            : [AppPermissions.Users.View];
+            ? [AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.ViewPii]
+            : [AppPermissions.PlatformUsers.View];
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}/audit?pageNumber=1&pageSize=10",
@@ -2144,7 +2164,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}/audit?pageNumber=1&pageSize=10",
-                TestAuth.WithUserAndPermissions(userId, AppPermissions.Users.View)));
+                TestAuth.WithUserAndPermissions(userId, AppPermissions.PlatformUsers.View)));
 
         var body = await response.Content.ReadFromJsonAsync<ListAuditEventsContract>();
         Assert.NotNull(body);

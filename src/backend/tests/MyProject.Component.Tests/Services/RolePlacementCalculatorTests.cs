@@ -9,6 +9,11 @@ namespace MyProject.Component.Tests.Services;
 /// <c>PUT /api/v1/admin/roles/{id}/position</c>. The service, audit, concurrency and the read model's
 /// agreement with the endpoint are pinned in <see cref="RolePlacementServiceTests"/> and
 /// <see cref="RolePlacementParityTests"/>.
+/// <para>
+/// Only platform-scope roles take part. Fixed levels are custom platform roles the caller cannot
+/// manage (<see cref="Fixed"/>) and system roles, which all anchor places; a tenant-scope role is
+/// legacy data the calculator ignores.
+/// </para>
 /// </summary>
 public class RolePlacementCalculatorTests
 {
@@ -19,7 +24,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void GapWithRoom_TakesTheMidpoint_AndBothSpellingsAgree()
     {
-        var (admin, user, moved) = (SystemRole("Admin", 200), SystemRole("User", 100), Custom("Auditor", 0));
+        var (admin, user, moved) = (Fixed("Admin", 200), Fixed("User", 100), Custom("Auditor", 0));
         var context = Context(200, admin, user, moved);
 
         var below = Evaluate(context, moved, admin, RolePlacement.Below);
@@ -32,7 +37,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void SameAs_JoinsTheAnchorsLevel_EvenAFixedOne()
     {
-        var (admin, user, moved) = (SystemRole("Admin", 200), SystemRole("User", 100), Custom("Auditor", 0));
+        var (admin, user, moved) = (Fixed("Admin", 200), Fixed("User", 100), Custom("Auditor", 0));
         var context = Context(200, admin, user, moved);
 
         AssertPlaced(Evaluate(context, moved, user, RolePlacement.SameAs), 100);
@@ -41,7 +46,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void Tie_SameAsThePartner_IsTheCurrentPlace_AndEitherGapMovesOutOfTheTie()
     {
-        var (admin, user) = (SystemRole("Admin", 200), SystemRole("User", 100));
+        var (admin, user) = (Fixed("Admin", 200), Fixed("User", 100));
         var (moved, partner) = (Custom("Support", 150), Custom("Helpdesk", 150));
         var context = Context(200, admin, user, moved, partner);
 
@@ -59,7 +64,7 @@ public class RolePlacementCalculatorTests
     public void Tie_SplitByLoweringThePartner_KeepsTheMovedRolesRank_AndCountsAsARaise()
     {
         var (pinned, moved, partner, floor) =
-            (SystemRole("Pinned", 102), Custom("Support", 101), Custom("Helpdesk", 101), Custom("Base", 50));
+            (Fixed("Pinned", 102), Custom("Support", 101), Custom("Helpdesk", 101), Custom("Base", 50));
         var context = Context(200, pinned, moved, partner, floor);
 
         var outcome = Evaluate(context, moved, partner, RolePlacement.Above);
@@ -78,7 +83,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void AloneOnItsLevel_EitherSpellingOfItsGap_IsTheCurrentPlace()
     {
-        var (admin, user, moved) = (SystemRole("Admin", 200), SystemRole("User", 100), Custom("Support", 150));
+        var (admin, user, moved) = (Fixed("Admin", 200), Fixed("User", 100), Custom("Support", 150));
         var context = Context(200, admin, user, moved);
 
         foreach (var outcome in new[]
@@ -97,7 +102,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void NoAuthority_IsRankZero_AndTheCurrentPlaceOfAnUnrankedRole()
     {
-        var (admin, ranked, unranked) = (SystemRole("Admin", 200), Custom("Support", 150), Custom("Auditor", 0));
+        var (admin, ranked, unranked) = (Fixed("Admin", 200), Custom("Support", 150), Custom("Auditor", 0));
         var context = Context(200, admin, ranked, unranked);
 
         AssertPlaced(Evaluate(context, ranked, null, RolePlacement.NoAuthority), 0);
@@ -110,7 +115,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void Top_AboveTheCallersOwnLevel_IsAtOrAboveTheCaller()
     {
-        var (admin, user, moved) = (SystemRole("Admin", 200), SystemRole("User", 100), Custom("Auditor", 0));
+        var (admin, user, moved) = (Fixed("Admin", 200), Fixed("User", 100), Custom("Auditor", 0));
         var context = Context(200, admin, user, moved);
 
         Assert.Equal(RolePlacementFailure.TargetAtOrAboveCaller, Evaluate(context, moved, admin, RolePlacement.Above).Failure);
@@ -118,10 +123,10 @@ public class RolePlacementCalculatorTests
     }
 
     [Fact]
-    public void Top_ForAPlatformCaller_IsBoundedByTheCeiling()
+    public void Top_ForAnOperatorCaller_IsBoundedByTheCeiling()
     {
-        var superuser = Role("Superuser", 300, isSystem: true, scope: RoleScope.Platform);
-        var (admin, moved) = (SystemRole("Admin", 200), Custom("Auditor", 0));
+        var superuser = Role("Superuser", 300, isSystem: true);
+        var (admin, moved) = (Fixed("Admin", 200), Custom("Auditor", 0));
         var context = Context(300, superuser, admin, moved);
 
         AssertPlaced(Evaluate(context, moved, admin, RolePlacement.Above), 250);
@@ -141,7 +146,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void BelowARankZeroAnchor_HasNoRoom_AndSameAsIt_IsNoAuthority()
     {
-        var (admin, floor, moved) = (SystemRole("Admin", 200), Custom("Reports", 0), Custom("Support", 150));
+        var (admin, floor, moved) = (Fixed("Admin", 200), Custom("Reports", 0), Custom("Support", 150));
         var context = Context(200, admin, floor, moved);
 
         Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, floor, RolePlacement.Below).Failure);
@@ -152,7 +157,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void AboveARankZeroAnchor_IsTheGapOverRankZero()
     {
-        var (user, floor, moved) = (SystemRole("User", 100), Custom("Reports", 0), Custom("Support", 150));
+        var (user, floor, moved) = (Fixed("User", 100), Custom("Reports", 0), Custom("Support", 150));
         var context = Context(200, user, floor, moved);
 
         AssertSameOutcome(Evaluate(context, moved, user, RolePlacement.Below),
@@ -167,7 +172,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void SystemRole_IsFixed_EvenAtItsCurrentPlace()
     {
-        var (admin, user) = (SystemRole("Admin", 200), SystemRole("User", 100));
+        var (admin, user) = (Fixed("Admin", 200), Role("Operator", 100, isSystem: true));
         var context = Context(300, admin, user);
 
         var current = Evaluate(context, user, admin, RolePlacement.Below);
@@ -177,14 +182,15 @@ public class RolePlacementCalculatorTests
     }
 
     [Fact]
-    public void PlatformRole_IsFixed_AndHasNoPlaces()
+    public void TenantRole_IsNeverMoved_AndHasNoPlaces()
     {
-        var platform = Role("Operator", 50, scope: RoleScope.Platform);
-        var user = SystemRole("User", 100);
-        var context = Context(300, platform, user);
+        var legacy = Role("Legacy", 50, scope: RoleScope.Tenant);
+        var user = Fixed("User", 100);
+        var context = Context(300, legacy, user);
 
-        Assert.Equal(RolePlacementFailure.SystemRoleFixed, Evaluate(context, platform, user, RolePlacement.Above).Failure);
-        Assert.Empty(RolePlacementCalculator.ListOptions(context, platform.Id));
+        Assert.Equal(RolePlacementFailure.SystemRoleFixed, Evaluate(context, legacy, user, RolePlacement.Above).Failure);
+        Assert.Equal(RolePlacementFailure.SystemRoleFixed, Evaluate(context, legacy, null, RolePlacement.NoAuthority).Failure);
+        Assert.Empty(RolePlacementCalculator.ListOptions(context, legacy.Id));
     }
 
     [Theory]
@@ -194,7 +200,7 @@ public class RolePlacementCalculatorTests
     public void UnmanageableMovedRole_IsRefusedForEveryPlace(int authorityValue, int expectedValue)
     {
         var (authority, expected) = ((RoleAuthorityFailure)authorityValue, (RolePlacementFailure)expectedValue);
-        var user = SystemRole("User", 100);
+        var user = Fixed("User", 100);
         var moved = Role("Auditor", 0, authority: authority);
         var context = Context(200, user, moved);
 
@@ -205,15 +211,17 @@ public class RolePlacementCalculatorTests
     }
 
     [Fact]
-    public void Anchor_MissingPlatformOrTheMovedRole_IsNotFound()
+    public void Anchor_MissingTenantOrTheMovedRole_IsNotFound()
     {
-        var superuser = Role("Superuser", 300, isSystem: true, scope: RoleScope.Platform);
+        var superuser = Role("Superuser", 300, isSystem: true);
+        var legacy = Role("Admin", 200, scope: RoleScope.Tenant);
         var moved = Custom("Auditor", 0);
-        var context = Context(300, superuser, SystemRole("User", 100), moved);
+        var context = Context(300, superuser, legacy, Fixed("User", 100), moved);
 
         Assert.Equal(RolePlacementFailure.AnchorNotFound,
             RolePlacementCalculator.Evaluate(context, moved.Id, Guid.NewGuid(), RolePlacement.Above).Failure);
-        Assert.Equal(RolePlacementFailure.AnchorNotFound, Evaluate(context, moved, superuser, RolePlacement.Below).Failure);
+        Assert.Equal(RolePlacementFailure.AnchorNotFound, Evaluate(context, moved, legacy, RolePlacement.SameAs).Failure);
+        Assert.Equal(RolePlacementFailure.AnchorNotFound, Evaluate(context, moved, legacy, RolePlacement.Below).Failure);
         Assert.Equal(RolePlacementFailure.AnchorNotFound, Evaluate(context, moved, moved, RolePlacement.SameAs).Failure);
         Assert.Equal(RolePlacementFailure.AnchorNotFound,
             RolePlacementCalculator.Evaluate(context, moved.Id, null, RolePlacement.Above).Failure);
@@ -222,7 +230,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void MovedRoleWithAnUnverifiedHolder_CannotBeRaised_ButCanBeLowered()
     {
-        var (admin, lead, user) = (SystemRole("Admin", 200), Custom("Lead", 180), SystemRole("User", 100));
+        var (admin, lead, user) = (Fixed("Admin", 200), Custom("Lead", 180), Fixed("User", 100));
         var moved = Custom("Support", 150, unverified: true);
         var context = Context(200, admin, lead, user, moved);
 
@@ -242,7 +250,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void HoldersNotVerified_PrecedesNoRoom()
     {
-        var (upper, lower) = (SystemRole("Admin", 101), SystemRole("User", 100));
+        var (upper, lower) = (Fixed("Admin", 101), Fixed("User", 100));
         var moved = Custom("Auditor", 0, unverified: true);
         var context = Context(200, upper, lower, moved);
 
@@ -253,7 +261,7 @@ public class RolePlacementCalculatorTests
     public void CurrentPlace_PrecedesThePlaceRules()
     {
         // At the caller's rank minus one, alone: its gap reaches the caller, yet it is current
-        var (admin, moved) = (SystemRole("Admin", 200), Custom("Support", 199, unverified: true));
+        var (admin, moved) = (Fixed("Admin", 200), Custom("Support", 199, unverified: true));
         var context = Context(200, admin, moved);
 
         var outcome = Evaluate(context, moved, admin, RolePlacement.Below);
@@ -269,7 +277,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void NoFreeRank_LowersTheLevelsBelowFirst()
     {
-        var (admin, b, a, c) = (SystemRole("Admin", 200), Custom("B", 102), Custom("A", 101), Custom("C", 50));
+        var (admin, b, a, c) = (Fixed("Admin", 200), Custom("B", 102), Custom("A", 101), Custom("C", 50));
         var moved = Custom("Auditor", 0);
         var context = Context(200, admin, b, a, c, moved);
 
@@ -286,7 +294,7 @@ public class RolePlacementCalculatorTests
         var (a1, a2) = (Custom("A1", 102), Custom("A2", 102));
         var d = Custom("D", 101);
         var moved = Custom("Auditor", 0);
-        var context = Context(200, SystemRole("Admin", 200), b, a1, a2, d, Custom("E", 10), moved);
+        var context = Context(200, Fixed("Admin", 200), b, a1, a2, d, Custom("E", 10), moved);
 
         var outcome = Evaluate(context, moved, b, RolePlacement.Below);
 
@@ -301,7 +309,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void LoweringBlockedByAFixedLevel_RaisesInstead()
     {
-        var (admin, b, a, user) = (SystemRole("Admin", 200), Custom("B", 102), Custom("A", 101), SystemRole("User", 100));
+        var (admin, b, a, user) = (Fixed("Admin", 200), Custom("B", 102), Custom("A", 101), Fixed("User", 100));
         var moved = Custom("Auditor", 0);
         var context = Context(200, admin, b, a, user, moved);
 
@@ -326,7 +334,7 @@ public class RolePlacementCalculatorTests
     public void GapOverRankZero_WithNoRoom_RaisesTheLevelAbove()
     {
         var (a, moved) = (Custom("A", 1), Custom("Support", 50));
-        var context = Context(200, SystemRole("Admin", 200), a, moved);
+        var context = Context(200, Fixed("Admin", 200), a, moved);
 
         var outcome = Evaluate(context, moved, a, RolePlacement.Below);
 
@@ -337,9 +345,9 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void RaisingARoleWithAnUnverifiedHolder_HasNoRoom()
     {
-        var (b, a, user) = (Custom("B", 102, unverified: true), Custom("A", 101), SystemRole("User", 100));
+        var (b, a, user) = (Custom("B", 102, unverified: true), Custom("A", 101), Fixed("User", 100));
         var moved = Custom("Auditor", 0);
-        var context = Context(200, SystemRole("Admin", 200), b, a, user, moved);
+        var context = Context(200, Fixed("Admin", 200), b, a, user, moved);
 
         Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, b, RolePlacement.Below).Failure);
     }
@@ -352,23 +360,110 @@ public class RolePlacementCalculatorTests
         var a = Custom("A", 101);
         var partner = unmanageablePartner
             ? Role("Compliance", 101, authority: RoleAuthorityFailure.PermissionsNotHeld)
-            : SystemRole("User", 101);
+            : Fixed("User", 101);
         var (b, moved) = (Custom("B", 102), Custom("Auditor", 0));
-        var context = Context(200, SystemRole("Admin", 103), b, a, partner, moved, SystemRole("Floor", 50));
+        var context = Context(200, Fixed("Admin", 103), b, a, partner, moved, Fixed("Floor", 50));
 
         // Lowering hits the mixed level, raising hits Admin right above B
         Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, b, RolePlacement.Below).Failure);
     }
 
     [Fact]
-    public void PlatformRoleInsideTheTenantRange_IsAFixedLevel()
+    public void SystemRoleInsideTheCustomRange_IsAFixedLevelThatAnchors()
     {
-        var (b, operatorRole, user) = (Custom("B", 102), Role("Operator", 101, scope: RoleScope.Platform), SystemRole("User", 100));
+        var (b, operatorRole, user) = (Custom("B", 102), Role("Operator", 101, isSystem: true), Fixed("User", 100));
         var moved = Custom("Auditor", 0);
-        var context = Context(200, SystemRole("Admin", 103), b, operatorRole, user, moved);
+        var context = Context(200, Fixed("Admin", 103), b, operatorRole, user, moved);
 
         Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, b, RolePlacement.Below).Failure);
-        Assert.Equal(RolePlacementFailure.AnchorNotFound, Evaluate(context, moved, operatorRole, RolePlacement.Above).Failure);
+        Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, operatorRole, RolePlacement.Above).Failure);
+        AssertPlaced(Evaluate(context, moved, operatorRole, RolePlacement.SameAs), 101);
+        Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, operatorRole, RolePlacement.Below).Failure);
+        Assert.Contains(RolePlacementCalculator.ListOptions(context, moved.Id),
+            option => option.Anchor == operatorRole && option.Placement == RolePlacement.SameAs);
+    }
+
+    [Fact]
+    public void FirstCustomRole_UnderOnlyTheOperatorRole_TakesAPositiveRankBelowIt()
+    {
+        var superuser = Role("Superuser", 300, isSystem: true);
+        var moved = Custom("Auditor", 0);
+        var context = Context(300, superuser, moved);
+
+        AssertPlaced(Evaluate(context, moved, superuser, RolePlacement.Below), 150);
+        Assert.Equal(RolePlacementFailure.TargetOutOfRange, Evaluate(context, moved, superuser, RolePlacement.Above).Failure);
+        Assert.Equal(RolePlacementFailure.TargetOutOfRange, Evaluate(context, moved, superuser, RolePlacement.SameAs).Failure);
+        Assert.Equal(
+            [
+                ("Superuser", RolePlacement.Above, RolePlacementFailure.TargetOutOfRange, false),
+                ("Superuser", RolePlacement.SameAs, RolePlacementFailure.TargetOutOfRange, false),
+                ("Superuser", RolePlacement.Below, null, false),
+                ((string?)null, RolePlacement.NoAuthority, null, true)
+            ],
+            RolePlacementCalculator.ListOptions(context, moved.Id)
+                .Select(o => (o.Anchor?.Name, o.Placement, o.Outcome.Failure, o.Outcome.IsCurrent)));
+    }
+
+    [Fact]
+    public void FirstCustomRole_UnderTheOperatorRole_StaysBelowANonOperatorCaller()
+    {
+        var superuser = Role("Superuser", 300, isSystem: true);
+        var steward = Role("Steward", 200, authority: RoleAuthorityFailure.RankEqualsCaller);
+        var moved = Custom("Auditor", 0);
+        var context = Context(200, superuser, steward, moved);
+
+        Assert.Equal(RolePlacementFailure.TargetAtOrAboveCaller,
+            Evaluate(context, moved, superuser, RolePlacement.Below).Failure);
+        Assert.Equal(RolePlacementFailure.TargetAtOrAboveCaller,
+            Evaluate(context, moved, steward, RolePlacement.SameAs).Failure);
+        AssertPlaced(Evaluate(context, moved, steward, RolePlacement.Below), 100);
+    }
+
+    [Fact]
+    public void OperatorRoleAtTheCeiling_IsNeverShifted()
+    {
+        // Lower is full, so only raising Upper could open a rank, and Superuser above it never moves
+        var superuser = Role("Superuser", 300, isSystem: true);
+        var (upper, lower) = (Custom("Upper", 299), Fixed("Lower", 298));
+        var moved = Custom("Auditor", 0);
+        var context = Context(300, superuser, upper, lower, moved);
+
+        var outcome = Evaluate(context, moved, upper, RolePlacement.Below);
+
+        Assert.Equal(RolePlacementFailure.NoRoom, outcome.Failure);
+        Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, superuser, RolePlacement.Below).Failure);
+    }
+
+    [Fact]
+    public void TenantRolesInAGap_NeitherBlockNorSplitIt_AndAreNeverShifted()
+    {
+        // Without the legacy rows: B at 102, A at 101 and no free rank between them
+        var (admin, b, a, user) = (Fixed("Admin", 200), Custom("B", 102), Custom("A", 101), Fixed("User", 100));
+        var moved = Custom("Auditor", 0);
+        var legacy = new[]
+        {
+            Role("LegacyAdmin", 101, scope: RoleScope.Tenant),
+            Role("LegacyTop", 250, scope: RoleScope.Tenant),
+            Role("LegacyMid", 150, scope: RoleScope.Tenant)
+        };
+        var platformOnly = Context(200, admin, b, a, user, moved);
+        var withLegacy = Context(200, [admin, b, a, user, moved, .. legacy]);
+
+        foreach (var (anchor, placement) in Targets(platformOnly, moved))
+        {
+            AssertSameOutcome(Evaluate(platformOnly, moved, anchor, placement), Evaluate(withLegacy, moved, anchor, placement));
+        }
+
+        // A tenant role at 150 would otherwise split the gap between Admin and B into two levels
+        AssertPlaced(Evaluate(withLegacy, moved, b, RolePlacement.Above), 151);
+        var raised = Evaluate(withLegacy, moved, b, RolePlacement.Below);
+        AssertPlaced(raised, 102);
+        Assert.DoesNotContain(raised.Shifts, shift => legacy.Any(role => role.Id == shift.RoleId));
+        Assert.True(RolePlacementCalculator.PreservesOrder(withLegacy.Roles, moved.Id,
+            [.. raised.Shifts, new RoleRankShift(legacy[0].Id, 101, 500)]));
+        Assert.Equal(
+            RolePlacementCalculator.ListOptions(platformOnly, moved.Id).Select(o => (o.Anchor?.Id, o.Placement)),
+            RolePlacementCalculator.ListOptions(withLegacy, moved.Id).Select(o => (o.Anchor?.Id, o.Placement)));
     }
 
     [Fact]
@@ -377,7 +472,7 @@ public class RolePlacementCalculatorTests
         var (b, a) = (Custom("B", 149), Custom("A", 148));
         var moved = Custom("Auditor", 0);
         var caller = Role("Steward", 150, authority: RoleAuthorityFailure.RankEqualsCaller);
-        var context = Context(150, caller, b, a, SystemRole("User", 147), moved);
+        var context = Context(150, caller, b, a, Fixed("User", 147), moved);
 
         Assert.Equal(RolePlacementFailure.NoRoom, Evaluate(context, moved, b, RolePlacement.Below).Failure);
     }
@@ -388,7 +483,7 @@ public class RolePlacementCalculatorTests
         var b = Custom("B", 102);
         var (a1, a2) = (Custom("A1", 101), Custom("A2", 101));
         var moved = Custom("Auditor", 0);
-        var roles = new[] { SystemRole("Admin", 200), b, a1, a2, SystemRole("User", 50), moved };
+        var roles = new[] { Fixed("Admin", 200), b, a1, a2, Fixed("User", 50), moved };
 
         AssertPlaced(Evaluate(Context(200, roles) with { MaxRespacedRoles = 2 }, moved, b, RolePlacement.Below), 101);
 
@@ -422,11 +517,11 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void ListOptions_SpellsEveryLevelAndGapOnce_TopToBottom()
     {
-        var superuser = Role("Superuser", 300, isSystem: true, scope: RoleScope.Platform);
-        var admin = Role("Admin", 200, isSystem: true);
+        var superuser = Role("Superuser", 300, isSystem: true);
+        var admin = Fixed("Admin", 200);
         var steward = Role("Steward", 150, authority: RoleAuthorityFailure.RankEqualsCaller);
         var (support, helpdesk) = (Custom("Support", 120), Custom("Helpdesk", 120));
-        var user = SystemRole("User", 100);
+        var user = Fixed("User", 100);
         var reports = Custom("Reports", 0);
         var moved = Custom("Auditor", 0);
         var context = Context(150, superuser, admin, steward, support, helpdesk, user, reports, moved);
@@ -435,7 +530,8 @@ public class RolePlacementCalculatorTests
 
         Assert.Equal(
             [
-                ("Admin", RolePlacement.Above), ("Admin", RolePlacement.SameAs), ("Admin", RolePlacement.Below),
+                ("Superuser", RolePlacement.Above), ("Superuser", RolePlacement.SameAs), ("Superuser", RolePlacement.Below),
+                ("Admin", RolePlacement.SameAs), ("Admin", RolePlacement.Below),
                 ("Steward", RolePlacement.SameAs), ("Steward", RolePlacement.Below),
                 ("Helpdesk", RolePlacement.SameAs), ("Helpdesk", RolePlacement.Below),
                 ("User", RolePlacement.SameAs), ("User", RolePlacement.Below),
@@ -448,6 +544,7 @@ public class RolePlacementCalculatorTests
             [
                 RolePlacementLockReason.AtOrAboveCallerRank, RolePlacementLockReason.AtOrAboveCallerRank,
                 RolePlacementLockReason.AtOrAboveCallerRank, RolePlacementLockReason.AtOrAboveCallerRank,
+                RolePlacementLockReason.AtOrAboveCallerRank, RolePlacementLockReason.AtOrAboveCallerRank,
                 null, null, null, null, null, RolePlacementLockReason.CurrentPosition
             ],
             reasons);
@@ -458,7 +555,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void ListOptions_AloneOnItsLevel_ListsTheCurrentPlaceAsUnanchoredSameAs()
     {
-        var (admin, moved, user) = (SystemRole("Admin", 200), Custom("Support", 150), SystemRole("User", 100));
+        var (admin, moved, user) = (Fixed("Admin", 200), Custom("Support", 150), Fixed("User", 100));
         var context = Context(200, admin, moved, user);
 
         var options = RolePlacementCalculator.ListOptions(context, moved.Id);
@@ -477,8 +574,8 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void ListOptions_InATie_AnchorsTheCurrentPlaceOnThePartner()
     {
-        var (moved, partner, user) = (Custom("Support", 120), Custom("Helpdesk", 120), SystemRole("User", 100));
-        var context = Context(200, SystemRole("Admin", 200), moved, partner, user);
+        var (moved, partner, user) = (Custom("Support", 120), Custom("Helpdesk", 120), Fixed("User", 100));
+        var context = Context(200, Fixed("Admin", 200), moved, partner, user);
 
         var current = Assert.Single(RolePlacementCalculator.ListOptions(context, moved.Id), o => o.Outcome.IsCurrent);
 
@@ -488,7 +585,7 @@ public class RolePlacementCalculatorTests
     [Fact]
     public void ListOptions_OffersNoAuthorityEvenWithNoRoleAtRankZero()
     {
-        var (user, moved) = (SystemRole("User", 100), Custom("Support", 50));
+        var (user, moved) = (Fixed("User", 100), Custom("Support", 50));
         var context = Context(200, user, moved);
 
         var last = RolePlacementCalculator.ListOptions(context, moved.Id)[^1];
@@ -578,10 +675,11 @@ public class RolePlacementCalculatorTests
             foreach (var moved in context.Roles)
             {
                 var others = context.Roles.Where(r => r.Id != moved.Id).ToList();
-                foreach (var upper in others.Where(r => r.Scope == RoleScope.Tenant && r.Rank > 0))
+                var levels = others.Where(r => r.Scope == RoleScope.Platform).ToList();
+                foreach (var upper in levels.Where(r => !r.IsSystem && r.Rank > 0))
                 {
-                    var nextLower = others.Where(r => r.Rank < upper.Rank).Select(r => (int?)r.Rank).Max();
-                    foreach (var lower in others.Where(r => r.Scope == RoleScope.Tenant && r.Rank == nextLower))
+                    var nextLower = levels.Where(r => r.Rank < upper.Rank).Select(r => (int?)r.Rank).Max();
+                    foreach (var lower in levels.Where(r => !r.IsSystem && r.Rank == nextLower))
                     {
                         AssertSameOutcome(Evaluate(context, moved, upper, RolePlacement.Below),
                             Evaluate(context, moved, lower, RolePlacement.Above));
@@ -659,7 +757,7 @@ public class RolePlacementCalculatorTests
     private static void AssertKeepsTheRules(RolePlacementContext context, RolePlacementRole moved,
         RolePlacementRole? anchor, RolePlacement placement, RolePlacementOutcome outcome)
     {
-        Assert.True(moved.Scope == RoleScope.Tenant && !moved.IsSystem && moved.AuthorityFailure is null);
+        Assert.True(moved.Scope == RoleScope.Platform && !moved.IsSystem && moved.AuthorityFailure is null);
         Assert.Null(RoleRankRules.FindViolation(context.CallerRank, outcome.Rank, context.Ceiling));
         Assert.False(RoleRankRules.RaiseRequiresVerifiedHolders(moved.Rank, outcome.Rank) && moved.HasUnverifiedHolder);
         Assert.True(outcome.Shifts.Count <= context.MaxRespacedRoles);
@@ -670,7 +768,7 @@ public class RolePlacementCalculatorTests
         {
             var role = byId[shift.RoleId];
             Assert.NotEqual(moved.Id, role.Id);
-            Assert.True(role.Scope == RoleScope.Tenant && !role.IsSystem && role.AuthorityFailure is null
+            Assert.True(role.Scope == RoleScope.Platform && !role.IsSystem && role.AuthorityFailure is null
                         && role.Rank > 0 && role.Rank < context.CallerRank);
             Assert.Equal(role.Rank, shift.PreviousRank);
             Assert.NotEqual(shift.PreviousRank, shift.Rank);
@@ -679,8 +777,9 @@ public class RolePlacementCalculatorTests
             Assert.False(shift.Rank > shift.PreviousRank && role.HasUnverifiedHolder);
         }
 
+        // Tenant-scope roles are ignored, so they may sit anywhere
         var final = context.Roles
-            .Where(r => r.Id != moved.Id)
+            .Where(r => r.Id != moved.Id && r.Scope == RoleScope.Platform)
             .ToDictionary(r => r.Id, r => outcome.Shifts.FirstOrDefault(s => s.RoleId == r.Id)?.Rank ?? r.Rank);
 
         switch (placement)
@@ -728,7 +827,7 @@ public class RolePlacementCalculatorTests
         var roles = new List<RolePlacementRole>();
         for (var i = 0; i < count; i++)
         {
-            var scope = random.Next(12) == 0 ? RoleScope.Platform : RoleScope.Tenant;
+            var scope = random.Next(8) == 0 ? RoleScope.Tenant : RoleScope.Platform;
             var rank = random.Next(0, 15);
             RoleAuthorityFailure? authority = rank > callerRank ? RoleAuthorityFailure.RankAboveCaller
                 : rank == callerRank ? RoleAuthorityFailure.RankEqualsCaller
@@ -746,14 +845,18 @@ public class RolePlacementCalculatorTests
     #region Helpers
 
     private static RolePlacementRole Role(string name, int rank, bool isSystem = false,
-        RoleScope scope = RoleScope.Tenant, RoleAuthorityFailure? authority = null, bool unverified = false)
+        RoleScope scope = RoleScope.Platform, RoleAuthorityFailure? authority = null, bool unverified = false)
         => new(Guid.NewGuid(), name, rank, scope, isSystem, authority, unverified);
 
     private static RolePlacementRole Custom(string name, int rank, bool unverified = false)
         => Role(name, rank, unverified: unverified);
 
-    private static RolePlacementRole SystemRole(string name, int rank)
-        => Role(name, rank, isSystem: true);
+    /// <summary>
+    /// A fixed level that anchors places: a custom platform role granting a permission the caller
+    /// does not hold, so it is never moved or shifted.
+    /// </summary>
+    private static RolePlacementRole Fixed(string name, int rank)
+        => Role(name, rank, authority: RoleAuthorityFailure.PermissionsNotHeld);
 
     /// <summary>Whether the move is allowed and changes the role's rank.</summary>
     private static bool Moves(RolePlacementOutcome outcome)

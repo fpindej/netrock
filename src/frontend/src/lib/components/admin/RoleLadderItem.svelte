@@ -2,7 +2,6 @@
 	import { Badge } from '#lib/components/ui/badge';
 	import { Button } from '#lib/components/ui/button';
 	import {
-		Anchor,
 		ArrowUpDown,
 		ChevronRight,
 		CircleCheck,
@@ -25,8 +24,7 @@
 		groupPermissions,
 		isCallerRankRole,
 		isPlatformScope,
-		ROLE_STATUS_BADGE_VARIANTS,
-		showsFixedLevelHint
+		ROLE_STATUS_BADGE_VARIANTS
 	} from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 	import type { RoleLadderDrag } from './role-drag';
@@ -52,7 +50,6 @@
 
 	let pinned = $derived(isCallerRankRole(role, pinRank));
 	let movable = $derived(onMove !== undefined && canMoveRole(role));
-	let fixedLevel = $derived(showsFixedLevelHint(role));
 	let draggable = $derived(movable && drag !== undefined);
 	let dragged = $derived(drag?.draggedRoleId !== undefined && drag.draggedRoleId === role.id);
 	let saving = $derived(dragged && drag?.saving === true);
@@ -137,18 +134,10 @@
 			{/if}
 		</div>
 
-		{#if role.description || fixedLevel}
-			<div class="min-w-0 space-y-1 @xl:col-start-1 @xl:row-start-2">
-				{#if role.description}
-					<p class="text-sm break-words text-muted-foreground">{role.description}</p>
-				{/if}
-				{#if fixedLevel}
-					<p class="flex items-center gap-1.5 text-xs text-muted-foreground">
-						<Anchor class="size-3.5 shrink-0" aria-hidden="true" />
-						{m.admin_roles_fixedLevel()}
-					</p>
-				{/if}
-			</div>
+		{#if role.description}
+			<p class="min-w-0 text-sm break-words text-muted-foreground @xl:col-start-1 @xl:row-start-2">
+				{role.description}
+			</p>
 		{/if}
 
 		<div

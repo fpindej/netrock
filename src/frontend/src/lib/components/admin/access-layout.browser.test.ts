@@ -33,7 +33,7 @@ it.each([
 				username: 'operator',
 				email: 'operator@example.com',
 				roles: [],
-				permissions: ['users.view', 'users.manage'],
+				permissions: ['platform.users.view', 'platform.users.manage'],
 				hasAvatar: false,
 				hasPassword: true,
 				emailConfirmed: true,
@@ -49,6 +49,7 @@ it.each([
 				emailConfirmed: true,
 				hasAvatar: false,
 				isLockedOut: false,
+				requiresOperatorRecovery: false,
 				lockoutEnabled: false,
 				accessFailedCount: 0,
 				twoFactorEnabled: false
@@ -86,21 +87,27 @@ it.each([
 
 		const editor = await render(RolePermissionsSection, {
 			roleId: 'reviewer',
-			roleScope: 'Tenant',
+			roleScope: 'Platform',
 			permissionGroups: [
-				{ category: 'Users', scope: 'Tenant', permissions: ['users.view', 'users.manage'] }
+				{
+					category: 'Users',
+					scope: 'Platform',
+					permissions: ['platform.users.view', 'platform.users.manage']
+				}
 			],
 			selectedPermissions: [],
 			canEditPermissions: true,
 			readOnlyMessage: undefined,
 			cooldown: createCooldown(),
-			grantable: new Set(['users.view'])
+			grantable: new Set(['platform.users.view'])
 		});
-		const view = editor.getByRole('checkbox', { name: 'users.view' });
+		const view = editor.getByRole('checkbox', { name: 'platform.users.view' });
 		(view.element() as HTMLElement).focus();
 		await userEvent.keyboard(' ');
 		await expect.element(view).toBeChecked();
-		await expect.element(editor.getByRole('checkbox', { name: 'users.manage' })).toBeDisabled();
+		await expect
+			.element(editor.getByRole('checkbox', { name: 'platform.users.manage' }))
+			.toBeDisabled();
 		await expect
 			.element(editor.getByRole('button', { name: cs ? 'Uložit oprávnění' : 'Save Permissions' }))
 			.toBeEnabled();
@@ -133,7 +140,7 @@ it('keeps long role names inside the ladder and the user row on phones', async (
 			id: 'support',
 			rank: 20,
 			isSystem: false,
-			scope: 'Tenant',
+			scope: 'Platform',
 			userCount: 1,
 			permissions: [],
 			grantsAllPermissions: false,
@@ -157,6 +164,7 @@ it('keeps long role names inside the ladder and the user row on phones', async (
 				emailConfirmed: true,
 				hasAvatar: false,
 				isLockedOut: false,
+				requiresOperatorRecovery: false,
 				lockoutEnabled: false,
 				accessFailedCount: 0,
 				twoFactorEnabled: false

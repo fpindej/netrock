@@ -31,12 +31,17 @@ internal static class SignInIssuanceExtensions
         /// <param name="user">The account as read by the sign-in.</param>
         /// <param name="issued">A new refresh token or challenge.</param>
         /// <param name="utcNow">The current time for lockout checks.</param>
+        /// <param name="verifiedSignInAt">
+        /// When this sign-in verified the user's credentials interactively, or <c>null</c> for no proof. Only for a
+        /// session-bound token; stored as <see cref="UserSession.VerifiedSignInAt"/>.
+        /// </param>
         /// <returns>Whether the credential may be returned.</returns>
-        public async Task<bool> TrySaveIssuedAsync(ApplicationUser user, object issued, DateTimeOffset utcNow)
+        public async Task<bool> TrySaveIssuedAsync(ApplicationUser user, object issued, DateTimeOffset utcNow,
+            DateTimeOffset? verifiedSignInAt = null)
         {
             var session = issued switch
             {
-                TwoFactorChallenge challenge when challenge.UserId == user.Id => null,
+                TwoFactorChallenge challenge when challenge.UserId == user.Id && verifiedSignInAt is null => null,
                 RefreshToken token when token.UserId == user.Id && token.SessionId is { } id && id != Guid.Empty =>
                     new UserSession
                     {
@@ -44,7 +49,8 @@ internal static class SignInIssuanceExtensions
                         UserId = user.Id,
                         CreatedAt = token.CreatedAt,
                         ExpiresAt = token.ExpiredAt,
-                        IsPersistent = token.IsPersistent
+                        IsPersistent = token.IsPersistent,
+                        VerifiedSignInAt = NormalizeVerifiedSignIn(verifiedSignInAt, token.CreatedAt)
                     },
                 _ => throw new ArgumentException("Expected a challenge or session-bound token for this account.", nameof(issued))
             };
@@ -76,7 +82,8 @@ internal static class SignInIssuanceExtensions
                 // Verify the exact pair before continuing. A conflicting ID alone proves nothing.
                 if (ex.InnerException is not PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
                     || issued is not RefreshToken saved
-                    || await dbContext.CanRecoverIssuanceAsync(user.Id, saved) is not { } usable)
+                    || session is null
+                    || await dbContext.CanRecoverIssuanceAsync(user.Id, saved, session.VerifiedSignInAt) is not { } usable)
                 {
                     throw;
                 }
@@ -113,14 +120,32 @@ internal static class SignInIssuanceExtensions
 
         // A missing pair is an unrelated conflict. A matching pair that was used or
         // revoked before the replay is a rejected sign-in, never a new credential.
-        private Task<bool?> CanRecoverIssuanceAsync(Guid userId, RefreshToken token) =>
+        // The proof must match exactly: a pair committed with other proof is not this sign-in.
+        private Task<bool?> CanRecoverIssuanceAsync(Guid userId, RefreshToken token, DateTime? verifiedSignInAt) =>
             (from t in dbContext.RefreshTokens
              join s in dbContext.Set<UserSession>() on t.SessionId equals s.Id
              where t.Id == token.Id && t.UserId == userId && t.Token == token.Token
                    && t.SessionId == token.SessionId && s.UserId == userId
                    && s.ExpiresAt == t.ExpiredAt && s.IsPersistent == t.IsPersistent
+                   && s.VerifiedSignInAt == verifiedSignInAt
              select (bool?)(!t.IsUsed && !t.IsInvalidated && s.RevokedAt == null))
             .SingleOrDefaultAsync(CancellationToken.None);
+
+        /// <summary>
+        /// Caps the proof at the session's creation time and floors it to PostgreSQL's microsecond precision, so the
+        /// tracked session, the stored row and a lost-commit replay all hold the same value whatever the driver does
+        /// with finer ticks. Never rounds up: proof only ages.
+        /// </summary>
+        private static DateTime? NormalizeVerifiedSignIn(DateTimeOffset? verifiedSignInAt, DateTime createdAt)
+        {
+            if (verifiedSignInAt is not { } verified)
+            {
+                return null;
+            }
+
+            var ticks = Math.Min(verified.UtcTicks, createdAt.Ticks);
+            return new DateTime(ticks - ticks % TimeSpan.TicksPerMicrosecond, DateTimeKind.Utc);
+        }
 
         private async Task RemoveIssuedAsync(object issued)
         {

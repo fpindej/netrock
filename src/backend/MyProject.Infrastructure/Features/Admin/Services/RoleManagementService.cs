@@ -11,8 +11,8 @@ using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
-using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Admin.Extensions;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
@@ -23,70 +23,95 @@ using Npgsql;
 namespace MyProject.Infrastructure.Features.Admin.Services;
 
 /// <summary>
-/// Identity-backed implementation of <see cref="IRoleManagementService"/> for role CRUD and permission management.
+/// Identity-backed implementation of <see cref="IRoleManagementService"/> for platform role CRUD,
+/// placement and permission management.
+/// <para>
+/// Platform only: the service reads, creates, edits, ranks, deletes and sets the permissions of
+/// <see cref="RoleScope.Platform"/> roles alone (the built-in operator role and custom platform
+/// roles). A role of any other scope is stored legacy data: every entry point reports it as not found
+/// (<c>roles_role_not_found</c>, the same 404 as a missing id), the placement ignores it, and it never
+/// contributes to the caller's authority. Only <see cref="AppPermissions.Platform"/> values are
+/// reported, offered or accepted, and the caller's authority is their platform authority
+/// (<see cref="IRoleAuthorityResolver.ResolvePlatformAsync"/>): named platform permissions and the
+/// rank of their platform roles, never the wildcard.
+/// </para>
 /// <para>
 /// Role authority: updating, deleting or setting the permissions of a role requires the caller's
-/// hierarchy rank to be strictly above the role's rank <b>and</b> the caller to hold every
-/// permission the role effectively grants (a platform operator holds everything). Rank alone
-/// does not protect custom roles, which start at rank 0, below every <c>User</c> holder, until an
-/// administrator ranks them.
-/// A description-only edit of a role the caller holds is exempt, so operators can document their
-/// own role. The caller's authority comes from <see cref="IRoleAuthorityResolver"/> in the current
-/// tenant scope. The rule is defined once in <see cref="RoleManageAuthority"/>: the mutations map its
-/// failures to error codes, and its read layer, which adds the caller holding <c>roles.manage</c>
-/// (which every role mutation endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/>,
+/// platform rank to be strictly above the role's rank <b>and</b> the caller to hold every platform
+/// permission the role grants. A platform-operator role requires the wildcard, which no caller
+/// resolved by name holds, so it is never manageable (<see cref="RoleManageAuthority"/>). Rank alone does not
+/// protect custom roles, which start at rank 0 until an operator ranks them. A description-only edit
+/// of a role the caller holds is exempt, so operators can document their own role. The rule is defined
+/// once in <see cref="RoleManageAuthority"/>: the mutations map its failures to error codes, and its
+/// read layer, which adds the caller holding <c>platform.roles.manage</c> (which every role mutation
+/// endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/>,
 /// <see cref="RoleDetailOutput.CanEditDescription"/> and <see cref="RoleDetailOutput.LockReason"/>
 /// without logging. Only a refused mutation logs a warning.
 /// </para>
 /// <para>
-/// Rank: a custom role's rank is set on create or update. A new rank must be valid for a tenant
-/// role (<see cref="RoleRankRules"/>, otherwise <c>roles_rank_out_of_range</c>) and strictly below
-/// the caller's rank (otherwise <c>roles_rank_insufficient</c>), so a caller can never create or
-/// raise a role they could not manage. Rank <c>0</c> on create carries no hierarchy authority and
-/// is always allowed, as before ranks were settable. Raising a role above <c>0</c> requires every
-/// holder to have a verified email (otherwise <c>roles_rank_requires_verified_holders</c>), the
+/// Rank: a custom role's rank is set on create or update. A new rank must be below the lowest built-in
+/// platform rank (<see cref="RoleRankRules"/>, otherwise <c>roles_rank_out_of_range</c>) and strictly
+/// below the caller's rank (otherwise <c>roles_rank_insufficient</c>), so a caller can never create or
+/// raise a role they could not manage, and no custom role reaches the operator. Rank <c>0</c> on
+/// create carries no hierarchy authority and is always allowed. Raising a role above <c>0</c> requires
+/// every holder to have a verified email (otherwise <c>roles_rank_requires_verified_holders</c>), the
 /// rule role assignment applies to a ranked role. A built-in role's rank is defined in
-/// <see cref="AppRoles.Definitions"/> and cannot be changed. The rank is in no token or cache
-/// entry (every check resolves it per request), so a rank change rotates no security stamps.
+/// <see cref="AppRoles.Definitions"/> and cannot be changed. The rank is in no token or cache entry
+/// (every check resolves it per request), so a rank change rotates no security stamps.
 /// </para>
 /// <para>
 /// Placement: <see cref="GetRolePlacementsAsync"/> and <see cref="SetRolePositionAsync"/> place a
-/// role relative to other roles through <see cref="RolePlacementCalculator"/>, the same rank rules
-/// (<see cref="RoleRankRules.FindViolation(int, int, int)"/>, <see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>)
-/// and authority rule as a rank update. A move runs in one serializable transaction with a single
-/// save, writing the concurrency stamp of every role it changes. Known limitation: a rank set by
-/// create or update is not serializable, so it can interleave with a move; a role the move does not
-/// write can then end up on the same level as one it does. Each change still passes every authority
-/// and rank rule on its own, and a stamp conflict on a role both write fails one of them.
+/// platform role relative to the other platform roles through <see cref="RolePlacementCalculator"/>,
+/// the same rank rules (<see cref="RoleRankRules.FindViolation(int, int, int)"/>,
+/// <see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>) and authority rule as a rank update. A
+/// move runs in one serializable transaction with a single save, writing the concurrency stamp of every
+/// role it changes. Known limitation: a rank set by create or update is not serializable, so it can
+/// interleave with a move; a role the move does not write can then end up on the same level as one it
+/// does. Each change still passes every authority and rank rule on its own, and a stamp conflict on a
+/// role both write fails one of them.
 /// </para>
 /// <para>
-/// Scope: what a role grants is read through <see cref="RolePermissionPolicy.Effective"/>, so
-/// platform-scope permissions stored on a tenant-scope role are never reported or counted, and
-/// only a platform-operator role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>) grants
-/// everything. Platform-scope permissions cannot be assigned to a tenant-scope role.
+/// Caller: every mutation runs in a transaction whose first statement locks the caller's account row
+/// (<c>FOR SHARE</c>), then refuses a caller with an administrative lock or without
+/// <c>platform.roles.manage</c> (<c>auth_insufficient_permissions</c>, 403) and resolves the caller's
+/// authority in that attempt. An administrative lock writes the same row, so it either waits for the
+/// mutation to commit or, once committed, fails a serializable attempt, whose retry then reads the lock;
+/// no attempt decides on authority an earlier attempt read. This covers a rank-0 create and a
+/// description-only edit too. Target roles and their holders are read unfiltered.
+/// </para>
+/// <para>
+/// Names: a concurrent create or rename that takes the same name loses on the unique role name index
+/// and reports <c>roles_role_name_taken</c>, like the check that runs first.
+/// </para>
+/// <para>
+/// Audit: every role event is a platform action, so its metadata ends with
+/// <c>authorityScope = platform</c> (<see cref="AuditAuthorityScopes.Platform"/>). Every mutation's
+/// event commits in the same transaction as the change, so a change never commits without its event
+/// and a rolled-back attempt leaves none. The event's id is the request's receipt: a retry after a
+/// commit whose acknowledgement was lost finds the receipt of exactly that request (its id, action,
+/// actor and role) and reports the committed change, with the metadata of the attempt that committed,
+/// instead of applying it again or refusing it as a duplicate or a missing role.
 /// </para>
 /// </summary>
 internal class RoleManagementService(
     RoleManager<ApplicationRole> roleManager,
     MyProjectDbContext dbContext,
     HybridCache hybridCache,
-    IAuditService auditService,
-    PermissionEscalationGuard escalationGuard,
     IRoleAuthorityResolver roleAuthorityResolver,
-    ITenantContext tenantContext,
+    TimeProvider timeProvider,
     ILogger<RoleManagementService> logger) : IRoleManagementService
 {
     /// <inheritdoc />
     public async Task<Result<RoleDetailOutput>> GetRoleDetailAsync(Guid roleId, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var role = await roleManager.FindByIdAsync(roleId.ToString());
+        var role = await FindPlatformRoleAsync(roleId);
         if (role is null)
         {
             return Result<RoleDetailOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
         }
 
-        var permissions = await roleManager.GetGrantedPermissionsAsync(role);
+        var permissions = PlatformGrants(await roleManager.GetGrantedPermissionsAsync(role));
         var isPlatformOperatorRole = RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions);
         var effectivePermissions =
             RolePermissionPolicy.EffectiveForAuthority(role.Scope, role.GrantsAllPermissions, permissions);
@@ -94,7 +119,7 @@ internal class RoleManagementService(
         var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
 
         // The flags describe what the caller can actually change, so they also require the
-        // roles.manage permission that every role mutation endpoint demands. Pure: a read never
+        // platform.roles.manage permission that every role mutation endpoint demands. Pure: a read never
         // logs a refusal.
         var decision = RoleManageAuthority.Evaluate(caller, role, effectivePermissions);
 
@@ -108,9 +133,10 @@ internal class RoleManagementService(
             ? await HasUnverifiedHolderAsync(role.Id, cancellationToken)
             : null;
 
-        // A platform-operator role's permissions are fixed, so nothing is grantable on it
+        // A platform-operator role's permissions are fixed, so nothing is grantable on it; any other
+        // platform role may be granted the platform permissions the caller holds by name
         IReadOnlyList<string> grantablePermissions = decision.CanManage && !isPlatformOperatorRole
-            ? RolePermissionPolicy.Effective(role.Scope, AppPermissions.All)
+            ? AppPermissions.Platform
                 .Where(permission => PermissionEvaluator.HoldsAll(caller.Permissions, [permission]))
                 .ToList()
             : [];
@@ -152,7 +178,7 @@ internal class RoleManagementService(
             var rank = caller.HierarchyRank;
             var rows = await dbContext.Roles
                 .AsNoTracking()
-                .Where(r => roleIds.Contains(r.Id) && r.Rank == rank)
+                .Where(r => roleIds.Contains(r.Id) && r.Scope == RoleScope.Platform && r.Rank == rank)
                 .Select(r => new { r.Id, r.Name })
                 .ToListAsync(cancellationToken);
 
@@ -169,7 +195,7 @@ internal class RoleManagementService(
         return new CallerRoleAuthorityOutput(
             caller.HierarchyRank,
             highestRoles,
-            PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]),
+            PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformRoles.Manage]),
             newRoleRankRange,
             RoleRankRules.CeilingOrNull(RoleRankRules.TenantRankCeiling));
     }
@@ -178,160 +204,241 @@ internal class RoleManagementService(
     public async Task<Result<Guid>> CreateRoleAsync(CreateRoleInput input, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        if (AppRoles.All.Any(r => string.Equals(r, input.Name, StringComparison.OrdinalIgnoreCase)))
-        {
-            return Result<Guid>.Failure(ErrorMessages.Roles.SystemRoleNameReserved);
-        }
+        // The audit event commits with the role, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        Guid? attemptedRoleId = null;
 
-        var existing = await roleManager.FindByNameAsync(input.Name);
-        if (existing is not null)
+        Result<Guid> created;
+        try
         {
+            created = await dbContext.CommitRoleChangeAsync(async () =>
+            {
+                // Once a commit was attempted, only the receipt decides the outcome
+                var token = attemptedRoleId is null ? cancellationToken : CancellationToken.None;
+                var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+                // A retry after a commit whose acknowledgement was lost reports the role it created
+                // instead of refusing the request because its own role now holds the name
+                if (attemptedRoleId is { } previousRoleId
+                    && await HasReceiptAsync(receiptId, AuditActions.AdminCreateRole, callerUserId, previousRoleId, token))
+                {
+                    return Result<Guid>.Success(previousRoleId);
+                }
+
+                attemptedRoleId = null;
+                if (caller is null)
+                {
+                    return Result<Guid>.Failure(CallerRefused, ErrorType.Forbidden);
+                }
+
+                if (AppRoles.All.Any(r => string.Equals(r, input.Name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return Result<Guid>.Failure(ErrorMessages.Roles.SystemRoleNameReserved);
+                }
+
+                if (await roleManager.FindByNameAsync(input.Name) is not null)
+                {
+                    return Result<Guid>.Failure(ErrorMessages.Roles.RoleNameTaken);
+                }
+
+                if (input.Rank != 0 && FindRankViolation(caller, input.Rank) is { } rankViolation)
+                {
+                    return Result<Guid>.Failure(rankViolation);
+                }
+
+                var role = new ApplicationRole
+                {
+                    Name = input.Name,
+                    Description = input.Description,
+                    Rank = input.Rank,
+                    Scope = RoleScope.Platform
+                };
+
+                var result = await roleManager.CreateAsync(role);
+                if (!result.Succeeded)
+                {
+                    logger.LogWarning("CreateAsync failed for a custom role requested by '{CallerUserId}': {Errors}",
+                        callerUserId, string.Join(", ", result.Errors.Select(e => e.Code)));
+                    // The commit saves whatever is still tracked, so a refused change must leave nothing behind
+                    dbContext.ChangeTracker.Clear();
+                    return Result<Guid>.Failure(IsDuplicateName(result)
+                        ? ErrorMessages.Roles.RoleNameTaken
+                        : ErrorMessages.Roles.CreateFailed);
+                }
+
+                // The rank is recorded only when it carries hierarchy authority, so a default create keeps
+                // the metadata shape it always had
+                var metadata = input.Rank != 0
+                    ? JsonSerializer.Serialize(new { role = input.Name, rank = input.Rank, authorityScope = AuditAuthorityScopes.Platform })
+                    : JsonSerializer.Serialize(new { role = input.Name, authorityScope = AuditAuthorityScopes.Platform });
+                StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminCreateRole, callerUserId, role.Id, metadata);
+
+                attemptedRoleId = role.Id;
+                return Result<Guid>.Success(role.Id);
+            }, cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            // A concurrent create or rename took the name between the check and the save
+            logger.LogWarning("A custom role requested by '{CallerUserId}' was not created: the name was taken concurrently",
+                callerUserId);
             return Result<Guid>.Failure(ErrorMessages.Roles.RoleNameTaken);
         }
 
-        if (input.Rank != 0)
+        if (created.IsFailure)
         {
-            var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
-            if (FindRankViolation(caller, input.Rank) is { } rankViolation)
-            {
-                return Result<Guid>.Failure(rankViolation);
-            }
+            return created;
         }
 
-        var role = new ApplicationRole
-        {
-            Name = input.Name,
-            Description = input.Description,
-            Rank = input.Rank,
-            Scope = RoleScope.Tenant
-        };
+        logger.LogInformation("Custom platform role '{RoleId}' created at rank {Rank}",
+            created.Value, input.Rank);
 
-        var result = await roleManager.CreateAsync(role);
-        if (!result.Succeeded)
-        {
-            logger.LogWarning("CreateAsync failed for a custom role requested by '{CallerUserId}': {Errors}",
-                callerUserId, string.Join(", ", result.Errors.Select(e => e.Code)));
-            return Result<Guid>.Failure(ErrorMessages.Roles.CreateFailed);
-        }
-
-        logger.LogInformation("Custom role '{RoleId}' created at rank {Rank}",
-            role.Id, input.Rank);
-
-        // The rank is recorded only when it carries hierarchy authority, so a default create keeps
-        // the metadata shape it always had
-        var metadata = input.Rank != 0
-            ? JsonSerializer.Serialize(new { role = input.Name, rank = input.Rank })
-            : JsonSerializer.Serialize(new { role = input.Name });
-
-        await auditService.LogAsync(AuditActions.AdminCreateRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: role.Id,
-            metadata: metadata, ct: CancellationToken.None);
-
-        return Result<Guid>.Success(role.Id);
+        return created;
     }
 
     /// <inheritdoc />
     public async Task<Result> UpdateRoleAsync(Guid roleId, UpdateRoleInput input, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var role = await roleManager.FindByIdAsync(roleId.ToString());
-        if (role is null)
+        // The audit event commits with the change, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        var attempted = false;
+
+        Result updated;
+        try
         {
-            return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
-        }
-
-        var newName = input.Name is not null && input.Name != role.Name ? input.Name : null;
-        var isRename = newName is not null;
-        var newRank = input.Rank is { } requestedRank && requestedRank != role.Rank ? requestedRank : (int?)null;
-        var isRankChange = newRank is not null;
-
-        if (isRename && role.IsSystem)
-        {
-            return Result.Failure(ErrorMessages.Roles.SystemRoleCannotBeRenamed);
-        }
-
-        if (isRankChange && role.IsSystem)
-        {
-            return Result.Failure(ErrorMessages.Roles.SystemRoleRankCannotBeChanged);
-        }
-
-        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
-
-        // Description-only edits of a role the caller holds are exempt from the authority rule,
-        // so a caller at the top rank can still document their own role. The authority rule reads
-        // the role's current rank; a new rank must then pass the same bound.
-        if (isRename || isRankChange || !RoleManageAuthority.HoldsRole(caller, role))
-        {
-            var authorityResult = await EnsureCanManageAsync(caller, role);
-            if (authorityResult.IsFailure)
+            updated = await dbContext.CommitRoleChangeAsync(async () =>
             {
-                return authorityResult;
-            }
+                // Once a commit was attempted, only the receipt decides the outcome
+                var token = attempted ? CancellationToken.None : cancellationToken;
+                var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+                // A retry after a commit whose acknowledgement was lost reports that commit, whose event
+                // already holds the previous name and rank, instead of applying it again to the changed row
+                if (attempted && await HasReceiptAsync(receiptId, AuditActions.AdminUpdateRole, callerUserId, roleId, token))
+                {
+                    return Result.Success();
+                }
+
+                attempted = false;
+                if (caller is null)
+                {
+                    return Result.Failure(CallerRefused, ErrorType.Forbidden);
+                }
+
+                var role = await FindPlatformRoleAsync(roleId);
+                if (role is null)
+                {
+                    return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+                }
+
+                var newName = input.Name is not null && input.Name != role.Name ? input.Name : null;
+                var isRename = newName is not null;
+                var newRank = input.Rank is { } requestedRank && requestedRank != role.Rank ? requestedRank : (int?)null;
+                var isRankChange = newRank is not null;
+
+                if (isRename && role.IsSystem)
+                {
+                    return Result.Failure(ErrorMessages.Roles.SystemRoleCannotBeRenamed);
+                }
+
+                if (isRankChange && role.IsSystem)
+                {
+                    return Result.Failure(ErrorMessages.Roles.SystemRoleRankCannotBeChanged);
+                }
+
+                // Description-only edits of a role the caller holds are exempt from the authority rule,
+                // so a caller at the top rank can still document their own role. The authority rule reads
+                // the role's current rank; a new rank must then pass the same bound.
+                if (isRename || isRankChange || !RoleManageAuthority.HoldsRole(caller, role))
+                {
+                    var authorityResult = await EnsureCanManageAsync(caller, role);
+                    if (authorityResult.IsFailure)
+                    {
+                        return authorityResult;
+                    }
+                }
+
+                if (newRank is { } rankToSet && FindRankViolation(caller, rankToSet) is { } rankViolation)
+                {
+                    return Result.Failure(rankViolation);
+                }
+
+                // A ranked role carries hierarchy authority, which role assignment only hands to users with
+                // a verified email, so raising a role above 0 must not hand it to an unverified holder.
+                // A concurrent assignment cannot slip past this check: every assignment of a custom role
+                // also writes the role's concurrency stamp (AdminService.AssignRoleAsync), so either this
+                // check sees the new holder or the role save below fails on the stamp it read. The same
+                // stamp keeps an assignment from resting on a rank that a concurrent re-rank raised.
+                if (newRank is { } raisedRank && RoleRankRules.RaiseRequiresVerifiedHolders(role.Rank, raisedRank)
+                    && await HasUnverifiedHolderAsync(role.Id, cancellationToken))
+                {
+                    return Result.Failure(ErrorMessages.Roles.RankRequiresVerifiedHolders);
+                }
+
+                // Captured before the changes overwrite them, so the audit event keeps both values
+                var nameBefore = role.Name;
+                var rankBefore = role.Rank;
+
+                if (newName is not null)
+                {
+                    if (AppRoles.All.Any(r => string.Equals(r, newName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return Result.Failure(ErrorMessages.Roles.SystemRoleNameReserved);
+                    }
+
+                    if (await roleManager.FindByNameAsync(newName) is not null)
+                    {
+                        return Result.Failure(ErrorMessages.Roles.RoleNameTaken);
+                    }
+
+                    role.Name = newName;
+                }
+
+                if (input.Description is not null)
+                {
+                    role.Description = input.Description;
+                }
+
+                if (newRank is { } rank)
+                {
+                    role.Rank = rank;
+                }
+
+                var result = await roleManager.UpdateAsync(role);
+                if (!result.Succeeded)
+                {
+                    logger.LogWarning("UpdateAsync failed for role '{RoleId}': {Errors}",
+                        roleId, string.Join(", ", result.Errors.Select(e => e.Code)));
+                    // The role is tracked with the refused edits (a validator refusal never saved them, a stamp
+                    // conflict left them pending), and the commit saves whatever is still tracked
+                    dbContext.ChangeTracker.Clear();
+                    return Result.Failure(IsDuplicateName(result)
+                        ? ErrorMessages.Roles.RoleNameTaken
+                        : ErrorMessages.Roles.UpdateFailed);
+                }
+
+                StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminUpdateRole, callerUserId, roleId,
+                    BuildUpdateAuditMetadata(role.Name, isRename ? nameBefore : null,
+                        isRankChange ? (role.Rank, rankBefore) : null));
+
+                attempted = true;
+                return Result.Success();
+            }, cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            // A concurrent create or rename took the name between the check and the save
+            logger.LogWarning("Role '{RoleId}' was not renamed: the name was taken concurrently", roleId);
+            return Result.Failure(ErrorMessages.Roles.RoleNameTaken);
         }
 
-        if (newRank is { } rankToSet && FindRankViolation(caller, rankToSet) is { } rankViolation)
+        if (updated.IsFailure)
         {
-            return Result.Failure(rankViolation);
-        }
-
-        // A ranked role carries hierarchy authority, which role assignment only hands to users with
-        // a verified email, so raising a role above 0 must not hand it to an unverified holder.
-        // A concurrent assignment cannot slip past this check: every assignment of a custom role
-        // also writes the role's concurrency stamp (AdminService.AssignRoleAsync), so either this
-        // check sees the new holder or the role save below fails on the stamp it read. The same
-        // stamp keeps an assignment from resting on a rank that a concurrent re-rank raised.
-        if (newRank is { } raisedRank && RoleRankRules.RaiseRequiresVerifiedHolders(role.Rank, raisedRank)
-            && await HasUnverifiedHolderAsync(role.Id, cancellationToken))
-        {
-            return Result.Failure(ErrorMessages.Roles.RankRequiresVerifiedHolders);
-        }
-
-        // Captured before the changes overwrite them, so the audit event keeps both values
-        var previousName = role.Name;
-        var previousRank = role.Rank;
-
-        if (newName is not null)
-        {
-            if (AppRoles.All.Any(r => string.Equals(r, newName, StringComparison.OrdinalIgnoreCase)))
-            {
-                return Result.Failure(ErrorMessages.Roles.SystemRoleNameReserved);
-            }
-
-            var existing = await roleManager.FindByNameAsync(newName);
-            if (existing is not null)
-            {
-                return Result.Failure(ErrorMessages.Roles.RoleNameTaken);
-            }
-
-            role.Name = newName;
-        }
-
-        if (input.Description is not null)
-        {
-            role.Description = input.Description;
-        }
-
-        if (newRank is { } rank)
-        {
-            role.Rank = rank;
-        }
-
-        var result = await roleManager.UpdateAsync(role);
-        if (!result.Succeeded)
-        {
-            logger.LogWarning("UpdateAsync failed for role '{RoleId}': {Errors}",
-                roleId, string.Join(", ", result.Errors.Select(e => e.Code)));
-            return Result.Failure(ErrorMessages.Roles.UpdateFailed);
+            return updated;
         }
 
         logger.LogInformation("Role '{RoleId}' updated", roleId);
-
-        await auditService.LogAsync(AuditActions.AdminUpdateRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: BuildUpdateAuditMetadata(role.Name,
-                isRename ? previousName : null,
-                isRankChange ? (role.Rank, previousRank) : null),
-            ct: CancellationToken.None);
 
         return Result.Success();
     }
@@ -340,46 +447,81 @@ internal class RoleManagementService(
     public async Task<Result> DeleteRoleAsync(Guid roleId, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var role = await roleManager.FindByIdAsync(roleId.ToString());
-        if (role is null)
+        // The audit event commits with the deletion, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        // Set by the attempt that staged the deletion: the role row is gone afterwards
+        string? attemptedRoleName = null;
+        var attempted = false;
+
+        var deleted = await dbContext.CommitRoleChangeAsync(async () =>
         {
-            return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+            // Once a commit was attempted, only the receipt decides the outcome
+            var token = attempted ? CancellationToken.None : cancellationToken;
+            var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+            // A retry after a commit whose acknowledgement was lost reports the deletion instead of
+            // reporting the role it deleted as not found
+            if (attempted && await HasReceiptAsync(receiptId, AuditActions.AdminDeleteRole, callerUserId, roleId, token))
+            {
+                return Result.Success();
+            }
+
+            attempted = false;
+            if (caller is null)
+            {
+                return Result.Failure(CallerRefused, ErrorType.Forbidden);
+            }
+
+            var role = await FindPlatformRoleAsync(roleId);
+            if (role is null)
+            {
+                return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+            }
+
+            if (role.IsSystem)
+            {
+                return Result.Failure(ErrorMessages.Roles.SystemRoleCannotBeDeleted);
+            }
+
+            var authorityResult = await EnsureCanManageAsync(caller, role);
+            if (authorityResult.IsFailure)
+            {
+                return authorityResult;
+            }
+
+            var userCount = await dbContext.UserRoles
+                .CountAsync(ur => ur.RoleId == roleId, cancellationToken);
+
+            if (userCount > 0)
+            {
+                return Result.Failure(ErrorMessages.Roles.RoleHasUsers);
+            }
+
+            var result = await roleManager.DeleteAsync(role);
+            if (!result.Succeeded)
+            {
+                logger.LogWarning("DeleteAsync failed for role '{RoleId}': {Errors}",
+                    roleId, string.Join(", ", result.Errors.Select(e => e.Code)));
+                // A stamp conflict leaves the role marked deleted, and the commit saves whatever is still tracked
+                dbContext.ChangeTracker.Clear();
+                return Result.Failure(ErrorMessages.Roles.DeleteFailed);
+            }
+
+            // The role row is gone after the commit; the name recorded here is the only trace of which role it was
+            StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminDeleteRole, callerUserId, roleId,
+                JsonSerializer.Serialize(new { role = role.Name, authorityScope = AuditAuthorityScopes.Platform }));
+
+            attemptedRoleName = role.Name;
+            attempted = true;
+            return Result.Success();
+        }, cancellationToken);
+
+        if (deleted.IsFailure)
+        {
+            return deleted;
         }
 
-        if (role.IsSystem)
-        {
-            return Result.Failure(ErrorMessages.Roles.SystemRoleCannotBeDeleted);
-        }
-
-        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
-        var authorityResult = await EnsureCanManageAsync(caller, role);
-        if (authorityResult.IsFailure)
-        {
-            return authorityResult;
-        }
-
-        var userCount = await dbContext.UserRoles
-            .CountAsync(ur => ur.RoleId == roleId, cancellationToken);
-
-        if (userCount > 0)
-        {
-            return Result.Failure(ErrorMessages.Roles.RoleHasUsers);
-        }
-
-        var result = await roleManager.DeleteAsync(role);
-        if (!result.Succeeded)
-        {
-            logger.LogWarning("DeleteAsync failed for role '{RoleId}': {Errors}",
-                roleId, string.Join(", ", result.Errors.Select(e => e.Code)));
-            return Result.Failure(ErrorMessages.Roles.DeleteFailed);
-        }
-
-        logger.LogWarning("Custom role '{RoleName}' (ID '{RoleId}') deleted", role.Name, roleId);
-
-        // The role row is gone; the name recorded here is the only trace of which role it was
-        await auditService.LogAsync(AuditActions.AdminDeleteRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: JsonSerializer.Serialize(new { role = role.Name }), ct: CancellationToken.None);
+        logger.LogWarning("Custom role '{RoleName}' (ID '{RoleId}') deleted", attemptedRoleName, roleId);
 
         return Result.Success();
     }
@@ -392,31 +534,56 @@ internal class RoleManagementService(
         // exactly the set the role grants after the change
         var distinctPermissions = input.Permissions.Distinct(StringComparer.Ordinal).ToList();
 
+        // The audit event commits with the change, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        (Result Outcome, string? RoleName, IReadOnlyList<Guid> Rotated)? staged = null;
+
         (Result Outcome, string? RoleName, IReadOnlyList<Guid> Rotated) committed;
         try
         {
             committed = await dbContext.CommitRoleChangeAsync<(Result, string?, IReadOnlyList<Guid>)>(async () =>
             {
+                // Once a commit was attempted, only the receipt decides the outcome, so a disconnect must not
+                // cancel the check (or skip the cache eviction after it)
+                var token = staged is null ? cancellationToken : CancellationToken.None;
+                var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+                // A retry after a commit whose acknowledgement was lost reports that commit instead
+                // of replacing the claims and rotating the holders again
+                if (staged is { } previous
+                    && await HasReceiptAsync(receiptId, AuditActions.AdminSetRolePermissions, callerUserId, roleId, token))
+                {
+                    return previous;
+                }
+
+                if (caller is null)
+                {
+                    return (Result.Failure(CallerRefused, ErrorType.Forbidden), null, []);
+                }
+
                 // Read the concurrency token before the claims on every attempt. Updating it even
                 // for legacy clients serializes replacements when there are no old rows to delete.
                 var current = await dbContext.Roles.SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
-                if (current is null)
+                if (current is null || current.Scope != RoleScope.Platform)
                 {
                     return (Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound), null, []);
                 }
 
                 // Replaces every stored permission claim, including values the role does not
-                // effectively grant (a platform permission on a tenant-scope role, an unknown
-                // value), which the role detail never returns and so never sends back
+                // effectively grant (a tenant-scope permission, an unknown value), which the role
+                // detail never returns and so never sends back
                 var storedClaims = await dbContext.RoleClaims
                     .Where(rc => rc.RoleId == roleId && rc.ClaimType == AppPermissions.ClaimType)
                     .ToListAsync(cancellationToken);
 
                 // A retry can see a different rank, scope or caller authority even when the
                 // client still has the correct claim set. Authorize the rows this attempt will write.
-                var grants = RolePermissionPolicy.Effective(current.Scope, storedClaims.Select(c => c.ClaimValue));
+                // The same platform-only set the role detail reports, so the expected permissions a
+                // client read back always match
+                var grants = PlatformGrants(
+                    RolePermissionPolicy.Effective(current.Scope, storedClaims.Select(c => c.ClaimValue)));
                 var authorization = await AuthorizePermissionChangeAsync(current, grants, distinctPermissions,
-                    callerUserId, cancellationToken);
+                    caller);
                 if (authorization.IsFailure)
                 {
                     return (authorization, null, []);
@@ -441,7 +608,12 @@ internal class RoleManagementService(
 
                 // The holders' access tokens carry the old permissions, so they re-authenticate
                 var rotated = await dbContext.RotateRoleHolderStampsAsync(roleId, cancellationToken);
-                return (Result.Success(), current.Name, rotated);
+
+                StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminSetRolePermissions, callerUserId, roleId,
+                    BuildSetPermissionsAuditMetadata(current.Name, distinctPermissions));
+
+                staged = (Result.Success(), current.Name, rotated);
+                return staged.Value;
             }, cancellationToken, IsolationLevel.Serializable);
         }
         catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
@@ -466,20 +638,12 @@ internal class RoleManagementService(
         logger.LogInformation(
             "Rotated security stamps for {UserCount} user(s) in role '{RoleId}'", committed.Rotated.Count, roleId);
 
-        // Not cancellable: the change is committed, and an audit save cancelled by a client
-        // disconnect stays pending for a later save that this request never makes
-        await auditService.LogAsync(AuditActions.AdminSetRolePermissions, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: BuildSetPermissionsAuditMetadata(committed.RoleName, distinctPermissions),
-            ct: CancellationToken.None);
-
         return Result.Success();
     }
 
     /// <summary>Checks authority and requested permissions against one role change attempt.</summary>
     private async Task<Result> AuthorizePermissionChangeAsync(ApplicationRole role,
-        IReadOnlyList<string> currentGrants, IReadOnlyList<string> permissions,
-        Guid callerUserId, CancellationToken cancellationToken)
+        IReadOnlyList<string> currentGrants, IReadOnlyList<string> permissions, UserAuthority caller)
     {
         // Only a platform-operator role is fixed: a grants-all flag on a tenant-scope role grants
         // nothing, so such a role is edited like any other tenant-scope role.
@@ -488,38 +652,29 @@ internal class RoleManagementService(
             return Result.Failure(ErrorMessages.Roles.PlatformOperatorPermissionsFixed);
         }
 
-        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
         var authorityResult = await EnsureCanManageAsync(caller, role, currentGrants);
         if (authorityResult.IsFailure)
         {
             return authorityResult;
         }
 
-        if (permissions.Any(p => !AppPermissions.All.Contains(p)))
+        // A platform role grants only platform permissions, so anything else (a tenant-scope or
+        // unknown value) is rejected rather than stored inert
+        if (permissions.Any(p => !RoleManageAuthority.IsPlatformPermission(p)))
         {
             return Result.Failure(ErrorMessages.Roles.InvalidPermission);
         }
 
-        // A tenant-scope role can never grant a platform-scope permission, so storing one is
-        // rejected rather than silently ignored. Checked after the authority and validity checks
-        // (every value is a defined permission here) and before the escalation guard, so a
-        // platform permission the caller does not hold reports the scope violation.
-        if (role.Scope != RoleScope.Platform
-            && permissions.Any(p => AppPermissions.GetScope(p) == RoleScope.Platform))
-        {
-            return Result.Failure(ErrorMessages.Roles.PlatformPermissionNotAssignable);
-        }
-
         // Escalation guard: callers cannot grant permissions they don't hold
-        return await escalationGuard.EnsureCallerHoldsAllAsync(callerUserId,
-            permissions, ErrorMessages.Roles.CannotGrantUnheldPermission, cancellationToken);
+        return PermissionEscalationGuard.EnsureCallerHoldsAll(caller, permissions,
+            ErrorMessages.Roles.CannotGrantUnheldPermission);
     }
 
     /// <inheritdoc />
     public async Task<Result<RolePlacementsOutput>> GetRolePlacementsAsync(Guid roleId, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
+        var catalog = await LoadPlatformCatalogAsync(cancellationToken);
         var role = catalog.FirstOrDefault(entry => entry.Role.Id == roleId)?.Role;
         if (role is null)
         {
@@ -527,9 +682,9 @@ internal class RoleManagementService(
         }
 
         var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
-        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]);
+        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformRoles.Manage]);
 
-        // Without roles.manage every place is locked first by that, so the holders are never read
+        // Without platform.roles.manage every place is locked first by that, so the holders are never read
         var unverifiedRoleIds = holdsRolesManage
             ? await LoadRoleIdsWithUnverifiedHoldersAsync(cancellationToken)
             : new HashSet<Guid>();
@@ -557,6 +712,10 @@ internal class RoleManagementService(
     public async Task<Result<RolePositionOutput>> SetRolePositionAsync(Guid roleId, SetRolePositionInput input,
         Guid callerUserId, CancellationToken cancellationToken = default)
     {
+        // The moved role's audit event commits with the move, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        StagedPlacement? attempted = null;
+
         StagedPlacement staged;
         try
         {
@@ -564,9 +723,30 @@ internal class RoleManagementService(
             // so a concurrent serializable placement that changes what it read aborts one of them,
             // and the retry recomputes from fresh rows. Each changed role also writes its concurrency
             // stamp, so a concurrent role assignment (which writes the stamp too) or re-rank conflicts.
-            staged = await dbContext.CommitRoleChangeAsync(
-                () => StagePlacementAsync(roleId, input, callerUserId, cancellationToken),
-                cancellationToken, IsolationLevel.Serializable);
+            staged = await dbContext.CommitRoleChangeAsync(async () =>
+            {
+                // Once a commit was attempted, only the receipt decides the outcome
+                var token = attempted is null ? cancellationToken : CancellationToken.None;
+                var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+                // A retry after a commit whose acknowledgement was lost reports that move instead of
+                // computing a new one from the rows it already changed
+                if (attempted is not null
+                    && await HasReceiptAsync(receiptId, AuditActions.AdminUpdateRole, callerUserId, roleId, token))
+                {
+                    return attempted;
+                }
+
+                if (caller is null)
+                {
+                    return StagedPlacement.Refused(CallerRefused, ErrorType.Forbidden);
+                }
+
+                var next = await StagePlacementAsync(roleId, input, caller, callerUserId, receiptId,
+                    cancellationToken);
+                attempted = next.Changed ? next : null;
+                return next;
+            }, cancellationToken, IsolationLevel.Serializable);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -589,42 +769,25 @@ internal class RoleManagementService(
             "Role '{RoleId}' placed at rank {Rank}; {RespacedCount} role(s) respaced",
             roleId, position.Rank, position.RespacedRoleIds.Count);
 
-        // Not cancellable: the change is committed, and an audit save cancelled by a client
-        // disconnect stays pending for a later save that this request never makes
-        await auditService.LogAsync(AuditActions.AdminUpdateRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: BuildPlacementAuditMetadata(staged.RoleName, (position.Rank, staged.PreviousRank),
-                input.Placement == RolePlacement.NoAuthority ? null : input.AnchorRoleId, input.Placement,
-                position.RespacedRoleIds),
-            ct: CancellationToken.None);
-
-        foreach (var shift in staged.Shifts)
-        {
-            await auditService.LogAsync(AuditActions.AdminUpdateRole, userId: callerUserId,
-                targetEntityType: AuditTargetTypes.Role, targetEntityId: shift.RoleId,
-                metadata: BuildRespacedAuditMetadata(shift.RoleName, (shift.Rank, shift.PreviousRank), roleId),
-                ct: CancellationToken.None);
-        }
-
         return staged.Result;
     }
 
     /// <summary>
-    /// One attempt of <see cref="SetRolePositionAsync"/>, run inside its transaction: reads the role
-    /// catalog, the caller and the holders, applies <see cref="RolePlacementCalculator.Evaluate(RolePlacementContext, Guid, Guid?, RolePlacement)"/> and
-    /// stages the new rank and a new concurrency stamp on every changed role. Saves nothing itself.
+    /// One attempt of <see cref="SetRolePositionAsync"/>, run inside its transaction after the caller
+    /// gate: reads the role catalog and the holders, applies <see cref="RolePlacementCalculator.Evaluate(RolePlacementContext, Guid, Guid?, RolePlacement)"/>,
+    /// stages the new rank and a new concurrency stamp on every changed role, and stages the audit
+    /// events of the move (the moved role's under <paramref name="receiptId"/>). Saves nothing itself.
     /// </summary>
     private async Task<StagedPlacement> StagePlacementAsync(Guid roleId, SetRolePositionInput input,
-        Guid callerUserId, CancellationToken cancellationToken)
+        UserAuthority caller, Guid callerUserId, Guid receiptId, CancellationToken cancellationToken)
     {
-        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
+        var catalog = await LoadPlatformCatalogAsync(cancellationToken);
         var role = catalog.FirstOrDefault(entry => entry.Role.Id == roleId)?.Role;
         if (role is null)
         {
             return StagedPlacement.Refused(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
         }
 
-        var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
         var unverifiedRoleIds = await LoadRoleIdsWithUnverifiedHoldersAsync(cancellationToken);
         var context = BuildPlacementContext(catalog, caller, unverifiedRoleIds);
         var outcome = RolePlacementCalculator.Evaluate(context, roleId, input.AnchorRoleId, input.Placement);
@@ -640,7 +803,7 @@ internal class RoleManagementService(
         {
             // Already there: nothing is written, audited or stamped
             return new StagedPlacement(Result<RolePositionOutput>.Success(new RolePositionOutput(role.Rank, [])),
-                false, role.Name, role.Rank, []);
+                false);
         }
 
         // Defense in depth against a calculator change: never save a move that reorders other roles
@@ -663,7 +826,7 @@ internal class RoleManagementService(
         {
             // The rows this attempt decided on must be the rows it writes; anything else restarts it
             if (!tracked.TryGetValue(changedId, out var entity) || entity.Rank != previousRank
-                || entity.Scope != RoleScope.Tenant || entity.IsSystem)
+                || entity.Scope != RoleScope.Platform || entity.IsSystem)
             {
                 throw new DbUpdateConcurrencyException($"Role '{changedId}' changed while a role was being placed.");
             }
@@ -672,15 +835,30 @@ internal class RoleManagementService(
             entity.ConcurrencyStamp = Guid.NewGuid().ToString();
         }
 
-        var shifts = outcome.Shifts
-            .Select(shift => new StagedShift(shift.RoleId, tracked[shift.RoleId].Name, shift.PreviousRank, shift.Rank))
-            .ToList();
+        var respacedRoleIds = outcome.Shifts.Select(shift => shift.RoleId).ToList();
+        StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminUpdateRole, callerUserId, roleId,
+            BuildPlacementAuditMetadata(role.Name, (outcome.Rank, role.Rank),
+                input.Placement == RolePlacement.NoAuthority ? null : input.AnchorRoleId, input.Placement,
+                respacedRoleIds));
+
+        foreach (var shift in outcome.Shifts)
+        {
+            StageAuditEvent(Guid.NewGuid(), AuditActions.AdminUpdateRole, callerUserId, shift.RoleId,
+                BuildRespacedAuditMetadata(tracked[shift.RoleId].Name, (shift.Rank, shift.PreviousRank), roleId));
+        }
 
         return new StagedPlacement(
-            Result<RolePositionOutput>.Success(new RolePositionOutput(outcome.Rank,
-                outcome.Shifts.Select(shift => shift.RoleId).ToList())),
-            true, role.Name, role.Rank, shifts);
+            Result<RolePositionOutput>.Success(new RolePositionOutput(outcome.Rank, respacedRoleIds)), true);
     }
+
+    /// <summary>
+    /// The platform roles of the catalog (<see cref="RoleCatalogReader"/>): the only roles a placement
+    /// reads, moves or shifts. A role of any other scope is legacy data that never takes part.
+    /// </summary>
+    private async Task<IReadOnlyList<RoleCatalogEntry>> LoadPlatformCatalogAsync(CancellationToken cancellationToken)
+        => (await RoleCatalogReader.LoadAsync(dbContext, cancellationToken))
+            .Where(entry => entry.Role.Scope == RoleScope.Platform)
+            .ToList();
 
     /// <summary>
     /// Builds the calculator's view of the catalog: each role with whether the caller manages it
@@ -751,29 +929,22 @@ internal class RoleManagementService(
     }
 
     /// <summary>
-    /// What one placement attempt decided: the result, whether it staged a change, and for the audit
-    /// trail the moved role's name and previous rank and the shifted roles.
+    /// What one placement attempt decided: the result, and whether it staged a change (with its audit events).
     /// </summary>
-    private sealed record StagedPlacement(
-        Result<RolePositionOutput> Result,
-        bool Changed,
-        string? RoleName,
-        int PreviousRank,
-        IReadOnlyList<StagedShift> Shifts)
+    private sealed record StagedPlacement(Result<RolePositionOutput> Result, bool Changed)
     {
         /// <summary>A refused attempt: nothing is staged.</summary>
         public static StagedPlacement Refused(Error error, ErrorType errorType)
-            => new(Result<RolePositionOutput>.Failure(error, errorType), false, null, 0, []);
+            => new(Result<RolePositionOutput>.Failure(error, errorType), false);
     }
-
-    /// <summary>A role shifted to make room, with its name for the audit trail.</summary>
-    private sealed record StagedShift(Guid RoleId, string? RoleName, int PreviousRank, int Rank);
 
     /// <inheritdoc />
     public IReadOnlyList<PermissionGroupOutput> GetAllPermissions()
     {
-        // Scope is declared per category, so every permission of a group shares it
+        // Scope is declared per category, so every permission of a group shares it. Only platform
+        // categories are listed: a platform role cannot be granted anything else.
         return AppPermissions.ByCategory
+            .Where(kvp => kvp.Value[0].Scope == RoleScope.Platform)
             .Select(kvp => new PermissionGroupOutput(
                 kvp.Key,
                 kvp.Value[0].Scope,
@@ -782,10 +953,110 @@ internal class RoleManagementService(
     }
 
     /// <summary>
-    /// Resolves the caller's effective authority in the current tenant scope.
+    /// Resolves the caller's platform authority: their platform roles' rank and named platform
+    /// permissions. Tenant-scope roles contribute nothing.
     /// </summary>
     private Task<UserAuthority> ResolveCallerAsync(Guid callerUserId, CancellationToken cancellationToken)
-        => roleAuthorityResolver.ResolveAsync(callerUserId, tenantContext.Current, cancellationToken);
+        => roleAuthorityResolver.ResolvePlatformAsync(callerUserId, cancellationToken);
+
+    /// <summary>The error of a caller refused by <see cref="AuthorizeCallerAsync"/>, the 403 of the permission check.</summary>
+    private static readonly Error CallerRefused = ErrorMessages.Auth.InsufficientPermissions;
+
+    /// <summary>
+    /// The caller gate of every role mutation attempt; call it first in the attempt's transaction. Locks the
+    /// caller's account row <c>FOR SHARE</c> (on a relational provider), which an administrative lock also writes,
+    /// so a lock that has not committed waits for this transaction, and one that committed after a serializable
+    /// attempt's snapshot fails the attempt for a retry. Then refuses a caller with an administrative lock or
+    /// without <c>platform.roles.manage</c>, and resolves the caller's platform authority for this attempt.
+    /// </summary>
+    /// <returns>The caller's authority, or <c>null</c> when the caller is refused.</returns>
+    private async Task<UserAuthority?> AuthorizeCallerAsync(Guid callerUserId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.IsRelational())
+        {
+            await dbContext.Database.ExecuteSqlAsync(
+                $"""SELECT 1 FROM auth."Users" WHERE "Id" = {callerUserId} FOR SHARE""", cancellationToken);
+        }
+
+        if (!await dbContext.Set<AdministrativeLock>().AnyAsync(l => l.UserId == callerUserId, cancellationToken))
+        {
+            var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
+            if (PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformRoles.Manage]))
+            {
+                return caller;
+            }
+        }
+
+        logger.LogWarning("Role change refused: caller '{CallerUserId}' is locked or lacks the role management permission",
+            callerUserId);
+        return null;
+    }
+
+    /// <summary>
+    /// Stages an audit event of a role change in the change's own transaction, so the event commits with
+    /// the change or not at all. The fields match <see cref="IAuditService.LogAsync"/>.
+    /// </summary>
+    private void StageAuditEvent(Guid id, string action, Guid callerUserId, Guid roleId, string metadata)
+        => dbContext.AuditEvents.Add(new AuditEvent
+        {
+            Id = id,
+            UserId = callerUserId,
+            Action = action,
+            TargetEntityType = AuditTargetTypes.Role,
+            TargetEntityId = roleId,
+            Metadata = metadata,
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+        });
+
+    /// <summary>
+    /// Whether this request's receipt was committed, which marks an earlier attempt of the same request as
+    /// committed: the audit event with the request's <paramref name="receiptId"/>, recorded for exactly this
+    /// action, actor and role, so no other event can stand in for it. Only a relational provider runs the
+    /// attempt in a transaction; without one (the InMemory test provider) a failed save can keep some of its
+    /// rows, so the receipt proves nothing.
+    /// </summary>
+    /// <param name="receiptId">The receipt id the request staged its event under.</param>
+    /// <param name="action">The action the request audits.</param>
+    /// <param name="callerUserId">The caller who made the request.</param>
+    /// <param name="roleId">The role the committed attempt changed (for a create, the role it created).</param>
+    /// <param name="cancellationToken">A token to cancel the check.</param>
+    private async Task<bool> HasReceiptAsync(Guid receiptId, string action, Guid callerUserId, Guid roleId,
+        CancellationToken cancellationToken)
+        => dbContext.Database.IsRelational()
+           && await dbContext.AuditEvents.AnyAsync(e => e.Id == receiptId
+                                                        && e.Action == action
+                                                        && e.UserId == callerUserId
+                                                        && e.TargetEntityType == AuditTargetTypes.Role
+                                                        && e.TargetEntityId == roleId,
+               cancellationToken);
+
+    /// <summary>
+    /// The id of an attempt's receipt event: the change's <paramref name="receiptId"/> on a relational provider,
+    /// where a failed attempt rolls back, and a fresh id otherwise, where a failed save can keep the event row.
+    /// </summary>
+    private Guid AttemptEventId(Guid receiptId) => dbContext.Database.IsRelational() ? receiptId : Guid.NewGuid();
+
+    /// <summary>Whether Identity refused a role save because another role already has the name.</summary>
+    private static bool IsDuplicateName(IdentityResult result)
+        => result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateRoleName));
+
+    /// <summary>Whether a save failed on a unique index, here the role name index after a concurrent create or rename.</summary>
+    private static bool IsUniqueViolation(DbUpdateException exception)
+        => exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>
+    /// Finds a role by id for the role API: <c>null</c> when it is missing or is not a platform role,
+    /// so stored legacy roles of any other scope read exactly like a missing id.
+    /// </summary>
+    private async Task<ApplicationRole?> FindPlatformRoleAsync(Guid roleId)
+        => await roleManager.FindByIdAsync(roleId.ToString()) is { Scope: RoleScope.Platform } role ? role : null;
+
+    /// <summary>
+    /// The platform permissions among a platform role's effective grants, in the given order: the set
+    /// the role API reports and compares, since nothing else is effective on a platform request.
+    /// </summary>
+    private static IReadOnlyList<string> PlatformGrants(IEnumerable<string> effectivePermissions)
+        => effectivePermissions.Where(RoleManageAuthority.IsPlatformPermission).ToList();
 
     /// <summary>
     /// Applies the role authority rule (see the class remarks) to a role loaded for mutation,
@@ -852,7 +1123,7 @@ internal class RoleManagementService(
     /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata: the role name after the
     /// update under <c>role</c> (which the frontend renders as "Role: X"), then the name before a
     /// rename under <c>previousName</c> and the new and previous rank under <c>rank</c> and
-    /// <c>previousRank</c>, each pair only when that value changed.
+    /// <c>previousRank</c>, each pair only when that value changed, and last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The role name after the update.</param>
     /// <param name="previousName">The name before a rename, or <c>null</c> when the name did not change.</param>
@@ -860,13 +1131,18 @@ internal class RoleManagementService(
     /// <returns>The metadata JSON to store with the audit event.</returns>
     internal static string BuildUpdateAuditMetadata(string? roleName, string? previousName,
         (int Rank, int PreviousRank)? rankChange)
-        => CreateUpdateAuditMetadata(roleName, previousName, rankChange).ToJsonString();
+    {
+        var metadata = CreateUpdateAuditMetadata(roleName, previousName, rankChange);
+        metadata["authorityScope"] = AuditAuthorityScopes.Platform;
+        return metadata.ToJsonString();
+    }
 
     /// <summary>
     /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata of a role moved by
     /// <see cref="SetRolePositionAsync"/>: the <see cref="BuildUpdateAuditMetadata"/> keys for the
     /// rank change, then the place under <c>anchorRoleId</c> (<c>null</c> for no authority) and
-    /// <c>placement</c>, and the ids of the roles shifted to make room under <c>respacedRoleIds</c>.
+    /// <c>placement</c>, the ids of the roles shifted to make room under <c>respacedRoleIds</c>, and
+    /// last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The moved role's name.</param>
     /// <param name="rankChange">The moved role's new and previous rank.</param>
@@ -881,13 +1157,14 @@ internal class RoleManagementService(
         metadata["anchorRoleId"] = anchorRoleId;
         metadata["placement"] = placement.ToString();
         metadata["respacedRoleIds"] = new JsonArray(respacedRoleIds.Select(id => (JsonNode?)id).ToArray());
+        metadata["authorityScope"] = AuditAuthorityScopes.Platform;
         return metadata.ToJsonString();
     }
 
     /// <summary>
     /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata of a role shifted to make room
     /// for another role's move: the <see cref="BuildUpdateAuditMetadata"/> keys for the rank change,
-    /// then the moved role's id under <c>respacedFor</c>.
+    /// then the moved role's id under <c>respacedFor</c>, and last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The shifted role's name.</param>
     /// <param name="rankChange">The shifted role's new and previous rank.</param>
@@ -898,11 +1175,13 @@ internal class RoleManagementService(
     {
         var metadata = CreateUpdateAuditMetadata(roleName, null, rankChange);
         metadata["respacedFor"] = respacedFor;
+        metadata["authorityScope"] = AuditAuthorityScopes.Platform;
         return metadata.ToJsonString();
     }
 
     /// <summary>
-    /// The <see cref="BuildUpdateAuditMetadata"/> keys as a JSON object, for the builders that add to them.
+    /// The <see cref="BuildUpdateAuditMetadata"/> keys before <c>authorityScope</c> as a JSON object,
+    /// for the builders that add to them.
     /// </summary>
     private static JsonObject CreateUpdateAuditMetadata(string? roleName, string? previousName,
         (int Rank, int PreviousRank)? rankChange)
@@ -927,7 +1206,7 @@ internal class RoleManagementService(
     /// Builds the <see cref="AuditActions.AdminSetRolePermissions"/> metadata: the role name under
     /// <c>role</c> (which the frontend renders as "Role: X") and the permissions the role grants
     /// after the change under <c>permissions</c>, in ordinal order so the recorded sets of
-    /// successive events are directly comparable.
+    /// successive events are directly comparable, and last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The name of the role whose permissions were set.</param>
     /// <param name="grantedPermissions">The distinct permissions the role now grants.</param>
@@ -937,6 +1216,7 @@ internal class RoleManagementService(
         => JsonSerializer.Serialize(new
         {
             role = roleName,
-            permissions = grantedPermissions.Order(StringComparer.Ordinal).ToList()
+            permissions = grantedPermissions.Order(StringComparer.Ordinal).ToList(),
+            authorityScope = AuditAuthorityScopes.Platform
         });
 }

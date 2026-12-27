@@ -14,7 +14,7 @@
 		events: AuditEvent[];
 		/** Whether filters are set, which picks the empty-state message. */
 		filtered: boolean;
-		/** Links actors and user targets to the user detail page (needs `users.view`). */
+		/** Links actors and user targets to the user detail page (needs `platform.users.view`). */
 		linkUsers: boolean;
 	}
 

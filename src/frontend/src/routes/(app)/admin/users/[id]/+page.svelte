@@ -24,7 +24,12 @@
 </svelte:head>
 
 {#key data.adminUser.id}
-	<UserDetailCards user={data.adminUser} assignment={data.assignment} currentUser={data.user}>
+	<UserDetailCards
+		user={data.adminUser}
+		assignment={data.assignment}
+		recovery={data.recovery}
+		currentUser={data.user}
+	>
 		{#snippet header()}
 			<PageHeader title={displayName}>
 				{#snippet meta()}

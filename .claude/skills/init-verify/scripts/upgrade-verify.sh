@@ -200,10 +200,21 @@ if grep -Eiq '(^|[^[:alnum:]_"])(DROP|RENAME)[[:space:]]' "$SQL/upgrade.sql"; th
 fi
 echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate model'
 
+# Preserve the real candidate entry point before replacing it with the startup probe.
+(cd "$NEW" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore -o "$WORK/owner")
+
 # Only the two private exports are modified, after generating all migrations.
+CUTOVER=src/backend/database/workspace-cutover.sql
+has_cutover() { git -C "$REPO" cat-file -e "$TO_SHA:$CUTOVER" 2>/dev/null; }
 for app in "$OLD" "$NEW"; do
     api="$app/src/backend/$NAME.WebApi"
     cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
+    if [ "$app" = "$NEW" ] && has_cutover; then
+        cp "$HERE/upgrade-cutover.cs" "$app/src/backend/$NAME.Infrastructure/UpgradeCutover.cs"
+        sed '/^    await app.InitializeDatabaseAsync();/a\
+    if (Environment.GetEnvironmentVariable("CUTOVER_PROBE") == "1") { await UpgradeCheck.Infrastructure.UpgradeCutover.RunAsync(app.Services); return; }
+' "$HERE/upgrade-seeder.cs" >"$api/Program.cs"
+    fi
     (cd "$app" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore)
 done
 
@@ -211,6 +222,7 @@ done
 
 step 'Start a disposable PostgreSQL 18 container (no published port)'
 pg_password=$(openssl rand -hex 24)
+runtime_password=$(openssl rand -hex 24)
 touch "$WORK/starting"
 CONTAINER=$(POSTGRES_PASSWORD=$pg_password docker run --network none -d -e POSTGRES_PASSWORD \
     --label netrock.upgrade-verify=1 --label "netrock.upgrade-run=$RUN_ID" postgres:18) || fail 'docker run'
@@ -270,15 +282,33 @@ echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens witho
 
 # Reuse PostgreSQL's isolated loopback. Never pass a database URL from the host.
 check_seeder() {
-    local app=$1 snapshot=$2
-    PGPASSWORD=$pg_password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        --user "$(id -u):$(id -g)" -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
+    local app=$1 snapshot=$2 database=${3:-upgraded} login=postgres password=$pg_password
+    if [ "$snapshot" = after ] && git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+        login=directory_runtime
+        password=$runtime_password
+    fi
+    local expected='Database initialization completed' require_cutover=0
+    if [ "$snapshot" = after ] && has_cutover; then
+        expected='Startup refused before workspace cutover'
+        require_cutover=1
+    fi
+    EXPECT_CUTOVER=$require_cutover PGDATABASE=$database PGUSER=$login PGPASSWORD=$password docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" -e PGDATABASE -e PGUSER -e PGPASSWORD -e EXPECT_CUTOVER --cap-drop ALL --security-opt no-new-privileges \
         -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
-    grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
-    grants upgraded | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
-    fingerprint upgraded | diff -u "$R/$snapshot.txt" - || fail "startup changed data in $snapshot"
-    echo "ok: database initialization preserved all rows and grants ($snapshot)"
+    grep -Fxq "$expected" "$LOG" || fail "expected $expected"
+    grep '^permission ' "$LOG" >"$WORK/catalog" || fail 'empty effective permission catalog'
+    if [ "$snapshot" = after ]; then
+        grep '^audit ' "$LOG" >"$WORK/actions" || fail 'empty audit action catalog'
+    fi
+    if [ -f "$R/catalog-$snapshot.txt" ]; then
+        diff -u "$R/catalog-$snapshot.txt" "$WORK/catalog" || fail 'permission catalog changed after restart'
+    else
+        cp "$WORK/catalog" "$R/catalog-$snapshot.txt"
+    fi
+    grants "$database" | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
+    fingerprint "$database" | diff -u "$R/$snapshot.txt" - || fail "startup changed data in $snapshot"
+    echo "ok: $expected, all rows and grants preserved ($snapshot)"
 }
 
 step 'Run the release startup seeder before backup'
@@ -339,9 +369,34 @@ echo 'ok: re-running the upgrade on the restore gives the same result'
 
 # Historical candidates predate the installer. If tracked, init must preserve it.
 POLICY=src/backend/database/workspace-directory-row-security.sql
+VERIFY=src/backend/database/verify-workspace-directory.sql
+AUDIT_POLICY=src/backend/database/workspace-audit-row-security.sql
+AUDIT_VERIFY=src/backend/database/verify-workspace-audit.sql
+INVITATION_POLICY=src/backend/database/workspace-invitation-row-security.sql
+INVITATION_VERIFY=src/backend/database/verify-workspace-invitations.sql
+USAGE_POLICY=src/backend/database/assistant-workspace-usage-row-security.sql
+USAGE_VERIFY=src/backend/database/verify-assistant-workspace-usage.sql
+has_usage() { git -C "$REPO" cat-file -e "$TO_SHA:$USAGE_POLICY" 2>/dev/null; }
+HISTORY_POLICY=src/backend/database/workspace-assistant-history-row-security.sql
+HISTORY_VERIFY=src/backend/database/verify-workspace-assistant-history.sql
+has_history() { git -C "$REPO" cat-file -e "$TO_SHA:$HISTORY_POLICY" 2>/dev/null; }
+CHAT_POLICY=src/backend/database/assistant-workspace-policy-row-security.sql
+CHAT_VERIFY=src/backend/database/verify-assistant-workspace-policy.sql
+has_chat_policy() { git -C "$REPO" cat-file -e "$TO_SHA:$CHAT_POLICY" 2>/dev/null; }
+has_owner_offers() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceOwnerOffer.cs" 2>/dev/null; }
+has_installation() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceInstallation.cs" 2>/dev/null; }
+has_support() { grep -q WorkspaceSupportGrants "$NEW/$POLICY"; }
+has_audit() { git -C "$REPO" cat-file -e "$TO_SHA:$AUDIT_POLICY" 2>/dev/null; }
+has_invitations() { git -C "$REPO" cat-file -e "$TO_SHA:$INVITATION_POLICY" 2>/dev/null; }
 if git -C "$REPO" cat-file -e "$TO_SHA:$POLICY" 2>/dev/null; then
     step 'Apply the directory policies as a non-superuser owner after migrations'
     query postgres 'CREATE ROLE directory_owner NOLOGIN NOSUPERUSER NOBYPASSRLS'
+    if git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+        RUNTIME_PASSWORD=$runtime_password docker exec -i -e RUNTIME_PASSWORD "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+\getenv password RUNTIME_PASSWORD
+CREATE ROLE directory_runtime LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
+SQL
+    fi
     for db in fresh upgraded restored; do
         psql_db "$db" <<'SQL'
 GRANT USAGE ON SCHEMA auth TO directory_owner;
@@ -351,13 +406,102 @@ ALTER TABLE auth."WorkspaceRoles" OWNER TO directory_owner;
 ALTER TABLE auth."WorkspaceRoleAssignments" OWNER TO directory_owner;
 ALTER TABLE auth."WorkspaceRolePermissions" OWNER TO directory_owner;
 SQL
+        expected_counts='5|9|9'
+        if has_owner_offers; then
+            query "$db" 'ALTER TABLE auth."WorkspaceOwnerOffers" OWNER TO directory_owner'
+            expected_counts='6|13|13'
+        fi
+        if has_support; then
+            query "$db" 'ALTER TABLE auth."WorkspaceSupportGrants" OWNER TO directory_owner'
+            expected_counts='7|18|18'
+        fi
         psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$POLICY"
         policy_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
             count(p.oid) FILTER (WHERE p.polpermissive AND obj_description(p.oid, 'pg_policy') = 'workspace-directory-row-security v1')
             FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
             WHERE c.relowner = 'directory_owner'::regrole AND c.relnamespace = 'auth'::regnamespace
               AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
-        [ "$policy_counts" = '5|9|9' ] || fail "$db expected five forced tables with nine v1 policies, got $policy_counts"
+        [ "$policy_counts" = "$expected_counts" ] || fail "$db expected $expected_counts forced table and policy counts, got $policy_counts"
+        if has_audit; then
+            psql_db "$db" <<'SQL'
+GRANT USAGE ON SCHEMA audit TO directory_owner;
+ALTER TABLE audit."WorkspaceAuditEvents" OWNER TO directory_owner;
+SQL
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$AUDIT_POLICY"
+            audit_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
+                count(p.oid) FILTER (WHERE p.polpermissive AND obj_description(p.oid, 'pg_policy') = 'workspace-audit-row-security v1')
+                FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
+                WHERE c.oid = 'audit.\"WorkspaceAuditEvents\"'::regclass AND c.relowner = 'directory_owner'::regrole
+                  AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
+            [ "$audit_counts" = '1|2|2' ] || fail "$db expected one forced receipt table with two v1 policies, got $audit_counts"
+        fi
+        if has_usage; then
+            query "$db" 'ALTER TABLE auth."AssistantWorkspaceUsage" OWNER TO directory_owner'
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$USAGE_POLICY"
+        fi
+        if has_history; then
+            query "$db" 'ALTER TABLE auth."WorkspaceConversations" OWNER TO directory_owner; ALTER TABLE auth."WorkspaceExchanges" OWNER TO directory_owner'
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$HISTORY_POLICY"
+        fi
+        if has_chat_policy; then
+            query "$db" 'ALTER TABLE auth."AssistantWorkspacePolicies" OWNER TO directory_owner'
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$CHAT_POLICY"
+        fi
+        if has_invitations; then
+            query "$db" 'ALTER TABLE auth."WorkspaceInvitations" OWNER TO directory_owner'
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$INVITATION_POLICY"
+            invitation_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
+                count(p.oid) FILTER (WHERE p.polpermissive AND obj_description(p.oid, 'pg_policy') = 'workspace-invitation-row-security v1')
+                FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
+                WHERE c.oid = 'auth.\"WorkspaceInvitations\"'::regclass AND c.relowner = 'directory_owner'::regrole
+                  AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
+            [ "$invitation_counts" = '1|5|5' ] || fail "$db expected one forced invitation table with five v1 policies, got $invitation_counts"
+        fi
+        if git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+            psql_db "$db" <<'SQL'
+GRANT USAGE ON SCHEMA auth TO directory_runtime;
+GRANT SELECT ON public."__EFMigrationsHistory" TO directory_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleClaims", auth."UserRoles" TO directory_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
+    auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" TO directory_runtime;
+SQL
+            if has_support; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE ("EndedAt", "EndReason", "EndedByUserId") ON auth."WorkspaceSupportGrants" TO directory_runtime'
+            fi
+            if has_installation; then
+                query "$db" 'GRANT SELECT ON auth."WorkspaceInstallation" TO directory_runtime'
+            fi
+            if has_owner_offers; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE, DELETE ON auth."WorkspaceOwnerOffers" TO directory_runtime'
+            fi
+            if has_audit; then
+                psql_db "$db" <<'SQL'
+GRANT USAGE ON SCHEMA audit TO directory_runtime;
+GRANT SELECT, INSERT ON audit."WorkspaceAuditEvents" TO directory_runtime;
+SQL
+            fi
+            docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$VERIFY"
+            if has_audit; then
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$AUDIT_VERIFY"
+            fi
+            if has_usage; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage" TO directory_runtime'
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$USAGE_VERIFY"
+            fi
+            if has_history; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE, DELETE ON auth."WorkspaceConversations" TO directory_runtime; GRANT SELECT, INSERT ON auth."WorkspaceExchanges" TO directory_runtime'
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$HISTORY_VERIFY"
+            fi
+            if has_chat_policy; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspacePolicies" TO directory_runtime'
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$CHAT_VERIFY"
+            fi
+            if has_invitations; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE, DELETE ON auth."WorkspaceInvitations" TO directory_runtime'
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$INVITATION_VERIFY"
+            fi
+            echo "ok: verified directory ownership, grants and policies as the runtime login on $db"
+        fi
         schema "$db" >"$R/protected-$db.sql"
     done
     for db in upgraded restored; do
@@ -371,23 +515,151 @@ step 'Run the candidate startup seeder twice against the upgrade'
 check_seeder "$NEW" after
 check_seeder "$NEW" after
 
+step 'Rehearse the actual owner command on a separate copy of the populated backup'
+owner_password=$(openssl rand -hex 24)
+OWNER_PASSWORD=$owner_password docker exec -i -e OWNER_PASSWORD "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+\getenv password OWNER_PASSWORD
+CREATE ROLE deployment_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
+CREATE DATABASE deployed OWNER deployment_owner;
+SQL
+docker exec "$CONTAINER" pg_restore -U postgres -d deployed --role=deployment_owner --exit-on-error --no-owner /tmp/before-upgrade.dump
+run_preparation() {
+    ConnectionStrings__Database="Host=127.0.0.1;Database=deployed;Username=deployment_owner;Password=$owner_password" \
+        docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+        -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
+        -e DatabasePreparation__InitializeMultipleWorkspaces="${2:-false}" \
+        -e JobScheduling__Enabled="$1" -e DOTNET_ENVIRONMENT=Production \
+        -v "$WORK/owner:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1
+}
+prepare_deployed() {
+    run_preparation "$1" || { tail -n 20 "$LOG" >&2; fail "owner preparation with jobs=$1"; }
+}
+for attempt in 1 2; do
+    echo "preparing deployment attempt $attempt"
+    prepare_deployed false
+    [ "$(history deployed)" = "$(history upgraded)" ] || fail 'owner migration history mismatch'
+    schema deployed | diff -u "$R/protected-upgraded.sql" - || fail 'owner command and offline schemas differ'
+    check_seeder "$NEW" after deployed
+done
+echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
+
+if has_cutover; then
+    step 'Refuse fresh opt-in on a migrated v2.6.3 installation awaiting cutover'
+    if run_preparation false true; then
+        fail 'legacy installation accepted a fresh multiple-workspace opt-in'
+    fi
+    grep -Fq 'InitializeMultipleWorkspaces cannot upgrade a legacy installation' "$LOG" ||
+        { tail -n 20 "$LOG" >&2; fail 'unexpected legacy opt-in failure'; }
+    fingerprint deployed | diff -u "$R/after.txt" - || fail 'refused opt-in changed application data'
+    step 'Consume the offline offer with the real restricted application services'
+    prepare_deployed true
+    [ "$(query deployed "SELECT to_regclass('hangfire.job') IS NOT NULL")" = t ] || fail 'job storage missing'
+    # Match the reconciled lock in the refusal matrix.
+    psql_db deployed <<'SQL'
+INSERT INTO audit."AuditEvents" ("Id", "UserId", "Action", "TargetEntityType", "TargetEntityId", "Metadata", "CreatedAt")
+VALUES ('00000000-0000-4000-8000-000000000771', NULL, 'AdminLockUser', 'User', '00000000-0000-4000-8000-000000000207',
+    '{"source":"legacy-lock-reconciliation v1"}', '2026-12-01');
+INSERT INTO auth."AdministrativeLocks" VALUES ('00000000-0000-4000-8000-000000000207','00000000-0000-4000-8000-000000000771');
+INSERT INTO auth."OwnershipRevocations" SELECT * FROM auth."AdministrativeLocks";
+SQL
+    cutover() {
+        docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U deployment_owner -d deployed "$@" -f - <"$NEW/$CUTOVER"
+    }
+    inv=$(cutover | sed -n 's/^ *inventory *| *\([0-9a-f]\{64\}\) *|.*/\1/p')
+    [ -n "$inv" ] || fail 'cutover inventory missing'
+    decide=(-v workspace_name='Operations' -v first_owner=00000000-0000-4000-8000-000000000204 -v incident=CHG-828 -v actor=upgrade -v inventory="$inv")
+    fingerprint deployed >"$WORK/pre-cutover"
+    cutover "${decide[@]}" >"$LOG"
+    fingerprint deployed | diff "$WORK/pre-cutover" - || fail 'dry run changed data'
+    cutover "${decide[@]}" -v apply=on >"$LOG"
+    cutover_probe() {
+        PGDATABASE=deployed PGUSER=directory_runtime PGPASSWORD=$runtime_password CUTOVER_PROBE=$1 \
+            docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+            --user "$(id -u):$(id -g)" -e PGDATABASE -e PGUSER -e PGPASSWORD -e CUTOVER_PROBE --cap-drop ALL --security-opt no-new-privileges \
+            -v "$NEW/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+            dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1
+    }
+    verify_restart() {
+        fingerprint deployed >"$WORK/pre-restart"
+        if ! cutover_probe 0 || ! grep -Fxq 'Database initialization completed' "$LOG"; then
+            tail -n 15 "$LOG" >&2
+            fail 'restricted startup after workspace cutover'
+        fi
+        fingerprint deployed | diff "$WORK/pre-restart" - || fail 'restart changed application data'
+        grants deployed | diff "$R/grants-before.txt" - || fail 'restart changed global grants'
+    }
+    verify_restart
+    verify_restart
+    # Only the synthetic session helper needs this marker. Exercise the real cutover without it.
+    query deployed 'CREATE SCHEMA test_disposable'
+    if ! cutover_probe 1 || ! grep -Fxq 'Workspace offer accepted exactly once' "$LOG"; then
+        tail -n 20 "$LOG" >&2
+        fail 'application cutover probe'
+    fi
+    [ "$(query deployed "SELECT count(*) FROM audit.\"WorkspaceAuditEvents\" WHERE \"Action\"='workspace.owner_accepted'")" = 1 ] ||
+        fail 'expected one workspace owner receipt'
+    verify_restart
+    echo 'ok: startup blocked before cutover, restarts preserved rows and grants, operator excluded, owner accepted once'
+fi
+
 # Stored grants cannot prove unchanged semantics for a wildcard or a renamed permission.
 step "Role catalog guard ($FROM..$TO)"
-SEEDER_PATHS=(
-    src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs
-    src/backend/MyProject.Application/Identity/Constants/AppRoles.cs
-    src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
-)
-for path in "${SEEDER_PATHS[@]}"; do
+PERMISSIONS=src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
+for path in src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs \
+    src/backend/MyProject.Application/Identity/Constants/AppRoles.cs "$PERMISSIONS"; do
     for sha in "$FROM_SHA" "$TO_SHA"; do
         git -C "$REPO" cat-file -e "$sha:$path" 2>/dev/null || fail "seeder guard: $path is missing in ${sha:0:9}"
     done
+    if [ "$path" != "$PERMISSIONS" ]; then
+        git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "$path" || fail "review role definitions or ranks in $path"
+    fi
 done
-if git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"; then
-    echo 'ok: role definitions, ranks and permissions unchanged between the refs'
-else
-    git -C "$REPO" diff --stat "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"
-    fail 'role catalog changed: audit effective access, including wildcard roles'
+
+# Pin the reviewed source pair as well as the compiled scope/code delta. Never allow a new grant
+# just because it has the same name as an approved one in a different version of the catalog.
+old_catalog=$(git -C "$REPO" rev-parse "$FROM_SHA:$PERMISSIONS")
+new_catalog=$(git -C "$REPO" rev-parse "$TO_SHA:$PERMISSIONS")
+cp "$R/catalog-before.txt" "$WORK/expected"
+if [ "$old_catalog" != "$new_catalog" ]; then
+    case "$old_catalog:$new_catalog" in
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:6723f28040f44341b665733b3612daee8f863872)
+            for grant in users.view users.view_pii users.manage users.assign_roles users.manage_2fa roles.view roles.manage; do
+                echo "permission Platform platform.$grant" >>"$WORK/expected"
+            done
+            echo 'reviewed: global administration requires platform grants, legacy grants are not promoted'
+            echo 'permission Platform platform_operators.recover' >>"$WORK/expected"
+            echo 'permission Platform workspaces.manage' >>"$WORK/expected"
+            echo 'reviewed: platform wildcard gains operator directory management without membership (#827)'
+            echo 'reviewed: platform wildcard gains peer recovery, subject to live operator checks (#600)'
+            ;;
+        *) fail 'unreviewed permission catalog change: audit effective access, including wildcard roles' ;;
+    esac
+fi
+LC_ALL=C sort "$WORK/expected" >"$WORK/expected-sorted"
+LC_ALL=C sort "$R/catalog-after.txt" >"$WORK/actual-sorted"
+diff -u "$WORK/expected-sorted" "$WORK/actual-sorted" || fail 'unexpected permission code or scope change'
+echo 'ok: role definitions and ranks unchanged, compiled permission catalog matches reviewed scope changes'
+
+if has_cutover; then
+    # Pin the list of previously inert claims against the actual compiled grant delta.
+    awk 'NR == FNR { seen[$0] = 1; next } $2 == "Platform" && !($0 in seen) { print $3 }' \
+        "$R/catalog-before.txt" "$R/catalog-after.txt" | LC_ALL=C sort >"$WORK/new-grants"
+    awk -F"'" '/c\."ClaimValue" IN \(/,/\);/ { for (i = 2; i <= NF; i += 2) print $i }' \
+        "$NEW/$CUTOVER" | LC_ALL=C sort >"$WORK/blocked-grants"
+    diff -u "$WORK/new-grants" "$WORK/blocked-grants" || fail 'cutover must reject every newly recognized platform grant'
+
+    # Offline receipts use a literal action immediately following the two ID columns.
+    awk -F"'" '/INSERT INTO audit\."AuditEvents"/ {
+        if (getline <= 0 || $1 !~ /, NULL, *$/ || !$2) exit 1
+        print $2
+    }' "$NEW"/src/backend/database/*.sql >"$WORK/receipts" || fail 'review offline audit receipt format'
+    [ -s "$WORK/receipts" ] || fail 'no offline receipts found'
+    while IFS= read -r action; do
+        grep -Fxq "audit $action" "$WORK/actions" || fail "offline action missing from audit filters: $action"
+    done <"$WORK/receipts"
+    echo 'ok: cutover checks all newly recognized platform grants and offline receipts are filterable'
 fi
 
 if [ -n "$EVIDENCE" ]; then

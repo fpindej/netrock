@@ -17,6 +17,7 @@ export interface Account extends Credentials {
 export class Accounts {
 	readonly #request: APIRequestContext;
 	readonly #emails: string[] = [];
+	readonly #roles = new Map<string, string>();
 	#authorization: string | undefined;
 
 	constructor(request: APIRequestContext) {
@@ -51,8 +52,40 @@ export class Accounts {
 		return { id, email, password };
 	}
 
+	/** A unique, unprivileged platform role for this account's assignment test. */
+	async createRole(account: Account): Promise<string> {
+		const name = `Test-${randomUUID()}`;
+		const response = await this.#request.post('/api/v1/admin/roles', {
+			headers: await this.#superuserHeaders(),
+			data: { name }
+		});
+		const { id } = await readJson<{ id: string }>(response, 'create an empty platform role');
+		this.#roles.set(id, account.id);
+		return name;
+	}
+
 	/** Deletes every account of this test, so repeated runs leave a local database as it was. */
 	async cleanUp(): Promise<void> {
+		for (const [roleId, userId] of this.#roles) {
+			const headers = await this.#superuserHeaders();
+			// A failed assertion may leave the role assigned. Remove it before deleting either row.
+			const assignment = await this.#request.get(`/api/v1/admin/users/${userId}/role-assignment`, {
+				headers
+			});
+			const { currentRoles } = await readJson<{ currentRoles: { id: string }[] }>(
+				assignment,
+				'check test roles'
+			);
+			if (currentRoles.some((role) => role.id === roleId)) {
+				const removal = await this.#request.delete(
+					`/api/v1/admin/users/${userId}/role-assignments/${roleId}`,
+					{ headers }
+				);
+				await readJson(removal, 'clear a test role assignment');
+			}
+			const deletion = await this.#request.delete(`/api/v1/admin/roles/${roleId}`, { headers });
+			await readJson(deletion, 'delete a test role');
+		}
 		for (const email of this.#emails) {
 			const headers = await this.#superuserHeaders();
 			const search = await this.#request.get('/api/v1/admin/users', {

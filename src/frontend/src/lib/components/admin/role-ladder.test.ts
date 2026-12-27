@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import * as m from '#lib/paraglide/messages';
 import { textOf } from '../../../test-utils';
 import type { AdminRole, CallerRoleAuthority, RolePlacementOption } from '#lib/types';
 import RoleLadder from './RoleLadder.svelte';
@@ -15,14 +16,14 @@ import type { RoleLadderDrag } from './role-drag';
 // Server-rendered markup contracts for the roles page ladder and the Move dialog body: they guard
 // the structure and the server-driven states.
 
-/** Creates a role as the roles list returns it: a locked custom tenant role unless overridden. */
+/** Creates a role as the roles list returns it: a locked custom platform role unless overridden. */
 function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
 	return {
 		id: `id-${name}`,
 		name,
 		rank,
 		isSystem: false,
-		scope: 'Tenant',
+		scope: 'Platform',
 		userCount: 2,
 		permissions: [],
 		grantsAllPermissions: false,
@@ -44,18 +45,18 @@ const ADMIN = makeRole('Admin', 200, {
 	isSystem: true,
 	heldByCaller: true,
 	lockReason: 'RankEqualsCaller',
-	permissions: ['users.view', 'roles.view']
+	permissions: ['platform.users.view', 'platform.roles.view']
 });
 const SUPPORT = makeRole('Support', 150, {
 	canManage: true,
 	canEditDescription: true,
 	lockReason: null,
-	permissions: ['users.view']
+	permissions: ['platform.users.view']
 });
 const USER = makeRole('User', 100, { isSystem: true, lockReason: 'RolesManageNotHeld' });
 const ROLES = [SUPERUSER, ADMIN, SUPPORT, USER];
 
-/** The seeded Admin: rank 200, without roles.manage. */
+/** An example Admin: rank 200, without platform.roles.manage. */
 const VIEW_ONLY_ADMIN: CallerRoleAuthority = {
 	rank: 200,
 	highestRoles: [{ id: 'id-Admin', name: 'Admin' }],
@@ -81,7 +82,10 @@ const HELD_USER = makeRole('User', 100, {
 /** The ladder a RoleManager caller sees: Admin ranks above and is not held. */
 const ROLE_MANAGER_ROLES = [
 	SUPERUSER,
-	makeRole('Admin', 200, { isSystem: true, permissions: ['users.view', 'roles.view'] }),
+	makeRole('Admin', 200, {
+		isSystem: true,
+		permissions: ['platform.users.view', 'platform.roles.view']
+	}),
 	ROLE_MANAGER,
 	HELD_USER
 ];
@@ -148,11 +152,11 @@ describe('RoleLadderItem', () => {
 		expect(body).toContain('Platform');
 	});
 
-	it('shows View only for a caller without roles.manage', () => {
+	it('shows View only for a caller without platform.roles.manage', () => {
 		const { body } = render(RoleLadderItem, { props: { role: USER } });
 
 		expect(body).toContain('View only');
-		expect(body).toContain('Changing roles requires roles.manage');
+		expect(body).toContain('Changing roles requires platform.roles.manage');
 	});
 
 	it('badges a held role and summarizes its permissions by category', () => {
@@ -178,13 +182,10 @@ describe('RoleLadderItem', () => {
 		expect(body).not.toContain('sr-only">: You hold');
 	});
 
-	it('marks a tenant system role as a fixed level, but not a platform role', () => {
-		expect(render(RoleLadderItem, { props: { role: USER } }).body).toContain(
-			'Fixed level · roles can join it'
-		);
-		expect(render(RoleLadderItem, { props: { role: SUPERUSER } }).body).not.toContain(
-			'Fixed level'
-		);
+	it('keeps built-in roles fixed without advertising a level that others can join', () => {
+		const { body } = render(RoleLadderItem, { props: { role: HELD_USER, onMove: () => {} } });
+		expect(body).not.toContain('roles can join it');
+		expect(body).not.toContain('Move role');
 	});
 
 	it('shows a 44px Move button above the stretched link on a movable role', () => {
@@ -217,7 +218,7 @@ describe('RoleLadder', () => {
 		expectInOrder(
 			body,
 			'aria-label="Platform scope roles, highest level first"',
-			'Platform and tenant boundary',
+			'id-Superuser',
 			'id-Admin',
 			'role="note"',
 			'id-Support',
@@ -251,11 +252,11 @@ describe('RoleLadder', () => {
 		}
 	});
 
-	it('uses the view-only marker copy for a caller without roles.manage', () => {
+	it('uses the view-only marker copy for a caller without platform.roles.manage', () => {
 		const { body } = render(RoleLadder, { props: { roles: ROLES, authority: VIEW_ONLY_ADMIN } });
 
 		expect(body).toContain('You are here.');
-		expect(body).toContain('Changing them requires the roles.manage permission.');
+		expect(body).toContain('Changing them requires the platform.roles.manage permission.');
 	});
 
 	it('renders the ladder without a marker when the authority did not load', () => {
@@ -263,7 +264,7 @@ describe('RoleLadder', () => {
 
 		expect(body).toContain('id-Support');
 		expect(body).not.toContain('role="note"');
-		expect(body).toContain('Built-in roles keep a fixed level.');
+		expect(body).toContain(m.admin_roles_platformScopeHint());
 	});
 
 	it('groups tied roles into one dashed level with the same-level note', () => {
@@ -340,7 +341,7 @@ describe('RoleLadder', () => {
 		});
 
 		expect(body.match(new RegExp(PIN_NODE, 'g'))).toHaveLength(1);
-		expectInOrder(body, 'ring-4', 'id-Superuser', 'role="note"', 'Platform and tenant boundary');
+		expectInOrder(body, 'ring-4', 'id-Superuser', 'role="note"', 'id-Admin');
 	});
 
 	it('pins only the highest held level when the authority did not load', () => {
@@ -361,14 +362,18 @@ describe('RoleLadder', () => {
 		expect(body).toContain('aria-label="Move role Support"');
 	});
 
-	it('leaves out the platform section and boundary without platform roles', () => {
+	it('omits historical roles from the ladder and its move controls', () => {
+		const legacy = makeRole('Legacy', 100, { scope: 'Tenant', canManage: true });
 		const { body } = render(RoleLadder, {
-			props: { roles: [ADMIN, SUPPORT], authority: VIEW_ONLY_ADMIN }
+			props: { roles: [ADMIN, legacy, SUPPORT], authority: VIEW_ONLY_ADMIN, onMove: () => {} }
 		});
 
-		expect(body).not.toContain('Platform scope roles');
-		expect(body).not.toContain('Platform and tenant boundary');
-		expect(body).toContain('Tenant scope roles, highest level first');
+		expect(body).not.toContain('Legacy');
+		expect(body).not.toContain('Tenant scope');
+		expect(body).toContain('Move role Support');
+		expect(render(RoleLadder, { props: { roles: [legacy], authority: null } }).body).toContain(
+			'No roles found.'
+		);
 	});
 
 	it('shows the empty state without roles', () => {
@@ -454,6 +459,7 @@ describe('RankRulesPanel', () => {
 		expect(body).toContain("A user's level is the level of their highest role.");
 		expect(body).toContain('Roles on the same level cannot manage each other');
 		expect(body).toContain('New roles start in No authority.');
+		expect(body).toContain(m.admin_roles_rulePlatform());
 		expect(textOf(body)).not.toMatch(/\d/);
 	});
 });
@@ -719,9 +725,9 @@ describe('drag and drop on the ladder', () => {
 		});
 		const { body } = render(RoleLadderSection, {
 			props: {
-				title: 'Tenant',
+				title: 'Platform',
 				hint: 'Hint',
-				listLabel: 'Tenant roles',
+				listLabel: 'Platform roles',
 				levels: [[ADMIN], [SUPPORT], [USER]],
 				markerAuthority: VIEW_ONLY_ADMIN,
 				markerIndex: 1,
@@ -766,9 +772,9 @@ describe('drag and drop on the ladder', () => {
 	it('shows no place without targets', () => {
 		const { body } = render(RoleLadderSection, {
 			props: {
-				title: 'Tenant',
+				title: 'Platform',
 				hint: 'Hint',
-				listLabel: 'Tenant roles',
+				listLabel: 'Platform roles',
 				levels: [[ADMIN], [SUPPORT], [USER]],
 				drag: ladderDrag()
 			}

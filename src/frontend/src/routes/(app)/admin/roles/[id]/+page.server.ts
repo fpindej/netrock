@@ -1,7 +1,7 @@
 import { createApiClient } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '#lib/config';
-import { hasPermission } from '#lib/utils';
+import { hasPermission, isPlatformScoped } from '#lib/utils';
 import * as m from '#lib/paraglide/messages';
 import type { PageServerLoad } from './$types';
 
@@ -31,7 +31,12 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	// An ok response without a body leaves nothing to render.
 	if (!roleResult.data) throw error(500, m.serverError_failedToLoadRole());
 
-	const permissionsLoadFailed = !permissionsResult?.response.ok || !permissionsResult.data?.length;
+	if (!isPlatformScoped(roleResult.data)) throw error(404, m.serverError_failedToLoadRole());
+
+	const permissionGroups = permissionsResult?.response.ok
+		? (permissionsResult.data ?? []).filter(isPlatformScoped)
+		: [];
+	const permissionsLoadFailed = permissionGroups.length === 0;
 	if (permissionsLoadFailed) {
 		console.warn(
 			`Failed to load permissions list (HTTP ${permissionsResult?.response.status ?? 'unavailable'}) - ` +
@@ -39,7 +44,8 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		);
 	}
 
-	const rolesLoadFailed = !rolesResult?.response.ok || !rolesResult.data?.length;
+	const roles = rolesResult?.response.ok ? (rolesResult.data ?? []).filter(isPlatformScoped) : [];
+	const rolesLoadFailed = roles.length === 0;
 	if (rolesLoadFailed) {
 		console.warn(
 			`Failed to load roles list (HTTP ${rolesResult?.response.status ?? 'unavailable'}) - ` +
@@ -56,10 +62,10 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 
 	return {
 		role: roleResult.data,
-		roles: rolesLoadFailed ? [] : (rolesResult.data ?? []),
+		roles,
 		rolesLoadFailed,
 		authority: authorityResult?.response.ok ? (authorityResult.data ?? null) : null,
-		permissionGroups: permissionsLoadFailed ? [] : (permissionsResult.data ?? []),
+		permissionGroups,
 		permissionsLoadFailed
 	};
 };

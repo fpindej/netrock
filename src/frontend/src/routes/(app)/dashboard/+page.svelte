@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { WorkspaceOffer } from '#lib/components/workspaces';
+	import { Button } from '#lib/components/ui/button';
+	import { refreshAll } from '$app/navigation';
 	import { CreateUserDialog } from '#lib/components/admin';
 	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
-	import { AssistantTrigger } from '#lib/components/assistant';
+
 	import { jobLabel } from '#lib/utils/jobs.ts';
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -37,12 +40,13 @@
 		void key;
 		return untrack(() => createDashboardResources(user));
 	});
-	// The assistant switch is a platform setting, not a Home figure or action.
-	type HomePage = Exclude<AdminRouteKey, 'assistant'>;
-	const isHomePage = (page: AdminRouteKey): page is HomePage => page !== 'assistant';
+	// These platform tools have no Home widget.
+	type HomePage = Exclude<AdminRouteKey, 'assistant' | 'workspaces'>;
+	const isHomePage = (page: AdminRouteKey): page is HomePage =>
+		page !== 'assistant' && page !== 'workspaces';
 	let audience = $derived(
 		getAdminSections(user)
-			.map((section) => ({ scope: section.scope, pages: section.pages.filter(isHomePage) }))
+			.map((section) => ({ group: section.group, pages: section.pages.filter(isHomePage) }))
 			.filter((section) => section.pages.length > 0)
 			.at(-1)
 	);
@@ -216,9 +220,30 @@
 					>
 						{getShortcutSymbol(ShortcutAction.CommandPalette)}
 					</kbd>
-				</button><AssistantTrigger />
+				</button>
 			</div>
 		</header>
+		{#if data.ownerOffers === null || data.invitations === null}
+			<p role="alert" class="text-sm">
+				{m.workspace_offer_failed()}
+				<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
+			</p>
+		{/if}
+		{#if data.ownerOffers?.length || data.invitations?.length}
+			<Card.Root>
+				<Card.Header><Card.Title>{m.workspace_offer_title()}</Card.Title></Card.Header>
+				<Card.Content>
+					<ul class="divide-y">
+						{#each data.invitations ?? [] as invitation (invitation.id)}
+							<WorkspaceOffer {invitation} />
+						{/each}
+						{#each data.ownerOffers ?? [] as offer (offer.id)}
+							<WorkspaceOffer {offer} />
+						{/each}
+					</ul>
+				</Card.Content>
+			</Card.Root>
+		{/if}
 		<dl class="grid auto-cols-fr grid-flow-col grid-rows-[auto_auto] gap-x-2 sm:gap-x-5">
 			{#if audience}
 				{#each audience.pages as page (page)}
@@ -312,7 +337,7 @@
 	{#snippet secondary()}
 		<Card.Root class="flex flex-col px-5 pt-5 pb-2 sm:px-6 sm:pt-6">
 			<h2 class="mb-3 font-semibold">
-				{audience?.scope === 'Platform'
+				{audience?.group === 'Platform'
 					? m.nav_platform()
 					: audience
 						? m.nav_admin()

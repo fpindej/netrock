@@ -20,7 +20,6 @@ using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
-using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
@@ -118,7 +117,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
     {
         _timeProvider.SetUtcNow(T.AddMilliseconds(400));
 
-        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: false);
+        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: false, null);
 
         Assert.NotNull(output);
         var jwt = Read(output.AccessToken);
@@ -135,7 +134,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
     {
         _timeProvider.SetUtcNow(T.AddMilliseconds(600));
 
-        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: true);
+        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: true, null);
 
         Assert.NotNull(output);
         var jwt = Read(output.AccessToken);
@@ -265,7 +264,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
         await using var setup = database.CreateContext();
         setup.Users.Add(_user);
         await setup.SaveChangesAsync();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(_user, useCookies: false, rememberMe: true);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(_user, useCookies: false, rememberMe: true, null);
         Assert.NotNull(signIn);
         var deadline = T.Add(PersistentLifetime);
         _timeProvider.SetUtcNow(deadline.AddSeconds(-2));
@@ -379,7 +378,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
         accessor.HttpContext.Returns(tab ?? _httpContext);
 
         return new TokenSessionService(
-            new JwtTokenProvider(new RoleAuthorityResolver(dbContext), authOptions),
+            new JwtTokenProvider(authOptions),
             _timeProvider,
             new CookieService(accessor),
             Substitute.For<HybridCache>(),

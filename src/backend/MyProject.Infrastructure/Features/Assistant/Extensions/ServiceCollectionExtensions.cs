@@ -1,4 +1,3 @@
-using MyProject.Application.Features.Assistant.Tools;
 using Microsoft.Extensions.DependencyInjection;
 using MyProject.Application.Features.Assistant;
 using MyProject.Infrastructure.Features.Assistant.Options;
@@ -45,11 +44,13 @@ public static class ServiceCollectionExtensions
             services.AddScoped<IAssistantProvider, AssistantProviderRouter>();
             services.AddAssistantProtection();
             services.AddAssistantHistory();
-            services.AddScoped<IAssistantToolService, AssistantToolService>();
             services.AddScoped<AssistantPersonalKeyService>();
             services.AddScoped<IAssistantPersonalKeyService>(sp => sp.GetRequiredService<AssistantPersonalKeyService>());
             services.AddMemoryCache();
             services.AddScoped<AssistantConnection>();
+            services.AddScoped<IAssistantWorkspacePolicyService, AssistantWorkspacePolicyService>();
+            services.AddScoped<WorkspaceAssistantAccess>();
+            services.AddScoped<PlatformAssistantAccess>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
             services.AddScoped<IAssistantService, AssistantService>();
             return services;

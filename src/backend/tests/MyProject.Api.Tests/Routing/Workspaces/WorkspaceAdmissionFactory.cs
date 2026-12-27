@@ -10,7 +10,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MyProject.Api.Tests.Fixtures;
+using MyProject.Application.Features.Admin;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Persistence;
@@ -46,18 +48,16 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     {
         if (PostgresFactAttribute.ConnectionString is null)
         {
+            await WriteAsync(Install);
             return;
         }
 
         _database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
         try
         {
+            await WriteAsync(Install);
             // Several connections, and no reset on return, so a pooled session's settings can reach the next request.
-            _runtime = _database.CreateRuntimeDataSource(connection =>
-            {
-                connection.MaxPoolSize = 4;
-                connection.NoResetOnClose = true;
-            });
+            _runtime = Pool(_database);
             await AssertRestrictedRuntimeAsync(_database);
         }
         catch
@@ -65,6 +65,37 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
             await DisposeResourcesAsync();
             throw;
         }
+    }
+
+    private static NpgsqlDataSource Pool(PostgresRestrictedRoleDatabase database) =>
+        database.CreateRuntimeDataSource(connection =>
+        {
+            connection.SearchPath = PostgresRestrictedRoleDatabase.Schema;
+            connection.MaxPoolSize = 4;
+            connection.NoResetOnClose = true;
+        });
+
+    // WebApplicationFactory disposes the derived host with this one. The database owns both pools.
+    internal HttpClient CreateReplicaClient()
+    {
+        var pool = Pool(_database ?? throw new InvalidOperationException("Replicas require PostgreSQL."));
+        return WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            UseRuntime(services, pool))).CreateClient();
+    }
+
+    private static void UseRuntime(IServiceCollection services, NpgsqlDataSource runtime)
+    {
+        services.RemoveAll<DbContextOptions<MyProjectDbContext>>();
+        services.AddScoped(_ => new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql(runtime, options => options.EnableRetryOnFailure()).Options);
+    }
+
+    // The relational host verifies installation before resolving any application services.
+    private static void Install(MyProjectDbContext db)
+    {
+        var id = Guid.NewGuid();
+        db.Add(new Workspace { Id = id, Name = "Default", Status = WorkspaceStatus.Pending });
+        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = true });
     }
 
     /// <inheritdoc />
@@ -91,20 +122,57 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
                 return;
             }
 
+            services.RemoveAll<IPlatformOperatorRecoveryService>();
+            services.AddScoped<IPlatformOperatorRecoveryService, PlatformOperatorRecoveryService>();
             var runtime = _runtime ?? throw new InvalidOperationException("The restricted PostgreSQL runtime was not created.");
-            services.RemoveAll<DbContextOptions<MyProjectDbContext>>();
-            services.AddScoped(_ => new DbContextOptionsBuilder<MyProjectDbContext>()
-                .UseNpgsql(runtime, options => options.EnableRetryOnFailure()).Options);
+            UseRuntime(services, runtime);
         });
     }
 
     /// <summary>Creates an account with a live session and returns its signed access token.</summary>
-    /// <param name="operatorRole">Gives the account a platform operator role, whose token carries the wildcard.</param>
+    /// <param name="operatorRole">Gives the account a platform operator role. The token itself carries no authority.</param>
     public async Task<(Guid UserId, Guid SessionId, string Token)> CreateAccountAsync(bool operatorRole = false)
+    {
+        var id = await CreateUserAsync(operatorRole);
+        var (sessionId, token) = await SignInAsync(id, proofAge: null);
+        return (id, sessionId, token);
+    }
+
+    /// <summary>
+    /// Creates an account whose only role is a tenant-scope role holding <paramref name="permissions"/>, with a live
+    /// session, and returns its signed access token.
+    /// </summary>
+    internal async Task<(Guid UserId, Guid SessionId, string Token)> CreateAccountWithGrantsAsync(params string[] permissions)
+    {
+        var id = await CreateUserAsync(operatorRole: false);
+        var roleId = Guid.NewGuid();
+        var name = $"Grants-{roleId:N}";
+        await WriteAsync(db =>
+        {
+            db.Add(new ApplicationRole { Id = roleId, Name = name, NormalizedName = name.ToUpperInvariant(), Scope = RoleScope.Tenant });
+            db.AddRange(permissions.Select(permission =>
+                new IdentityRoleClaim<Guid> { RoleId = roleId, ClaimType = AppPermissions.ClaimType, ClaimValue = permission }));
+            db.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = roleId });
+        });
+        var (sessionId, token) = await SignInAsync(id, proofAge: null);
+        return (id, sessionId, token);
+    }
+
+    /// <summary>Creates a confirmed operator without issuing a session.</summary>
+    internal Task<Guid> CreateOperatorAsync() => CreateUserAsync(operatorRole: true);
+
+    private async Task<Guid> CreateUserAsync(bool operatorRole)
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
-        var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = $"user-{Guid.NewGuid():N}", SecurityStamp = "stamp" };
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = $"user-{Guid.NewGuid():N}",
+            EmailConfirmed = true,
+            LockoutEnabled = true,
+            SecurityStamp = Guid.NewGuid().ToString()
+        };
         db.Add(user);
         if (operatorRole)
         {
@@ -118,30 +186,53 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
             db.AddRange(role, new IdentityUserRole<Guid> { UserId = user.Id, RoleId = role.Id });
         }
 
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
+    /// <summary>
+    /// Saves a session whose verified sign-in is <paramref name="proofAge"/> old, or that has none, and returns its
+    /// signed access token.
+    /// </summary>
+    internal async Task<(Guid SessionId, string Token)> SignInAsync(Guid userId, TimeSpan? proofAge)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        var user = await db.Users.SingleAsync(u => u.Id == userId);
         var now = TimeProvider.System.GetUtcNow();
+        var createdAt = now - (proofAge ?? TimeSpan.Zero);
         var session = new UserSession
         {
             Id = Guid.NewGuid(),
-            UserId = user.Id,
-            CreatedAt = now.UtcDateTime,
+            UserId = userId,
+            CreatedAt = createdAt.UtcDateTime,
             ExpiresAt = now.AddDays(1).UtcDateTime,
-            IsPersistent = false
+            IsPersistent = false,
+            VerifiedSignInAt = proofAge is null ? null : createdAt.UtcDateTime
         };
         db.Add(session);
         await db.SaveChangesAsync();
-        var window = Assert.IsType<AccessTokenWindow>(AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), session.ExpiresAt));
-        var token = await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, session.Id, window);
-        return (user.Id, session.Id, token);
+        var window = Assert.IsType<AccessTokenWindow>(
+            AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), session.ExpiresAt));
+        var token = await scope.ServiceProvider.GetRequiredService<ITokenProvider>()
+            .GenerateAccessToken(user, session.Id, window);
+        return (session.Id, token);
     }
+
+    /// <summary>Opens a separate fixture connection for PostgreSQL-only setup and assertions.</summary>
+    internal MyProjectDbContext CreateAdminContext() =>
+        Admin(_database ?? throw new InvalidOperationException("No PostgreSQL test database."));
 
     /// <summary>Creates a workspace with one role holding the given stored grants.</summary>
     internal async Task<(Guid TenantId, Guid RoleId)> CreateWorkspaceAsync(WorkspaceStatus status, params string[] grants)
     {
         var tenantId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
+        var ownerId = await CreateUserAsync(operatorRole: false);
         await WriteAsync(db =>
         {
             db.Add(new Workspace { Id = tenantId, Name = "Workspace", Status = status });
+            db.Add(new WorkspaceMembership { TenantId = tenantId, Id = Guid.NewGuid(), UserId = ownerId, IsOwner = true });
             // Every workspace uses the same role name, as the isolation matrix requires.
             db.Add(new WorkspaceRole { TenantId = tenantId, Id = roleId, Name = "Support", NormalizedName = "SUPPORT", Rank = 10 });
             db.AddRange(grants.Select(p => new WorkspaceRolePermission { TenantId = tenantId, RoleId = roleId, Permission = p }));
@@ -185,7 +276,8 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     }
 
     private static MyProjectDbContext Admin(PostgresRestrictedRoleDatabase database) =>
-        new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(database.AdminConnectionString).Options);
+        new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(new NpgsqlConnectionStringBuilder(database.AdminConnectionString)
+        { SearchPath = PostgresRestrictedRoleDatabase.Schema }.ConnectionString).Options);
 
     /// <summary>
     /// Proves the app's own context runs as the exact restricted login under forced directory policies: committed
@@ -210,7 +302,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
 
         Assert.Equal(new[] { 0, 0, 0, 0, 0 }, await DirectoryCountsAsync(db));
         await using var admin = Admin(database);
-        Assert.Equal(new[] { 1, 1, 1, 1, 1 }, await DirectoryCountsAsync(admin));
+        Assert.Equal(new[] { 2, 2, 1, 1, 1 }, await DirectoryCountsAsync(admin));
     }
 
     private static async Task<int[]> DirectoryCountsAsync(MyProjectDbContext db) =>

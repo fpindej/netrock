@@ -22,7 +22,8 @@ namespace MyProject.Component.Tests.Services;
 /// <summary>
 /// Registration against a real PostgreSQL database with a real Identity <see cref="UserManager{TUser}"/> and the
 /// retrying execution strategy production uses. The InMemory provider ignores transactions, so only a relational
-/// database can show that a failed role step leaves no user behind. Each test runs in its own
+/// database can show that a step failing after the user row was saved leaves no user behind. A new account holds no
+/// global role, although the built-in User role exists. Each test runs in its own
 /// <see cref="IdentityPostgresDatabase"/>.
 /// </summary>
 public class AuthenticationServiceRegisterPostgresTests
@@ -34,22 +35,22 @@ public class AuthenticationServiceRegisterPostgresTests
     private readonly IAuditService _auditService = Substitute.For<IAuditService>();
 
     [PostgresFact]
-    public async Task Register_RoleAssignFails_RollsBackUserAndAllowsRegisteringAgain()
+    public async Task Register_FailsAfterUserSaved_RollsBackUserAndAllowsRegisteringAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        // Fail after Identity saved the role row, so the rollback must remove both rows
-        userManager.AfterAddToRole = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+        // Fail after Identity saved the user row, so only the rollback can remove it
+        userManager.AfterCreate = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "CreateError" }));
 
         var failed = await sut.Register(CreateInput());
 
-        Assert.Equal(ErrorMessages.Auth.RegisterRoleAssignFailed, failed.Error);
+        Assert.Equal(ErrorMessages.Auth.RegistrationInvalid, failed.Error);
         await AssertNoRegistrationAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterCreate = null;
 
         var retried = await sut.Register(CreateInput());
 
@@ -58,19 +59,19 @@ public class AuthenticationServiceRegisterPostgresTests
     }
 
     [PostgresFact]
-    public async Task Register_RoleAssignThrows_RollsBackUserAndAllowsRegisteringAgain()
+    public async Task Register_ThrowsAfterUserSaved_RollsBackUserAndAllowsRegisteringAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        userManager.AfterAddToRole = () => throw new InvalidOperationException("simulated role failure");
+        userManager.AfterCreate = () => throw new InvalidOperationException("simulated failure after create");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => sut.Register(CreateInput()));
         await AssertNoRegistrationAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterCreate = null;
 
         var retried = await sut.Register(CreateInput());
 
@@ -87,7 +88,7 @@ public class AuthenticationServiceRegisterPostgresTests
         var sut = CreateService(userManager, context);
 
         var attempts = 0;
-        userManager.AfterAddToRole = () => ++attempts == 1
+        userManager.AfterCreate = () => ++attempts == 1
             ? throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException()
             : Task.FromResult(IdentityResult.Success);
 
@@ -151,7 +152,7 @@ public class AuthenticationServiceRegisterPostgresTests
             new AuthenticationMetrics(new TestMeterFactory()));
     }
 
-    /// <summary>Asserts on a fresh context that no user, role assignment or email token was left behind.</summary>
+    /// <summary>Asserts on a fresh context that no user, role assignment or email token exists.</summary>
     private async Task AssertNoRegistrationAsync(IdentityPostgresDatabase database)
     {
         await using var verify = database.CreateContext();
@@ -164,7 +165,7 @@ public class AuthenticationServiceRegisterPostgresTests
     }
 
     /// <summary>
-    /// Asserts on a fresh context that exactly one user exists, holds the default role, and got exactly one
+    /// Asserts on a fresh context that exactly one user exists, holds no global role or authority, and got exactly one
     /// verification email and one Register audit entry.
     /// </summary>
     private async Task AssertSingleRegistrationAsync(IdentityPostgresDatabase database, Guid userId)
@@ -172,9 +173,8 @@ public class AuthenticationServiceRegisterPostgresTests
         await using var verify = database.CreateContext();
         var user = Assert.Single(await verify.Users.ToListAsync());
         Assert.Equal(userId, user.Id);
-        var userRole = Assert.Single(await verify.UserRoles.ToListAsync());
-        Assert.Equal(userId, userRole.UserId);
-        Assert.Equal(database.UserRoleId, userRole.RoleId);
+        Assert.Empty(await verify.UserRoles.ToListAsync());
+        await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
         Assert.Single(await verify.EmailTokens.ToListAsync());
         await _templatedEmailSender.Received(1).SendSafeAsync(
             Arg.Any<string>(), Arg.Any<VerifyEmailModel>(), Email, Arg.Any<CancellationToken>());

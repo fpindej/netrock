@@ -2217,8 +2217,9 @@ function Get-RandomSecret {
 function Invoke-ConfigureStep {
     $jwt = Get-RandomSecret
     $enc = Get-RandomSecret
+    $runtimePassword = Get-RandomSecret
     $script:UserSecretsId = Get-RandomSecret
-    if (-not ($jwt -cmatch '^[A-Za-z0-9]{64}\z') -or -not ($enc -cmatch '^[A-Za-z0-9]{64}\z')) {
+    if (-not ($runtimePassword -cmatch '^[A-Za-z0-9]{64}\z') -or -not ($jwt -cmatch '^[A-Za-z0-9]{64}\z') -or -not ($enc -cmatch '^[A-Za-z0-9]{64}\z')) {
         $script:StepFailure = Get-ProblemFailure @('secrets: could not generate a secret')
         return
     }
@@ -2234,6 +2235,7 @@ function Invoke-ConfigureStep {
         @('{INIT_PROJECT_SLUG}', $script:Slug),
         @('{INIT_VOLUME_ID}', $script:UserSecretsId.Substring(0, 12).ToLowerInvariant()),
         @('{INIT_USER_SECRETS_ID}', $script:UserSecretsId),
+        @('{INIT_RUNTIME_DB_PASSWORD}', $runtimePassword),
         @('{INIT_JWT_SECRET}', $jwt),
         @('{INIT_ENCRYPTION_KEY}', $enc)
     )

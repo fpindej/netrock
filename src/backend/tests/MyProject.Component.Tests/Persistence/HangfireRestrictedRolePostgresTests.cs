@@ -3,6 +3,7 @@ using Hangfire.Common;
 using Hangfire.PostgreSql;
 using Hangfire.Storage;
 using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Persistence;
 using Npgsql;
 
 namespace MyProject.Component.Tests.Persistence;
@@ -10,16 +11,15 @@ namespace MyProject.Component.Tests.Persistence;
 /// <summary>
 /// The pinned Hangfire.PostgreSql storage under a split role model. A non-superuser owner installs the
 /// <c>hangfire</c> schema with the library's own installer, then a runtime login that owns nothing and holds only
-/// <see cref="RuntimeGrants"/> drives the storage with <c>PrepareSchemaIfNecessary = false</c>. No server or worker
-/// starts, and no global Hangfire state is set: every storage is constructed directly. Production still installs
-/// the schema at startup with its single connection string; nothing here changes that.
+/// <see cref="RuntimeGrants"/> drives the storage with <c>PrepareSchemaIfNecessary = false</c>. Each test
+/// constructs storage directly to avoid changing global Hangfire state.
 /// </summary>
 public sealed class HangfireRestrictedRolePostgresTests
 {
     private const string Schema = "hangfire";
 
     /// <summary>The installer version for the pinned package. A package bump that adds a script fails here first.</summary>
-    private const int InstalledVersion = 23;
+    private const int InstalledVersion = RuntimeDatabaseVerifier.HangfireVersion;
 
     /// <summary>
     /// Grants for recurring jobs, queue operations and locks. The installer issues no grants, so the owner
@@ -31,9 +31,47 @@ public sealed class HangfireRestrictedRolePostgresTests
         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {Schema} TO {runtime};
         """;
 
-    /// <summary>The synthetic recurring job target. It is stored, never executed.</summary>
+    /// <summary>The synthetic recurring job target.</summary>
     public static void Noop()
     {
+    }
+
+    [PostgresTheory]
+    [InlineData("REVOKE INSERT ON hangfire.job FROM {runtime}")]
+    [InlineData("REVOKE USAGE ON ALL SEQUENCES IN SCHEMA hangfire FROM {runtime}")]
+    [InlineData("DROP TABLE hangfire.server")]
+    public async Task CurrentVersion_WithIncompleteStorage_Refused(string sql)
+    {
+        await using var database = await CreateInstalledAsync();
+        await using var admin = await OpenAdminAsync(database);
+        await ExecuteAsync(admin, sql.Replace("{runtime}", database.RuntimeRole, StringComparison.Ordinal));
+        await using var runtime = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+        Assert.Contains("runtime grants", error.Message);
+    }
+
+    [PostgresFact]
+    public async Task RuntimePreflight_RequiresTheInstalledPackageVersion()
+    {
+        await using var database = await CreateInstalledAsync();
+        await using var runtime = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        await RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None);
+        await using var admin = await OpenAdminAsync(database);
+        foreach (var version in new[] { InstalledVersion - 1, InstalledVersion + 1 })
+        {
+            await ExecuteAsync(admin, $"UPDATE {Schema}.schema SET version = {version}");
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+            Assert.Equal(version, await SchemaVersionAsync(database));
+        }
+        await ExecuteAsync(admin, $"TRUNCATE {Schema}.schema");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+        await ExecuteAsync(admin, $"DROP TABLE {Schema}.schema");
+        var missing = await Assert.ThrowsAsync<PostgresException>(() =>
+            RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+        Assert.Equal(PostgresErrorCodes.UndefinedTable, missing.SqlState);
     }
 
     [PostgresFact]
@@ -80,6 +118,41 @@ public sealed class HangfireRestrictedRolePostgresTests
         {
             Assert.Empty(connection.GetRecurringJobs());
         }
+    }
+
+    [PostgresFact]
+    public async Task RestrictedServer_ExecutesJobs_AggregatesCounters_AndExpiresOldJobs()
+    {
+        await using var database = await CreateInstalledAsync();
+        var storage = RuntimeStorage(database, options =>
+        {
+            options.QueuePollInterval = TimeSpan.FromMilliseconds(100);
+            options.JobExpirationCheckInterval = TimeSpan.FromSeconds(1);
+            options.CountersAggregateInterval = TimeSpan.FromSeconds(1);
+        });
+        var client = new BackgroundJobClient(storage);
+        var expired = client.Enqueue(() => Noop());
+        Assert.True(client.Delete(expired));
+        await using var admin = await OpenAdminAsync(database);
+        await ExecuteAsync(admin, "UPDATE hangfire.job SET expireat = now() - interval '1 day' WHERE statename = 'Deleted'");
+        Assert.Equal(1, await ScalarAsync<long>(admin, "SELECT count(*) FROM hangfire.job WHERE expireat < now()"));
+
+        var active = client.Enqueue(() => Noop());
+        using var server = new BackgroundJobServer(new BackgroundJobServerOptions { WorkerCount = 1 }, storage);
+        const string completed = """
+            SELECT EXISTS (SELECT FROM hangfire.aggregatedcounter WHERE key = 'stats:succeeded' AND value = 1)
+               AND NOT EXISTS (SELECT FROM hangfire.job WHERE expireat < now())
+            """;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!await ScalarAsync<bool>(admin, completed) && !timeout.IsCancellationRequested)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+
+        using var connection = storage.GetConnection();
+        Assert.Equal("Succeeded", connection.GetStateData(active)?.Name);
+        Assert.Null(connection.GetJobData(expired));
+        Assert.True(await ScalarAsync<bool>(admin, completed), "The restricted worker did not aggregate the succeeded counter.");
     }
 
     [PostgresFact]

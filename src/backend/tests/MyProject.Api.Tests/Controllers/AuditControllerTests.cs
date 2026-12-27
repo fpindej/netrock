@@ -95,6 +95,18 @@ public class AuditControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     }
 
     [Fact]
+    public async Task SearchAuditEvents_AcceptsOfflineWorkspaceTransition()
+    {
+        ReturnsEvents();
+        var response = await _client.SendAsync(Get($"{Url}?action=AdminEnableMultipleWorkspaces", TestAuth.Superuser()));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await _factory.AuditService.Received(1).ListAuditEventsAsync(
+            Arg.Is<AuditEventFilterInput>(i => i.Action == AuditActions.AdminEnableMultipleWorkspaces),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task SearchAuditEvents_NoFilters_PassesNulls()
     {
         ReturnsEvents();
@@ -129,9 +141,9 @@ public class AuditControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     [Fact]
     public async Task SearchAuditEvents_WithoutPermission_Returns403()
     {
-        // users.view reaches a single user's trail only, never the whole log
+        // platform.users.view reaches a single user's trail only, never the whole log
         var response = await _client.SendAsync(
-            Get(Url, TestAuth.Admin(AppPermissions.Users.View, AppPermissions.Users.ViewPii)));
+            Get(Url, TestAuth.Admin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.ViewPii)));
 
         await ProblemDetailsAssert.MatchesAsync(response, 403, ErrorMessages.Auth.InsufficientPermissions);
         await _factory.AuditService.DidNotReceive().ListAuditEventsAsync(
@@ -163,7 +175,7 @@ public class AuditControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             new AuditEventOutput(Guid.NewGuid(), callerId, AuditActions.AdminAssignRole, AuditTargetTypes.User,
                 Guid.NewGuid(), role, DateTime.UtcNow));
         string[] permissions = canViewPii
-            ? [AppPermissions.Audit.View, AppPermissions.Users.ViewPii]
+            ? [AppPermissions.Audit.View, AppPermissions.PlatformUsers.ViewPii]
             : [AppPermissions.Audit.View];
 
         var response = await _client.SendAsync(

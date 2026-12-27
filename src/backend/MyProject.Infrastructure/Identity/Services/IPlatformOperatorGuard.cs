@@ -34,6 +34,11 @@ internal interface IPlatformOperatorGuard
     /// is taken by the first query, and taking it only after this wait lets it include every guarded
     /// change committed while the caller waited. A READ COMMITTED caller sees those commits in every
     /// later statement. Does nothing on a non-relational provider.
+    /// <para>
+    /// Also bounds this wait and every later lock wait of the transaction. A wait that runs out throws an error
+    /// matched by <see cref="PlatformOperatorGuard.IsLockTimeout"/>: catch it inside the execution strategy
+    /// delegate and, unless a commit was already attempted, fail with a conflict the client may retry.
+    /// </para>
     /// </summary>
     /// <param name="cancellationToken">A token to cancel the wait.</param>
     /// <returns>A task that completes once the caller holds the gate.</returns>
@@ -41,6 +46,12 @@ internal interface IPlatformOperatorGuard
 
     /// <summary>Whether the account currently holds a platform operator role, regardless of rank.</summary>
     Task<bool> IsOperatorAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the account holds a platform operator role and would count as an eligible replacement: confirmed email,
+    /// no pending invitation and no administrative lock. Temporary sign-in throttling is not considered.
+    /// </summary>
+    Task<bool> IsEligibleOperatorAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Captures the lockout state before deleting a user. Call inside the caller's transaction. Fails with <paramref name="lastOperatorError"/>

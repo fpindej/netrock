@@ -24,10 +24,11 @@ public class TenancyTests
     public void SystemScope_IsOnlyReferencedByJobDispatcher() =>
         Assert.Equal([DispatcherTypeName], Callers(ScopeTypeName, "get_System"));
 
-    [Fact]
-    public void SingleTenantScope_IsOnlySelectedByLegacyMiddlewareAndTokenIssuer() =>
-        Assert.Equal(new[] { MiddlewareTypeName, "MyProject.Infrastructure.Features.Authentication.Services.JwtTokenProvider" }
-            .Order(StringComparer.Ordinal), Callers(ScopeTypeName, "get_SingleTenant"));
+    [Theory]
+    [InlineData("get_Account")]
+    [InlineData("get_Platform")]
+    public void AuthenticatedScope_IsOnlySelectedByRequestMiddleware(string getter) =>
+        Assert.Equal([MiddlewareTypeName], Callers(ScopeTypeName, getter));
 
     private const string ScopeTypeName = "MyProject.Application.Tenancy.TenantScope";
 
@@ -61,6 +62,7 @@ public class TenancyTests
     [InlineData(ContextTypeName)]
     [InlineData("MyProject.Infrastructure.Tenancy.WorkspaceAdmission")]
     [InlineData("MyProject.Infrastructure.Tenancy.WorkspacePermissionAuthorizationHandler")]
+    [InlineData("MyProject.Infrastructure.Tenancy.Audit.WorkspaceAuditLogService")]
     public void TenancyImplementationTypes_AreNotPublic(string typeName)
     {
         var type = InfrastructureAssembly.GetType(typeName);

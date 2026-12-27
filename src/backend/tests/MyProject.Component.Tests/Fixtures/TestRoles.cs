@@ -36,6 +36,14 @@ internal static class TestRoles
         };
     }
 
+    /// <summary>Builds a synthetic platform role at the named fixture's rank, without changing production seeds.</summary>
+    public static ApplicationRole CreatePlatform(string name, Guid? id = null)
+    {
+        var role = Create(name, id);
+        role.Scope = RoleScope.Platform;
+        return role;
+    }
+
     /// <summary>
     /// Adds a synthetic rank-zero operator role and optionally assigns it to an existing account.
     /// The low rank lets service tests reach the operator guard past the caller hierarchy check.
@@ -80,7 +88,16 @@ internal static class TestRoles
     public static ApplicationRole SeedAssigned(MyProjectDbContext dbContext, Guid userId, string name,
         params string[] permissions)
     {
-        var role = Create(name);
+        return Assign(dbContext, userId, Create(name), permissions);
+    }
+
+    /// <summary>Assigns a synthetic platform role to exercise platform-only account management.</summary>
+    public static ApplicationRole SeedPlatformAssigned(MyProjectDbContext dbContext, Guid userId, string name,
+        params string[] permissions) => Assign(dbContext, userId, CreatePlatform(name), permissions);
+
+    private static ApplicationRole Assign(MyProjectDbContext dbContext, Guid userId, ApplicationRole role,
+        string[] permissions)
+    {
         dbContext.Roles.Add(role);
         dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = userId, RoleId = role.Id });
 

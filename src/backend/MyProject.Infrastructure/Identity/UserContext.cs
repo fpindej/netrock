@@ -6,7 +6,8 @@ using MyProject.Infrastructure.Tenancy;
 namespace MyProject.Infrastructure.Identity;
 
 /// <summary>
-/// Extracts the current user's identity from <see cref="IHttpContextAccessor"/> JWT claims.
+/// Extracts the current user's identity from the request principal: the validated token's identity claims and
+/// the permission claims restored from the database for the request's scope.
 /// </summary>
 internal class UserContext(IHttpContextAccessor httpContextAccessor) : IUserContext
 {

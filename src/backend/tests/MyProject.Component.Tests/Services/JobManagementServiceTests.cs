@@ -24,7 +24,6 @@ public class JobManagementServiceTests : IDisposable
 
     private readonly Guid _callerId = Guid.NewGuid();
 
-    // PausedJobCrons is static and shared by every test, so each test works on job ids of its own
     private readonly string _jobId = $"test-job-{Guid.NewGuid():N}";
     private readonly string _otherJobId = $"other-job-{Guid.NewGuid():N}";
 
@@ -68,8 +67,6 @@ public class JobManagementServiceTests : IDisposable
 
     public void Dispose()
     {
-        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
-        JobManagementService.PausedJobCrons.TryRemove(_otherJobId, out _);
         foreach (var context in _otherInstanceContexts)
         {
             context.Dispose();
@@ -158,17 +155,16 @@ public class JobManagementServiceTests : IDisposable
     }
 
     /// <summary>Marks <see cref="_jobId"/> paused, the way <c>PauseJobAsync</c> leaves it.</summary>
-    private async Task MarkPausedAsync()
+    private async Task MarkPausedAsync(string? id = null)
     {
         _dbContext.PausedJobs.Add(new PausedJob
         {
             Id = Guid.NewGuid(),
-            JobId = _jobId,
+            JobId = id ?? _jobId,
             OriginalCron = OriginalCron,
             PausedAt = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc)
         });
         await _dbContext.SaveChangesAsync();
-        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
     }
 
     /// <summary>Makes the scheduler throw when the given job is added or updated.</summary>
@@ -216,7 +212,7 @@ public class JobManagementServiceTests : IDisposable
         _registeredJobIds.Add(_otherJobId);
         _connection.GetAllEntriesFromHash($"recurring-job:{_otherJobId}")
             .Returns(new Dictionary<string, string> { ["Cron"] = activeCron });
-        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
+        await MarkPausedAsync();
 
         var jobs = await _sut.GetRecurringJobsAsync();
 
@@ -233,7 +229,7 @@ public class JobManagementServiceTests : IDisposable
     public async Task GetRecurringJobDetail_PausedJob_ReturnsOriginalCronAndPaused()
     {
         RegisterJob(JobManagementService.NeverCron);
-        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
+        await MarkPausedAsync();
 
         var result = await _sut.GetRecurringJobDetailAsync(_jobId);
 
@@ -291,8 +287,8 @@ public class JobManagementServiceTests : IDisposable
     {
         RegisterJob();
         RegisterJobWithRun(_otherJobId, FailedState.StateName, retryCount: "10");
-        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
-        JobManagementService.PausedJobCrons[_otherJobId] = OriginalCron;
+        await MarkPausedAsync();
+        await MarkPausedAsync(_otherJobId);
 
         var jobs = await _sut.GetRecurringJobsAsync();
 
@@ -406,7 +402,6 @@ public class JobManagementServiceTests : IDisposable
         var result = await _sut.PauseJobAsync(_callerId, _jobId);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(OriginalCron, JobManagementService.PausedJobCrons[_jobId]);
         Assert.True(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
         _jobManager.Received(1).AddOrUpdate(
             _jobId, Arg.Any<Job>(), JobManagementService.NeverCron, Arg.Any<RecurringJobOptions>());
@@ -425,7 +420,6 @@ public class JobManagementServiceTests : IDisposable
         // so this call is the only one that can attribute it
         Assert.Equal("storage down", ex.Message);
         Assert.True(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
-        Assert.True(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         await AssertJobAuditedByCaller(AuditActions.AdminPauseJob);
     }
 
@@ -440,7 +434,6 @@ public class JobManagementServiceTests : IDisposable
         // The pause failed at its first change: the job is neither paused nor rescheduled, so there is nothing
         // to attribute
         Assert.Equal(FailPausedJobSaveInterceptor.Message, ex.Message);
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         _jobManager.DidNotReceive().AddOrUpdate(
             Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
         await AssertNothingAudited();
@@ -454,7 +447,6 @@ public class JobManagementServiceTests : IDisposable
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Jobs.NotFound, result.Error);
         Assert.Equal(ErrorType.NotFound, result.ErrorType);
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         await AssertNothingAudited();
     }
 
@@ -475,19 +467,16 @@ public class JobManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task PauseJob_PausedOnAnotherInstance_SucceedsWithoutChangeAndCachesPause()
+    public async Task PauseJob_PausedOnAnotherInstance_SucceedsWithoutChange()
     {
-        // A pause made on another instance is in the database but not in this process's cache: inserting a second
-        // pause row would break the unique index on the job id
+        // A second insert would violate the unique constraint on the job ID.
         RegisterJob();
         await MarkPausedAsync();
-        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
 
         var result = await _sut.PauseJobAsync(_callerId, _jobId);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(1, await _dbContext.PausedJobs.CountAsync(p => p.JobId == _jobId));
-        Assert.Equal(OriginalCron, JobManagementService.PausedJobCrons[_jobId]);
         _jobManager.DidNotReceive().AddOrUpdate(
             Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
         await AssertNothingAudited();
@@ -506,43 +495,24 @@ public class JobManagementServiceTests : IDisposable
         var result = await _sut.ResumeJobAsync(_callerId, _jobId);
 
         Assert.True(result.IsSuccess);
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         Assert.False(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
         _jobManager.Received(1).AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
         await AssertJobAuditedByCaller(AuditActions.AdminResumeJob);
     }
 
     [Fact]
-    public async Task ResumeJob_ResumedOnAnotherInstance_ClearsStaleCacheAndWritesNoEvent()
+    public async Task ReadPauseState_ResumeOnAnotherInstance_UpdatesListAndDetail()
     {
-        // The pause row is the state every instance shares; the cache is per process. A cached pause without a row
-        // is left over from a resume on another instance, which already rescheduled and attributed the job
-        RegisterJob();
-        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
-
-        var result = await _sut.ResumeJobAsync(_callerId, _jobId);
-
-        Assert.True(result.IsSuccess);
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
-        _jobManager.DidNotReceive().AddOrUpdate(
-            Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
-        await AssertNothingAudited();
-    }
-
-    [Fact]
-    public async Task ResumeJob_PausedOnAnotherInstance_RestoresPersistedScheduleAndAuditsCaller()
-    {
-        // A pause made on another instance is in the database but not in this process's cache
         RegisterJob();
         await MarkPausedAsync();
-        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
+        Assert.True(Assert.Single(await _sut.GetRecurringJobsAsync()).IsPaused);
+        Assert.True((await _sut.GetRecurringJobDetailAsync(_jobId)).Value.IsPaused);
 
-        var result = await _sut.ResumeJobAsync(_callerId, _jobId);
+        var result = await CreateOverlappingService().ResumeJobAsync(_callerId, _jobId);
 
         Assert.True(result.IsSuccess);
-        Assert.False(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
-        _jobManager.Received(1).AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
-        await AssertJobAuditedByCaller(AuditActions.AdminResumeJob);
+        Assert.False(Assert.Single(await _sut.GetRecurringJobsAsync()).IsPaused);
+        Assert.False((await _sut.GetRecurringJobDetailAsync(_jobId)).Value.IsPaused);
     }
 
     [Fact]
@@ -558,7 +528,6 @@ public class JobManagementServiceTests : IDisposable
         // is a silent no-op, so this call is the only one that can attribute the resume
         Assert.Equal("storage down", ex.Message);
         Assert.False(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         await AssertJobAuditedByCaller(AuditActions.AdminResumeJob);
     }
 
@@ -574,7 +543,6 @@ public class JobManagementServiceTests : IDisposable
         // The resume failed at its first change: the job is still paused and its schedule untouched,
         // so there is nothing to attribute
         Assert.Equal(FailPausedJobSaveInterceptor.Message, ex.Message);
-        Assert.True(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         _jobManager.DidNotReceive().AddOrUpdate(
             Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
         await AssertNothingAudited();
@@ -619,7 +587,6 @@ public class JobManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         _jobManager.Received(1).RemoveIfExists(_jobId);
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         Assert.False(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
         await AssertJobAuditedByCaller(AuditActions.AdminRemoveJob);
     }
@@ -653,7 +620,6 @@ public class JobManagementServiceTests : IDisposable
         // so there is nothing to attribute
         Assert.Equal("storage down", ex.Message);
         Assert.True(await _dbContext.PausedJobs.AnyAsync(p => p.JobId == _jobId));
-        Assert.True(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         await AssertNothingAudited();
     }
 
@@ -722,15 +688,13 @@ public class JobManagementServiceTests : IDisposable
     public async Task RestoreJobs_JobPausedOnAnotherInstance_KeepsItPaused()
     {
         await MarkPausedAsync();
-        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
 
-        var result = await _sut.RestoreJobsAsync(_callerId);
+        var result = await CreateOverlappingService().RestoreJobsAsync(_callerId);
 
         Assert.True(result.IsSuccess);
         _jobManager.Received(1).AddOrUpdate(
             _jobId, Arg.Any<Job>(), JobManagementService.NeverCron, Arg.Any<RecurringJobOptions>());
         _jobManager.Received(1).AddOrUpdate(_otherJobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
-        Assert.Equal(OriginalCron, JobManagementService.PausedJobCrons[_jobId]);
     }
 
     #endregion
@@ -812,7 +776,6 @@ public class JobManagementServiceTests : IDisposable
             _jobManager.AddOrUpdate(_jobId, Arg.Any<Job>(), OriginalCron, Arg.Any<RecurringJobOptions>());
             _jobManager.RemoveIfExists(_jobId);
         });
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
     }
 
     [Fact]

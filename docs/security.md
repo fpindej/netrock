@@ -6,7 +6,7 @@
 - Browser sessions use HttpOnly cookies with rotating refresh tokens and reuse detection.
 - Two-factor authentication (TOTP) is optional; 10 OAuth providers keep their credentials encrypted in the database.
 - Authorization combines permissions with role levels and is enforced only on the server. The frontend mirrors it for display.
-- PII is masked on the server unless the caller holds `users.view_pii`.
+- PII is masked on the server unless the caller holds `platform.users.view_pii`.
 - Some decisions are yours: Data Protection keys are unencrypted at rest and caches and rate limits are per process. See [What You Still Own](#what-you-still-own).
 
 ## What You Still Own
@@ -25,7 +25,9 @@ A session is a short-lived access token plus a refresh token that rotates on eve
 
 `GET /api/users/me/sessions` returns the caller's uncached `activeCount`. A session counts once when it is unrevoked and has at least one unused, unrevoked refresh token matching its ID, account, persistence and absolute expiry. The deadline must reach the next whole UTC second. Concurrent tabs may hold different refresh tokens for the same session. Clearing cookies locally cannot revoke a server-side session.
 
-Each sign-in writes an `auth.Sessions` row and its first refresh token together. A retry after a lost commit response must match the stored account, session ID, token ID and token hash before returning credentials. Refresh preserves the session ID (`sid`) and changes the token ID (`jti`). Refresh checks the binding again after a lost claim race. The hourly cleanup removes session rows more than one hour past absolute expiry, including revoked sessions.
+Each sign-in writes an `auth.Sessions` row and its first refresh token together. A retry after a lost commit response must match the stored account, session ID, token ID, token hash and verified sign-in time before returning credentials.
+
+`VerifiedSignInAt` records when the sign-in that created the session verified the user's own credentials interactively. It is set only by a successful local password check without two-factor authentication, or by the authenticator or recovery code check that completes a two-factor sign-in. The time is taken on the server when that check succeeds. It is capped at the session's creation time and floored to microseconds. External sign-ins, sessions created before the column existed, and every refresh or parallel-tab sibling leave the proof unchanged, so it is `NULL` or keeps the original sign-in's value. Client input and JWT claims never set it. Refresh preserves the session ID (`sid`) and changes the token ID (`jti`). Refresh checks the binding again after a lost claim race. The hourly cleanup removes session rows more than one hour past absolute expiry, including revoked sessions.
 
 Bearer and cookie authentication require one account identifier, one current security stamp and one nonzero `sid` in lowercase hyphenated UUID form. The server reads the account stamp and bound session together on every request. Missing, revoked, expired or mismatched sessions fail authentication. Keep the stamp claim name distinct from `sid`, `ClaimTypes.Sid`, `sub`, `nameid` and `ClaimTypes.NameIdentifier`. A session grants no workspace access on its own.
 
@@ -35,7 +37,7 @@ Account-wide revocation records the first `RevokedAt` timestamp on all sessions.
 
 ### Home data and schema upgrade
 
-`GET /api/v1/admin/users` still requires `users.view` and masks other accounts without `users.view_pii`. The usual rank checks apply to mutations. With `sort=Newest`, users with a known UTC `createdAt` appear first, newest to oldest, with ID breaking ties. Home reads four rows and omits undated accounts. The default order is unchanged.
+`GET /api/v1/admin/users` still requires `platform.users.view` and masks other accounts without `platform.users.view_pii`. The usual rank checks apply to mutations. With `sort=Newest`, users with a known UTC `createdAt` appear first, newest to oldest, with ID breaking ties. Home reads four rows and omits undated accounts. The default order is unchanged.
 
 With `pendingInvitationsOnly=true`, the filtered `totalCount` counts accounts created by an administrator still waiting for a first password or verified external sign-in. A successful password reset or external link clears the marker permanently. Expired or undelivered links and temporary lockouts leave the invitation pending. Another password reset link can activate the account. Account deletion removes the marker. Self-registration and external registration never set it.
 
@@ -88,7 +90,7 @@ sequenceDiagram
 - **Lifetime.** By default, “Remember me” keeps the refresh token for seven days. Other sessions last 24 hours and their cookies clear when the browser closes. Refreshing never extends this deadline. The access token and its persistent cookie expire at the earlier of the session deadline and the configured access token expiry, rounded down to a whole second. Validation allows no clock skew.
 - **Final second.** If the rounded expiry would be at or before issuance, an otherwise valid refresh returns `auth_token_expired`. This includes a concurrent request eligible for a sibling token. The reuse rules below still apply outside the grace period or above the sibling limit.
 - **Reuse grace period.** `Authentication:Jwt:RefreshToken:ReuseGracePeriod` (default 30 seconds, 0 to 2 minutes, `0` disables) absorbs concurrent refreshes from several tabs or SSR, with at most 5 sibling tokens per used token. The server records when the request presents the token, before database work. Retries keep that time for the grace check. Issuance still checks the current time against the family deadline and uses the latest sibling count. Every successor and sibling has its own window and cap. Reuse outside that window or past the cap, logout, password change or reset, admin lock and admin 2FA disable revoke every session, close open two-factor challenges and rotate the security stamp.
-- **Administrative lock.** The server checks rank and `users.manage` on each attempt and again after revoking sessions. Lockout, stamp rotation, token and challenge invalidation, and the audit event commit together. A failed audit write rolls back the lock. A retry verifies its audit ID after acquiring the account lock so an intervening unlock is preserved. Cache eviction and the notification email follow commit.
+- **Administrative lock.** The server checks rank and `platform.users.manage` on each attempt and again after revoking sessions. Lockout, stamp rotation, token and challenge invalidation, and the audit event commit together. A failed audit write rolls back the lock. A retry verifies its audit ID after acquiring the account lock so an intervening unlock is preserved. Cache eviction and the notification email follow commit.
 - **Sign-ins in progress.** A sign-in that overlaps a password change or reset, or an account lock, cannot outlive it. If the account was locked or its security stamp changed after the sign-in read the user, nothing is issued and the attempt is audited. The client gets the usual answer for a sign-in that must start again (`auth_login_invalid_credentials`, `two_factor_challenge_not_found` or `external_auth_state_expired`). Anything else that rotates the stamp (a role or permission change, a change to two-factor or sign-in methods) can in rare cases reject a valid sign-in, and the user has to start again.
 - **Role and permission changes** rotate the security stamp but keep refresh tokens, so the client refreshes silently into the new permissions. The same goes for starting two-factor setup, turning two-factor authentication on or off, unlinking a provider and setting a first password: access tokens issued before stop working at once.
 - **Lockout.** 5 wrong passwords or two-factor codes, counted together, lock a password account for 5 minutes. Completing a password sign-in clears the count; for an account with two-factor authentication, that takes the code too. Parallel wrong passwords are each audited, and each counted until the account locks. Requests already in progress when the lock begins may still have their password or code checked, but no longer sign in. The attempt that trips the lock emails the owner once ("account temporarily locked", with a reset-password link); later attempts send nothing, so the email cannot be used to spam the owner. An admin lock emails the owner at the moment it is applied.
@@ -147,7 +149,7 @@ Each provider configuration has an opaque `version`. An update that sends it bac
 
 ## Authorization
 
-Every endpoint that needs authority declares `[RequirePermission]` with an atomic permission such as `users.view`, `users.manage` or `roles.manage`.
+Global administrative endpoints declare `[RequirePermission]` with a platform permission such as `platform.users.view` or `platform.roles.manage`. Workspace endpoints use membership admission and local owner or permission checks. See [request scopes](multitenancy.md#request-scopes).
 
 - **One check.** `PermissionEvaluator` (Application layer) alone decides whether held permissions cover a required one; the policy handler, `IUserContext.HasPermission`, the escalation guard, the user assignment rule and role management delegate to it.
 - **The server decides.** The frontend uses the same claims for route guards, navigation and conditional rendering only.
@@ -175,10 +177,12 @@ flowchart TD
 ```
 
 - Assigning a role also requires that the role is below your level, that you hold every permission it grants, and, for a ranked role, that the user's email is verified.
-- A description-only edit of a role you hold still needs `roles.manage` but skips the level and permission checks; renames and rank changes never do.
-- Registration still gives new, unverified accounts the `User` role.
+- A description-only edit of a role you hold still needs `platform.roles.manage` but skips the level and permission checks; renames and rank changes never do.
+- Registration gives a new account no platform role. In one-workspace mode it gets an ordinary membership with no assigned workspace roles.
 - You cannot lock or delete yourself, or remove your own roles.
-- No operation may leave the system without a Superuser, the platform operator.
+- No operation may leave the system without an eligible top-level platform operator.
+- Administrative account creation, email verification, password reset and disabling two-factor authentication recheck current platform authority after database waits and on every attempt. Verification and disabling two-factor authentication commit their audit events atomically. Disabling two-factor authentication also revokes sessions in the same commit.
+- Account invitation delivery follows account creation. If token creation or delivery fails, the pending account can already exist. Check the user directory before retrying and send a password reset if needed. Workspace invitations stay inside the app.
 
 Full rules and codes: [Role management rules](#role-management-rules), [User role-assignment read model](#user-role-assignment-read-model) and [Authorization error codes](#authorization-error-codes).
 
@@ -186,35 +190,25 @@ Full rules and codes: [Role management rules](#role-management-rules), [User rol
 
 Roles are ordered in levels. To manage a user or a role, your level must be strictly above theirs.
 
-How the built-in roles are ordered and where custom roles fit; each outranks arrow points to a lower level.
+Platform rank controls global account and role administration. Workspace ownership and local roles are independent.
 
 ```mermaid
 flowchart TB
-    subgraph platform["Platform"]
-        SU["Superuser<br/>platform operator, all permissions"]
-    end
-    subgraph tenant["Tenant levels"]
-        AD["Admin"]
-        US["User"]
-        LOW["Lowest level: no hierarchy authority<br/>(custom role default, users without roles)"]
-        CU["Custom roles<br/>at any level below Superuser"]
-    end
-    SU -- outranks --> AD
-    AD -- outranks --> US
-    US -- outranks --> LOW
-    SU -- outranks --> CU
-    CU -. "default level" .-> LOW
+    SU["Superuser · 300"] --> CU["Ranked custom platform roles · 1–299"]
+    CU --> LOW["Rank 0 · new custom role or no assigned role"]
+    SU --> LOW
 ```
 
 Nobody outranks the Superuser, so the API never assigns it: operators come from `Seed:Users`.
 
-> **API rank.** The API exposes levels as a numeric `rank` (`auth.Roles.Rank`): Superuser 300, Admin 200, User 100, lowest level 0. Custom roles use 0 to 299. A user's rank is the highest among their roles (0 without roles).
+The highest assigned platform rank determines a user’s platform rank. Historical tenant ranks on `Admin` and `User` never count toward that rank.
 
 ## PII Compliance
 
-- **Server-side masking.** Email and phone are visible only with `users.view_pii`; everyone else gets masked values (`j***@g***.com`, `***`). Users always see their own data.
-- **No PII oracles.** Without `users.view_pii`, admin user search matches only first and last name and orders by last name, first name and id, so neither count nor order reveals whether an email has an account (`AdminUserQueryExtensions`).
-- **Free-text audit reasons.** The reason an admin types when disabling someone's two-factor authentication can contain personal data, so the user audit trail returns that event without `metadata` unless the caller holds `users.view_pii` or reads their own trail. The audit log across all users applies the same rule with no own-event exception.
+- **Server-side masking.** Email and phone are visible only with `platform.users.view_pii`; everyone else gets masked values (`j***@g***.com`, `***`). Users always see their own data.
+- **Workspace members.** The owner roster always masks confirmed addresses and hides unconfirmed ones. Platform grants never change that projection. Pending invitations show the address an owner entered. Verify the membership ID before changing access.
+- **No PII oracles.** Without `platform.users.view_pii`, admin user search matches only first and last name and orders by last name, first name and id, so neither count nor order reveals whether an email has an account (`AdminUserQueryExtensions`).
+- **Free-text audit reasons.** The reason an admin types when disabling someone's two-factor authentication can contain personal data, so the user audit trail returns that event without `metadata` unless the caller holds `platform.users.view_pii` or reads their own trail. The audit log across all users applies the same rule with no own-event exception.
 - **Logs.** The request-completion log omits the query string (it can carry PII such as an admin search term), and log events name the acting user by id only. See [Actors in logs](#actors-in-logs).
 - **Metrics.** Metric tags take values only from closed sets fixed in code: never a user id, email, IP address or token id. See [Metrics](#metrics).
 - **Tokens.** The access token carries the user's email claim.
@@ -228,28 +222,28 @@ Nobody outranks the Superuser, so the API never assigns it: operators come from 
 
 ## AI Help Assistant
 
-The [assistant deployment guide](assistant.md) covers setup, provider selection, migration and key rotation. The server checks the following conditions on each question sent to `POST /api/v1/assistant/help`.
+The [assistant deployment guide](assistant.md) covers setup, provider selection, migration and key rotation. The server checks the following conditions on each question sent to `POST /api/v1/t/{tenantId}/assistant/help`.
 
 1. **Environment.** Enabling `Assistant__Enabled` requires a dedicated `Assistant__EncryptionKey` at startup. The provider and model must be approved and the selected credential must be usable. The administrative switch cannot override an environment disable.
 2. **Runtime switch.** A platform operator with `assistant_settings.manage` turned it on (`PUT /api/v1/admin/assistant`, `AdminMutations` rate limit, audited in both directions). It is stored in the single-row `AssistantSettings` table; a missing row, or a row that cannot be read, means off. Every request reads it fresh, so turning it off takes effect on the next request on every instance. The watcher and stream share a switch check every two seconds. Delivery waits for a fresh check when the previous confirmation expires. The API checks again before finalizing the answer. An off or unreadable switch cancels the provider request and returns `assistant_not_available`.
-3. **Permission.** The caller holds `assistant.use` (tenant scope). No built-in role lists it as a default, and `assistant_settings.manage` does not imply it: an operator grants it explicitly to the roles that should see help. The platform operator role (`Superuser`) holds every permission by design. Revoking it takes effect on the caller's next request (403, no provider call), and the UI asks for the status only when the user holds it. The API authenticates and authorizes at request start. A stream already in progress can continue after permission or session revocation until cancellation, completion or the provider timeout.
-4. **Tenant scope.** The question runs only in the trusted request scope from `ITenantContext` (`SingleTenant` on authenticated legacy assistant routes). An unresolved, system or tenant scope is refused before the provider is contacted.
+3. **Permission.** The current membership must hold `assistant.use`. Neither workspace ownership nor a platform role supplies this grant. A workspace policy can narrow deployment settings. Without an override the workspace inherits the deployment defaults.
+4. **Workspace and session.** The route, current account and `expectedMembershipId` must match live admission. The server checks again at reservation, during streaming and before finalizing. Rejoining creates a distinct membership. No platform permission authorizes a workspace chat.
 
 A caller without `assistant.use` receives `403`. The server filters model choices by the caller's grants and checks the requested model again before reserving quota. Each exact ID listed in `PremiumModels` requires `assistant.premium`, and each ID in `RestrictedModels` requires `assistant.restricted`. A model in both lists requires both permissions. An unavailable or disallowed model returns `404 assistant_not_available` without charging quota or contacting the provider.
 
 - **Session.** Closing the panel preserves the current session in the authenticated layout. Signing out, changing accounts, losing access or detecting an unavailable assistant clears in-memory state and cancels pending work. Saved conversations persist separately.
 - **Data sent.** Ordinary help requests include fixed product instructions, the typed question (up to 1,000 characters), the locale and an optional page label. The assistant does not scrape the page or send its URL. Continuing a saved conversation adds up to six previous exchanges, bounded to 12,000 characters. Text entered by the user may itself contain sensitive information.
-- **History.** Saving requires `Assistant__History__Enabled=true` and `assistant.history`. The server checks ownership, retention and scope. Conversation titles and completed exchanges are encrypted. Ownership, timestamps and turn counts remain visible to the database. A saved conversation binds its context to the selected provider, destination, protocol, model and credential type. The default retention period is 30 days. Local deletion does not change the provider's retention policy.
+- **History.** Saving requires `Assistant__History__Enabled=true` and workspace approval with `assistant.history`. The server checks ownership, retention and scope. Conversation titles and completed exchanges are encrypted. Ownership, timestamps and turn counts remain visible to the database. A saved conversation binds its context to the selected provider, destination, protocol, model and credential type. The default retention period is 30 days. Local deletion does not change the provider's retention policy.
 - **Destinations.** The server builds an exact allow-list from the configured default and `Assistant__Providers`. Clients choose a provider name and model. The API selects the approved URL and protocol. Anthropic Messages and OpenAI Chat Completions require HTTPS except in loopback development. Redirects, cookies, automatic retries and fallback to another destination or key are disabled. The API rejects enabled Anthropic configurations when the process sets `ANTHROPIC_CUSTOM_HEADERS`, which would add headers to every Anthropic request.
 - **Credentials.** A new provider key travels in an HTTPS request body. The API binds the encrypted credential to a provider, destination and protocol. Switching providers preserves existing credentials. Revoking a stored default key suppresses fallback until an operator explicitly selects **Use environment key**. Revoke at the provider to invalidate a key elsewhere. Keep request bodies and headers out of logs.
-- **Personal keys.** Using a personal credential requires server policy to allow personal keys, the operator's runtime personal key switch to be on, `assistant.personal_keys`, chat access and the relevant model grants. `Assistant__AllowPersonalKeys=false` is a hard off that no runtime setting overrides. When it is unset, operators can turn keys on only if `Assistant__AllowPersonalKeyOptIn=true` is set explicitly, which only the development settings do. Turning keys off stops in-flight answers, marks listed keys unusable, blocks saving, testing and use, and keeps stored keys so owners with `assistant.use` can still remove them. The global switch, tenant scope and model grants apply unchanged. The server verifies the owner, provider and selected key revision. A stale or revoked personal key never substitutes a deployment credential. The same quota checks apply to both.
+- **Personal keys.** Using a personal credential requires server policy to allow personal keys, workspace approval, the operator's runtime personal key switch to be on, `assistant.personal_keys`, chat access and the relevant model grants. `Assistant__AllowPersonalKeys=false` is a hard off that no runtime setting overrides. When it is unset, operators can turn keys on only if `Assistant__AllowPersonalKeyOptIn=true` is set explicitly, which only the development settings do. Turning keys off stops in-flight answers, marks listed keys unusable, blocks saving, testing and use, and keeps stored keys. Owners can still list and remove their own keys through the account-scoped `GET /api/v1/assistant/personal-keys` and `DELETE /api/v1/assistant/personal-keys/{revision}`, which need only a signed-in session, no permission or workspace membership, reject workspace selectors and never return a secret. The global switch, tenant scope and model grants apply unchanged. The server verifies the owner, provider and selected key revision. A stale or revoked personal key never substitutes a deployment credential. The same quota checks apply to both.
 - **Protection at rest.** AES-256-GCM protects operator keys, personal keys and saved conversations with distinct HKDF purposes derived from `Assistant__EncryptionKey`. OAuth settings are independent. Changing the deployment secret makes previously stored values unreadable without migration. See [Upgrade and rotate secrets](assistant.md#upgrade-and-rotate-secrets).
 - **Administration.** `PUT /api/v1/admin/assistant/configuration` accepts the revision from the settings read and rejects stale edits with `409 assistant_configuration_conflict`. Switch, connection and personal key switch changes, in either direction, invalidate in-flight answers. Limits alone apply to future reservations. Status checks always read the switch and cache only the credential validity for that connection revision for up to one minute. `POST /api/v1/admin/assistant/test` sends a fixed help question and discards the reply. Both require platform management. Tests require the environment and runtime switch to be on and consume both budgets. The test accepts no user question.
-- **Usage.** Each reservation increments two counters in one database save, with concurrency checks across API instances. Each user has one counter for the last UTC day they used the assistant. Deleting the account cascades to its personal counter and preserves the deployment total. After three concurrent write conflicts the API returns `409 assistant_reservation_conflict` without charging or dispatching. Clients can retry. The deployment has one total. Daily limits default to 20 per user and 500 overall. Failures and cancellations count. Exhaustion returns `400 assistant_quota_exceeded` before dispatch. Audit events at first use, halfway and exhaustion record the UTC day and deployment count without a user, question, answer or credential. Operator changes record the actor, public selection, limits and credential action.
-- **Local controls.** Navigation and [job tools](assistant.md#local-navigation-and-job-controls) are explicit user commands. The model never receives approval tokens or job results. A proposal stores a hash of the token and is consumed before execution.
+- **Usage.** One reservation charges four daily budgets atomically across API instances. They cover the deployment, account, workspace and account within the workspace. Personal keys count too. Failed calls after reservation count. A platform connection test uses only the first two budgets. [Budget and payer rules](tenant-boundaries.md#assistant) cover tiered models and local limits.
+- **Local controls.** [Navigation](assistant.md#local-navigation-and-job-controls) responds to explicit user commands. Job controls stay on the platform Jobs page.
 - **Output.** The API strips control characters except tabs and line breaks and caps the answer at 8,000 UTF-16 code units. The UI renders plain text.
 - **Streaming.** The server reads provider events for both response formats. JSON remains the default. With `Accept: application/x-ndjson`, each line contains a provisional `delta` until a final `model` confirms success. A `code` line or disconnect before confirmation discards the partial answer in the UI. A client may already have seen earlier fragments. Once HTTP 200 has started, the terminal error code replaces the usual ProblemDetails response.
-- **Multitenancy.** Once tenants exist (epic #590), per-tenant settings and quotas belong beneath the global controls, never above them: the environment and the platform switch stay the outer gates, a tenant setting can only narrow them, and a tenant scope stays refused until that setting exists. See [assistant boundaries](tenant-boundaries.md#assistant). Usage is measured in requests. There is no billing.
+- **History isolation.** Workspace conversations require both workspace and membership identity. An operator diagnostic grant reveals no chat content.
 - **Limits.** Per-user rate limit, a provider timeout (`Assistant__Timeout`, default one minute), no automatic retries, and client cancellation. The API limits each upstream response to 1 MiB, including event framing. Before streaming begins, provider failures return `424` with `assistant_provider_failed`, `assistant_provider_timeout` or `assistant_no_answer`, not `502`/`503`, so clients do not mistake them for the API being down.
 
 ## Rate Limits
@@ -405,14 +399,14 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 
 ### Role and permission scope
 
-- Every role is `Tenant` or `Platform` scope, and every permission class declares its scope with `[PermissionScope]`. `jobs.*`, `oauth_providers.*`, `audit.*` and `assistant_settings.*` are platform; `users.*`, `roles.*` and `assistant.*` are tenant. Custom roles are always tenant.
+- Each permission class declares its scope with `[PermissionScope]`. Global user and role management require `platform.users.*` and `platform.roles.*`. Historical tenant grants do not confer these privileges.
 - A tenant role never grants a platform permission: the API rejects the assignment, and every reader of stored role claims applies `RolePermissionPolicy.Effective`, which also drops unknown values.
-- The Superuser gets a single wildcard `*` claim at token generation instead of stored permissions.
+- The server expands the operator role into named platform permissions when it resolves live authority. A JWT supplies no permission claims.
 
 <details>
 <summary>Startup validation and revocation rules</summary>
 
-- Startup fails unless: no role definition has a negative rank; only platform roles grant all permissions; every platform role is a system role ranked above every tenant role (otherwise tenant holders could manage a platform operator); the platform operator role ranks highest; no tenant role lists a platform permission among its defaults.
+- Startup validates role definitions, scope and rank. Only a system platform role may grant all platform permissions. Custom platform roles cannot reach the operator rank.
 - Invalid stored roles (bad `Scope`, out-of-range tenant rank per `RoleRankRules`, `GrantsAllPermissions` on a tenant role) stop startup, and stored platform grants on tenant roles are revoked with an audit row. See [Database and First Start](multitenancy.md#database-and-first-start).
 
 </details>
@@ -422,33 +416,34 @@ All failures are ProblemDetails with the `code` below. Assigning a role at or ab
 On top of the [error code table](#authorization-error-codes):
 
 - **Description-only edits** of a role you hold skip the level and permission checks; renames and rank changes never do.
-- **A role at the lowest level** needs only `roles.manage` to create, because it grants nothing.
+- **A role at the lowest level** needs only `platform.roles.manage` to create, because it grants nothing.
+- **Role audit.** Platform role creation, edits, deletion, permission changes and placement commit their audit events with the change. A retry after a lost commit response verifies the event for this request, actor, action and role. A failed audit insert rolls back the change.
 - **Concurrent role changes.** An admin assignment writes the role's concurrency stamp with the grant. A change to rank or permissions after the checks forces the administrator to retry. This includes permission changes to built-in roles.
 - **Rank is never cached.** It is read from the database on every request and lives in no token, so a rank change rotates no stamps and applies on the next request.
 - **System roles** (`IsSystem`) cannot be deleted or renamed; the Superuser's permission set cannot be edited.
 - You cannot grant a permission you do not hold.
-- **Read models match the mutations.** The role list and detail report `canManage`, `canEditDescription`, `heldByCaller` and the first `lockReason` (rank above, rank equal, permissions not held, then `roles.manage` not held) from the same pure rule the mutations enforce (`RoleManageAuthority`), so a flag never disagrees with a mutation's outcome (`RoleAuthorityParityTests`).
+- **Read models match the mutations.** The role list and detail report `canManage`, `canEditDescription`, `heldByCaller` and the first `lockReason` (rank above, rank equal, permissions not held, then `platform.roles.manage` not held) from the same pure rule the mutations enforce (`RoleManageAuthority`), so a flag never disagrees with a mutation's outcome (`RoleAuthorityParityTests`).
 - **Read model bounds.** `rankRange` and the caller's `newRoleRankRange` are the bounds `roles_rank_insufficient` and `roles_rank_out_of_range` enforce; `hasUnverifiedHolders` is `true` exactly when raising the rank would fail with `roles_rank_requires_verified_holders`; `grantablePermissions` is exactly what set-permissions accepts. `missingPermissions` is listed only for a permissions lock and never contains `*` (a role that grants everything shows the reason and an empty list).
 - **No operator flag, no logging on reads.** No response says whether the caller is the operator (`limitedByCeiling` only says which bound applies). Read models are uncached and never log a refusal.
 
 ### Role placement
 
-`PUT /api/v1/admin/roles/{id}/position` (`roles.manage`, `AdminMutations` rate limit) moves a custom role relative to another tenant role; `GET /api/v1/admin/roles/{id}/placements` (`roles.view`) lists the places.
+`PUT /api/v1/admin/roles/{id}/position` (`platform.roles.manage`, `AdminMutations` rate limit) moves a custom role relative to a platform anchor; `GET /api/v1/admin/roles/{id}/placements` (`platform.roles.view`) lists the places.
 
 - **Same rule as the move.** Both go through the pure `RolePlacementCalculator`, so every `canPlace` and `lockReason` matches the move's outcome (`RolePlacementParityTests`). The moved role passes the same checks as a rank update (system role fixed, `RoleManageAuthority`, `RoleRankRules.FindViolation`, verified holders when raised).
-- **Making room.** The server shifts only whole levels whose every role the caller manages, below the caller's level and above the lowest (system, platform, lowest-level and unmanageable roles stay fixed), down first and up only if every raised role's holders are verified. A shift never reorders or merges levels: the order is re-checked on the catalog the attempt read, and every role the move writes is re-checked against its stored row before saving.
+- **Making room.** The server shifts only whole levels whose every role the caller manages, below the caller's level and above the lowest (system, lowest-level and unmanageable roles stay fixed), down first and up only if every raised role's holders are verified. A shift never reorders or merges levels: the order is re-checked on the catalog the attempt read, and every role the move writes is re-checked against its stored row before saving.
 - **One transaction.** The move runs in one serializable transaction with a single save that writes every changed role's concurrency stamp, so a concurrent assignment or re-rank of those roles conflicts; if the roles keep changing it fails with `roles_position_conflict` and nothing changes. Every changed role is audited, without PII.
 - **Known limitation.** A rank set by role create or update is not serializable and can interleave with a move; when it changes a role the move does not write, the two may end up on one level. Each change still passes every rule on its own, so no one gains authority they could not already grant.
 
 ### User role-assignment read model
 
-Use the returned role ID in `PUT` or `DELETE /api/v1/admin/users/{id}/role-assignments/{roleId}`. Both require `users.assign_roles` and take no body. Names can change between viewing the list and submitting a change. The older name routes resolve the current name once and then use the same ID-based checks and writes. Assignment audit metadata includes the role ID and the name observed at lookup.
+Use the returned role ID in `PUT` or `DELETE /api/v1/admin/users/{id}/role-assignments/{roleId}`. Both require `platform.users.assign_roles` and take no body. Names can change between viewing the list and submitting a change. The older name routes resolve the current name once and then use the same ID-based checks and writes. Assignment audit metadata includes the role ID and the name observed at lookup.
 
-`GET /api/v1/admin/users/{id}/role-assignment` (`users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the caller's and the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
+`GET /api/v1/admin/users/{id}/role-assignment` (`platform.users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the caller's and the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
 
 - **Same rule as the mutations.** Flags come from `UserAssignmentAuthority`, which the assign and remove endpoints enforce (`RoleAuthorityParityTests`).
-- **Caller's authority, server-side.** Every permission it reflects is the caller's, resolved in the current tenant scope, never read from token claims. An unresolved tenant scope fails closed: no roles, rank 0, everything locked.
-- **Catalog visibility.** `users.assign_roles` implies seeing the catalog's ids, names, ranks, scopes and system flags in `assignableRoles` (empty without it). `missingPermissions` names a role's permissions, so it is filled only for callers who also hold `roles.view`; otherwise only the reason is reported.
+- **Caller's authority, server-side.** The server resolves platform permissions and rank from current account assignments. Workspace roles and token claims cannot grant account administration.
+- **Catalog visibility.** `platform.users.assign_roles` implies seeing the catalog's ids, names, ranks, scopes and system flags in `assignableRoles` (empty without it). `missingPermissions` names a role's permissions, so it is filled only for callers who also hold `platform.roles.view`; otherwise only the reason is reported.
 - **No PII.** No name, email or phone in the response.
 - **Lockout stays mutation-only.** `admin_last_role_holder` is never pre-checked, because a pre-check would race the serializable lockout guard.
 - **Uncached, never logs.**
@@ -481,33 +476,34 @@ The API records its own counters on the `MyProject` meter, next to the built-in 
 
 ### Multitenancy seam
 
-The app still serves one installation. Workspace authority is separate from the current API. Status and roadmap: [Multitenancy](multitenancy.md). Every authority decision goes through one of these sites:
+Platform and workspace authority are resolved independently. See [Multitenancy](multitenancy.md) for request scope and deployment mode.
 
 | Site | Decides |
 |---|---|
-| `RequestScopeAttribute` and `UseRequestScope` | Startup checks each mapped endpoint against its authorization metadata. Only authenticated legacy routes may enter `SingleTenant`. Public, account and platform routes leave tenant authority unresolved. Only an active member of the routed workspace enters a `Tenant` scope on a `Workspace` route, where global permissions always deny. [Classification and upgrade steps](multitenancy.md#request-scopes). |
-| `WorkspaceAuthorityReader` | Requires an explicit workspace and an active membership in an active workspace. In a caller-owned transaction, an absent or mismatched workspace binding returns no authority. Checks only that membership's roles and grants. `EffectiveForWorkspace` currently admits only `roles.view` and `assistant.use`. Review additional permissions alongside their scoped operations. Ownership conveys no wildcard. |
-| `IRoleAuthorityResolver` | A user's roles, rank and permissions in a `TenantScope`, joining assignments to roles by id, never by name. Read by tokens, `/users/me`, hierarchy checks, the escalation guard and role management. Scopes other than single-tenant or system resolve no authority. |
+| `RequestScopeAttribute` and `UseRequestScope` | Startup checks mapped endpoint metadata. Only an authenticated and admitted workspace request enters tenant scope. |
+| `WorkspaceAuthorityReader` | Requires an explicit workspace and an active membership in an active workspace. In a caller-owned transaction, an absent or mismatched workspace binding returns no authority. Checks only that membership's roles and grants. `EffectiveForWorkspace` admits `roles.view`, `assistant.use`, `assistant.personal_keys`, `assistant.history`, `assistant.premium` and `assistant.restricted`. Review additional permissions alongside their scoped operations. Ownership conveys no wildcard. |
+| `IRoleAuthorityResolver` | Joins platform role assignments by ID for the account API, hierarchy checks and global administration. |
 | `RolePermissionPolicy.Effective` | Which stored claims grant anything: defined permissions the role's scope allows. A stored `*` or unknown value grants nothing. |
 | Escalation guards | `PermissionEscalationGuard` (grant only what you hold); the user assignment rule in `UserAssignmentAuthority` (act only on users you outrank, assign only roles below you whose permissions you hold), which `AdminService` enforces on every user mutation; the role authority rule in `RoleManageAuthority`, which `RoleManagementService` enforces on every role mutation. |
 | Role read models | What the caller may do with each role (`GET /api/v1/admin/roles`, `GET /api/v1/admin/roles/{id}`), the caller's own rank and rank range (`GET /api/v1/admin/roles/authority`), what the caller may do with one user's roles and account (`GET /api/v1/admin/users/{id}/role-assignment`) and where the caller may move a role (`GET /api/v1/admin/roles/{id}/placements`). Read-only projections of `RoleManageAuthority`, `UserAssignmentAuthority`, `RoleRankRules` and `RolePlacementCalculator` over the resolver's authority (the caller's and the user's) in the current scope, never a separate rule. The role catalog they list comes from one loader, `RoleCatalogReader`, the one place its tenant filter goes; role detail and the role and user mutations load roles themselves, except the role move, which reads the whole catalog through the same loader ([workspace administration](multitenancy.md#roadmap), #595). |
-| `IPlatformOperatorGuard` | Deletion, role removal and administrative lock must leave a confirmed operator without an invitation or administrative lock. Each transaction locks `auth.AdministrativeLocks` before reading a snapshot. Failed-login throttling never writes that table. Ordinary unlock requires a higher rank and `users.manage` and cannot recover an operator. |
+| `IPlatformOperatorGuard` | Deletion, role removal and administrative lock must leave a confirmed operator without an invitation or administrative lock. Each transaction locks `auth.AdministrativeLocks` before reading a snapshot. Every lock wait in it is bounded to 5 seconds, after which the request fails with a retryable 409 and changes nothing. Failed-login throttling never writes that table. Ordinary unlock requires a higher rank and `platform.users.manage` and cannot recover an administratively locked operator. An unreconciled operator lockout beyond the configured automatic throttle also blocks ordinary unlock. Complete offline reconciliation first. |
 | `AccountDeletion` and `AccountMembershipGuard` | Self-delete and admin delete refuse a workspace owner until ownership is transferred, and remove the account's other memberships in the same serializable transaction. The deletion audit event is mandatory. A failed insert rolls back deletion, and retries verify the event ID to distinguish a lost commit response from a different request deleting the account. |
 | `PermissionEvaluator` | Whether held claims cover a required permission, honoring the wildcard. |
 
 Rules across them:
 
 - **One operator test.** `RoleAuthorityRules.IsPlatformOperatorRole` (`Platform` scope and `GrantsAllPermissions`) is the only definition; `GrantsAllPermissions` alone grants nothing.
-- **Single-installation scopes are asymmetric.** A platform permission is effective only on a platform role; a tenant permission works on either. Platform scope stays global; tenant scope becomes per tenant.
-- **Wildcard.** `*` is synthesized only for the operator role and never stored. Only the access token carries it: `/users/me` expands it and no role response contains it, so the frontend's exact-match check never sees it.
-- **Rank.** Today a user's rank is the highest across all platform and tenant roles. #601 separates them before workspace activation.
-- **User audit trail.** `GET /api/v1/admin/users/{id}/audit` (`users.view`) returns 404 (`admin_user_not_found`) for an unknown or deleted user, always allows your own trail, and otherwise requires a rank strictly above the user's (403, `admin_hierarchy_insufficient`).
-- **Audit log.** `GET /api/v1/admin/audit` (`audit.view`, platform scope) reads every user's events, so it skips the per-user rank check and is never reachable through `users.view`. Filters (actor, action, target type and id, inclusive `from`/`to`) combine with AND; events are newest first with the id breaking ties. Its query input takes filters as optional properties, so a tenant filter can be added without breaking callers once audit events carry a tenant.
-- **System role permission sets.** Today the role management rule allows an `Admin` with `roles.manage` to edit `User`. The workspace design replaces shared definitions with independently governed copies.
-- **Operator elevation.** Today the wildcard covers every permission and a platform rank outranks every tenant role.
+- **Separate scopes.** Global role assignments cannot grant workspace membership or local permissions. Local roles cannot authorize global actions.
+- **Wildcard.** Neither access tokens nor role responses grant a wildcard. The account API lists effective named platform permissions.
+- **Rank.** Resolve platform rank and workspace rank separately. Never compare ranks from different scopes.
+- **User audit trail.** `GET /api/v1/admin/users/{id}/audit` (`platform.users.view`) returns 404 (`admin_user_not_found`) for an unknown or deleted user, always allows your own trail, and otherwise requires a rank strictly above the user's (403, `admin_hierarchy_insufficient`).
+- **Audit log.** `GET /api/v1/admin/audit` (`audit.view`, platform scope) reads every user's events, so it skips the per-user rank check and is never reachable through `platform.users.view`. Filters (actor, action, target type and id, inclusive `from`/`to`) combine with AND; events are newest first with the id breaking ties. Workspace events have a separate owner-only audit endpoint.
+- **Workspace roles.** The owner manages local roles. Changing a role never updates another workspace’s grants.
+- **Recovery authority.** An operator can lock the last owner and nominate another verified account without a second approver. Treat operators as trusted for [ownership recovery](tenant-boundaries.md#recovering-a-locked-account) and review both audit records.
+- **Operator elevation.** [Audited diagnostics](tenant-boundaries.md#operator-diagnostics) expire after 15 minutes. They reveal aggregate counts without granting membership or access to workspace content.
 - **No ad-hoc operator bypass.** No authority decision checks a role name or lets the operator skip a check, and `UserAuthority` has no "is operator" flag.
 
-See the planned [workspace roles and operator elevation](tenant-boundaries.md#who-owns-what).
+See [workspace roles and operator elevation](tenant-boundaries.md#who-owns-what).
 
 ---
 

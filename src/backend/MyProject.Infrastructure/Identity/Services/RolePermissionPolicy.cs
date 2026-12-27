@@ -38,7 +38,11 @@ internal static class RolePermissionPolicy
     internal static readonly FrozenSet<string> WorkspaceGrants = new[]
     {
         AppPermissions.Roles.View,
-        AppPermissions.Assistant.Use
+        AppPermissions.Assistant.Use,
+        AppPermissions.Assistant.History,
+        AppPermissions.Assistant.PersonalKeys,
+        AppPermissions.Assistant.Premium,
+        AppPermissions.Assistant.Restricted
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Returns only defined, tenant-scoped grants explicitly enabled for workspaces.</summary>
@@ -60,7 +64,12 @@ internal static class RolePermissionPolicy
         => storedPermissions
             .OfType<string>()
             .Where(permission => Defined.Contains(permission)
-                                 && (scope == RoleScope.Platform || !PlatformScoped.Contains(permission)))
+                                 && scope switch
+                                 {
+                                     RoleScope.Platform => PlatformScoped.Contains(permission),
+                                     RoleScope.Tenant => !PlatformScoped.Contains(permission),
+                                     _ => false
+                                 })
             .ToList();
 
     /// <summary>

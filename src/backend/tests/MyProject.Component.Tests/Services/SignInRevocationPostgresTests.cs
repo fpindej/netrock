@@ -346,7 +346,7 @@ public sealed class SignInRevocationPostgresTests : IDisposable
             var caller = new ApplicationUser { UserName = "admin@example.com" };
             context.Users.Add(caller);
             await context.SaveChangesAsync();
-            TestRoles.SeedAssigned(context, caller.Id, AppRoles.Admin, AppPermissions.Users.Manage);
+            TestRoles.SeedPlatformAssigned(context, caller.Id, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
             var admin = AdminLockFixture.Create(context, _timeProvider, Substitute.For<ITemplatedEmailSender>(),
                 NullLogger<AdminService>.Instance);
             Assert.True((await admin.LockUserAsync(caller.Id, user.Id)).IsSuccess);

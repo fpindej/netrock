@@ -7,7 +7,7 @@
 	import { refreshAll } from '$app/navigation';
 	import type { AdminUser, UserRoleAssignment } from '#lib/types';
 	import type { Cooldown } from '#lib/state';
-	import { needsAssignRolesNote } from '#lib/utils';
+	import { isPlatformScoped, needsAssignRolesNote } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 	import AssignRoleSelect from './AssignRoleSelect.svelte';
 	import CurrentRoleRow from './CurrentRoleRow.svelte';
@@ -24,6 +24,7 @@
 
 	let { user, assignment, cooldown }: Props = $props();
 
+	let currentRoles = $derived(assignment?.currentRoles.filter(isPlatformScoped) ?? []);
 	let isRemovingRole = $state<string | null>(null);
 
 	async function removeRole(roleId: string) {
@@ -55,9 +56,9 @@
 		</div>
 	{/if}
 	{#if assignment}
-		{#if assignment.currentRoles.length > 0}
+		{#if currentRoles.length > 0}
 			<ul class="space-y-2" aria-labelledby="current-roles-heading">
-				{#each assignment.currentRoles as role (role.id)}
+				{#each currentRoles as role (role.id)}
 					<CurrentRoleRow
 						{role}
 						removing={isRemovingRole === role.id}

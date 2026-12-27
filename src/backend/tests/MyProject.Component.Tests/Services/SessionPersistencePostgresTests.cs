@@ -49,7 +49,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         await using var database = await CreateDatabaseAsync();
         await using var context = database.CreateContext();
 
-        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, rememberMe);
+        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, rememberMe, null);
 
         Assert.NotNull(tokens);
         await using var read = database.CreateContext();
@@ -62,15 +62,18 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         Assert.Equal(token.ExpiredAt, session.ExpiresAt);
         Assert.Equal(rememberMe, session.IsPersistent);
         Assert.Null(session.RevokedAt);
+        Assert.Null(session.VerifiedSignInAt);
     }
 
     [PostgresFact]
-    public async Task Refresh_RotationAndGraceReissue_PreserveTheOriginalSignInTime()
+    public async Task Refresh_RotationAndGraceReissue_PreserveTheOriginalSignInAndProofTimes()
     {
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
         var signedInAt = _timeProvider.GetUtcNow().UtcDateTime;
-        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, true);
+        var verifiedAt = signedInAt.AddSeconds(-5);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, true,
+            new DateTimeOffset(verifiedAt));
         Assert.NotNull(signIn);
         var original = await setup.Set<UserSession>().SingleAsync();
 
@@ -88,6 +91,8 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         var session = await read.Set<UserSession>().SingleAsync();
         Assert.Equal(original.Id, session.Id);
         Assert.Equal(signedInAt, session.CreatedAt);
+        // Neither a rotation nor a parallel-tab sibling refreshes the proof.
+        Assert.Equal(verifiedAt, session.VerifiedSignInAt);
         var family = await read.RefreshTokens.ToListAsync();
         Assert.Equal(1, family.Single(t => t.IsUsed).ReissueCount);
         var successors = family.Where(t => !t.IsUsed).ToList();
@@ -105,7 +110,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         await using var database = await CreateDatabaseAsync();
         await using (var context = database.CreateContext())
         {
-            Assert.NotNull(await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false));
+            Assert.NotNull(await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false, null));
         }
 
         await using var write = database.CreateContext();
@@ -122,7 +127,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
             () => RotateStampAsync(database, invalidateTokens: false));
         await using var context = database.CreateContext(interceptor);
 
-        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false, null);
 
         Assert.True(interceptor.Ran);
         Assert.Null(tokens);
@@ -136,7 +141,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         var interceptor = new RunOnceAfterSaveInterceptor(() => RotateStampAsync(database, invalidateTokens: true));
         await using var context = database.CreateContext(interceptor);
 
-        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false, null);
 
         Assert.True(interceptor.Ran);
         Assert.Null(tokens);
@@ -157,7 +162,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         });
         await using var context = database.CreateContext(interceptor);
 
-        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false, null);
 
         Assert.True(interceptor.Ran);
         Assert.Null(tokens);
@@ -175,7 +180,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         });
         await using var context = database.CreateContext(interceptor);
 
-        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+        var tokens = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false, null);
 
         Assert.True(interceptor.Ran);
         Assert.Null(tokens);
@@ -190,7 +195,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         await using var context = database.CreateContext(interceptor);
         var user = await ReadUserAsync(context);
 
-        var issued = await CreateSut(context).GenerateTokensAsync(user, false, false);
+        var issued = await CreateSut(context).GenerateTokensAsync(user, false, false, null);
 
         Assert.True(interceptor.Fired);
         Assert.NotNull(issued);
@@ -201,13 +206,103 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task GenerateTokens_SlowIssuance_StoresTheProofFlooredToMicrosecondsAndOlderThanTheSession()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var context = database.CreateContext();
+        // Sub-microsecond ticks that PostgreSQL cannot store.
+        var verifiedAt = _timeProvider.GetUtcNow().AddTicks(1_234_567);
+        _timeProvider.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromTicks(7));
+
+        Assert.NotNull(await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false,
+            verifiedAt));
+
+        await using var read = database.CreateContext();
+        var session = await read.Set<UserSession>().SingleAsync();
+        Assert.Equal(FloorToMicroseconds(verifiedAt.UtcDateTime), session.VerifiedSignInAt);
+        Assert.True(session.VerifiedSignInAt < session.CreatedAt);
+        // The issuing context holds exactly the stored proof, not a finer value the driver dropped.
+        Assert.Equal(session.VerifiedSignInAt,
+            context.ChangeTracker.Entries<UserSession>().Single().Entity.VerifiedSignInAt);
+    }
+
+    [PostgresFact]
+    public async Task GenerateTokens_ProofLaterThanIssuance_IsCappedAtTheSessionCreation()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var context = database.CreateContext();
+        _timeProvider.Advance(TimeSpan.FromTicks(7));
+        var createdAt = _timeProvider.GetUtcNow();
+
+        Assert.NotNull(await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false,
+            createdAt.AddMinutes(1)));
+
+        await using var read = database.CreateContext();
+        var session = await read.Set<UserSession>().SingleAsync();
+        Assert.Equal(FloorToMicroseconds(createdAt.UtcDateTime), session.VerifiedSignInAt);
+        Assert.True(session.VerifiedSignInAt <= session.CreatedAt);
+    }
+
+    [PostgresFact]
+    public async Task GenerateTokens_CommitAcknowledgementLostWithSubMicrosecondProof_ReturnsTheCommittedPair()
+    {
+        await using var database = await CreateDatabaseAsync();
+        var verifiedAt = _timeProvider.GetUtcNow().AddTicks(-3);
+        _timeProvider.Advance(TimeSpan.FromTicks(1_234_567));
+        var interceptor = new FailFirstCommitAfterSuccessInterceptor();
+        await using var context = database.CreateContext(interceptor);
+
+        var issued = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false,
+            verifiedAt);
+
+        Assert.True(interceptor.Fired);
+        Assert.NotNull(issued);
+        await using var verify = database.CreateContext();
+        Assert.Equal(HashHelper.Sha256(issued.RefreshToken), (await verify.RefreshTokens.SingleAsync()).Token);
+        Assert.Equal(FloorToMicroseconds(verifiedAt.UtcDateTime),
+            (await verify.Set<UserSession>().SingleAsync()).VerifiedSignInAt);
+    }
+
+    [PostgresTheory]
+    [InlineData("none")]
+    [InlineData("older")]
+    [InlineData("newer")]
+    [InlineData("unexpected")]
+    public async Task GenerateTokens_ReplayFindsThePairWithOtherProof_DoesNotReturnCredentials(string committed)
+    {
+        await using var database = await CreateDatabaseAsync();
+        var verifiedAt = _timeProvider.GetUtcNow().AddSeconds(-30);
+        var interceptor = new FailFirstCommitAfterSuccessInterceptor(async () =>
+        {
+            // One microsecond is the smallest difference PostgreSQL keeps.
+            DateTime? other = committed switch
+            {
+                "none" => null,
+                "older" => verifiedAt.UtcDateTime.AddTicks(-TimeSpan.TicksPerMicrosecond),
+                "newer" => verifiedAt.UtcDateTime.AddTicks(TimeSpan.TicksPerMicrosecond),
+                _ => verifiedAt.UtcDateTime
+            };
+            await using var writer = database.CreateContext();
+            await writer.Set<UserSession>().ExecuteUpdateAsync(s => s.SetProperty(x => x.VerifiedSignInAt, other));
+        });
+        await using var context = database.CreateContext(interceptor);
+        var user = await ReadUserAsync(context);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            CreateSut(context).GenerateTokensAsync(user, false, false, committed == "unexpected" ? null : verifiedAt));
+
+        Assert.True(interceptor.Fired);
+        Assert.False(context.ChangeTracker.HasChanges());
+    }
+
+    [PostgresFact]
     public async Task GenerateTokens_RevokedBetweenCommitAndReplay_RejectsWithoutReturningCredentials()
     {
         await using var database = await CreateDatabaseAsync();
         var interceptor = new FailFirstCommitAfterSuccessInterceptor(() => RotateStampAsync(database, invalidateTokens: true));
         await using var context = database.CreateContext(interceptor);
 
-        var issued = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+        var issued = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false, null);
 
         Assert.True(interceptor.Fired);
         Assert.Null(issued);
@@ -230,7 +325,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         });
         await using var context = database.CreateContext(interceptor);
 
-        var issued = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false);
+        var issued = await CreateSut(context).GenerateTokensAsync(await ReadUserAsync(context), false, false, null);
 
         Assert.True(interceptor.Ran);
         Assert.Null(issued);
@@ -238,7 +333,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task Issue_ForAnotherAccount_RejectsBeforeTrackingAnyRows()
+    public async Task Issue_ForAnotherAccountOrChallengeWithProof_RejectsBeforeTrackingAnyRows()
     {
         await using var database = await CreateDatabaseAsync();
         await using var context = database.CreateContext();
@@ -250,6 +345,9 @@ public sealed class SessionPersistencePostgresTests : IDisposable
 
         await Assert.ThrowsAsync<ArgumentException>(() => context.TrySaveIssuedAsync(user, token, now));
         await Assert.ThrowsAsync<ArgumentException>(() => context.TrySaveIssuedAsync(user, challenge, now));
+        // A challenge proves nothing yet, so it never carries proof.
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            context.TrySaveIssuedAsync(user, new TwoFactorChallenge { UserId = user.Id }, now, now));
 
         Assert.False(context.ChangeTracker.HasChanges());
         await AssertNothingIssuedAsync(database);
@@ -346,10 +444,10 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         await using var context = database.CreateContext();
         var user = await ReadUserAsync(context);
         var sut = CreateSut(context);
-        var first = await sut.GenerateTokensAsync(user, false, false);
+        var first = await sut.GenerateTokensAsync(user, false, false, null);
         Assert.NotNull(first);
         var sessionId = (await context.Set<UserSession>().SingleAsync()).Id;
-        Assert.NotNull(await sut.GenerateTokensAsync(user, false, false));
+        Assert.NotNull(await sut.GenerateTokensAsync(user, false, false, null));
 
         // Keep the original account, token and session tracked in the service's context.
         await using var writer = database.CreateContext();
@@ -405,7 +503,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     {
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false, null);
         Assert.NotNull(signIn);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         if (sibling)
@@ -443,7 +541,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     {
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false, null);
         Assert.NotNull(signIn);
         var hold = new HeldCommand("FROM auth.\"RefreshTokens\"");
         await using var slow = database.CreateContext(hold);
@@ -479,7 +577,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     {
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false, null);
         Assert.NotNull(signIn);
         var parent = await setup.RefreshTokens.SingleAsync();
         if (expiresDuringWait)
@@ -538,7 +636,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
         var user = await ReadUserAsync(setup);
-        var signIn = await CreateSut(setup).GenerateTokensAsync(user, false, false);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(user, false, false, null);
         Assert.NotNull(signIn);
         var deadline = (await setup.RefreshTokens.SingleAsync()).ExpiredAt;
         _timeProvider.Advance(deadline - _timeProvider.GetUtcNow().UtcDateTime - TimeSpan.FromSeconds(2));
@@ -549,7 +647,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
                 s.SetProperty(t => t.IsUsed, true).SetProperty(t => t.UsedAt, now));
         }
 
-        Assert.NotNull(await CreateSut(setup).GenerateTokensAsync(user, false, false));
+        Assert.NotNull(await CreateSut(setup).GenerateTokensAsync(user, false, false, null));
         var delay = new RunOnceBeforeSaveInterceptor(_ => true, () =>
         {
             _timeProvider.Advance(_options.Jwt.RefreshToken.ReuseGracePeriod + TimeSpan.FromSeconds(3));
@@ -575,7 +673,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     {
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false, null);
         Assert.NotNull(signIn);
         var hold = new HeldCommit();
         await using var request = database.CreateContext(hold);
@@ -609,7 +707,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     {
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false, null);
         Assert.NotNull(signIn);
         if (sibling)
         {
@@ -639,7 +737,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     {
         await using var database = await CreateDatabaseAsync();
         await using var setup = database.CreateContext();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, false, null);
         Assert.NotNull(signIn);
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         async Task RevokeAsync()
@@ -663,13 +761,14 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     }
 
     [PostgresFact]
-    public async Task Schema_RejectsAnAllZeroIdAndANonPositiveLifetime()
+    public async Task Schema_RejectsAnAllZeroIdANonPositiveLifetimeAndProofAfterCreation()
     {
         await using var database = await CreateDatabaseAsync();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         await RejectAsync(Session(Guid.Empty, now, now.AddHours(1)));
         await RejectAsync(Session(Guid.NewGuid(), now, now));
+        await RejectAsync(Session(Guid.NewGuid(), now, now.AddHours(1), verifiedSignInAt: now.AddTicks(10)));
 
         async Task RejectAsync(UserSession session)
         {
@@ -679,15 +778,19 @@ public sealed class SessionPersistencePostgresTests : IDisposable
             Assert.Equal(PostgresErrorCodes.CheckViolation, Assert.IsType<PostgresException>(ex.InnerException).SqlState);
         }
 
-        UserSession Session(Guid id, DateTime createdAt, DateTime expiresAt) => new()
+        UserSession Session(Guid id, DateTime createdAt, DateTime expiresAt, DateTime? verifiedSignInAt = null) => new()
         {
             Id = id,
             UserId = _userId,
             CreatedAt = createdAt,
             ExpiresAt = expiresAt,
-            IsPersistent = false
+            IsPersistent = false,
+            VerifiedSignInAt = verifiedSignInAt
         };
     }
+
+    private static DateTime FloorToMicroseconds(DateTime value) =>
+        new(value.Ticks - value.Ticks % TimeSpan.TicksPerMicrosecond, DateTimeKind.Utc);
 
     private static bool HasAddedSession(DbContext context) =>
         context.ChangeTracker.Entries<UserSession>().Any(e => e.State == EntityState.Added);

@@ -37,12 +37,24 @@ public interface IAssistantSettingsService
     /// <summary>Apply a provider, credential or budget change without changing the switch.</summary>
     Task<Result> ConfigureAsync(Guid actor, AssistantConfigurationInput input, CancellationToken ct);
 
-    /// <summary>Bind the approved connection and reserve both daily budgets before sending.</summary>
-    Task<Result> ReserveAsync(CancellationToken ct);
-
-    /// <summary>Reserve an explicitly selected model and credential source.</summary>
+    /// <summary>
+    /// Reserve an explicitly selected model and credential source for the admitted workspace membership. Refused
+    /// outside a workspace request.
+    /// </summary>
     Task<Result> ReserveAsync(AssistantQuestionInput question, CancellationToken ct);
 
-    /// <summary>Reads user availability without querying operator usage or exposing the catalog.</summary>
+    /// <summary>
+    /// Bind the saved shared connection for the platform connection test and reserve the deployment total and the
+    /// caller's deployment-wide counter in one transaction that rechecks the session and the caller's current
+    /// assistant settings permission from the database. Takes no input: never a caller's provider, model, personal
+    /// key, history, membership or workspace counter. Refused outside a platform request and while the server
+    /// configuration or the runtime switch is off or the saved connection has no credential.
+    /// </summary>
+    Task<Result> ReserveConnectionTestAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Reads the admitted workspace member's availability without querying operator usage or exposing the catalog.
+    /// Unavailable outside a workspace request.
+    /// </summary>
     Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct);
 }

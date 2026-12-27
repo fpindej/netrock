@@ -14,7 +14,7 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <summary>
 /// Runs the same deletion transaction for account holders and administrators. The operator gate and
 /// serializable isolation protect the last operator across simultaneous deletions, operator demotions
-/// and administrative locks of different accounts.
+/// and administrative locks of different accounts. A lock wait that runs out fails with a conflict.
 /// The audit row commits with the deletion. Callers handle cache, storage and cookies afterwards.
 /// </summary>
 internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<ApplicationUser> users,
@@ -62,6 +62,23 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
         }
 
         async Task<Result> DeleteOnceAsync()
+        {
+            try
+            {
+                return await AttemptDeletionAsync();
+            }
+            catch (Exception exception) when (!commitAttempted && PlatformOperatorGuard.IsLockTimeout(exception))
+            {
+                // Rolled back, so the request may be repeated. Once a commit was attempted, only the
+                // retry's receipt check may decide the outcome, so the strategy retries instead.
+                db.ChangeTracker.Clear();
+                logger.LogWarning("Deletion of account {TargetUserId} timed out waiting for a lock", userId);
+                return Result.Failure(self ? ErrorMessages.User.DeleteBusy : ErrorMessages.Admin.AccountChangeBusy,
+                    ErrorType.Conflict);
+            }
+        }
+
+        async Task<Result> AttemptDeletionAsync()
         {
             // Keep the receipt and account reads in one snapshot. An earlier commit
             // can still be in flight, so retain its ID across every subsequent retry.

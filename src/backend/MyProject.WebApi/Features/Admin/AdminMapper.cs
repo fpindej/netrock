@@ -36,6 +36,7 @@ internal static class AdminMapper
         AccessFailedCount = output.AccessFailedCount,
         IsLockedOut = output.IsLockedOut,
         TwoFactorEnabled = output.IsTwoFactorEnabled,
+        RequiresOperatorRecovery = output.RequiresOperatorRecovery,
         CreatedAt = output.CreatedAt
     };
 
@@ -268,6 +269,7 @@ internal static class AdminMapper
         AccessFailedCount = response.AccessFailedCount,
         IsLockedOut = response.IsLockedOut,
         TwoFactorEnabled = response.TwoFactorEnabled,
+        RequiresOperatorRecovery = response.RequiresOperatorRecovery,
         CreatedAt = response.CreatedAt
     };
 

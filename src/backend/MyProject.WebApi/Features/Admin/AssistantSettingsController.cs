@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Features.Assistant;
-using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Tenancy;
@@ -139,8 +138,7 @@ public class AssistantSettingsController(
     /// <response code="424">Provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer)</response>
     /// <response code="409">Retry a busy quota reservation (assistant_reservation_conflict)</response>
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    // This platform operation still reserves the calling user's assistant quota.
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("assistant/test")]
     [RequirePermission(AppPermissions.AssistantSettings.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -152,7 +150,7 @@ public class AssistantSettingsController(
     [ProducesResponseType(StatusCodes.Status424FailedDependency)]
     public async Task<ActionResult> TestAssistantConnection(CancellationToken cancellationToken)
     {
-        var result = await assistant.AskAsync(new AssistantQuestionInput("How do I open Settings?", "en", null), cancellationToken);
+        var result = await assistant.TestConnectionAsync(cancellationToken);
         return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
     }
 }

@@ -16,6 +16,7 @@ const JANE: AdminUser = {
 	lockoutEnabled: false,
 	accessFailedCount: 0,
 	isLockedOut: true,
+	requiresOperatorRecovery: false,
 	twoFactorEnabled: false,
 	roles: ['User']
 };

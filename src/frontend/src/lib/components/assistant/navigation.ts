@@ -1,10 +1,23 @@
 import { adminRoutes, getAdminSections, routes } from '#lib/config';
 import type { User } from '#lib/types';
+import { locales } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
 import { adminPageNav } from '../layout/admin-nav';
 
 /** Only deliberate commands from the composer can navigate. No generated URLs or model output. */
 export function navigationTarget(question: string, user: User) {
+	// Keep existing local commands out of provider prompts. Jobs has its own confirmation flow.
+	const command = question
+		.trim()
+		.replace(/[.!?]$/u, '')
+		.toLowerCase();
+	if (
+		locales.some((locale) => m.assistant_jobs_commands({}, { locale }).split('|').includes(command))
+	) {
+		return getAdminSections(user).some((section) => section.pages.includes('jobs'))
+			? adminRoutes.jobs.path
+			: null;
+	}
 	const match = question
 		.trim()
 		.match(

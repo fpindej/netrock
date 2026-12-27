@@ -4,26 +4,23 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using MyProject.Application.Identity.Constants;
-using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
-using MyProject.Infrastructure.Identity.Services;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
 
 /// <summary>
-/// HMAC-SHA256 JWT implementation of <see cref="ITokenProvider"/>.
+/// HMAC-SHA256 JWT implementation of <see cref="ITokenProvider"/>. The token identifies the account and
+/// session only: it carries no role, permission or wildcard claim. Authentication rebuilds each request's
+/// authority from the database for the endpoint's declared scope (<c>RequestAuthority</c>).
 /// </summary>
-internal class JwtTokenProvider(
-    IRoleAuthorityResolver roleAuthorityResolver,
-    IOptions<AuthenticationOptions> authenticationOptions) : ITokenProvider
+internal class JwtTokenProvider(IOptions<AuthenticationOptions> authenticationOptions) : ITokenProvider
 {
     private readonly AuthenticationOptions.JwtOptions _jwtOptions = authenticationOptions.Value.Jwt;
 
     /// <inheritdoc />
-    public async Task<string> GenerateAccessToken(ApplicationUser user, Guid sessionId, AccessTokenWindow window)
+    public Task<string> GenerateAccessToken(ApplicationUser user, Guid sessionId, AccessTokenWindow window)
     {
         // JWT dates are whole seconds. A token whose exp is not after its nbf second is dead on arrival.
         if (window.ExpiresAt.ToUnixTimeSeconds() <= window.IssuedAt.ToUnixTimeSeconds())
@@ -59,16 +56,6 @@ internal class JwtTokenProvider(
 
         claims.Add(new Claim(_jwtOptions.SecurityStampClaimType, HashHelper.Sha256(user.SecurityStamp)));
 
-        // The current single-installation token carries the user's full authority. At cutover,
-        // workspace grants must be resolved from membership on each explicitly scoped request.
-        // Access and refresh tokens stay independent of the workspace selected in each tab.
-        // A platform-operator role yields a single wildcard permission claim instead of
-        // per-permission claims, keeping the token constant-size and never stale when permissions
-        // are added. Other roles contribute only the permissions their scope allows.
-        var authority = await roleAuthorityResolver.ResolveAsync(user.Id, TenantScope.SingleTenant);
-        claims.AddRange(authority.RoleNames.Select(role => new Claim(ClaimTypes.Role, role)));
-        claims.AddRange(authority.Permissions.Select(p => new Claim(AppPermissions.ClaimType, p)));
-
         var token = new JwtSecurityToken(
             _jwtOptions.Issuer,
             _jwtOptions.Audience,
@@ -78,7 +65,7 @@ internal class JwtTokenProvider(
             signingCredentials: credentials
         );
 
-        return new JwtSecurityTokenHandler().WriteToken(token);
+        return Task.FromResult(new JwtSecurityTokenHandler().WriteToken(token));
     }
 
     /// <inheritdoc />

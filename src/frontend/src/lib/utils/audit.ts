@@ -28,6 +28,17 @@ export const AUDIT_ACTIONS: readonly string[] = [
 	'AdminCreateUser',
 	'AdminLockUser',
 	'AdminUnlockUser',
+	'AdminRecoverPlatformOperator',
+	'AdminCreateWorkspace',
+	'AdminEnableMultipleWorkspaces',
+	'AdminIssueWorkspaceOwnerOffer',
+	'AdminCancelWorkspaceOwnerOffer',
+	'AdminSuspendWorkspace',
+	'AdminResumeWorkspace',
+	'AdminStartWorkspaceSupport',
+	'AdminExitWorkspaceSupport',
+	'AdminRevokeWorkspaceSupport',
+	'ExpireWorkspaceSupport',
 	'AdminDeleteUser',
 	'AdminVerifyEmail',
 	'AdminSendPasswordReset',
@@ -114,6 +125,28 @@ export function getAuditActionLabel(action: string): string {
 			return m.audit_action_adminLockUser();
 		case 'AdminUnlockUser':
 			return m.audit_action_adminUnlockUser();
+		case 'AdminRecoverPlatformOperator':
+			return m.audit_action_adminRecoverPlatformOperator();
+		case 'AdminEnableMultipleWorkspaces':
+			return m.audit_action_adminEnableMultipleWorkspaces();
+		case 'AdminCreateWorkspace':
+			return m.audit_action_adminCreateWorkspace();
+		case 'AdminIssueWorkspaceOwnerOffer':
+			return m.audit_action_adminIssueWorkspaceOwnerOffer();
+		case 'AdminCancelWorkspaceOwnerOffer':
+			return m.audit_action_adminCancelWorkspaceOwnerOffer();
+		case 'AdminSuspendWorkspace':
+			return m.audit_action_adminSuspendWorkspace();
+		case 'AdminResumeWorkspace':
+			return m.audit_action_adminResumeWorkspace();
+		case 'AdminStartWorkspaceSupport':
+			return m.audit_action_adminStartWorkspaceSupport();
+		case 'AdminExitWorkspaceSupport':
+			return m.audit_action_adminExitWorkspaceSupport();
+		case 'AdminRevokeWorkspaceSupport':
+			return m.audit_action_adminRevokeWorkspaceSupport();
+		case 'ExpireWorkspaceSupport':
+			return m.audit_action_expireWorkspaceSupport();
 		case 'AdminDeleteUser':
 			return m.audit_action_adminDeleteUser();
 		case 'AdminVerifyEmail':
@@ -208,6 +241,7 @@ export function getAuditActionVariant(action: string): TimelineVariant {
 		case 'Register':
 		case 'EmailVerification':
 		case 'AdminUnlockUser':
+		case 'AdminRecoverPlatformOperator':
 		case 'TwoFactorEnabled':
 		case 'TwoFactorLoginSuccess':
 		case 'ExternalLoginSuccess':

@@ -3,20 +3,15 @@
 	import { Button } from '#lib/components/ui/button';
 	import { Label } from '#lib/components/ui/label';
 	import { Textarea } from '#lib/components/ui/textarea';
-	import {
-		browserClient,
-		getErrorCode,
-		getErrorMessage,
-		getRetryAfterSeconds,
-		isRateLimited
-	} from '#lib/api';
+	import { getErrorCode, getErrorMessage, getRetryAfterSeconds, isRateLimited } from '#lib/api';
+	import { ask, personalKeys, type ChatWorkspace } from './assistant-client';
 	import { readAnswer } from './answer-stream';
 	import { createCooldown } from '#lib/state';
-	import { getLocale, locales } from '#lib/paraglide/runtime';
+	import { getLocale } from '#lib/paraglide/runtime';
 	import * as m from '#lib/paraglide/messages';
 	import { ArrowUp, Maximize2, CircleAlert, Loader2, Sparkles, X } from '@lucide/svelte';
-	import AssistantJobs from './AssistantJobs.svelte';
-	import { History, ArrowLeft, Clock3 } from '@lucide/svelte';
+
+	import { History, ArrowLeft } from '@lucide/svelte';
 	import AssistantConversations from './AssistantConversations.svelte';
 	import type { AssistantStatus, AssistantConversation } from '#lib/types';
 	import { onDestroy, tick } from 'svelte';
@@ -25,6 +20,10 @@
 		status?: AssistantStatus;
 		visible?: boolean;
 		usedToday?: number;
+		userLimit?: number;
+		sharedLimitReached?: boolean;
+		workspace: ChatWorkspace;
+		workspaceLabel?: string;
 		navigate?: (question: string) => Promise<string>;
 		/** Localized name of the current page, sent as context unless the user removes it. */
 		routeLabel?: string;
@@ -41,6 +40,10 @@
 		status,
 		visible = true,
 		usedToday,
+		userLimit,
+		sharedLimitReached,
+		workspace,
+		workspaceLabel,
 		navigate,
 		routeLabel,
 		suggestions,
@@ -84,10 +87,6 @@
 	let bound = $state(false);
 	let chosen = $state<Selection>();
 	let keyList = $state<Record<string, string>>({});
-	let jobs = $state(false);
-	$effect(() => {
-		if (!visible || !status?.toolsEnabled) jobs = false;
-	});
 	let loadingKeys = $state(false);
 	let choices = $derived.by(() => {
 		const rows: Selection[] = [];
@@ -117,15 +116,14 @@
 		)
 	);
 	$effect(() => {
-		if (!Object.keys(status?.personalModels ?? {}).length) {
+		if (!visible || !Object.keys(status?.personalModels ?? {}).length) {
 			loadingKeys = false;
 			keyList = {};
 			return;
 		}
 		const abort = new AbortController();
 		loadingKeys = true;
-		void browserClient
-			.GET('/api/v1/assistant/personal-keys', { signal: abort.signal, cache: 'no-store' })
+		void personalKeys(workspace, abort.signal)
 			.then(({ data }) => {
 				if (!abort.signal.aborted)
 					keyList = Object.fromEntries(
@@ -210,25 +208,6 @@
 		}
 	) {
 		if (busy) return;
-		const command = text
-			.trim()
-			.replace(/[.!?]$/u, '')
-			.toLowerCase();
-		if (
-			locales.some((locale) =>
-				m.assistant_jobs_commands({}, { locale }).split('|').includes(command)
-			)
-		) {
-			last = undefined;
-			if (!status?.toolsEnabled) {
-				failure = m.assistant_jobs_unavailable();
-				return;
-			}
-			failure = null;
-			question = '';
-			jobs = true;
-			return;
-		}
 		if (navigate) {
 			try {
 				pending = true;
@@ -273,12 +252,7 @@
 			form?.querySelector<HTMLElement>('[data-stop]')?.focus({ preventScroll: true });
 			if (verify && !(await verify())) return;
 			request.signal.throwIfAborted();
-			const { data, response, error } = await browserClient.POST('/api/v1/assistant/help', {
-				body: prompt,
-				headers: { Accept: 'application/x-ndjson' },
-				parseAs: 'stream',
-				signal: request.signal
-			});
+			const { data, response, error } = await ask(workspace, prompt, request.signal);
 
 			request.signal.throwIfAborted();
 			if (
@@ -375,30 +349,20 @@
 >
 	<header class="flex min-h-11 shrink-0 items-center gap-2">
 		<Sparkles class="size-4 shrink-0 text-primary" aria-hidden="true" />
-		<h2 id={titleId} class="min-w-0 truncate text-base font-semibold">
-			{jobs
-				? m.nav_adminJobs()
-				: conversations
+		<div class="min-w-0">
+			<h2 id={titleId} class="min-w-0 truncate text-base font-semibold">
+				{conversations
 					? m.assistant_chat_history()
 					: conversationId
 						? m.assistant_chat_saved()
 						: m.assistant_help_title()}
-		</h2>
+			</h2>
+			{#if workspaceLabel}<p class="text-xs wrap-anywhere text-muted-foreground">
+					<bdi>{workspaceLabel}</bdi>
+				</p>{/if}
+		</div>
 		<div class="ms-auto flex">
-			{#if status?.toolsEnabled && !conversations}
-				<Button
-					variant="ghost"
-					size="icon"
-					class="size-11"
-					disabled={pending}
-					aria-label={jobs ? m.assistant_chat_back() : m.nav_adminJobs()}
-					title={jobs ? m.assistant_chat_back() : m.nav_adminJobs()}
-					onclick={() => (jobs = !jobs)}
-				>
-					{#if jobs}<ArrowLeft />{:else}<Clock3 />{/if}
-				</Button>
-			{/if}
-			{#if status?.historyEnabled && !jobs}
+			{#if status?.historyEnabled}
 				<Button
 					variant="ghost"
 					size="icon"
@@ -436,10 +400,8 @@
 			{/if}
 		</div>
 	</header>
-	{#if jobs && visible && status?.toolsEnabled}
-		<AssistantJobs {verify} canAct={status.actionsEnabled} />
-	{:else if conversations}
-		<AssistantConversations current={conversationId} {verify} select={selectChat} />
+	{#if conversations}
+		<AssistantConversations {workspace} current={conversationId} {verify} select={selectChat} />
 	{:else}
 		{#if status?.models}
 			<div class="flex min-w-0 shrink-0 items-center gap-2">
@@ -466,9 +428,15 @@
 					{/each}
 				</select>
 				<span class="shrink-0 text-xs text-muted-foreground tabular-nums">
-					{m.assistant_chat_usage({ used: usedToday ?? status.usedToday, limit: status.userLimit })}
+					{m.assistant_chat_usage({
+						used: usedToday ?? status.usedToday,
+						limit: userLimit ?? status.userLimit
+					})}
 				</span>
 			</div>
+			{#if sharedLimitReached ?? status.sharedLimitReached}
+				<p class="text-sm text-muted-foreground" role="status">{m.assistant_shared_limit()}</p>
+			{/if}
 			<ModelCostWarning model={choices[modelIndex]?.model} />
 			{#if failure && !last}<p role="alert" class="text-destructive">{failure}</p>{/if}
 		{/if}

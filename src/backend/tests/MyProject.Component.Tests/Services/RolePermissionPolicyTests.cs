@@ -11,7 +11,11 @@ public class RolePermissionPolicyTests
         var grants = RolePermissionPolicy.EffectiveForWorkspace(
             [.. AppPermissions.All, AppPermissions.Wildcard, "ROLES.VIEW", "legacy.permission", null]);
 
-        Assert.True(grants.SetEquals([AppPermissions.Roles.View, AppPermissions.Assistant.Use]));
+        Assert.True(grants.SetEquals(
+        [
+            AppPermissions.Roles.View, AppPermissions.Assistant.Use, AppPermissions.Assistant.History,
+            AppPermissions.Assistant.PersonalKeys, AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted
+        ]));
     }
 
     [Fact]
@@ -27,12 +31,12 @@ public class RolePermissionPolicyTests
     }
 
     [Fact]
-    public void Effective_PlatformRole_KeepsPlatformAndTenantPermissions()
+    public void Effective_PlatformRole_DropsTenantPermissions()
     {
         var effective = RolePermissionPolicy.Effective(RoleScope.Platform,
             [AppPermissions.Jobs.Manage, AppPermissions.Users.View]);
 
-        Assert.Equal([AppPermissions.Jobs.Manage, AppPermissions.Users.View], effective);
+        Assert.Equal([AppPermissions.Jobs.Manage], effective);
     }
 
     [Theory]
@@ -45,16 +49,16 @@ public class RolePermissionPolicyTests
         var effective = RolePermissionPolicy.Effective(scope,
             [AppPermissions.Users.View, "legacy.permission", AppPermissions.Wildcard, "USERS.VIEW", "", null]);
 
-        Assert.Equal([AppPermissions.Users.View], effective);
+        Assert.Equal(scope == RoleScope.Platform ? [] : new[] { AppPermissions.Users.View }, effective);
     }
 
     [Fact]
-    public void Effective_UndefinedScope_FailsClosedToTenant()
+    public void Effective_UndefinedScope_FailsClosed()
     {
         var effective = RolePermissionPolicy.Effective((RoleScope)99,
             [AppPermissions.Users.View, AppPermissions.Jobs.View]);
 
-        Assert.Equal([AppPermissions.Users.View], effective);
+        Assert.Empty(effective);
     }
 
     [Fact]

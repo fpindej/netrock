@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { User } from '#lib/types';
 import { Permissions } from '#lib/utils/permissions.ts';
-import { adminRoutes, getAdminSectionLanding, getAdminSections, type AdminSection } from './routes';
+import { adminRoutes, getAdminSections, type AdminSection } from './routes';
 
 /** Creates a minimal User object holding the given permissions. */
 function makeUser(permissions: string[]): User {
@@ -26,8 +26,8 @@ function makeUser(permissions: string[]): User {
  */
 const ALL_PERMISSIONS = Object.values(Permissions).flatMap((group) => Object.values(group));
 
-/** The default permissions of the built-in Admin role (`AppRoles.Definitions`). */
-const ADMIN_DEFAULT_PERMISSIONS = [
+/** Example explicitly delegated platform account administrator. */
+const ACCOUNT_ADMIN_PERMISSIONS = [
 	Permissions.Users.View,
 	Permissions.Users.Manage,
 	Permissions.Users.AssignRoles,
@@ -72,10 +72,10 @@ const BACKEND_PERMISSION_SCOPES = parsePermissionScopes(
 
 describe('adminRoutes scopes', () => {
 	it('lists users and roles under Administration and jobs and OAuth providers under Platform', () => {
-		expect(adminRoutes.users.scope).toBe('Tenant');
-		expect(adminRoutes.roles.scope).toBe('Tenant');
-		expect(adminRoutes.jobs.scope).toBe('Platform');
-		expect(adminRoutes.oauthProviders.scope).toBe('Platform');
+		expect(adminRoutes.users.group).toBe('Accounts');
+		expect(adminRoutes.roles.group).toBe('Accounts');
+		expect(adminRoutes.jobs.group).toBe('Platform');
+		expect(adminRoutes.oauthProviders.group).toBe('Platform');
 	});
 
 	it('finds the backend scope of every permission the frontend knows', () => {
@@ -83,20 +83,20 @@ describe('adminRoutes scopes', () => {
 		expect(
 			ALL_PERMISSIONS.filter((permission) => !BACKEND_PERMISSION_SCOPES.has(permission))
 		).toEqual([]);
-		expect(BACKEND_PERMISSION_SCOPES.get(Permissions.Users.View)).toBe('Tenant');
+		expect(BACKEND_PERMISSION_SCOPES.get(Permissions.Users.View)).toBe('Platform');
 		expect(BACKEND_PERMISSION_SCOPES.get(Permissions.Jobs.View)).toBe('Platform');
 		expect(BACKEND_PERMISSION_SCOPES.has('*')).toBe(false);
 	});
 
 	it.each(Object.entries(adminRoutes))(
-		'lists the %s page under the scope the backend declares for its permission',
+		'restricts the %s page to a backend platform permission',
 		(_page, route) => {
 			const backendScope = BACKEND_PERMISSION_SCOPES.get(route.permission);
 			expect(
 				backendScope,
 				`no [PermissionScope] class in AppPermissions.cs declares "${route.permission}"`
 			).toBeDefined();
-			expect(route.scope).toBe(backendScope);
+			expect(backendScope).toBe('Platform');
 		}
 	);
 });
@@ -104,20 +104,21 @@ describe('adminRoutes scopes', () => {
 describe('getAdminSections', () => {
 	it('shows a user with every permission both sections in the study order, Administration first', () => {
 		const expected: AdminSection[] = [
-			{ scope: 'Tenant', pages: ['users', 'roles'] },
-			{ scope: 'Platform', pages: ['jobs', 'audit', 'oauthProviders', 'assistant'] }
+			{ group: 'Accounts', pages: ['users', 'roles'] },
+			{ group: 'Platform', pages: ['jobs', 'audit', 'oauthProviders', 'workspaces', 'assistant'] }
 		];
 		expect(getAdminSections(makeUser(ALL_PERMISSIONS))).toEqual(expected);
 	});
 
-	it('lists the audit log under Platform only for audit.view, never for users.view', () => {
-		expect(getAdminSections(makeUser(['users.view', 'users.view_pii', 'roles.view']))).toEqual([
-			{ scope: 'Tenant', pages: ['users', 'roles'] }
-		]);
+	it('lists the audit log under Platform only for audit.view, never for platform.users.view', () => {
+		expect(
+			getAdminSections(
+				makeUser(['platform.users.view', 'platform.users.view_pii', 'platform.roles.view'])
+			)
+		).toEqual([{ group: 'Accounts', pages: ['users', 'roles'] }]);
 		expect(getAdminSections(makeUser(['audit.view']))).toEqual([
-			{ scope: 'Platform', pages: ['audit'] }
+			{ group: 'Platform', pages: ['audit'] }
 		]);
-		expect(getAdminSectionLanding(makeUser(['audit.view']), 'Platform')).toBe('audit');
 	});
 
 	it('lists every registry page exactly once, in the section its scope names', () => {
@@ -128,26 +129,26 @@ describe('getAdminSections', () => {
 		expect(new Set(listed).size).toBe(listed.length);
 		for (const section of sections) {
 			for (const page of section.pages) {
-				expect(adminRoutes[page].scope).toBe(section.scope);
+				expect(adminRoutes[page].group).toBe(section.group);
 			}
 		}
 	});
 
-	it('shows the Admin role defaults only the Administration section', () => {
-		const expected: AdminSection[] = [{ scope: 'Tenant', pages: ['users', 'roles'] }];
-		expect(getAdminSections(makeUser(ADMIN_DEFAULT_PERMISSIONS))).toEqual(expected);
+	it('shows account administrators only the Administration section', () => {
+		const expected: AdminSection[] = [{ group: 'Accounts', pages: ['users', 'roles'] }];
+		expect(getAdminSections(makeUser(ACCOUNT_ADMIN_PERMISSIONS))).toEqual(expected);
 	});
 
 	it('shows a user with only platform permissions only the Platform section', () => {
-		const expected: AdminSection[] = [{ scope: 'Platform', pages: ['jobs', 'oauthProviders'] }];
+		const expected: AdminSection[] = [{ group: 'Platform', pages: ['jobs', 'oauthProviders'] }];
 		const user = makeUser([Permissions.Jobs.View, Permissions.OAuthProviders.View]);
 		expect(getAdminSections(user)).toEqual(expected);
 	});
 
 	it('lists only the pages the user may open within a section', () => {
 		const expected: AdminSection[] = [
-			{ scope: 'Tenant', pages: ['roles'] },
-			{ scope: 'Platform', pages: ['oauthProviders'] }
+			{ group: 'Accounts', pages: ['roles'] },
+			{ group: 'Platform', pages: ['oauthProviders'] }
 		];
 		const user = makeUser([Permissions.Roles.View, Permissions.OAuthProviders.View]);
 		expect(getAdminSections(user)).toEqual(expected);
@@ -155,7 +156,10 @@ describe('getAdminSections', () => {
 
 	it('keeps the section order when only later pages are visible', () => {
 		const user = makeUser([Permissions.Jobs.View, Permissions.Roles.View]);
-		expect(getAdminSections(user).map((section) => section.scope)).toEqual(['Tenant', 'Platform']);
+		expect(getAdminSections(user).map((section) => section.group)).toEqual([
+			'Accounts',
+			'Platform'
+		]);
 	});
 
 	it('gates each page on its view permission, not on manage permissions', () => {
@@ -172,6 +176,10 @@ describe('getAdminSections', () => {
 		expect(getAdminSections(makeUser([]))).toEqual([]);
 	});
 
+	it('hides account administration from legacy administrators', () => {
+		expect(getAdminSections(makeUser(['users.view', 'roles.view', 'users.manage']))).toEqual([]);
+	});
+
 	it('returns no section for a literal * permission', () => {
 		expect(getAdminSections(makeUser(['*']))).toEqual([]);
 	});
@@ -179,45 +187,5 @@ describe('getAdminSections', () => {
 	it('returns no section without a user', () => {
 		expect(getAdminSections(null)).toEqual([]);
 		expect(getAdminSections(undefined)).toEqual([]);
-	});
-});
-
-describe('getAdminSectionLanding', () => {
-	it('opens the first page of each section for a user with every permission', () => {
-		const user = makeUser(ALL_PERMISSIONS);
-		expect(getAdminSectionLanding(user, 'Tenant')).toBe('users');
-		expect(getAdminSectionLanding(user, 'Platform')).toBe('jobs');
-	});
-
-	it('skips pages the user may not open', () => {
-		const user = makeUser([Permissions.Roles.View, Permissions.OAuthProviders.View]);
-		expect(getAdminSectionLanding(user, 'Tenant')).toBe('roles');
-		expect(getAdminSectionLanding(user, 'Platform')).toBe('oauthProviders');
-	});
-
-	it('links the Admin role defaults to Administration only', () => {
-		const user = makeUser(ADMIN_DEFAULT_PERMISSIONS);
-		expect(getAdminSectionLanding(user, 'Tenant')).toBe('users');
-		expect(getAdminSectionLanding(user, 'Platform')).toBeUndefined();
-	});
-
-	it('links a user with only platform permissions to Platform only', () => {
-		const user = makeUser([Permissions.Jobs.View]);
-		expect(getAdminSectionLanding(user, 'Tenant')).toBeUndefined();
-		expect(getAdminSectionLanding(user, 'Platform')).toBe('jobs');
-	});
-
-	it('agrees with the section the sidebar shows', () => {
-		const user = makeUser([Permissions.Users.View, Permissions.OAuthProviders.View]);
-		for (const section of getAdminSections(user)) {
-			expect(getAdminSectionLanding(user, section.scope)).toBe(section.pages[0]);
-		}
-	});
-
-	it('links no section without a user or admin permissions', () => {
-		for (const user of [null, undefined, makeUser([]), makeUser(['*'])]) {
-			expect(getAdminSectionLanding(user, 'Tenant')).toBeUndefined();
-			expect(getAdminSectionLanding(user, 'Platform')).toBeUndefined();
-		}
 	});
 });

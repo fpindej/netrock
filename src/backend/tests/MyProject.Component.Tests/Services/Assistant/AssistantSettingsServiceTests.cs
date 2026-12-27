@@ -6,7 +6,6 @@ using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Assistant.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
@@ -37,10 +36,13 @@ public class AssistantSettingsServiceTests : IDisposable
     private readonly ISecretEncryptionService _encryption = new AesGcmEncryptionService(
         MsOptions.Create(new ExternalAuthOptions { EncryptionKey = new string('x', 32) }), "assistant-provider-encryption"u8);
     private readonly AssistantConnection _connection = new();
+    private readonly AccountRequest _account;
 
     public AssistantSettingsServiceTests()
     {
-        _tenant.Current.Returns(TenantScope.SingleTenant);
+        _account = new AccountRequest(_tenant, _user);
+        // A platform request: no tenant scope. Workspace reservations are covered against PostgreSQL.
+        _tenant.Current.Returns(default(TenantScope));
         _user.UserId.Returns(_callerId);
     }
 
@@ -54,7 +56,14 @@ public class AssistantSettingsServiceTests : IDisposable
 
     private AssistantSettingsService CreateSut(AssistantOptions? options = null, MyProjectDbContext? dbContext = null) =>
         new(dbContext ?? _dbContext, MsOptions.Create(options ?? Configured), _auditService, _timeProvider,
-            _connection, _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance);
+            _connection, _encryption, _cache, _tenant, NullLogger<AssistantSettingsService>.Instance);
+
+    /// <summary>Binds the connection a reservation would bind, so the in-flight check can be observed.</summary>
+    private async Task BindCurrentConnectionAsync()
+    {
+        _dbContext.ChangeTracker.Clear();
+        _connection.Revision = (await _dbContext.Set<AssistantSetting>().AsNoTracking().SingleAsync()).ConnectionRevision;
+    }
 
     [Fact]
     public async Task Get_NoStoredSwitch_IsOffByDefault()
@@ -213,14 +222,17 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.NotNull(row.EncryptedKey);
         Assert.DoesNotContain(replacement, row.EncryptedKey);
         Assert.DoesNotContain(replacement, JsonSerializer.Serialize(await sut.GetAsync(CancellationToken.None)));
-        Assert.True((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
-        Assert.Equal(replacement, _connection.Settings?.ApiKey);
+        Assert.Equal(replacement, JsonSerializer.Deserialize<JsonElement>(_encryption.Decrypt(row.EncryptedKey))
+            .GetProperty("Key").GetString());
+        await BindCurrentConnectionAsync();
+        Assert.True(await sut.IsTurnedOnAsync(CancellationToken.None));
 
         var revoke = new AssistantConfigurationInput { Revision = await RevisionAsync(), Revoke = true };
         Assert.True((await sut.ConfigureAsync(_callerId, revoke, CancellationToken.None)).IsSuccess);
+        row = await _dbContext.Set<AssistantSetting>().AsNoTracking().SingleAsync();
         Assert.Null(row.EncryptedKey);
+        Assert.NotNull(row.Destination);
         Assert.False(await sut.IsTurnedOnAsync(CancellationToken.None));
-        Assert.False((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
         Assert.Equal(AssistantAvailability.NotConfigured, (await sut.GetAsync(CancellationToken.None)).Availability);
         foreach (var call in _auditService.ReceivedCalls())
         {
@@ -247,9 +259,6 @@ public class AssistantSettingsServiceTests : IDisposable
         }
     };
 
-    private static AssistantQuestionInput Question(string provider, string model) =>
-        new("Help", "en", null) { Provider = provider, Model = model };
-
     private async Task SelectAsync(AssistantSettingsService sut, string provider, string model, string? key = null)
     {
         var selection = new AssistantConfigurationInput
@@ -270,56 +279,6 @@ public class AssistantSettingsServiceTests : IDisposable
         }
     }
 
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task ModelPermissions_FilterBothCatalogsAndBlockDirectReservationsBeforeCharging(bool premium, bool restricted)
-    {
-        var sut = CreateSut(MultiProvider(personal: true));
-        _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
-        _user.HasPermission(AppPermissions.Assistant.PersonalKeys).Returns(true);
-        _user.HasPermission(AppPermissions.Assistant.Premium).Returns(true);
-        _user.HasPermission(AppPermissions.Assistant.Restricted).Returns(true);
-        await SelectAsync(sut, "Gateway", "both", "gateway-key");
-        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
-
-        // Warm the credential cache as an unrestricted caller, then narrow the grants.
-        Assert.Equal("both", (await sut.GetStatusAsync(default)).Model);
-        _user.HasPermission(AppPermissions.Assistant.Premium).Returns(premium);
-        _user.HasPermission(AppPermissions.Assistant.Restricted).Returns(restricted);
-        var status = await sut.GetStatusAsync(default);
-        var allowed = new List<string> { "standard" };
-        if (premium) allowed.Add("premium");
-        if (restricted) allowed.Add("restricted");
-        if (premium && restricted) allowed.Add("both");
-        Assert.Equal(allowed, status.Models!["Gateway"]);
-        Assert.Equal(allowed, status.PersonalModels!["Gateway"]);
-        Assert.Equal(premium && restricted ? "both" : "standard", status.Model);
-
-        foreach (var model in new[] { "standard", "premium", "restricted", "both", "STANDARD", "unknown" }.Except(allowed))
-        {
-            var result = await sut.ReserveAsync(Question("Gateway", model), default);
-            Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
-            Assert.Null(_connection.Settings);
-        }
-        if (!premium || !restricted)
-        {
-            Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(default)).Error);
-        }
-        Assert.Empty(await _dbContext.Set<AssistantUsage>().ToListAsync());
-
-        foreach (var model in allowed)
-        {
-            Assert.True((await sut.ReserveAsync(Question("Gateway", model), default)).IsSuccess);
-            Assert.Equal(model, _connection.Settings?.Model);
-            Assert.Equal("OpenAI", _connection.Settings?.Protocol);
-        }
-        Assert.Equal(allowed.Count, (await sut.GetStatusAsync(default)).UsedToday);
-        Assert.Equal(allowed.Count, (await sut.GetAsync(default)).Configuration!.UsedToday);
-    }
-
     [Fact]
     public async Task RevokeOtherProvider_LeavesDefaultUnchangedAndSuppressesEnvironmentFallback()
     {
@@ -335,9 +294,7 @@ public class AssistantSettingsServiceTests : IDisposable
         var after = (await sut.GetAsync(default)).Configuration!;
         Assert.Equal("Gateway", after.Provider);
         Assert.Equal(["Gateway"], after.KeyProviders!);
-        Assert.False((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
-        Assert.True((await sut.ReserveAsync(default)).IsSuccess);
-        Assert.Equal("gateway-secret", _connection.Settings?.ApiKey);
+        Assert.False(after.CanRestoreEnvironmentKey);
     }
 
     [Fact]
@@ -352,82 +309,18 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.NotNull(stored.OtherConnections);
         Assert.DoesNotContain("operator-override", stored.OtherConnections);
         Assert.DoesNotContain("gateway-secret", stored.EncryptedKey!);
-        var status = await sut.GetStatusAsync(default);
-        Assert.Equal("Gateway", status.Provider);
-        Assert.Equal(2, status.Models!.Count);
-        Assert.True((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
-        Assert.Equal("operator-override", _connection.Settings?.ApiKey);
+        Assert.Equal(["Default", "Gateway"], (await sut.GetAsync(default)).Configuration!.KeyProviders!);
 
+        // Revoke the Default credential while Default is the selected provider.
         await SelectAsync(sut, "Default", "standard");
-        Assert.True((await sut.ReserveAsync(Question("Gateway", "standard"), default)).IsSuccess);
-        Assert.Equal("gateway-secret", _connection.Settings?.ApiKey);
-        Assert.Equal("Gateway", _connection.Provider);
-        Assert.True((await sut.ReserveAsync(default)).IsSuccess);
-        Assert.Equal("operator-override", _connection.Settings?.ApiKey);
-
         var revoke = new AssistantConfigurationInput { Revision = await RevisionAsync(), Revoke = true };
         Assert.True((await sut.ConfigureAsync(_callerId, revoke, default)).IsSuccess);
         await SelectAsync(sut, "Gateway", "standard");
         await SelectAsync(sut, "Default", "standard");
         _dbContext.ChangeTracker.Clear();
-        var after = await sut.GetStatusAsync(default);
-        Assert.Equal("Gateway", after.Provider);
-        Assert.DoesNotContain("Default", after.Models!.Keys);
-        Assert.True((await sut.GetAsync(default)).Configuration!.CanRestoreEnvironmentKey);
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(Question("Default", "standard"), default)).Error);
-        Assert.Null(_connection.Settings);
-        Assert.True((await sut.ReserveAsync(Question("Gateway", "standard"), default)).IsSuccess);
-        Assert.Equal("gateway-secret", _connection.Settings?.ApiKey);
-        Assert.Equal(4, (await sut.GetStatusAsync(default)).UsedToday);
-    }
-
-    [Theory]
-    [InlineData("https://changed.test", "OpenAI")]
-    [InlineData("https://gateway.test", "Anthropic")]
-    public async Task RetainedKey_ChangedDestinationOrProtocol_InvalidatesCachedStatusAndReservation(string url, string protocol)
-    {
-        var options = MultiProvider();
-        var sut = CreateSut(options);
-        await SelectAsync(sut, "Gateway", "standard", "gateway-secret");
-        await SelectAsync(sut, "Default", "standard");
-        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
-        Assert.Contains("Gateway", (await sut.GetStatusAsync(default)).Models!.Keys);
-
-        options.Providers["Gateway"] = new AssistantDestination { BaseUrl = url, Protocol = protocol, Models = ["standard"] };
-
-        Assert.DoesNotContain("Gateway", (await sut.GetStatusAsync(default)).Models!.Keys);
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(Question("Gateway", "standard"), default)).Error);
-        Assert.Null(_connection.Settings);
-        Assert.Empty(await _dbContext.Set<AssistantUsage>().ToListAsync());
-    }
-
-    [Fact]
-    public async Task PersonalKey_StaleOrRevokedRevision_NeverFallsBackToDeploymentOrCharges()
-    {
-        var options = MsOptions.Create(MultiProvider(personal: true));
-        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, options, _encryption, _auditService);
-        var sut = new AssistantSettingsService(_dbContext, options, _auditService, _timeProvider, _connection,
-            _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance, personal);
-        _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
-        _user.HasPermission(AppPermissions.Assistant.PersonalKeys).Returns(true);
-        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
-        Assert.True((await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
-        var revision = (await _dbContext.Set<AssistantPersonalKey>().SingleAsync()).Revision;
-        var request = Question("Default", "standard") with { PersonalKeyRevision = revision };
-        var stale = request with { PersonalKeyRevision = Guid.NewGuid() };
-
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(stale, default)).Error);
-        Assert.Null(_connection.Settings);
-        Assert.Empty(await _dbContext.Set<AssistantUsage>().ToListAsync());
-        Assert.True((await sut.ReserveAsync(request, default)).IsSuccess);
-        Assert.Equal("private-key", _connection.Settings?.ApiKey);
-        Assert.True((await personal.RevokeAsync(revision, default)).IsSuccess);
-        Assert.False(await sut.IsTurnedOnAsync(default));
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(request, default)).Error);
-        Assert.Null(_connection.Settings);
-        Assert.Equal(1, (await sut.GetStatusAsync(default)).UsedToday);
-        Assert.True((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
-        Assert.Equal("environment-only", _connection.Settings?.ApiKey);
+        var after = (await sut.GetAsync(default)).Configuration!;
+        Assert.Equal(["Gateway"], after.KeyProviders!);
+        Assert.True(after.CanRestoreEnvironmentKey);
     }
 
     private (AssistantSettingsService Sut, AssistantPersonalKeyService Personal) PersonalOnly(bool? allow, bool optIn = false)
@@ -439,9 +332,9 @@ public class AssistantSettingsServiceTests : IDisposable
             AllowPersonalKeyOptIn = optIn,
             Model = "standard"
         });
-        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, options, _encryption, _auditService);
+        var personal = new AssistantPersonalKeyService(_dbContext, _user, _tenant, _account.Accessor, options, _encryption, _auditService);
         var sut = new AssistantSettingsService(_dbContext, options, _auditService, _timeProvider, _connection,
-            _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance, personal);
+            _encryption, _cache, _tenant, NullLogger<AssistantSettingsService>.Instance, personal);
         _user.HasPermission(AppPermissions.Assistant.Use).Returns(true);
         _user.HasPermission(AppPermissions.Assistant.PersonalKeys).Returns(true);
         return (sut, personal);
@@ -465,43 +358,11 @@ public class AssistantSettingsServiceTests : IDisposable
             Model = "standard"
         });
         Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
-        Assert.True((await sut.ReserveAsync(Question("Default", "standard"), default)).IsSuccess);
+        await BindCurrentConnectionAsync();
         Assert.True(await sut.IsTurnedOnAsync(default));
 
         Assert.True((await SetPersonalKeysAsync(sut, false)).IsSuccess);
         Assert.False(await sut.IsTurnedOnAsync(default));
-    }
-
-    [Fact]
-    public async Task PersonalKeysSwitch_RapidOffOn_StopsInFlightPersonalAnswerAndAuditsWithoutSecrets()
-    {
-        var (sut, personal) = PersonalOnly(true);
-        Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
-        Assert.True((await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
-        var revision = (await _dbContext.Set<AssistantPersonalKey>().SingleAsync()).Revision;
-        var request = Question("Default", "standard") with { PersonalKeyRevision = revision };
-        Assert.True((await sut.ReserveAsync(request, default)).IsSuccess);
-        Assert.True(await sut.IsTurnedOnAsync(default));
-
-        Assert.True((await SetPersonalKeysAsync(sut, false)).IsSuccess);
-        Assert.False(await sut.IsTurnedOnAsync(default));
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(request, default)).Error);
-        Assert.False((await sut.GetStatusAsync(default)).IsAvailable);
-        Assert.Single(await _dbContext.Set<AssistantPersonalKey>().ToListAsync());
-
-        Assert.True((await SetPersonalKeysAsync(sut, true)).IsSuccess);
-        Assert.False(await sut.IsTurnedOnAsync(default));
-        Assert.True((await sut.ReserveAsync(request, default)).IsSuccess);
-        Assert.True(await sut.IsTurnedOnAsync(default));
-        Assert.Equal("private-key", _connection.Settings?.ApiKey);
-
-        var audits = _auditService.ReceivedCalls()
-            .Where(call => Equals(call.GetArguments()[0], AuditActions.AdminConfigureAssistant))
-            .Select(call => call.GetArguments()[4]?.ToString() ?? string.Empty).ToList();
-        Assert.Equal(2, audits.Count);
-        Assert.Contains("\"personalKeys\":\"disabled\"", audits[0]);
-        Assert.Contains("\"personalKeys\":\"enabled\"", audits[1]);
-        Assert.All(audits, metadata => Assert.DoesNotContain("private-key", metadata));
     }
 
     [Theory]
@@ -509,11 +370,12 @@ public class AssistantSettingsServiceTests : IDisposable
     [InlineData(null, false)]
     public async Task PersonalKeysSwitch_StoredOnNeverOverridesServerPolicy(bool? allow, bool optIn)
     {
-        var (allowed, saved) = PersonalOnly(true);
+        var (allowed, _) = PersonalOnly(true);
         Assert.True((await allowed.SetEnabledAsync(_callerId, true, default)).IsSuccess);
         Assert.True((await SetPersonalKeysAsync(allowed, true)).IsSuccess);
-        Assert.True((await saved.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
-        var revision = (await _dbContext.Set<AssistantPersonalKey>().SingleAsync()).Revision;
+        var revision = Guid.NewGuid();
+        _dbContext.Add(new AssistantPersonalKey { UserId = _callerId, Provider = "Default", Revision = revision, EncryptedKey = "sealed" });
+        await _dbContext.SaveChangesAsync();
         Assert.True((await _dbContext.Set<AssistantSetting>().SingleAsync()).PersonalKeysEnabled);
         var (sut, personal) = PersonalOnly(allow, optIn);
 
@@ -521,31 +383,23 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.False(settings.Configuration!.PersonalKeysEnabled);
         Assert.False(settings.Configuration.CanEnablePersonalKeys);
         Assert.Equal(AssistantAvailability.NotConfigured, settings.Availability);
-        Assert.False((await sut.GetStatusAsync(default)).IsAvailable);
-        Assert.False((await personal.ListAsync(default)).Value.Allowed);
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable,
-            (await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).Error);
+        Assert.False((await _account.RunAsync(() => personal.ListAsync(default))).Value.Allowed);
         Assert.Equal(ErrorMessages.Assistant.InvalidConfiguration, (await SetPersonalKeysAsync(sut, true)).Error);
-        Assert.Null(await personal.ResolveAsync("Default", "standard", revision, default));
-        Assert.False(await personal.IsCurrentAsync("Default", revision, default));
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable,
-            (await sut.ReserveAsync(Question("Default", "standard") with { PersonalKeyRevision = revision }, default)).Error);
-        Assert.True((await personal.RevokeAsync(revision, default)).IsSuccess);
+        Assert.True((await _account.RunAsync(() => personal.RevokeAsync(revision, default))).IsSuccess);
     }
 
     [Fact]
     public async Task PersonalKeysSwitch_UnsetWithOptIn_StartsOffAndAllowsPersonalOnlyEnable()
     {
-        var (sut, personal) = PersonalOnly(null, optIn: true);
+        var (sut, _) = PersonalOnly(null, optIn: true);
         Assert.Equal(ErrorMessages.Assistant.NotConfigured, (await sut.SetEnabledAsync(_callerId, true, default)).Error);
         Assert.False((await sut.GetAsync(default)).Configuration!.PersonalKeysEnabled);
 
         Assert.True((await SetPersonalKeysAsync(sut, true)).IsSuccess);
         Assert.True((await sut.SetEnabledAsync(_callerId, true, default)).IsSuccess);
-        Assert.True((await personal.SaveAsync("Default", "private-key", Guid.Empty, default)).IsSuccess);
-        var models = (await sut.GetStatusAsync(default)).PersonalModels;
-        Assert.NotNull(models);
-        Assert.Equal(["standard"], models["Default"]);
+        var settings = await sut.GetAsync(default);
+        Assert.True(settings.Configuration!.PersonalKeysEnabled);
+        Assert.Equal(AssistantAvailability.Available, settings.Availability);
     }
 
     [Fact]
@@ -569,40 +423,78 @@ public class AssistantSettingsServiceTests : IDisposable
 
         var valid = new AssistantConfigurationInput { Revision = revision, Provider = "Gateway", Model = "approved" };
         Assert.True((await sut.ConfigureAsync(_callerId, valid, CancellationToken.None)).IsSuccess);
-        Assert.False((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
+        // The Default credential stays with Default: the newly selected Gateway has none until one is saved.
+        Assert.Equal(["Default"], (await sut.GetAsync(CancellationToken.None)).Configuration!.KeyProviders!);
         var rotate = new AssistantConfigurationInput { Revision = await RevisionAsync(), ApiKey = "gateway-only" };
         Assert.True((await sut.ConfigureAsync(_callerId, rotate, CancellationToken.None)).IsSuccess);
-        Assert.True((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
-        Assert.Equal("https://gateway.test", _connection.Settings?.BaseUrl);
-        Assert.Equal("approved", _connection.Settings?.Model);
-        Assert.Equal("gateway-only", _connection.Settings?.ApiKey);
-        options.Providers["Gateway"] = new AssistantDestination { BaseUrl = "https://changed.test", Models = ["approved"] };
-        Assert.False((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
+        _dbContext.ChangeTracker.Clear();
+        var row = await _dbContext.Set<AssistantSetting>().SingleAsync();
+        Assert.Equal(("Gateway", "approved", "https://gateway.test"), (row.Provider, row.Model, row.Destination));
+        var credential = JsonSerializer.Deserialize<JsonElement>(_encryption.Decrypt(row.EncryptedKey!));
+        Assert.Equal(("Gateway", "https://gateway.test", "gateway-only"), (credential.GetProperty("Provider").GetString(),
+            credential.GetProperty("Destination").GetString(), credential.GetProperty("Key").GetString()));
+    }
+
+    public static TheoryData<string> NonPlatformScopes => ["system", "tenant", "unresolved", "account"];
+
+    [Theory]
+    [InlineData("platform")]
+    [InlineData("account")]
+    [InlineData("unresolved")]
+    [InlineData("system")]
+    public async Task ReserveAndStatus_OutsideAWorkspace_AreUnavailableAndChargeNothing(string scope)
+    {
+        var sut = CreateSut();
+        await sut.SetEnabledAsync(_callerId, true, CancellationToken.None);
+        _tenant.Current.Returns(scope switch
+        {
+            "system" => TenantScope.System,
+            "account" => TenantScope.Account,
+            "platform" => TenantScope.Platform,
+            _ => default
+        });
+        var question = new AssistantQuestionInput("Help", "en", null) { Provider = "Default", Model = Configured.Model };
+
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await sut.ReserveAsync(question, CancellationToken.None)).Error);
+        Assert.Null(_connection.Settings);
+        Assert.False((await sut.GetStatusAsync(CancellationToken.None)).IsAvailable);
+        Assert.False(await _dbContext.Set<AssistantUsage>().AnyAsync());
+    }
+
+    [Theory]
+    [MemberData(nameof(NonPlatformScopes))]
+    public async Task ReserveConnectionTest_OutsidePlatformRequest_IsUnavailableAndReservesNothing(string scope)
+    {
+        var sut = CreateSut();
+        await sut.SetEnabledAsync(_callerId, true, CancellationToken.None);
+        _tenant.Current.Returns(scope switch
+        {
+            "system" => TenantScope.System,
+            "tenant" => TenantScope.ForTenant(Guid.NewGuid()),
+            "account" => TenantScope.Account,
+            "unresolved" => default,
+            _ => throw new ArgumentOutOfRangeException(nameof(scope))
+        });
+
+        var result = await sut.ReserveConnectionTestAsync(CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        Assert.Null(_connection.Settings);
+        Assert.False(await _dbContext.Set<AssistantUsage>().AnyAsync());
     }
 
     [Fact]
-    public async Task Reserve_BothDailyBudgetsAndScope_AreEnforcedBeforeDispatch()
+    public async Task ReserveConnectionTest_PlatformRequestWithoutPlatformAccess_IsUnavailableAndReservesNothing()
     {
         var sut = CreateSut();
-        var limits = new AssistantConfigurationInput { UserLimit = 1, DeploymentLimit = 2 };
-        Assert.True((await sut.ConfigureAsync(_callerId, limits, CancellationToken.None)).IsSuccess);
-        Assert.False((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
         await sut.SetEnabledAsync(_callerId, true, CancellationToken.None);
-        _tenant.Current.Returns(TenantScope.ForTenant(Guid.NewGuid()));
-        Assert.False((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
-        _tenant.Current.Returns(TenantScope.SingleTenant);
-        Assert.True((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
-        Assert.Equal(ErrorMessages.Assistant.QuotaExceeded, (await sut.ReserveAsync(CancellationToken.None)).Error);
-        _user.UserId.Returns(Guid.NewGuid());
-        Assert.True((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
-        _user.UserId.Returns(Guid.NewGuid());
-        Assert.Equal(ErrorMessages.Assistant.QuotaExceeded, (await sut.ReserveAsync(CancellationToken.None)).Error);
-        Assert.Equal(2, (await sut.GetAsync(CancellationToken.None)).Configuration?.UsedToday);
-        _timeProvider.Advance(TimeSpan.FromDays(1));
-        Assert.True((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
-        Assert.Equal(1, (await sut.GetAsync(CancellationToken.None)).Configuration?.UsedToday);
-        await _auditService.Received(3).LogAsync(AuditActions.AssistantUsage, userId: null, targetEntityType: Arg.Is<string?>(x => x == null),
-            metadata: Arg.Is<string>(s => s.Contains("requests") && !s.Contains(_callerId.ToString())));
+        _tenant.Current.Returns(TenantScope.Platform);
+
+        var result = await sut.ReserveConnectionTestAsync(CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        Assert.Null(_connection.Settings);
+        Assert.False(await _dbContext.Set<AssistantUsage>().AnyAsync());
     }
 
     [Fact]
@@ -612,50 +504,26 @@ public class AssistantSettingsServiceTests : IDisposable
         await sut.SetEnabledAsync(_callerId, true, default);
         await sut.ConfigureAsync(_callerId, new() { Revoke = true, Revision = await RevisionAsync() }, default);
         Assert.True((await sut.GetAsync(default)).Configuration?.CanRestoreEnvironmentKey);
-        Assert.False((await sut.GetStatusAsync(default)).IsAvailable);
+        Assert.Equal(AssistantAvailability.NotConfigured, (await sut.GetAsync(default)).Availability);
         var result = await sut.ConfigureAsync(_callerId, new() { UseEnvironmentKey = true, Revision = await RevisionAsync() }, default);
         Assert.True(result.IsSuccess);
-        Assert.True((await sut.GetStatusAsync(default)).IsAvailable);
-        Assert.True((await sut.ReserveAsync(default)).IsSuccess);
-        Assert.Equal(Configured.ApiKey, _connection.Settings?.ApiKey);
-    }
-
-    [Fact]
-    public async Task CopiedCiphertext_CannotBeUsedByAnotherProvider()
-    {
-        var options = new AssistantOptions
-        {
-            Enabled = true,
-            Model = "m",
-            Providers = new() { ["Other"] = new AssistantDestination { BaseUrl = "https://gateway.test", Models = ["m"] } }
-        };
-        var sut = CreateSut(options);
-        await sut.ConfigureAsync(_callerId, new() { ApiKey = "dummy" }, default);
-        await sut.SetEnabledAsync(_callerId, true, default);
+        _dbContext.ChangeTracker.Clear();
         var row = await _dbContext.Set<AssistantSetting>().SingleAsync();
-        row.Provider = "Other";
-        row.Destination = "https://gateway.test";
-        await _dbContext.SaveChangesAsync();
-        Assert.False((await sut.GetStatusAsync(default)).IsAvailable);
-        Assert.False((await sut.ReserveAsync(default)).IsSuccess);
+        Assert.Null(row.Destination);
+        Assert.Null(row.EncryptedKey);
+        Assert.Equal(AssistantAvailability.Available, (await sut.GetAsync(default)).Availability);
     }
 
     [Fact]
-    public async Task LimitsDoNotInterruptAnswer_ButRevokeCancelsIt()
+    public async Task LimitsDoNotInterruptAnswer_ButRevokeStopsIt()
     {
         var sut = CreateSut();
         await sut.SetEnabledAsync(_callerId, true, default);
-        var provider = new FakeAssistantProvider { WaitForCancellation = true };
-        var assistant = new AssistantService(sut, provider, _tenant, _timeProvider, NullLogger<AssistantService>.Instance);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var answer = assistant.AskAsync(new("Help", "en", null), timeout.Token);
-        await provider.Started.WaitAsync(timeout.Token);
-        await sut.ConfigureAsync(_callerId, new() { UserLimit = 5, Revision = await RevisionAsync() }, default);
+        await BindCurrentConnectionAsync();
+        Assert.True((await sut.ConfigureAsync(_callerId, new() { UserLimit = 5, Revision = await RevisionAsync() }, default)).IsSuccess);
         Assert.True(await sut.IsTurnedOnAsync(default));
-        await sut.ConfigureAsync(_callerId, new() { Revoke = true, Revision = await RevisionAsync() }, default);
-        _timeProvider.Advance(AssistantService.SwitchRecheckInterval);
-        Assert.Equal(ErrorMessages.Assistant.NotAvailable, (await answer).Error);
-        Assert.True(provider.WasCancelled);
+        Assert.True((await sut.ConfigureAsync(_callerId, new() { Revoke = true, Revision = await RevisionAsync() }, default)).IsSuccess);
+        Assert.False(await sut.IsTurnedOnAsync(default));
     }
 
     private sealed class SaveBarrier(int participants) : SaveChangesInterceptor
@@ -719,74 +587,4 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.Equal(results[1].IsSuccess, stored.Configuration!.PersonalKeysEnabled);
     }
 
-    [PostgresFact]
-    public async Task ConcurrentReservations_CannotExceedLimit_AndDeletionRemovesOnlyPersonalUsage()
-    {
-        await using var database = await IdentityPostgresDatabase.CreateAsync();
-        await using var reader = database.CreateContext();
-        reader.Users.Add(new ApplicationUser { Id = _callerId });
-        await reader.SaveChangesAsync();
-        var sut = CreateSut(dbContext: reader);
-        await sut.ConfigureAsync(_callerId, new() { UserLimit = 2, DeploymentLimit = 2 }, default);
-        await sut.SetEnabledAsync(_callerId, true, default);
-        var barrier = new SaveBarrier(8);
-        async Task<Result> Reserve()
-        {
-            await using var db = database.CreateContext(barrier);
-            var service = new AssistantSettingsService(db, MsOptions.Create(Configured), _auditService, _timeProvider,
-                new AssistantConnection(), _encryption, _cache, _user, _tenant, NullLogger<AssistantSettingsService>.Instance);
-            return await service.ReserveAsync(default);
-        }
-
-        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Reserve()));
-        Assert.Equal(2, results.Count(r => r.IsSuccess));
-        Assert.All(results.Where(r => r.IsFailure), r => Assert.Equal(ErrorMessages.Assistant.QuotaExceeded, r.Error));
-        var counters = reader.Set<AssistantUsage>().AsNoTracking();
-        Assert.Equal(2, await counters.CountAsync(x => x.Requests == 2));
-        await reader.Users.Where(x => x.Id == _callerId).ExecuteDeleteAsync();
-        Assert.Equal(Guid.Empty, (await counters.SingleAsync()).Id);
-    }
-
-    private sealed class BusyCounters : SaveChangesInterceptor
-    {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
-            InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (eventData.Context?.ChangeTracker.Entries<AssistantUsage>().Any() == true)
-            {
-                throw new DbUpdateConcurrencyException();
-            }
-            return base.SavingChangesAsync(eventData, result, cancellationToken);
-        }
-    }
-
-    [Fact]
-    public async Task PersistentReservationContention_ReturnsRetryableConflictWithoutCharging()
-    {
-        await using var db = TestDbContextFactory.Create(null, new BusyCounters());
-        var sut = CreateSut(dbContext: db);
-        await sut.SetEnabledAsync(_callerId, true, default);
-        var result = await sut.ReserveAsync(default);
-        Assert.Equal(ErrorType.Conflict, result.ErrorType);
-        Assert.Equal(ErrorMessages.Assistant.ReservationConflict, result.Error);
-        Assert.Null(_connection.Settings);
-        Assert.Empty(await db.Set<AssistantUsage>().ToListAsync());
-    }
-
-    [Fact]
-    public async Task UsageAudit_OnlyRecordsMilestones()
-    {
-        var sut = CreateSut();
-        await sut.ConfigureAsync(_callerId, new() { UserLimit = 8, DeploymentLimit = 8 }, default);
-        await sut.SetEnabledAsync(_callerId, true, default);
-        for (var index = 0; index < 8; index++)
-        {
-            Assert.True((await sut.ReserveAsync(default)).IsSuccess);
-        }
-
-        var totals = _auditService.ReceivedCalls()
-            .Where(call => Equals(call.GetArguments()[0], AuditActions.AssistantUsage))
-            .Select(call => JsonSerializer.Deserialize<JsonElement>((string)call.GetArguments()[4]!).GetProperty("requests").GetInt32());
-        Assert.Equal([1, 4, 8], totals);
-    }
 }

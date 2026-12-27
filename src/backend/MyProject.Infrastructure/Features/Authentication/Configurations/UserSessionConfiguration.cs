@@ -17,6 +17,8 @@ internal sealed class UserSessionConfiguration : IEntityTypeConfiguration<UserSe
         {
             table.HasCheckConstraint("CK_Session_Id", """("Id" <> '00000000-0000-0000-0000-000000000000')""");
             table.HasCheckConstraint("CK_Session_Expiry", """("ExpiresAt" > "CreatedAt")""");
+            table.HasCheckConstraint("CK_Session_VerifiedSignIn",
+                """("VerifiedSignInAt" IS NULL OR "VerifiedSignInAt" <= "CreatedAt")""");
         });
 
         builder.HasKey(x => x.Id);

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using MyProject.Infrastructure.Caching.Extensions;
 using MyProject.Infrastructure.Cookies.Extensions;
 using MyProject.Infrastructure.Features.Admin.Extensions;
+using MyProject.Infrastructure.Features.Assistant.Conversion;
 using MyProject.Infrastructure.Features.Assistant.Extensions;
 using MyProject.Infrastructure.Features.Audit.Extensions;
 using MyProject.Infrastructure.Features.Avatar.Extensions;
@@ -31,6 +32,28 @@ Log.Logger = LoggerConfigurationExtensions.ConfigureMinimalLogging(environmentNa
 
 try
 {
+    if (args.Contains("--workspace-history", StringComparer.Ordinal))
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+        await WorkspaceHistoryCommand.RunAsync(WebApplication.CreateBuilder().Configuration, args, timeout.Token);
+        return;
+    }
+
+    if (args.Contains("--prepare-database", StringComparer.Ordinal))
+    {
+        if (args is not ["--prepare-database"])
+        {
+            throw new InvalidOperationException("Run --prepare-database alone. Supply database settings through configuration.");
+        }
+
+        // Do not register hosted services, HTTP endpoints, job workers or telemetry with owner credentials.
+        var preparation = WebApplication.CreateBuilder();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        await preparation.PrepareDatabaseAsync(timeout.Token);
+        Log.Information("Database preparation completed");
+        return;
+    }
+
     Log.Information("Starting web host");
     var builder = WebApplication.CreateBuilder(args);
 
@@ -260,6 +283,7 @@ try
 catch (Exception ex) when (ex is not HostAbortedException)
 {
     Log.Fatal(ex, "Host terminated unexpectedly");
+    Environment.ExitCode = 1;
 }
 finally
 {

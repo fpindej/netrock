@@ -26,7 +26,7 @@ public class TenantContextTests
 
         setter.SetScope(TenantScope.System);
 
-        Assert.Throws<InvalidOperationException>(() => setter.SetScope(TenantScope.SingleTenant));
+        Assert.Throws<InvalidOperationException>(() => setter.SetScope(TenantScope.Account));
         Assert.Equal(TenantScope.System, context.Current);
     }
 

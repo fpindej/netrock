@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using Hangfire;
@@ -22,8 +21,7 @@ namespace MyProject.Infrastructure.Features.Jobs.Services;
 /// Uses the DI-based <see cref="IRecurringJobManager"/> and <see cref="JobStorage"/>
 /// to query, trigger, pause, and remove recurring jobs.
 /// <para>
-/// Pause state is persisted to the database, the source of truth shared by every instance, and cached in a static
-/// dictionary that the job list reads. A mutation reads the persisted state and refreshes the cache from it.
+/// Pause state is read from the database shared by every instance. Mutations check it under the job lock.
 /// </para>
 /// <para>
 /// Pause, resume, removal and the re-registration of each job by a restore hold the per-job
@@ -51,12 +49,6 @@ internal sealed class JobManagementService(
     TimeProvider timeProvider) : IJobManagementService
 {
     /// <summary>
-    /// In-memory cache of paused job cron expressions, backed by the <c>hangfire.pausedjobs</c> table.
-    /// Thread-safe since Hangfire may run on multiple workers.
-    /// </summary>
-    internal static readonly ConcurrentDictionary<string, string> PausedJobCrons = new();
-
-    /// <summary>
     /// Cron expression that effectively pauses a job by scheduling it far in the future.
     /// Hangfire does not have a native pause; setting cron to "0 0 31 2 *" (Feb 31) ensures it never fires.
     /// </summary>
@@ -71,16 +63,17 @@ internal sealed class JobManagementService(
     private const string UnknownJobLabel = "(unknown)";
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<RecurringJobOutput>> GetRecurringJobsAsync()
+    public async Task<IReadOnlyList<RecurringJobOutput>> GetRecurringJobsAsync()
     {
         using var connection = jobStorage.GetConnection();
         var recurringJobs = connection.GetRecurringJobs();
 
+        var paused = await dbContext.PausedJobs.AsNoTracking().ToDictionaryAsync(p => p.JobId, p => p.OriginalCron);
         var retryLookupsLeft = MaxRetryLookups;
         var result = new List<RecurringJobOutput>(recurringJobs.Count);
         foreach (var job in recurringJobs)
         {
-            var isPaused = PausedJobCrons.TryGetValue(job.Id, out var pausedCron);
+            var isPaused = paused.TryGetValue(job.Id, out var pausedCron);
             var (outcome, nextRetryAt) = ReadLastRun(connection, job, ref retryLookupsLeft);
 
             result.Add(new RecurringJobOutput(
@@ -102,11 +95,11 @@ internal sealed class JobManagementService(
             ));
         }
 
-        return Task.FromResult<IReadOnlyList<RecurringJobOutput>>(result);
+        return result;
     }
 
     /// <inheritdoc />
-    public Task<Result<RecurringJobDetailOutput>> GetRecurringJobDetailAsync(string jobId)
+    public async Task<Result<RecurringJobDetailOutput>> GetRecurringJobDetailAsync(string jobId)
     {
         using var connection = jobStorage.GetConnection();
         var recurringJobs = connection.GetRecurringJobs();
@@ -114,10 +107,12 @@ internal sealed class JobManagementService(
 
         if (job is null)
         {
-            return Task.FromResult(Result<RecurringJobDetailOutput>.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound));
+            return Result<RecurringJobDetailOutput>.Failure(ErrorMessages.Jobs.NotFound, ErrorType.NotFound);
         }
 
-        var displayCron = PausedJobCrons.TryGetValue(job.Id, out var pausedCron) ? pausedCron : job.Cron;
+        var pausedCron = await dbContext.PausedJobs.AsNoTracking()
+            .Where(p => p.JobId == jobId).Select(p => p.OriginalCron).SingleOrDefaultAsync();
+        var displayCron = pausedCron ?? job.Cron;
 
         var retryLookupsLeft = MaxRetryLookups;
         var (outcome, nextRetryAt) = ReadLastRun(connection, job, ref retryLookupsLeft);
@@ -143,7 +138,7 @@ internal sealed class JobManagementService(
             ExecutionHistory: executionHistory
         );
 
-        return Task.FromResult(Result<RecurringJobDetailOutput>.Success(detail));
+        return Result<RecurringJobDetailOutput>.Success(detail);
     }
 
     /// <inheritdoc />
@@ -197,7 +192,6 @@ internal sealed class JobManagementService(
             await dbContext.SaveChangesAsync();
         }
 
-        PausedJobCrons.TryRemove(jobId, out _);
         logger.LogWarning("Removed recurring job '{JobId}'", job.Id);
         return Result.Success();
     }
@@ -228,8 +222,6 @@ internal sealed class JobManagementService(
             PausedAt = timeProvider.GetUtcNow().UtcDateTime
         });
         await dbContext.SaveChangesAsync();
-
-        PausedJobCrons[jobId] = job.Cron;
 
         // Audit first (LogAsync never throws): the pause is persisted and applied at the next startup, so it is
         // attributed even if the scheduler update below throws
@@ -264,7 +256,6 @@ internal sealed class JobManagementService(
         var originalCron = pausedJob.OriginalCron;
         dbContext.PausedJobs.Remove(pausedJob);
         await dbContext.SaveChangesAsync();
-        PausedJobCrons.TryRemove(jobId, out _);
 
         // Audit first (LogAsync never throws): the pause state is cleared, so the job is back on its schedule from the
         // next startup at the latest, and the resume is attributed even if the scheduler update below throws
@@ -345,25 +336,8 @@ internal sealed class JobManagementService(
                 authorityScope = AuditAuthorityScopes.Platform
             }));
 
-    /// <summary>
-    /// Reads the persisted pause state of a job and refreshes this process's cache from it, so a pause, resume or
-    /// removal made on another instance is seen here. Call it only while holding the job's mutation lock.
-    /// </summary>
-    /// <returns>The pause row, or <c>null</c> when the job is not paused.</returns>
-    private async Task<PausedJob?> LoadPauseStateAsync(string jobId)
-    {
-        var pausedJob = await dbContext.PausedJobs.FirstOrDefaultAsync(p => p.JobId == jobId);
-        if (pausedJob is null)
-        {
-            PausedJobCrons.TryRemove(jobId, out _);
-        }
-        else
-        {
-            PausedJobCrons[jobId] = pausedJob.OriginalCron;
-        }
-
-        return pausedJob;
-    }
+    private Task<PausedJob?> LoadPauseStateAsync(string jobId) =>
+        dbContext.PausedJobs.FirstOrDefaultAsync(p => p.JobId == jobId);
 
     // Log the scheduler or definition ID so request data never reaches the log.
     private RecurringJobDto? FindJob(string jobId)
@@ -456,8 +430,13 @@ internal sealed class JobManagementService(
         var monitoringApi = jobStorage.GetMonitoringApi();
         var history = new List<JobExecutionOutput>();
 
+        // Every recurring definition shares a dispatcher. Only its argument identifies the schedule.
+        bool Matches(Job? execution) =>
+            job.Job is { } definition && execution is { Args: [string id] } &&
+            execution.Type == definition.Type && execution.Method == definition.Method && id == job.Id;
+
         var succeededJobs = monitoringApi.SucceededJobs(0, 20);
-        foreach (var succeeded in succeededJobs.Where(s => s.Value.Job?.Type == job.Job?.Type))
+        foreach (var succeeded in succeededJobs.Where(s => Matches(s.Value.Job)))
         {
             history.Add(new JobExecutionOutput(
                 JobId: succeeded.Key,
@@ -473,7 +452,7 @@ internal sealed class JobManagementService(
         }
 
         var failedJobs = monitoringApi.FailedJobs(0, 20);
-        foreach (var failed in failedJobs.Where(f => f.Value.Job?.Type == job.Job?.Type))
+        foreach (var failed in failedJobs.Where(f => Matches(f.Value.Job)))
         {
             history.Add(new JobExecutionOutput(
                 JobId: failed.Key,

@@ -22,11 +22,11 @@ export interface RoleDropTarget {
 /** The drop targets of a dragged role, by where they show on the ladder. */
 export interface RoleDropTargets {
 	/**
-	 * "New level here" lines, by the index of the tenant level they sit above (the number of
-	 * tenant levels for the line just above No authority).
+	 * "New level here" lines, by the index of the platform level they sit above (the number of
+	 * platform levels for the line just above No authority).
 	 */
 	gaps: Map<number, RoleDropTarget>;
-	/** "Join this level" highlights, by tenant level index. */
+	/** "Join this level" highlights, by platform level index. */
 	levels: Map<number, RoleDropTarget>;
 	/** The No authority level, when the role can be dropped there. */
 	noAuthority?: RoleDropTarget;
@@ -42,7 +42,7 @@ export function isRoleDropPlace(option: RolePlacementOption): boolean {
 
 /**
  * Maps the places of a dragged role to the ladder the roles page renders from `roles`: a gap
- * (`Above`/`Below`) to the line between two tenant levels, a level (`SameAs`) to that level and
+ * (`Above`/`Below`) to the line between two platform levels, a level (`SameAs`) to that level and
  * `NoAuthority` to the No authority level. Locked places, the current place, the role's own level
  * and unknown placements get no target. `Above(level k)` and `Below(level k - 1)` name the same
  * gap; the first one in the list wins.
@@ -51,9 +51,9 @@ export function getRoleDropTargets(
 	options: RolePlacementOption[],
 	roles: AdminRole[]
 ): RoleDropTargets {
-	const { tenant, noAuthority } = getRoleLadderLevels(roles);
+	const { platform, noAuthority } = getRoleLadderLevels(roles);
 	const levelIndexById = new Map<string, number>();
-	tenant.forEach((level, index) => {
+	platform.forEach((level, index) => {
 		for (const role of level) levelIndexById.set(role.id, index);
 	});
 	const noAuthorityIds = new Set(noAuthority.map((role) => role.id));
@@ -84,7 +84,7 @@ export function getRoleDropTargets(
 					noAuthorityIds.has(anchorId)
 				) {
 					// Above a role at rank 0: the line just above No authority. Nothing sits below it.
-					gap = tenant.length;
+					gap = platform.length;
 				}
 				if (gap !== undefined && !targets.gaps.has(gap)) targets.gaps.set(gap, target);
 				return;

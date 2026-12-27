@@ -4,15 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Caching.Hybrid;
-using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Caching.Constants;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
-using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
-using MyProject.Infrastructure.Features.Audit.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
@@ -21,10 +18,14 @@ using MyProject.Infrastructure.Identity.Services;
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
-/// Role CRUD and permission management. The role manager is mocked for role lookups and the
+/// Platform role CRUD and permission management. The role manager is mocked for role lookups and the
 /// authority checks' claim reads, while set-permissions writes through the InMemory context (a
 /// shared store, so a second context can emulate a concurrent request); roles set up here are
 /// persisted with the same claims the mock returns.
+/// <para>
+/// Every role is a platform role (<see cref="PlatformFixtures"/>) and the caller's authority is
+/// their platform authority. Legacy tenant-scope rows are set up explicitly and must read as not found.
+/// </para>
 /// </summary>
 public class RoleManagementServiceTests : IDisposable
 {
@@ -35,7 +36,6 @@ public class RoleManagementServiceTests : IDisposable
     private readonly ConcurrentUserWriteInterceptor _concurrentUserWrites = new();
     private readonly RoleManager<ApplicationRole> _roleManager;
     private readonly HybridCache _hybridCache;
-    private readonly IAuditService _auditService;
     private readonly MyProjectDbContext _dbContext;
     private readonly RoleManagementService _sut;
 
@@ -44,37 +44,33 @@ public class RoleManagementServiceTests : IDisposable
         _roleManager = IdentityMockHelpers.CreateMockRoleManager();
         _hybridCache = Substitute.For<HybridCache>();
         _dbContext = TestDbContextFactory.Create(_databaseName, _databaseRoot, _concurrentUserWrites);
-        _auditService = Substitute.For<IAuditService>();
-        _sut = CreateService(_auditService);
+        _sut = new RoleManagementService(_roleManager, _dbContext, _hybridCache,
+            new RoleAuthorityResolver(_dbContext), TimeProvider.System, _logger);
+
+        // Every role mutation requires the caller to hold platform.roles.manage. A rank-0 role grants it
+        // without adding hierarchy authority, so each test sets the caller's rank and other grants itself.
+        _roleManagerGrant = PlatformFixtures.SeedAssigned(_dbContext, _callerId, "RoleEditor",
+            AppPermissions.PlatformRoles.Manage);
     }
+
+    /// <summary>The caller's rank-0 role granting only <c>platform.roles.manage</c>, seeded for every test.</summary>
+    private readonly ApplicationRole _roleManagerGrant;
 
     private readonly Guid _callerId = Guid.NewGuid();
 
     private readonly CapturingLogger<RoleManagementService> _logger = new();
 
-    /// <summary>
-    /// Creates the service over the shared role manager, context, cache and logger, recording audit
-    /// events through <paramref name="auditService"/> and resolving the caller in
-    /// <paramref name="tenantContext"/> (single-tenant when omitted).
-    /// </summary>
-    private RoleManagementService CreateService(IAuditService auditService, ITenantContext? tenantContext = null)
-        => new(
-            _roleManager, _dbContext, _hybridCache, auditService,
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new SingleTenantContext()),
-            new RoleAuthorityResolver(_dbContext), tenantContext ?? new SingleTenantContext(),
-            _logger);
-
-    /// <summary>Assigns the Admin system role (rank 200) to the caller with the given permissions.</summary>
+    /// <summary>Assigns the caller a custom platform role named Admin (rank 200) with the given permissions.</summary>
     private ApplicationRole SeedCallerAsAdmin(params string[] permissions)
-        => TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin, permissions);
+        => PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Admin, permissions);
 
-    /// <summary>Assigns the User system role (rank 100) to the caller with the given permissions.</summary>
+    /// <summary>Assigns the caller a custom platform role named User (rank 100) with the given permissions.</summary>
     private ApplicationRole SeedCallerAsUser(params string[] permissions)
-        => TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User, permissions);
+        => PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.User, permissions);
 
     /// <summary>Sets up a rank-0 custom role with the given stored permission claims (see <see cref="SetupRole"/>).</summary>
     private ApplicationRole SetupCustomRole(params string[] permissions)
-        => SetupRole(TestRoles.Create("CustomRole"), permissions);
+        => SetupRole(PlatformFixtures.Create("CustomRole"), permissions);
 
     /// <summary>
     /// Sets up a rank-0 platform-operator custom role (platform scope, <c>GrantsAllPermissions</c>)
@@ -84,22 +80,30 @@ public class RoleManagementServiceTests : IDisposable
     /// </summary>
     private ApplicationRole SetupPlatformOperatorCustomRole()
     {
-        var role = TestRoles.Create("Root");
+        var role = PlatformFixtures.Create("Root");
         role.Scope = RoleScope.Platform;
         role.GrantsAllPermissions = true;
         return SetupRole(role);
     }
 
     /// <summary>
-    /// Sets up a rank-0 tenant-scope custom role flagged <c>GrantsAllPermissions</c> with the given
-    /// stored claims. The flag is inert on a tenant-scope role (startup refuses to run with one),
-    /// so the role grants only its permitted claims.
+    /// Sets up a stored legacy tenant-scope role flagged <c>GrantsAllPermissions</c> with the given
+    /// stored claims, visible to the role manager. The platform role API treats it as not found.
     /// </summary>
-    private ApplicationRole SetupGrantsAllTenantCustomRole(params string[] permissions)
+    private ApplicationRole SetupLegacyTenantRole(params string[] permissions)
     {
-        var role = TestRoles.Create("Root");
+        var role = PlatformFixtures.LegacyTenantRole("Root");
         role.GrantsAllPermissions = true;
         return SetupRole(role, permissions);
+    }
+
+    /// <summary>A system platform role other than the operator, at the given rank (a future built-in).</summary>
+    private static ApplicationRole SystemPlatformRole(string name, int rank)
+    {
+        var role = PlatformFixtures.Create(name);
+        role.IsSystem = true;
+        role.Rank = rank;
+        return role;
     }
 
     /// <summary>
@@ -197,22 +201,30 @@ public class RoleManagementServiceTests : IDisposable
         await _hybridCache.DidNotReceive().RemoveAsync(CacheKeys.User(userId), Arg.Any<CancellationToken>());
     }
 
-    private Task AssertNotAudited()
-        => _auditService.DidNotReceive().LogAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<string?>(),
-            Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    /// <summary>Asserts that nothing was audited: no event committed with any role change.</summary>
+    private void AssertNotAudited() => Assert.Empty(Read(c => c.AuditEvents.AsNoTracking().ToList()));
 
     /// <summary>
-    /// Asserts one audit event for the role, recorded with the caller as the actor and the exact
-    /// metadata JSON (the role name under <c>role</c>, which the frontend renders as "Role: X").
+    /// Asserts the one audit event committed with a role change: the caller as the actor, the role as the
+    /// target and the exact metadata JSON (the role name under <c>role</c>, which the frontend renders as
+    /// "Role: X").
     /// </summary>
-    private Task AssertAuditedByCaller(string action, Guid roleId, string expectedMetadata)
-        => _auditService.Received(1).LogAsync(
-            action,
-            userId: _callerId,
-            targetEntityType: AuditTargetTypes.Role,
-            targetEntityId: roleId,
-            metadata: expectedMetadata,
-            ct: Arg.Any<CancellationToken>());
+    private void AssertCommittedAuditByCaller(string action, Guid roleId, string expectedMetadata)
+    {
+        var auditEvent = Assert.Single(Read(c => c.AuditEvents.AsNoTracking().ToList()));
+        Assert.Equal((action, _callerId, AuditTargetTypes.Role, roleId, expectedMetadata),
+            (auditEvent.Action, auditEvent.UserId, auditEvent.TargetEntityType, auditEvent.TargetEntityId,
+                auditEvent.Metadata));
+    }
+
+    /// <summary>
+    /// Removes the caller's rank-0 <c>platform.roles.manage</c> grant, for tests of a caller without it.
+    /// </summary>
+    private void RevokeRoleManagementGrant()
+    {
+        _dbContext.Roles.Remove(_roleManagerGrant);
+        _dbContext.SaveChanges();
+    }
 
     public void Dispose()
     {
@@ -232,7 +244,7 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.CreateRoleAsync(input, _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"CustomRole"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"CustomRole","authorityScope":"platform"}""");
         // The audit event keeps the requested name; the application log identifies the role by ID
         AssertLogged(LogLevel.Information, result.Value.ToString());
         AssertNotLogged("CustomRole");
@@ -257,7 +269,7 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateRole_CustomRole_IsAlwaysTenantScope()
+    public async Task CreateRole_CustomRole_IsAlwaysPlatformScope()
     {
         var input = new CreateRoleInput("CustomRole", null, 0);
         _roleManager.FindByNameAsync("CustomRole").Returns((ApplicationRole?)null);
@@ -268,7 +280,7 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         await _roleManager.Received(1).CreateAsync(Arg.Is<ApplicationRole>(r =>
-            r.Name == "CustomRole" && r.Scope == RoleScope.Tenant && !r.GrantsAllPermissions && !r.IsSystem));
+            r.Name == "CustomRole" && r.Scope == RoleScope.Platform && !r.GrantsAllPermissions && !r.IsSystem));
     }
 
     [Fact]
@@ -305,8 +317,8 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task UpdateRole_CustomRoleByHigherRankHoldingAll_SucceedsAndRecordsActor()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         _roleManager.FindByNameAsync("NewName").Returns((ApplicationRole?)null);
         _roleManager.UpdateAsync(role).Returns(IdentityResult.Success);
 
@@ -314,16 +326,16 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.Equal("NewName", role.Name);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id,
-            """{"role":"NewName","previousName":"CustomRole"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id,
+            """{"role":"NewName","previousName":"CustomRole","authorityScope":"platform"}""");
     }
 
     [Fact]
     public async Task UpdateRole_CustomRoleWithUnheldPermission_ReturnsForbidden()
     {
-        // Rank alone passes (200 > 0); the role grants roles.manage, which the caller lacks
-        SeedCallerAsAdmin(AppPermissions.Users.View);
-        var role = SetupCustomRole(AppPermissions.Users.View, AppPermissions.Roles.Manage);
+        // Rank alone passes (200 > 0); the role grants platform.users.manage, which the caller lacks
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
 
         var result = await _sut.UpdateRoleAsync(role.Id, new UpdateRoleInput("NewName", null, null), _callerId);
 
@@ -350,7 +362,7 @@ public class RoleManagementServiceTests : IDisposable
     public async Task UpdateRole_DescriptionOfOwnRoleAtTopRank_IsExempt()
     {
         // Admin cannot manage Admin (equal rank), but may document a role they hold
-        var adminRole = SeedCallerAsAdmin(AppPermissions.Users.View);
+        var adminRole = SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
         _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
         _roleManager.UpdateAsync(adminRole).Returns(IdentityResult.Success);
 
@@ -361,13 +373,13 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal("New description", adminRole.Description);
         // An API client may resend the unchanged name (the frontend editor sends null when the
         // name is read-only); an unchanged name is not a rename, so no previousName is recorded
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, adminRole.Id, """{"role":"Admin"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, adminRole.Id, """{"role":"Admin","authorityScope":"platform"}""");
     }
 
     [Fact]
     public async Task UpdateRole_SuperuserEditsSuperuserDescription_IsExempt()
     {
-        var superuserRole = TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var superuserRole = PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         _roleManager.FindByIdAsync(superuserRole.Id.ToString()).Returns(superuserRole);
         _roleManager.UpdateAsync(superuserRole).Returns(IdentityResult.Success);
 
@@ -376,7 +388,7 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.Equal("Platform operators", superuserRole.Description);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, superuserRole.Id, """{"role":"Superuser"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, superuserRole.Id, """{"role":"Superuser","authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -384,7 +396,7 @@ public class RoleManagementServiceTests : IDisposable
     {
         // The exemption is for held roles only
         SeedCallerAsAdmin();
-        var otherAdminRole = TestRoles.Create(AppRoles.Admin);
+        var otherAdminRole = PlatformFixtures.Create(AppRoles.Admin);
         _roleManager.FindByIdAsync(otherAdminRole.Id.ToString()).Returns(otherAdminRole);
 
         var result = await _sut.UpdateRoleAsync(otherAdminRole.Id,
@@ -398,7 +410,7 @@ public class RoleManagementServiceTests : IDisposable
     public async Task UpdateRole_RenameOfHeldRole_IsNotExempt()
     {
         // A rank-0 caller holding the custom role may edit its description but not rename it
-        var customRole = TestRoles.SeedAssigned(_dbContext, _callerId, "Ops", AppPermissions.Users.View);
+        var customRole = PlatformFixtures.SeedAssigned(_dbContext, _callerId, "Ops", AppPermissions.PlatformUsers.View);
         _roleManager.FindByIdAsync(customRole.Id.ToString()).Returns(customRole);
         _roleManager.UpdateAsync(customRole).Returns(IdentityResult.Success);
 
@@ -412,10 +424,10 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task UpdateRole_SuperuserEditsAdminRole_Succeeds()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var adminRole = TestRoles.Create(AppRoles.Admin);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var adminRole = PlatformFixtures.Create(AppRoles.Admin);
         _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
-        SetupClaims(adminRole, AppPermissions.Users.View, AppPermissions.Roles.Manage);
+        SetupClaims(adminRole, AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
         _roleManager.UpdateAsync(adminRole).Returns(IdentityResult.Success);
 
         var result = await _sut.UpdateRoleAsync(adminRole.Id, new UpdateRoleInput(null, "Admins", null), _callerId);
@@ -427,7 +439,7 @@ public class RoleManagementServiceTests : IDisposable
     public async Task UpdateRole_SystemRoleRename_ReturnsFailureBeforeAuthorityCheck()
     {
         var roleId = Guid.NewGuid();
-        var role = TestRoles.Create(AppRoles.Admin, roleId);
+        var role = PlatformFixtures.Create(AppRoles.Superuser, roleId);
         _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
 
         var result = await _sut.UpdateRoleAsync(roleId, new UpdateRoleInput("NewAdmin", null, null), _callerId);
@@ -483,10 +495,10 @@ public class RoleManagementServiceTests : IDisposable
     public async Task UpdateRole_DescriptionOfUnheldRoleAboveCallerRank_ReturnsRankInsufficient()
     {
         // A User-rank caller holds every permission the Admin role grants but ranks below it
-        SeedCallerAsUser(AppPermissions.Users.View);
-        var adminRole = TestRoles.Create(AppRoles.Admin);
+        SeedCallerAsUser(AppPermissions.PlatformUsers.View);
+        var adminRole = PlatformFixtures.Create(AppRoles.Admin);
         _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
-        SetupClaims(adminRole, AppPermissions.Users.View);
+        SetupClaims(adminRole, AppPermissions.PlatformUsers.View);
 
         var result = await _sut.UpdateRoleAsync(adminRole.Id,
             new UpdateRoleInput(null, "New description", null), _callerId);
@@ -509,7 +521,7 @@ public class RoleManagementServiceTests : IDisposable
     /// <summary>Sets up a custom role at the given rank with no permissions.</summary>
     private ApplicationRole SetupRankedCustomRole(int rank)
     {
-        var role = TestRoles.Create("Support");
+        var role = PlatformFixtures.Create("Support");
         role.Rank = rank;
         return SetupRole(role);
     }
@@ -524,8 +536,8 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         await _roleManager.Received(1).CreateAsync(Arg.Is<ApplicationRole>(r =>
-            r.Name == "Support" && r.Rank == 150 && r.Scope == RoleScope.Tenant));
-        await AssertAuditedByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"Support","rank":150}""");
+            r.Name == "Support" && r.Rank == 150 && r.Scope == RoleScope.Platform));
+        AssertCommittedAuditByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"Support","rank":150,"authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -553,18 +565,18 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
         Assert.Equal(ErrorType.Validation, result.ErrorType);
         await _roleManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Theory]
     [InlineData(-1)]
     [InlineData(300)]
     [InlineData(int.MaxValue)]
-    public async Task CreateRole_RankOutOfTenantRange_ReturnsRankOutOfRange(int rank)
+    public async Task CreateRole_RankOutOfCustomRange_ReturnsRankOutOfRange(int rank)
     {
-        // The platform operator outranks every tenant role, yet a tenant role may never reach
-        // the platform rank
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        // The platform operator outranks every custom role, yet a custom role may never reach
+        // the operator's rank
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         AcceptNewRole("Support");
 
         var result = await _sut.CreateRoleAsync(new CreateRoleInput("Support", null, rank), _callerId);
@@ -575,11 +587,11 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateRole_TenantCallerRankedAbovePlatform_StillCannotReachThePlatformRank()
+    public async Task CreateRole_CustomCallerRankedAboveTheOperator_StillCannotReachTheOperatorRank()
     {
-        // A hand-edited tenant role above the platform rank (startup refuses to run with one)
-        // must not let its holder create another one
-        var elevated = TestRoles.Create("Elevated");
+        // A hand-edited custom platform role above the operator's rank must not let its holder
+        // create another one
+        var elevated = PlatformFixtures.Create("Elevated");
         elevated.Rank = 400;
         _dbContext.Roles.Add(elevated);
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _callerId, RoleId = elevated.Id });
@@ -594,7 +606,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task CreateRole_JustBelowThePlatformRank_Succeeds()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         AcceptNewRole("Support");
 
         var result = await _sut.CreateRoleAsync(new CreateRoleInput("Support", null, 299), _callerId);
@@ -615,8 +627,8 @@ public class RoleManagementServiceTests : IDisposable
         Assert.True(result.IsSuccess);
         Assert.Equal(150, role.Rank);
         await _roleManager.Received(1).UpdateAsync(role);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id,
-            """{"role":"Support","rank":150,"previousRank":0}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id,
+            """{"role":"Support","rank":150,"previousRank":0,"authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -630,8 +642,8 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.UpdateRoleAsync(role.Id, new UpdateRoleInput("Helpdesk", null, 50), _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id,
-            """{"role":"Helpdesk","previousName":"Support","rank":50,"previousRank":150}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id,
+            """{"role":"Helpdesk","previousName":"Support","rank":50,"previousRank":150,"authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -644,7 +656,7 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.UpdateRoleAsync(role.Id, new UpdateRoleInput(null, "Support desk", 150), _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id, """{"role":"Support"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id, """{"role":"Support","authorityScope":"platform"}""");
     }
 
     [Theory]
@@ -660,7 +672,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
         Assert.Equal(0, role.Rank);
         await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]
@@ -681,9 +693,9 @@ public class RoleManagementServiceTests : IDisposable
     [Theory]
     [InlineData(-1)]
     [InlineData(300)]
-    public async Task UpdateRole_NewRankOutOfTenantRange_ReturnsRankOutOfRange(int rank)
+    public async Task UpdateRole_NewRankOutOfCustomRange_ReturnsRankOutOfRange(int rank)
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         var role = SetupRankedCustomRole(0);
 
         var result = await _sut.UpdateRoleAsync(role.Id, new UpdateRoleInput(null, null, rank), _callerId);
@@ -700,12 +712,12 @@ public class RoleManagementServiceTests : IDisposable
         // the new rank 120 is below it and only the authority rule on the role's current rank
         // refuses: the held-role exemption must not cover a rank change, or a holder could demote
         // every peer holding the role
-        SeedCallerAsUser(AppPermissions.Users.View);
-        var support = TestRoles.SeedAssigned(_dbContext, _callerId, "Support", AppPermissions.Users.View);
+        SeedCallerAsUser(AppPermissions.PlatformUsers.View);
+        var support = PlatformFixtures.SeedAssigned(_dbContext, _callerId, "Support", AppPermissions.PlatformUsers.View);
         support.Rank = 150;
         _dbContext.SaveChanges();
         _roleManager.FindByIdAsync(support.Id.ToString()).Returns(support);
-        SetupClaims(support, AppPermissions.Users.View);
+        SetupClaims(support, AppPermissions.PlatformUsers.View);
         _roleManager.UpdateAsync(support).Returns(IdentityResult.Success);
 
         var result = await _sut.UpdateRoleAsync(support.Id, new UpdateRoleInput(null, null, 120), _callerId);
@@ -713,7 +725,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
         Assert.Equal(150, support.Rank);
         await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     /// <summary>Persists a user with the given email verification state, assigned the role.</summary>
@@ -740,7 +752,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorType.Validation, result.ErrorType);
         Assert.Equal(0, role.Rank);
         await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]
@@ -775,12 +787,12 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(AppRoles.User, 150)]
-    [InlineData(AppRoles.Admin, 250)]
-    [InlineData(AppRoles.Superuser, 400)]
-    public async Task UpdateRole_SystemRoleRankChange_ReturnsFailureBeforeAuthorityCheck(string name, int rank)
+    [InlineData(150)]
+    [InlineData(299)]
+    [InlineData(400)]
+    public async Task UpdateRole_SystemRoleRankChange_ReturnsFailureBeforeAuthorityCheck(int rank)
     {
-        var role = TestRoles.Create(name);
+        var role = PlatformFixtures.Create(AppRoles.Superuser);
         _roleManager.FindByIdAsync(role.Id.ToString()).Returns(role);
 
         var result = await _sut.UpdateRoleAsync(role.Id, new UpdateRoleInput(null, null, rank), _callerId);
@@ -794,8 +806,8 @@ public class RoleManagementServiceTests : IDisposable
     public async Task UpdateRole_SystemRoleWithItsOwnRank_IsNoRankChange()
     {
         // A client that sends the whole role back with an unchanged rank is not re-ranking it
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var userRole = TestRoles.Create(AppRoles.User);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var userRole = PlatformFixtures.Create(AppRoles.User);
         _roleManager.FindByIdAsync(userRole.Id.ToString()).Returns(userRole);
         SetupClaims(userRole);
         _roleManager.UpdateAsync(userRole).Returns(IdentityResult.Success);
@@ -809,11 +821,11 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public void BuildUpdateAuditMetadata_RecordsOnlyTheChangedValues()
     {
-        Assert.Equal("""{"role":"Ops"}""",
+        Assert.Equal("""{"role":"Ops","authorityScope":"platform"}""",
             RoleManagementService.BuildUpdateAuditMetadata("Ops", null, null));
-        Assert.Equal("""{"role":"Ops","previousName":"Old"}""",
+        Assert.Equal("""{"role":"Ops","previousName":"Old","authorityScope":"platform"}""",
             RoleManagementService.BuildUpdateAuditMetadata("Ops", "Old", null));
-        Assert.Equal("""{"role":"Ops","rank":5,"previousRank":0}""",
+        Assert.Equal("""{"role":"Ops","rank":5,"previousRank":0,"authorityScope":"platform"}""",
             RoleManagementService.BuildUpdateAuditMetadata("Ops", null, (5, 0)));
     }
 
@@ -825,7 +837,7 @@ public class RoleManagementServiceTests : IDisposable
     public async Task DeleteRole_SystemRole_ReturnsFailureBeforeAuthorityCheck()
     {
         var roleId = Guid.NewGuid();
-        var role = TestRoles.Create(AppRoles.Admin, roleId);
+        var role = PlatformFixtures.Create(AppRoles.Superuser, roleId);
         _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
 
         var result = await _sut.DeleteRoleAsync(roleId, _callerId);
@@ -864,21 +876,21 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task DeleteRole_CustomNoUsers_SucceedsAndRecordsActor()
     {
-        SeedCallerAsUser(AppPermissions.Users.View);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsUser(AppPermissions.PlatformUsers.View);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         _roleManager.DeleteAsync(role).Returns(IdentityResult.Success);
 
         var result = await _sut.DeleteRoleAsync(role.Id, _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminDeleteRole, role.Id, """{"role":"CustomRole"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminDeleteRole, role.Id, """{"role":"CustomRole","authorityScope":"platform"}""");
     }
 
     [Fact]
     public async Task DeleteRole_CustomRoleWithUnheldPermission_ReturnsForbidden()
     {
-        SeedCallerAsAdmin(AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.Manage);
 
         var result = await _sut.DeleteRoleAsync(role.Id, _callerId);
 
@@ -905,24 +917,23 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteRole_GrantsAllTenantCustomRole_FlagGrantsNothing_CallerWithoutWildcardSucceeds()
+    public async Task DeleteRole_LegacyTenantRole_ReturnsNotFoundEvenForAnOperator()
     {
-        // The grants-all flag is inert on a tenant-scope role: the role grants only its permitted
-        // claims, so a caller without the wildcard holding those may delete it
-        SeedCallerAsAdmin(AppPermissions.Users.View);
-        var role = SetupGrantsAllTenantCustomRole(AppPermissions.Users.View);
-        _roleManager.DeleteAsync(role).Returns(IdentityResult.Success);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var role = SetupLegacyTenantRole(AppPermissions.Users.View);
 
         var result = await _sut.DeleteRoleAsync(role.Id, _callerId);
 
-        Assert.True(result.IsSuccess);
-        await _roleManager.Received(1).DeleteAsync(role);
+        Assert.Equal(ErrorMessages.Roles.RoleNotFound, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+        await _roleManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationRole>());
+        AssertNotAudited();
     }
 
     [Fact]
     public async Task DeleteRole_RankZeroCaller_ReturnsRankInsufficient()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, "Ops", AppPermissions.Roles.Manage);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, "Ops", AppPermissions.PlatformRoles.Manage);
         var role = SetupCustomRole();
 
         var result = await _sut.DeleteRoleAsync(role.Id, _callerId);
@@ -947,66 +958,97 @@ public class RoleManagementServiceTests : IDisposable
 
     #endregion
 
-    #region Request aborted after the commit
+    #region Caller gate
+
+    public static TheoryData<string> Mutations => new()
+    {
+        "CreateAtRankZero", "DescriptionOfHeldRole", "Delete", "SetPermissions", "SetPosition"
+    };
+
+    [Theory]
+    [MemberData(nameof(Mutations))]
+    public async Task Mutation_AdministrativelyLockedCaller_IsRefusedBeforeAnyChange(string mutation)
+    {
+        // Every rule would pass: the caller outranks the role, holds everything and could even edit the
+        // description of their own role without the authority rule. The live lock refuses them first.
+        var adminRole = SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
+        var role = SetupCustomRole();
+        _dbContext.Add(new AdministrativeLock { UserId = _callerId, LockId = Guid.NewGuid() });
+        _dbContext.SaveChanges();
+
+        var result = mutation switch
+        {
+            "CreateAtRankZero" => await _sut.CreateRoleAsync(new CreateRoleInput("Auditor", null, 0), _callerId),
+            "DescriptionOfHeldRole" => await _sut.UpdateRoleAsync(adminRole.Id,
+                new UpdateRoleInput(null, "Documented", null), _callerId),
+            "Delete" => await _sut.DeleteRoleAsync(role.Id, _callerId),
+            "SetPermissions" => await _sut.SetRolePermissionsAsync(role.Id,
+                new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]), _callerId),
+            _ => await _sut.SetRolePositionAsync(role.Id, new SetRolePositionInput(null, RolePlacement.NoAuthority),
+                _callerId)
+        };
+
+        Assert.Equal((ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden), (result.Error, result.ErrorType));
+        await _roleManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationRole>());
+        await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
+        await _roleManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationRole>());
+        Assert.Empty(StoredPermissionsOf(role.Id));
+        AssertNotAudited();
+    }
+
+    #endregion
+
+    #region Request aborted before the commit
 
     [Fact]
-    public async Task CreateRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    public async Task CreateRole_RequestAbortedBeforeTheCommit_CommitsNoAuditEvent()
     {
         using var request = new CancellationTokenSource();
-        _roleManager.CreateAsync(Arg.Any<ApplicationRole>()).Returns(_ => CommitThenAbort(request));
+        _roleManager.CreateAsync(Arg.Any<ApplicationRole>()).Returns(_ => AbortAfterTheStoreSave(request));
 
-        var result = await CreateServiceWithRealAudit()
-            .CreateRoleAsync(new CreateRoleInput("CustomRole", null, 0), _callerId, request.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _sut.CreateRoleAsync(new CreateRoleInput("CustomRole", null, 0), _callerId, request.Token));
 
-        Assert.True(result.IsSuccess);
-        AssertPersistedAuditEvent(AuditActions.AdminCreateRole, result.Value);
+        AssertNotAudited();
     }
 
     [Fact]
-    public async Task UpdateRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    public async Task UpdateRole_RequestAbortedBeforeTheCommit_CommitsNoAuditEvent()
     {
         SeedCallerAsAdmin();
         var role = SetupCustomRole();
         using var request = new CancellationTokenSource();
-        _roleManager.UpdateAsync(role).Returns(_ => CommitThenAbort(request));
+        _roleManager.UpdateAsync(role).Returns(_ => AbortAfterTheStoreSave(request));
 
-        var result = await CreateServiceWithRealAudit()
-            .UpdateRoleAsync(role.Id, new UpdateRoleInput(null, "New description", null), _callerId, request.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _sut.UpdateRoleAsync(role.Id,
+            new UpdateRoleInput(null, "New description", null), _callerId, request.Token));
 
-        Assert.True(result.IsSuccess);
-        AssertPersistedAuditEvent(AuditActions.AdminUpdateRole, role.Id);
+        AssertNotAudited();
     }
 
     [Fact]
-    public async Task DeleteRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    public async Task DeleteRole_RequestAbortedBeforeTheCommit_CommitsNoAuditEvent()
     {
         SeedCallerAsAdmin();
         var role = SetupCustomRole();
         using var request = new CancellationTokenSource();
-        _roleManager.DeleteAsync(role).Returns(_ => CommitThenAbort(request));
+        _roleManager.DeleteAsync(role).Returns(_ => AbortAfterTheStoreSave(request));
 
-        var result = await CreateServiceWithRealAudit().DeleteRoleAsync(role.Id, _callerId, request.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _sut.DeleteRoleAsync(role.Id, _callerId, request.Token));
 
-        Assert.True(result.IsSuccess);
-        AssertPersistedAuditEvent(AuditActions.AdminDeleteRole, role.Id);
+        AssertNotAudited();
     }
 
-    private static IdentityResult CommitThenAbort(CancellationTokenSource request)
+    /// <summary>
+    /// The store's save succeeds inside the attempt's transaction and the client disconnects before the
+    /// commit: the event staged with the change must not be saved on its own.
+    /// </summary>
+    private static IdentityResult AbortAfterTheStoreSave(CancellationTokenSource request)
     {
         request.Cancel();
         return IdentityResult.Success;
-    }
-
-    /// <summary>Creates the service with the real audit service, which leaves a cancelled event unsaved.</summary>
-    private RoleManagementService CreateServiceWithRealAudit() =>
-        CreateService(new AuditService(_dbContext, new FakeTimeProvider(), Substitute.For<ILogger<AuditService>>()));
-
-    private void AssertPersistedAuditEvent(string action, Guid roleId)
-    {
-        var auditEvent = Assert.Single(Read(c => c.AuditEvents.AsNoTracking().ToList()));
-        Assert.Equal(action, auditEvent.Action);
-        Assert.Equal(_callerId, auditEvent.UserId);
-        Assert.Equal(roleId, auditEvent.TargetEntityId);
     }
 
     #endregion
@@ -1016,8 +1058,8 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_ValidPermissions_ReplacesClaimsRotatesHoldersAndRecordsActor()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         var holderId = AddUser(role.Id);
         var bystanderId = AddUser();
         string? stampAtEviction = null;
@@ -1026,12 +1068,12 @@ public class RoleManagementServiceTests : IDisposable
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
             new SetRolePermissionsInput(
-                [AppPermissions.Users.View, AppPermissions.Users.Manage, AppPermissions.Users.View]),
+                [AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.View]),
             _callerId);
 
         Assert.True(result.IsSuccess);
         // The stored set is replaced by the distinct requested set
-        Assert.Equal([AppPermissions.Users.Manage, AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
         // Holders get new stamps in the same transaction, so their access tokens with the old
         // permissions stop validating; users without the role are left alone
         AssertRotated(holderId);
@@ -1042,11 +1084,11 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ReadUser(holderId).SecurityStamp, stampAtEviction);
         Assert.False(_dbContext.ChangeTracker.HasChanges());
         // The new permission set is recorded distinct and in ordinal order
-        await AssertAuditedByCaller(AuditActions.AdminSetRolePermissions, role.Id,
-            """{"role":"CustomRole","permissions":["users.manage","users.view"]}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
+            """{"role":"CustomRole","permissions":["platform.users.manage","platform.users.view"],"authorityScope":"platform"}""");
         // The application log identifies the role by ID and counts the distinct permissions
         AssertLogged(LogLevel.Information, $"'{role.Id}': 2 permission(s)");
-        AssertNotLogged(AppPermissions.Users.Manage);
+        AssertNotLogged(AppPermissions.PlatformUsers.Manage);
         AssertNotLogged("CustomRole");
     }
 
@@ -1054,31 +1096,26 @@ public class RoleManagementServiceTests : IDisposable
     public async Task SetPermissions_RequestAbortedAfterCommit_StillPersistsAuditEvent()
     {
         // The client disconnects after the commit, while the holders' cache entries are evicted.
-        // The real audit service leaves an event whose save was cancelled pending, and nothing saves
-        // the context afterwards, so the committed change keeps its audit event only if it is
-        // recorded without the request's token
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        // The audit event committed with the change, so the disconnect cannot drop it
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         var holderId = AddUser(role.Id);
         using var requestAborted = new CancellationTokenSource();
         _hybridCache.When(h => h.RemoveAsync(CacheKeys.SecurityStamp(holderId), Arg.Any<CancellationToken>()))
             .Do(_ => requestAborted.Cancel());
-        var sut = CreateService(new AuditService(_dbContext,
-            new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero)),
-            Substitute.For<ILogger<AuditService>>()));
 
-        var result = await sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.Manage]), _callerId, requestAborted.Token);
+        var result = await _sut.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.Manage]), _callerId, requestAborted.Token);
 
         Assert.True(result.IsSuccess);
         Assert.True(requestAborted.IsCancellationRequested);
-        Assert.Equal([AppPermissions.Users.Manage], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.Manage], StoredPermissionsOf(role.Id));
         var auditEvent = Assert.Single(Read(c => c.AuditEvents.AsNoTracking().ToList()));
         Assert.Equal(AuditActions.AdminSetRolePermissions, auditEvent.Action);
         Assert.Equal(_callerId, auditEvent.UserId);
         Assert.Equal(AuditTargetTypes.Role, auditEvent.TargetEntityType);
         Assert.Equal(role.Id, auditEvent.TargetEntityId);
-        Assert.Equal("""{"role":"CustomRole","permissions":["users.manage"]}""", auditEvent.Metadata);
+        Assert.Equal("""{"role":"CustomRole","permissions":["platform.users.manage"],"authorityScope":"platform"}""", auditEvent.Metadata);
         Assert.False(_dbContext.ChangeTracker.HasChanges());
     }
 
@@ -1087,59 +1124,59 @@ public class RoleManagementServiceTests : IDisposable
     {
         // A holder's row changes between reading the holders and saving (a failed sign-in): the
         // save is rolled back and the holder is read again from its fresh row
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         var holderId = AddUser(role.Id);
         _concurrentUserWrites.ConflictOnNextSaves(ConcurrentlyFailSignIn);
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.Manage]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.Manage]), _callerId);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(1, _concurrentUserWrites.Conflicts);
         // Exactly the requested set: the claims the failed save carried were saved once
-        Assert.Equal([AppPermissions.Users.Manage], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.Manage], StoredPermissionsOf(role.Id));
         // The concurrent write is kept and the holder is still rotated
         Assert.Equal(1, ReadUser(holderId).AccessFailedCount);
         AssertRotated(holderId);
         await AssertEvicted(holderId);
-        await AssertAuditedByCaller(AuditActions.AdminSetRolePermissions, role.Id,
-            """{"role":"CustomRole","permissions":["users.manage"]}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
+            """{"role":"CustomRole","permissions":["platform.users.manage"],"authorityScope":"platform"}""");
     }
 
     [Fact]
     public async Task SetPermissions_OverlappingReplacementsOfEmptyRole_ConflictOnRoleStamp()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
         var role = SetupCustomRole();
         await using var other = TestDbContextFactory.Create(_databaseName, _databaseRoot);
         var competing = await other.Roles.SingleAsync(r => r.Id == role.Id);
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View], []), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View], []), _callerId);
         Assert.True(result.IsSuccess);
 
         // A writer that read the same role before the commit cannot commit its stale token.
         competing.ConcurrencyStamp = Guid.NewGuid().ToString();
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => other.SaveChangesAsync());
-        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
     }
 
     [Fact]
     public async Task SetPermissions_TwoEditorsStartingEmpty_RejectsSecondReplacement()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
         var role = SetupCustomRole();
         var first = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View], []), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View], []), _callerId);
         Assert.True(first.IsSuccess);
 
         var holder = AddUser(role.Id);
         var second = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.Manage], []), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.Manage], []), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.PermissionsUpdateConflict, second.Error);
-        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
         AssertNotRotated(holder);
         await AssertNotEvicted(holder);
         Assert.False(_dbContext.ChangeTracker.HasChanges());
@@ -1148,10 +1185,10 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_ExpectedGrantsIgnoreOrderingAndInertClaims()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View, "obsolete", AppPermissions.Users.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View, "obsolete", AppPermissions.PlatformUsers.Manage);
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([], [AppPermissions.Users.Manage, AppPermissions.Users.View]), _callerId);
+            new SetRolePermissionsInput([], [AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.View]), _callerId);
 
         Assert.True(result.IsSuccess);
         Assert.Empty(StoredPermissionsOf(role.Id));
@@ -1164,19 +1201,19 @@ public class RoleManagementServiceTests : IDisposable
         // holders' chunk is read and saved again after the first two; the third exhausts its
         // saves and restarts the change from fresh rows, where the fourth is absorbed the same
         // way, and the change still commits once
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         var holderIds = Enumerable.Range(0, 4).Select(_ => AddUser(role.Id)).ToList();
         _concurrentUserWrites.ConflictOnNextSaves(ConcurrentlyFailSignIn, saves: 4);
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.Manage]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.Manage]), _callerId);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(4, _concurrentUserWrites.Conflicts);
         // Three saves in the first attempt, two in the second
         Assert.Equal(5, _concurrentUserWrites.Saves);
-        Assert.Equal([AppPermissions.Users.Manage], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.Manage], StoredPermissionsOf(role.Id));
         foreach (var holderId in holderIds)
         {
             // Every holder's concurrent write is kept and every holder is rotated
@@ -1185,20 +1222,20 @@ public class RoleManagementServiceTests : IDisposable
             await AssertEvicted(holderId);
         }
 
-        await AssertAuditedByCaller(AuditActions.AdminSetRolePermissions, role.Id,
-            """{"role":"CustomRole","permissions":["users.manage"]}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
+            """{"role":"CustomRole","permissions":["platform.users.manage"],"authorityScope":"platform"}""");
     }
 
     [Fact]
     public async Task SetPermissions_HolderKeepsChangingConcurrently_FailsWithConflictAndChangesNothing()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Users.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         var holderId = AddUser(role.Id);
         _concurrentUserWrites.ConflictOnNextSaves(ConcurrentlyFailSignIn, saves: int.MaxValue);
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.Manage]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.Manage]), _callerId);
 
         // A stable, retryable failure instead of an unhandled exception; the bounded retry stops
         // after three saves of the holder's chunk in each of three attempts
@@ -1207,11 +1244,11 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(9, _concurrentUserWrites.Conflicts);
         // Nothing committed, nothing evicted or audited, and nothing staged is left behind for a
         // later save on the shared context
-        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
         AssertNotRotated(holderId);
         await AssertNotEvicted(holderId);
         Assert.False(_dbContext.ChangeTracker.HasChanges());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]
@@ -1220,9 +1257,9 @@ public class RoleManagementServiceTests : IDisposable
         // Pins the helper's shape (key names, ordinal order); the set-permissions success tests
         // assert that the success path records it with the caller as actor
         var metadata = RoleManagementService.BuildSetPermissionsAuditMetadata("CustomRole",
-            [AppPermissions.Users.View, AppPermissions.Users.Manage]);
+            [AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage]);
 
-        Assert.Equal("""{"role":"CustomRole","permissions":["users.manage","users.view"]}""", metadata);
+        Assert.Equal("""{"role":"CustomRole","permissions":["platform.users.manage","platform.users.view"],"authorityScope":"platform"}""", metadata);
     }
 
     [Fact]
@@ -1230,97 +1267,135 @@ public class RoleManagementServiceTests : IDisposable
     {
         var metadata = RoleManagementService.BuildSetPermissionsAuditMetadata("CustomRole", []);
 
-        Assert.Equal("""{"role":"CustomRole","permissions":[]}""", metadata);
+        Assert.Equal("""{"role":"CustomRole","permissions":[],"authorityScope":"platform"}""", metadata);
     }
 
     [Fact]
     public async Task SetPermissions_SuperuserRole_ReturnsFailure()
     {
-        var roleId = TestRoles.Seed(_dbContext, AppRoles.Superuser).Id;
+        var roleId = PlatformFixtures.Seed(_dbContext, AppRoles.Superuser).Id;
 
         var result = await _sut.SetRolePermissionsAsync(roleId,
-            new SetRolePermissionsInput([AppPermissions.Users.View]),
-            Guid.NewGuid());
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]),
+            _callerId);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Roles.PlatformOperatorPermissionsFixed, result.Error);
     }
 
     [Fact]
-    public async Task SetPermissions_GrantsAllTenantRole_IsNotFixed()
+    public async Task SetPermissions_LegacyTenantRole_ReturnsNotFoundAndKeepsItsClaims()
     {
-        // Only a platform-operator role's permissions are fixed. The inert flag on a tenant-scope
-        // role does not block editing.
-        SeedCallerAsAdmin(AppPermissions.Users.View);
-        var role = SetupGrantsAllTenantCustomRole();
+        // Even an operator cannot read or rewrite stored legacy data through the platform role API
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var role = SetupLegacyTenantRole(AppPermissions.Users.View);
+        var stamp = Read(c => c.Roles.AsNoTracking().Single(r => r.Id == role.Id).ConcurrencyStamp);
+
+        var result = await _sut.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]), _callerId);
+
+        Assert.Equal(ErrorMessages.Roles.RoleNotFound, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal(stamp, Read(c => c.Roles.AsNoTracking().Single(r => r.Id == role.Id).ConcurrencyStamp));
+        AssertNotAudited();
+    }
+
+    [Theory]
+    [InlineData(AppPermissions.Users.View)]
+    [InlineData(AppPermissions.Roles.Manage)]
+    [InlineData(AppPermissions.Assistant.Use)]
+    public async Task SetPermissions_TenantPermission_ReturnsInvalidPermission(string tenantPermission)
+    {
+        // A platform role grants only platform permissions, so even an operator cannot store a
+        // tenant-scope value on one
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var role = SetupCustomRole();
+
+        var result = await _sut.SetRolePermissionsAsync(role.Id,
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View, tenantPermission]), _callerId);
+
+        Assert.Equal(ErrorMessages.Roles.InvalidPermission, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        Assert.Empty(StoredPermissionsOf(role.Id));
+        AssertNotAudited();
+    }
+
+    [Fact]
+    public async Task SetPermissions_UnauthorizedCallerWithTenantPermission_ReturnsAuthorityErrorFirst()
+    {
+        // Check order: the authority rule runs before validity
+        var role = SetupCustomRole();
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
             new SetRolePermissionsInput([AppPermissions.Users.View]), _callerId);
-
-        Assert.True(result.IsSuccess);
-        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
-    }
-
-    [Fact]
-    public async Task SetPermissions_PlatformPermissionOnTenantRole_ReturnsPlatformPermissionNotAssignable()
-    {
-        // Even a platform operator cannot store a platform-scope permission on a tenant-scope role
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var role = SetupCustomRole();
-
-        var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View, AppPermissions.Jobs.View]), _callerId);
-
-        Assert.Equal(ErrorMessages.Roles.PlatformPermissionNotAssignable, result.Error);
-        Assert.Equal(ErrorType.Validation, result.ErrorType);
-        await AssertNotAudited();
-    }
-
-    [Fact]
-    public async Task SetPermissions_UnauthorizedCallerWithPlatformPermission_ReturnsAuthorityErrorFirst()
-    {
-        // Check order: the authority rule runs before the scope check
-        var role = SetupCustomRole();
-
-        var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Jobs.View]), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
     }
 
     [Fact]
-    public async Task SetPermissions_InvalidAndPlatformPermissions_ReturnsInvalidPermissionFirst()
+    public async Task SetPermissions_UnheldTenantPermission_ReturnsInvalidPermissionBeforeEscalationGuard()
     {
-        // Check order: validity runs before the scope check, which only sees defined permissions
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        // Check order: validity runs before the escalation guard, so a tenant permission the caller
+        // does not hold reports that it cannot be granted at all, not that it is unheld
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
         var role = SetupCustomRole();
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput(["invalid.permission", AppPermissions.Jobs.View]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.Roles.Manage]), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.InvalidPermission, result.Error);
     }
 
     [Fact]
-    public async Task SetPermissions_UnheldPlatformPermission_ReturnsScopeErrorBeforeEscalationGuard()
+    public async Task SetPermissions_UnheldPlatformPermission_ReturnsCannotGrantUnheld()
     {
-        // Check order: the scope check runs before the escalation guard, so a platform permission
-        // the caller does not hold reports the scope violation, not the unheld grant
-        SeedCallerAsAdmin(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
         var role = SetupCustomRole();
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
             new SetRolePermissionsInput([AppPermissions.Jobs.View]), _callerId);
 
-        Assert.Equal(ErrorMessages.Roles.PlatformPermissionNotAssignable, result.Error);
+        Assert.Equal(ErrorMessages.Roles.CannotGrantUnheldPermission, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+    }
+
+    [Fact]
+    public async Task SetPermissions_LegacyRolesManageHolder_IsRefused()
+    {
+        // roles.manage held through a legacy tenant-scope role at a high rank lends no platform authority,
+        // so the caller lacks platform.roles.manage and every mutation is refused by the caller gate
+        RevokeRoleManagementGrant();
+        var legacyAdmin = PlatformFixtures.LegacyTenantRole(AppRoles.Admin);
+        _dbContext.Roles.Add(legacyAdmin);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _callerId, RoleId = legacyAdmin.Id });
+        _dbContext.RoleClaims.AddRange(new[] { AppPermissions.Roles.Manage, AppPermissions.Users.View }
+            .Select(permission => new IdentityRoleClaim<Guid>
+            {
+                RoleId = legacyAdmin.Id,
+                ClaimType = AppPermissions.ClaimType,
+                ClaimValue = permission
+            }));
+        _dbContext.SaveChanges();
+        var role = SetupCustomRole();
+
+        var result = await _sut.SetRolePermissionsAsync(role.Id, new SetRolePermissionsInput([]), _callerId);
+        var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
+        var authority = await _sut.GetCallerAuthorityAsync(_callerId);
+
+        Assert.Equal((ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden), (result.Error, result.ErrorType));
+        Assert.False(detail.CanManage);
+        Assert.Equal(RoleLockReason.RankEqualsCaller, detail.LockReason);
+        Assert.Equal((0, false), (authority.Rank, authority.CanManageRoles));
+        Assert.Empty(authority.HighestRoles);
     }
 
     [Fact]
     public async Task SetPermissions_PlatformPermissionOnPlatformRole_PassesScopeCheck()
     {
         // A platform-scope role that does not grant everything may hold platform permissions
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var platformRole = TestRoles.Create("PlatformSupport");
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var platformRole = PlatformFixtures.Create("PlatformSupport");
         platformRole.Scope = RoleScope.Platform;
         var role = SetupRole(platformRole);
 
@@ -1350,8 +1425,8 @@ public class RoleManagementServiceTests : IDisposable
     public async Task SetPermissions_NotFound_ReturnsNotFound()
     {
         var result = await _sut.SetRolePermissionsAsync(Guid.NewGuid(),
-            new SetRolePermissionsInput([AppPermissions.Users.View]),
-            Guid.NewGuid());
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]),
+            _callerId);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Roles.RoleNotFound, result.Error);
@@ -1364,10 +1439,10 @@ public class RoleManagementServiceTests : IDisposable
         var roleId = SetupCustomRole().Id;
 
         var callerId = Guid.NewGuid();
-        TestRoles.SeedAssigned(_dbContext, callerId, AppRoles.Admin, AppPermissions.Roles.Manage);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, AppRoles.Admin, AppPermissions.PlatformRoles.Manage);
 
         var result = await _sut.SetRolePermissionsAsync(roleId,
-            new SetRolePermissionsInput([AppPermissions.Users.View]),
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]),
             callerId);
 
         Assert.True(result.IsFailure);
@@ -1381,11 +1456,11 @@ public class RoleManagementServiceTests : IDisposable
         var roleId = SetupCustomRole().Id;
 
         var callerId = Guid.NewGuid();
-        TestRoles.SeedAssigned(_dbContext, callerId, AppRoles.Admin,
-            AppPermissions.Users.View, AppPermissions.Users.Manage);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, AppRoles.Admin,
+            AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
 
         var result = await _sut.SetRolePermissionsAsync(roleId,
-            new SetRolePermissionsInput([AppPermissions.Users.View, AppPermissions.Users.Manage, AppPermissions.Roles.View]),
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformRoles.View]),
             callerId);
 
         Assert.True(result.IsFailure);
@@ -1398,12 +1473,10 @@ public class RoleManagementServiceTests : IDisposable
     {
         var roleId = SetupCustomRole().Id;
 
-        // Caller has no role assignments in the database: rank 0 is not above the custom role's rank 0.
-        var callerId = Guid.NewGuid();
-
+        // The caller holds only the rank-0 role management grant: rank 0 is not above the custom role's rank 0.
         var result = await _sut.SetRolePermissionsAsync(roleId,
-            new SetRolePermissionsInput([AppPermissions.Users.View]),
-            callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]),
+            _callerId);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
@@ -1413,11 +1486,17 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_RoleAtCallerRank_ReturnsRankInsufficient()
     {
-        var admin = SeedCallerAsAdmin(AppPermissions.Users.View);
-        var peer = SetupRole(new ApplicationRole { Id = Guid.NewGuid(), Name = "Peer", Rank = admin.Rank });
+        var admin = SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        var peer = SetupRole(new ApplicationRole
+        {
+            Id = Guid.NewGuid(),
+            Name = "Peer",
+            Rank = admin.Rank,
+            Scope = RoleScope.Platform
+        });
 
         var result = await _sut.SetRolePermissionsAsync(peer.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
     }
@@ -1427,11 +1506,11 @@ public class RoleManagementServiceTests : IDisposable
     {
         // A User-rank caller holds every permission the Admin role grants and requests only
         // held ones, so the rank comparison alone rejects it
-        SeedCallerAsUser(AppPermissions.Users.View);
-        var adminRole = SetupRole(TestRoles.Create(AppRoles.Admin), AppPermissions.Users.View);
+        SeedCallerAsUser(AppPermissions.PlatformUsers.View);
+        var adminRole = SetupRole(PlatformFixtures.Create(AppRoles.Admin), AppPermissions.PlatformUsers.View);
 
         var result = await _sut.SetRolePermissionsAsync(adminRole.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
     }
@@ -1451,12 +1530,12 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_RoleWithUnheldCurrentPermission_ReturnsForbiddenEvenWhenRemoving()
     {
-        // Removing roles.manage from a role the caller cannot fully see is still managing it
-        SeedCallerAsAdmin(AppPermissions.Users.View);
-        var role = SetupCustomRole(AppPermissions.Users.View, AppPermissions.Roles.Manage);
+        // Removing platform.users.manage from a role the caller cannot fully see is still managing it
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]), _callerId);
 
         Assert.Equal(ErrorMessages.Roles.TargetPermissionsUnheld, result.Error);
         Assert.Equal(ErrorType.Forbidden, result.ErrorType);
@@ -1465,14 +1544,14 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task SetPermissions_SuperuserCaller_PassesAuthorityForAnyCustomRole()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var role = SetupCustomRole(AppPermissions.Roles.Manage, AppPermissions.Users.Manage);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var role = SetupCustomRole(AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.Manage);
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View]), _callerId);
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]), _callerId);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
     }
 
     [Fact]
@@ -1495,17 +1574,17 @@ public class RoleManagementServiceTests : IDisposable
         var role = SetupCustomRole();
 
         var callerId = Guid.NewGuid();
-        TestRoles.SeedAssigned(_dbContext, callerId, AppRoles.User);
-        TestRoles.SeedAssigned(_dbContext, callerId, "RoleA", AppPermissions.Users.View);
-        TestRoles.SeedAssigned(_dbContext, callerId, "RoleB", AppPermissions.Users.Manage);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, AppRoles.User, AppPermissions.PlatformRoles.Manage);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, "RoleA", AppPermissions.PlatformUsers.View);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, "RoleB", AppPermissions.PlatformUsers.Manage);
 
-        // Caller holds users.view via RoleA and users.manage via RoleB - combined they cover both
+        // Caller holds platform.users.view via RoleA and platform.users.manage via RoleB - combined they cover both
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View, AppPermissions.Users.Manage]),
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage]),
             callerId);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal([AppPermissions.Users.Manage, AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
     }
 
     [Fact]
@@ -1520,16 +1599,16 @@ public class RoleManagementServiceTests : IDisposable
         await _dbContext.SaveChangesAsync();
 
         // RealRole has the required permission
-        TestRoles.SeedAssigned(_dbContext, callerId, AppRoles.User);
-        TestRoles.SeedAssigned(_dbContext, callerId, "RealRole", AppPermissions.Users.View);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, AppRoles.User, AppPermissions.PlatformRoles.Manage);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, "RealRole", AppPermissions.PlatformUsers.View);
 
         // Passes the escalation guard despite the orphan assignment
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View]),
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View]),
             callerId);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
     }
 
     [Fact]
@@ -1538,16 +1617,16 @@ public class RoleManagementServiceTests : IDisposable
         var role = SetupCustomRole();
 
         var callerId = Guid.NewGuid();
-        TestRoles.SeedAssigned(_dbContext, callerId, AppRoles.Superuser);
+        PlatformFixtures.SeedAssigned(_dbContext, callerId, AppRoles.Superuser);
 
         // A platform-operator caller passes the escalation check even without explicit
         // permission claims
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput([AppPermissions.Users.View, AppPermissions.Users.Manage]),
+            new SetRolePermissionsInput([AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage]),
             callerId);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal([AppPermissions.Users.Manage, AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
         // The resolver and permission replacement both read claims inside the transaction.
         await _roleManager.DidNotReceive().GetClaimsAsync(Arg.Any<ApplicationRole>());
     }
@@ -1562,14 +1641,21 @@ public class RoleManagementServiceTests : IDisposable
         var permissions = _sut.GetAllPermissions();
 
         Assert.NotEmpty(permissions);
-        Assert.Contains(permissions, g => g.Category == "Users");
-        Assert.Contains(permissions, g => g.Category == "Roles");
+        Assert.Contains(permissions, g => g.Category == "PlatformUsers");
+        Assert.Contains(permissions, g => g.Category == "PlatformRoles");
         Assert.Contains(permissions, g => g.Category == "Jobs");
+        Assert.Equal(AppPermissions.Platform, permissions.SelectMany(g => g.Permissions));
     }
 
     [Theory]
-    [InlineData("Users", RoleScope.Tenant)]
-    [InlineData("Roles", RoleScope.Tenant)]
+    [InlineData("Users")]
+    [InlineData("Roles")]
+    public void GetAllPermissions_OmitsTenantCategories(string category)
+        => Assert.DoesNotContain(_sut.GetAllPermissions(), g => g.Category == category);
+
+    [Theory]
+    [InlineData("PlatformUsers", RoleScope.Platform)]
+    [InlineData("PlatformRoles", RoleScope.Platform)]
     [InlineData("Jobs", RoleScope.Platform)]
     [InlineData("OAuthProviders", RoleScope.Platform)]
     public void GetAllPermissions_ReportsEachCategoryScope(string category, RoleScope expectedScope)
@@ -1588,7 +1674,13 @@ public class RoleManagementServiceTests : IDisposable
     public async Task GetRoleDetail_Found_ReturnsSuccess()
     {
         var roleId = Guid.NewGuid();
-        var role = new ApplicationRole { Id = roleId, Name = "CustomRole", Description = "A role" };
+        var role = new ApplicationRole
+        {
+            Id = roleId,
+            Name = "CustomRole",
+            Description = "A role",
+            Scope = RoleScope.Platform
+        };
         _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
 
         var result = await _sut.GetRoleDetailAsync(roleId, _callerId);
@@ -1597,7 +1689,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal("CustomRole", result.Value.Name);
         Assert.Equal("A role", result.Value.Description);
         Assert.Equal(0, result.Value.Rank);
-        Assert.Equal(RoleScope.Tenant, result.Value.Scope);
+        Assert.Equal(RoleScope.Platform, result.Value.Scope);
         Assert.False(result.Value.GrantsAllPermissions);
     }
 
@@ -1605,7 +1697,7 @@ public class RoleManagementServiceTests : IDisposable
     public async Task GetRoleDetail_PlatformOperatorRole_ExposesMetadata()
     {
         var roleId = Guid.NewGuid();
-        var role = TestRoles.Create(AppRoles.Superuser, roleId);
+        var role = PlatformFixtures.Create(AppRoles.Superuser, roleId);
         _roleManager.FindByIdAsync(roleId.ToString()).Returns(role);
 
         var result = await _sut.GetRoleDetailAsync(roleId, _callerId);
@@ -1634,21 +1726,21 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_CustomRoleWithHeldPermissions_CanManage()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
 
         var result = await _sut.GetRoleDetailAsync(role.Id, _callerId);
 
         Assert.True(result.Value.CanManage);
         Assert.True(result.Value.CanEditDescription);
-        Assert.Equal([AppPermissions.Users.View], result.Value.Permissions);
+        Assert.Equal([AppPermissions.PlatformUsers.View], result.Value.Permissions);
     }
 
     [Fact]
     public async Task GetRoleDetail_CustomRoleWithUnheldPermissions_CannotManage()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View, AppPermissions.Users.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
 
         var result = await _sut.GetRoleDetailAsync(role.Id, _callerId);
 
@@ -1659,9 +1751,9 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_OwnRoleAtTopRank_DescriptionOnly()
     {
-        var adminRole = SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
+        var adminRole = SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
         _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
-        SetupClaims(adminRole, AppPermissions.Users.View, AppPermissions.Roles.Manage);
+        SetupClaims(adminRole, AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
 
         var result = await _sut.GetRoleDetailAsync(adminRole.Id, _callerId);
 
@@ -1670,17 +1762,18 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetRoleDetail_DefaultAdminWithoutRolesManage_CannotChangeAnyRole()
+    public async Task GetRoleDetail_ViewerWithoutRolesManage_CannotChangeAnyRole()
     {
-        // The seeded Admin holds roles.view but not roles.manage. The authority rule alone would
-        // allow the User role (rank 200 > 100, no permissions) and the description of the held Admin
-        // role, but every role mutation endpoint requires roles.manage, so both flags are false.
-        var adminDefaults = AppRoles.Definitions.Single(d => d.Name == AppRoles.Admin).DefaultPermissions.ToArray();
-        Assert.DoesNotContain(AppPermissions.Roles.Manage, adminDefaults);
+        RevokeRoleManagementGrant();
+        // The caller holds platform.roles.view but not platform.roles.manage. The authority rule
+        // alone would allow the User role (rank 200 > 100, no permissions) and the description of the
+        // held Admin role, but every role mutation endpoint requires platform.roles.manage, so both
+        // flags are false.
+        string[] adminDefaults = [AppPermissions.PlatformRoles.View, AppPermissions.PlatformUsers.View];
         var adminRole = SeedCallerAsAdmin(adminDefaults);
         _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
         SetupClaims(adminRole, adminDefaults);
-        var userRole = TestRoles.Create(AppRoles.User);
+        var userRole = PlatformFixtures.Create(AppRoles.User);
         _roleManager.FindByIdAsync(userRole.Id.ToString()).Returns(userRole);
         SetupClaims(userRole);
 
@@ -1696,7 +1789,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_SuperuserViewingOwnRole_DescriptionOnly()
     {
-        var superuserRole = TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var superuserRole = PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         _roleManager.FindByIdAsync(superuserRole.Id.ToString()).Returns(superuserRole);
 
         var result = await _sut.GetRoleDetailAsync(superuserRole.Id, _callerId);
@@ -1708,10 +1801,10 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_SuperuserViewingAdminRole_CanManage()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var adminRole = TestRoles.Create(AppRoles.Admin);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var adminRole = PlatformFixtures.Create(AppRoles.Admin);
         _roleManager.FindByIdAsync(adminRole.Id.ToString()).Returns(adminRole);
-        SetupClaims(adminRole, AppPermissions.Users.View);
+        SetupClaims(adminRole, AppPermissions.PlatformUsers.View);
 
         var result = await _sut.GetRoleDetailAsync(adminRole.Id, _callerId);
 
@@ -1724,7 +1817,7 @@ public class RoleManagementServiceTests : IDisposable
     {
         // Rank alone passes (200 > 0) and the role stores no claims. The role grants the wildcard,
         // which also covers permissions added later, so holding every listed permission
-        // (roles.manage included) is not enough.
+        // (platform.roles.manage included) is not enough.
         SeedCallerAsAdmin(AppPermissions.All.ToArray());
         var role = SetupPlatformOperatorCustomRole();
 
@@ -1738,66 +1831,66 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetRoleDetail_PlatformOperatorCustomRole_SuperuserCaller_CanManage()
+    public async Task GetRoleDetail_LegacyTenantRole_ReturnsNotFoundEvenForAnOperator()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var role = SetupPlatformOperatorCustomRole();
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var role = SetupLegacyTenantRole(AppPermissions.Users.View);
 
         var result = await _sut.GetRoleDetailAsync(role.Id, _callerId);
 
-        Assert.True(result.Value.CanManage);
-        Assert.True(result.Value.CanEditDescription);
+        Assert.Equal(ErrorMessages.Roles.RoleNotFound, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
     }
 
     [Fact]
-    public async Task GetRoleDetail_GrantsAllTenantRole_ReportsNoGrantsAllAndCallerWithoutWildcardCanManage()
+    public async Task UpdateRole_LegacyTenantRole_ReturnsNotFoundEvenForAHeldDescriptionEdit()
     {
-        // The flag is inert on a tenant-scope role: it is reported as false and is not an
-        // authority requirement, so the caller needs only the role's permitted claims
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupGrantsAllTenantCustomRole(AppPermissions.Users.View);
+        // The description exemption for a held role does not reach legacy data either
+        var legacy = SetupLegacyTenantRole(AppPermissions.Users.View);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _callerId, RoleId = legacy.Id });
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+
+        var result = await _sut.UpdateRoleAsync(legacy.Id, new UpdateRoleInput(null, "Edited", null), _callerId);
+
+        Assert.Equal(ErrorMessages.Roles.RoleNotFound, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+        await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
+    }
+
+    [Fact]
+    public async Task GetRoleDetail_TenantAndUnknownClaimsOnPlatformRole_AreOmittedAndNotRequired()
+    {
+        // Stored values a platform role cannot grant (a tenant permission, an unknown value) are
+        // neither reported nor required of the caller
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View, AppPermissions.Users.Manage, "legacy.permission");
 
         var result = await _sut.GetRoleDetailAsync(role.Id, _callerId);
 
-        Assert.Equal(RoleScope.Tenant, result.Value.Scope);
-        Assert.False(result.Value.GrantsAllPermissions);
-        Assert.Equal([AppPermissions.Users.View], result.Value.Permissions);
+        Assert.Equal([AppPermissions.PlatformUsers.View], result.Value.Permissions);
         Assert.True(result.Value.CanManage);
     }
 
     [Fact]
-    public async Task GetRoleDetail_PlatformAndUnknownClaimsOnTenantRole_AreOmittedAndNotRequired()
+    public async Task EditorRoundTrip_TenantClaimOnPlatformRole_DetailOmitsItAndSavingTheDetailBackRemovesIt()
     {
-        // Stored values a tenant-scope role cannot grant (a platform permission, an unknown value)
-        // are neither reported nor required of the caller
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View, AppPermissions.Jobs.Manage, "legacy.permission");
-
-        var result = await _sut.GetRoleDetailAsync(role.Id, _callerId);
-
-        Assert.Equal([AppPermissions.Users.View], result.Value.Permissions);
-        Assert.True(result.Value.CanManage);
-    }
-
-    [Fact]
-    public async Task EditorRoundTrip_PlatformClaimOnTenantRole_DetailOmitsItAndSavingTheDetailBackRemovesIt()
-    {
-        // A platform claim granted to a tenant-scope role before roles had a scope (startup
-        // revokes it; this pins the editor in between). The detail omits it, and saving the
-        // returned set back passes the authority, validity, scope and escalation checks without
-        // the caller holding the platform permission, then replaces every stored claim of the
-        // role, so the platform one is gone.
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View, AppPermissions.Jobs.View);
+        // A tenant claim stored on a platform role grants nothing on a platform request. The detail
+        // omits it, the expected set read back matches, and saving the returned set passes the
+        // authority, validity and escalation checks without the caller holding the tenant
+        // permission, then replaces every stored claim of the role, so the tenant one is gone.
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View, AppPermissions.Roles.Manage);
 
         var detail = await _sut.GetRoleDetailAsync(role.Id, _callerId);
-        Assert.Equal([AppPermissions.Users.View], detail.Value.Permissions);
+        Assert.Equal([AppPermissions.PlatformUsers.View], detail.Value.Permissions);
+        Assert.True(detail.Value.CanManage);
 
         var result = await _sut.SetRolePermissionsAsync(role.Id,
-            new SetRolePermissionsInput(detail.Value.Permissions), _callerId);
+            new SetRolePermissionsInput(detail.Value.Permissions, ExpectedPermissions: detail.Value.Permissions),
+            _callerId);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
+        Assert.Equal([AppPermissions.PlatformUsers.View], StoredPermissionsOf(role.Id));
     }
 
     #endregion
@@ -1810,7 +1903,7 @@ public class RoleManagementServiceTests : IDisposable
     /// </summary>
     private ApplicationRole SeedCallerRole(string name, int? rank, params string[] permissions)
     {
-        var role = TestRoles.SeedAssigned(_dbContext, _callerId, name, permissions);
+        var role = PlatformFixtures.SeedAssigned(_dbContext, _callerId, name, permissions);
         if (rank is { } explicitRank)
         {
             role.Rank = explicitRank;
@@ -1844,9 +1937,9 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_RoleAboveCaller_IsRankAboveCallerAndRevealsNothing()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
         var role = SetupRankedCustomRole(250);
-        SetupClaims(role, AppPermissions.Users.ViewPii);
+        SetupClaims(role, AppPermissions.PlatformUsers.ViewPii);
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
 
@@ -1864,7 +1957,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_HeldRoleAtCallerRank_IsRankEqualsCallerAndDescriptionOnly()
     {
-        var adminRole = ExposeRole(SeedCallerAsAdmin(AppPermissions.Roles.Manage), AppPermissions.Roles.Manage);
+        var adminRole = ExposeRole(SeedCallerAsAdmin(AppPermissions.PlatformRoles.Manage), AppPermissions.PlatformRoles.Manage);
 
         var detail = (await _sut.GetRoleDetailAsync(adminRole.Id, _callerId)).Value;
 
@@ -1878,7 +1971,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_UnheldRoleAtCallerRank_IsRankEqualsCallerWithoutDescription()
     {
-        SeedCallerAsAdmin(AppPermissions.Roles.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformRoles.Manage);
         var role = SetupRankedCustomRole(200);
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
@@ -1891,27 +1984,30 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_RoleGrantingUnheldPermissions_ListsExactlyTheMissingOnes()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View, AppPermissions.Users.Manage,
-            AppPermissions.Users.ViewPii, AppPermissions.Jobs.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage,
+            AppPermissions.PlatformUsers.ViewPii, AppPermissions.Jobs.View, AppPermissions.Users.Manage);
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
 
         Assert.Equal(RoleLockReason.PermissionsNotHeld, detail.LockReason);
-        // The platform permission on a tenant role grants nothing, so it is not missing either
-        Assert.Equal([AppPermissions.Users.Manage, AppPermissions.Users.ViewPii], detail.MissingPermissions);
+        // Listed in catalog order; the tenant permission grants nothing on a platform role, so it
+        // is not missing either
+        Assert.Equal([AppPermissions.PlatformUsers.ViewPii, AppPermissions.PlatformUsers.Manage, AppPermissions.Jobs.View],
+            detail.MissingPermissions);
         Assert.Empty(detail.GrantablePermissions);
     }
 
     [Fact]
-    public async Task GetRoleDetail_SeededAdmin_ViewsEveryRoleWithTheExpectedReason()
+    public async Task GetRoleDetail_Viewer_ViewsEveryRoleWithTheExpectedReason()
     {
-        // The seeded Admin holds roles.view but not roles.manage: every role is locked, User only
-        // by the missing endpoint permission
-        var adminDefaults = AppRoles.Definitions.Single(d => d.Name == AppRoles.Admin).DefaultPermissions.ToArray();
+        RevokeRoleManagementGrant();
+        // The caller holds platform.roles.view but not platform.roles.manage: every role is locked,
+        // User only by the missing endpoint permission
+        string[] adminDefaults = [AppPermissions.PlatformRoles.View, AppPermissions.PlatformUsers.View];
         var adminRole = ExposeRole(SeedCallerAsAdmin(adminDefaults), adminDefaults);
-        var userRole = ExposeRole(TestRoles.Create(AppRoles.User));
-        var superuserRole = ExposeRole(TestRoles.Create(AppRoles.Superuser));
+        var userRole = ExposeRole(PlatformFixtures.Create(AppRoles.User));
+        var superuserRole = ExposeRole(PlatformFixtures.Create(AppRoles.Superuser));
 
         var user = (await _sut.GetRoleDetailAsync(userRole.Id, _callerId)).Value;
         var admin = (await _sut.GetRoleDetailAsync(adminRole.Id, _callerId)).Value;
@@ -1942,8 +2038,8 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_ManageableRole_HasNoReasonAndReportsTheRankRangeBelowTheCaller()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
 
@@ -1957,7 +2053,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_SuperuserCaller_RankRangeStopsBelowTheCeiling()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         var role = SetupCustomRole();
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
@@ -1968,7 +2064,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_RankOneCaller_RankRangeIsZeroOnly()
     {
-        SeedCallerRole("Junior", 1, AppPermissions.Roles.Manage);
+        SeedCallerRole("Junior", 1, AppPermissions.PlatformRoles.Manage);
         var role = SetupCustomRole();
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
@@ -1979,8 +2075,8 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetRoleDetail_SystemRole_HasNoRankRangeEvenWhenManageable()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var adminRole = ExposeRole(TestRoles.Create(AppRoles.Admin), AppPermissions.Users.View);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var adminRole = ExposeRole(SystemPlatformRole("Support", 200), AppPermissions.PlatformUsers.View);
 
         var detail = (await _sut.GetRoleDetailAsync(adminRole.Id, _callerId)).Value;
 
@@ -1995,7 +2091,7 @@ public class RoleManagementServiceTests : IDisposable
     public async Task GetRoleDetail_ManageableCustomRole_ReportsUnverifiedHolders(bool emailConfirmed,
         bool expected)
     {
-        SeedCallerAsAdmin(AppPermissions.Roles.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformRoles.Manage);
         var role = SetupCustomRole();
         AddHolder(role.Id, emailConfirmed);
 
@@ -2005,55 +2101,60 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetRoleDetail_GrantablePermissions_AreTheHeldPermissionsTheScopeAllows()
+    public async Task GetRoleDetail_GrantablePermissions_AreTheHeldPlatformPermissions()
     {
-        // An Admin without users.view_pii or users.manage_2fa, holding a platform permission a
-        // tenant role cannot grant
+        // A caller without platform.users.view_pii or platform.users.manage_2fa, whose role also
+        // stores a tenant permission that grants nothing on a platform request
         string[] held =
         [
-            AppPermissions.Users.View, AppPermissions.Users.Manage, AppPermissions.Users.AssignRoles,
-            AppPermissions.Roles.View, AppPermissions.Roles.Manage, AppPermissions.Jobs.View
+            AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.AssignRoles,
+            AppPermissions.PlatformRoles.View, AppPermissions.PlatformRoles.Manage, AppPermissions.Jobs.View
         ];
-        SeedCallerAsAdmin(held);
-        var role = SetupCustomRole(AppPermissions.Users.View);
+        SeedCallerAsAdmin([.. held, AppPermissions.Users.View]);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
 
-        Assert.Equal(AppPermissions.All.Where(p => held.Contains(p) && p != AppPermissions.Jobs.View),
-            detail.GrantablePermissions);
-        Assert.DoesNotContain(AppPermissions.Users.ViewPii, detail.GrantablePermissions);
-        Assert.DoesNotContain(AppPermissions.Users.ManageTwoFactor, detail.GrantablePermissions);
+        Assert.Equal(AppPermissions.Platform.Where(held.Contains), detail.GrantablePermissions);
+        Assert.DoesNotContain(AppPermissions.Users.View, detail.GrantablePermissions);
+        Assert.DoesNotContain(AppPermissions.PlatformUsers.ViewPii, detail.GrantablePermissions);
+        Assert.DoesNotContain(AppPermissions.PlatformUsers.ManageTwoFactor, detail.GrantablePermissions);
     }
 
     [Fact]
-    public async Task GetRoleDetail_SuperuserCaller_CanGrantEveryPermissionTheScopeAllowsButNeverTheWildcard()
+    public async Task GetRoleDetail_SuperuserCaller_CanGrantEveryPlatformPermissionButNeverTheWildcard()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         var role = SetupCustomRole();
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
 
-        Assert.Equal(RolePermissionPolicy.Effective(RoleScope.Tenant, AppPermissions.All), detail.GrantablePermissions);
+        Assert.Equal(AppPermissions.Platform, detail.GrantablePermissions);
         Assert.DoesNotContain(AppPermissions.Wildcard, detail.GrantablePermissions);
     }
 
     [Fact]
-    public async Task GetRoleDetail_ManageableOperatorRole_HasNothingGrantable()
+    public async Task GetRoleDetail_OperatorRoleBelowAnOperatorCaller_IsLockedWithNothingGrantable()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        // Fail closed: an operator role requires the wildcard, which even an operator caller,
+        // resolved by name, never holds
+        PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
         var role = SetupPlatformOperatorCustomRole();
 
         var detail = (await _sut.GetRoleDetailAsync(role.Id, _callerId)).Value;
 
-        Assert.True(detail.CanManage);
+        Assert.False(detail.CanManage);
+        Assert.Equal(RoleLockReason.PermissionsNotHeld, detail.LockReason);
+        Assert.Empty(detail.MissingPermissions);
         Assert.Empty(detail.GrantablePermissions);
+        Assert.Equal(ErrorMessages.Roles.TargetPermissionsUnheld, (await _sut.DeleteRoleAsync(role.Id, _callerId)).Error);
     }
 
     [Fact]
     public async Task GetRoleDetail_LockedRole_LogsNoWarningWhileARefusedMutationDoes()
     {
-        SeedCallerAsAdmin(AppPermissions.Users.View, AppPermissions.Roles.Manage);
-        var role = SetupCustomRole(AppPermissions.Users.Manage);
+        SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.Manage);
+        var role = SetupCustomRole(AppPermissions.PlatformUsers.Manage);
 
         var detail = await _sut.GetRoleDetailAsync(role.Id, _callerId);
 
@@ -2069,7 +2170,7 @@ public class RoleManagementServiceTests : IDisposable
     public async Task GetCallerAuthority_TiedRoles_ListsEveryHighestRoleByName()
     {
         var ops = SeedCallerRole("Ops", 200);
-        var admin = SeedCallerAsAdmin(AppPermissions.Roles.Manage);
+        var admin = SeedCallerAsAdmin(AppPermissions.PlatformRoles.Manage);
         SeedCallerRole("Helpdesk", 50);
 
         var authority = await _sut.GetCallerAuthorityAsync(_callerId);
@@ -2085,6 +2186,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetCallerAuthority_NoRoles_IsRankZeroWithNoRange()
     {
+        RevokeRoleManagementGrant();
         var authority = await _sut.GetCallerAuthorityAsync(_callerId);
 
         Assert.Equal(0, authority.Rank);
@@ -2097,7 +2199,7 @@ public class RoleManagementServiceTests : IDisposable
     [Fact]
     public async Task GetCallerAuthority_PlatformOperator_ManagesRolesUpToTheCeiling()
     {
-        var superuser = TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
+        var superuser = PlatformFixtures.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
 
         var authority = await _sut.GetCallerAuthorityAsync(_callerId);
 
@@ -2112,8 +2214,8 @@ public class RoleManagementServiceTests : IDisposable
     {
         // Unassigned roles at the caller's rank, one sharing the held role's name, never show
         var admin = SeedCallerAsAdmin();
-        TestRoles.Seed(_dbContext, AppRoles.Admin);
-        TestRoles.Seed(_dbContext, "Twin").Rank = 200;
+        PlatformFixtures.Seed(_dbContext, AppRoles.Admin);
+        PlatformFixtures.Seed(_dbContext, "Twin").Rank = 200;
         await _dbContext.SaveChangesAsync();
 
         var authority = await _sut.GetCallerAuthorityAsync(_callerId);
@@ -2122,21 +2224,81 @@ public class RoleManagementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetCallerAuthority_TenantScope_FailsClosedToNoAuthority()
+    public async Task GetCallerAuthority_OnlyPlatformRolesCount()
     {
-        // Until tenant filtering exists the resolver resolves nothing in a tenant scope
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Superuser);
-        var tenantContext = Substitute.For<ITenantContext>();
-        tenantContext.Current.Returns(TenantScope.ForTenant(Guid.NewGuid()));
-        var sut = CreateService(_auditService, tenantContext);
+        RevokeRoleManagementGrant();
+        // A legacy tenant-scope role at a higher rank, with roles.manage, adds neither rank nor permission
+        var legacyAdmin = PlatformFixtures.LegacyTenantRole(AppRoles.Admin);
+        _dbContext.Roles.Add(legacyAdmin);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _callerId, RoleId = legacyAdmin.Id });
+        _dbContext.RoleClaims.Add(new IdentityRoleClaim<Guid>
+        {
+            RoleId = legacyAdmin.Id,
+            ClaimType = AppPermissions.ClaimType,
+            ClaimValue = AppPermissions.Roles.Manage
+        });
+        var platformRole = SeedCallerRole("Coordinator", 50, AppPermissions.PlatformRoles.View);
 
-        var authority = await sut.GetCallerAuthorityAsync(_callerId);
+        var authority = await _sut.GetCallerAuthorityAsync(_callerId);
 
-        Assert.Equal(0, authority.Rank);
-        Assert.Empty(authority.HighestRoles);
+        Assert.Equal(50, authority.Rank);
+        Assert.Equal([new RoleReferenceOutput(platformRole.Id, "Coordinator")], authority.HighestRoles);
         Assert.False(authority.CanManageRoles);
-        Assert.Null(authority.NewRoleRankRange);
+        Assert.Equal(new RankRangeOutput(0, 49, false), authority.NewRoleRankRange);
     }
 
     #endregion
+}
+
+/// <summary>
+/// Role fixtures for platform role management. <see cref="AppRoles.Superuser"/> keeps its built-in
+/// definition (the platform operator). The legacy built-in names <see cref="AppRoles.Admin"/> and
+/// <see cref="AppRoles.User"/> stand for custom platform roles at their old ranks (200 and 100), so
+/// the hierarchy these tests describe is a platform one; every other name is a custom platform role.
+/// Legacy tenant-scope rows are built explicitly with <see cref="LegacyTenantRole"/>.
+/// </summary>
+internal static class PlatformFixtures
+{
+    /// <summary>Creates a platform role named <paramref name="name"/> (see the class remarks).</summary>
+    public static ApplicationRole Create(string name, Guid? id = null)
+    {
+        var role = TestRoles.Create(name, id);
+        if (name != AppRoles.Superuser)
+        {
+            role.IsSystem = false;
+            role.Scope = RoleScope.Platform;
+            role.GrantsAllPermissions = false;
+        }
+
+        return role;
+    }
+
+    /// <summary>A stored legacy tenant-scope role, exactly as <see cref="TestRoles.Create"/> builds it.</summary>
+    public static ApplicationRole LegacyTenantRole(string name, Guid? id = null) => TestRoles.Create(name, id);
+
+    /// <summary>Creates and persists a platform role.</summary>
+    public static ApplicationRole Seed(MyProjectDbContext dbContext, string name, Guid? id = null)
+    {
+        var role = Create(name, id);
+        dbContext.Roles.Add(role);
+        dbContext.SaveChanges();
+        return role;
+    }
+
+    /// <summary>Creates and persists a platform role assigned to the user, with the given permission claims.</summary>
+    public static ApplicationRole SeedAssigned(MyProjectDbContext dbContext, Guid userId, string name,
+        params string[] permissions)
+    {
+        var role = Create(name);
+        dbContext.Roles.Add(role);
+        dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = userId, RoleId = role.Id });
+        dbContext.RoleClaims.AddRange(permissions.Select(permission => new IdentityRoleClaim<Guid>
+        {
+            RoleId = role.Id,
+            ClaimType = AppPermissions.ClaimType,
+            ClaimValue = permission
+        }));
+        dbContext.SaveChanges();
+        return role;
+    }
 }

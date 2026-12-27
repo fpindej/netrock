@@ -12,6 +12,7 @@ using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Identity.Constants;
+using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Admin.Services;
@@ -21,6 +22,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Telemetry;
+using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
@@ -71,6 +73,49 @@ public sealed class AdminLockPostgresTests : IDisposable
 
         Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
         Assert.Single(await context.RefreshTokens.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task UnlockUser_OperatorWithUnreconciledLongLock_RefusesOrdinaryUnlock()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        TestRoles.AddOperatorRole(setup, _targetId);
+        var target = await setup.Users.SingleAsync(u => u.Id == _targetId);
+        target.LockoutEnd = _clock.GetUtcNow().AddYears(100);
+        await setup.SaveChangesAsync();
+
+        await using var request = database.CreateContext();
+        var service = CreateService(request);
+        Assert.True((await service.GetUserByIdAsync(_targetId)).Value.RequiresOperatorRecovery);
+        var result = await service.UnlockUserAsync(_callerId, _targetId);
+        Assert.Equal(ErrorMessages.Admin.OperatorUnlockRequiresRecovery, result.Error);
+
+        await using var verify = database.CreateContext();
+        Assert.Equal(target.LockoutEnd, (await verify.Users.SingleAsync(u => u.Id == _targetId)).LockoutEnd);
+        Assert.False(await verify.AuditEvents.AnyAsync());
+    }
+
+    [PostgresFact]
+    public async Task UnlockUser_OperatorWithTemporaryThrottleOnly_ClearsThrottleWithOrdinaryAudit()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        TestRoles.AddOperatorRole(setup, _targetId);
+        var target = await setup.Users.SingleAsync(u => u.Id == _targetId);
+        target.LockoutEnd = _clock.GetUtcNow().AddMinutes(5);
+        target.AccessFailedCount = 5;
+        await setup.SaveChangesAsync();
+
+        await using var request = database.CreateContext();
+        Assert.True((await CreateService(request).UnlockUserAsync(_callerId, _targetId)).IsSuccess);
+
+        await using var verify = database.CreateContext();
+        var unlocked = await verify.Users.SingleAsync(u => u.Id == _targetId);
+        Assert.Null(unlocked.LockoutEnd);
+        Assert.Equal(0, unlocked.AccessFailedCount);
+        Assert.Equal(AuditActions.AdminUnlockUser, (await verify.AuditEvents.SingleAsync()).Action);
+        Assert.False(await verify.Set<AdministrativeLock>().AnyAsync());
     }
 
     [PostgresFact]
@@ -151,6 +196,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             var stored = await verify.Users.SingleAsync(u => u.Id == _targetId);
             Assert.Null(stored.LockoutEnd);
             Assert.Empty(await verify.Set<AdministrativeLock>().ToListAsync());
+            Assert.Empty(await verify.Set<OwnershipRevocation>().ToListAsync());
             Assert.Equal(OriginalStamp, stored.SecurityStamp);
             Assert.False((await verify.RefreshTokens.SingleAsync()).IsInvalidated);
             Assert.False((await verify.TwoFactorChallenges.SingleAsync()).IsUsed);
@@ -194,7 +240,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var failure = new FailingCommandInterceptor("\"TwoFactorChallenges\"", transient: true, beforeThrow: async () =>
         {
             await using var other = database.CreateContext();
-            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage).ExecuteDeleteAsync();
+            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage).ExecuteDeleteAsync();
         });
 
         Result result;
@@ -218,6 +264,11 @@ public sealed class AdminLockPostgresTests : IDisposable
     public async Task LockUser_AuthorityLostDuringTokenInvalidation_RollsBack(bool targetPromoted)
     {
         await using var database = await SeedAsync();
+        await using (var setup = database.CreateContext())
+        {
+            await setup.Roles.Where(r => r.Id == database.UserRoleId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Scope, RoleScope.Platform));
+        }
         var hold = new HeldCommand("UPDATE auth.\"RefreshTokens\"");
         await using var context = database.CreateContext(hold);
         var locking = CreateService(context).LockUserAsync(_callerId, _targetId);
@@ -233,7 +284,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             }
             else
             {
-                Assert.Equal(1, await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
+                Assert.Equal(1, await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage)
                     .ExecuteDeleteAsync());
             }
         }
@@ -329,7 +380,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var lostAcknowledgement = new FailFirstCommitAfterSuccessInterceptor(async () =>
         {
             await using var other = database.CreateContext();
-            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage).ExecuteDeleteAsync();
+            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage).ExecuteDeleteAsync();
         });
 
         Result result;
@@ -534,6 +585,97 @@ public sealed class AdminLockPostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task Lock_ContainsOnlyAffectedOwnerships_UnlockDoesNotRestoreThem()
+    {
+        await using var database = await SeedAsync();
+        await using var db = database.CreateContext();
+        var sole = Guid.NewGuid();
+        var shared = Guid.NewGuid();
+        var unrelated = Guid.NewGuid();
+        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = sole, Multiple = true });
+        foreach (var id in new[] { sole, shared, unrelated })
+        {
+            db.AddRange(
+                new Workspace { Id = id, Name = "Example", Status = WorkspaceStatus.Active },
+                new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = _callerId, IsOwner = id != sole },
+                new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = _targetId, IsOwner = id != unrelated });
+        }
+
+        await db.SaveChangesAsync();
+        await using var reader = database.CreateContext();
+        Task<WorkspaceAuthority?> ReadAsync(Guid account, Guid id) =>
+            reader.ReadWorkspaceAuthorityAsync(account, TenantScope.ForTenant(id));
+
+        Assert.NotNull(await ReadAsync(_callerId, sole));
+        Assert.NotNull(await ReadAsync(_targetId, shared));
+        var service = CreateService(db);
+        Assert.True((await service.LockUserAsync(_callerId, _targetId)).IsSuccess);
+        Assert.Null(await ReadAsync(_callerId, sole));
+        Assert.Null(await ReadAsync(_targetId, unrelated));
+        Assert.NotNull(await ReadAsync(_callerId, shared));
+        Assert.True((await service.UnlockUserAsync(_callerId, _targetId)).IsSuccess);
+        Assert.Null(await ReadAsync(_callerId, sole));
+        Assert.Null(await ReadAsync(_targetId, shared));
+        Assert.NotNull(await ReadAsync(_callerId, shared));
+        Assert.NotNull(await ReadAsync(_targetId, unrelated));
+
+        // Simulate fresh acceptance for only the shared workspace. A subsequent lock voids it.
+        var receipt = await reader.Set<OwnershipRevocation>().Select(r => r.LockId).SingleAsync();
+        await db.Set<WorkspaceMembership>().Where(m => m.TenantId == shared && m.UserId == _targetId)
+            .ExecuteUpdateAsync(set => set.SetProperty(m => m.OwnerApprovedAfterLockId, receipt));
+        Assert.NotNull(await ReadAsync(_targetId, shared));
+        Assert.Null(await ReadAsync(_targetId, sole));
+        Assert.True((await service.LockUserAsync(_callerId, _targetId)).IsSuccess);
+        Assert.True((await service.UnlockUserAsync(_callerId, _targetId)).IsSuccess);
+        Assert.Null(await ReadAsync(_targetId, shared));
+        Assert.NotEqual(receipt, await reader.Set<OwnershipRevocation>().Select(r => r.LockId).SingleAsync());
+    }
+
+    [PostgresFact]
+    public async Task CompetingOwnerLocks_BothCommitAndFreezeWithoutChangingWorkspaceState()
+    {
+        await using var database = await SeedAsync();
+        var second = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var scope = TenantScope.ForTenant(id);
+        await using var reader = database.CreateContext();
+        reader.AddRange(CreateStoredUser(second, "second@example.com"),
+            new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = false },
+            new IdentityUserRole<Guid> { UserId = second, RoleId = database.UserRoleId },
+            new Workspace { Id = id, Name = "Example", Status = WorkspaceStatus.Active },
+            new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = _targetId, IsOwner = true },
+            new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = second, IsOwner = true },
+            new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = _callerId });
+        await reader.SaveChangesAsync();
+        var hold = new HeldCommit();
+        await using var firstDb = database.CreateContext(hold);
+        await using var secondDb = database.CreateContext();
+        var firstLock = CreateService(firstDb).LockUserAsync(_callerId, _targetId);
+        Task<Result>? secondLock = null;
+        try
+        {
+            await hold.Reached.WaitAsync(Timeout);
+            secondLock = CreateService(secondDb).LockUserAsync(_callerId, second);
+            await UncommittedWrite.WaitUntilAnotherSessionBlocksAsync(database);
+            Assert.NotNull(await reader.ReadWorkspaceAuthorityAsync(_callerId, scope));
+            hold.Release();
+            Assert.True((await firstLock.WaitAsync(Timeout)).IsSuccess);
+            Assert.True((await secondLock.WaitAsync(Timeout)).IsSuccess);
+        }
+        finally
+        {
+            hold.Release();
+            await SettleAsync(firstLock, secondLock);
+        }
+
+        Assert.Null(await reader.ReadWorkspaceAuthorityAsync(_callerId, scope));
+        Assert.Equal(2, await reader.Set<OwnershipRevocation>().CountAsync());
+        Assert.Equal(WorkspaceStatus.Active, await reader.Set<Workspace>().Select(w => w.Status).SingleAsync());
+        Assert.True((await CreateService(firstDb).UnlockUserAsync(_callerId, _targetId)).IsSuccess);
+        Assert.Null(await reader.ReadWorkspaceAuthorityAsync(_callerId, scope));
+    }
+
+    [PostgresFact]
     public async Task Lock_AfterAFailedAttemptsLockout_ReplacesItAndRevokesSessions()
     {
         await using var database = await SeedAsync();
@@ -578,7 +720,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             ExpiresAt = utcNow.AddMinutes(5)
         });
         await context.SaveChangesAsync();
-        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin, AppPermissions.Users.Manage);
+        TestRoles.SeedPlatformAssigned(context, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
         return database;
     }
 
@@ -656,6 +798,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var stored = await verify.Users.SingleAsync(u => u.Id == _targetId);
         var incident = await verify.Set<AdministrativeLock>().SingleAsync();
         Assert.Equal(_targetId, incident.UserId);
+        Assert.Equal(incident.LockId, (await verify.Set<OwnershipRevocation>().SingleAsync(r => r.UserId == _targetId)).LockId);
         Assert.True(await verify.AuditEvents.AnyAsync(e => e.Id == incident.LockId && e.Action == AuditActions.AdminLockUser));
         Assert.Equal(_clock.GetUtcNow().AddYears(100), stored.LockoutEnd);
         Assert.NotEqual(OriginalStamp, stored.SecurityStamp);

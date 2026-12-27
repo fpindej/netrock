@@ -10,13 +10,13 @@ using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
@@ -143,6 +143,9 @@ internal class AuthenticationService(
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
+        // The password check just succeeded: the time this sign-in last verified the user's credentials
+        var passwordVerifiedAt = timeProvider.GetUtcNow();
+
         if (user.TwoFactorEnabled)
         {
             var challengeToken = GenerateChallengeToken();
@@ -170,7 +173,7 @@ internal class AuthenticationService(
                 RequiresTwoFactor: true));
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe, passwordVerifiedAt);
         if (tokens is null)
         {
             return await RejectChangedAccountAsync();
@@ -225,6 +228,9 @@ internal class AuthenticationService(
             return await RejectWrongCodeAsync(user, TwoFactorMethod.Authenticator, ErrorMessages.TwoFactor.InvalidCode);
         }
 
+        // Two-factor sign-in completes with this check, not when the challenge was issued
+        var codeVerifiedAt = timeProvider.GetUtcNow();
+
         // Not cancellable from here: the code was accepted, so either this request or the one that used the challenge
         // first signs in, and both are audited
         if (!await TryClaimChallengeAsync(challenge))
@@ -232,7 +238,8 @@ internal class AuthenticationService(
             return await RejectChallengeAsync(challenge, TwoFactorMethod.Authenticator, TwoFactorFailureReason.ChallengeAlreadyUsed, "challenge_already_used");
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe,
+            codeVerifiedAt);
         if (tokens is null)
         {
             return await RejectChallengeAsync(challenge, TwoFactorMethod.Authenticator, TwoFactorFailureReason.AccountChanged, AccountChangedReason);
@@ -286,6 +293,9 @@ internal class AuthenticationService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.RecoveryCodeInvalid, ErrorType.Unauthorized);
         }
 
+        // Two-factor sign-in completes with this redemption, not when the challenge was issued
+        var codeVerifiedAt = timeProvider.GetUtcNow();
+
         // The code is already spent: audit that first (LogAsync never throws). Nothing below is cancellable.
         await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodeUsed, userId: user.Id, ct: CancellationToken.None);
 
@@ -294,7 +304,8 @@ internal class AuthenticationService(
             return await RejectChallengeAsync(challenge, TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.ChallengeAlreadyUsed, "challenge_already_used");
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe,
+            codeVerifiedAt);
         if (tokens is null)
         {
             return await RejectChallengeAsync(challenge, TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.AccountChanged, AccountChangedReason);
@@ -320,11 +331,9 @@ internal class AuthenticationService(
             return Result<Guid>.Failure(ErrorMessages.Auth.RegistrationInvalid);
         }
 
-        // Identity saves the user and the role assignment separately, so both run in one transaction:
-        // a role step that fails or throws rolls the user back, leaving no role-less account that
-        // blocks registering again with the same email. EnableRetryOnFailure requires a user-started
-        // transaction to run inside the execution strategy; each attempt starts from a clean change
-        // tracker and a new user, because Identity sets the id and stamps on the instance it saves.
+        // Identity saves the account and its role separately. Roll both back on failure so a new signup can
+        // reuse the email. Each retry starts with a fresh tracker and user because Identity assigns its stamps.
+        var enrolment = new InitialWorkspaceEnrolment();
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -335,8 +344,8 @@ internal class AuthenticationService(
 
                 // A commit can succeed and still report a transient failure (the connection drops
                 // before the acknowledgement arrives). The retry would then fail on the duplicate
-                // email, so first check whether the previous attempt's user exists. User and role
-                // commit together, so an existing row is a complete registration.
+                // email, so first check whether the previous attempt's user exists. User and workspace
+                // membership commit together, so an existing row is a complete registration.
                 if (committingUserId is { } previousUserId
                     && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
                 {
@@ -354,6 +363,8 @@ internal class AuthenticationService(
 
                 // Default isolation suffices; the InMemory test provider ignores the transaction
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                // Before any Identity write, so the workspace scope precedes every savepoint of this transaction.
+                var initialWorkspace = await dbContext.BindInitialWorkspaceAsync(cancellationToken);
 
                 var result = await userManager.CreateAsync(user, input.Password);
 
@@ -365,12 +376,10 @@ internal class AuthenticationService(
                     return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegistrationInvalid);
                 }
 
-                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-
-                if (!roleResult.Succeeded)
+                if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(
+                        dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
                 {
-                    logger.LogError("Default role assignment failed during registration, rolling back: {ErrorCodes}",
-                        string.Join(", ", roleResult.Errors.Select(e => e.Code)));
+                    logger.LogWarning("Registration gave up waiting for the workspace lock, rolling back");
                     return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
                 }
 

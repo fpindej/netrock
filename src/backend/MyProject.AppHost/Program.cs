@@ -20,22 +20,9 @@ var mailpitHttpPort = frontendPort + 8;
 // so database and file data survive. Explicit passwords ensure new containers
 // can mount existing volumes without credential mismatch.
 
-var pgPassword = builder.AddParameter("postgres-password", secret: true);
 var storageUser = builder.AddParameter("storage-user");
 var storagePassword = builder.AddParameter("storage-password", secret: true);
 var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
-
-var postgres = builder.AddPostgres("db", password: pgPassword)
-    .WithEndpoint("tcp", e => e.Port = postgresPort)
-    .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-db-data");
-
-// pgAdmin only for local development
-if (builder.ExecutionContext.IsRunMode)
-{
-    postgres.WithPgAdmin(pgAdmin => pgAdmin.WithEndpoint("http", e => e.Port = pgAdminPort));
-}
-
-var db = postgres.AddDatabase("Database");
 
 // RustFS (S3-compatible). The API creates the bucket itself on the first S3 health
 // check (/health, /health/ready) or the first upload, whichever comes first, so no
@@ -50,17 +37,27 @@ var storage = builder.AddRustFs("storage",
     .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-rustfs-data");
 
 // ── API ─────────────────────────────────────────────────────────────────────
-// Migrations and seeding are handled by the API on startup (development only).
-// See: ApplicationBuilderExtensions.InitializeDatabaseAsync
+// Only the short-lived preparation process receives the database owner's credentials.
+const string apiProject = "../MyProject.WebApi/MyProject.WebApi.csproj";
+var prepare = builder.AddDotnetProject("prepare-database", apiProject, options =>
+    {
+        options.ExcludeLaunchProfile = true;
+        options.ExcludeKestrelEndpoints = true;
+    })
+    .WithArgs("--prepare-database");
 
-var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.csproj")
+if (builder.Configuration["DatabasePreparation:InitializeMultipleWorkspaces"] is { } initialMode)
+{
+    prepare.WithEnvironment("DatabasePreparation__InitializeMultipleWorkspaces", initialMode);
+}
+
+var api = builder.AddDotnetProject("api", apiProject)
     .WithEndpoint("http", e =>
     {
         e.Port = apiPort;
         e.IsProxied = false;
     })
-    .WithReference(db)
-    .WaitFor(db)
+    .WaitForCompletion(prepare)
     .WaitFor(storage)
     .WithEnvironment("Authentication__Jwt__Key", jwtSecret)
     .WithEnvironment("FileStorage__Endpoint", storage.Resource.PrimaryEndpoint)
@@ -72,6 +69,22 @@ var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.
 // Local development only. Production uses real SMTP and its own provider configuration.
 if (builder.ExecutionContext.IsRunMode)
 {
+    var pgPassword = builder.AddParameter("postgres-password", secret: true);
+    var postgres = builder.AddPostgres("db", password: pgPassword)
+        .WithEndpoint("tcp", e => e.Port = postgresPort)
+        .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-db-data")
+        .WithPgAdmin(pgAdmin => pgAdmin.WithEndpoint("http", e => e.Port = pgAdminPort));
+    var db = postgres.AddDatabase("Database");
+    prepare.WithReference(db).WaitFor(db);
+
+    // Init generates a separate local password so a second API instance can share the same login.
+    var runtimePassword = builder.AddParameter("runtime-db-password", secret: true);
+    prepare.WithEnvironment("DOTNET_ENVIRONMENT", "Development")
+        .WithEnvironment("DatabasePreparation__RuntimeRole", "app_runtime")
+        .WithEnvironment("DatabasePreparation__DevelopmentPassword", runtimePassword);
+    api.WithEnvironment("ConnectionStrings__Database", ReferenceExpression.Create(
+        $"Host={postgres.Resource.Host};Port={postgres.Resource.Port};Database={db.Resource.DatabaseName};Username=app_runtime;Password={runtimePassword}"));
+
     // The Anthropic SDK would otherwise forward headers from unrelated tools in the developer's shell.
     api.WithEnvironment("ANTHROPIC_CUSTOM_HEADERS", string.Empty);
 
@@ -80,6 +93,13 @@ if (builder.ExecutionContext.IsRunMode)
         .WithEnvironment("Email__Smtp__Host", mailpit.Resource.Host)
         .WithEnvironment("Email__Smtp__Port", () => mailpitSmtpPort.ToString())
         .WithEnvironment("Email__Smtp__UseSsl", "false");
+}
+else
+{
+    // Published deployments supply an existing runtime login and a separate connection for it.
+    prepare.WithReference(builder.AddConnectionString("owner-database"), "Database")
+        .WithEnvironment("DatabasePreparation__RuntimeRole", builder.AddParameter("runtime-db-role"));
+    api.WithReference(builder.AddConnectionString("runtime-database"), "Database");
 }
 
 // ── Frontend (SvelteKit) ────────────────────────────────────────────────────

@@ -22,10 +22,11 @@
 - An API-first .NET 10 monolith. The API works with any client: web, mobile, other backends.
 - The SvelteKit frontend is a full reference client. Keep it, or replace it and use only the API.
 - Fork it, init it, own it: after init there is no dependency on the template. It is your code.
-- Single tenant today. Multitenancy is planned ([#590](https://github.com/fpindej/netrock/issues/590)) and the authority seam is already in place ([details](docs/multitenancy.md)).
+- One workspace by default. [Enable multiple workspaces](docs/enable-multiple-workspaces.md) when needed. Both modes use explicit membership checks and PostgreSQL row security.
+
 
 **Good fit:** you are starting an API-first .NET product on PostgreSQL and want to skip building the common foundation yourself.\
-**Not a fit:** you need a database other than PostgreSQL, microservices, a frontend other than SvelteKit without replacing it yourself, or multiple tenants now.
+**Not a fit:** you need a database other than PostgreSQL, microservices, or a frontend other than SvelteKit without replacing it yourself.
 
 How the pieces connect: browsers go through the SvelteKit frontend, other clients call the API directly.
 
@@ -64,6 +65,7 @@ flowchart TB
 | Area | Highlights | Details |
 |---|---|---|
 | Auth and security | Cookie sessions, TOTP 2FA, 10 OAuth providers, rate limits, PII masking | [Security](docs/security.md) |
+| Workspaces | Invitations, local roles, ownership transfer, recovery and temporary operator diagnostics | [Multitenancy](docs/multitenancy.md) |
 | Admin and roles | Users, roles with levels, jobs, OAuth providers, audit trail | [Backend](docs/features.md#backend) |
 | Backend platform | Result pattern, ProblemDetails, Hangfire jobs, email templates, S3 storage, OpenAPI | [Backend](docs/features.md#backend) |
 | Frontend | Svelte 5, typed API client, shadcn-svelte, command palette, i18n, dark mode | [Frontend](docs/features.md#frontend) |
@@ -88,7 +90,11 @@ Init needs a clean working tree. It checks the prerequisites and ports, asks for
 
 Init can launch Aspire for you at the end; run the last line to start it yourself or again later. Aspire starts PostgreSQL (with pgAdmin), RustFS and MailPit as containers, then the API and the SvelteKit dev server. Open the frontend at `http://localhost:13000` (default base port).
 
-Sign in as the Superuser, the platform operator with full access, using the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`). It is seeded for local development only from `Seed:Users` in `appsettings.Development.json`; never reuse these credentials outside local development.
+Sign in as the Superuser, the platform operator, using the credentials you gave init (defaults: `superuser@test.com` / `Superuser123!`). It is seeded for local development only from `Seed:Users` in `appsettings.Development.json`; never reuse these credentials outside local development.
+
+Open **Users** and invite a separate account. Finish the invitation using MailPit. In **Platform → Workspaces**, nominate that verified account as the first owner. Sign in as the nominee and accept the offer on **Home**. The operator gets no automatic access to workspace content. See [first owner setup](docs/multitenancy.md#deployment-status).
+
+For multiple workspaces from day one, [opt in before the first AppHost launch](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode). Upgrading a populated v2.6.3 app requires an [offline cutover](docs/workspace-cutover.md).
 
 <details>
 <summary><b>Init options and ports</b></summary>

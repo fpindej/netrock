@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
+using Npgsql;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -454,6 +456,37 @@ public class PlatformOperatorGuardTests : IDisposable
         Assert.True(result.IsFailure);
         Assert.Equal(RemovalError, result.Error);
     }
+
+    #endregion
+
+    #region IsLockTimeout
+
+    [Fact]
+    public void IsLockTimeout_LockNotAvailableFromAQuery_IsRecognized() =>
+        Assert.True(PlatformOperatorGuard.IsLockTimeout(Postgres(PostgresErrorCodes.LockNotAvailable)));
+
+    [Fact]
+    public void IsLockTimeout_LockNotAvailableFromSaveChanges_IsRecognized() =>
+        Assert.True(PlatformOperatorGuard.IsLockTimeout(
+            new DbUpdateException("save failed", Postgres(PostgresErrorCodes.LockNotAvailable))));
+
+    [Fact]
+    public void IsLockTimeout_StatementCancelledByTheCaller_IsNotRecognized()
+    {
+        Assert.False(PlatformOperatorGuard.IsLockTimeout(Postgres(PostgresErrorCodes.QueryCanceled)));
+        Assert.False(PlatformOperatorGuard.IsLockTimeout(
+            new OperationCanceledException("cancelled", Postgres(PostgresErrorCodes.QueryCanceled))));
+    }
+
+    [Fact]
+    public void IsLockTimeout_OtherTransientFailure_IsNotRecognized()
+    {
+        Assert.False(PlatformOperatorGuard.IsLockTimeout(Postgres(PostgresErrorCodes.SerializationFailure)));
+        Assert.False(PlatformOperatorGuard.IsLockTimeout(
+            new DbUpdateException("save failed", Postgres(PostgresErrorCodes.DeadlockDetected))));
+    }
+
+    private static PostgresException Postgres(string sqlState) => new("simulated", "ERROR", "ERROR", sqlState);
 
     #endregion
 }

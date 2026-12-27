@@ -8,6 +8,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
@@ -17,12 +18,11 @@ using Npgsql;
 namespace MyProject.Component.Tests.Persistence;
 
 /// <summary>
-/// Prospective row security on the real workspace directory. The schema is the application's own EF model, created
+/// Row security on the real workspace directory. The schema is the application's own EF model, created
 /// by a non-superuser owner, and every directory table is forced by the owner-applied row security artifact. A
 /// restricted login runs the production <see cref="AccountMembershipGuard"/> and <c>ReadWorkspaceAuthorityAsync</c>
 /// through EF with exactly one transaction-local scope: <c>app.tenant_id</c> for workspace work or
-/// <c>app.account_id</c> for account work. Neither or both deny everything. No production code applies these
-/// policies.
+/// <c>app.account_id</c> for account work. Neither or both deny everything.
 /// </summary>
 public sealed class WorkspaceDirectoryRowSecurityPostgresTests
 {
@@ -32,6 +32,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
     private static readonly Error OwnerError = new("test_owner", "Transfer ownership first.");
 
     private readonly Guid _member = Guid.NewGuid();
+    private readonly Guid _ownerB = Guid.NewGuid();
     private readonly Guid _other = Guid.NewGuid();
     private readonly Guid _a = Guid.NewGuid();
     private readonly Guid _b = Guid.NewGuid();
@@ -44,6 +45,102 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
     private sealed record Membership(Guid TenantId, Guid Id, Guid UserId, bool Owner, bool Suspended);
 
     private sealed record Assignment(Guid TenantId, Guid MembershipId);
+
+    [PostgresFact]
+    public async Task OwnerOffers_GiveOnlyTheNomineeAReadOnlySnapshot_NotMembershipOrAccess()
+    {
+        await using var database = await CreateSeededAsync(memberOwnsA: true);
+        var nominee = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        await using (var admin = Admin(database))
+        {
+            admin.Add(new ApplicationUser { Id = nominee, UserName = "nominee", EmailConfirmed = true });
+            admin.Add(new AuditEvent { Id = offerId, Action = "OwnerNominated", CreatedAt = DateTime.UtcNow });
+            admin.Add(new WorkspaceOwnerOffer
+            {
+                TenantId = _c,
+                Id = offerId,
+                UserId = nominee,
+                ExpectedRevocationId = null,
+                Kind = OwnerOfferKind.Recovery,
+                WorkspaceName = "C",
+                ExpiresAt = DateTime.UtcNow.AddDays(1)
+            });
+            await admin.SaveChangesAsync();
+        }
+
+        await using var db = Runtime(database.CreateRuntimeDataSource());
+        foreach (var (tenant, account) in new (Guid?, Guid?)[] { (null, null), (_a, null), (_c, null), (_c, nominee), (null, _other) })
+        {
+            await using var denied = await BeginAsync(db, tenant, account);
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+        }
+
+        await using (var readWrite = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindPlatformReadAsync(db, _other, CancellationToken.None);
+            Assert.Empty(await db.Set<Workspace>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+        }
+        await using (var catalog = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead))
+        {
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
+            await DirectoryTransaction.BindPlatformReadAsync(db, _other, CancellationToken.None);
+            Assert.Equal(3, await db.Set<Workspace>().CountAsync());
+            Assert.Equal(offerId, await db.Set<WorkspaceOwnerOffer>().Select(o => o.Id).SingleAsync());
+            Assert.Empty(await db.Set<WorkspaceMembership>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceRole>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceRoleAssignment>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceRolePermission>().ToListAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindWorkspaceAsync(db, _c, CancellationToken.None));
+            await db.Database.ExecuteSqlAsync($"SELECT set_config('app.tenant_id', {_a.ToString("D")}, true)");
+            Assert.Empty(await db.Set<Workspace>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceMembership>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+        }
+        Assert.Empty(await db.Set<Workspace>().ToListAsync());
+        await using (var own = await BeginAsync(db, null, nominee))
+        {
+            var visible = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().SingleAsync();
+            Assert.Equal((offerId, "C"), (visible.Id, visible.WorkspaceName));
+            Assert.Empty(await db.Set<Workspace>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceMembership>().ToListAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteUpdateAsync(setters =>
+                setters.SetProperty(o => o.WorkspaceName, "Other")));
+        }
+        await using (var wrong = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindAcceptanceAsync(db, _c, Guid.NewGuid(), CancellationToken.None);
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+        }
+        await using (var acceptance = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindAcceptanceAsync(db, _c, offerId, CancellationToken.None);
+            Assert.Equal(offerId, await db.Set<WorkspaceOwnerOffer>().Select(o => o.Id).SingleAsync());
+            var denied = await Assert.ThrowsAsync<PostgresException>(() =>
+                db.Set<WorkspaceOwnerOffer>().ExecuteUpdateAsync(setters => setters.SetProperty(o => o.WorkspaceName, "Other")));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+        }
+        await using (var nomination = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindNominationAsync(db, _c, CancellationToken.None);
+            Assert.Equal(1, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+            await nomination.RollbackAsync();
+        }
+        await using (var ordinary = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindWorkspaceAsync(db, _c, CancellationToken.None);
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+        }
+        Assert.Equal(1, await db.Users.Where(u => u.Id == nominee).ExecuteDeleteAsync());
+        await using var verify = Admin(database);
+        Assert.Empty(await verify.Set<WorkspaceOwnerOffer>().ToListAsync());
+        Assert.True(await verify.AuditEvents.AnyAsync(e => e.Id == offerId));
+    }
 
     [PostgresFact]
     public async Task GeneratedDirectory_EveryTable_IsOwnedByOwnerRoleAndForced()
@@ -262,7 +359,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         }
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(_other, await verify.Users.Select(u => u.Id).SingleAsync());
+        Assert.Equal(new[] { _other, _ownerB }.Order(), await verify.Users.Select(u => u.Id).OrderBy(id => id).ToListAsync());
         var receipt = await verify.AuditEvents.SingleAsync();
         Assert.Equal(_member, receipt.UserId);
         Assert.Equal(AuditActions.AccountDeletion, receipt.Action);
@@ -350,7 +447,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
 
     /// <summary>
     /// A: the member (owner or not) and the other account, both holding the A role. B: the member with the B role,
-    /// under the same membership and role ids as in A. C: the other account only.
+    /// under the same membership and role ids as in A, and a distinct owner. C: the other account only.
     /// </summary>
     private async Task<PostgresRestrictedRoleDatabase> CreateSeededAsync(bool memberOwnsA, bool memberSuspendedInA = false)
     {
@@ -359,8 +456,9 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         {
             await using var db = Admin(database);
             db.AddRange(
-                new ApplicationUser { Id = _member, UserName = "member", SecurityStamp = "test" },
-                new ApplicationUser { Id = _other, UserName = "other", SecurityStamp = "test" });
+                new ApplicationUser { Id = _member, UserName = "member", EmailConfirmed = true, SecurityStamp = "test" },
+                new ApplicationUser { Id = _ownerB, UserName = "owner", EmailConfirmed = true, SecurityStamp = "test" },
+                new ApplicationUser { Id = _other, UserName = "other", EmailConfirmed = true, SecurityStamp = "test" });
             foreach (var (tenant, permission) in new[] { (_a, AppPermissions.Roles.View), (_b, AppPermissions.Assistant.Use) })
             {
                 db.AddRange(
@@ -370,6 +468,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
             }
             var otherInA = Guid.NewGuid();
             db.AddRange(
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _c, Name = "C", Status = WorkspaceStatus.Active },
@@ -383,6 +482,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
                 },
                 new WorkspaceMembership { TenantId = _a, Id = otherInA, UserId = _other, IsOwner = !memberOwnsA },
                 new WorkspaceMembership { TenantId = _b, Id = _membershipId, UserId = _member },
+                new WorkspaceMembership { TenantId = _b, Id = Guid.NewGuid(), UserId = _ownerB, IsOwner = true },
                 new WorkspaceMembership { TenantId = _c, Id = Guid.NewGuid(), UserId = _other, IsOwner = true },
                 new WorkspaceRoleAssignment { TenantId = _a, MembershipId = otherInA, RoleId = _roleId });
             await db.SaveChangesAsync();

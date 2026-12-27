@@ -198,7 +198,7 @@ internal static class UserAssignmentAuthority
     /// </summary>
     private static RoleAssignmentLockReason? FindEndpointLock(UserAuthority caller, bool isSelf)
     {
-        if (!PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.AssignRoles]))
+        if (!PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformUsers.AssignRoles]))
         {
             return RoleAssignmentLockReason.AssignRolesNotHeld;
         }

@@ -17,7 +17,7 @@ const { load } = await import('./+page.server');
 
 type LoadEvent = Parameters<typeof load>[0];
 
-const ROLES = [{ id: 'role-user', name: 'User', rank: 100 }];
+const ROLES = [{ id: 'role-user', name: 'User', rank: 100, scope: 'Platform' }];
 const AUTHORITY = { rank: 100, highestRoles: [], canManageRoles: false, tenantRankCeiling: 300 };
 
 /** Builds a load event for the roles page with the given caller permissions. */
@@ -49,7 +49,7 @@ describe('admin roles page server load', () => {
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 	});
 
-	it('redirects a caller without roles.view to the dashboard', async () => {
+	it('redirects a caller without platform.roles.view to the dashboard', async () => {
 		mockApi();
 		try {
 			await load(mockLoadEvent([]));
@@ -62,16 +62,33 @@ describe('admin roles page server load', () => {
 
 	it('loads the roles and the caller authority together', async () => {
 		mockApi();
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/roles');
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/roles/authority');
 		expect(result).toEqual({ roles: ROLES, authority: AUTHORITY, authorityLoadFailed: false });
 	});
 
+	it('excludes historical and unknown roles from page data', async () => {
+		mockApi();
+		mockGet.mockResolvedValueOnce({
+			response: { ok: true, status: 200 },
+			data: [...ROLES, { id: 'legacy', scope: 'Tenant' }, { id: 'missing' }]
+		});
+		const current = { id: 'role-user', name: 'User' };
+		mockGet.mockResolvedValueOnce({
+			response: { ok: true, status: 200 },
+			data: { ...AUTHORITY, highestRoles: [current, { id: 'legacy', name: 'Legacy' }] }
+		});
+		expect(await load(mockLoadEvent(['platform.roles.view']))).toMatchObject({
+			roles: ROLES,
+			authority: { highestRoles: [current] }
+		});
+	});
+
 	it('still renders the roles when the authority fails to load', async () => {
 		mockApi(200, 500);
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 
 		expect(result).toEqual({ roles: ROLES, authority: null, authorityLoadFailed: true });
 		expect(console.warn).toHaveBeenCalledOnce();
@@ -79,14 +96,14 @@ describe('admin roles page server load', () => {
 
 	it('warns about missing authority for a successful response without content', async () => {
 		mockApi(200, 204);
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 		expect(result).toEqual({ roles: ROLES, authority: null, authorityLoadFailed: true });
 	});
 
 	it('fails the page when the roles list fails to load', async () => {
 		mockApi(503, 200);
 		try {
-			await load(mockLoadEvent(['roles.view']));
+			await load(mockLoadEvent(['platform.roles.view']));
 			expect.fail('Expected an error to be thrown');
 		} catch (e) {
 			expect(isHttpError(e)).toBe(true);
@@ -97,7 +114,7 @@ describe('admin roles page server load', () => {
 	it('fails the page when the roles list answers without a body', async () => {
 		mockApi(200, 200, true);
 		try {
-			await load(mockLoadEvent(['roles.view']));
+			await load(mockLoadEvent(['platform.roles.view']));
 			expect.fail('Expected an error to be thrown');
 		} catch (e) {
 			expect(isHttpError(e)).toBe(true);

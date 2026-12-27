@@ -37,6 +37,29 @@ public class RoleAssignmentRacePostgresTests
     private readonly Guid _targetId = Guid.NewGuid();
 
     [PostgresFact]
+    public async Task LegacyRoleById_CannotBeAssignedOrRemovedThroughPlatformAdministration()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var request = database.CreateContext();
+        var service = CreateAdminService(request);
+
+        var assign = await service.AssignRoleByIdAsync(_callerId, _targetId, database.UserRoleId);
+        Assert.Equal(ErrorMessages.Admin.RoleNotFound, assign.Error);
+        Assert.Empty(await StoredRoleIdsOfTargetAsync(database));
+
+        await using (var setup = database.CreateContext())
+        {
+            setup.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _targetId, RoleId = database.UserRoleId });
+            await setup.SaveChangesAsync();
+        }
+
+        var remove = await service.RemoveRoleByIdAsync(_callerId, _targetId, database.UserRoleId);
+        Assert.Equal(ErrorMessages.Admin.RoleNotFound, remove.Error);
+        Assert.Equal([database.UserRoleId], await StoredRoleIdsOfTargetAsync(database));
+    }
+
+    [PostgresFact]
     public async Task RemoveById_CallerDemotedOnRetry_RechecksHierarchyAndKeepsAssignment()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
@@ -62,6 +85,11 @@ public class RoleAssignmentRacePostgresTests
     public async Task AssignById_SystemRoleGainsPermissionBeforeSave_RejectsStaleGrant()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using (var setup = database.CreateContext())
+        {
+            await setup.Roles.Where(r => r.Id == database.UserRoleId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Scope, RoleScope.Platform));
+        }
         await SeedAsync(database);
         var change = new RunOnceBeforeSaveInterceptor(
             db => db.ChangeTracker.Entries<IdentityUserRole<Guid>>().Any(e => e.State == EntityState.Added),
@@ -74,7 +102,7 @@ public class RoleAssignmentRacePostgresTests
                 {
                     RoleId = role.Id,
                     ClaimType = AppPermissions.ClaimType,
-                    ClaimValue = AppPermissions.Users.Manage
+                    ClaimValue = AppPermissions.PlatformUsers.Manage
                 });
                 await writer.SaveChangesAsync();
             });
@@ -228,8 +256,8 @@ public class RoleAssignmentRacePostgresTests
     }
 
     /// <summary>
-    /// Seeds an Admin caller, a verified target and two rank-0 custom roles, optionally both assigned
-    /// to the target.
+    /// Seeds an Admin caller holding <c>platform.users.assign_roles</c>, a verified target and two
+    /// rank-0 custom roles, optionally both assigned to the target.
     /// </summary>
     private async Task<(Guid SupportId, Guid HelpdeskId)> SeedAsync(IdentityPostgresDatabase database,
         bool assignBoth = false)
@@ -237,11 +265,17 @@ public class RoleAssignmentRacePostgresTests
         await using var context = database.CreateContext();
         context.Users.AddRange(CreateStoredUser(_callerId, "caller@example.com"),
             CreateStoredUser(_targetId, "target@example.com"));
-        var admin = TestRoles.Create(AppRoles.Admin);
-        var support = TestRoles.Create(SupportName);
-        var helpdesk = TestRoles.Create(HelpdeskName);
+        var admin = TestRoles.CreatePlatform(AppRoles.Admin);
+        var support = TestRoles.CreatePlatform(SupportName);
+        var helpdesk = TestRoles.CreatePlatform(HelpdeskName);
         context.Roles.AddRange(admin, support, helpdesk);
         context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _callerId, RoleId = admin.Id });
+        context.RoleClaims.Add(new IdentityRoleClaim<Guid>
+        {
+            RoleId = admin.Id,
+            ClaimType = AppPermissions.ClaimType,
+            ClaimValue = AppPermissions.PlatformUsers.AssignRoles
+        });
         if (assignBoth)
         {
             context.UserRoles.AddRange(
@@ -332,7 +366,7 @@ public class RoleAssignmentRacePostgresTests
             CreateUserManager(context), roleManager ?? CreateRoleManager(context), context,
             Substitute.For<HybridCache>(), timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(context, timeProvider, authOptions), Substitute.For<IAuditService>(),
-            new RoleAuthorityResolver(context), new SingleTenantContext(),
+            new RoleAuthorityResolver(context),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(), authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),

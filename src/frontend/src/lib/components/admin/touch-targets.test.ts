@@ -22,6 +22,7 @@ const USER: AdminUser = {
 	lockoutEnabled: false,
 	accessFailedCount: 0,
 	isLockedOut: false,
+	requiresOperatorRecovery: false,
 	twoFactorEnabled: false,
 	roles: ['User']
 };
@@ -116,18 +117,18 @@ describe('RoleDetailsCard', () => {
 describe('RolePermissionsSection', () => {
 	it('renders Save Permissions at least 44px tall', () => {
 		const groups: PermissionGroup[] = [
-			{ category: 'Users', scope: 'Tenant', permissions: ['users.view'] }
+			{ category: 'Users', scope: 'Platform', permissions: ['platform.users.view'] }
 		];
 		const { body } = render(RolePermissionsSection, {
 			props: {
 				roleId: 'role',
-				roleScope: 'Tenant',
+				roleScope: 'Platform',
 				permissionGroups: groups,
 				selectedPermissions: [],
 				canEditPermissions: true,
 				readOnlyMessage: undefined,
 				cooldown: createCooldown(),
-				grantable: new Set(['users.view'])
+				grantable: new Set(['platform.users.view'])
 			}
 		});
 

@@ -1,21 +1,17 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-
 	"meta_adminUsers_title": "Users",
 	"meta_adminUsers_description": "Manage user accounts.",
 	"meta_adminUserDetail_title": "User Detail",
 	"meta_adminUserDetail_description": "View and manage user account details.",
 	"meta_adminRoles_title": "Roles",
 	"meta_adminRoles_description": "View roles and user assignments.",
-
 	"nav_admin": "Administration",
 	"nav_adminUsers": "Users",
 	"nav_adminRoles": "Roles",
 	"nav_platform": "Platform",
-
 	"commandPalette_admin": "Administration",
 	"commandPalette_platform": "Platform",
-
 	"admin_pagination_label": "Pagination",
 	"admin_pagination_previous": "Previous",
 	"admin_pagination_next": "Next",
@@ -54,7 +50,6 @@
 	"admin_users_inviteLastNamePlaceholder": "Optional",
 	"admin_users_inviteSuccess": "Account created and invitation email requested",
 	"admin_users_inviteError": "Failed to invite user",
-
 	"admin_userDetail_accountInfo": "Account Information",
 	"admin_userDetail_accountInfoDescription": "User account details and status.",
 	"admin_userDetail_userId": "User ID",
@@ -87,6 +82,18 @@
 	"admin_userDetail_lockError": "Failed to lock user account",
 	"admin_userDetail_lockLastSuperuser": "Locking this account would leave no eligible platform operator.",
 	"admin_userDetail_operatorRecovery": "This account needs platform operator recovery. If sign-in is temporarily blocked after failed attempts, wait and try again.",
+	"admin_userDetail_recoverOperator": "Recover operator",
+	"admin_userDetail_recoveryTitle": "Platform access",
+	"admin_userDetail_recoveryLocked": "Sign-in was blocked on {date}.",
+	"admin_userDetail_recoveryConfirm": "Restore platform access for {name}?",
+	"admin_userDetail_recoveryDescription": "They’ll need to sign in again. Previous sessions stay revoked and workspace ownership stays suspended. This action is recorded in the audit log.",
+	"admin_userDetail_recoverySuccess": "Platform access restored. The operator can sign in again.",
+	"admin_userDetail_recoveryFailed": "Couldn’t restore platform access. Check the current lock before trying again.",
+	"admin_userDetail_recoveryUnavailable": "Couldn’t verify recovery options. Reload the page. If recovery is still unavailable, ask the deployment administrator to check the lock record.",
+	"admin_userDetail_recoverySignIn": "To recover an operator, sign out, sign in with your password and return here within 15 minutes.",
+	"admin_userDetail_recoveryIneligible": "Only another active, verified platform operator can restore this access.",
+	"admin_userDetail_recoveryChanged": "This lock is no longer current. Check the account before trying again.",
+	"admin_userDetail_recoverySelf": "Another operator must restore your access.",
 	"admin_userDetail_unlockSuccess": "User account unlocked",
 	"admin_userDetail_unlockError": "Failed to unlock user account",
 	"admin_userDetail_lockConfirmTitle": "Lock User Account",
@@ -153,7 +160,7 @@
 	"admin_userDetail_canAssign": "Can assign",
 	"admin_userDetail_assignmentUnavailable": "Could not load what you can do with this user. Role and account actions are temporarily unavailable.",
 	"admin_userDetail_needsVerifiedEmail": "Needs a verified email",
-	"admin_userDetail_reasonAssignRolesNotHeld": "Changing roles requires users.assign_roles",
+	"admin_userDetail_reasonAssignRolesNotHeld": "Changing roles requires platform.users.assign_roles",
 	"admin_userDetail_reasonSelf": "You cannot change your own roles",
 	"admin_userDetail_reasonTargetNotOutranked": "This user is not below your level",
 	"admin_userDetail_noAssignableRoles": "No roles you can assign",
@@ -171,11 +178,9 @@
 	"admin_userDetail_resetConfirmDescription": "Send a password reset link to {name}? They can use it to set a new password.",
 	"admin_userDetail_resetSuccess": "Password reset email requested",
 	"admin_userDetail_resetError": "Failed to send password reset email",
-
 	"admin_pii_masked": "Masked",
 	"admin_pii_maskedTooltip": "You don't have permission to view personal information",
 	"admin_pii_emailMasked": "Email hidden",
-
 	"admin_roles_title": "Roles",
 	"admin_roles_description": "Ordered by level, highest first. A role can manage the roles and users on the levels below it.",
 	"admin_roles_name": "Role",
@@ -219,15 +224,11 @@
 			}
 		}
 	],
-	"admin_roles_viewOnlyBanner": "You can view roles but not change them: changing roles requires the roles.manage permission.",
+	"admin_roles_viewOnlyBanner": "You can view roles but not change them: changing roles requires the platform.roles.manage permission.",
 	"admin_roles_legendYourLevel": "Your level",
 	"admin_roles_platformScope": "Platform scope",
-	"admin_roles_platformScopeHint": "Platform roles always outrank every tenant role.",
-	"admin_roles_tenantScope": "Tenant scope",
-	"admin_roles_tenantScopeHint": "Built-in roles keep a fixed level. Custom roles can join a level or sit between two.",
+	"admin_roles_platformScopeHint": "Built-in roles have fixed levels. You can move custom roles below your own level.",
 	"admin_roles_platformLadderLabel": "Platform scope roles, highest level first",
-	"admin_roles_tenantLadderLabel": "Tenant scope roles, highest level first",
-	"admin_roles_scopeBoundary": "Platform and tenant boundary",
 	"admin_roles_custom": "Custom",
 	"admin_roles_youHoldThis": "You hold this role",
 	"admin_roles_canManage": "Can change",
@@ -238,7 +239,7 @@
 	"admin_roles_reasonHeld": "Your level - description only",
 	"admin_roles_reasonPermissionsNotHeld": "Grants {permissions}, which you do not hold",
 	"admin_roles_reasonPermissionsNotHeldGeneric": "Grants permissions you do not hold",
-	"admin_roles_reasonRolesManageNotHeld": "Changing roles requires roles.manage",
+	"admin_roles_reasonRolesManageNotHeld": "Changing roles requires platform.roles.manage",
 	"admin_roles_reasonSystemPermissionsOnly": "Permissions only - system role",
 	"admin_roles_moreCount": [
 		{
@@ -252,11 +253,10 @@
 	],
 	"admin_roles_youAreHere": "You are here.",
 	"admin_roles_youAreHereBody": "Everything above this line is locked to you. Below it you can change roles that grant only permissions you hold, and users whose highest role is below your level.",
-	"admin_roles_youAreHereBodyViewOnly": "Roles below this line are below your level. Changing them requires the roles.manage permission.",
+	"admin_roles_youAreHereBodyViewOnly": "Roles below this line are below your level. Changing them requires the platform.roles.manage permission.",
 	"admin_roles_youAreHereBodyNoAuthority": "You are on the No authority level, so every role is locked to you.",
 	"admin_roles_you": "You",
 	"admin_roles_sameLevel": "Same level: neither role outranks the other.",
-	"admin_roles_fixedLevel": "Fixed level · roles can join it",
 	"admin_roles_noAuthority": "No authority",
 	"admin_roles_noAuthorityStart": "Where new roles start",
 	"admin_roles_noAuthorityBody": "Roles here grant permissions but outrank no one.",
@@ -266,7 +266,7 @@
 	"admin_roles_ruleStrictlyHigher": "You can manage a user or a role only when your level is above theirs.",
 	"admin_roles_ruleHoldPermissions": "To manage a role you must also hold every permission it grants.",
 	"admin_roles_ruleFixedLevels": "Built-in roles keep a fixed level. Custom roles can join a level or sit between two, always below your own. New roles start in No authority.",
-	"admin_roles_rulePlatform": "Platform roles are always above tenant roles.",
+	"admin_roles_rulePlatform": "Platform roles grant no workspace access.",
 	"admin_roles_openRole": "Open role",
 	"admin_roles_viewRole": "View role",
 	"admin_roles_openRoleNamed": "Open role {name}, {status}",
@@ -295,7 +295,7 @@
 	"admin_roles_placementGapAbove": "above {roles}",
 	"admin_roles_placementGapBelow": "below {roles}",
 	"admin_roles_placementCurrent": "(current)",
-	"admin_roles_placementReasonSystemRoleFixed": "System and platform roles keep a fixed level",
+	"admin_roles_placementReasonSystemRoleFixed": "System roles have fixed levels",
 	"admin_roles_placementReasonRoleAtOrAboveYou": "This role is on your level or above",
 	"admin_roles_placementReasonAtOrAboveYou": "Your level or above",
 	"admin_roles_placementReasonHoldersNotVerified": "Needs every user with this role to verify their email",
@@ -354,16 +354,13 @@
 	"admin_roles_descriptionOnlyNotice": "You hold this role, so you can edit its description but not its name, level or permissions.",
 	"admin_roles_permissionsFixedNotice": "This role implicitly grants every permission, so its permissions cannot be edited.",
 	"admin_roles_permissionsRankNotice": "You cannot change the permissions of a role on your level or above.",
-
 	"admin_roles_positionTitle": "Position",
 	"admin_roles_positionDescription": "Where this role sits among the other roles.",
 	"admin_roles_positionListLabel": "Levels around {role}, highest first",
 	"admin_roles_positionSameLevel": "Same level as {roles}",
 	"admin_roles_positionBelow": "Below {roles}",
 	"admin_roles_positionAbove": "Above {roles}",
-	"admin_roles_positionBelowPlatform": "Below the platform roles",
 	"admin_roles_positionHighest": "Highest level",
-	"admin_roles_positionAboveTenant": "Above every tenant role",
 	"admin_roles_positionMoreAbove": "More levels above",
 	"admin_roles_positionMoreBelow": "More levels below",
 	"admin_roles_positionOutranks": "Users whose highest role is {role} outrank users whose highest role is {roles}.",
@@ -374,7 +371,6 @@
 	"admin_roles_thisRole": "This role",
 	"admin_roles_apiRank": "API rank: {rank}",
 	"admin_roles_youDoNotHold": "You do not hold this",
-	"admin_roles_platformGroupsHidden": "Platform permission groups ({groups}) are not listed: they can only be granted to platform roles.",
 	"admin_roles_deleteDescription": "Deleting a role cannot be undone. Only custom roles that no user holds can be deleted.",
 	"admin_roles_deleteBlocked": [
 		{
@@ -386,14 +382,11 @@
 			}
 		}
 	],
-
 	"admin_warning_permissionsUnavailable": "Could not load permissions. Permission editing is temporarily unavailable.",
-
 	"serverError_failedToLoadUsers": "Failed to load users",
 	"serverError_failedToLoadUserDetails": "Failed to load user details",
 	"serverError_failedToLoadRoles": "Failed to load roles",
 	"serverError_failedToLoadRole": "Failed to load role",
-
 	"admin_users_emailAlreadyRegistered": "A user with this email address already exists.",
 	"admin_userDetail_hierarchyInsufficient": "You can only manage users below your level.",
 	"admin_userDetail_roleAssignAboveLevel": "You cannot assign a role on your level or above.",

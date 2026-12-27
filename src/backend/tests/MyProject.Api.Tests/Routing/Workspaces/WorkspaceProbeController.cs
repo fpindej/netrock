@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MyProject.Application.Identity;
@@ -11,6 +12,9 @@ namespace MyProject.Api.Tests.Routing.Workspaces;
 /// <summary>What a workspace action observes after admission and authorization.</summary>
 public sealed record WorkspaceProbe(TenantScopeKind Scope, Guid? TenantId, bool GlobalPermission, bool GlobalPolicy);
 
+/// <summary>The role and permission claims an action's request principal carries after authentication.</summary>
+public sealed record AuthorityProbe(TenantScopeKind Scope, string[] Roles, string[] Permissions);
+
 /// <summary>
 /// Test-only workspace actions, added to <see cref="WorkspaceAdmissionFactory"/> alone, so the production
 /// host and its OpenAPI document never contain them. Each reports the scope and whether a global
@@ -23,6 +27,7 @@ public sealed class WorkspaceProbeController(ITenantContext tenant, IUserContext
     : ControllerBase
 {
     internal const string ControlPath = "/api/v1/workspace-probe-control";
+    internal const string PlatformPath = "/api/v1/authority-probe/platform";
 
     [HttpGet]
     [RequestScope(RequestScopeKind.Workspace)]
@@ -42,6 +47,16 @@ public sealed class WorkspaceProbeController(ITenantContext tenant, IUserContext
     [HttpGet(ControlPath)]
     [RequestScope(RequestScopeKind.Account)]
     public Task<WorkspaceProbe> Control() => ProbeAsync();
+
+    /// <summary>A platform action, authorized only by a platform-scope permission held through a platform role.</summary>
+    [HttpGet(PlatformPath)]
+    [RequestScope(RequestScopeKind.Platform)]
+    [RequirePermission(AppPermissions.Jobs.View)]
+    public AuthorityProbe Platform() => Authority();
+
+    private AuthorityProbe Authority() => new(tenant.Current.Kind,
+        User.FindAll(ClaimTypes.Role).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray(),
+        User.FindAll(AppPermissions.ClaimType).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray());
 
     private async Task<WorkspaceProbe> ProbeAsync()
     {

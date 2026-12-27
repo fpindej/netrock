@@ -5,7 +5,7 @@
 **TL;DR**
 - Production config is environment variables on two containers: the API and the frontend. Set them however your platform supports it (env files, UI, secrets manager).
 - Init generated a random JWT key and OAuth encryption key and wrote them into `appsettings.json` (and committed it to git). Replace both with secrets from your secret store.
-- Migrations only auto-apply in Development: apply them yourself before the first deploy.
+- Run [database preparation](#database-preparation) as the schema owner before deployment. The API uses a separate restricted login.
 - Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
 - The API refuses to start with `AllowAllOrigins=true` outside Development.
 - Run one API instance: caches and rate limits are per process.
@@ -37,7 +37,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 | Behaviour | Development | Every other environment |
 |---|---|---|
 | `AllowAllOrigins=true` | Allowed | The API refuses to start |
-| Database migrations | Applied automatically | Apply them yourself |
+| Database preparation | Aspire runs the owner process | Run a separate owner process before deployment |
 | HSTS | Off (HTTP) | On |
 | Hangfire dashboard | On | Off: platform operators use the Jobs page in the admin UI's Platform section or `/api/v1/admin/jobs/*` |
 | Email | On (`Email__Enabled=true`); under Aspire it goes to MailPit | Off until you set `Email__Enabled=true` ([Email](#email)) |
@@ -48,7 +48,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 |---|---|---|---|
 | Environment | `ASPNETCORE_ENVIRONMENT=Production` | API | [Environment Behaviour](#environment-behaviour) |
 | Instance count | One API replica, no autoscaling | API | [Running More Than One API Instance](#running-more-than-one-api-instance) |
-| Database | `ConnectionStrings__Database` | API | Production PostgreSQL |
+| Database | `ConnectionStrings__Database` | API | Restricted PostgreSQL login |
 | JWT secret | `Authentication__Jwt__Key` | API | 64+ random chars: `openssl rand -base64 64` |
 | OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars: `openssl rand -base64 32`. Otherwise OAuth secrets stay under the committed init key |
 | CORS origins | `Cors__AllowedOrigins__0` (`__1`, ... for more) | API | Your production domain |
@@ -116,13 +116,21 @@ Its first deploy starts a new key ring, so earlier links stop working and users 
 <details>
 <summary>Project initialized before the workspace directory was added</summary>
 
+For v2.6.3, use the [combined migration](multitenancy.md#upgrading-an-existing-project). The examples below identify changes for earlier or intermediate snapshots. Generate only the delta your application needs.
+
 Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deployment.
 
 ```bash
 dotnet ef migrations add AddWorkspaceDirectory --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-This creates five empty tables in the `auth` schema for workspaces, memberships, roles, assignments and permissions. Leave them empty. This step neither changes existing access nor enables additional workspaces. Fresh installations include these tables in the initial migration.
+The migration adds six directory tables for workspaces, memberships, roles, assignments, permissions and pending owner offers. It also adds `auth."WorkspaceInstallation"` for the deployment mode and `audit."WorkspaceAuditEvents"` for append-only workspace receipts. Projects with an earlier directory migration need an additional migration for any missing tables. Fresh installations include them in the initial migration. For intermediate builds, also include the unique offer ID, the restricted assignment-to-role foreign key and the nullable workspace audit target ID. Remove existing assignments before deleting a role. Builds with workspace invitations also need `auth."WorkspaceInvitations"`, with its unique invitation ID, unique workspace and email pair and the composite foreign keys to the issuing membership and the granted role. Owner preparation installs [its row policies](../src/backend/database/workspace-invitation-row-security.sql) after the audit policies.
+
+Intermediate builds also need the transfer constraints on `auth."WorkspaceOwnerOffers"`, including both membership references with cascading deletion and the generated platform and workspace receipt IDs. Include `auth."AssistantWorkspaceUsage"` for workspace request budgets. Builds with operator support grants also need `auth."WorkspaceSupportGrants"`, with its partial unique index on open grants per operator, the fixed 15-minute lifetime check and the restricted foreign keys to the start audit event and the workspace. Create it before the directory policies, which read it. The runtime login needs SELECT and INSERT on that table and UPDATE only on `EndedAt`, `EndedByUserId` and `EndReason`. Revoke any table-wide UPDATE granted by an intermediate build before preparing the database. Run the owner command `--prepare-database` again after migration to install and verify the policies and grants. Keep activation disabled while legacy routes share account and workspace privileges.
+
+Include `auth."AssistantWorkspacePolicies"`, `auth."WorkspaceConversations"` and `auth."WorkspaceExchanges"` in the same migration. Include the single-column index on `WorkspaceConversations.UpdatedAt` for retention. Use the owner command to install their row policies. The hourly cleanup uses the database clock to delete dormant workspace conversations and their encrypted exchanges, even when chat history is disabled. It cannot read the chats. Verify that a saved chat is private to the original membership and that deleting a membership removes its saved chats.
+
+Owner preparation grants the runtime read-only access to the installation record. An upgrade requires [offline cutover](workspace-cutover.md) before the new runtime will start. Never run earlier binaries on the upgraded schema. Restore the matching offline backup. If policy installation stops partway through preparation, keep the API offline, correct the reported problem and rerun preparation before restarting.
 
 </details>
 
@@ -142,6 +150,19 @@ Verify that an old access token and an old refresh token both return 401. A fres
 </details>
 
 <details>
+<summary>Project initialized before sessions recorded a verified sign-in</summary>
+
+Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
+
+```bash
+dotnet ef migrations add AddSessionVerifiedSignIn --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
+```
+
+This adds the nullable `VerifiedSignInAt` column and the `CK_Session_VerifiedSignIn` check constraint to `auth.Sessions`. Existing sessions keep `NULL`, which counts as no proof. Never backfill the column from `CreatedAt`, refresh tokens or audit events. A local password or two-factor sign-in establishes proof for operator recovery. Ordinary session refresh keeps the original value. Apply the migration before any new API instance starts. Older instances write `NULL`. The combined workspace upgrade still requires all old instances to stop before migration and reconciliation.
+
+</details>
+
+<details>
 <summary>Project initialized before administrative locks were recorded separately</summary>
 
 Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
@@ -150,9 +171,9 @@ Generate and review the additive migration in your initialized application, subs
 dotnet ef migrations add AddAdministrativeLocks --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-This creates `auth.AdministrativeLocks`. The API reads this table during authentication. Apply the migration before starting any new instance. Stop old writers and take a backup first. Do not mix application versions.
+This creates `auth.AdministrativeLocks` and `auth.OwnershipRevocations` and adds the nullable approval receipt, `CK_WorkspaceMembership_Approval` check constraint and active owner index to `auth.WorkspaceMemberships`. Authentication checks `auth.AdministrativeLocks` on each request. Apply the migration before starting any new instance. Stop old writers and take a backup first. Do not mix application versions.
 
-**Upgrade hold for #828.** With the old API offline, inspect every account with an active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
+**Upgrade hold for #828.** Keep the application offline and follow the [legacy lock reconciliation guide](legacy-lock-reconciliation.md) for every active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
 
 </details>
 
@@ -200,6 +221,8 @@ The assistant, saved conversations and personal provider credentials default to 
 
 Follow the [assistant migration instructions](assistant.md#upgrade-and-rotate-secrets). Projects predating the switch also need `AssistantSettings` and `AssistantUsage`. Preserve any existing switch state and initialize the user and deployment limits to 20 and 500 respectively. Backfill `AssistantUsage.UserId` from each nonzero counter ID that still has an account, remove orphan counters and keep the deployment owner null before applying the cascading foreign key.
 
+Before enabling multiple workspaces, review daily budgets. The default ceiling per workspace changes from the deployment total to half that total rounded up. Existing usage still counts until midnight UTC. A switch during the day can exhaust the new allowance immediately. Set `Assistant__WorkspaceDailyLimit` explicitly to choose a different maximum. Workspaces still share the deployment budget, so a ceiling does not guarantee capacity. In multiple-workspace mode, shared billing for tiered models also requires `Assistant__AllowSharedTieredModels=true`. Keep both settings consistent across replicas.
+
 Projects initialized before 2.6.3 also need the nullable `AssistantSettings.PersonalKeysEnabled` column. Leave existing rows null to keep current personal key behavior.
 
 </details>
@@ -238,10 +261,33 @@ The project does not prescribe an orchestrator, pipeline or registry. Both image
 
 The API image strips `appsettings.Development.json` and `appsettings.Testing.json` and includes a health probe binary.
 
+### Database preparation
+
+For upgrades from v2.6.3, check which role owns the database and application objects. If they belong to `postgres`, follow the [offline owner transfer guide](owner-transfer.md) first. Rehearse on an isolated restore before the maintenance window. Keep the application offline until the [legacy lock reconciliation](legacy-lock-reconciliation.md) and all remaining upgrade checks are complete.
+
+Give the API and worker processes a dedicated PostgreSQL login. Provision it before deployment with `LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, a secret from your deployment system and no role memberships. It must own no application objects and have no schema creation privileges. Use a separate non-superuser owner for migrations. It must own the database, application schemas and their tables. Keep the owner connection out of the web and worker environments.
+
+Use a dedicated owner without CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS or membership in other roles. Revoke temporary maintenance grants before preparation. Preparation refuses members of the owner role with one exception for managed clusters. PostgreSQL may [automatically grant administration](https://www.postgresql.org/docs/18/role-attributes.html) to the role creator. Preparation accepts a single bootstrap grant to a trusted CREATEROLE administrator with ADMIN enabled and both SET and INHERIT disabled. Review this administrator as fully trusted because it can grant itself access. Include every principal that can administer it or assume its role. Check indirect grants and SET privileges separately from the transfer report of inherited access. The offline superuser transfer requires removal of even that grant.
+
+Review [each custom EF table](tenant-boundaries.md#adding-a-mapped-table) before migration. Preparation and startup reject unclassified tables.
+
+Preparation rejects third-party grants on mapped tables, job tables, their columns and associated sequences, even for reporting or backups. Remove owner defaults that would share future tables or sequences globally or in these schemas. Review cluster-wide authority separately, including superusers, administrators and membership in `pg_read_all_data` or `pg_write_all_data`. Object grants alone cannot identify all privileged access. Keep those credentials outside the application. Only trusted processes may connect with a role that can access workspace tables because the application sets the session context used by row policies.
+
+Use PostgreSQL 18, the version tested against the stored directory policy expressions. Grant the runtime login `CONNECT` on this database. Review installed extensions and their public objects. Preparation permits the original read-only public grants on extension tables and views, such as those from `pg_stat_statements`. Changes to these grants require inspection before deploying.
+
+Run one preparation job per deployment over a direct connection. Its session-level lock cannot work through a transaction pooler. A concurrent run exits immediately. Retry only after checking the first job's outcome. In published Aspire deployments, supply `owner-database` for preparation and `runtime-database` for the API, both pointing to the same database, and set `runtime-db-role` to the latter login. The development passwords generated by init live in the initialized repository. Never reuse them in production.
+
+1. Review the generated migrations, stop older processes, drain queues and take a backup. Rehearse upgrades in isolation before touching production. No replica may serve during preparation. The API checks its exact migration history at startup only. A downgrade after migration requires restoring the matching backup before starting the previous build.
+2. Run `dotnet MyProject.WebApi.dll --prepare-database` from the published API directory with the owner connection in `ConnectionStrings__Database` and the restricted login name in `DatabasePreparation__RuntimeRole`. Substitute your initialized project name. Match the application's `JobScheduling__Enabled` setting. Leave `DatabasePreparation__DevelopmentPassword` unset. Preparation retries transient connection failures before taking the lock. The process has a ten-minute deadline. Set `Command Timeout` in the owner connection for long migrations within that deadline. Schema migrations run with `row_security = off` so PostgreSQL rejects queries that would silently filter rows for the owner. Plan workspace data changes as separate scoped maintenance with explicit row counts.
+3. Verify that only the restricted login can serve requests. Migration and scheduler version tables are read-only to this login. The audit log allows reads and inserts. Disabling scheduling leaves any previously installed job storage and its grants intact.
+4. On failure, keep traffic off. Inspect the migration history, ownership, job storage and [directory checks](tenant-isolation-tests.md#directory-policies-under-a-restricted-login) before retrying. A later failure can occur after a migration has already committed.
+5. For a populated v2.6.3 upgrade, complete [legacy lock reconciliation](legacy-lock-reconciliation.md) and [workspace cutover](workspace-cutover.md) while offline. For a fresh install, preparation creates the pending workspace automatically.
+6. Start the API with the restricted connection in `ConnectionStrings__Database`. Startup verifies storage before seeding and serving requests. Follow [first owner setup](multitenancy.md#deployment-status). Repeat preparation when deploying upgrades or enabling job scheduling.
+
 ## First Deploy
 
 1. Set the [Must Do](#must-do) variables, including `Seed__Users__0__*`.
-2. Apply the migrations to the production database (they only auto-apply in Development).
+2. Run [database preparation](#database-preparation) as a separate task and verify a zero exit code.
 3. Deploy the API and frontend containers ([images](#build-the-images)). Startup seeds the Superuser.
 4. Check `/health/ready` ([Monitoring](#monitoring)).
 5. Sign in as the Superuser and configure [OAuth providers](#oauth-providers).
@@ -263,7 +309,18 @@ Review the `appsettings.json` defaults for your traffic. See [Security](security
 
 ### Backups
 
-Automate PostgreSQL backups.
+Automate complete PostgreSQL backups. For an offline change, stop all writers first and keep a separate pre-upgrade copy. Save matching database roles, protected keys, configuration and file storage. Restrict archive access as tightly as production access.
+
+**Forced row security applies to the application owner.** A normal owner dump fails. Never add `--enable-row-security` to get past the error. A filtered dump can restore successfully with entire workspaces missing. Use a provider snapshot that includes all rows, or an isolated database administrator with full read access across row security. Keep those credentials out of the application. Never grant the owner or runtime login `BYPASSRLS`.
+
+For a logical backup, select the source with the backup service's PostgreSQL environment. Restore to a new empty isolated database with the original roles present. Keep ownership and grants intact. Skip neither ACLs nor owners.
+
+```sh
+pg_dump -Fc -f before-change.dump
+pg_restore --exit-on-error -d "$EMPTY_REHEARSAL_DB" before-change.dump
+```
+
+Compare every table's row count and contents under full access, including workspace memberships, audit and encrypted history. Check policies, forced row security and runtime grants. Repeat the relevant offline inventory as the owner and compare its fingerprint with the source. Stop if anything differs. Before serving traffic, repeat [database preparation](#database-preparation) with the matching release, finish the required offline steps and verify startup with the restricted runtime login. Use the original release procedure for a pre-upgrade restore.
 
 ### Monitoring
 
@@ -285,7 +342,8 @@ Run **one API instance**. Each process keeps its own copy of the following state
 | Current user cache (1 minute) | `GET /api/users/me` can return old profile fields for up to 1 minute, even on one instance if a concurrent read refills the cache before a transaction commits. The response resolves roles and permissions on every read. |
 | OAuth provider cache (5 minutes) | Another instance can continue using old credentials or a disabled provider for up to 5 minutes. |
 | Rate limits | Each instance counts alone, so N instances allow up to N times every limit, sign-in and registration included. |
-| Paused job display | The Jobs page can show an outdated paused state and schedule until that job is changed on the same instance or it restarts. The schedule itself is shared. |
+
+Workspace admission and privileged writes read live authority from the primary. Workers read pause state from shared job storage. Neither depends on the local profile cache.
 
 JWT validation reads one security stamp from PostgreSQL per authenticated request. Route these reads to the primary. Drain older API instances during upgrade because they can still accept a cached stamp for up to five minutes.
 
@@ -295,6 +353,5 @@ Before scaling out, address these limits.
 
 1. Set `Caching__Enabled=false`, which reads profiles and provider configuration from the database on demand, or add cross-instance invalidation. A shared second-level cache alone is not enough: HybridCache does not clear the in-process copy on other instances.
 2. Replace the in-memory limiters in `src/backend/MyProject.WebApi/Extensions/RateLimiterExtensions.cs` with ones that share their counters.
-3. Read paused jobs from shared storage or synchronize the local paused-job display across instances.
 
 Back to the [README](../README.md) / [docs index](../README.md#documentation).

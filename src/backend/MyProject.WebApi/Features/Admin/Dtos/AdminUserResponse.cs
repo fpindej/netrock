@@ -83,6 +83,12 @@ public class AdminUserResponse
     public bool TwoFactorEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
+    /// Whether a platform operator requires incident review instead of ordinary unlock. Includes unreconciled
+    /// lockouts longer than the configured sign-in throttle. Peer recovery requires an explicit lock receipt.
+    /// </summary>
+    public bool RequiresOperatorRecovery { [UsedImplicitly] get; [UsedImplicitly] init; }
+
+    /// <summary>
     /// When the account was created (UTC), or null if it is unknown because the account is older than this field.
     /// </summary>
     public DateTime? CreatedAt { [UsedImplicitly] get; [UsedImplicitly] init; }

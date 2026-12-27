@@ -11,7 +11,7 @@ export type AuditTrailRestriction = 'rank' | 'permission';
 /**
  * Names the cause of a 403 from the user audit trail endpoint by its error `code`. Only
  * `admin_hierarchy_insufficient` means the target ranks at or above the caller; any other 403,
- * such as a session that no longer holds `users.view`, is a missing permission.
+ * such as a session that no longer holds `platform.users.view`, is a missing permission.
  */
 export function getAuditTrailRestriction(errorCode: string | null): AuditTrailRestriction {
 	return errorCode === 'admin_hierarchy_insufficient' ? 'rank' : 'permission';
@@ -20,17 +20,17 @@ export function getAuditTrailRestriction(errorCode: string | null): AuditTrailRe
 /** Inputs for {@link getRoleEditorState}: the session gate plus the role detail response. */
 export interface RoleEditorInput {
 	/**
-	 * Whether the session holds `roles.manage`. The server flags already require it; this is a
+	 * Whether the session holds `platform.roles.manage`. The server flags already require it; this is a
 	 * defensive gate for a session that has gone stale against them.
 	 */
 	hasRolesManage: boolean;
 	/**
-	 * Server-authoritative: the caller holds `roles.manage`, ranks strictly above the role and
+	 * Server-authoritative: the caller holds `platform.roles.manage`, ranks strictly above the role and
 	 * holds every permission it grants.
 	 */
 	canManage: boolean;
 	/**
-	 * Server-authoritative: the caller holds `roles.manage` and either `canManage` is true or the
+	 * Server-authoritative: the caller holds `platform.roles.manage` and either `canManage` is true or the
 	 * caller holds the role themselves.
 	 */
 	canEditDescription: boolean;
@@ -75,7 +75,7 @@ export interface RoleEditorState {
 	permissionsNotice: RolePermissionsNotice | undefined;
 }
 
-/** The caller's authority over a role: the server flags gated on the session's `roles.manage`. */
+/** The caller's authority over a role: the server flags gated on the session's `platform.roles.manage`. */
 interface RoleEditorAuthority {
 	hasRolesManage: boolean;
 	canManage: boolean;
@@ -179,65 +179,32 @@ export function getDisplayedRolePermissions(
 	return grantsAllPermissions ? permissionGroups.flatMap((group) => group.permissions) : selected;
 }
 
-/**
- * Whether a role or permission group has platform scope: decides the "Platform" badge and which
- * permission groups a role can be granted. Only the exact `Platform` value counts; any other value
- * reads as tenant scope, as on the server, so a role of unexpected scope is never offered platform
- * permissions.
- */
+/** Account administration accepts only explicitly platform-scoped roles and permissions. */
 export function isPlatformScope(scope: RoleScope): boolean {
 	return scope === 'Platform';
 }
 
-/**
- * The permission groups the role editor lists for a role. A tenant role can never be granted a
- * platform permission (the server answers `roles_platform_permission_not_assignable`), so the
- * platform groups are hidden for it; a platform role lists every group.
- */
+export function isPlatformScoped(item: { scope: RoleScope }): boolean {
+	return isPlatformScope(item.scope);
+}
+
+/** Only platform groups can supply grants for a platform role. */
 export function getAssignablePermissionGroups(
 	permissionGroups: PermissionGroup[],
 	roleScope: RoleScope
 ): PermissionGroup[] {
-	return isPlatformScope(roleScope)
-		? permissionGroups
-		: permissionGroups.filter((group) => !isPlatformScope(group.scope));
+	return isPlatformScope(roleScope) ? permissionGroups.filter(isPlatformScoped) : [];
 }
 
-/**
- * The permissions to send when saving a role: for a tenant role, the selection without any
- * permission of a platform group, which the server would reject. It removes platform permissions
- * instead of keeping only the listed ones, so even a save without the permission list (no groups,
- * which the editor does not offer) could never empty the role.
- */
+/** Limit both the saved selection and the expected grants to the platform catalog. */
 export function getRolePermissionsToSave(
 	selected: string[],
 	permissionGroups: PermissionGroup[],
 	roleScope: RoleScope
 ): string[] {
-	if (isPlatformScope(roleScope)) return selected;
-
-	const platformPermissions = new Set(
-		permissionGroups
-			.filter((group) => isPlatformScope(group.scope))
-			.flatMap((group) => group.permissions)
-	);
-	return selected.filter((permission) => !platformPermissions.has(permission));
-}
-
-// --- Role detail permissions (#603): hidden platform groups and held-permission locks ---
-
-/**
- * The names of the permission groups the editor hides for a role: the platform groups, for a
- * tenant role. Empty for a platform role, which lists every group.
- */
-export function getHiddenPlatformGroupNames(
-	permissionGroups: PermissionGroup[],
-	roleScope: RoleScope
-): string[] {
-	if (isPlatformScope(roleScope)) return [];
-	return permissionGroups
-		.filter((group) => isPlatformScope(group.scope))
-		.map((group) => group.category);
+	const groups = getAssignablePermissionGroups(permissionGroups, roleScope);
+	const permissions = new Set(groups.flatMap((group) => group.permissions));
+	return selected.filter((permission) => permissions.has(permission));
 }
 
 /**

@@ -8,7 +8,7 @@
 	import { Loader2, Plus } from '@lucide/svelte';
 	import type { AssignableRole } from '#lib/types';
 	import type { Cooldown } from '#lib/state';
-	import { hasAssignableRole } from '#lib/utils';
+	import { hasAssignableRole, isPlatformScoped } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 	import AssignRoleOptions from './AssignRoleOptions.svelte';
 
@@ -26,9 +26,12 @@
 	let isAssigning = $state(false);
 	let selectedRoleId = $state('');
 
-	let anyAssignable = $derived(hasAssignableRole(roles));
+	let platformRoles = $derived(roles.filter(isPlatformScoped));
+	let anyAssignable = $derived(hasAssignableRole(platformRoles));
 
-	let selected = $derived(roles.find((role) => role.id === selectedRoleId && role.canAssign));
+	let selected = $derived(
+		platformRoles.find((role) => role.id === selectedRoleId && role.canAssign)
+	);
 
 	async function assignRole() {
 		if (!selected) return;
@@ -83,7 +86,7 @@
 					align="start"
 					class="max-h-[min(24rem,var(--bits-select-content-available-height))] w-[max(var(--bits-select-anchor-width),min(22rem,var(--bits-select-content-available-width),calc(100vw-2rem)))] overflow-y-auto"
 				>
-					<AssignRoleOptions {roles} {callerRank} />
+					<AssignRoleOptions roles={platformRoles} {callerRank} />
 				</Select.Content>
 			</Select.Root>
 		</div>

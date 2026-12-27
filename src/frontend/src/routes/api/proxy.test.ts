@@ -716,7 +716,7 @@ it('forwards cancellation of a pending assistant question to the backend', async
 	const controller = new AbortController();
 	const event = mockProxyEvent({
 		method: 'POST',
-		path: 'v1/assistant/help',
+		path: 'v1/t/00000000-0000-0000-0000-00000000000a/assistant/help',
 		origin: 'http://localhost:5173',
 		body: '{}',
 		signal: controller.signal
@@ -748,7 +748,7 @@ it('passes assistant frames through before EOF and propagates reader cancellatio
 	});
 	const event = mockProxyEvent({
 		method: 'POST',
-		path: 'v1/assistant/help',
+		path: 'v1/t/00000000-0000-0000-0000-00000000000a/assistant/help',
 		headers: { accept: 'application/x-ndjson' },
 		body: '{}',
 		fetchResponse: new Response(stream, { headers: { 'content-type': 'application/x-ndjson' } })

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { WorkspacePicker } from '#lib/components/workspaces';
 	import { useAssistant } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { Button } from '#lib/components/ui/button';
@@ -6,28 +7,32 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { focusPage } from '#lib/utils/navigation-focus.ts';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, getAdminSections, routes } from '#lib/config';
+	import { adminRoutes, getAdminSections, routes, type AdminGroup } from '#lib/config';
 	import { House, Sparkles, Search, Settings, User, type LucideIcon } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages';
 	import { UserNav } from '#lib/components/layout';
 	import { adminPageNav } from './admin-nav';
 	import { isNavPathActive } from './nav-active';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
-	import type { RoleScope, User as UserType } from '#lib/types';
-	import type { Path } from '$app/types';
+	import type { User as UserType, WorkspaceDestination } from '#lib/types';
+	type NavPath =
+		| `t/${string}/assistant`
+		| (typeof routes)[keyof typeof routes]
+		| (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
 
 	interface Props {
 		user: UserType | null | undefined;
+		destinations?: WorkspaceDestination[] | null;
 	}
 
-	let { user }: Props = $props();
+	let { user, destinations = [] }: Props = $props();
 
 	const assistant = useAssistant();
 	const sidebar = Sidebar.useSidebar();
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
-	type NavItem = { title: () => string; path: Path; icon: LucideIcon; exact?: boolean };
-	type NavSection = { scope: RoleScope; label: () => string; items: NavItem[] };
+	type NavItem = { title: () => string; path: NavPath; icon: LucideIcon; exact?: boolean };
+	type NavSection = { group: AdminGroup; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
 		{ title: m.nav_dashboard, path: routes.dashboard, icon: House, exact: true },
@@ -36,15 +41,15 @@
 
 	const settingsItem: NavItem = { title: m.nav_settings, path: routes.settings, icon: Settings };
 
-	const sectionLabels: Record<RoleScope, () => string> = {
-		Tenant: m.nav_admin,
+	const sectionLabels: Record<AdminGroup, () => string> = {
+		Accounts: m.nav_admin,
 		Platform: m.nav_platform
 	};
 
 	let adminSections = $derived(
 		getAdminSections(user).map((section): NavSection => ({
-			scope: section.scope,
-			label: sectionLabels[section.scope],
+			group: section.group,
+			label: sectionLabels[section.group],
 			items: section.pages.map((key) => ({
 				title: adminPageNav[key].label,
 				path: adminRoutes[key].path,
@@ -129,11 +134,18 @@
 		<Sidebar.Group>
 			<Sidebar.GroupContent>
 				<Sidebar.Menu class="gap-0.5">
+					{#if destinations === null || destinations.length}
+						<WorkspacePicker {destinations} selected={page.params.tenantId} />
+					{/if}
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}
-					{#if assistant?.available && assistant.tabOpen}
-						{@render navLink({ title: m.nav_assistant, path: routes.assistant, icon: Sparkles })}
+					{#if assistant?.available && assistant.tabOpen && page.params.tenantId}
+						{@render navLink({
+							title: m.nav_assistant,
+							path: `t/${page.params.tenantId}/assistant`,
+							icon: Sparkles
+						})}
 					{:else if assistant?.available}
 						<Sidebar.MenuItem>
 							<Sidebar.MenuButton
@@ -153,7 +165,7 @@
 			</Sidebar.GroupContent>
 		</Sidebar.Group>
 		<!-- Each admin section starts below a hairline, as in the study. -->
-		{#each adminSections as section (section.scope)}
+		{#each adminSections as section (section.group)}
 			<Sidebar.Group class="pt-0">
 				<Sidebar.Separator class="mx-2 mb-2 data-[orientation=horizontal]:w-auto" />
 				<Sidebar.GroupLabel>{section.label()}</Sidebar.GroupLabel>

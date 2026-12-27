@@ -314,7 +314,10 @@ jobs:
       # An initialized project has no init script and skips this step.
       - name: Initialize the template
         if: hashFiles('init.sh') != ''
-        run: ./init.sh --name SmokeApp --yes --no-commit --no-build --no-aspire
+        run: |
+          ./init.sh --name SmokeApp --yes --no-commit --no-build --no-aspire
+          echo "E2E_DISPOSABLE_WORKSPACE=1" >> "$GITHUB_ENV"
+          echo "DatabasePreparation__InitializeMultipleWorkspaces=true" >> "$GITHUB_ENV"
 
       - name: Install frontend dependencies
         working-directory: src/frontend

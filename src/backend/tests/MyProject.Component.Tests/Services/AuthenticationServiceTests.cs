@@ -309,7 +309,6 @@ public class AuthenticationServiceTests : IDisposable
     public async Task Register_VerificationEmailThrows_StillAudits()
     {
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!").Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
         _userManager.GenerateEmailConfirmationTokenAsync(Arg.Any<ApplicationUser>())
             .Returns<string>(_ => throw new InvalidOperationException("simulated token failure"));
 
@@ -793,6 +792,86 @@ public class AuthenticationServiceTests : IDisposable
 
     #endregion
 
+    #region Verified sign-in proof
+
+    [Fact]
+    public async Task Login_ValidCredentials_RecordsThePasswordCheckAsVerifiedSignIn()
+    {
+        var user = CreateTestUser();
+        SetupSuccessfulLogin(user);
+        _signInManager.CheckPasswordSignInAsync(user, "password123", true)
+            .Returns(_ => AdvanceThen(TimeSpan.FromSeconds(3), SignInResult.Success));
+        var checkedAt = _timeProvider.GetUtcNow().AddSeconds(3).UtcDateTime;
+
+        Assert.True((await _sut.Login(user.UserName!, "password123")).IsSuccess);
+
+        var session = await _dbContext.Set<UserSession>().AsNoTracking().SingleAsync();
+        Assert.Equal(checkedAt, session.VerifiedSignInAt);
+        Assert.True(session.VerifiedSignInAt <= session.CreatedAt);
+    }
+
+    [Fact]
+    public async Task Login_TwoFactorEnabled_SavesNoSessionBeforeTheCodeIsChecked()
+    {
+        var user = CreateTestUser();
+        user.TwoFactorEnabled = true;
+        SetupSuccessfulLogin(user);
+
+        Assert.True((await _sut.Login(user.UserName!, "password123")).Value.RequiresTwoFactor);
+
+        Assert.Empty(await _dbContext.Set<UserSession>().AsNoTracking().ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoFactorLogin_ValidCode_RecordsTheCodeCheckNotTheChallengeAsVerifiedSignIn(bool recovery)
+    {
+        var user = SetupTwoFactorUser();
+        // The seeded challenge was issued a minute ago; the proof is the later code check.
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        _userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, "123456")
+            .Returns(_ => AdvanceThen(TimeSpan.FromSeconds(2), true));
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "recovery-code")
+            .Returns(_ => AdvanceThen(TimeSpan.FromSeconds(2), IdentityResult.Success));
+        var checkedAt = _timeProvider.GetUtcNow().AddSeconds(2).UtcDateTime;
+
+        var result = recovery
+            ? await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, "recovery-code", false)
+            : await _sut.CompleteTwoFactorLoginAsync(challengeToken, "123456", false);
+
+        Assert.True(result.IsSuccess);
+        var session = await _dbContext.Set<UserSession>().AsNoTracking().SingleAsync();
+        Assert.Equal(checkedAt, session.VerifiedSignInAt);
+    }
+
+    [Fact]
+    public async Task TwoFactorRecoveryLogin_SlowStepsAfterTheRedemption_DoNotMakeTheProofNewer()
+    {
+        var user = SetupTwoFactorUser();
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "recovery-code").Returns(IdentityResult.Success);
+        var redeemedAt = _timeProvider.GetUtcNow().UtcDateTime;
+        _auditService.LogAsync(AuditActions.TwoFactorRecoveryCodeUsed, Arg.Any<Guid?>(), Arg.Any<string?>(),
+                Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => AdvanceThen(TimeSpan.FromMinutes(1), Task.CompletedTask));
+
+        Assert.True((await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, "recovery-code", false)).IsSuccess);
+
+        var session = await _dbContext.Set<UserSession>().AsNoTracking().SingleAsync();
+        Assert.Equal(redeemedAt, session.VerifiedSignInAt);
+        Assert.Equal(redeemedAt.AddMinutes(1), session.CreatedAt);
+    }
+
+    /// <summary>Lets a credential check take time on the fake clock before it answers.</summary>
+    private T AdvanceThen<T>(TimeSpan duration, T result)
+    {
+        _timeProvider.Advance(duration);
+        return result;
+    }
+
+    #endregion
+
     #region Register
 
     [Fact]
@@ -805,13 +884,14 @@ public class AuthenticationServiceTests : IDisposable
                 callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
                 return IdentityResult.Success;
             });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Success);
 
         var result = await _sut.Register(input);
 
         Assert.True(result.IsSuccess);
         Assert.NotEqual(Guid.Empty, result.Value);
+        // A new account holds no global role by default
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await _userManager.DidNotReceive().AddToRolesAsync(Arg.Any<ApplicationUser>(), Arg.Any<IEnumerable<string>>());
         await _auditService.Received(1).LogAsync(
             AuditActions.Register,
             userId: result.Value,
@@ -881,55 +961,12 @@ public class AuthenticationServiceTests : IDisposable
                 callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
                 return IdentityResult.Success;
             });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Success);
 
         await _sut.Register(input);
 
         await _userManager.Received(1).CreateAsync(
             Arg.Is<ApplicationUser>(u => u.PhoneNumber == "+420123456789"),
             Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task Register_RoleAssignFails_ReturnsFailure()
-    {
-        var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
-        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
-            .Returns(callInfo =>
-            {
-                callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
-                return IdentityResult.Success;
-            });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Failed(new IdentityError { Code = "RoleError", Description = "Role error." }));
-
-        var result = await _sut.Register(input);
-
-        // The user row is rolled back with the transaction; the InMemory provider ignores transactions,
-        // so AuthenticationServiceRegisterPostgresTests asserts the rollback on a real database
-        Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.Auth.RegisterRoleAssignFailed, result.Error);
-        Assert.Equal(ErrorType.Validation, result.ErrorType);
-        await AssertNoRegistrationSideEffectsAsync();
-    }
-
-    [Fact]
-    public async Task Register_RoleAssignThrows_PropagatesWithoutSideEffects()
-    {
-        var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
-        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
-            .Returns(callInfo =>
-            {
-                callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
-                return IdentityResult.Success;
-            });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns<IdentityResult>(_ => throw new InvalidOperationException("Role USER does not exist."));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.Register(input));
-
-        await AssertNoRegistrationSideEffectsAsync();
     }
 
     [Fact]
@@ -2476,8 +2513,6 @@ public class AuthenticationServiceTests : IDisposable
                 callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
                 return IdentityResult.Success;
             });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Success);
         _userManager.GenerateEmailConfirmationTokenAsync(Arg.Any<ApplicationUser>())
             .Returns("confirm-token");
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as m from '#lib/paraglide/messages';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import type { AdminRole, RolePlacementLockReason, RolePlacementOption } from '#lib/types';
 import {
@@ -8,17 +9,18 @@ import {
 	getPlacementOptionLabel,
 	getPlacementPreview,
 	getPlacementRows,
+	getPlatformPlacements,
 	needsVerifiedHoldersHint
 } from './role-placement';
 
-/** Creates a tenant role as the roles list returns it. */
+/** Creates a platform role as the roles list returns it. */
 function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
 	return {
 		id: `id-${name}`,
 		name,
 		rank,
 		isSystem: false,
-		scope: 'Tenant',
+		scope: 'Platform',
 		userCount: 0,
 		permissions: [],
 		grantsAllPermissions: false,
@@ -120,9 +122,12 @@ describe('getPlacementOptionLabel', () => {
 		expect(getPlacementOptionLabel(own, tied, AUDITOR)).toBe('Join Helpdesk and Support');
 	});
 
-	it('falls back to the anchor name when the roles list does not have the anchor', () => {
-		const stale = place('SameAs', 'Compliance');
-		expect(getPlacementOptionLabel(stale, ROLES, AUDITOR)).toBe('Join Compliance');
+	it('discards missing and historical anchors, keeping unanchored options', () => {
+		const legacy = makeRole('Legacy', 120, { scope: 'Tenant' });
+		const roles = [...ROLES, legacy];
+		const places = [place('SameAs', 'Legacy'), place('Above', 'Deleted'), ...OPTIONS];
+		expect(getPlatformPlacements(places, roles)).toEqual(OPTIONS);
+		expect(getPlacementOptionLabel(option(7), roles, AUDITOR)).toBe('Join Helpdesk and Support');
 	});
 
 	it('labels gaps, its own level and No authority without numbers', () => {
@@ -149,8 +154,8 @@ describe('getPlacementLockLabel', () => {
 	});
 
 	it.each<[RolePlacementLockReason, string]>([
-		['RolesManageNotHeld', 'Changing roles requires roles.manage'],
-		['SystemRoleFixed', 'System and platform roles keep a fixed level'],
+		['RolesManageNotHeld', 'Changing roles requires platform.roles.manage'],
+		['SystemRoleFixed', m.admin_roles_placementReasonSystemRoleFixed()],
 		['RankAtOrAboveCaller', 'This role is on your level or above'],
 		['PermissionsNotHeld', 'Grants permissions you do not hold'],
 		['CurrentPosition', '(current)'],
@@ -214,6 +219,18 @@ describe('getPlacementPreview', () => {
 		});
 	});
 
+	it('previews the first custom level between the operator and No authority', () => {
+		const roles = [
+			makeRole('Superuser', 300, { isSystem: true }),
+			makeRole('Auditor', 0),
+			makeRole('Legacy', 150, { scope: 'Tenant' })
+		];
+		expect(getPlacementPreview(place('Below', 'Superuser'), roles, AUDITOR)).toMatchObject({
+			position: 'Auditor sits below Superuser and above No authority.',
+			outranks: undefined
+		});
+	});
+
 	it('describes a new level between two levels', () => {
 		const open = { ...option(6), canPlace: true, lockReason: null };
 		expect(getPlacementPreview(open, ROLES, AUDITOR).position).toBe(
@@ -241,9 +258,11 @@ describe('getPlacementPreview', () => {
 		});
 	});
 
-	it('describes a new top level without a level above it', () => {
+	it('places the top custom level below the system role', () => {
 		const top = place('Above', 'Admin');
-		expect(getPlacementPreview(top, ROLES, AUDITOR).position).toBe('Auditor sits above Admin.');
+		expect(getPlacementPreview(top, ROLES, AUDITOR).position).toBe(
+			'Auditor sits below Superuser and above Admin.'
+		);
 	});
 
 	it('names the first roles it outranks and counts the rest', () => {

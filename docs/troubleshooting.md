@@ -156,7 +156,11 @@ dotnet build src/backend/MyProject.slnx
 
 The message contains `has pending changes`.
 
-**Cause:** you changed an entity without adding a migration. In Development the API applies pending migrations at startup, so the schema follows your model only once a migration exists. If your deployment manages the schema some other way, this entry may not apply. **Fix:** add a migration ([Database Migrations](development.md#database-migrations)), then use Rebuild on the `api` resource in the Aspire Dashboard.
+Add a [migration](development.md#database-migrations) for the model change, then restart the AppHost. Inspect `prepare-database` in the Aspire dashboard. Restarting the API alone cannot apply a migration.
+
+### Database preparation failed
+
+Check the owner connection and the runtime role name. The API requires a separate restricted login. A role left by an unrelated deployment, inaccurate migration history or unexpected privileges can stop startup. Keep the application offline while you investigate the [preparation steps](before-you-ship.md#database-preparation). Keep the original data volume and backup intact.
 
 ### Cannot access a disposed context
 
@@ -255,11 +259,11 @@ Session details: [Security](security.md).
 
 ### Permission changes not taking effect
 
-**Cause:** permissions travel in the access token. Changing roles or role permissions rotates the affected users' security stamps, so the old token gets a 401 (`auth_not_authenticated`), the client refreshes, and the new token carries the change. The bundled frontend refreshes silently. Every updated API instance reads the current stamp directly from PostgreSQL. **Fix:**
+The API checks the live session and resolves permissions from the database. A platform role change can invalidate the security stamp. Workspace changes require the client to reload the current membership and permissions.
 
 1. Check that every API instance runs the updated validator and reads from the same primary database. Drain old instances that can still cache stamps (see [Before You Ship](before-you-ship.md#running-more-than-one-api-instance)).
 2. In a custom client, refresh the access token on `auth_not_authenticated`.
-3. Platform permissions (`jobs.*`, `oauth_providers.*`, `audit.*`, `assistant_settings.*`) never take effect on a tenant role; only the Superuser, the platform operator, holds them. See [Multitenancy: Database and First Start](multitenancy.md#database-and-first-start).
+3. Check platform grants on platform roles and workspace grants on the current membership. Verify `GET /api/v1/t/{tenantId}/authority` with that account. A platform operator has no implicit workspace grants.
 
 ---
 
@@ -349,7 +353,7 @@ A `403` ProblemDetails with `Cross-origin requests are not allowed`.
 
 ### Which user should I log in as?
 
-The Superuser seeded from `Seed:Users` in `appsettings.Development.json`, set at initialization (defaults: `superuser@test.com` / `Superuser123!`). It is for local development only. It is the platform operator, the only role that sees the Platform section of the admin UI (background jobs, OAuth providers, audit log); an Admin sees only Administration (users, roles). The API never assigns the Superuser role, so add more operators through `Seed:Users`. Create users with lower roles to test authorization; see [Security](security.md).
+The Superuser seeded from `Seed:Users` in `appsettings.Development.json`, set at initialization (defaults: `superuser@test.com` / `Superuser123!`). It is for local development only. This account manages the platform. [Nominate a separate verified account](multitenancy.md#deployment-status) to test workspace ownership. Use another ordinary member to test local role grants.
 
 ### Where are the logs?
 

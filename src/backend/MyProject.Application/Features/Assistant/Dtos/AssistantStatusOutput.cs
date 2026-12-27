@@ -15,12 +15,12 @@ public sealed record AssistantStatusOutput(bool IsAvailable, string? Model)
     public Dictionary<string, string[]>? PersonalModels { get; init; }
     /// <summary>The caller can explicitly save conversations.</summary>
     public bool HistoryEnabled { get; init; }
-    /// <summary>Can inspect recurring jobs locally.</summary>
-    public bool ToolsEnabled { get; init; }
-    /// <summary>Can propose and confirm changes to recurring jobs.</summary>
-    public bool ActionsEnabled { get; init; }
     /// <summary>Questions reserved for this user today.</summary>
     public int UsedToday { get; init; }
+    /// <summary>Whether a shared limit is exhausted. No shared count is exposed.</summary>
+    public bool SharedLimitReached { get; init; }
+    /// <summary>Current membership for workspace requests, otherwise null.</summary>
+    public Guid? MembershipId { get; init; }
     /// <summary>Daily per-user budget.</summary>
     public int UserLimit { get; init; }
 }

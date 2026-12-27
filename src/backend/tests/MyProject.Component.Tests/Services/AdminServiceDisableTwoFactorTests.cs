@@ -12,6 +12,7 @@ using MyProject.Application.Features.FileStorage;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
@@ -63,7 +64,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         _sut = new AdminService(
             _userManager, _roleManager, _dbContext, _hybridCache, _timeProvider,
             _templatedEmailSender, emailTokenService, _auditService,
-            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
+            new RoleAuthorityResolver(_dbContext),
             new PlatformOperatorGuard(_dbContext),
             fileStorageService, authOptions, emailOptions, logger);
     }
@@ -76,7 +77,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
 
     private void SetupCallerAsAdmin()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin);
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.ManageTwoFactor);
     }
 
     private ApplicationUser SetupTargetAsUser(bool twoFactorEnabled = true)
@@ -91,8 +92,20 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
         _userManager.GetTwoFactorEnabledAsync(target).Returns(twoFactorEnabled);
-        TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.User);
+        TestRoles.SeedPlatformAssigned(_dbContext, _targetId, AppRoles.User);
         return target;
+    }
+
+    /// <summary>Asserts the single audit receipt stored with the change, and that nothing was logged afterwards.</summary>
+    private async Task<AuditEvent> AssertReceiptAsync()
+    {
+        var receipt = Assert.Single(await _dbContext.AuditEvents.AsNoTracking().ToListAsync());
+        Assert.Equal(AuditActions.AdminDisableTwoFactor, receipt.Action);
+        Assert.Equal(_callerId, receipt.UserId);
+        Assert.Equal(AuditTargetTypes.User, receipt.TargetEntityType);
+        Assert.Equal(_targetId, receipt.TargetEntityId);
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+        return receipt;
     }
 
     #region DisableTwoFactor
@@ -120,13 +133,8 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
 
         await _sut.DisableTwoFactorAsync(_callerId, _targetId, "Lost device");
 
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminDisableTwoFactor,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Is<string?>(m => m != null && m.Contains("Lost device")),
-            ct: Arg.Any<CancellationToken>());
+        var receipt = await AssertReceiptAsync();
+        Assert.Contains("Lost device", receipt.Metadata);
     }
 
     [Fact]
@@ -135,17 +143,16 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
         using var request = new CancellationTokenSource();
-        _userManager.SetTwoFactorEnabledAsync(target, false).Returns(_ =>
-        {
-            request.Cancel();
-            return IdentityResult.Success;
-        });
+        _userManager.SetTwoFactorEnabledAsync(target, false).Returns(IdentityResult.Success);
         _userManager.ResetAuthenticatorKeyAsync(target).Returns(IdentityResult.Success);
+        // Cache eviction follows the commit; aborting there leaves the committed change and its follow-up intact
+        _hybridCache.When(cache => cache.RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>()))
+            .Do(_ => request.Cancel());
 
-        await _sut.DisableTwoFactorAsync(_callerId, _targetId, null, request.Token);
+        var result = await _sut.DisableTwoFactorAsync(_callerId, _targetId, null, request.Token);
 
-        await _auditService.Received(1).LogAsync(AuditActions.AdminDisableTwoFactor, _callerId, AuditTargetTypes.User,
-            _targetId, Arg.Any<string?>(), CancellationToken.None);
+        Assert.True(result.IsSuccess);
+        await AssertReceiptAsync();
         await _templatedEmailSender.Received(1).SendSafeAsync(EmailTemplateNames.AdminDisableTwoFactor,
             Arg.Any<AdminDisableTwoFactorModel>(), Arg.Any<string>(), CancellationToken.None);
     }
@@ -208,21 +215,35 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
     }
 
     [Fact]
-    public async Task DisableTwoFactor_Valid_RotatesSecurityStamp()
+    public async Task DisableTwoFactor_Valid_EvictsTheCachedStampAfterTheCommit()
     {
+        // The stamp itself rotates in SetTwoFactorEnabledAsync and ResetAuthenticatorKeyAsync (Identity), inside the
+        // transaction; AdminServicePostgresTests proves the stored stamp changes
         SetupCallerAsAdmin();
         var target = SetupTargetAsUser();
-        target.SecurityStamp = "original-stamp";
-        _dbContext.Users.Add(target);
-        await _dbContext.SaveChangesAsync();
         _userManager.SetTwoFactorEnabledAsync(target, false).Returns(IdentityResult.Success);
         _userManager.ResetAuthenticatorKeyAsync(target).Returns(IdentityResult.Success);
 
         await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
 
-        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId);
-        Assert.NotEqual("original-stamp", stored.SecurityStamp);
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>());
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DisableTwoFactor_AuthenticatorResetFails_ReturnsFailureWithoutRevokingOrNotifying()
+    {
+        SetupCallerAsAdmin();
+        var target = SetupTargetAsUser();
+        _userManager.SetTwoFactorEnabledAsync(target, false).Returns(IdentityResult.Success);
+        _userManager.ResetAuthenticatorKeyAsync(target).Returns(IdentityResult.Failed(new IdentityError { Code = "Reset" }));
+
+        var result = await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
+
+        Assert.Equal(ErrorMessages.Admin.DisableTwoFactorFailed, result.Error);
+        Assert.Empty(await _dbContext.AuditEvents.ToListAsync());
+        await _templatedEmailSender.DidNotReceiveWithAnyArgs()
+            .SendSafeAsync<AdminDisableTwoFactorModel>(default!, default!, default!, default);
     }
 
     [Fact]
@@ -262,14 +283,29 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
     }
 
     [Fact]
+    public async Task DisableTwoFactor_CallerNoLongerHoldsManageTwoFactor_ReturnsForbiddenWithoutChanges()
+    {
+        // The endpoint saw the grant when the request arrived; the stored role no longer carries it
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
+        var target = SetupTargetAsUser();
+
+        var result = await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _userManager.DidNotReceive().SetTwoFactorEnabledAsync(target, Arg.Any<bool>());
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+    }
+
+    [Fact]
     public async Task DisableTwoFactor_InsufficientHierarchy_ReturnsFailure()
     {
         // Caller is User (rank 100), target is Admin (rank 200)
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
-        TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.Admin);
+        TestRoles.SeedPlatformAssigned(_dbContext, _targetId, AppRoles.Admin);
 
         var result = await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
 
@@ -287,13 +323,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
 
         await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
 
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminDisableTwoFactor,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: null,
-            ct: Arg.Any<CancellationToken>());
+        Assert.Null((await AssertReceiptAsync()).Metadata);
     }
 
     #endregion

@@ -18,6 +18,12 @@ internal sealed class WorkspaceMembership
     /// <summary>Whether the member holds ownership responsibilities.</summary>
     public bool IsOwner { get; set; }
 
+    /// <summary>
+    /// Latest administrative lock receipt acknowledged on accepting ownership. Null for an
+    /// owner who had never been locked. A later incident invalidates this approval.
+    /// </summary>
+    public Guid? OwnerApprovedAfterLockId { get; set; }
+
     /// <summary>Whether workspace access is suspended without removing membership.</summary>
     public bool IsSuspended { get; set; }
 }

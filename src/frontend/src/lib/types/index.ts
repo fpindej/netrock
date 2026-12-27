@@ -4,10 +4,30 @@ import type { components } from '#lib/api/v1';
  * Shared type aliases for commonly used API types.
  * Centralizes type definitions to avoid repetition across components.
  */
+export type WorkspaceInvitation = components['schemas']['ReceivedWorkspaceInvitationResponse'];
+export type OwnerOffer = components['schemas']['OwnershipOfferResponse'];
+export type WorkspaceTransferReview = components['schemas']['OwnershipTransferResponse'];
+export type PendingWorkspaceInvitation =
+	components['schemas']['PendingWorkspaceInvitationResponse'];
+export type WorkspaceAudit = components['schemas']['WorkspaceAuditResponse'];
+export type WorkspaceMembers = components['schemas']['WorkspaceMembersResponse'];
+export type WorkspaceCatalog = components['schemas']['WorkspaceCatalogResponse'];
+export type WorkspaceSupportGrant = components['schemas']['WorkspaceSupportGrantResponse'];
+export type WorkspaceDiagnosticSummary =
+	components['schemas']['WorkspaceSupportDiagnosticsResponse'];
+export type WorkspaceEntry = components['schemas']['WorkspaceEntryResponse'];
+export type WorkspaceMember = components['schemas']['WorkspaceMemberResponse'];
+export type WorkspaceAssistantPolicy = components['schemas']['AssistantWorkspacePolicyResponse'];
+export type WorkspaceRoles = components['schemas']['WorkspaceRolesResponse'];
+export type WorkspaceRole = components['schemas']['WorkspaceRoleResponse'];
+export type WorkspaceAccess = components['schemas']['WorkspaceAccessResponse'];
+export type WorkspaceDestination = components['schemas']['WorkspaceDestinationResponse'];
 export type User = components['schemas']['UserResponse'];
 export type UserSessions = components['schemas']['UserSessionsResponse'];
 export type AdminUserPage = components['schemas']['ListUsersResponse'];
 export type AdminUser = components['schemas']['AdminUserResponse'];
+export type OperatorRecovery =
+	components['schemas']['LockedPlatformOperatorResponse'] | 'signIn' | 'unavailable';
 export type AdminRole = components['schemas']['AdminRoleResponse'];
 export type RoleScope = components['schemas']['RoleScope'];
 export type RoleLockReason = components['schemas']['RoleLockReason'];

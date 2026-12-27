@@ -112,6 +112,8 @@ public class AppPermissionsTests
     }
 
     [Theory]
+    [InlineData("PlatformUsers", RoleScope.Platform)]
+    [InlineData("PlatformRoles", RoleScope.Platform)]
     [InlineData("Users", RoleScope.Tenant)]
     [InlineData("Roles", RoleScope.Tenant)]
     [InlineData("OAuthProviders", RoleScope.Platform)]
@@ -119,6 +121,8 @@ public class AppPermissionsTests
     [InlineData("Audit", RoleScope.Platform)]
     [InlineData("Assistant", RoleScope.Tenant)]
     [InlineData("AssistantSettings", RoleScope.Platform)]
+    [InlineData("Workspaces", RoleScope.Platform)]
+    [InlineData("PlatformOperators", RoleScope.Platform)]
     public void PermissionClass_ShouldDeclareExpectedScope(string category, RoleScope expected)
     {
         var type = typeof(AppPermissions).GetNestedType(category, BindingFlags.Public);
@@ -137,7 +141,12 @@ public class AppPermissionsTests
                 AppPermissions.AssistantSettings.Manage,
                 AppPermissions.Audit.View,
                 AppPermissions.Jobs.Manage, AppPermissions.Jobs.View,
-                AppPermissions.OAuthProviders.Manage, AppPermissions.OAuthProviders.View
+                AppPermissions.OAuthProviders.Manage, AppPermissions.OAuthProviders.View,
+                AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformRoles.View,
+                AppPermissions.PlatformUsers.AssignRoles, AppPermissions.PlatformUsers.Manage,
+                AppPermissions.PlatformUsers.ManageTwoFactor, AppPermissions.PlatformUsers.View,
+                AppPermissions.PlatformUsers.ViewPii, AppPermissions.PlatformOperators.Recover,
+                AppPermissions.Workspaces.Manage
             },
             AppPermissions.Platform.Order(StringComparer.Ordinal));
     }

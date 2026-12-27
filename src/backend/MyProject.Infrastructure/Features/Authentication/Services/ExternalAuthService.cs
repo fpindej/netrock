@@ -13,13 +13,13 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
@@ -384,8 +384,10 @@ internal class ExternalAuthService(
                     ErrorMessages.Auth.LoginAccountLocked, ErrorType.Unauthorized);
             }
 
-            // Not logged in, existing link -> login
-            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false);
+            // Not logged in, existing link -> login. The provider may have signed the user in silently, so an
+            // external sign-in never counts as a verified interactive sign-in.
+            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false,
+                verifiedSignInAt: null);
             if (tokens is null)
             {
                 return await RejectChangedAccountAsync(linkedUser.Id, provider);
@@ -501,7 +503,8 @@ internal class ExternalAuthService(
 
             await hybridCache.RemoveAsync(CacheKeys.User(existingUser.Id), CancellationToken.None);
 
-            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false);
+            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false,
+                verifiedSignInAt: null);
             if (tokens is null)
             {
                 return await RejectChangedAccountAsync(existingUser.Id, provider);
@@ -522,6 +525,7 @@ internal class ExternalAuthService(
         string provider, ExternalUserInfo externalUser,
         bool useCookies, CancellationToken cancellationToken)
     {
+        var enrolment = new InitialWorkspaceEnrolment();
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -548,6 +552,8 @@ internal class ExternalAuthService(
                 };
 
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                // Before any Identity write, so the workspace scope precedes every savepoint of this transaction.
+                var initialWorkspace = await dbContext.BindInitialWorkspaceAsync(cancellationToken);
 
                 var createResult = await userManager.CreateAsync(user);
                 if (!createResult.Succeeded)
@@ -567,11 +573,10 @@ internal class ExternalAuthService(
                     return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
                 }
 
-                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-                if (!roleResult.Succeeded)
+                if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(
+                        dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
                 {
-                    logger.LogError("Default role assignment failed for a new user from external provider {Provider}, rolling back: {ErrorCodes}",
-                        provider, string.Join(", ", roleResult.Errors.Select(e => e.Code)));
+                    logger.LogWarning("External account creation gave up waiting for the workspace lock, rolling back");
                     return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
                 }
 
@@ -602,7 +607,8 @@ internal class ExternalAuthService(
         await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: createdUser.Id,
             metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false);
+        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false,
+            verifiedSignInAt: null);
         if (tokens is null)
         {
             return await RejectChangedAccountAsync(createdUser.Id, provider);

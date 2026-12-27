@@ -5,7 +5,6 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MyProject.Application.Features.Admin.Dtos;
-using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
@@ -26,22 +25,28 @@ namespace MyProject.Component.Tests.Services;
 /// spelling of every gap (<c>Above</c> the next lower level) gives the same outcome.
 /// <para>
 /// The fixture packs levels at adjacent ranks (149/150, 101/102, 98/99/100, 60/61) around fixed
-/// levels (system roles, a platform role inside the tenant range, a role the Steward cannot manage),
-/// with real users holding roles with verified and unverified emails, so respacing down, respacing
-/// up, no room and the verified-holder rule are all reachable. Ranks are reset before every move.
+/// levels (the system operator role, which also anchors places, platform roles granting a permission no custom caller holds, a
+/// role the Steward cannot manage), with real users holding roles with verified and unverified
+/// emails, so respacing down, respacing up, no room and the verified-holder rule are all reachable.
+/// Ranks are reset before every move.
+/// </para>
+/// <para>
+/// Every placed role is platform-scope. The built-in Admin and User and two tenant custom roles stay
+/// stored as legacy data inside the range: they report not found as movers, never appear as anchors,
+/// and a caller holding only the legacy Admin role (with <c>roles.manage</c>) has no authority.
 /// </para>
 /// </summary>
 public class RolePlacementParityTests : IDisposable
 {
-    private static readonly string[] AdminPermissions =
+    private static readonly string[] DirectorPermissions =
     [
-        AppPermissions.Roles.View, AppPermissions.Roles.Manage, AppPermissions.Users.View,
-        AppPermissions.Users.ViewPii
+        AppPermissions.PlatformRoles.View, AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.View,
+        AppPermissions.PlatformUsers.ViewPii
     ];
 
     private static readonly string[] StewardPermissions =
     [
-        AppPermissions.Roles.View, AppPermissions.Roles.Manage, AppPermissions.Users.View
+        AppPermissions.PlatformRoles.View, AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.View
     ];
 
     private readonly MyProjectDbContext _dbContext = TestDbContextFactory.Create();
@@ -51,20 +56,26 @@ public class RolePlacementParityTests : IDisposable
     public RolePlacementParityTests()
     {
         AddRole(AppRoles.Superuser);
-        AddRole(AppRoles.Admin, AdminPermissions);
-        AddRole("Observer", [AppPermissions.Roles.View], rank: 180);
+        AddRole("Director", DirectorPermissions, rank: 200);
+        AddRole("Observer", [AppPermissions.PlatformRoles.View], rank: 180);
         AddRole("Steward", StewardPermissions, rank: 150);
         AddRole("Lead", rank: 149);
         AddRole("Alpha", rank: 102);
         AddRole("Gamma", rank: 102);
-        AddRole("Beta", [AppPermissions.Users.ViewPii], rank: 101);
-        AddRole(AppRoles.User);
+        AddRole("Beta", [AppPermissions.PlatformUsers.ViewPii], rank: 101);
+        AddRole("Member", [AppPermissions.PlatformUsers.Manage], rank: 100);
         AddRole("Delta", rank: 99);
         AddRole("Epsilon", rank: 98);
         AddRole("Kappa", rank: 61);
-        AddRole("Operator", rank: 60, scope: RoleScope.Platform);
+        AddRole("Gate", [AppPermissions.PlatformUsers.Manage], rank: 60);
         AddRole("Zero");
         AddRole("Auditor");
+
+        // Legacy tenant-scope data inside the range, holding the tenant grants that once managed roles
+        AddRole(AppRoles.Admin, [AppPermissions.Roles.View, AppPermissions.Roles.Manage, AppPermissions.Users.View]);
+        AddRole(AppRoles.User);
+        AddRole("LegacyMid", rank: 125, scope: RoleScope.Tenant);
+        AddRole("LegacyLow", rank: 100, scope: RoleScope.Tenant);
 
         AddHolder("Alpha", emailConfirmed: true);
         AddHolder("Delta", emailConfirmed: false);
@@ -82,13 +93,16 @@ public class RolePlacementParityTests : IDisposable
 
     public void Dispose() => _dbContext.Dispose();
 
-    /// <summary>The callers: each rank that moves roles, one without roles.manage, one without roles.</summary>
-    private static readonly string[] Callers = [AppRoles.Superuser, AppRoles.Admin, "Steward", "Observer", "None"];
+    /// <summary>
+    /// The callers: each rank that moves roles, one without platform.roles.manage, one holding only the
+    /// legacy Admin role, one without roles.
+    /// </summary>
+    private static readonly string[] Callers = [AppRoles.Superuser, "Director", "Steward", "Observer", AppRoles.Admin, "None"];
 
     private static readonly string[] Movers =
     [
-        AppRoles.Superuser, AppRoles.Admin, "Observer", "Steward", "Lead", "Alpha", "Gamma", "Beta", AppRoles.User,
-        "Delta", "Epsilon", "Kappa", "Operator", "Zero", "Auditor"
+        AppRoles.Superuser, "Director", "Observer", "Steward", "Lead", "Alpha", "Gamma", "Beta", "Member",
+        "Delta", "Epsilon", "Kappa", "Gate", "Zero", "Auditor", AppRoles.Admin, AppRoles.User, "LegacyMid", "LegacyLow"
     ];
 
     public static TheoryData<string, string> Pairs()
@@ -114,8 +128,27 @@ public class RolePlacementParityTests : IDisposable
         var service = CreateService();
 
         await ResetRanksAsync();
-        var placements = (await service.GetRolePlacementsAsync(mover.Id, callerId)).Value;
-        Assert.Equal(mover.Scope == RoleScope.Platform, placements.Options.Count == 0);
+        var read = await service.GetRolePlacementsAsync(mover.Id, callerId);
+        if (mover.Scope != RoleScope.Platform)
+        {
+            // Legacy data: neither readable nor movable, and nothing is written
+            AssertRefused(read, ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+            // A caller without platform.roles.manage is refused before the role is read
+            var holdsRolesManage = (await new RoleAuthorityResolver(_dbContext).ResolvePlatformAsync(callerId))
+                .Permissions.Contains(AppPermissions.PlatformRoles.Manage);
+            var (error, errorType) = holdsRolesManage
+                ? (ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound)
+                : (ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+            AssertRefused(await service.SetRolePositionAsync(mover.Id,
+                    new SetRolePositionInput(null, RolePlacement.NoAuthority), callerId),
+                error, errorType);
+            Assert.Equal(_ranks[mover.Id], StoredRank(mover.Id));
+            return;
+        }
+
+        var placements = read.Value;
+        Assert.NotEmpty(placements.Options);
+        Assert.DoesNotContain(placements.Options, o => o.AnchorRoleId is { } anchor && !IsAnchor(anchor));
 
         foreach (var option in placements.Options)
         {
@@ -131,6 +164,11 @@ public class RolePlacementParityTests : IDisposable
                 new SetRolePositionInput(anchorRoleId, placement), callerId);
 
             AssertMatches(option, result, callerRole, mover);
+            if (result.IsSuccess)
+            {
+                Assert.DoesNotContain(_roles.Values, role => role.Scope != RoleScope.Platform
+                                                              && StoredRank(role.Id) != _ranks[role.Id]);
+            }
 
             if (option.Placement == RolePlacement.Below && NextLowerAnchor(mover, option.AnchorRoleId) is { } lower)
             {
@@ -156,7 +194,7 @@ public class RolePlacementParityTests : IDisposable
         foreach (var callerRole in Callers)
         {
             var callerId = AddCaller(callerRole);
-            foreach (var mover in Movers)
+            foreach (var mover in Movers.Where(name => _roles[name].Scope == RoleScope.Platform))
             {
                 var service = CreateService();
                 await ResetRanksAsync();
@@ -193,8 +231,9 @@ public class RolePlacementParityTests : IDisposable
                 Assert.Equal(result.Value.Rank, StoredRank(mover.Id));
                 break;
             case RolePlacementLockReason.RolesManageNotHeld:
-                // An endpoint-level lock: the move endpoint refuses the caller with a 403
-                Assert.DoesNotContain(AppPermissions.Roles.Manage, PermissionsOf(callerRole));
+                // The move refuses the caller at its caller gate, like the endpoint
+                Assert.DoesNotContain(AppPermissions.PlatformRoles.Manage, PlatformPermissionsOf(callerRole));
+                AssertRefused(result, ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
                 break;
             case RolePlacementLockReason.SystemRoleFixed:
                 AssertRefused(result, ErrorMessages.Roles.SystemRoleRankCannotBeChanged, ErrorType.Validation);
@@ -228,30 +267,37 @@ public class RolePlacementParityTests : IDisposable
 
     /// <summary>
     /// A real spelling of the current place of a role alone on its level, which the read model lists
-    /// with no anchor: <c>Below</c> the lowest tenant role over it, or <c>Above</c> the highest under it.
+    /// with no anchor: <c>Below</c> the lowest platform role over it, or <c>Above</c> the highest under it.
     /// </summary>
     private (Guid? AnchorRoleId, RolePlacement Placement) CurrentGapSpelling(ApplicationRole mover)
     {
-        var tenant = _roles.Values.Where(r => r.Id != mover.Id && r.Scope == RoleScope.Tenant).ToList();
-        var upper = tenant.Where(r => r.Rank > mover.Rank).MinBy(r => r.Rank);
+        var anchors = _roles.Values.Where(r => r.Id != mover.Id && IsAnchor(r.Id)).ToList();
+        var upper = anchors.Where(r => r.Rank > mover.Rank).MinBy(r => r.Rank);
         if (upper is not null)
         {
             return (upper.Id, RolePlacement.Below);
         }
 
-        return (tenant.Where(r => r.Rank < mover.Rank).MaxBy(r => r.Rank)!.Id, RolePlacement.Above);
+        return (anchors.Where(r => r.Rank < mover.Rank).MaxBy(r => r.Rank)!.Id, RolePlacement.Above);
     }
 
-    /// <summary>A tenant role on the level right under the anchor's, among every role but the mover.</summary>
+    /// <summary>
+    /// A platform role on the platform level right under the anchor's, among every role but the
+    /// mover. Tenant-scope roles are no level.
+    /// </summary>
     private ApplicationRole? NextLowerAnchor(ApplicationRole mover, Guid? anchorRoleId)
     {
-        var others = _roles.Values.Where(r => r.Id != mover.Id).ToList();
+        var others = _roles.Values.Where(r => r.Id != mover.Id && r.Scope == RoleScope.Platform).ToList();
         var anchorRank = others.Single(r => r.Id == anchorRoleId).Rank;
         var nextRank = others.Where(r => r.Rank < anchorRank).Select(r => (int?)r.Rank).Max();
-        return others.FirstOrDefault(r => r.Rank == nextRank && r.Scope == RoleScope.Tenant);
+        return others.FirstOrDefault(r => r.Rank == nextRank && IsAnchor(r.Id));
     }
 
-    private static void AssertRefused(Result<RolePositionOutput> result, Error error, ErrorType errorType)
+    /// <summary>Whether the role may anchor a place: any platform role, the system Superuser included.</summary>
+    private bool IsAnchor(Guid roleId)
+        => _roles.Values.Single(r => r.Id == roleId) is { Scope: RoleScope.Platform };
+
+    private static void AssertRefused<T>(Result<T> result, Error error, ErrorType errorType)
     {
         Assert.True(result.IsFailure);
         Assert.Equal(error, result.Error);
@@ -261,8 +307,9 @@ public class RolePlacementParityTests : IDisposable
     private int StoredRank(Guid roleId)
         => _dbContext.Roles.AsNoTracking().Single(r => r.Id == roleId).Rank;
 
-    private IEnumerable<string> PermissionsOf(string roleName)
-        => roleName == "None"
+    /// <summary>The permissions the caller's role grants on a platform request: none from a tenant-scope role.</summary>
+    private IEnumerable<string> PlatformPermissionsOf(string roleName)
+        => roleName == "None" || _roles[roleName].Scope != RoleScope.Platform
             ? []
             : _dbContext.RoleClaims.Where(c => c.RoleId == _roles[roleName].Id).Select(c => c.ClaimValue ?? "").ToList();
 
@@ -278,11 +325,15 @@ public class RolePlacementParityTests : IDisposable
         _dbContext.ChangeTracker.Clear();
     }
 
+    /// <summary>
+    /// Adds a role: a built-in name keeps its definition (the legacy Admin and User are tenant-scope),
+    /// any other name is a custom platform role unless <paramref name="scope"/> says otherwise.
+    /// </summary>
     private void AddRole(string name, string[]? permissions = null, int? rank = null, RoleScope? scope = null)
     {
         var role = TestRoles.Create(name);
         role.Rank = rank ?? role.Rank;
-        role.Scope = scope ?? role.Scope;
+        role.Scope = scope ?? (role.IsSystem ? role.Scope : RoleScope.Platform);
         _dbContext.Roles.Add(role);
         _dbContext.RoleClaims.AddRange((permissions ?? []).Select(permission => new IdentityRoleClaim<Guid>
         {
@@ -332,8 +383,6 @@ public class RolePlacementParityTests : IDisposable
                 new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(_dbContext),
                 [new RoleValidator<ApplicationRole>()], new UpperInvariantLookupNormalizer(),
                 new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance),
-            _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new SingleTenantContext()),
-            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
-            Substitute.For<ILogger<RoleManagementService>>());
+            _dbContext, Substitute.For<HybridCache>(),
+            new RoleAuthorityResolver(_dbContext), TimeProvider.System, Substitute.For<ILogger<RoleManagementService>>());
 }

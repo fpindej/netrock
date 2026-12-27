@@ -4,6 +4,7 @@ using MyProject.Infrastructure.Features.Authentication.Configurations;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
+using Npgsql;
 
 namespace MyProject.Infrastructure.Identity.Services;
 
@@ -25,11 +26,31 @@ namespace MyProject.Infrastructure.Identity.Services;
 internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPlatformOperatorGuard
 {
     /// <summary>
-    /// EXCLUSIVE conflicts with itself and with writes, never with plain reads. LOCK TABLE takes no
-    /// snapshot, so a SERIALIZABLE caller that waits still reads what the previous holder committed.
+    /// How long any single lock wait of a guarded transaction may last: the gate, then every row lock that follows.
+    /// Holders finish in milliseconds, so a longer wait means a stuck or slow holder. Kept well below the
+    /// retrying execution strategy's budget, so one stuck holder cannot keep a queue of operator changes waiting.
     /// </summary>
-    private const string LockGateSql =
-        "LOCK TABLE " + AdministrativeLockConfiguration.QualifiedTableName + " IN EXCLUSIVE MODE";
+    internal const int LockTimeoutMilliseconds = 5000;
+
+    /// <summary>
+    /// EXCLUSIVE conflicts with itself and with writes, never with plain reads. Neither SET LOCAL nor LOCK TABLE takes
+    /// a snapshot, so a SERIALIZABLE caller that waits still reads what the previous holder committed. SET LOCAL ends
+    /// with the transaction, so the bound applies to every later lock wait of this attempt and to nothing else.
+    /// </summary>
+    private static readonly string LockGateSql = "SET LOCAL lock_timeout = " + LockTimeoutMilliseconds
+        + "; LOCK TABLE " + AdministrativeLockConfiguration.QualifiedTableName + " IN EXCLUSIVE MODE";
+
+    /// <summary>
+    /// Whether a statement of a guarded transaction gave up waiting for a lock after <see cref="LockTimeoutMilliseconds"/>.
+    /// PostgreSQL reports it as transient, so callers must catch it inside the execution strategy delegate and fail
+    /// with a conflict, or the strategy spends its whole retry budget waiting on the same holder. EF wraps the error in a
+    /// <see cref="DbUpdateException"/> when it comes from SaveChanges. The transaction is aborted and rolls back.
+    /// </summary>
+    /// <param name="exception">The exception thrown inside the guarded transaction.</param>
+    /// <returns><c>true</c> for PostgreSQL SQLSTATE 55P03.</returns>
+    internal static bool IsLockTimeout(Exception exception) =>
+        (exception as PostgresException ?? (exception as DbUpdateException)?.InnerException as PostgresException)
+            is { SqlState: PostgresErrorCodes.LockNotAvailable };
 
     /// <inheritdoc />
     public async Task SerializeOperatorChangesAsync(CancellationToken cancellationToken)
@@ -85,7 +106,13 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
 
     /// <inheritdoc />
     public Task<bool> IsOperatorAsync(Guid userId, CancellationToken cancellationToken) =>
-        OperatorAssignments().AnyAsync(a => a.UserId == userId, cancellationToken);
+        OperatorAssignments(dbContext).AnyAsync(a => a.UserId == userId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> IsEligibleOperatorAsync(Guid userId, CancellationToken cancellationToken) =>
+        OperatorAssignments(dbContext).Where(a => a.UserId == userId)
+            .Join(EligibleUsers(), a => a.UserId, u => u.Id, (a, _) => a)
+            .AnyAsync(cancellationToken);
 
     /// <inheritdoc />
     public async Task<Result> RecheckAsync(PlatformOperatorCapture capture,
@@ -108,24 +135,28 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
         }
 
         var userId = capture.UserId;
-        var remaining = OperatorAssignments();
+        var remaining = OperatorAssignments(dbContext);
         remaining = capture.RoleId is { } roleId
             ? remaining.Where(a => a.UserId != userId || a.RoleId != roleId)
             : remaining.Where(a => a.UserId != userId);
 
         return await remaining
-            .Join(dbContext.Users.Where(u => u.EmailConfirmed && u.InvitedAt == null
-                && !dbContext.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)),
-                a => a.UserId,
-                u => u.Id,
-                (a, _) => a)
+            .Join(EligibleUsers(), a => a.UserId, u => u.Id, (a, _) => a)
             .AnyAsync(cancellationToken);
     }
 
     /// <summary>
+    /// Accounts that count as eligible operators when they hold an operator assignment: confirmed email, no pending
+    /// invitation and no administrative lock.
+    /// </summary>
+    private IQueryable<ApplicationUser> EligibleUsers() =>
+        dbContext.Users.Where(u => u.EmailConfirmed && u.InvitedAt == null
+            && !dbContext.Set<AdministrativeLock>().Any(l => l.UserId == u.Id));
+
+    /// <summary>
     /// All role assignments whose role is a platform-operator role, joined by role id.
     /// </summary>
-    private IQueryable<IdentityUserRole<Guid>> OperatorAssignments() =>
+    internal static IQueryable<IdentityUserRole<Guid>> OperatorAssignments(MyProjectDbContext dbContext) =>
         dbContext.UserRoles.Join(
             dbContext.Roles.Where(RoleAuthorityRules.IsPlatformOperatorRoleExpression),
             ur => ur.RoleId,

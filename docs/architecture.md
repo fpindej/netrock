@@ -114,20 +114,20 @@ sequenceDiagram
 
 ## Authority and Tenancy
 
-The app runs as a single tenant, with seams for a tenancy layer.
+Accounts and platform administration are global. Workspace operations require an explicit destination in both deployment modes.
 
 | Type | Layer | Role |
 |---|---|---|
-| `WorkspaceAuthorityReader` | Infrastructure | Reads active membership, rank and grants for one explicit workspace. Only workspace admission uses it, and no production route is a workspace route yet. |
-| `IRoleAuthorityResolver` | Infrastructure | Turns role assignments into roles, rank and permissions. Tokens, `/users/me`, hierarchy checks and role management read it. |
+| `WorkspaceAuthorityReader` | Infrastructure | Reads active membership, approved ownership, rank and grants for one explicit workspace. Admission and protected operations use this authority. |
+| `IRoleAuthorityResolver` | Infrastructure | Resolves platform assignments by ID for `/users/me`, global hierarchy checks and role management. |
 | `PermissionEvaluator` | Application | Decides every permission check. |
 | `PermissionEscalationGuard`, `IPlatformOperatorGuard` | Infrastructure | Enforce the invariants. |
 | `RoleManageAuthority`, `UserAssignmentAuthority`, `RolePlacementCalculator` | Infrastructure | Pure rules for role management, user role assignment and role placement. Mutations enforce them; read models report them. |
-| `ITenantContext` | Application | Starts unresolved. Authenticated legacy routes enter `SingleTenant`. Admitted workspace members enter `Tenant`. Only the recurring job dispatcher enters `System`. See [request scopes](multitenancy.md#request-scopes). |
+| `ITenantContext` | Application | Starts unresolved. Only admitted workspace routes enter `Tenant`. The recurring job dispatcher enters `System`. See [request scopes](multitenancy.md#request-scopes). |
 
 The user role editor submits the role ID from the assignment read model. Both the ID routes and legacy name routes share the same checks and persist the assignment by user and role ID. See [role assignment](security.md#user-role-assignment-read-model).
 
-Every role has `Tenant` or `Platform` scope. The seeded Superuser, the platform operator, is the only platform role; `Admin`, `User` and custom roles are tenant roles. The rules are in [Security](security.md#multitenancy-seam); the direction, roadmap and upgrade note are in [Multitenancy](multitenancy.md).
+The platform role editor manages platform roles. Workspace roles and their assignments belong to a single workspace. Legacy tenant role rows are migration inputs. See [authority checks](security.md#multitenancy-seam) and the [upgrade procedure](workspace-cutover.md).
 
 ---
 

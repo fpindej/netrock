@@ -9,7 +9,10 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// <param name="Id">The role's id.</param>
 /// <param name="Name">The role's name, which orders the roles of one level (ordinal).</param>
 /// <param name="Rank">The role's stored rank.</param>
-/// <param name="Scope">The role's scope; a platform-scope role is never moved, spaced out or used as an anchor.</param>
+/// <param name="Scope">
+/// The role's scope. Only a platform-scope role takes part in a placement: any other role is ignored,
+/// so it is never a level, an anchor, moved or spaced out.
+/// </param>
 /// <param name="IsSystem">Whether the role is a built-in role, whose rank is fixed.</param>
 /// <param name="AuthorityFailure">
 /// Why the caller cannot manage the role (<see cref="RoleManageAuthority.EvaluateAuthority"/>), or
@@ -28,9 +31,12 @@ internal sealed record RolePlacementRole(
 /// <summary>
 /// Everything <see cref="RolePlacementCalculator"/> decides on.
 /// </summary>
-/// <param name="Roles">Every stored role, of any scope, the moved role included.</param>
-/// <param name="CallerRank">The caller's hierarchy rank.</param>
-/// <param name="Ceiling">The exclusive upper bound of a tenant role's rank (<see cref="RoleRankRules.TenantRankCeiling"/>).</param>
+/// <param name="Roles">The platform roles, the moved role included; a role of any other scope is ignored.</param>
+/// <param name="CallerRank">The caller's platform hierarchy rank.</param>
+/// <param name="Ceiling">
+/// The exclusive upper bound of a custom role's rank (<see cref="RoleRankRules.TenantRankCeiling"/>, the
+/// lowest built-in platform rank).
+/// </param>
 /// <param name="MaxRespacedRoles">The most roles one move may shift to make room; a move that needs more has no room.</param>
 internal sealed record RolePlacementContext(
     IReadOnlyList<RolePlacementRole> Roles,
@@ -43,7 +49,7 @@ internal sealed record RolePlacementContext(
 /// </summary>
 internal enum RolePlacementFailure
 {
-    /// <summary>The moved role is a system role or a platform-scope role.</summary>
+    /// <summary>The moved role is a system role or not a platform-scope role.</summary>
     SystemRoleFixed,
 
     /// <summary>The moved role's rank is at or above the caller's rank.</summary>
@@ -52,10 +58,10 @@ internal enum RolePlacementFailure
     /// <summary>The moved role grants a permission the caller does not hold.</summary>
     PermissionsNotHeld,
 
-    /// <summary>The anchor is missing, is the moved role, or is a platform-scope role.</summary>
+    /// <summary>The anchor is missing, is the moved role or is not a platform-scope role.</summary>
     AnchorNotFound,
 
-    /// <summary>The place is above every rank a tenant role may hold.</summary>
+    /// <summary>The place is above every rank a custom role may hold.</summary>
     TargetOutOfRange,
 
     /// <summary>The place is at or above the caller's rank.</summary>
@@ -112,9 +118,13 @@ internal sealed record RolePlacementCandidate(
 /// move (<c>PUT /api/v1/admin/roles/{id}/position</c>, through <see cref="Evaluate(RolePlacementContext, Guid, Guid?, RolePlacement)"/>), so a place
 /// the read model offers is exactly a move the endpoint accepts. Pure: it never queries or logs.
 /// <para>
+/// Scope: only platform-scope roles take part. A role of any other scope (stored legacy data) is
+/// dropped on entry: it is never a level, an anchor, a role to move or a role to shift, so it can
+/// neither block nor split a gap.
+/// </para>
+/// <para>
 /// Levels: the roles sharing one rank form a level, ordered by rank, highest first. The levels are
-/// those of every stored role except the moved role (any scope), plus rank <c>0</c>, which always
-/// exists. <see cref="RolePlacement.SameAs"/> gives the anchor's rank, <see cref="RolePlacement.Above"/>
+/// those of every platform role except the moved role, plus rank <c>0</c>, which always exists. <see cref="RolePlacement.SameAs"/> gives the anchor's rank, <see cref="RolePlacement.Above"/>
 /// and <see cref="RolePlacement.Below"/> a new level in the gap between the anchor's level and the
 /// next level up or down (the midpoint, never at or under rank <c>0</c>, and under
 /// <see cref="RoleRankRules.MaxSettableRank(int, int)"/> plus one), and
@@ -125,16 +135,16 @@ internal sealed record RolePlacementCandidate(
 /// <para>
 /// Respacing: when a gap holds no free integer, the levels below it shift down just enough to open
 /// one, and only if that fails the levels above it shift up. A level shifts only as a whole and only
-/// when every role on it is movable: a tenant custom role above rank <c>0</c> that the caller manages
-/// (so below the caller's rank). System roles, platform roles, rank <c>0</c>, roles the caller cannot
-/// manage and the bound under the caller are fixed. Shifting up raises roles, so every role shifted
+/// when every role on it is movable: a platform custom role above rank <c>0</c> that the caller manages
+/// (so below the caller's rank). System roles, rank <c>0</c>, roles the caller cannot manage and the
+/// bound under the caller are fixed. Shifting up raises roles, so every role shifted
 /// up must have only verified holders. A shift never merges or reorders levels: for every pair of
 /// roles other than the moved one, which one outranks the other is unchanged
 /// (<see cref="PreservesOrder"/>). A move that would shift more than
 /// <see cref="RolePlacementContext.MaxRespacedRoles"/> roles has no room.
 /// </para>
 /// <para>
-/// The moved role must pass the rules of a rank change (<c>UpdateRoleAsync</c>): a tenant custom
+/// The moved role must pass the rules of a rank change (<c>UpdateRoleAsync</c>): a platform custom
 /// role, managed by the caller (<see cref="RoleManageAuthority.EvaluateAuthority"/>), a new rank
 /// allowed by <see cref="RoleRankRules.FindViolation(int, int, int)"/>, and verified holders when
 /// raised (<see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>). A move to where the role
@@ -158,9 +168,9 @@ internal static class RolePlacementCalculator
         Guid? anchorRoleId, RolePlacement placement)
     {
         var moved = context.Roles.Single(role => role.Id == movedRoleId);
-        var others = context.Roles.Where(role => role.Id != movedRoleId).ToList();
+        var others = Others(context, movedRoleId);
         var anchor = anchorRoleId is { } id
-            ? others.FirstOrDefault(role => role.Id == id && role.Scope == RoleScope.Tenant)
+            ? others.FirstOrDefault(role => role.Id == id && IsAnchor(role))
             : null;
 
         return Evaluate(context, moved, others, ResolveTarget(others, anchor, placement, context.Ceiling));
@@ -169,11 +179,11 @@ internal static class RolePlacementCalculator
     /// <summary>
     /// Lists the places the role could be moved to, highest first: <c>Above</c> the top level, then
     /// for each level <c>SameAs</c> it and <c>Below</c> it, then <c>NoAuthority</c>. A gap is spelled
-    /// <c>Below</c> the level over it, or <c>Above</c> the level under it when no tenant role sits on
-    /// the level over it; the anchor of a level is its first tenant role by name (ordinal). Rank
+    /// <c>Below</c> the level over it, or <c>Above</c> the level under it when no custom role sits on
+    /// the level over it; the anchor of a level is its first platform role by name (ordinal). Rank
     /// <c>0</c> is offered only as <c>NoAuthority</c>. The role's current place is listed once: as
     /// <c>SameAs</c> another role of its level, as <c>SameAs</c> with no anchor when it is alone on its
-    /// level, or as <c>NoAuthority</c> at rank <c>0</c>. A platform-scope role has no places.
+    /// level, or as <c>NoAuthority</c> at rank <c>0</c>. A role that is not platform-scope has no places.
     /// </summary>
     /// <param name="context">The roles, the caller's rank and the ceiling.</param>
     /// <param name="movedRoleId">The role to move; must be one of <see cref="RolePlacementContext.Roles"/>.</param>
@@ -181,15 +191,15 @@ internal static class RolePlacementCalculator
     public static IReadOnlyList<RolePlacementCandidate> ListOptions(RolePlacementContext context, Guid movedRoleId)
     {
         var moved = context.Roles.Single(role => role.Id == movedRoleId);
-        if (moved.Scope != RoleScope.Tenant)
+        if (moved.Scope != RoleScope.Platform)
         {
             return [];
         }
 
-        var others = context.Roles.Where(role => role.Id != movedRoleId).ToList();
+        var others = Others(context, movedRoleId);
         var levelRanks = others.Select(role => role.Rank).Append(0).Distinct().OrderDescending().ToList();
         var anchors = others
-            .Where(role => role.Scope == RoleScope.Tenant)
+            .Where(IsAnchor)
             .GroupBy(role => role.Rank)
             .ToDictionary(group => group.Key, group => group
                 .OrderBy(role => role.Name, StringComparer.Ordinal)
@@ -253,7 +263,7 @@ internal static class RolePlacementCalculator
     /// first, then the outcome's failure, then <see cref="RolePlacementLockReason.CurrentPosition"/>.
     /// </summary>
     /// <param name="outcome">What moving the role there does.</param>
-    /// <param name="holdsRolesManage">Whether the caller holds <c>roles.manage</c>, which the move endpoint requires.</param>
+    /// <param name="holdsRolesManage">Whether the caller holds <c>platform.roles.manage</c>, which the move endpoint requires.</param>
     /// <returns>The first reason the caller cannot move the role there, or <c>null</c> when they can.</returns>
     public static RolePlacementLockReason? ToLockReason(RolePlacementOutcome outcome, bool holdsRolesManage)
     {
@@ -271,15 +281,16 @@ internal static class RolePlacementCalculator
             RolePlacementFailure.TargetOutOfRange or RolePlacementFailure.TargetAtOrAboveCaller
                 => RolePlacementLockReason.AtOrAboveCallerRank,
             RolePlacementFailure.HoldersNotVerified => RolePlacementLockReason.HoldersNotVerified,
-            // No room, an anchor that is not found (ListOptions only anchors to listed tenant roles,
+            // No room, an anchor that is not found (ListOptions only anchors to listed platform roles,
             // so it never offers one) and any failure added later never read as placeable
             _ => RolePlacementLockReason.NoRoom
         };
     }
 
     /// <summary>
-    /// Whether a move keeps the order of every other role: for every pair of roles other than the
-    /// moved one, the sign of their rank difference is unchanged.
+    /// Whether a move keeps the order of every other platform role: for every pair of platform roles
+    /// other than the moved one, the sign of their rank difference is unchanged. A role of any other
+    /// scope is ignored, as by the placement itself.
     /// </summary>
     /// <param name="roles">Every role with its rank before the move.</param>
     /// <param name="movedRoleId">The moved role, which is left out.</param>
@@ -290,7 +301,7 @@ internal static class RolePlacementCalculator
     {
         var shifted = shifts.ToDictionary(shift => shift.RoleId, shift => shift.Rank);
         var ordered = roles
-            .Where(role => role.Id != movedRoleId)
+            .Where(role => role.Id != movedRoleId && role.Scope == RoleScope.Platform)
             .Select(role => (Before: role.Rank, After: shifted.GetValueOrDefault(role.Id, role.Rank)))
             .OrderBy(pair => pair.Before)
             .ToList();
@@ -376,7 +387,7 @@ internal static class RolePlacementCalculator
 
         RolePlacementOutcome Refuse(RolePlacementFailure failure) => new(failure, isCurrent, moved.Rank, []);
 
-        if (moved.Scope != RoleScope.Tenant || moved.IsSystem)
+        if (moved.Scope != RoleScope.Platform || moved.IsSystem)
         {
             return Refuse(RolePlacementFailure.SystemRoleFixed);
         }
@@ -556,11 +567,27 @@ internal static class RolePlacementCalculator
     }
 
     /// <summary>
-    /// Whether every role on a level may be shifted: a tenant custom role above rank 0 that the caller
-    /// manages, below the caller's rank.
+    /// The platform roles other than the moved one: the only roles a placement decides on.
+    /// </summary>
+    private static List<RolePlacementRole> Others(RolePlacementContext context, Guid movedRoleId)
+        => context.Roles
+            .Where(role => role.Id != movedRoleId && role.Scope == RoleScope.Platform)
+            .ToList();
+
+    /// <summary>
+    /// Whether a role may anchor a place: any platform role, a system role included, so a place
+    /// <c>Below</c> the operator role exists even when no custom role does. Its rank stays fixed: the
+    /// anchor only names a level, and the ceiling and the caller's rank still bound the place.
+    /// </summary>
+    private static bool IsAnchor(RolePlacementRole role)
+        => role.Scope == RoleScope.Platform;
+
+    /// <summary>
+    /// Whether every role on a level may be shifted: a platform custom role above rank 0 that the
+    /// caller manages, below the caller's rank.
     /// </summary>
     private static bool IsMovable(RolePlacementContext context, IEnumerable<RolePlacementRole> level)
-        => level.All(role => role.Scope == RoleScope.Tenant
+        => level.All(role => role.Scope == RoleScope.Platform
                              && !role.IsSystem
                              && role.Rank > 0
                              && role.Rank < context.CallerRank

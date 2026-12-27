@@ -320,8 +320,8 @@ public class TokenSessionServiceTests : IDisposable
     {
         _tokenProvider.GenerateRefreshToken().Returns("first", "second");
         var sut = CreateSut(CreateContext());
-        Assert.NotNull(await sut.GenerateTokensAsync(_user, useCookies: false, rememberMe: false));
-        Assert.NotNull(await sut.GenerateTokensAsync(_user, useCookies: false, rememberMe: false));
+        Assert.NotNull(await sut.GenerateTokensAsync(_user, useCookies: false, rememberMe: false, null));
+        Assert.NotNull(await sut.GenerateTokensAsync(_user, useCookies: false, rememberMe: false, null));
 
         var tokens = await ReadTokensAsync();
         foreach (var token in tokens)
@@ -900,7 +900,7 @@ public class TokenSessionServiceTests : IDisposable
             user.LockoutEnd = locked ? _timeProvider.GetUtcNow().AddMinutes(5) : null;
         })();
 
-        var tokens = await CreateSut(CreateContext()).GenerateTokensAsync(_user, useCookies: true, rememberMe: false);
+        var tokens = await CreateSut(CreateContext()).GenerateTokensAsync(_user, useCookies: true, rememberMe: false, null);
 
         Assert.Null(tokens);
         _cookieService.DidNotReceiveWithAnyArgs().SetSecureCookie(default!, default!, default);

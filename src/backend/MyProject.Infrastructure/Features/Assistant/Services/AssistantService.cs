@@ -12,9 +12,10 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// when the assistant is turned off, and checks the switch again before returning an answer, so no answer
 /// is delivered once the assistant is off. Never logs questions or answers.
 /// <para>
-/// Multitenancy seam: answers only in the trusted <see cref="TenantScope.SingleTenant"/> request scope from
-/// <see cref="ITenantContext"/>. Any other scope (unresolved, system or a tenant) is refused before the
-/// provider is contacted, until per-tenant settings exist under the global switch.
+/// A help question requires an admitted workspace, a live member grant and a separate quota reservation.
+/// The system scope can never dispatch a provider request. A request with no tenant scope can dispatch only the
+/// fixed operator connection test, after the settings service rechecked the session and the platform permission
+/// in the transaction that reserved it. Help questions never run outside an admitted workspace scope.
 /// </para>
 /// </summary>
 internal sealed class AssistantService(
@@ -23,17 +24,21 @@ internal sealed class AssistantService(
     ITenantContext tenantContext,
     TimeProvider timeProvider,
     ILogger<AssistantService> logger,
-    IAssistantHistoryService? history = null) : IAssistantService
+    IAssistantHistoryService? history = null,
+    WorkspaceAssistantAccess? workspace = null) : IAssistantService
 {
     /// <summary>
     /// How often the switch is read again while the provider is working on an answer.
     /// </summary>
     internal static readonly TimeSpan SwitchRecheckInterval = TimeSpan.FromSeconds(2);
 
+    /// <summary>The fixed message of the operator connection test. Callers can never replace it.</summary>
+    private static readonly AssistantQuestionInput ConnectionTest = new("How do I open Settings?", "en", null);
+
     /// <inheritdoc />
     public async Task<AssistantStatusOutput> GetStatusAsync(CancellationToken cancellationToken)
     {
-        if (!IsSupportedScope())
+        if (!IsAdmittedWorkspace())
         {
             return new AssistantStatusOutput(false, null);
         }
@@ -46,15 +51,15 @@ internal sealed class AssistantService(
         AssistantQuestionInput input, CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? onText = null)
     {
-        if (!IsSupportedScope())
+        if (!IsAdmittedWorkspace())
         {
-            logger.LogWarning("Assistant question refused outside the single-tenant scope ({ScopeKind})",
+            logger.LogWarning("Assistant question refused outside an admitted scope ({ScopeKind})",
                 tenantContext.Current.Kind);
             return NotAvailable();
         }
 
         AssistantHistoryContext? context = null;
-        var prompt = AssistantPromptBuilder.Build(input);
+        var prompt = AssistantPromptBuilder.Build(input, workspace: true);
         if (input.ConversationId is Guid id)
         {
             if (history is null || input.Provider is null || input.Model is null)
@@ -71,17 +76,61 @@ internal sealed class AssistantService(
             prompt = prompt with { History = context.Turns.Select(t => new AssistantTurn(t.Question, t.Answer)).ToArray() };
         }
 
-        var reservation = input.Provider is null && input.Model is null && input.PersonalKeyRevision is null
-            ? await settingsService.ReserveAsync(cancellationToken)
-            : await settingsService.ReserveAsync(input, cancellationToken);
+        var reservation = await settingsService.ReserveAsync(input, cancellationToken);
         if (!reservation.IsSuccess)
         {
             return Result<AssistantAnswerOutput>.Failure(reservation.Error ?? ErrorMessages.Assistant.NotAvailable, reservation.ErrorType ?? ErrorType.NotFound);
         }
 
+        var answered = await AnswerAsync(prompt, IsAdmittedWorkspace, cancellationToken, onText);
+        if (!answered.IsSuccess)
+        {
+            return answered;
+        }
+
+        var output = answered.Value;
+        if (context is not null)
+        {
+            var saved = await history!.AppendAsync(context, input.Question, output, cancellationToken);
+            if (!saved.IsSuccess)
+            {
+                return Result<AssistantAnswerOutput>.Failure(saved.Error ?? ErrorMessages.Assistant.HistoryConflict, saved.ErrorType ?? ErrorType.Conflict);
+            }
+        }
+        return Result<AssistantAnswerOutput>.Success(output);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> TestConnectionAsync(CancellationToken cancellationToken)
+    {
+        if (!IsPlatformScope())
+        {
+            logger.LogWarning("Assistant connection test refused outside a platform request ({ScopeKind})",
+                tenantContext.Current.Kind);
+            return Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+        }
+
+        var reservation = await settingsService.ReserveConnectionTestAsync(cancellationToken);
+        if (!reservation.IsSuccess)
+        {
+            return reservation;
+        }
+
+        var answered = await AnswerAsync(AssistantPromptBuilder.Build(ConnectionTest), IsPlatformScope, cancellationToken);
+        return answered.IsSuccess ? Result.Success()
+            : Result.Failure(answered.Error ?? ErrorMessages.Assistant.ProviderFailed, answered.ErrorType ?? ErrorType.DependencyFailed);
+    }
+
+    /// <summary>
+    /// The one completion routine of every reserved request: call the provider while the switch is watched, then
+    /// refuse when the switch turned off or the scope no longer holds, and return only sanitized, nonempty text.
+    /// </summary>
+    private async Task<Result<AssistantAnswerOutput>> AnswerAsync(AssistantPrompt prompt, Func<bool> inScope,
+        CancellationToken cancellationToken, Func<string, CancellationToken, Task>? onText = null)
+    {
         var (completion, turnedOff) = await CompleteWhileOnAsync(prompt, cancellationToken, onText);
 
-        if (turnedOff || !IsSupportedScope() || !await settingsService.IsTurnedOnAsync(cancellationToken))
+        if (turnedOff || !inScope() || !await settingsService.IsTurnedOnAsync(cancellationToken))
         {
             logger.LogInformation("Assistant was turned off while a question was in flight, answer stopped");
             return NotAvailable();
@@ -102,16 +151,8 @@ internal sealed class AssistantService(
             return Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NoAnswer, ErrorType.DependencyFailed);
         }
 
-        var output = new AssistantAnswerOutput(answer, completion.Value.Model) { Provider = completion.Value.Provider };
-        if (context is not null)
-        {
-            var saved = await history!.AppendAsync(context, input.Question, output, cancellationToken);
-            if (!saved.IsSuccess)
-            {
-                return Result<AssistantAnswerOutput>.Failure(saved.Error ?? ErrorMessages.Assistant.HistoryConflict, saved.ErrorType ?? ErrorType.Conflict);
-            }
-        }
-        return Result<AssistantAnswerOutput>.Success(output);
+        return Result<AssistantAnswerOutput>.Success(
+            new AssistantAnswerOutput(answer, completion.Value.Model) { Provider = completion.Value.Provider });
     }
 
     /// <summary>
@@ -219,7 +260,11 @@ internal sealed class AssistantService(
         return (completion, blocked);
     }
 
-    private bool IsSupportedScope() => tenantContext.Current.Kind is TenantScopeKind.SingleTenant;
+    // Only an explicitly classified platform request may send the fixed prompt. The settings service authorizes the caller live before any reservation.
+    private bool IsPlatformScope() => tenantContext.Current.Kind == TenantScopeKind.Platform;
+
+    private bool IsAdmittedWorkspace() =>
+        tenantContext.Current.Kind == TenantScopeKind.Tenant && workspace?.IsAdmitted == true;
 
     private static Result<AssistantAnswerOutput> NotAvailable() =>
         Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);

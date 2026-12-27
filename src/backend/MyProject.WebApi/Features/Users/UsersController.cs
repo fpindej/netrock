@@ -25,11 +25,15 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <summary>
     /// Gets the current authenticated user's information.
     /// </summary>
+    /// <remarks>
+    /// Roles and permissions are account-level: only platform-scope roles and the platform-scope permissions they
+    /// grant, read fresh on every call. Workspace roles and grants are never included.
+    /// </remarks>
     /// <returns>User information if authenticated</returns>
     /// <response code="200">Returns user information</response>
     /// <response code="400">If the account no longer exists (user_not_found)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpGet("me")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -54,7 +58,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Returns updated user information</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the phone number is used by another account (user_phone_number_taken), or the update failed (user_update_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPatch("me")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -84,7 +88,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Avatar uploaded successfully</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the image is too large (avatar_file_too_large), its format is not supported (avatar_unsupported_format), it could not be processed or saved (avatar_processing_failed), or the upload to storage failed (file_storage_upload_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpPut("me/avatar")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(5 * 1024 * 1024)]
@@ -115,7 +119,7 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="200">Avatar removed successfully</response>
     /// <response code="400">If the account no longer exists (user_not_found), or the account could not be updated (avatar_processing_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Account)]
     [HttpDelete("me/avatar")]
     [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -133,17 +137,17 @@ public class UsersController(IUserService userService, IAuditService auditServic
     }
 
     /// <summary>
-    /// Gets a user's avatar image by user ID.
+    /// Gets the authenticated user's own avatar image.
     /// </summary>
     /// <param name="userId">The user ID</param>
     /// <returns>The avatar image file</returns>
     /// <response code="200">Returns the avatar image</response>
     /// <response code="400">If the image could not be read from storage (file_storage_download_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="404">If no user has this ID or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    /// <response code="404">If the ID belongs to another account or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found)</response>
+    [RequestScope(RequestScopeKind.Account)]
     [HttpGet("{userId:guid}/avatar")]
-    [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Stream), StatusCodes.Status200OK, "image/webp")]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -171,12 +175,14 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="204">Account successfully deleted</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), the account owns a workspace and must transfer ownership first (user_workspace_owner_cannot_delete), or the deletion failed (user_delete_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    /// <response code="409">Another account change is in progress. Try again (user_delete_busy).</response>
     [RequestScope(RequestScopeKind.Account)]
     [HttpDelete("me")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteAccount(
         [FromBody] DeleteAccountRequest request,
         CancellationToken cancellationToken)

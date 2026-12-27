@@ -20,6 +20,37 @@ namespace MyProject.Shared;
 /// </summary>
 public static class ErrorMessages
 {
+    /// <summary>Changes to the selected workspace.</summary>
+    public static class Workspace
+    {
+        /// <summary>Sign in again with your password to manage this workspace.</summary>
+        public static readonly Error SignInRequired = new("workspace_sign_in_required", "Sign in again with your password to manage this workspace.");
+
+        /// <summary>Choose another verified account eligible for ownership.</summary>
+        public static readonly Error NomineeIneligible = new("workspace_nominee_ineligible", "Choose another verified account eligible for ownership.");
+
+        /// <summary>One open diagnostic grant is allowed per operator.</summary>
+        public static readonly Error SupportConflict = new("workspace_support_conflict", "End your existing support access before starting another session.");
+
+        /// <summary>The ownership offer or workspace has changed. Reload the directory.</summary>
+        public static readonly Error OfferChanged = new("workspace_offer_changed", "The ownership offer or workspace has changed. Reload the directory.");
+
+        /// <summary>A bounded lock wait expired before the write could commit.</summary>
+        public static readonly Error ChangeBusy = new("workspace_change_busy", "Another workspace change is in progress. Please try again.");
+
+        /// <summary>The workspace already has a pending invitation for that address.</summary>
+        public static readonly Error InvitationPending = new("workspace_invitation_pending", "There is already a pending invitation for this email.");
+
+        /// <summary>The target membership no longer matches the original values.</summary>
+        public static readonly Error MemberChanged = new("workspace_member_changed", "Membership changed. Reload the member list before editing.");
+
+        /// <summary>The role no longer matches the original values supplied with an edit.</summary>
+        public static readonly Error RoleChanged = new("workspace_role_changed", "This role has changed. Reload the roles before editing it again.");
+
+        /// <summary>A submitted role name or permission list is not valid for this workspace.</summary>
+        public static readonly Error InvalidRole = new("workspace_invalid_role", "Check the role name and choose only available workspace permissions.");
+    }
+
     /// <summary>
     /// Authentication error messages.
     /// </summary>
@@ -91,6 +122,8 @@ public static class ErrorMessages
         public static readonly Error LastPlatformOperatorCannotDelete = new("user_last_superuser_cannot_delete", "Cannot delete your account while you are the last superuser.");
         /// <summary>Self-deletion was refused because the account owns a workspace; ownership must be transferred first.</summary>
         public static readonly Error WorkspaceOwnerCannotDelete = new("user_workspace_owner_cannot_delete", "Cannot delete your account while you own a workspace. Transfer ownership first.");
+        /// <summary>Self-deletion gave up waiting for another account change to finish. Nothing was changed; retrying is safe.</summary>
+        public static readonly Error DeleteBusy = new("user_delete_busy", "Another account change is in progress. Please try again.");
     }
 
     /// <summary>
@@ -124,11 +157,31 @@ public static class ErrorMessages
         public static readonly Error LastPlatformOperatorCannotDelete = new("admin_last_superuser_cannot_delete", "Cannot delete this user - they are the last superuser.");
         /// <summary>Locking the user would leave no eligible platform operator able to sign in.</summary>
         public static readonly Error LastPlatformOperatorCannotLock = new("admin_last_platform_operator_cannot_lock", "Locking this account would leave no eligible platform operator.");
+        /// <summary>
+        /// Deleting, locking or unlocking a user, or removing a role, gave up waiting for another account change to finish.
+        /// Nothing was changed; retrying is safe.
+        /// </summary>
+        public static readonly Error AccountChangeBusy = new("admin_account_change_busy", "Another account change is in progress. Please try again.");
         /// <summary>Deletion was refused because the user owns a workspace; ownership must be transferred first.</summary>
         public static readonly Error WorkspaceOwnerCannotDelete = new("admin_workspace_owner_cannot_delete", "Cannot delete this user while they own a workspace. Ownership must be transferred first.");
         public static readonly Error TwoFactorNotEnabled = new("admin_two_factor_not_enabled", "Two-factor authentication is not enabled for this user.");
         public static readonly Error DisableTwoFactorSelfAction = new("admin_disable_two_factor_self_action", "You cannot disable your own two-factor authentication from the admin panel.");
         public static readonly Error DisableTwoFactorFailed = new("admin_disable_two_factor_failed", "Failed to disable two-factor authentication.");
+    }
+
+    /// <summary>
+    /// Platform operator peer recovery error messages.
+    /// </summary>
+    public static class OperatorRecovery
+    {
+        /// <summary>The caller is not an active, verified platform operator without a pending invitation or lock.</summary>
+        public static readonly Error NotEligible = new("operator_recovery_not_eligible", "Only another active, verified platform operator can recover a platform operator.");
+        /// <summary>The caller's session has no local verified sign-in less than 15 minutes old. A new sign-in fixes it.</summary>
+        public static readonly Error ReauthenticationRequired = new("operator_recovery_reauthentication_required", "Sign in again with your password to recover a platform operator.");
+        /// <summary>No platform operator holds an administrative lock with this ID, for example because it was released or replaced.</summary>
+        public static readonly Error LockNotFound = new("operator_recovery_lock_not_found", "No matching platform operator lock was found.");
+        /// <summary>The caller tried to recover their own account.</summary>
+        public static readonly Error SelfAction = new("operator_recovery_self_action", "You cannot recover your own account.");
     }
 
     /// <summary>
@@ -285,10 +338,8 @@ public static class ErrorMessages
         public static readonly Error NotConfigured = new("assistant_not_configured", "The assistant cannot be turned on until a provider key and model are configured on the server.");
 
         /// <summary>The approval is unknown, foreign, used, expired, changed or invalidated by a switch or connection change.</summary>
-        public static readonly Error ApprovalInvalid = new("assistant_approval_invalid", "This confirmation is no longer valid. Review the action and try again.");
 
         /// <summary>The target no longer matches the state the action was proposed for.</summary>
-        public static readonly Error ActionStale = new("assistant_action_stale", "The item changed since this action was proposed. Review it and try again.");
     }
 
     /// <summary>

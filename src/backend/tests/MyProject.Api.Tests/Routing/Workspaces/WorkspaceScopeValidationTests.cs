@@ -1,12 +1,12 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Identity.Constants;
@@ -106,8 +106,8 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
     [InlineData(RequestScopeKind.Account, "API/V1/T")]
     [InlineData(RequestScopeKind.Account, "api/v1/items/{tenantId}")]
     [InlineData(RequestScopeKind.Account, "api/v1/items/{TenantId:guid}")]
-    [InlineData(RequestScopeKind.Legacy, "api/v1/items/{workspaceId}")]
-    [InlineData(RequestScopeKind.Legacy, "api/v1/t/{tenantId:workspaceId}/items")]
+    [InlineData(RequestScopeKind.Account, "api/v1/items/{workspaceId}")]
+    [InlineData(RequestScopeKind.Account, "api/v1/t/{tenantId:workspaceId}/items")]
     public void OtherScopes_CannotUseTheWorkspaceRoute(RequestScopeKind kind, string route) =>
         Reject(route, new RequestScopeAttribute(kind), Auth);
 
@@ -121,7 +121,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
 
         Reject("api/v1/items", account, Roles);
         Reject("api/v1/items", account, new AuthorizeAttribute("workspacepermission:roles.view"));
-        Reject("api/v1/items", new RequestScopeAttribute(RequestScopeKind.Legacy), Auth,
+        Reject("api/v1/items", account, Auth,
             new AuthorizationPolicyBuilder().AddRequirements(new WorkspacePermissionRequirement(AppPermissions.Roles.View)).Build());
         Reject("api/v1/items", platform, jobs,
             new RequirementData(new WorkspacePermissionRequirement(AppPermissions.Roles.View)));
@@ -129,15 +129,45 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
     }
 
     [Fact]
-    public void ProductionHost_HasNoWorkspaceEndpoints()
+    public void ProductionHost_ExposesOnlyReviewedWorkspaceRoutes()
     {
-        foreach (var endpoint in _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints)
-        {
-            Assert.NotEqual(RequestScopeKind.Workspace, RequestScopeAttribute.Require(endpoint));
-            var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "";
-            Assert.DoesNotContain("/t/", "/" + route.TrimStart('/'), StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("tenantId", route, StringComparison.OrdinalIgnoreCase);
-        }
+        var routes = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .Where(endpoint => RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Workspace)
+            .Cast<RouteEndpoint>()
+            .Select(endpoint => endpoint.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods.Single()
+                + " " + endpoint.RoutePattern.RawText).Order(StringComparer.Ordinal);
+        const string prefix = "api/v1/t/{tenantId:workspaceId}/";
+        Assert.Equal([
+            "DELETE " + prefix + "assistant/history/{expectedMembershipId:guid}/{id:guid}",
+            "GET " + prefix + "assistant/history/{expectedMembershipId:guid}",
+            "GET " + prefix + "assistant/history/{expectedMembershipId:guid}/{id:guid}",
+            "GET " + prefix + "assistant/personal-keys",
+            "GET " + prefix + "assistant/policy",
+            "GET " + prefix + "assistant/status",
+            "GET " + prefix + "audit",
+            "GET " + prefix + "authority",
+            "GET " + prefix + "invitations",
+            "GET " + prefix + "members",
+            "GET " + prefix + "ownership-transfers",
+            "GET " + prefix + "roles",
+            "PATCH " + prefix + "assistant/history/{expectedMembershipId:guid}/{id:guid}",
+            "POST " + prefix + "assistant/help",
+            "POST " + prefix + "assistant/history/{expectedMembershipId:guid}",
+            "POST " + prefix + "invitations",
+            "POST " + prefix + "invitations/{invitationId:guid}/revoke",
+            "POST " + prefix + "members/{membershipId:guid}/remove",
+            "POST " + prefix + "ownership-transfers",
+            "POST " + prefix + "ownership-transfers/{offerId:guid}/withdraw",
+            "POST " + prefix + "roles",
+            "POST " + prefix + "roles/{roleId:guid}/delete",
+            "PUT " + prefix + "assistant/personal-keys",
+            "PUT " + prefix + "assistant/policy",
+            "PUT " + prefix + "members/{membershipId:guid}/roles",
+            "PUT " + prefix + "members/{membershipId:guid}/suspension",
+            "PUT " + prefix + "name",
+            "PUT " + prefix + "roles/{roleId:guid}/name",
+            "PUT " + prefix + "roles/{roleId:guid}/permissions"
+        ], routes);
     }
 
     [Theory]

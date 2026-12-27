@@ -1,12 +1,10 @@
-import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
 import type { AssistantStatus } from '#lib/types';
 import { browserClient } from '#lib/api';
 
 /** Replacing a grant or provider catalog must also destroy any visible private transcript. */
 export function assistantPolicy(status?: AssistantStatus) {
 	return JSON.stringify([
-		status?.toolsEnabled,
-		status?.actionsEnabled,
+		status?.membershipId,
 		status?.historyEnabled,
 		status?.models,
 		status?.personalModels
@@ -17,13 +15,16 @@ export function assistantPolicy(status?: AssistantStatus) {
 export class AssistantAccess {
 	available = $state(false);
 	usedToday = $state<number>();
+	sharedLimitReached = $state<boolean>();
+	userLimit = $state<number>();
 	retryable = $state(false);
 	private readonly lifetime = new AbortController();
 
 	constructor(
 		private readonly userId: string,
 		allowed: boolean,
-		private readonly policy?: string
+		private readonly policy?: string,
+		private readonly tenantId?: string
 	) {
 		this.available = allowed;
 	}
@@ -36,18 +37,19 @@ export class AssistantAccess {
 	};
 
 	verify = async () => {
-		if (!this.available) return false;
+		if (!this.available || !this.tenantId) return false;
 		try {
 			const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(8000)]);
 			// A different account in another tab can also hold assistant.use.
 			const [identity, status] = await Promise.all([
 				browserClient.GET('/api/users/me', { signal, cache: 'no-store' }),
-				browserClient.GET('/api/v1/assistant/status', { signal, cache: 'no-store' })
+				browserClient.GET('/api/v1/t/{tenantId}/assistant/status', {
+					params: { path: { tenantId: this.tenantId } },
+					signal,
+					cache: 'no-store'
+				})
 			]);
-			const wrongUser =
-				identity.response.ok &&
-				(identity.data?.id !== this.userId ||
-					!hasPermission(identity.data, Permissions.Assistant.Use));
+			const wrongUser = identity.response.ok && identity.data?.id !== this.userId;
 			const disabled = status.response.ok && status.data?.isAvailable !== true;
 			const forbidden = [identity.response, status.response].some((r) =>
 				[401, 403, 404].includes(r.status)
@@ -58,6 +60,8 @@ export class AssistantAccess {
 			else if (!identity.response.ok || !status.response.ok) this.deny(true);
 			else {
 				this.usedToday = status.data?.usedToday;
+				this.sharedLimitReached = status.data?.sharedLimitReached;
+				this.userLimit = status.data?.userLimit;
 				return this.available;
 			}
 		} catch {

@@ -7,14 +7,14 @@ import {
 	getRolePositionSummary
 } from './role-position';
 
-/** A tenant custom role as the roles list returns it. */
+/** A custom platform role as the roles list returns it. */
 function makeRole(id: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
 	return {
 		id,
 		name: id,
 		rank,
 		isSystem: false,
-		scope: 'Tenant',
+		scope: 'Platform',
 		userCount: 0,
 		permissions: [],
 		grantsAllPermissions: false,
@@ -56,14 +56,14 @@ describe('getRolePositionSummary', () => {
 		]);
 	});
 
-	it('puts the top tenant level below the platform roles', () => {
+	it('places the highest custom role below the operator', () => {
 		expect(getRolePositionSummary(ROLES, ADMIN)).toEqual([
-			'Below the platform roles',
+			'Below Superuser',
 			'Above Support and Helpdesk'
 		]);
 	});
 
-	it('calls the top level the highest when no platform role is listed', () => {
+	it('calls the top level the highest when the operator is absent', () => {
 		expect(getRolePositionSummary([ADMIN, USER], ADMIN)).toEqual(['Highest level', 'Above User']);
 	});
 
@@ -78,11 +78,8 @@ describe('getRolePositionSummary', () => {
 		]);
 	});
 
-	it('puts a platform role above every tenant role', () => {
-		expect(getRolePositionSummary(ROLES, SUPERUSER)).toEqual([
-			'Highest level',
-			'Above every tenant role'
-		]);
+	it('names the first role below the operator', () => {
+		expect(getRolePositionSummary(ROLES, SUPERUSER)).toEqual(['Highest level', 'Above Admin']);
 	});
 
 	it('leaves the role itself out, so its own stale entry never ties with it', () => {
@@ -127,13 +124,19 @@ describe('getRolePositionList', () => {
 			['Draft']
 		]);
 		expect(list.levels.at(-1)?.noAuthority).toBe(true);
-		expect(list.moreAbove).toBe(false);
+		expect(list.moreAbove).toBe(true);
 		expect(list.moreBelow).toBe(false);
 	});
 
 	it('says when levels are left out above or below', () => {
 		const top = getRolePositionList(ROLES, ADMIN, undefined);
-		expect(names(top)).toEqual([['*'], ['Support', 'Helpdesk'], ['Reviewer'], ['Draft']]);
+		expect(names(top)).toEqual([
+			['Superuser'],
+			['*'],
+			['Support', 'Helpdesk'],
+			['Reviewer'],
+			['Draft']
+		]);
 		expect(top.moreAbove).toBe(false);
 		expect(top.moreBelow).toBe(true);
 
@@ -175,8 +178,16 @@ describe('getRolePositionList', () => {
 		expect(floor?.callerUnnamed).toBe(false);
 	});
 
-	it('lists only platform levels for a platform role', () => {
-		expect(names(getRolePositionList(ROLES, SUPERUSER, undefined))).toEqual([['*']]);
+	it('omits historical roles from position, neighbours and user impact', () => {
+		const roles = [...ROLES, makeRole('Legacy', 5000, { scope: 'Tenant' })];
+		expect(names(getRolePositionList(roles, SUPERUSER, undefined))).toEqual([
+			['*'],
+			['Admin'],
+			['Support', 'Helpdesk'],
+			['Draft']
+		]);
+		expect(getRolePositionSummary(roles, ADMIN)).toEqual(getRolePositionSummary(ROLES, ADMIN));
+		expect(getRolePositionImpact(roles, ADMIN)).toEqual(getRolePositionImpact(ROLES, ADMIN));
 	});
 
 	it('marks the caller level from a held role at the pin rank, as the roles page does', () => {

@@ -10,8 +10,8 @@ namespace MyProject.Application.Features.Authentication.Dtos;
 /// <param name="PhoneNumber">The user's phone number, or <c>null</c> if not set.</param>
 /// <param name="Bio">The user's biography text, or <c>null</c> if not set.</param>
 /// <param name="HasAvatar">Whether the user has an uploaded avatar image.</param>
-/// <param name="Roles">The roles assigned to the user.</param>
-/// <param name="Permissions">The atomic permissions granted to the user through their roles.</param>
+/// <param name="Roles">The user's platform-scope roles. Tenant-scope roles and workspace roles are never included.</param>
+/// <param name="Permissions">The platform-scope permissions the user's platform roles grant, by name. Never the wildcard, a tenant-scope permission or a workspace grant.</param>
 /// <param name="IsEmailConfirmed">Whether the user's email address has been confirmed.</param>
 /// <param name="IsTwoFactorEnabled">Whether the user has two-factor authentication enabled.</param>
 /// <param name="LinkedProviders">External OAuth2 providers linked to this account.</param>

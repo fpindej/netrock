@@ -201,7 +201,7 @@ it('fits setup on a short phone and discards a late setup response', async () =>
 	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('shows only saved key removal with assistant access and hides keys without it', async () => {
+it('keeps account key removal available after all assistant grants are lost', async () => {
 	const endpoint = '/api/v1/assistant/personal-keys';
 	const revision = '00000000-0000-0000-0000-000000000001';
 	client.GET.mockImplementation(async (path: string) => ({
@@ -219,20 +219,41 @@ it('shows only saved key removal with assistant access and hides keys without it
 			assistantStatus: { personalModels: { Gateway: ['model'] } }
 		}) as unknown as ComponentProps<typeof Settings>['data'];
 	const screen = await render(Settings, { data: data(['assistant.personal_keys']) });
-	expect(client.GET.mock.calls.some(([path]) => path === endpoint)).toBe(false);
+	await expect.element(button(m.assistant_keys_remove())).toBeVisible();
+	await expect.element(button(m.assistant_keys_replace())).not.toBeInTheDocument();
 	await screen.rerender({ data: data(['assistant.use']) });
 	await expect.element(button(m.assistant_keys_remove())).toBeVisible();
 	await expect.element(button(m.assistant_keys_add())).not.toBeInTheDocument();
 	await expect.element(button(m.assistant_keys_replace())).not.toBeInTheDocument();
 	await screen.rerender({ data: data([]) });
+	await expect.element(button(m.assistant_keys_remove())).toBeVisible();
+	await expect.element(button(m.assistant_keys_add())).not.toBeInTheDocument();
+	await expect.element(button(m.assistant_keys_replace())).not.toBeInTheDocument();
+	await button(m.assistant_keys_remove()).click();
+	expect(client.DELETE).not.toHaveBeenCalled();
+	client.DELETE.mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+	client.GET.mockResolvedValueOnce({
+		response: new Response(),
+		data: { allowed: false, keys: [] }
+	});
+	await button(m.assistant_keys_remove()).click();
+	expect(client.DELETE).toHaveBeenCalledWith(
+		endpoint + '/{revision}',
+		expect.objectContaining({ params: { path: { revision } } })
+	);
 	await expect.element(button(m.assistant_keys_remove())).not.toBeInTheDocument();
+	expect(client.PUT).not.toHaveBeenCalled();
 });
 
 it('updates password and 2FA controls after local changes and a route refresh', async () => {
 	await page.viewport(320, 640);
 	client.GET.mockImplementation(async (path: string) => ({
 		response: new Response(),
-		data: path.endsWith('audit') ? { items: [], pageNumber: 1, hasNextPage: false } : []
+		data: path.endsWith('personal-keys')
+			? { allowed: false, keys: [] }
+			: path.endsWith('audit')
+				? { items: [], pageNumber: 1, hasNextPage: false }
+				: []
 	}));
 	client.POST.mockResolvedValue({ response: new Response() });
 	const data = (hasPassword: boolean, twoFactorEnabled: boolean) =>

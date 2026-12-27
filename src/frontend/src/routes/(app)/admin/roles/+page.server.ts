@@ -1,7 +1,7 @@
 import { createApiClient } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '#lib/config';
-import { hasPermission } from '#lib/utils';
+import { hasPermission, isPlatformScoped } from '#lib/utils';
 import * as m from '#lib/paraglide/messages';
 import type { PageServerLoad } from './$types';
 
@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 
 	const client = createApiClient(fetch, url.origin);
 
-	// Both endpoints need roles.view, which the page guard above already requires.
+	// Both endpoints need platform.roles.view, which the page guard above already requires.
 	const [rolesResult, authorityResult] = await Promise.all([
 		client.GET('/api/v1/admin/roles'),
 		client.GET('/api/v1/admin/roles/authority').catch(() => null)
@@ -35,9 +35,15 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 		);
 	}
 
+	// Authority references carry no scope. Only name roles present in the platform catalog.
+	const roles = rolesResult.data.filter(isPlatformScoped);
+	const ids = new Set(roles.map((role) => role.id));
+	const authority = authorityLoadFailed ? null : authorityResult.data;
 	return {
-		roles: rolesResult.data,
-		authority: authorityLoadFailed ? null : authorityResult.data,
+		roles,
+		authority: authority
+			? { ...authority, highestRoles: authority.highestRoles.filter((role) => ids.has(role.id)) }
+			: null,
 		authorityLoadFailed
 	};
 };

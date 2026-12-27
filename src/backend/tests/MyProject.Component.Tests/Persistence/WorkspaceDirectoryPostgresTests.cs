@@ -18,6 +18,23 @@ public sealed class WorkspaceDirectoryPostgresTests
     private readonly Guid _roleB = Guid.NewGuid();
 
     [PostgresFact]
+    public async Task Demotion_MustClearPreviousOwnershipApproval()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var db = database.CreateContext();
+        var owner = db.Set<WorkspaceMembership>().Where(m => m.TenantId == _a && m.Id == _memberA);
+        Assert.Equal(1, await owner.ExecuteUpdateAsync(s => s.SetProperty(m => m.IsOwner, true)
+            .SetProperty(m => m.OwnerApprovedAfterLockId, Guid.NewGuid())));
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            owner.ExecuteUpdateAsync(s => s.SetProperty(m => m.IsOwner, false)));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal("CK_WorkspaceMembership_Approval", error.ConstraintName);
+        Assert.Equal(1, await owner.ExecuteUpdateAsync(s => s.SetProperty(m => m.IsOwner, false)
+            .SetProperty(m => m.OwnerApprovedAfterLockId, (Guid?)null)));
+    }
+
+    [PostgresFact]
     public async Task Assignments_RequireBothMembershipAndRoleInTargetWorkspace()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
@@ -100,7 +117,7 @@ public sealed class WorkspaceDirectoryPostgresTests
     }
 
     [PostgresFact]
-    public async Task RemovingRole_CascadesOnlyInItsOwnWorkspace_EvenWithMatchingIds()
+    public async Task RemovingRole_RequiresUnassignmentAndCascadesOnlyItsOwnPermissions_EvenWithMatchingIds()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await SeedAsync(database);
@@ -120,6 +137,9 @@ public sealed class WorkspaceDirectoryPostgresTests
         await using (var context = database.CreateContext())
         {
             context.Remove(await context.Set<WorkspaceRole>().SingleAsync(r => r.TenantId == _a && r.Id == _roleA));
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            Assert.Equal(WorkspaceRoleAssignment.RoleConstraint, Assert.IsType<PostgresException>(error.InnerException).ConstraintName);
+            await context.Set<WorkspaceRoleAssignment>().Where(a => a.TenantId == _a && a.RoleId == _roleA).ExecuteDeleteAsync();
             await context.SaveChangesAsync();
         }
 

@@ -28,8 +28,21 @@
     <ItemGroup>
         <!-- Shared disposable PostgreSQL fixtures (tests/Postgres), compiled into each test project that needs them. -->
         <Compile Include="../Postgres/*.cs" LinkBase="Postgres" />
-        <!-- The owner-applied row security artifact, applied verbatim by the restricted directory fixture. -->
+        <!-- Apply the owner policy scripts alongside the runtime checks embedded in Infrastructure. -->
         <None Include="../../database/workspace-directory-row-security.sql" Link="Postgres/workspace-directory-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/workspace-audit-row-security.sql" Link="Postgres/workspace-audit-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/workspace-invitation-row-security.sql" Link="Postgres/workspace-invitation-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/assistant-workspace-usage-row-security.sql" Link="Postgres/assistant-workspace-usage-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/assistant-workspace-policy-row-security.sql" Link="Postgres/assistant-workspace-policy-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/workspace-assistant-history-row-security.sql" Link="Postgres/workspace-assistant-history-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
+        <!-- Read only to pin the receipt marker the offline history conversion accepts. -->
+        <None Include="../../database/workspace-cutover.sql" Link="Postgres/workspace-cutover.sql"
               CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 

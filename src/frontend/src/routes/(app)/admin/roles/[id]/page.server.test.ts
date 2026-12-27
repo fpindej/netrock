@@ -18,9 +18,11 @@ const { load } = await import('./+page.server');
 type LoadEvent = Parameters<typeof load>[0];
 
 // Ranks that are no built-in role's, so a change to the built-in ranks never touches this file.
-const ROLE = { id: 'support', name: 'Support', rank: 2551 };
-const PERMISSION_GROUPS = [{ category: 'Users', scope: 'Tenant', permissions: ['users.view'] }];
-const ROLES = [ROLE, { id: 'helper', name: 'Helper', rank: 1733 }];
+const ROLE = { id: 'support', name: 'Support', rank: 2551, scope: 'Platform' };
+const PERMISSION_GROUPS = [
+	{ category: 'Users', scope: 'Platform', permissions: ['platform.users.view'] }
+];
+const ROLES = [ROLE, { id: 'helper', name: 'Helper', rank: 1733, scope: 'Platform' }];
 const AUTHORITY = {
 	rank: 3109,
 	highestRoles: [],
@@ -65,7 +67,7 @@ describe('admin role detail page server load', () => {
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 	});
 
-	it('redirects a caller without roles.view to the dashboard', async () => {
+	it('redirects a caller without platform.roles.view to the dashboard', async () => {
 		mockApi();
 		try {
 			await load(mockLoadEvent([]));
@@ -78,7 +80,7 @@ describe('admin role detail page server load', () => {
 
 	it('loads the role, permissions, roles list and caller authority', async () => {
 		mockApi();
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/roles/authority');
 		expect(result).toEqual({
@@ -91,9 +93,39 @@ describe('admin role detail page server load', () => {
 		});
 	});
 
+	it('returns a 404 for a historical role even if the API returns its details', async () => {
+		mockApi();
+		mockGet.mockResolvedValueOnce({
+			response: { ok: true, status: 200 },
+			data: { ...ROLE, scope: 'Tenant' }
+		});
+		await expect(load(mockLoadEvent(['platform.roles.view']))).rejects.toMatchObject({
+			status: 404
+		});
+	});
+
+	it('keeps historical roles and permission groups out of the editor', async () => {
+		mockApi();
+		const response = { ok: true, status: 200 };
+		mockGet
+			.mockResolvedValueOnce({ response, data: ROLE })
+			.mockResolvedValueOnce({
+				response,
+				data: [
+					...PERMISSION_GROUPS,
+					{ category: 'Legacy', scope: 'Tenant', permissions: ['users.view'] }
+				]
+			})
+			.mockResolvedValueOnce({ response, data: [...ROLES, { name: 'Legacy', scope: 'Tenant' }] });
+		expect(await load(mockLoadEvent(['platform.roles.view']))).toMatchObject({
+			roles: ROLES,
+			permissionGroups: PERMISSION_GROUPS
+		});
+	});
+
 	it('renders without the authority when it fails to load', async () => {
 		mockApi({ '/api/v1/admin/roles/authority': 500 });
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 
 		expect(result).toMatchObject({
 			role: ROLE,
@@ -106,7 +138,7 @@ describe('admin role detail page server load', () => {
 
 	it('renders without the roles list when it fails to load', async () => {
 		mockApi({ '/api/v1/admin/roles': 500 });
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 
 		expect(result).toMatchObject({
 			role: ROLE,
@@ -119,7 +151,7 @@ describe('admin role detail page server load', () => {
 
 	it('renders without permission editing when the permissions fail to load', async () => {
 		mockApi({ '/api/v1/admin/permissions': 503 });
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 
 		expect(result).toMatchObject({ permissionGroups: [], permissionsLoadFailed: true });
 	});
@@ -130,7 +162,7 @@ describe('admin role detail page server load', () => {
 			'/api/v1/admin/roles/authority',
 			'/api/v1/admin/permissions'
 		]);
-		const result = await load(mockLoadEvent(['roles.view']));
+		const result = await load(mockLoadEvent(['platform.roles.view']));
 		expect(result).toEqual({
 			role: ROLE,
 			roles: [],
@@ -144,7 +176,7 @@ describe('admin role detail page server load', () => {
 	it('fails the page when the role itself fails to load', async () => {
 		mockApi({ '/api/v1/admin/roles/{id}': 404 });
 		try {
-			await load(mockLoadEvent(['roles.view']));
+			await load(mockLoadEvent(['platform.roles.view']));
 			expect.fail('Expected an error to be thrown');
 		} catch (e) {
 			expect(isHttpError(e)).toBe(true);
@@ -155,7 +187,7 @@ describe('admin role detail page server load', () => {
 	it('fails the page when the role answers without a body', async () => {
 		mockApi({}, ['/api/v1/admin/roles/{id}']);
 		try {
-			await load(mockLoadEvent(['roles.view']));
+			await load(mockLoadEvent(['platform.roles.view']));
 			expect.fail('Expected an error to be thrown');
 		} catch (e) {
 			expect(isHttpError(e)).toBe(true);
