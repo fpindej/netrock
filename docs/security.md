@@ -180,7 +180,9 @@ flowchart TD
 - A description-only edit of a role you hold still needs `platform.roles.manage` but skips the level and permission checks; renames and rank changes never do.
 - Registration gives a new account no platform role. In one-workspace mode it gets an ordinary membership with no assigned workspace roles.
 - You cannot lock or delete yourself, or remove your own roles.
-- No operation may leave the system without a Superuser, the platform operator.
+- No operation may leave the system without an eligible top-level platform operator.
+- Administrative account creation, email verification, password reset and disabling two-factor authentication recheck current platform authority after database waits and on every attempt. Verification and disabling two-factor authentication commit their audit events atomically. Disabling two-factor authentication also revokes sessions in the same commit.
+- Account invitation delivery follows account creation. If token creation or delivery fails, the pending account can already exist. Check the user directory before retrying and send a password reset if needed. Workspace invitations stay inside the app.
 
 Full rules and codes: [Role management rules](#role-management-rules), [User role-assignment read model](#user-role-assignment-read-model) and [Authorization error codes](#authorization-error-codes).
 

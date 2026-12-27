@@ -16,6 +16,7 @@ using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Admin.Extensions;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
@@ -550,8 +551,14 @@ internal class AdminService(
     /// transaction. An administrative lock, a deletion or a stamp rotation of either account (a permission change
     /// on one of the caller's roles rotates the caller's stamp) waits for this transaction, or this one waits for
     /// it and then reads its outcome. A no-op on the non-relational test provider.
+    /// <para>
+    /// With <paramref name="forUpdate"/> both rows are locked <c>FOR UPDATE</c> instead, in the same id order, which also
+    /// holds off every new refresh token and two-factor challenge of either account until the commit (see
+    /// <see cref="RefreshTokenRevocationExtensions"/>), so a session revocation in this transaction is complete.
+    /// </para>
     /// </summary>
-    private async Task LockAccountsAsync(Guid callerUserId, Guid userId, CancellationToken cancellationToken)
+    private async Task LockAccountsAsync(Guid callerUserId, Guid userId, CancellationToken cancellationToken,
+        bool forUpdate = false)
     {
         if (!dbContext.Database.IsRelational())
         {
@@ -559,6 +566,14 @@ internal class AdminService(
         }
 
         var accounts = new[] { callerUserId, userId }.Distinct().ToArray();
+        if (forUpdate)
+        {
+            await dbContext.Database.ExecuteSqlAsync(
+                $"""SELECT 1 FROM auth."Users" WHERE "Id" = ANY({accounts}) ORDER BY "Id" FOR UPDATE""",
+                cancellationToken);
+            return;
+        }
+
         await dbContext.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM auth."Users" WHERE "Id" = ANY({accounts}) ORDER BY "Id" FOR NO KEY UPDATE""",
             cancellationToken);
@@ -1029,68 +1044,67 @@ internal class AdminService(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The confirmation and its audit receipt commit together, under the caller's live authority
+    /// (<see cref="ChangeManagedAccountAsync"/>).
+    /// </remarks>
     public async Task<Result> VerifyEmailAsync(Guid callerUserId, Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await userManager.FindByIdAsync(userId.ToString());
-
-        if (user is null)
+        var auditId = Guid.NewGuid();
+        var (outcome, _) = await ChangeManagedAccountAsync(callerUserId, userId, AppPermissions.PlatformUsers.Manage,
+            revokesSessions: false, ConfirmAsync, () => HasReceiptAsync(auditId), cancellationToken);
+        if (outcome.IsFailure)
         {
-            return Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+            return outcome;
         }
 
-        var hierarchyResult = await EnforceHierarchyAsync(callerUserId, user, cancellationToken,
-            AppPermissions.PlatformUsers.Manage);
-        if (!hierarchyResult.IsSuccess)
-        {
-            return hierarchyResult;
-        }
-
-        if (user.EmailConfirmed)
-        {
-            return Result.Failure(ErrorMessages.Auth.EmailAlreadyVerified);
-        }
-
-        var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        var confirmResult = await userManager.ConfirmEmailAsync(user, token);
-
-        if (!confirmResult.Succeeded)
-        {
-            logger.LogWarning("ConfirmEmailAsync failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", confirmResult.Errors.Select(e => e.Code)));
-            return Result.Failure(ErrorMessages.Admin.EmailVerificationFailed);
-        }
-
-        await auditService.LogAsync(AuditActions.AdminVerifyEmail, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
         logger.LogInformation("Email for user '{TargetUserId}' manually verified by admin '{CallerUserId}'",
             userId, callerUserId);
 
         await InvalidateUserCacheAsync(userId);
 
         return Result.Success();
+
+        async Task<Result> ConfirmAsync(ApplicationUser user, CancellationToken token)
+        {
+            if (user.EmailConfirmed)
+            {
+                return Result.Failure(ErrorMessages.Auth.EmailAlreadyVerified);
+            }
+
+            var confirmationToken = await userManager.GenerateEmailConfirmationTokenAsync(user);
+            var confirmResult = await userManager.ConfirmEmailAsync(user, confirmationToken);
+            if (!confirmResult.Succeeded)
+            {
+                logger.LogWarning("ConfirmEmailAsync failed for user '{TargetUserId}': {Errors}",
+                    userId, string.Join(", ", confirmResult.Errors.Select(e => e.Code)));
+                return Result.Failure(ErrorMessages.Admin.EmailVerificationFailed);
+            }
+
+            StageAccountChangeReceipt(auditId, AuditActions.AdminVerifyEmail, callerUserId, userId, metadata: null);
+            await dbContext.SaveChangesAsync(token);
+            return Result.Success();
+        }
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The reset token is stored under the caller's live authority (<see cref="ChangeManagedAccountAsync"/>); the
+    /// email and the audit event follow the commit.
+    /// </remarks>
     public async Task<Result> SendPasswordResetAsync(Guid callerUserId, Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var user = await userManager.FindByIdAsync(userId.ToString());
-
-        if (user is null)
+        string? opaqueToken = null;
+        var (outcome, user) = await ChangeManagedAccountAsync(callerUserId, userId,
+            AppPermissions.PlatformUsers.Manage, revokesSessions: false, StoreTokenAsync, TokenStoredAsync,
+            cancellationToken);
+        if (outcome.IsFailure || user is null || opaqueToken is null)
         {
-            return Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+            return outcome;
         }
 
-        var hierarchyResult = await EnforceHierarchyAsync(callerUserId, user, cancellationToken,
-            AppPermissions.PlatformUsers.Manage);
-        if (!hierarchyResult.IsSuccess)
-        {
-            return hierarchyResult;
-        }
-
-        var identityToken = await userManager.GeneratePasswordResetTokenAsync(user);
-        var opaqueToken = await emailTokenService.CreateAsync(user.Id, identityToken, EmailTokenPurpose.PasswordReset, cancellationToken);
         var email = user.Email ?? user.UserName ?? string.Empty;
         var resetUrl = $"{_emailOptions.FrontendBaseUrl.TrimEnd('/')}/reset-password?token={opaqueToken}";
 
@@ -1106,90 +1120,240 @@ internal class AdminService(
             targetEntityType: AuditTargetTypes.User, targetEntityId: userId, ct: CancellationToken.None);
 
         return Result.Success();
+
+        async Task<Result> StoreTokenAsync(ApplicationUser target, CancellationToken token)
+        {
+            var identityToken = await userManager.GeneratePasswordResetTokenAsync(target);
+            opaqueToken = await emailTokenService.CreateAsync(target.Id, identityToken, EmailTokenPurpose.PasswordReset,
+                token);
+            return Result.Success();
+        }
+
+        // A retry after an unacknowledged commit reuses the stored token instead of minting a second one
+        Task<bool> TokenStoredAsync()
+        {
+            if (opaqueToken is null)
+            {
+                return Task.FromResult(false);
+            }
+
+            var hash = HashHelper.Sha256(opaqueToken);
+            return dbContext.EmailTokens.AnyAsync(t => t.Token == hash, CancellationToken.None);
+        }
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Disabling two-factor authentication, resetting the authenticator key, revoking every session (refresh tokens,
+    /// open two-factor challenges and session records) and the audit receipt commit together, under the caller's
+    /// live authority (<see cref="ChangeManagedAccountAsync"/>). Cache eviction and the owner's email follow the commit.
+    /// </remarks>
     public async Task<Result> DisableTwoFactorAsync(Guid callerUserId, Guid userId, string? reason,
         CancellationToken cancellationToken = default)
     {
-        var user = await userManager.FindByIdAsync(userId.ToString());
-
-        if (user is null)
-        {
-            return Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
-        }
-
         if (callerUserId == userId)
         {
-            return Result.Failure(ErrorMessages.Admin.DisableTwoFactorSelfAction);
+            return await userManager.FindByIdAsync(userId.ToString()) is null
+                ? Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound)
+                : Result.Failure(ErrorMessages.Admin.DisableTwoFactorSelfAction);
         }
 
-        var hierarchyResult = await EnforceHierarchyAsync(callerUserId, user, cancellationToken,
-            AppPermissions.PlatformUsers.ManageTwoFactor);
-        if (!hierarchyResult.IsSuccess)
+        var auditId = Guid.NewGuid();
+        var (outcome, user) = await ChangeManagedAccountAsync(callerUserId, userId,
+            AppPermissions.PlatformUsers.ManageTwoFactor, revokesSessions: true, DisableAsync,
+            () => HasReceiptAsync(auditId), cancellationToken);
+        if (outcome.IsFailure || user is null)
         {
-            return hierarchyResult;
+            return outcome;
         }
 
-        if (!await userManager.GetTwoFactorEnabledAsync(user))
-        {
-            return Result.Failure(ErrorMessages.Admin.TwoFactorNotEnabled);
-        }
-
-        var disableResult = await userManager.SetTwoFactorEnabledAsync(user, false);
-        if (!disableResult.Succeeded)
-        {
-            logger.LogWarning("SetTwoFactorEnabledAsync (disable) failed for user '{TargetUserId}': {Errors}",
-                userId, string.Join(", ", disableResult.Errors.Select(e => e.Code)));
-            return Result.Failure(ErrorMessages.Admin.DisableTwoFactorFailed);
-        }
-
-        var metadata = reason is not null
-            ? JsonSerializer.Serialize(new { reason })
-            : null;
-
-        // Audit first (LogAsync never throws). 2FA is already disabled at this point, so sessions are revoked and
-        // the user cache evicted even if the authenticator reset or revocation throws.
-        await auditService.LogAsync(AuditActions.AdminDisableTwoFactor, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.User, targetEntityId: userId,
-            metadata: metadata, ct: CancellationToken.None);
         logger.LogWarning("Two-factor authentication disabled for user '{TargetUserId}' by admin '{CallerUserId}'",
             userId, callerUserId);
 
         try
         {
-            await userManager.ResetAuthenticatorKeyAsync(user);
+            await InvalidateAuthCachesAsync(userId);
         }
-        catch (Exception ex)
+        finally
         {
-            // Log before the finally: if the revocation throws too, its exception replaces this one.
-            logger.LogError(ex, "Authenticator reset failed for user '{TargetUserId}' during admin 2FA disable", userId);
+            // The owner is notified even if cache eviction throws
+            var email = user.Email ?? user.UserName ?? string.Empty;
+            var model = new AdminDisableTwoFactorModel(user.UserName ?? email, reason);
+            await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminDisableTwoFactor, model, email,
+                CancellationToken.None);
+        }
+
+        return Result.Success();
+
+        async Task<Result> DisableAsync(ApplicationUser target, CancellationToken token)
+        {
+            if (!await userManager.GetTwoFactorEnabledAsync(target))
+            {
+                return Result.Failure(ErrorMessages.Admin.TwoFactorNotEnabled);
+            }
+
+            // Both rotate the security stamp, which invalidates access tokens in the same commit
+            var disableResult = await userManager.SetTwoFactorEnabledAsync(target, false);
+            if (!disableResult.Succeeded)
+            {
+                logger.LogWarning("SetTwoFactorEnabledAsync (disable) failed for user '{TargetUserId}': {Errors}",
+                    userId, string.Join(", ", disableResult.Errors.Select(e => e.Code)));
+                return Result.Failure(ErrorMessages.Admin.DisableTwoFactorFailed);
+            }
+
+            var resetResult = await userManager.ResetAuthenticatorKeyAsync(target);
+            if (!resetResult.Succeeded)
+            {
+                logger.LogWarning("ResetAuthenticatorKeyAsync failed for user '{TargetUserId}': {Errors}",
+                    userId, string.Join(", ", resetResult.Errors.Select(e => e.Code)));
+                return Result.Failure(ErrorMessages.Admin.DisableTwoFactorFailed);
+            }
+
+            // The target's row is locked FOR UPDATE, so every session issued before the lock is read and revoked
+            // here, and every later issuance waits for the commit and sees the rotated stamp
+            await dbContext.InvalidateUserRefreshTokensAsync(userId, logger);
+            await dbContext.InvalidateTwoFactorChallengesAsync(userId);
+            await dbContext.RevokeUserSessionRecordsAsync(userId, timeProvider.GetUtcNow().UtcDateTime);
+
+            var metadata = reason is not null ? JsonSerializer.Serialize(new { reason }) : null;
+            StageAccountChangeReceipt(auditId, AuditActions.AdminDisableTwoFactor, callerUserId, userId, metadata);
+            await dbContext.SaveChangesAsync(token);
+            return Result.Success();
+        }
+    }
+
+    /// <summary>
+    /// Changes another user's account under the caller's live authority. Each attempt of the retrying execution
+    /// strategy opens a READ COMMITTED transaction, locks the caller's and the target's rows first
+    /// (<see cref="LockAccountsAsync"/>), so a concurrent administrative lock, deletion or grant change of either
+    /// account commits before (and is read) or waits for this one. It then reloads the target and checks the caller's
+    /// administrative lock, rank and <paramref name="requiredPermission"/> (<see cref="EnforceHierarchyAsync"/>)
+    /// before <paramref name="applyAsync"/> writes, and again after it, since its writes can wait on other
+    /// transactions. A retry after an unacknowledged commit asks <paramref name="isCommittedAsync"/> after the locks,
+    /// which wait out an in-flight commit, so the change is never applied twice. Email, audit events logged through
+    /// <see cref="IAuditService"/> and cache eviction belong to the caller, after this returns.
+    /// </summary>
+    /// <param name="callerUserId">The acting administrator.</param>
+    /// <param name="userId">The account to change.</param>
+    /// <param name="requiredPermission">The grant the endpoint required, checked again live.</param>
+    /// <param name="revokesSessions">Locks both rows <c>FOR UPDATE</c> so the change can revoke sessions completely.</param>
+    /// <param name="applyAsync">Validates and saves the change inside the transaction.</param>
+    /// <param name="isCommittedAsync">Whether an earlier attempt's commit already saved the change.</param>
+    /// <param name="cancellationToken">Cancels a fresh attempt; commit verification is not cancellable.</param>
+    /// <returns>The outcome and, on success, the changed user (no longer tracked).</returns>
+    private async Task<(Result Outcome, ApplicationUser? User)> ChangeManagedAccountAsync(Guid callerUserId,
+        Guid userId, string requiredPermission, bool revokesSessions,
+        Func<ApplicationUser, CancellationToken, Task<Result>> applyAsync, Func<Task<bool>> isCommittedAsync,
+        CancellationToken cancellationToken)
+    {
+        ApplicationUser? changedUser = null;
+        var commitAttempted = false;
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        Result outcome;
+        try
+        {
+            outcome = await strategy.ExecuteAsync(AttemptAsync);
+        }
+        catch (Exception) when (commitAttempted)
+        {
+            // The database may have committed even if the outcome could not be verified
+            await EvictAuthCachesAfterUncertainCommitAsync(userId);
             throw;
         }
         finally
         {
-            try
-            {
-                await RevokeUserSessionsAsync(userId);
-            }
-            finally
-            {
-                await InvalidateUserCacheAsync(userId);
-            }
+            // Nothing a rejected or failed attempt staged may reach a later save
+            dbContext.ChangeTracker.Clear();
         }
 
-        var email = user.Email ?? user.UserName ?? string.Empty;
-        var model = new AdminDisableTwoFactorModel(user.UserName ?? email, reason);
-        await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminDisableTwoFactor, model, email,
-            CancellationToken.None);
+        return (outcome, outcome.IsSuccess ? changedUser : null);
 
-        return Result.Success();
+        async Task<Result> AttemptAsync()
+        {
+            var token = commitAttempted ? CancellationToken.None : cancellationToken;
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = dbContext.Database.IsRelational()
+                ? await dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, token)
+                : await dbContext.Database.BeginTransactionAsync(token);
+
+            await LockAccountsAsync(callerUserId, userId, token, revokesSessions);
+
+            var user = await userManager.FindByIdAsync(userId.ToString());
+            if (user is null)
+            {
+                return Result.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
+            }
+
+            if (commitAttempted && await isCommittedAsync())
+            {
+                changedUser = user;
+                return Result.Success();
+            }
+
+            var authority = await EnforceHierarchyAsync(callerUserId, user, token, requiredPermission);
+            if (authority.IsFailure)
+            {
+                return authority;
+            }
+
+            var applied = await applyAsync(user, token);
+            if (applied.IsFailure)
+            {
+                return applied;
+            }
+
+            var recheck = await EnforceHierarchyAsync(callerUserId, user, token, requiredPermission);
+            if (recheck.IsFailure)
+            {
+                return recheck;
+            }
+
+            changedUser = user;
+            commitAttempted = true;
+            // Not cancellable: a commit cancelled by a client disconnect can still be saved
+            await transaction.CommitAsync(CancellationToken.None);
+            return Result.Success();
+        }
     }
 
+    /// <summary>
+    /// Stages the audit receipt of an account change in its transaction, so the change never commits without it and
+    /// a retry can tell an unacknowledged commit from a rollback by its id.
+    /// </summary>
+    private void StageAccountChangeReceipt(Guid auditId, string action, Guid callerUserId, Guid userId,
+        string? metadata) =>
+        dbContext.AuditEvents.Add(new AuditEvent
+        {
+            Id = auditId,
+            UserId = callerUserId,
+            Action = action,
+            TargetEntityType = AuditTargetTypes.User,
+            TargetEntityId = userId,
+            Metadata = metadata,
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+        });
+
+    /// <summary>Whether the audit receipt with this id was committed. Not cancellable: it verifies a commit.</summary>
+    private Task<bool> HasReceiptAsync(Guid auditId) =>
+        dbContext.AuditEvents.AnyAsync(e => e.Id == auditId, CancellationToken.None);
+
     /// <inheritdoc />
+    /// <remarks>
+    /// The caller's administrative lock and live <c>platform.users.manage</c> grant are checked before anything is
+    /// read, and again inside every attempt of the account-creation transaction, after the caller's row is locked and
+    /// before the commit.
+    /// </remarks>
     public async Task<Result<Guid>> CreateUserAsync(Guid callerUserId, CreateUserInput input,
         CancellationToken cancellationToken = default)
     {
+        // Before the email lookup, so a caller without authority learns nothing about registered addresses
+        var gate = await EnforceCallerAuthorityAsync(callerUserId, AppPermissions.PlatformUsers.Manage,
+            cancellationToken);
+        if (gate.IsFailure)
+        {
+            return Result<Guid>.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+        }
+
         var existingUser = await userManager.FindByEmailAsync(input.Email);
         if (existingUser is not null)
         {
@@ -1206,13 +1370,7 @@ internal class AdminService(
             creation = await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 dbContext.ChangeTracker.Clear();
-
-                // A lost commit acknowledgement can trigger a retry after the account was saved.
-                if (committingUserId is { } previousUserId
-                    && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
-                {
-                    return Result<ApplicationUser>.Success(committedUser);
-                }
+                var token = committingUserId is null ? cancellationToken : CancellationToken.None;
 
                 var user = new ApplicationUser
                 {
@@ -1225,9 +1383,28 @@ internal class AdminService(
                     InvitedAt = timeProvider.GetUtcNow().UtcDateTime
                 };
 
-                await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(token);
+                // First statement: an administrative lock or grant change of the caller commits before (and is read
+                // below) or waits for this transaction. It also waits out an in-flight commit of an earlier attempt.
+                await LockAccountsAsync(callerUserId, callerUserId, token);
+
+                // A lost commit acknowledgement can trigger a retry after the account was saved.
+                if (committingUserId is { } previousUserId
+                    && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
+                {
+                    return Result<ApplicationUser>.Success(committedUser);
+                }
+
+                var authority = await EnforceCallerAuthorityAsync(callerUserId, AppPermissions.PlatformUsers.Manage,
+                    token);
+                if (authority.IsFailure)
+                {
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.InsufficientPermissions,
+                        ErrorType.Forbidden);
+                }
+
                 // Before any Identity write, so the workspace scope precedes every savepoint of this transaction.
-                var initialWorkspace = await dbContext.BindInitialWorkspaceAsync(cancellationToken);
+                var initialWorkspace = await dbContext.BindInitialWorkspaceAsync(token);
 
                 var createResult = await userManager.CreateAsync(user, tempPassword);
                 if (!createResult.Succeeded)
@@ -1238,10 +1415,20 @@ internal class AdminService(
                 }
 
                 if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(
-                        dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
+                        dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, token))
                 {
                     logger.LogWarning("Administrative account creation gave up waiting for the workspace lock, rolling back");
                     return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
+                }
+
+                // The inserts can wait on other transactions (a concurrent account with the same email, the
+                // workspace). Recheck while everything can still roll back.
+                var recheck = await EnforceCallerAuthorityAsync(callerUserId, AppPermissions.PlatformUsers.Manage,
+                    token);
+                if (recheck.IsFailure)
+                {
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.InsufficientPermissions,
+                        ErrorType.Forbidden);
                 }
 
                 committingUserId = user.Id;
@@ -1281,6 +1468,24 @@ internal class AdminService(
         await templatedEmailSender.SendSafeAsync(EmailTemplateNames.Invitation, invitationModel, input.Email, CancellationToken.None);
 
         return Result<Guid>.Success(createdUser.Id);
+    }
+
+    /// <summary>
+    /// Checks the caller's own authority where there is no target account: no administrative lock and the live
+    /// <paramref name="requiredPermission"/> grant, the caller-side half of <see cref="EnforceHierarchyAsync"/>.
+    /// </summary>
+    private async Task<Result> EnforceCallerAuthorityAsync(Guid callerUserId, string requiredPermission,
+        CancellationToken cancellationToken)
+    {
+        if (await dbContext.Set<AdministrativeLock>().AnyAsync(l => l.UserId == callerUserId, cancellationToken))
+        {
+            return Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+        }
+
+        var callerAuthority = await roleAuthorityResolver.ResolvePlatformAsync(callerUserId, cancellationToken);
+        return PermissionEvaluator.HoldsAll(callerAuthority.Permissions, [requiredPermission])
+            ? Result.Success()
+            : Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
     }
 
     /// <inheritdoc />
@@ -1383,14 +1588,6 @@ internal class AdminService(
         await templatedEmailSender.SendSafeAsync(EmailTemplateNames.AdminLockAccount, new AdminLockAccountModel(),
             user.Email, CancellationToken.None);
     }
-
-    /// <summary>
-    /// Revokes all active refresh tokens for a user and rotates their security stamp,
-    /// forcing re-authentication on all devices. Deliberately not cancellable: the shared revocation always
-    /// rotates the stamp (with retries), even if token invalidation throws or the client disconnects.
-    /// </summary>
-    private Task RevokeUserSessionsAsync(Guid userId)
-        => dbContext.RevokeUserSessionsAsync(userId, hybridCache, timeProvider, logger);
 
     /// <summary>
     /// Reads one page of users, newest first, with accounts of unknown creation time last. PostgreSQL sorts NULL first

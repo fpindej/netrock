@@ -52,6 +52,9 @@ public sealed class InitialWorkspaceMembershipPostgresTests
     private readonly Guid _other = Guid.NewGuid();
     private readonly Guid _userRole = Guid.NewGuid();
     private readonly Guid _support = Guid.NewGuid();
+
+    // The administrator who creates accounts administratively, excluded from the account and grant assertions
+    private readonly Guid _admin = Guid.NewGuid();
     private readonly ITokenSessionService _tokens = Substitute.For<ITokenSessionService>();
 
     public enum Mode
@@ -94,7 +97,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
                 _clock.GetUtcNow().UtcDateTime),
             (receipt.TenantId, receipt.ActorMembershipId, receipt.Action, receipt.TargetId, receipt.OccurredAt));
         // No global role is granted and no workspace role is chosen by name.
-        Assert.Empty(await verify.UserRoles.ToListAsync());
+        Assert.Empty(await verify.UserRoles.Where(ur => ur.UserId != _admin).ToListAsync());
         await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
     }
 
@@ -114,7 +117,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         var userId = await CreateAsync(creation, database, db, users);
 
         await using var verify = Admin(database);
-        Assert.Equal(userId, Assert.Single(await verify.Users.Select(u => u.Id).ToListAsync()));
+        Assert.Equal(userId, Assert.Single(await verify.Users.Where(u => u.Id != _admin).Select(u => u.Id).ToListAsync()));
         await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
         Assert.Empty(await verify.Set<WorkspaceMembership>().ToListAsync());
         Assert.Empty(await verify.Set<WorkspaceAuditEvent>().ToListAsync());
@@ -133,7 +136,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         Assert.Equal(ErrorMessages.Auth.RegistrationInvalid, failed.Error);
         await using (var verify = Admin(database))
         {
-            Assert.Empty(await verify.Users.ToListAsync());
+            Assert.Empty(await verify.Users.Where(u => u.Id != _admin).ToListAsync());
             Assert.Empty(await verify.Set<WorkspaceMembership>().ToListAsync());
             Assert.Empty(await verify.Set<WorkspaceAuditEvent>().ToListAsync());
         }
@@ -162,8 +165,8 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         await Assert.ThrowsAnyAsync<Exception>(() => Registration(db, users).Register(RegisterInput()));
 
         await using var verify = Admin(database);
-        Assert.Empty(await verify.Users.ToListAsync());
-        Assert.Empty(await verify.UserRoles.ToListAsync());
+        Assert.Empty(await verify.Users.Where(u => u.Id != _admin).ToListAsync());
+        Assert.Empty(await verify.UserRoles.Where(ur => ur.UserId != _admin).ToListAsync());
         Assert.Empty(await verify.Set<WorkspaceMembership>().ToListAsync());
         Assert.Empty(await verify.Set<WorkspaceAuditEvent>().ToListAsync());
     }
@@ -222,7 +225,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         Assert.False(registration.IsCompleted);
         await using (var verify = Admin(database))
         {
-            Assert.Empty(await verify.Users.ToListAsync());
+            Assert.Empty(await verify.Users.Where(u => u.Id != _admin).ToListAsync());
         }
 
         await held.RollbackAsync();
@@ -267,8 +270,8 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         Assert.Equal(InitialWorkspaceMembership.LockAttempts, Volatile.Read(ref attempts));
         await using (var verify = Admin(database))
         {
-            Assert.Empty(await verify.Users.ToListAsync());
-            Assert.Empty(await verify.UserRoles.ToListAsync());
+            Assert.Empty(await verify.Users.Where(u => u.Id != _admin).ToListAsync());
+            Assert.Empty(await verify.UserRoles.Where(ur => ur.UserId != _admin).ToListAsync());
             Assert.Empty(await verify.UserLogins.ToListAsync());
             Assert.Empty(await verify.Set<WorkspaceMembership>().ToListAsync());
             Assert.Empty(await verify.Set<WorkspaceAuditEvent>().ToListAsync());
@@ -522,7 +525,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
     private async Task AssertEnrolledOnceAsync(PostgresRestrictedRoleDatabase database, Guid userId)
     {
         await using var verify = Admin(database);
-        Assert.Equal(userId, Assert.Single(await verify.Users.Select(u => u.Id).ToListAsync()));
+        Assert.Equal(userId, Assert.Single(await verify.Users.Where(u => u.Id != _admin).Select(u => u.Id).ToListAsync()));
         var membership = Assert.Single(await verify.Set<WorkspaceMembership>().AsNoTracking().ToListAsync());
         Assert.Equal((_workspace, userId, false), (membership.TenantId, membership.UserId, membership.IsOwner));
         var receipt = Assert.Single(await verify.Set<WorkspaceAuditEvent>().AsNoTracking().ToListAsync());
@@ -548,11 +551,33 @@ public sealed class InitialWorkspaceMembershipPostgresTests
                     return await verify.Users.Select(u => u.Id).SingleAsync();
                 }
             default:
-                var created = await Administration(db, users).CreateUserAsync(Guid.NewGuid(),
+                await SeedAdministratorAsync(database);
+                var created = await Administration(db, users).CreateUserAsync(_admin,
                     new CreateUserInput(Email, "Jane", "Doe"));
                 Assert.True(created.IsSuccess);
                 return created.Value;
         }
+    }
+
+    /// <summary>Stores, once, the administrator account holding a platform role with <c>platform.users.manage</c>.</summary>
+    private async Task SeedAdministratorAsync(PostgresRestrictedRoleDatabase database)
+    {
+        await using var seed = Admin(database);
+        if (await seed.Users.AnyAsync(u => u.Id == _admin))
+        {
+            return;
+        }
+
+        seed.Users.Add(new ApplicationUser
+        {
+            Id = _admin,
+            UserName = "admin@example.com",
+            Email = "admin@example.com",
+            EmailConfirmed = true,
+            SecurityStamp = "stamp"
+        });
+        await seed.SaveChangesAsync();
+        TestRoles.SeedPlatformAssigned(seed, _admin, "Account administration", AppPermissions.PlatformUsers.Manage);
     }
 
     private static Error ExpectedFailure(Creation creation) => creation switch
@@ -576,7 +601,8 @@ public sealed class InitialWorkspaceMembershipPostgresTests
                 Assert.True(signedIn.IsFailure);
                 return (signedIn.Error, signedIn.ErrorType);
             default:
-                var created = await Administration(db, users).CreateUserAsync(Guid.NewGuid(),
+                await SeedAdministratorAsync(database);
+                var created = await Administration(db, users).CreateUserAsync(_admin,
                     new CreateUserInput(Email, "Jane", "Doe"));
                 Assert.True(created.IsFailure);
                 return (created.Error, created.ErrorType);

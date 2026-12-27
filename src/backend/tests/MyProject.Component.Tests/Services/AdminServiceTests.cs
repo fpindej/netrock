@@ -261,11 +261,15 @@ public class AdminServiceTests : IDisposable
         var target = SetupTargetAsUser(emailConfirmed: false);
         _userManager.GenerateEmailConfirmationTokenAsync(target).Returns("token");
         using var request = new CancellationTokenSource();
-        _userManager.ConfirmEmailAsync(target, "token").Returns(_ => CommitThenAbort(request));
+        _userManager.ConfirmEmailAsync(target, "token").Returns(IdentityResult.Success);
+        // Cache eviction follows the commit
+        _hybridCache.When(cache => cache.RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>()))
+            .Do(_ => request.Cancel());
 
-        await _sut.VerifyEmailAsync(_callerId, _targetId, request.Token);
+        var result = await _sut.VerifyEmailAsync(_callerId, _targetId, request.Token);
 
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminVerifyEmail);
+        Assert.True(result.IsSuccess);
+        await AssertAccountChangeReceiptAsync(AuditActions.AdminVerifyEmail);
     }
 
     [Fact]
@@ -284,12 +288,6 @@ public class AdminServiceTests : IDisposable
         await AssertAuditedWithoutTheRequestToken(AuditActions.AdminSendPasswordReset);
     }
 
-    private static IdentityResult CommitThenAbort(CancellationTokenSource request)
-    {
-        request.Cancel();
-        return IdentityResult.Success;
-    }
-
     /// <summary>
     /// Aborts the request after the commit. Used where a transaction follows the mutation: aborting
     /// inside the mutation would cancel the platform operator re-check and roll the change back.
@@ -306,6 +304,20 @@ public class AdminServiceTests : IDisposable
         _dbContext.Users.Add(target);
         _dbContext.SaveChanges();
         return target;
+    }
+
+    /// <summary>
+    /// Asserts that the account change committed exactly one audit receipt naming the caller and the target, stored
+    /// with the change rather than logged afterwards.
+    /// </summary>
+    private async Task AssertAccountChangeReceiptAsync(string action)
+    {
+        var receipt = Assert.Single(await _dbContext.AuditEvents.AsNoTracking().ToListAsync());
+        Assert.Equal(action, receipt.Action);
+        Assert.Equal(_callerId, receipt.UserId);
+        Assert.Equal(AuditTargetTypes.User, receipt.TargetEntityType);
+        Assert.Equal(_targetId, receipt.TargetEntityId);
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
     }
 
     private Task AssertAuditedWithoutTheRequestToken(string action) =>
@@ -2303,13 +2315,7 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.VerifyEmailAsync(_callerId, _targetId);
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminVerifyEmail,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        await AssertAccountChangeReceiptAsync(AuditActions.AdminVerifyEmail);
     }
 
     [Fact]
@@ -2436,6 +2442,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task CreateUser_Valid_ReturnsUserId()
     {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         var newUserId = Guid.NewGuid();
         _userManager.FindByEmailAsync("new@test.com").Returns((ApplicationUser?)null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
@@ -2471,6 +2478,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task CreateUser_DuplicateEmail_ReturnsFailure()
     {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         _userManager.FindByEmailAsync("existing@test.com")
             .Returns(new ApplicationUser { Id = Guid.NewGuid(), Email = "existing@test.com" });
 
@@ -2480,9 +2488,35 @@ public class AdminServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Admin.EmailAlreadyRegistered, result.Error);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateUser_CallerLockedOrWithoutManage_ReturnsForbiddenBeforeTheEmailLookup(bool locked)
+    {
+        if (locked)
+        {
+            SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
+            _dbContext.Add(new AdministrativeLock { UserId = _callerId, LockId = Guid.NewGuid() });
+            await _dbContext.SaveChangesAsync();
+        }
+        else
+        {
+            SetupCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        }
+
+        var result = await _sut.CreateUserAsync(_callerId, new CreateUserInput("existing@test.com", null, null));
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _userManager.DidNotReceiveWithAnyArgs().FindByEmailAsync(default!);
+        await _userManager.DidNotReceiveWithAnyArgs().CreateAsync(default!, default!);
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+    }
+
     [Fact]
     public async Task CreateUser_CreateFails_ReturnsFailureWithoutSideEffects()
     {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         _userManager.FindByEmailAsync("new@test.com").Returns((ApplicationUser?)null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
             .Returns(IdentityResult.Failed(new IdentityError { Code = "CreateError" }));
@@ -2500,6 +2534,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task CreateUser_SendsInvitationEmail_WithOpaqueToken()
     {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         _userManager.FindByEmailAsync("invite@test.com").Returns((ApplicationUser?)null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
             .Returns(IdentityResult.Success);
