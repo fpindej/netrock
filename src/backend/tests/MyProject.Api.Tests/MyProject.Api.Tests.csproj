@@ -28,8 +28,10 @@
     <ItemGroup>
         <!-- Shared disposable PostgreSQL fixtures (tests/Postgres), compiled into each test project that needs them. -->
         <Compile Include="../Postgres/*.cs" LinkBase="Postgres" />
-        <!-- Apply the owner policy script alongside the runtime check embedded in Infrastructure. -->
+        <!-- Apply the owner policy scripts alongside the runtime checks embedded in Infrastructure. -->
         <None Include="../../database/workspace-directory-row-security.sql" Link="Postgres/workspace-directory-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/workspace-audit-row-security.sql" Link="Postgres/workspace-audit-row-security.sql"
               CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 

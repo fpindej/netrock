@@ -16,14 +16,8 @@ internal static class RuntimeDatabaseVerifier
     ];
 
     // Use the same versioned SQL as the operator's psql preflight, including its read-only transaction.
-    private static readonly Lazy<string> DirectoryScript = new(() =>
-    {
-        const string resource = "verify-workspace-directory.sql";
-        using var stream = typeof(RuntimeDatabaseVerifier).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException($"Missing runtime database check: {resource}.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    });
+    private static readonly Lazy<string> DirectoryScript = new(() => ReadScript("verify-workspace-directory.sql"));
+    private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
 
     /// <summary>Verify the configured runtime connection before seeding, never as the migration owner.</summary>
     /// <param name="db">Application context supplied by the host.</param>
@@ -42,6 +36,7 @@ internal static class RuntimeDatabaseVerifier
         {
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             await VerifyDirectoryAsync(connection, cancellationToken);
+            await VerifyWorkspaceAuditAsync(connection, cancellationToken);
             if (jobsEnabled)
             {
                 await VerifyHangfireAsync(connection, cancellationToken);
@@ -68,6 +63,15 @@ internal static class RuntimeDatabaseVerifier
     internal static async Task VerifyDirectoryAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(DirectoryScript.Value, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Checks the append-only grants and forced policies on workspace receipts, after the directory check.</summary>
+    /// <param name="connection">Open runtime connection outside any transaction. Dispose it on failure.</param>
+    /// <param name="cancellationToken">Startup cancellation.</param>
+    internal static async Task VerifyWorkspaceAuditAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(WorkspaceAuditScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -109,5 +113,13 @@ internal static class RuntimeDatabaseVerifier
         {
             throw new InvalidOperationException("The Hangfire storage tables or runtime grants are incomplete.");
         }
+    }
+
+    private static string ReadScript(string resource)
+    {
+        using var stream = typeof(RuntimeDatabaseVerifier).Assembly.GetManifestResourceStream(resource)
+            ?? throw new InvalidOperationException($"Missing runtime database check: {resource}.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 }

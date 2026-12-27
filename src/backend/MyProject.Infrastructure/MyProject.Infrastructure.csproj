@@ -35,6 +35,8 @@
     <ItemGroup>
         <EmbeddedResource Include="../database/workspace-directory-row-security.sql" LogicalName="DatabasePreparation.workspace-directory-row-security.sql" />
         <EmbeddedResource Include="../database/verify-workspace-directory.sql" LogicalName="verify-workspace-directory.sql" />
+        <EmbeddedResource Include="../database/workspace-audit-row-security.sql" LogicalName="DatabasePreparation.workspace-audit-row-security.sql" />
+        <EmbeddedResource Include="../database/verify-workspace-audit.sql" LogicalName="verify-workspace-audit.sql" />
         <EmbeddedResource Include="Features\Email\Templates\*.liquid" />
     </ItemGroup>
 

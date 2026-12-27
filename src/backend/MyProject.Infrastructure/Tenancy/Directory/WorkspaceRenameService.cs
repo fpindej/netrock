@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy.Audit;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
 
@@ -33,11 +34,25 @@ internal sealed class WorkspaceRenameService(
             throw new ArgumentException("Invalid workspace display name.", nameof(name));
         }
 
+        var eventId = Guid.NewGuid();
         return db.ExecuteWorkspaceWriteAsync(tenantId, member.MembershipId, session, timeProvider,
-            authority => authority.IsOwner,
-            async ct => await db.Set<Workspace>()
-                .Where(w => w.Id == tenantId && w.Status == WorkspaceStatus.Active)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(w => w.Name, name), ct) == 1,
-            cancellationToken);
+            authority => authority.IsOwner, ApplyAsync, cancellationToken);
+
+        async Task<bool> ApplyAsync(CancellationToken ct)
+        {
+            // The workspace row is already locked. Repeating the same PUT must not create another event.
+            var changed = await db.Set<Workspace>()
+                .Where(w => w.Id == tenantId && w.Status == WorkspaceStatus.Active && w.Name != name)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(w => w.Name, name), ct);
+            if (changed == 0)
+            {
+                return await db.Set<Workspace>().AnyAsync(w =>
+                    w.Id == tenantId && w.Status == WorkspaceStatus.Active && w.Name == name, ct);
+            }
+
+            await db.AppendWorkspaceAuditAsync(tenantId, eventId, member.MembershipId,
+                "workspace.renamed", timeProvider.GetUtcNow().UtcDateTime, ct);
+            return true;
+        }
     }
 }

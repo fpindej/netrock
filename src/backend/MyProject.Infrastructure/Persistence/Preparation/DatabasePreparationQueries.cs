@@ -11,7 +11,7 @@ internal static class DatabasePreparationQueries
 
     /// <summary>
     /// The runtime uses mapped tables and the pinned job store when installed. Job storage survives
-    /// disabling scheduling. Schema histories are read-only and the audit log is append-only.
+    /// disabling scheduling. Schema histories are read-only and both audit logs are append-only.
     /// </summary>
     private const string AllowedObjects = $"""
         WITH
@@ -27,7 +27,8 @@ internal static class DatabasePreparationQueries
               AND c.relname = ANY (@jobs::text[])),
         append_only AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'audit' AND c.relname = 'AuditEvents' AND c.oid IN (SELECT oid FROM mapped)),
+            WHERE n.nspname = 'audit' AND c.relname IN ('AuditEvents', 'WorkspaceAuditEvents')
+              AND c.oid IN (SELECT oid FROM mapped)),
         histories AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relkind = 'r' AND ((n.nspname = 'public' AND c.relname = '__EFMigrationsHistory')

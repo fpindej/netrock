@@ -53,6 +53,7 @@ public sealed class DatabasePreparationPostgresTests
         var expected = MappedTables().Concat(HangfireTables.Select(t => $"hangfire.{t}")).Distinct()
             .ToDictionary(name => name, _ => Dml);
         expected["audit.\"AuditEvents\""] = "INSERT,SELECT";
+        expected["audit.\"WorkspaceAuditEvents\""] = "INSERT,SELECT";
         expected["hangfire.schema"] = "SELECT";
         if (HasMigrations()) expected["public.\"__EFMigrationsHistory\""] = "SELECT";
         Assert.Equal(expected.OrderBy(p => p.Key, StringComparer.Ordinal),
@@ -64,6 +65,7 @@ public sealed class DatabasePreparationPostgresTests
 
         await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
         await WorkspaceDirectorySchema.AssertForcedAsync(database);
+        await WorkspaceDirectorySchema.AssertAuditForcedAsync(database);
         AssertRecurringJobRoundTrip(database);
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(owner.Password, StringComparison.Ordinal)
             || e.Values.Any(v => v.Value?.ToString()?.Contains(owner.Password, StringComparison.Ordinal) == true));
@@ -236,6 +238,8 @@ public sealed class DatabasePreparationPostgresTests
     [InlineData("GRANT SELECT ON auth.\"Users\" TO PUBLIC", "PUBLIC or transferable privileges")]
     [InlineData("GRANT SELECT ON auth.\"Users\" TO {runtime} WITH GRANT OPTION", "PUBLIC or transferable privileges")]
     [InlineData("GRANT UPDATE ON audit.\"AuditEvents\" TO {runtime}", "must not hold UPDATE on audit.\"AuditEvents\"")]
+    [InlineData("GRANT DELETE ON audit.\"WorkspaceAuditEvents\" TO {runtime}",
+        "must not hold DELETE on audit.\"WorkspaceAuditEvents\"")]
     [InlineData("GRANT DELETE ON hangfire.schema TO {runtime}", "must not hold DELETE on hangfire.schema")]
     [InlineData("GRANT TRUNCATE ON auth.\"Users\" TO {runtime}", "must not hold TRUNCATE on auth.\"Users\"")]
     [InlineData("GRANT TRIGGER, REFERENCES ON audit.\"AuditEvents\" TO {runtime}", "must not hold REFERENCES on audit.\"AuditEvents\"")]
@@ -280,6 +284,7 @@ public sealed class DatabasePreparationPostgresTests
         Assert.Equal(new Dictionary<string, string> { ["auth.\"Users\""] = "TRUNCATE" }, await TablePrivilegesAsync(database));
         Assert.Empty(await SequencePrivilegesAsync(database));
         await WorkspaceDirectorySchema.AssertForcedAsync(database);
+        await WorkspaceDirectorySchema.AssertAuditForcedAsync(database);
     }
 
     private static DatabasePreparationService Service(CapturingLogger<DatabasePreparationService>? logger = null) =>

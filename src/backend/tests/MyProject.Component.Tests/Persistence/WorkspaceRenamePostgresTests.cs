@@ -10,6 +10,7 @@ using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Tenancy;
 using Npgsql;
@@ -59,6 +60,23 @@ public sealed class WorkspaceRenamePostgresTests
 
         Assert.Equal(0, await db.Set<Workspace>().CountAsync());
         Assert.Equal(new[] { (_a, NewName), (_b, "B") }.Order(), await NamesAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task Rename_AuditRejected_RollsBackTheNameAndReleasesScope()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await admin.Database.ExecuteSqlRawAsync(
+            """ALTER TABLE audit."WorkspaceAuditEvents" ADD CHECK ("Action" <> 'workspace.renamed')""");
+        await using var db = Runtime(database, reuseScope: true);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => RenameAsync(db));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.False(await db.Set<Workspace>().AnyAsync());
+        Assert.False(await admin.Set<WorkspaceAuditEvent>().AnyAsync());
+        Assert.Equal(new[] { (_a, "A"), (_b, "B") }.Order(), await NamesAsync(database));
     }
 
     [PostgresTheory]
@@ -125,6 +143,8 @@ public sealed class WorkspaceRenamePostgresTests
 
         var outcome = Enum.Parse<WorkspaceWriteOutcome>(expected);
         Assert.Equal(outcome, await rename.WaitAsync(Timeout));
+        await using var verify = Admin(database);
+        Assert.Equal(outcome == WorkspaceWriteOutcome.Success ? 1 : 0, await verify.Set<WorkspaceAuditEvent>().CountAsync());
         var name = outcome == WorkspaceWriteOutcome.Success ? NewName : "A";
         Assert.Equal(new[] { (_a, name), (_b, "B") }.Order(), await NamesAsync(database));
     }

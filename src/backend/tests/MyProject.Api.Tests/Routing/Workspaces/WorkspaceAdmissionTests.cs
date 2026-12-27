@@ -11,6 +11,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 
 namespace MyProject.Api.Tests.Routing.Workspaces;
@@ -64,6 +65,12 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         Assert.Equal("Workspace", verify.Set<Workspace>().Where(w => w.Id == a.TenantId).Select(w => w.Name).Single());
         using var saved = await client.PutAsJsonAsync(path, new { expectedMembershipId = owner, name });
         Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        using var repeat = await client.PutAsJsonAsync(path, new { expectedMembershipId = owner, name });
+        Assert.Equal(HttpStatusCode.NoContent, repeat.StatusCode);
+        var receipt = verify.Set<WorkspaceAuditEvent>().Single(e => e.TenantId == a.TenantId);
+        Assert.Equal(owner, receipt.ActorMembershipId);
+        Assert.Equal("workspace.renamed", receipt.Action);
+        Assert.False(verify.Set<WorkspaceAuditEvent>().Any(e => e.TenantId == b.TenantId || e.TenantId == unrelated.TenantId));
         Assert.Equal(name, verify.Set<Workspace>().Single(w => w.Id == a.TenantId).Name);
         Assert.Equal("Workspace", verify.Set<Workspace>().Single(w => w.Id == b.TenantId).Name);
         Assert.Equal("Workspace", verify.Set<Workspace>().Single(w => w.Id == unrelated.TenantId).Name);

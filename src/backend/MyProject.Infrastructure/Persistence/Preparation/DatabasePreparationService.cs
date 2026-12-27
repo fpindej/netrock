@@ -15,7 +15,8 @@ namespace MyProject.Infrastructure.Persistence.Preparation;
 /// forbidden state only), before changing anything;</item>
 /// <item>applies the production EF migrations;</item>
 /// <item>when Hangfire is enabled, runs the pinned Hangfire.PostgreSql installer in its schema;</item>
-/// <item>installs the embedded <c>workspace-directory-row-security.sql</c> artifact, which commits on its own;</item>
+/// <item>installs the embedded <c>workspace-directory-row-security.sql</c> and <c>workspace-audit-row-security.sql</c>
+/// artifacts, each of which commits on its own;</item>
 /// <item>grants the runtime role data access on exactly the allowed objects and re-validates in the same transaction,
 /// committing the grants only when nothing is missing or forbidden.</item>
 /// </list>
@@ -32,6 +33,9 @@ internal sealed partial class DatabasePreparationService(
 {
     /// <summary>The manifest name of the embedded row security artifact.</summary>
     internal const string RowSecurityResource = "DatabasePreparation.workspace-directory-row-security.sql";
+
+    /// <summary>The manifest name of the embedded workspace audit row security artifact.</summary>
+    internal const string AuditRowSecurityResource = "DatabasePreparation.workspace-audit-row-security.sql";
 
     /// <summary>Session advisory lock key held for a whole run.</summary>
     internal const long AdvisoryLockKey = 0x4442_5052_4550_0001;
@@ -118,8 +122,12 @@ internal sealed partial class DatabasePreparationService(
             logger.LogInformation("Database preparation: Hangfire schema is current");
         }
 
-        await ExecuteAsync(connection, await ReadRowSecurityAsync(cancellationToken), cancellationToken);
+        await ExecuteAsync(connection, await ReadResourceAsync(RowSecurityResource, cancellationToken), cancellationToken);
         logger.LogInformation("Database preparation: workspace directory row security installed");
+
+        await ExecuteAsync(connection, await ReadResourceAsync(AuditRowSecurityResource, cancellationToken),
+            cancellationToken);
+        logger.LogInformation("Database preparation: workspace audit row security installed");
 
         await GrantAsync(connection, scope, cancellationToken);
         logger.LogInformation("Database preparation: runtime grants applied and verified");
@@ -220,10 +228,10 @@ internal sealed partial class DatabasePreparationService(
         }
     }
 
-    private static async Task<string> ReadRowSecurityAsync(CancellationToken cancellationToken)
+    private static async Task<string> ReadResourceAsync(string resource, CancellationToken cancellationToken)
     {
-        await using var stream = typeof(DatabasePreparationService).Assembly.GetManifestResourceStream(RowSecurityResource)
-            ?? throw new InvalidOperationException($"Embedded resource {RowSecurityResource} is missing.");
+        await using var stream = typeof(DatabasePreparationService).Assembly.GetManifestResourceStream(resource)
+            ?? throw new InvalidOperationException($"Embedded resource {resource} is missing.");
         using var reader = new StreamReader(stream);
         return await reader.ReadToEndAsync(cancellationToken);
     }
