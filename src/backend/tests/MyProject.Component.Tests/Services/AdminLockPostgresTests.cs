@@ -76,6 +76,28 @@ public sealed class AdminLockPostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task UnlockUser_OperatorWithTemporaryThrottleOnly_ClearsThrottleWithOrdinaryAudit()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        TestRoles.AddOperatorRole(setup, _targetId);
+        var target = await setup.Users.SingleAsync(u => u.Id == _targetId);
+        target.LockoutEnd = _clock.GetUtcNow().AddMinutes(5);
+        target.AccessFailedCount = 5;
+        await setup.SaveChangesAsync();
+
+        await using var request = database.CreateContext();
+        Assert.True((await CreateService(request).UnlockUserAsync(_callerId, _targetId)).IsSuccess);
+
+        await using var verify = database.CreateContext();
+        var unlocked = await verify.Users.SingleAsync(u => u.Id == _targetId);
+        Assert.Null(unlocked.LockoutEnd);
+        Assert.Equal(0, unlocked.AccessFailedCount);
+        Assert.Equal(AuditActions.AdminUnlockUser, (await verify.AuditEvents.SingleAsync()).Action);
+        Assert.False(await verify.Set<AdministrativeLock>().AnyAsync());
+    }
+
+    [PostgresFact]
     public async Task UnlockUser_AuditFails_LeavesTheLockAndSessionRevocationIntact()
     {
         await using var database = await SeedAsync();

@@ -489,14 +489,14 @@ internal class AdminService(
 
                 // Only commit verification outlives the request. A fresh attempt can
                 // still respect cancellation before changing the account.
-                var authorized = await AuthorizeLockAsync(callerUserId, user, locking, cancellationToken);
+                var active = await dbContext.Set<AdministrativeLock>().SingleOrDefaultAsync(
+                    l => l.UserId == userId, cancellationToken);
+                var authorized = await AuthorizeLockAsync(callerUserId, user, locking, active is not null, cancellationToken);
                 if (authorized.IsFailure || user is null)
                 {
                     return authorized;
                 }
 
-                var active = await dbContext.Set<AdministrativeLock>().SingleOrDefaultAsync(
-                    l => l.UserId == userId, cancellationToken);
                 if (observedLock && firstLockId != active?.LockId)
                 {
                     // A retry must not release a later incident or undo an intervening recovery.
@@ -566,7 +566,7 @@ internal class AdminService(
 
                 // Revocation can wait on a concurrent token refresh. Recheck grants
                 // after the wait, while all writes can still roll back together.
-                var recheck = await AuthorizeLockAsync(callerUserId, user, locking, cancellationToken);
+                var recheck = await AuthorizeLockAsync(callerUserId, user, locking, active is not null, cancellationToken);
                 if (recheck.IsFailure)
                 {
                     return recheck;
@@ -639,7 +639,7 @@ internal class AdminService(
     }
 
     /// <summary>Rechecks authority for each lock or unlock attempt and again before commit.</summary>
-    private async Task<Result> AuthorizeLockAsync(Guid callerUserId, ApplicationUser? user, bool locking,
+    private async Task<Result> AuthorizeLockAsync(Guid callerUserId, ApplicationUser? user, bool locking, bool hasIncident,
         CancellationToken cancellationToken)
     {
         if (user is null)
@@ -666,7 +666,7 @@ internal class AdminService(
         if (!locking)
         {
             // Recovering an administratively locked operator requires a separate, audited peer action.
-            return await platformOperatorGuard.IsOperatorAsync(user.Id, cancellationToken)
+            return hasIncident && await platformOperatorGuard.IsOperatorAsync(user.Id, cancellationToken)
                 ? Result.Failure(ErrorMessages.Admin.OperatorUnlockRequiresRecovery)
                 : Result.Success();
         }

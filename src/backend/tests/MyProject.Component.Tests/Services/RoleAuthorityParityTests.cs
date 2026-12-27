@@ -313,10 +313,6 @@ public class RoleAuthorityParityTests : IDisposable
         {
             Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
         }
-        else if (allowed && targetSet == "PlatformOperator")
-        {
-            Assert.Equal(ErrorMessages.Admin.OperatorUnlockRequiresRecovery, result.Error);
-        }
         else if (allowed)
         {
             Assert.True(result.IsSuccess);
