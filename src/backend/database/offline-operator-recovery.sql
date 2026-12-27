@@ -66,10 +66,10 @@ SET LOCAL DateStyle = 'ISO, YMD';
 -- Fail if a row security policy would silently hide records from this offline check.
 SET LOCAL row_security = off;
 
--- The application's operator gate comes first, as in every online operator change.
-LOCK TABLE auth."AdministrativeLocks" IN EXCLUSIVE MODE;
+-- Take the operator gate before the first snapshot. An offline run must never queue behind application writes.
+LOCK TABLE auth."AdministrativeLocks" IN EXCLUSIVE MODE NOWAIT;
 LOCK TABLE auth."OwnershipRevocations", auth."Users", auth."Roles", auth."UserRoles", auth."UserLogins",
-    auth."RefreshTokens", auth."Sessions", auth."TwoFactorChallenges", audit."AuditEvents" IN SHARE ROW EXCLUSIVE MODE;
+    auth."RefreshTokens", auth."Sessions", auth."TwoFactorChallenges", audit."AuditEvents" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 
 CREATE TEMP TABLE operator_recovery_plan (target uuid, lock_id uuid, outcome text, eligible_peers uuid[],
     revoked_refresh_tokens int, revoked_sessions int, revoked_challenges int, receipt uuid) ON COMMIT DROP;
@@ -96,20 +96,27 @@ DECLARE
     n_sessions int;
     n_challenges int;
     others int;
+    hidden int;
 BEGIN
     IF apply_value NOT IN ('on', 'off') THEN
         RAISE EXCEPTION 'operator recovery: apply must be on or off.' USING ERRCODE = 'invalid_parameter_value';
     END IF;
 
-    -- Offline: the application and every other client are disconnected. Without pg_read_all_stats, another role's
-    -- session shows a NULL backend_type, so a hidden row counts as a client.
-    SELECT count(*) INTO others FROM pg_catalog.pg_stat_activity
+    -- The owner may not see other logins' backend types. Unknown sessions fail closed,
+    -- but need different guidance from a known client (for example during autovacuum).
+    SELECT count(*) FILTER (WHERE backend_type = 'client backend'),
+           count(*) FILTER (WHERE backend_type IS NULL)
+    INTO others, hidden
+    FROM pg_catalog.pg_stat_activity
     WHERE datname = current_database() AND pid <> pg_catalog.pg_backend_pid()
-      AND leader_pid IS DISTINCT FROM pg_catalog.pg_backend_pid()
-      AND (backend_type IS NULL OR backend_type = 'client backend');
+      AND leader_pid IS DISTINCT FROM pg_catalog.pg_backend_pid();
     IF others > 0 THEN
         RAISE EXCEPTION 'operator recovery: % other client connection(s) to this database; stop the application first.',
             others USING ERRCODE = 'object_in_use';
+    END IF;
+    IF hidden > 0 THEN
+        RAISE EXCEPTION 'operator recovery: % unidentified connection(s); check for clients or background workers, then retry.',
+            hidden USING ERRCODE = 'object_in_use';
     END IF;
 
     IF NOT pg_catalog.pg_input_is_valid(target_text, 'uuid') OR NOT pg_catalog.pg_input_is_valid(lock_text, 'uuid') THEN
@@ -125,8 +132,8 @@ BEGIN
     END IF;
 
     -- A data-only application login may have sufficient DML grants to take these locks.
-    -- Require direct owner access independently of the grants.
-    IF current_user <> session_user OR EXISTS (
+    -- The effective role must own every table, including after an authorized SET ROLE.
+    IF EXISTS (
         SELECT 1 FROM pg_class c
         WHERE c.oid IN ('auth."AdministrativeLocks"'::regclass, 'auth."OwnershipRevocations"'::regclass,
             'auth."Users"'::regclass, 'auth."Roles"'::regclass, 'auth."UserRoles"'::regclass,
@@ -134,7 +141,7 @@ BEGIN
             'auth."TwoFactorChallenges"'::regclass, 'audit."AuditEvents"'::regclass)
             AND c.relowner <> current_user::regrole
     ) THEN
-        RAISE EXCEPTION 'operator recovery: connect directly as the table owner.' USING ERRCODE = 'insufficient_privilege';
+        RAISE EXCEPTION 'operator recovery: the effective role must be the table owner.' USING ERRCODE = 'insufficient_privilege';
     END IF;
 
     SELECT "EmailConfirmed", "InvitedAt", "PasswordHash" IS NOT NULL AS has_password INTO u FROM auth."Users" WHERE "Id" = target;
@@ -217,8 +224,9 @@ BEGIN
     VALUES (receipt, NULL, 'AdminUnlockUser', 'User', target,
             pg_catalog.jsonb_build_object(
                 'lockId', given_lock, 'source', marker, 'incident', incident, 'actor', actor,
-                'databaseRole', session_user::text, 'eligiblePeers', to_jsonb(peers),
-                'peersUnavailable', CASE WHEN cardinality(peers) > 0 THEN cardinality(peers) END,
+                'databaseLogin', session_user::text, 'databaseRole', current_user::text,
+                'eligiblePeers', to_jsonb(peers),
+                'peersAttested', cardinality(peers) > 0,
                 'revokedCredentials', n_tokens + n_sessions + n_challenges,
                 'authorityScope', 'platform'),
             t);

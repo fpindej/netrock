@@ -102,13 +102,21 @@ STATE=$(q "$DB" "SELECT (\"LockoutEnd\" IS NULL) || ' ' || \"AccessFailedCount\"
 [ "$(q "$DB" "SELECT count(*) FROM auth.\"AdministrativeLocks\"")" = 0 ] || fail 'lock row remains'
 [ "$(q "$DB" "SELECT \"LockId\" FROM auth.\"OwnershipRevocations\" WHERE \"UserId\" = '$TARGET'")" = "$LOCK" ] ||
     fail 'ownership revocation changed'
-RECEIPT=$(q "$DB" "SELECT \"Action\" || ' ' || \"TargetEntityType\" || ' ' || (\"TargetEntityId\" = '$TARGET') || ' '
-    || (\"UserId\" IS NULL) || ' ' || \"Metadata\"::text FROM audit.\"AuditEvents\"
-    WHERE \"Id\" NOT IN ('${U}701', '${U}702', '${U}749', '${U}750', '$LOCK')")
-[ "$RECEIPT" = "AdminUnlockUser User true true {\"actor\": \"oncall.db\", \"lockId\": \"$LOCK\", \"source\": \"offline-operator-recovery v1\", \"incident\": \"INC-600\", \"databaseRole\": \"postgres\", \"eligiblePeers\": [\"$PEER\"], \"authorityScope\": \"platform\", \"peersUnavailable\": 1, \"revokedCredentials\": 0}" ] ||
-    fail "unexpected receipt: $RECEIPT"
+RECEIPT=$(setup "$DB" -At <<SQL
+SELECT count(*) FROM audit."AuditEvents"
+WHERE "Action" = 'AdminUnlockUser' AND "TargetEntityType" = 'User' AND "TargetEntityId" = '$TARGET'
+    AND "UserId" IS NULL AND "Metadata" = '{
+        "actor": "oncall.db", "lockId": "$LOCK", "source": "offline-operator-recovery v1",
+        "incident": "INC-600", "databaseLogin": "postgres", "databaseRole": "postgres",
+        "eligiblePeers": ["$PEER"], "authorityScope": "platform", "peersAttested": true, "revokedCredentials": 0
+    }'::jsonb;
+SQL
+)
+[ "$RECEIPT" = 1 ] || fail 'expected exactly one matching receipt'
 echo 'ok: lock lifted with one platform audit event; workspace, revocation, credentials, 2FA and password untouched'
 
+recover "$DB"
+{ [ "$RC" = 0 ] && grep -q 'already_recovered' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'repeat dry run'; }
 recover "$DB" -v apply=on
 { [ "$RC" = 0 ] && grep -q 'already_recovered' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'clean repeat'; }
 [ "$(fingerprint "$DB")" = "$AFTER" ] || fail 'clean repeat changed the database'
@@ -126,6 +134,16 @@ SQL
 rejects 'replay against a later lock' "has no active administrative lock $LOCK" -v apply=on -v peers_unavailable="$PEER"
 setup "$DB" -c "DELETE FROM auth.\"AdministrativeLocks\"" -c "UPDATE auth.\"Users\" SET \"LockoutEnd\" = NULL"
 rejects 'replay after the later lock was lifted' "has no active administrative lock $LOCK" -v apply=on -v peers_unavailable="$PEER"
+
+step 'Multiple peers require the exact reviewed list'
+fresh
+setup "$DB" -c "INSERT INTO auth.\"UserRoles\" VALUES ('${U}204', '${U}101')"
+recover "$DB"
+{ [ "$RC" = 0 ] && grep -q "eligible_peers .*| ${U}204,$PEER" "$WORK/out"; } || fail 'sorted peers'
+rejects 'partial list' 'confirm the exact IDs' -v apply=on -v peers_unavailable="$PEER"
+rejects 'reordered list' 'confirm the exact IDs' -v apply=on -v peers_unavailable="$PEER,${U}204"
+recover "$DB" -v apply=on -v peers_unavailable="${U}204,$PEER"
+[ "$RC" = 0 ] || { cat "$WORK/out" >&2; fail 'apply with two peers'; }
 
 step 'An operator locked before upgrade can recover without regaining ownership'
 fresh
@@ -176,8 +194,8 @@ INSERT INTO auth."AdministrativeLocks" VALUES ('${U}205', '${U}753');
 SQL
 recover "$DB" -v apply=on
 { [ "$RC" = 0 ] && grep -q "eligible_peers .*| *$" "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'recovery without a peer'; }
-[ "$(q "$DB" "SELECT (\"Metadata\" ->> 'peersUnavailable') IS NULL FROM audit.\"AuditEvents\" WHERE \"Metadata\" ->> 'source' = 'offline-operator-recovery v1'")" = t ] ||
-    fail 'peersUnavailable recorded without peers'
+[ "$(q "$DB" "SELECT (\"Metadata\" ->> 'peersAttested') = 'false' FROM audit.\"AuditEvents\" WHERE \"Metadata\" ->> 'source' = 'offline-operator-recovery v1'")" = t ] ||
+    fail 'unexpected peer attestation'
 echo 'ok: unconfirmed, invited, tenant-wildcard and locked accounts are not peers; no attestation needed'
 
 step 'Rejected inputs'
@@ -252,16 +270,29 @@ RUN_AS=or_other
 rejects 'a login that does not own the tables' 'permission denied'
 setup "$DB" -c 'GRANT USAGE ON SCHEMA auth, audit TO or_other' \
     -c 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA auth, audit TO or_other'
-rejects 'data access alone is insufficient' 'connect directly as the table owner' -v apply=on -v peers_unavailable="$PEER"
+rejects 'data access alone is insufficient' 'the effective role must be the table owner' -v apply=on -v peers_unavailable="$PEER"
+docker exec -d "$CONTAINER" psql -X -U or_other -d "$DB" -c 'SELECT pg_sleep(120)'
+for ((i = 0; i < 30; i++)); do
+    [ "$(q postgres "SELECT count(*) FROM pg_stat_activity WHERE datname = '$DB' AND usename = 'or_other'")" = 1 ] && break
+    sleep 0.5
+done
 RUN_AS=or_owner
+rejects 'hidden client without stats access' 'unidentified connection(s)'
+q postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$DB' AND usename = 'or_other'" >/dev/null
+# Avoid depending on the timing of autovacuum during the remaining success cases.
+q postgres 'GRANT pg_read_all_stats TO or_owner' >/dev/null
 recover "$DB"
 { [ "$RC" = 0 ] && grep -q 'dry run, rolled back' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'dry run as the owner'; }
-recover "$DB" -v apply=on -v peers_unavailable="$PEER"
+q postgres 'ALTER ROLE or_owner NOLOGIN; CREATE ROLE or_maintainer LOGIN NOINHERIT; GRANT or_owner TO or_maintainer' >/dev/null
+RUN_AS=or_maintainer
+recover "$DB" -c 'SET ROLE or_owner' -v apply=on -v peers_unavailable="$PEER"
 { [ "$RC" = 0 ] && grep -q 'applied' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'apply as the owner'; }
 [ "$(q "$DB" "SELECT \"Metadata\" ->> 'databaseRole' FROM audit.\"AuditEvents\" WHERE \"Metadata\" ->> 'source' = 'offline-operator-recovery v1'")" = or_owner ] ||
     fail 'database role not recorded'
+[ "$(q "$DB" "SELECT \"Metadata\" ->> 'databaseLogin' FROM audit.\"AuditEvents\" WHERE \"Metadata\" ->> 'source' = 'offline-operator-recovery v1'")" = or_maintainer ] ||
+    fail 'database login not recorded'
 setup "$DB" -c 'ALTER TABLE auth."Users" ENABLE ROW LEVEL SECURITY' -c 'ALTER TABLE auth."Users" FORCE ROW LEVEL SECURITY'
-rejects 'row security would filter the account table' 'row-level security'
+rejects 'row security would filter the account table' 'row-level security' -c 'SET ROLE or_owner'
 RUN_AS=postgres
 echo 'ok: owner can dry run and apply with its role recorded; other logins and filtered tables are refused'
 

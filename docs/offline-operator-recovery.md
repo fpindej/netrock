@@ -19,9 +19,9 @@ The database cannot tell whether a person can sign in. An online administrative 
     SELECT "UserId", "LockId" FROM auth."AdministrativeLocks" WHERE "UserId" = '<user id>';
     ```
 
-- Stop the application and all jobs, and disconnect every other database client. Without `pg_read_all_stats`, the script treats hidden connections as clients.
+- Stop the application and all jobs, and disconnect every other database client. The script refuses both connected clients and unidentified sessions. Without statistics access, PostgreSQL can also hide the type of a background worker. Ask the database administrator to check unidentified sessions. Retry after transient workers finish. For persistent workers, use an owner with approved `pg_read_all_stats` access during maintenance. Never grant this to the application. A conflicting table lock stops the procedure immediately. Check for remaining writers before retrying.
 - Take a backup.
-- Connect directly (no pooler) as the owner of the `auth` and `audit` tables. PostgreSQL 18 is the verified target. Use the same database owner login for the dry run and apply.
+- Connect directly (no pooler) as the owner of the `auth` and `audit` tables. PostgreSQL 18 is the verified target. Use the same login and owner role for the dry run and apply. If the owner has `NOLOGIN`, connect as an authorized maintenance login and put `-c 'SET ROLE app_owner'` immediately before `-f` in both commands below, substituting the actual owner role. The effective role must own all affected tables.
 
 ## Steps
 
@@ -35,7 +35,7 @@ Set `USER_ID`, `LOCK_ID`, `TICKET` and `STAFF_HANDLE` in your shell using the ve
     ```
 
 2. Review `eligible_peers`. If it is not empty, confirm that none of those accounts can sign in, as described above.
-3. Apply. Set `peers_unavailable` to the exact comma-separated list of IDs from the dry run in the same order. Leave it out when the list is empty. If the list changes, apply fails. Review the new list before retrying.
+3. Apply. Set `peers_unavailable` to the exact comma-separated list of IDs from the dry run in the same order. Copy it exactly, in lowercase with no spaces. Leave it out when the list is empty. If the list changes, apply fails. Review the new list before retrying.
 
     ```bash
     psql -X -q -v ON_ERROR_STOP=1 -v target="$USER_ID" -v lock_id="$LOCK_ID" \
@@ -55,7 +55,7 @@ The following changes commit in a single serializable transaction.
 - Deletes the `auth."AdministrativeLocks"` row.
 - Clears `LockoutEnd` and `AccessFailedCount`, and rotates the security and concurrency stamps of the account.
 - Revokes the account's refresh tokens, sessions and two-factor challenges that are still live. Normally the lock already did this.
-- Inserts one `AdminUnlockUser` event targeting the account with no actor account. Its metadata holds the `lockId`, `source` (`offline-operator-recovery v1`), `incident`, `actor`, `databaseRole` (the connected database login), `eligiblePeers`, `peersUnavailable`, `revokedCredentials` and `authorityScope` (`platform`).
+- Inserts one `AdminUnlockUser` event targeting the account with no actor account. Its metadata holds the `lockId`, `source` (`offline-operator-recovery v1`), `incident`, `actor`, `databaseLogin` (the connected login), `databaseRole` (the effective owner), `eligiblePeers`, `peersAttested` (true when the operator confirmed a nonempty list), `revokedCredentials` and `authorityScope` (`platform`).
 
 The audit APIs show the unlock event and omit the offline metadata. Only the stored receipt includes staff references, database login and peer IDs.
 
@@ -63,7 +63,7 @@ Recovery does not change the password, two-factor settings, external logins, rol
 
 ## What it refuses
 
-Any failure rolls back everything and exits non-zero with a message naming the account or lock.
+Any failure rolls back the transaction and exits with a nonzero status.
 
 | Refused | Why |
 |---|---|
@@ -72,7 +72,7 @@ Any failure rolls back everything and exits non-zero with a message naming the a
 | Unconfirmed email, pending invitation, or no password and no external login | The account could not sign in after recovery |
 | No active lock with that ID, a receipt that is not this account's `AdminLockUser`, or a latest ownership revocation with another ID | Not the exact current incident |
 | Eligible peers without a matching `peers_unavailable` | Unconfirmed claim that no peer can sign in |
-| Other connected clients, a login that does not own the tables, or row security that would filter results | Preconditions |
+| Other connected clients, an effective role that does not own the tables, or row security that would filter results | Preconditions |
 
 The [legacy import](legacy-lock-reconciliation.md) creates matching ownership revocations. A missing revocation indicates drift. An administrative incident remains authoritative even if the Identity throttle timestamp has expired.
 
