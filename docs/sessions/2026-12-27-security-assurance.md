@@ -22,6 +22,17 @@ These changes span the full [assurance initiative](https://github.com/fpindej/ne
 | [Generated client](../../src/frontend/src/lib/api/v1.d.ts) | Correct the platform role and permission descriptions from the API | Keep workspace roles out of platform access decisions |
 | [Deployment checklist](../before-you-ship.md) | Specify credentials, trusted proxies, identity and retention checks | Make deployment responsibilities explicit |
 
+## Evidence index
+
+The [assurance report](../security-assurance.md) stays with generated projects. This index keeps the upstream references in the template.
+
+- [v3.0.0 baseline](https://github.com/fpindej/netrock/releases/tag/v3.0.0) and prior decisions in [#590](https://github.com/fpindej/netrock/issues/590), [#816](https://github.com/fpindej/netrock/issues/816), [#832](https://github.com/fpindej/netrock/issues/832)
+- Accounts, roles and invitations in [#871](https://github.com/fpindej/netrock/pull/871), [#880](https://github.com/fpindej/netrock/pull/880), [#881](https://github.com/fpindej/netrock/pull/881), [#887](https://github.com/fpindej/netrock/pull/887)
+- Browser and proxy boundaries in [#876](https://github.com/fpindej/netrock/pull/876), [#882](https://github.com/fpindej/netrock/pull/882), [#883](https://github.com/fpindej/netrock/pull/883)
+- Assistant authorization and cleanup in [#873](https://github.com/fpindej/netrock/pull/873), [#879](https://github.com/fpindej/netrock/pull/879)
+- Initialization, deployment and supply chain in [#874](https://github.com/fpindej/netrock/pull/874), [#877](https://github.com/fpindej/netrock/pull/877), [#878](https://github.com/fpindej/netrock/pull/878), [#884](https://github.com/fpindej/netrock/pull/884) and the [initializer checks](../../.github/workflows/init-scripts.yml)
+- Connection reuse in [#885](https://github.com/fpindej/netrock/pull/885)
+
 ## Decisions & Reasoning
 
 ### Keep account creation separate from workspace membership
