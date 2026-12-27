@@ -68,7 +68,8 @@ public class AssistantProviderPipelineTests(CustomWebApplicationFactory factory)
             });
         });
         using var scope = host.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<AssistantConnection>().Settings = new AssistantOptions
+        var connection = scope.ServiceProvider.GetRequiredService<AssistantConnection>();
+        connection.Settings = new AssistantOptions
         {
             Enabled = true,
             Protocol = protocol,
@@ -81,6 +82,8 @@ public class AssistantProviderPipelineTests(CustomWebApplicationFactory factory)
         var result = await provider.CompleteAsync(new AssistantPrompt("s", "u"), CancellationToken.None);
 
         Assert.Equal(protocol == "Unsupported" ? ErrorMessages.Assistant.NotAvailable : ErrorMessages.Assistant.ProviderFailed, result.Error);
+        // The routed adapter consumes the scoped reservation the settings service rechecks, so rechecks never need it.
+        Assert.Equal(protocol == "Unsupported", connection.Settings is not null);
         Assert.Equal(expectedAnthropic, anthropic.Calls);
         Assert.Equal(expectedOpenAi, openAi.Calls);
         if (expectedAnthropic > 0)
