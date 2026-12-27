@@ -7,6 +7,10 @@ namespace MyProject.Application.Tenancy;
 /// </summary>
 public interface IWorkspaceOwnershipTransfer
 {
+    /// <summary>Returns the current transfer for an owner, including expired transfers that may be replaced.</summary>
+    Task<OwnershipTransferView> ReadAsync(Guid tenantId, Guid expectedMembershipId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Offers the caller's ownership to one existing, active, verified member. The workspace holds at most one offer:
     /// the caller replaces only their own transfer, or an expired or abandoned one, and never a platform nomination.
@@ -67,3 +71,10 @@ public enum OwnershipTransferOutcome
     /// <summary>A lock wait reached the limit before any commit was attempted. Nothing changed.</summary>
     Busy
 }
+
+/// <summary>Only a successful owner read may include a transfer.</summary>
+public sealed record OwnershipTransferView(OwnershipTransferOutcome Outcome, PendingOwnershipTransfer? Transfer = null);
+
+/// <summary>The offer an owner can review. Uses workspace membership IDs only.</summary>
+public sealed record PendingOwnershipTransfer(Guid Id, Guid RecipientMembershipId, DateTime ExpiresAt,
+    bool CanWithdraw, bool CanReplace);

@@ -212,6 +212,41 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/ownership-transfers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reviews the current ownership transfer as a workspace owner. */
+		get: operations['WorkspaceOwnershipTransfers_ReviewOwnershipTransfer'];
+		put?: never;
+		/** Offers ownership to a verified member for 72 hours. */
+		post: operations['WorkspaceOwnershipTransfers_OfferOwnershipTransfer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/ownership-transfers/{offerId}/withdraw': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Withdraws an exact offer made by the current owner. */
+		post: operations['WorkspaceOwnershipTransfers_WithdrawOwnershipTransfer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/roles': {
 		parameters: {
 			query?: never;
@@ -1826,6 +1861,49 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/workspaces/{id}/suspend': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Suspends an active workspace without changing its members or offers.
+		 * @description Closes the workspace to every member, including owners, until it is resumed. Memberships, roles, ownership and
+		 *     owner offers stay unchanged, and the operator gains no access. Repeating the request conflicts.
+		 */
+		post: operations['WorkspaceProvisioning_SuspendWorkspace'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/workspaces/{id}/resume': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Lifts the suspension of a workspace without changing its members or offers.
+		 * @description Only a suspended workspace can be resumed. A pending workspace stays pending, and a workspace without a
+		 *     recoverable owner stays closed to every member until its ownership is recovered. Repeating the request
+		 *     conflicts.
+		 */
+		post: operations['WorkspaceProvisioning_ResumeWorkspace'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2715,6 +2793,15 @@ export interface components {
 			 */
 			count: number;
 		};
+		/** @description Review the exact transfer before replacing it. An explicit null means no transfer was shown. */
+		OfferOwnershipTransferRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			/** Format: uuid */
+			recipientMembershipId: string;
+			/** Format: uuid */
+			expectedOfferId: null | string;
+		};
 		/** @description Receipt for a pending nomination. Neither party has been given workspace access. */
 		OwnerOfferReceiptResponse: {
 			/** Format: uuid */
@@ -2734,7 +2821,7 @@ export interface components {
 			 * @description Proposed workspace identifier, to distinguish equal names.
 			 */
 			tenantId: string;
-			/** @description Name when the operator issued the offer. */
+			/** @description Name when the sender issued the offer. */
 			name: string;
 			/** @description True if accepting replaces unavailable owners. */
 			isRecovery: boolean;
@@ -2743,6 +2830,33 @@ export interface components {
 			 * @description Exclusive deadline in UTC.
 			 */
 			expiresAt: string;
+			/** @description True if accepting takes ownership from a current owner. */
+			isTransfer: boolean;
+		};
+		/** @description Receipt for a pending transfer. No ownership has changed yet. */
+		OwnershipTransferReceiptResponse: {
+			/** Format: uuid */
+			id: string;
+		};
+		/** @description The current transfer, including expired offers that owners can replace. */
+		OwnershipTransferResponse: {
+			/** Format: uuid */
+			tenantId: string;
+			/** Format: uuid */
+			membershipId: string;
+			/** @description Workspace-local recipient and actions available to the reviewing owner. */
+			transfer: null | components['schemas']['PendingTransferResponse'];
+		};
+		/** @description Workspace-local recipient and actions available to the reviewing owner. */
+		PendingTransferResponse: {
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			recipientMembershipId: string;
+			/** Format: date-time */
+			expiresAt: string;
+			canWithdraw: boolean;
+			canReplace: boolean;
 		};
 		/** @description The invited address and proposed role. No account identifier or delivery status is disclosed. */
 		PendingWorkspaceInvitationResponse: {
@@ -3451,6 +3565,11 @@ export interface components {
 		VerifyEmailRequest: {
 			/** @description The opaque token received via the email verification email. */
 			token: string;
+		};
+		/** @description Only the owner who made this offer can withdraw it. */
+		WithdrawOwnershipTransferRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
 		};
 		/** @description Current access to the selected workspace. Valid only for the requesting member. */
 		WorkspaceAccessResponse: {
@@ -4420,6 +4539,232 @@ export interface operations {
 				};
 			};
 			/** @description Concurrent change (workspace_member_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceOwnershipTransfers_ReviewOwnershipTransfer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Current offer and available actions, or no offer. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OwnershipTransferResponse'];
+				};
+			};
+			/** @description Ambiguous selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only an owner can review transfers (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceOwnershipTransfers_OfferOwnershipTransfer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['OfferOwnershipTransferRequest'];
+			};
+		};
+		responses: {
+			/** @description Transfer recorded. The recipient must accept. */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OwnershipTransferReceiptResponse'];
+				};
+			};
+			/** @description Invalid request or recipient (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only an owner may transfer ownership (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Offer changed or concurrent change (workspace_offer_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceOwnershipTransfers_WithdrawOwnershipTransfer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				offerId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['WithdrawOwnershipTransferRequest'];
+			};
+		};
+		responses: {
+			/** @description Offer withdrawn. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid request (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only an owner can withdraw (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Offer changed or concurrent change (workspace_offer_changed, workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -10462,6 +10807,154 @@ export interface operations {
 				};
 			};
 			/** @description Stale offer or concurrent change (workspace_offer_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceProvisioning_SuspendWorkspace: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Workspace suspended. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unexpected body or selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace not active or concurrent change (workspace_offer_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceProvisioning_ResumeWorkspace: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Workspace resumed. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unexpected body or selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace not suspended or concurrent change (workspace_offer_changed, workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;

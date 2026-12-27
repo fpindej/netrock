@@ -169,7 +169,9 @@ CREATE POLICY tenant_scope ON auth."WorkspaceOwnerOffers"
                                   AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
            AND (pg_catalog.current_setting('app.owner_offer', true) = 'nominate'
-                OR pg_catalog.current_setting('app.owner_offer', true) = "Id"::pg_catalog.text))
+                OR pg_catalog.current_setting('app.owner_offer', true) = "Id"::pg_catalog.text
+                OR (pg_catalog.current_setting('transaction_read_only') = 'on'
+                    AND pg_catalog.current_setting('app.owner_offer', true) = 'transfers' AND "Kind" = 'Transfer')))
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                        AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END

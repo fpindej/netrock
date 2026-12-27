@@ -70,6 +70,17 @@ internal static class DirectoryTransaction
         await db.Database.ExecuteSqlAsync($"SELECT set_config({OwnerOffer}, 'nominate', true)", ct);
     }
 
+    /// <summary>Expose only transfers inside the reviewing owner's read-only workspace snapshot.</summary>
+    internal static async Task BindTransferReadAsync(MyProjectDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        if (!await MatchesWorkspaceAsync(db, tenantId, ct))
+        {
+            throw new InvalidOperationException("Transfer review requires a bound workspace transaction.");
+        }
+
+        await BindDetailAsync(db, OwnerOffer, "transfers", ct);
+    }
+
     /// <summary>
     /// Open pending invitations to the owner workflow of a transaction already bound to <paramref name="tenantId"/>.
     /// Call only after the owner membership was rechecked under lock. The row policies also require that membership to
@@ -83,7 +94,7 @@ internal static class DirectoryTransaction
             throw new InvalidOperationException("Invitation management requires an owner and a bound workspace transaction.");
         }
 
-        await BindInvitationSettingAsync(db, InvitationOwner, ownerMembershipId, ct);
+        await BindDetailAsync(db, InvitationOwner, ownerMembershipId.ToString("D"), ct);
     }
 
     /// <summary>Bind only the exact invitation already resolved from the signed-in recipient's inbox.</summary>
@@ -96,7 +107,7 @@ internal static class DirectoryTransaction
         }
 
         await BindAsync(db, Workspace, tenantId, ct);
-        await BindInvitationSettingAsync(db, Invitation, invitationId, ct);
+        await BindDetailAsync(db, Invitation, invitationId.ToString("D"), ct);
     }
 
     /// <summary>Check a caller-owned transaction without choosing or changing its scope.</summary>
@@ -144,11 +155,10 @@ internal static class DirectoryTransaction
         }
     }
 
-    // Both invitation settings start empty in every bound transaction, so at most one of them is ever set.
-    private static async Task BindInvitationSettingAsync(MyProjectDbContext db, string setting, Guid id,
+    // An owner review, invitation management and invitation redemption are mutually exclusive.
+    private static async Task BindDetailAsync(MyProjectDbContext db, string setting, string value,
         CancellationToken ct)
     {
-        var value = id.ToString("D");
         var bound = await db.Database.SqlQuery<bool>($"""
             SELECT set_config({setting}, {value}, true) = {value} AS "Value"
             WHERE NULLIF(current_setting({OwnerOffer}, true), '') IS NULL
@@ -157,7 +167,7 @@ internal static class DirectoryTransaction
             """).SingleOrDefaultAsync(ct);
         if (!bound)
         {
-            throw new InvalidOperationException("The transaction already has an invitation scope.");
+            throw new InvalidOperationException("The transaction already has an offer or invitation scope.");
         }
     }
 }

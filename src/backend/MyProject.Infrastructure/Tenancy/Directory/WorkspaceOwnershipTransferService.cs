@@ -40,6 +40,44 @@ internal sealed class WorkspaceOwnershipTransferService(
     internal const string WithdrawnAction = "workspace.owner_transfer_withdrawn";
 
     /// <inheritdoc />
+    public async Task<OwnershipTransferView> ReadAsync(Guid tenantId, Guid expectedMembershipId,
+        CancellationToken cancellationToken = default)
+    {
+        if (http.HttpContext?.Features.Get<ValidatedSession>() is not { } session
+            || admission.Authority is not { } member || member.TenantId != tenantId || member.UserId != session.UserId)
+        {
+            return new OwnershipTransferView(OwnershipTransferOutcome.Missing);
+        }
+
+        return await db.ReadWorkspaceSnapshotAsync(tenantId, session, timeProvider, async (caller, ct) =>
+        {
+            if (caller is null)
+            {
+                return new OwnershipTransferView(OwnershipTransferOutcome.Missing);
+            }
+            if (!member.IsOwner || !caller.IsOwner || caller.MembershipId != expectedMembershipId
+                || member.MembershipId != expectedMembershipId)
+            {
+                return new OwnershipTransferView(OwnershipTransferOutcome.Forbidden);
+            }
+
+            await DirectoryTransaction.BindTransferReadAsync(db, tenantId, ct);
+            var offer = await db.Set<WorkspaceOwnerOffer>().AsNoTracking()
+                .SingleOrDefaultAsync(o => o.TenantId == tenantId && o.Kind == OwnerOfferKind.Transfer, ct);
+            var pending = offer is null ? null : new PendingOwnershipTransfer(offer.Id,
+                offer.RecipientMembershipId!.Value, offer.ExpiresAt, offer.NominatingMembershipId == expectedMembershipId,
+                await CanReplaceAsync(offer, expectedMembershipId, timeProvider.GetUtcNow().UtcDateTime, ct));
+            return new OwnershipTransferView(OwnershipTransferOutcome.Success, pending);
+        }, cancellationToken);
+    }
+
+    private async Task<bool> CanReplaceAsync(WorkspaceOwnerOffer offer, Guid callerId, DateTime now, CancellationToken ct) =>
+        offer.Kind == OwnerOfferKind.Transfer
+        && (offer.NominatingMembershipId == callerId || offer.ExpiresAt <= now
+            || !await WorkspaceAuthorityReader.RecoverableOwners(db).AnyAsync(m =>
+                m.TenantId == offer.TenantId && m.Id == offer.NominatingMembershipId, ct));
+
+    /// <inheritdoc />
     public Task<OwnershipTransferResult> OfferAsync(Guid tenantId, Guid expectedMembershipId,
         Guid recipientMembershipId, ExpectedOwnerOffer expected, CancellationToken cancellationToken = default)
     {
@@ -61,7 +99,6 @@ internal sealed class WorkspaceOwnershipTransferService(
                 }
 
                 var current = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().Where(o => o.TenantId == tenantId)
-                    .Select(o => new { o.Id, o.Kind, o.NominatingMembershipId, o.ExpiresAt })
                     .SingleOrDefaultAsync(ct);
                 if (current?.Id != expected.OfferId)
                 {
@@ -72,11 +109,7 @@ internal sealed class WorkspaceOwnershipTransferService(
                 if (current is not null)
                 {
                     // Never a platform nomination. Another owner's transfer only once it can no longer be accepted.
-                    var replaceable = current.Kind == OwnerOfferKind.Transfer
-                        && (current.NominatingMembershipId == caller.MembershipId || current.ExpiresAt <= now
-                            || !await WorkspaceAuthorityReader.RecoverableOwners(db).AnyAsync(m =>
-                                m.TenantId == tenantId && m.Id == current.NominatingMembershipId, ct));
-                    if (!replaceable || await db.Set<WorkspaceOwnerOffer>()
+                    if (!await CanReplaceAsync(current, caller.MembershipId, now, ct) || await db.Set<WorkspaceOwnerOffer>()
                             .Where(o => o.TenantId == tenantId && o.Id == current.Id).ExecuteDeleteAsync(ct) != 1)
                     {
                         return new OwnershipTransferResult(OwnershipTransferOutcome.Conflict);

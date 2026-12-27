@@ -21,6 +21,7 @@ END$expr$;
     ELSE NULL::uuid
 END$expr$;
     catalog_read text := $expr$((current_setting('transaction_read_only'::text) = 'on'::text) AND ((NULLIF(current_setting('app.platform_directory'::text, true), ''::text))::uuid IS NOT NULL) AND (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.owner_offer'::text, true), ''::text) IS NULL))$expr$;
+    transfer_read text := $expr$((current_setting('transaction_read_only'::text) = 'on'::text) AND (current_setting('app.owner_offer'::text, true) = 'transfers'::text) AND (("Kind")::text = 'Transfer'::text))$expr$;
     nomination text := $expr$(current_setting('app.owner_offer'::text, true) = 'nominate'::text)$expr$;
     redemption text := $expr$(current_setting('app.owner_offer'::text, true) = ("Id")::text)$expr$;
     member_read text := '("UserId" =' || chr(10) || account_key || ')';
@@ -110,7 +111,7 @@ BEGIN
         SELECT name, 'tenant_scope', '*', predicate, predicate FROM tenant WHERE name <> 'WorkspaceOwnerOffers'
         UNION ALL
         SELECT name, 'tenant_scope', '*',
-            '(' || predicate || ' AND (' || nomination || ' OR ' || redemption || '))',
+            '(' || predicate || ' AND (' || nomination || ' OR ' || redemption || ' OR ' || transfer_read || '))',
             '(' || predicate || ' AND ' || nomination || ')'
         FROM tenant WHERE name = 'WorkspaceOwnerOffers'
         UNION ALL VALUES
