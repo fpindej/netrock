@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { Badge } from '#lib/components/ui/badge';
-	import { PageHeader } from '#lib/components/common';
+	import { EntityId, PageHeader } from '#lib/components/common';
 	import {
 		RoleDetailsCard,
 		RolePermissionsSection,
@@ -118,6 +118,7 @@
 					<StatusIcon class="size-3.5" aria-hidden="true" />
 					{status.text}
 				</Badge>
+				<EntityId compact value={data.role.id} label={m.entity_id_role()} />
 				{#if status.reason}
 					<span class="min-w-0 text-xs break-words text-muted-foreground">{status.reason}</span>
 				{/if}

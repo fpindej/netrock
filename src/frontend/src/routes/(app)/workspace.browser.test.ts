@@ -700,6 +700,37 @@ async function roleFixture() {
 	return { screen, workspace };
 }
 
+it('keeps same-named roles tied to the selected workspace when switching', async () => {
+	const { screen, workspace } = await roleFixture();
+	const localMember = '00000000-0000-0000-0000-0000000000ff';
+	const role = { ...inventory.roles[0]!, name: 'Admin' };
+	const group = screen.getByRole('group', { name: role.name });
+	await screen.rerender({ roles: { ...inventory, roles: [role] } });
+	await group.getByRole('button', { name: m.workspace_roles_rename() }).click();
+	const dialog = page.getByRole('dialog');
+	await expect.element(dialog).toBeVisible();
+	const local = { ...role, id: inventory.roles[1]!.id };
+	route.params = { tenantId: second };
+	route.url = new URL('http://localhost/t/' + second);
+	await screen.rerender({
+		workspace: { ...workspace, tenantId: second, membershipId: localMember },
+		roles: { ...inventory, membershipId: localMember, roles: [local] }
+	});
+	await expect.element(dialog).not.toBeInTheDocument();
+	expect(content().textContent).not.toContain(role.id);
+	await group.getByRole('button', { name: m.workspace_roles_rename() }).click();
+	await dialog.getByRole('textbox').fill('Manager');
+	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	await dialog.getByRole('button', { name: m.workspace_roles_rename() }).click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/roles/{roleId}/name',
+		expect.objectContaining({
+			params: { path: { tenantId: second, roleId: local.id } },
+			body: expect.objectContaining({ expectedMembershipId: localMember, name: 'Manager' })
+		})
+	);
+});
+
 it('workspace access keeps role edits bound to the reviewed snapshot', async () => {
 	await page.viewport(1440, 900);
 	const { screen } = await roleFixture();
@@ -876,7 +907,14 @@ it('workspace access permits a local role reader to see grants without owner con
 		roles: { ...inventory, canManage: false, grantablePermissions: [] }
 	});
 	await expect.element(screen.getByText('Support', { exact: true })).toBeVisible();
-	expect(content().querySelector('button, form')).toBeNull();
+	expect(content().querySelector('form')).toBeNull();
+	expect(
+		Array.from(content().querySelectorAll('button'), (b) => b.getAttribute('aria-label'))
+	).toEqual(
+		[m.workspace_id(), m.workspace_membership_id(), m.entity_id_role(), m.entity_id_role()].map(
+			(label) => m.entity_id_copy({ label })
+		)
+	);
 	await checkAccessibility();
 	await capture('workspace-role-reader');
 });
@@ -979,6 +1017,19 @@ it.each([
 	expect(screen.getByRole('group', { name: 'ada@example.com' }).elements()).toHaveLength(0);
 	await checkAccessibility();
 	await capture('workspace-members-' + width);
+	const disclosure = group.element().closest('li')!.querySelector('summary')!;
+	expect(disclosure.textContent).toContain(target.membershipId.slice(-8));
+	disclosure.click();
+	const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+	try {
+		await screen
+			.getByRole('button', { name: m.entity_id_copy({ label: m.entity_id_membership() }) })
+			.click();
+		expect(write).toHaveBeenCalledExactlyOnceWith(target.membershipId);
+	} finally {
+		write.mockRestore();
+	}
+	disclosure.click();
 	const unverified = screen.getByRole('group', { name: second, exact: true });
 	await unverified.getByRole('button', { name: m.workspace_members_roles() }).click();
 	await expect.element(dialog.getByText(m.workspace_members_unverified())).toBeVisible();
@@ -1079,7 +1130,26 @@ it.each([
 			}
 		]
 	};
-	const screen = await render(Workspace, { user, catalog, destinations: sameName });
+	const restricted = {
+		...user,
+		permissions: user.permissions.filter((p) => p !== 'platform.users.view_pii')
+	};
+	const screen = await render(Workspace, { user: restricted, catalog, destinations: sameName });
+	expect(
+		screen.getByRole('button', { name: m.workspace_catalog_create() }).elements()
+	).toHaveLength(0);
+	expect(
+		screen.getByRole('button', { name: m.workspace_catalog_recover() }).elements()
+	).toHaveLength(0);
+	await screen.rerender({ user });
+	await screen.getByRole('button', { name: m.workspace_catalog_create() }).click();
+	await expect.element(page.getByRole('dialog')).toBeVisible();
+	await screen.rerender({
+		user: { ...user, permissions: user.permissions.filter((p) => p !== 'platform.users.view') }
+	});
+	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+	await screen.rerender({ user });
+	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 	const openWorkspace = screen.getByRole('link', { name: m.workspace_catalog_open() });
 	await expect.element(openWorkspace).toHaveAttribute('href', '/t/' + first);
 	await expect.element(openWorkspace).toHaveAttribute('data-sveltekit-reload');
@@ -1105,7 +1175,8 @@ it.each([
 		data: {
 			items: [
 				user,
-				{ id: memberId, email: 'robin@example.com', emailConfirmed: true, isLockedOut: false },
+				{ id: second, email: 'r***@e***.com', emailConfirmed: true, isLockedOut: false },
+				{ id: memberId, email: 'r***@e***.com', emailConfirmed: true, isLockedOut: false },
 				{ id: roleId, email: 'locked@example.com', emailConfirmed: true, isLockedOut: true }
 			]
 		},
@@ -1119,7 +1190,9 @@ it.each([
 		'/api/v1/admin/users',
 		expect.objectContaining({ params: { query: { search: 'robin', pageNumber: 2, pageSize: 10 } } })
 	);
-	await dialog.getByRole('button', { name: 'robin@example.com' }).click();
+	await expect.element(dialog.getByRole('button', { name: new RegExp(second) })).toBeVisible();
+	await dialog.getByRole('button', { name: new RegExp(memberId) }).click();
+	await expect.element(dialog.getByText(memberId, { exact: true })).toBeVisible();
 	await expect.element(create).toBeEnabled();
 	expect(post).not.toHaveBeenCalled();
 	await capture('workspace-nomination-' + width);
@@ -1918,6 +1991,30 @@ it.each([
 	expect(content().scrollWidth).toBe(content().clientWidth);
 	await checkAccessibility();
 	await capture('workspace-activity-' + width);
+	const ids = content().querySelector('summary')!;
+	ids.focus();
+	await userEvent.keyboard('{Enter}');
+	const details = ids.closest('details')!;
+	expect(details.open).toBe(true);
+	expect(details.textContent).toContain(memberId);
+	expect(details.textContent).toContain(second);
+	expect(content().scrollWidth).toBe(content().clientWidth);
+	await checkAccessibility();
+	await capture('workspace-ids-' + width);
+	// A newer API may emit a target this frontend does not know yet.
+	await screen.rerender({
+		audit: {
+			...audit,
+			items: [{ ...event, targetType: 'FutureTarget' as typeof event.targetType }]
+		}
+	});
+	const fallback = content().querySelector('summary')!;
+	fallback.click();
+	await expect
+		.element(
+			screen.getByRole('button', { name: m.entity_id_copy({ label: m.audit_detail_targetId() }) })
+		)
+		.toBeVisible();
 	await screen.rerender({ workspace: { ...workspace, isOwner: false } });
 	expect(content().textContent).not.toContain(m.workspace_audit_workspace_member_suspended());
 });

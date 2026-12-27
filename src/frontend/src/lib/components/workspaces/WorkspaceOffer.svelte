@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, handleMutationError } from '#lib/api';
@@ -86,7 +87,7 @@
 				date: formatAuditDateFull(item.expiresAt, 'UTC')
 			})}
 		</p>
-		<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">{item.tenantId}</p>
+		<EntityId compact label={m.workspace_id()} value={item.tenantId} />
 	</div>
 	<AlertDialog.Root bind:open>
 		<AlertDialog.Trigger>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { onDestroy } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -206,12 +207,12 @@
 					{@const name = memberLabel(member)}
 					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
 						<div class="min-w-0 space-y-1 text-sm">
-							<h3 class="font-semibold wrap-anywhere">{member.email || member.membershipId}</h3>
-							{#if member.email}
-								<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">
-									{member.membershipId}
-								</p>
-							{/if}
+							<div class="flex flex-wrap items-center gap-x-3">
+								<h3 class="font-semibold wrap-anywhere">
+									<bdi>{member.email || m.workspace_member_unavailable()}</bdi>
+								</h3>
+								<EntityId compact label={m.entity_id_membership()} value={member.membershipId} />
+							</div>
 							<p class="wrap-anywhere text-muted-foreground">
 								{#if member.isSuspended}<span class="font-semibold text-foreground">
 										{m.workspace_members_suspended()}
@@ -334,19 +335,28 @@
 			<Dialog.Header>
 				<Dialog.Title>{action}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					{change.kind === 'transfer'
-						? m.workspace_transfer_warning(target)
-						: editing
-							? m.workspace_members_roles_hint(target)
-							: removing
-								? m.workspace_members_remove_hint(target)
-								: restoring
-									? m.workspace_members_resume_hint(target)
-									: m.workspace_members_suspend_hint(target)}
+					<span>
+						{change.kind === 'transfer'
+							? m.workspace_transfer_warning(target)
+							: editing
+								? m.workspace_members_roles_hint(target)
+								: removing
+									? m.workspace_members_remove_hint(target)
+									: restoring
+										? m.workspace_members_resume_hint(target)
+										: m.workspace_members_suspend_hint(target)}
+					</span>
 					{#if change.kind === 'transfer' && change.previous}
 						{m.workspace_transfer_replaces({
 							member: recipient(change.previous.recipientMembershipId)
 						})}
+					{/if}
+
+					{#if change.kind === 'transfer' || removing}
+						<span class="mt-2 block text-xs">
+							{m.workspace_id()}
+							<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{workspace.tenantId}</bdi>
+						</span>
 					{/if}
 				</Dialog.Description>
 			</Dialog.Header>

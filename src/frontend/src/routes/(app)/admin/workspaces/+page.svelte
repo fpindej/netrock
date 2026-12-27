@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
 	import { adminRoutes } from '#lib/config';
-	import { PageHeader } from '#lib/components/common';
+	import { EntityId, PageHeader } from '#lib/components/common';
 	import { Pagination } from '#lib/components/admin';
 	import { Button, buttonVariants } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
@@ -27,13 +27,25 @@
 		support = { entry, trigger: event.currentTarget as HTMLElement };
 	}
 	let dialog = $state<{
+		actorId: string;
 		entry: WorkspaceEntry | null;
 		withdraw: boolean;
 		trigger: HTMLElement;
 	} | null>(null);
 	function open(event: MouseEvent, entry: WorkspaceEntry | null, withdraw = false) {
-		dialog = { entry, withdraw, trigger: event.currentTarget as HTMLElement };
+		dialog = {
+			actorId: data.user.id,
+			entry,
+			withdraw,
+			trigger: event.currentTarget as HTMLElement
+		};
 	}
+
+	// Discard the reviewed selection when a refreshed session loses access.
+	$effect(() => {
+		if (dialog && (dialog.actorId !== data.user.id || (!dialog.withdraw && !canChoose)))
+			dialog = null;
+	});
 </script>
 
 <svelte:head><title>{m.meta_titleTemplate({ title: m.workspace_title() })}</title></svelte:head>
@@ -76,9 +88,7 @@
 											: m.workspace_catalog_suspended()}
 								</Badge>
 							</div>
-							<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">
-								{entry.id}
-							</p>
+							<EntityId compact label={m.workspace_id()} value={entry.id} />
 							{#if entry.offerExpiresAt}
 								<p class="text-muted-foreground">
 									{m.workspace_catalog_deadline({
@@ -141,7 +151,7 @@
 	</Card.Root>
 </div>
 {#if dialog}
-	<WorkspaceOfferDialog {...dialog} actorId={data.user.id} onDismiss={() => (dialog = null)} />
+	<WorkspaceOfferDialog {...dialog} onDismiss={() => (dialog = null)} />
 {/if}
 {#if support}
 	{#key data.user.id}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
@@ -162,7 +163,7 @@
 		{#if entry}
 			<div class="min-w-0 text-sm wrap-anywhere">
 				<p class="font-semibold">{entry.name}</p>
-				<p class="font-mono text-xs text-muted-foreground">{entry.id}</p>
+				<EntityId label={m.workspace_id()} value={entry.id} />
 			</div>
 		{:else}
 			<div class="space-y-2">
@@ -182,7 +183,10 @@
 				<div
 					class="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
 				>
-					<p class="min-w-0 wrap-anywhere">{nominee.email}</p>
+					<div class="min-w-0 wrap-anywhere">
+						<p><bdi>{nominee.email}</bdi></p>
+						<EntityId label={m.admin_userDetail_userId()} value={nominee.id} />
+					</div>
 					<Button
 						variant="link"
 						disabled={pending}
@@ -237,7 +241,14 @@
 												results = null;
 											}}
 										>
-											<span class="min-w-0 wrap-anywhere">{candidate.email}</span>
+											<span class="min-w-0 wrap-anywhere">
+												<bdi>{candidate.email}</bdi>
+												{#if results.some((other) => other.id !== candidate.id && other.email === candidate.email)}
+													<bdi dir="ltr" class="block font-mono text-xs text-muted-foreground">
+														{candidate.id}
+													</bdi>
+												{/if}
+											</span>
 										</Button>
 									</li>
 								{:else}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { resolve } from '$app/paths';
 	import * as Dialog from '#lib/components/ui/dialog';
 	import { Badge } from '#lib/components/ui/badge';
@@ -33,6 +34,9 @@
 		returnFocus
 	}: Props = $props();
 
+	const row =
+		'flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4';
+
 	function formatMetadata(metadata: string): string {
 		try {
 			return JSON.stringify(JSON.parse(metadata), null, 2);
@@ -42,23 +46,24 @@
 	}
 </script>
 
-{#snippet userId(id: string)}
-	{#if linkUsers}
-		<a
-			href={resolve(`admin/users/${id}`)}
-			class="inline-flex min-h-11 items-center font-mono text-xs break-all text-primary underline underline-offset-4 hover:decoration-2"
-			aria-label={`${m.audit_detail_openUser()}: ${id}`}
-		>
-			{id}
-		</a>
-	{:else}
-		<span class="font-mono text-xs break-all">{id}</span>
-	{/if}
+{#snippet userId(id: string, label: string)}
+	<div class="flex min-w-0 flex-wrap items-center gap-x-2 sm:justify-end">
+		<EntityId value={id} {label} />
+		{#if linkUsers}
+			<a
+				href={resolve(`admin/users/${id}`)}
+				class="inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-4 hover:decoration-2"
+				aria-label={`${m.audit_detail_openUser()}: ${id}`}
+			>
+				{m.audit_detail_openUser()}
+			</a>
+		{/if}
+	</div>
 {/snippet}
 
 <Dialog.Root bind:open>
 	<Dialog.Content
-		class="sm:max-w-md"
+		class="sm:max-w-lg"
 		onCloseAutoFocus={(event) => {
 			if (returnFocus) {
 				event.preventDefault();
@@ -72,23 +77,23 @@
 
 		{#if event}
 			<div class="min-w-0 space-y-4 wrap-anywhere">
-				<div class="flex items-center justify-between gap-4">
-					<span class="text-sm text-muted-foreground">{m.audit_detail_action()}</span>
-					<Badge variant={getAuditActionVariant(event.action)}>
+				<div class={row}>
+					<span class="shrink-0 text-sm text-muted-foreground">{m.audit_detail_action()}</span>
+					<Badge class="max-w-full whitespace-normal" variant={getAuditActionVariant(event.action)}>
 						{getAuditActionLabel(event.action)}
 					</Badge>
 				</div>
 
-				<div class="flex items-center justify-between gap-4">
-					<span class="text-sm text-muted-foreground">{m.audit_detail_timestamp()}</span>
+				<div class={row}>
+					<span class="shrink-0 text-sm text-muted-foreground">{m.audit_detail_timestamp()}</span>
 					<span class="text-sm">{formatAuditDateFull(event.createdAt, 'UTC')}</span>
 				</div>
 
 				{#if showActor}
-					<div class="flex items-center justify-between gap-4">
+					<div class={row}>
 						<span class="shrink-0 text-sm text-muted-foreground">{m.audit_detail_actor()}</span>
 						{#if event.userId}
-							{@render userId(event.userId)}
+							{@render userId(event.userId, m.audit_detail_actor())}
 						{:else}
 							<span class="text-sm">{m.audit_detail_anonymous()}</span>
 						{/if}
@@ -96,19 +101,21 @@
 				{/if}
 
 				{#if event.targetEntityType}
-					<div class="flex items-center justify-between gap-4">
-						<span class="text-sm text-muted-foreground">{m.audit_detail_targetType()}</span>
+					<div class={row}>
+						<span class="shrink-0 text-sm text-muted-foreground">
+							{m.audit_detail_targetType()}
+						</span>
 						<span class="text-sm">{getAuditTargetTypeLabel(event.targetEntityType)}</span>
 					</div>
 				{/if}
 
 				{#if event.targetEntityId}
-					<div class="flex items-center justify-between gap-4">
+					<div class={row}>
 						<span class="shrink-0 text-sm text-muted-foreground">{m.audit_detail_targetId()}</span>
 						{#if event.targetEntityType === 'User'}
-							{@render userId(event.targetEntityId)}
+							{@render userId(event.targetEntityId, m.audit_detail_targetId())}
 						{:else}
-							<span class="font-mono text-xs break-all">{event.targetEntityId}</span>
+							<EntityId value={event.targetEntityId} label={m.audit_detail_targetId()} />
 						{/if}
 					</div>
 				{/if}
@@ -126,9 +133,9 @@
 					</p>
 				{/if}
 
-				<div class="flex items-center justify-between gap-4 border-t pt-4">
+				<div class={[row, 'border-t pt-4']}>
 					<span class="shrink-0 text-sm text-muted-foreground">{m.audit_detail_eventId()}</span>
-					<span class="font-mono text-xs break-all">{event.id}</span>
+					<EntityId value={event.id} label={m.audit_detail_eventId()} />
 				</div>
 			</div>
 		{/if}

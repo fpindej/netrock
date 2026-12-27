@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog';
 	import { Badge } from '#lib/components/ui/badge';
@@ -92,7 +93,7 @@
 	</Card.Header>
 	<Card.Content class="divide-y">
 		<InfoItem icon={Hash} label={m.admin_userDetail_userId()}>
-			<span class="font-mono text-xs">{user.id}</span>
+			<EntityId value={user.id} label={m.admin_userDetail_userId()} />
 		</InfoItem>
 
 		{#if piiMasked || user.username !== user.email}

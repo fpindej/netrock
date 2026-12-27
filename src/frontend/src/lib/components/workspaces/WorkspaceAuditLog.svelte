@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Pagination } from '#lib/components/admin';
@@ -39,6 +40,12 @@
 		['assistant.usage.first', m.workspace_audit_assistant_usage_first],
 		['assistant.usage.half', m.workspace_audit_assistant_usage_half],
 		['assistant.usage.exhausted', m.workspace_audit_assistant_usage_exhausted]
+	]);
+	const targetLabels = new Map<string, () => string>([
+		['Membership', m.workspace_audit_target_id],
+		['Role', m.entity_id_role],
+		['Invitation', m.workspace_audit_invitation_id],
+		['OwnershipTransfer', m.workspace_audit_transfer_id]
 	]);
 	function link(member: string | null, page = 1) {
 		return resolve(
@@ -86,9 +93,10 @@
 		{:else}
 			<ol class="divide-y text-sm">
 				{#each audit.items as row (row)}
+					{@const action = names.get(row.action)?.() ?? row.action}
 					<li class="flex flex-wrap justify-between gap-x-6 gap-y-1 py-3 first:pt-0 last:pb-0">
 						<div class="min-w-0">
-							<p class="font-medium wrap-anywhere">{names.get(row.action)?.() ?? row.action}</p>
+							<p class="font-medium wrap-anywhere">{action}</p>
 							<div class="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
 								{@render actor(row.actorMembershipId)}
 								{#if row.targetId && row.targetId !== row.actorMembershipId}
@@ -102,10 +110,31 @@
 												? m.workspace_audit_role({ id })
 												: row.targetType === 'Invitation'
 													? m.workspace_audit_invitation({ id })
-													: m.workspace_audit_transfer({ id })}
+													: row.targetType === 'OwnershipTransfer'
+														? m.workspace_audit_transfer({ id })
+														: m.audit_detail_targetId() + ' ' + id}
 										</span>
 									{/if}
 								{/if}
+								<details class="min-w-0 text-xs text-muted-foreground open:basis-full">
+									<summary
+										class="w-fit cursor-pointer rounded-sm py-1.5 hover:text-foreground pointer-coarse:py-3.5"
+									>
+										{m.workspace_audit_ids()} <span class="sr-only">· {action}</span>
+									</summary>
+									<div class="flex flex-wrap items-center gap-x-2">
+										{m.workspace_audit_actor_id()}
+										<EntityId label={m.workspace_audit_actor_id()} value={row.actorMembershipId} />
+									</div>
+									{#if row.targetId && row.targetType && row.targetId !== row.actorMembershipId}
+										{@const label =
+											targetLabels.get(row.targetType)?.() ?? m.audit_detail_targetId()}
+										<div class="flex flex-wrap items-center gap-x-2">
+											{label}
+											<EntityId {label} value={row.targetId} />
+										</div>
+									{/if}
+								</details>
 							</div>
 						</div>
 						<time datetime={row.occurredAt} class="text-xs text-muted-foreground tabular-nums">
