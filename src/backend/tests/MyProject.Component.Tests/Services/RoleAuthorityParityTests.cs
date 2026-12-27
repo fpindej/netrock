@@ -1,10 +1,11 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -25,13 +26,14 @@ using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
 
 /// <summary>
 /// Parity matrix pinning the single-tenant authority outcomes of these consumers of the role
-/// authority seam: access token claims, the <c>/users/me</c> permission list, role hierarchy
+/// authority seam: the claims restored onto a legacy or platform request principal, the <c>/users/me</c> permission list, role hierarchy
 /// allow/deny decisions and the permission escalation guard behind role set-permissions (the
 /// role-assignment escalation is pinned by the user role-assignment rows). Expected values are literals so
 /// any behaviour drift in the resolver or these consumers fails here. Role management
@@ -154,7 +156,7 @@ public class RoleAuthorityParityTests : IDisposable
         ["None"] = []
     };
 
-    #region Token claims
+    #region Request principal claims
 
     public static TheoryData<string, string[]> TokenPermissionCases => new()
     {
@@ -171,14 +173,13 @@ public class RoleAuthorityParityTests : IDisposable
 
     [Theory]
     [MemberData(nameof(TokenPermissionCases))]
-    public async Task AccessToken_PermissionClaims_MatchBaseline(string roleSet, string[] expected)
+    public async Task LegacyRequest_PermissionClaims_MatchBaseline(string roleSet, string[] expected)
     {
         var user = CreateUser(roleSet);
-        var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid(), TokenWindow()));
+        var principal = await RestoreAsync(user, RequestScopeKind.Legacy);
 
-        var permissions = token.Claims
+        var permissions = principal.Claims
             .Where(c => c.Type == AppPermissions.ClaimType)
             .Select(c => c.Value)
             .ToList();
@@ -196,15 +197,68 @@ public class RoleAuthorityParityTests : IDisposable
     [InlineData("PlatformOperator")]
     [InlineData("TenantPlatformClaims")]
     [InlineData("None")]
-    public async Task AccessToken_RoleClaims_MatchAssignedRoleNames(string roleSet)
+    public async Task LegacyRequest_RoleClaims_MatchAssignedRoleNames(string roleSet)
     {
         var user = CreateUser(roleSet);
-        var sut = CreateTokenProvider();
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid(), TokenWindow()));
+        var principal = await RestoreAsync(user, RequestScopeKind.Legacy);
 
-        var roles = token.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value);
+        var roles = principal.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value);
         Assert.Equal(RoleSets[roleSet].Order(StringComparer.Ordinal), roles.Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Superuser", true)]
+    [InlineData("Admin", false)]
+    [InlineData("User", false)]
+    [InlineData("Custom", false)]
+    [InlineData("AdminCustom", false)]
+    [InlineData("GrantsAllTenant", false)]
+    [InlineData("PlatformOperator", true)]
+    [InlineData("TenantPlatformClaims", false)]
+    [InlineData("None", false)]
+    public async Task PlatformRequest_SeesOnlyPlatformRolesAndExpandedPlatformPermissions(string roleSet, bool isOperator)
+    {
+        var user = CreateUser(roleSet);
+
+        var principal = await RestoreAsync(user, RequestScopeKind.Platform);
+
+        var roles = principal.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value);
+        var permissions = principal.Claims.Where(c => c.Type == AppPermissions.ClaimType).Select(c => c.Value);
+        Assert.Equal(isOperator ? RoleSets[roleSet] : [], roles);
+        Assert.Equal(isOperator ? AppPermissions.Platform.Order(StringComparer.Ordinal) : [],
+            permissions.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(AppPermissions.Wildcard, permissions);
+    }
+
+    [Fact]
+    public async Task PlatformRequest_CustomPlatformRole_DropsTenantScopePermissions()
+    {
+        var user = CreateUser("Custom");
+        var platform = SeedRole("Diagnostics", [AppPermissions.Jobs.View, AppPermissions.Users.ViewPii],
+            scope: RoleScope.Platform);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = user.Id, RoleId = platform.Id });
+        _dbContext.SaveChanges();
+
+        var principal = await RestoreAsync(user, RequestScopeKind.Platform);
+
+        Assert.Equal(["Diagnostics"], principal.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value));
+        Assert.Equal([AppPermissions.Jobs.View],
+            principal.Claims.Where(c => c.Type == AppPermissions.ClaimType).Select(c => c.Value));
+    }
+
+    [Theory]
+    [InlineData(RequestScopeKind.Public)]
+    [InlineData(RequestScopeKind.Account)]
+    [InlineData(RequestScopeKind.Workspace)]
+    [InlineData(null)]
+    public async Task OtherRequests_CarryNoAuthority_EvenForAnOperator(RequestScopeKind? kind)
+    {
+        var user = CreateUser("Superuser");
+
+        var principal = await RestoreAsync(user, kind);
+
+        Assert.DoesNotContain(principal.Claims, c => c.Type is ClaimTypes.Role or AppPermissions.ClaimType);
     }
 
     #endregion
@@ -370,7 +424,7 @@ public class RoleAuthorityParityTests : IDisposable
     #region Case collision
 
     [Fact]
-    public async Task AccessToken_RoleNameCollision_DoesNotLeakClaimsOfUnassignedRoles()
+    public async Task LegacyRequest_RoleNameCollision_DoesNotLeakClaimsOfUnassignedRoles()
     {
         // A role whose name differs only by case, and a same-named role (as a future tenant
         // would create), both carry authority the user does not hold. Only the assigned role's
@@ -378,11 +432,9 @@ public class RoleAuthorityParityTests : IDisposable
         var user = CreateUser("Custom");
         SeedRole(CustomRoleName.ToLowerInvariant(), grantsAll: true, scope: RoleScope.Platform);
         SeedRole(CustomRoleName, permissions: [AppPermissions.Users.Manage]);
-        var sut = CreateTokenProvider();
+        var principal = await RestoreAsync(user, RequestScopeKind.Legacy);
 
-        var token = new JwtSecurityTokenHandler().ReadJwtToken(await sut.GenerateAccessToken(user, Guid.NewGuid(), TokenWindow()));
-
-        var permissions = token.Claims.Where(c => c.Type == AppPermissions.ClaimType).Select(c => c.Value);
+        var permissions = principal.Claims.Where(c => c.Type == AppPermissions.ClaimType).Select(c => c.Value);
         Assert.Equal(CustomPermissions.Order(StringComparer.Ordinal), permissions.Order(StringComparer.Ordinal));
     }
 
@@ -882,13 +934,28 @@ public class RoleAuthorityParityTests : IDisposable
         return user;
     }
 
-    private JwtTokenProvider CreateTokenProvider() =>
-        new(new RoleAuthorityResolver(_dbContext), _authOptions);
-
-    private AccessTokenWindow TokenWindow()
+    /// <summary>
+    /// Restores the request principal of a validated token for an endpoint of the given scope (none when null).
+    /// The incoming principal also carries stale authority claims, which must never survive.
+    /// </summary>
+    private async Task<ClaimsPrincipal> RestoreAsync(ApplicationUser user, RequestScopeKind? kind)
     {
-        var now = _timeProvider.GetUtcNow();
-        return Assert.IsType<AccessTokenWindow>(AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), now.AddDays(1).UtcDateTime));
+        await using var services = new ServiceCollection()
+            .AddSingleton<IRoleAuthorityResolver>(new RoleAuthorityResolver(_dbContext))
+            .BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.SetEndpoint(new Endpoint(null,
+            kind is { } scope ? new EndpointMetadataCollection(new RequestScopeAttribute(scope)) : EndpointMetadataCollection.Empty,
+            "probe"));
+        var validated = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Role, "Stale"),
+            new Claim(AppPermissions.ClaimType, AppPermissions.Wildcard),
+            new Claim(AppPermissions.ClaimType, AppPermissions.Users.Manage)
+        ], "Bearer"));
+
+        return await RequestAuthority.RestoreAsync(context, validated, user.Id, "security_stamp");
     }
 
     private PermissionEscalationGuard CreateEscalationGuard() =>

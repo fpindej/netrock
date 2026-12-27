@@ -25,8 +25,8 @@ public class TenancyTests
         Assert.Equal([DispatcherTypeName], Callers(ScopeTypeName, "get_System"));
 
     [Fact]
-    public void SingleTenantScope_IsOnlySelectedByLegacyMiddlewareAndTokenIssuer() =>
-        Assert.Equal(new[] { MiddlewareTypeName, "MyProject.Infrastructure.Features.Authentication.Services.JwtTokenProvider" }
+    public void SingleTenantScope_IsOnlySelectedByLegacyMiddlewareAndRequestAuthority() =>
+        Assert.Equal(new[] { MiddlewareTypeName, "MyProject.Infrastructure.Features.Authentication.Services.RequestAuthority" }
             .Order(StringComparer.Ordinal), Callers(ScopeTypeName, "get_SingleTenant"));
 
     private const string ScopeTypeName = "MyProject.Application.Tenancy.TenantScope";

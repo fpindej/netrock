@@ -223,7 +223,9 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Reads the current account stamp and session together. Projecting scalars prevents a tracked account
     /// or session from masking a committed revocation on another replica. On success, records the validated values as
-    /// the request's <see cref="ValidatedSession"/>.
+    /// the request's <see cref="ValidatedSession"/> and replaces the principal with the identity claims and the
+    /// authority that <see cref="RequestAuthority"/> restores for the endpoint, so no authority claim in the token
+    /// is ever trusted.
     /// </summary>
     internal static async Task ValidateSessionAsync<TContext>(TokenValidatedContext context, string securityStampClaimType)
         where TContext : DbContext
@@ -274,6 +276,7 @@ public static class ServiceCollectionExtensions
         }
 
         context.HttpContext.Features.Set(new ValidatedSession(userId, sessionId, stampClaim));
+        context.Principal = await RequestAuthority.RestoreAsync(context.HttpContext, principal, userId, securityStampClaimType);
     }
 
     private static string? SingleClaimValue(ClaimsPrincipal principal, string type)

@@ -6,7 +6,7 @@ namespace MyProject.Application.Identity.Constants;
 /// Defines the atomic permission claim values used for fine-grained authorization.
 /// <para>
 /// Permissions are stored as <c>ClaimType = "permission"</c> in <c>AspNetRoleClaims</c>
-/// and embedded in the JWT. The <see cref="All"/> collection is discovered via reflection
+/// and never embedded in access tokens. The <see cref="All"/> collection is discovered via reflection
 /// so that adding a new <c>public const string</c> field is sufficient - no manual registration required.
 /// </para>
 /// <para>
@@ -16,15 +16,16 @@ namespace MyProject.Application.Identity.Constants;
 /// platform-scope roles.
 /// </para>
 /// <para>
-/// Platform-operator roles (platform scope with <c>GrantsAllPermissions</c>) receive a single
-/// <see cref="Wildcard"/> claim in the JWT instead of per-permission claims. The wildcard is
-/// evaluated by <c>PermissionEvaluator</c>.
+/// Authentication restores permission claims from the database for each request's declared scope.
+/// On single-installation (legacy) requests a platform-operator role (platform scope with
+/// <c>GrantsAllPermissions</c>) yields a single <see cref="Wildcard"/> claim, evaluated by
+/// <c>PermissionEvaluator</c>. Platform requests receive the platform permissions by name instead.
 /// </para>
 /// </summary>
 public static class AppPermissions
 {
     /// <summary>
-    /// The claim type used for permission claims in JWT tokens and role claims.
+    /// The claim type used for permission role claims and the request principal's restored permission claims.
     /// </summary>
     public const string ClaimType = "permission";
 
@@ -32,7 +33,8 @@ public static class AppPermissions
     /// The wildcard permission claim value that grants every permission.
     /// Defined on the outer class deliberately: <see cref="All"/> is discovered from nested
     /// types only, so the wildcard can never leak into the persisted permission catalog.
-    /// It is synthesized at token generation for platform-operator roles and is never stored as a role claim.
+    /// It is synthesized per legacy request for platform-operator roles and is never stored as a role claim
+    /// or issued in an access token.
     /// </summary>
     public const string Wildcard = "*";
 

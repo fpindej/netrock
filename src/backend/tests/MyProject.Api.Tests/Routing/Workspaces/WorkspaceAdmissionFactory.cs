@@ -104,7 +104,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     }
 
     /// <summary>Creates an account with a live session and returns its signed access token.</summary>
-    /// <param name="operatorRole">Gives the account a platform operator role, whose token carries the wildcard.</param>
+    /// <param name="operatorRole">Gives the account a platform operator role. The token itself carries no authority.</param>
     public async Task<(Guid UserId, Guid SessionId, string Token)> CreateAccountAsync(bool operatorRole = false)
     {
         var id = await CreateUserAsync(operatorRole);

@@ -20,7 +20,6 @@ using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
-using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
@@ -379,7 +378,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
         accessor.HttpContext.Returns(tab ?? _httpContext);
 
         return new TokenSessionService(
-            new JwtTokenProvider(new RoleAuthorityResolver(dbContext), authOptions),
+            new JwtTokenProvider(authOptions),
             _timeProvider,
             new CookieService(accessor),
             Substitute.For<HybridCache>(),

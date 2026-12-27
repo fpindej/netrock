@@ -1,3 +1,4 @@
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 
 namespace MyProject.Infrastructure.Identity.Services;
@@ -25,4 +26,14 @@ internal interface IRoleAuthorityResolver
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The user's effective authority in <paramref name="scope"/>.</returns>
     Task<UserAuthority> ResolveAsync(Guid userId, TenantScope scope, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves only the user's platform authority: the roles whose scope is <see cref="RoleScope.Platform"/>
+    /// and, of their effective grants, only platform-scope permissions. A platform-operator role yields every
+    /// platform-scope permission by name, never the wildcard. Tenant-scope roles contribute nothing.
+    /// </summary>
+    /// <param name="userId">The user whose platform authority to resolve.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The user's platform authority, or <see cref="UserAuthority.Empty"/> when they hold no platform role.</returns>
+    Task<UserAuthority> ResolvePlatformAsync(Guid userId, CancellationToken cancellationToken = default);
 }

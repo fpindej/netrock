@@ -163,8 +163,10 @@ public class AssistantPersonalKeySwitchTests : IClassFixture<WorkspaceAdmissionF
 
         Assert.Equal(HttpStatusCode.NoContent, (await SetAsync(admin, true)).StatusCode);
         Assert.Equal("Available", (await admin.GetFromJsonAsync<JsonElement>(AdminUrl)).GetProperty("availability").GetString());
-        var restored = Assert.Single((await owner.GetFromJsonAsync<JsonElement>(KeysUrl)).GetProperty("keys").EnumerateArray());
-        Assert.True(restored.GetProperty("usable").GetBoolean());
+        var restored = await owner.GetFromJsonAsync<JsonElement>(KeysUrl);
+        Assert.Equal(revision, Assert.Single(restored.GetProperty("keys").EnumerateArray()).GetProperty("revision").GetGuid());
+        // Listing is an account action, so it reports no permission-dependent capability even when the switch is on.
+        Assert.False(restored.GetProperty("allowed").GetBoolean());
 
         Assert.Equal(HttpStatusCode.NoContent, (await SetAsync(admin, false)).StatusCode);
         await _factory.WriteAsync(db => db.Remove(db.Set<IdentityUserRole<Guid>>().Single(r => r.UserId == account.UserId)));

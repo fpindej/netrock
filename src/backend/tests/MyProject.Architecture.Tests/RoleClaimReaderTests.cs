@@ -24,7 +24,7 @@ public class RoleClaimReaderTests
     [
         "MyProject.Infrastructure.Features.Admin.Extensions.RoleManagerExtensions.GetGrantedPermissionsAsync",
         "MyProject.Infrastructure.Features.Admin.Services.RoleCatalogReader.LoadAsync",
-        "MyProject.Infrastructure.Identity.Services.RoleAuthorityResolver.ResolveAsync"
+        "MyProject.Infrastructure.Identity.Services.RoleAuthorityResolver.LoadRolesAsync"
     ];
 
     private static readonly string[] WorkspaceReaders =

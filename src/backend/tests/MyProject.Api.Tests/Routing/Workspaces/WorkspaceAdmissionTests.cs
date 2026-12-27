@@ -465,9 +465,9 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         var op = await _factory.CreateAccountAsync(operatorRole: true);
         await _factory.JoinAsync(a.TenantId, op.UserId);
 
-        // Control: outside a workspace the same token passes both global checks through the wildcard.
+        // Control: an account action outside the workspace carries no global authority either, operator or not.
         using var client = Client(op.Token);
-        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Unresolved, null, true, true),
+        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Unresolved, null, false, false),
             await client.GetFromJsonAsync<WorkspaceProbe>(WorkspaceProbeController.ControlPath, Json));
 
         Assert.Equal(new WorkspaceProbe(TenantScopeKind.Tenant, a.TenantId, false, false), await ProbeAsync(op.Token, a.TenantId));

@@ -41,28 +41,7 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
             return UserAuthority.Empty;
         }
 
-        var roles = await dbContext.UserRoles
-            .AsNoTracking()
-            .Where(ur => ur.UserId == userId)
-            .Join(dbContext.Roles,
-                ur => ur.RoleId,
-                r => r.Id,
-                (_, r) => new
-                {
-                    r.Id,
-                    r.Name,
-                    r.Rank,
-                    r.Scope,
-                    r.GrantsAllPermissions,
-                    Permissions = dbContext.RoleClaims
-                        .Where(rc => rc.RoleId == r.Id
-                                     && rc.ClaimType == AppPermissions.ClaimType
-                                     && rc.ClaimValue != null)
-                        .Select(rc => rc.ClaimValue)
-                        .ToList()
-                })
-            .ToListAsync(cancellationToken);
-
+        var roles = await LoadRolesAsync(userId, platformOnly: false, cancellationToken);
         if (roles.Count == 0)
         {
             return UserAuthority.Empty;
@@ -70,7 +49,30 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
 
         var permissions = roles.Any(r => RoleAuthorityRules.IsPlatformOperatorRole(r.Scope, r.GrantsAllPermissions))
             ? UserAuthority.WildcardOnly
-            : roles.SelectMany(r => RolePermissionPolicy.Effective(r.Scope, r.Permissions))
+            : roles.SelectMany(r => r.Permissions).ToFrozenSet(StringComparer.Ordinal);
+
+        return new UserAuthority(
+            RoleIds: roles.Select(r => r.Id).ToList(),
+            RoleNames: roles.Select(r => r.Name).OfType<string>().ToList(),
+            HierarchyRank: roles.Max(r => r.Rank),
+            Permissions: permissions);
+    }
+
+    /// <inheritdoc />
+    public async Task<UserAuthority> ResolvePlatformAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var roles = await LoadRolesAsync(userId, platformOnly: true, cancellationToken);
+        if (roles.Count == 0)
+        {
+            return UserAuthority.Empty;
+        }
+
+        // Expand the operator role by name, so no wildcard reaches a platform request and a tenant-scope
+        // permission held through a platform role never authorizes there.
+        var permissions = roles.Any(r => RoleAuthorityRules.IsPlatformOperatorRole(r.Scope, r.GrantsAllPermissions))
+            ? PlatformPermissions
+            : roles.SelectMany(r => r.Permissions)
+                .Where(PlatformPermissions.Contains)
                 .ToFrozenSet(StringComparer.Ordinal);
 
         return new UserAuthority(
@@ -79,4 +81,44 @@ internal sealed class RoleAuthorityResolver(MyProjectDbContext dbContext) : IRol
             HierarchyRank: roles.Max(r => r.Rank),
             Permissions: permissions);
     }
+
+    private static readonly FrozenSet<string> PlatformPermissions =
+        AppPermissions.Platform.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Loads the held roles in one query, matched by role id, with only their effective stored permissions
+    /// (<see cref="RolePermissionPolicy.Effective"/>).
+    /// </summary>
+    private async Task<List<HeldRole>> LoadRolesAsync(Guid userId, bool platformOnly, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.UserRoles
+            .AsNoTracking()
+            .Where(ur => ur.UserId == userId)
+            .Join(dbContext.Roles,
+                ur => ur.RoleId,
+                r => r.Id,
+                (_, r) => r)
+            .Where(r => !platformOnly || r.Scope == RoleScope.Platform)
+            .Select(r => new
+            {
+                r.Id,
+                r.Name,
+                r.Rank,
+                r.Scope,
+                r.GrantsAllPermissions,
+                Permissions = dbContext.RoleClaims
+                    .Where(rc => rc.RoleId == r.Id
+                                 && rc.ClaimType == AppPermissions.ClaimType
+                                 && rc.ClaimValue != null)
+                    .Select(rc => rc.ClaimValue)
+                    .ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(r => new HeldRole(r.Id, r.Name, r.Rank, r.Scope, r.GrantsAllPermissions,
+            RolePermissionPolicy.Effective(r.Scope, r.Permissions))).ToList();
+    }
+
+    private sealed record HeldRole(Guid Id, string? Name, int Rank, RoleScope Scope, bool GrantsAllPermissions,
+        IReadOnlyList<string> Permissions);
 }

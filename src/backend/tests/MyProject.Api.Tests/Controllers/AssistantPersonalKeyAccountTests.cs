@@ -32,7 +32,8 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
         var (ownerId, token) = await CreateKeyOwnerAsync();
         using var owner = SignedIn(host, token);
         var revision = await SaveAsync(owner, Guid.Empty);
-        Assert.True(Assert.Single(await KeysAsync(owner)).GetProperty("usable").GetBoolean());
+        // Listing is an account action, so it carries no global permission even while the owner holds the grant.
+        Assert.False(Assert.Single(await KeysAsync(owner)).GetProperty("usable").GetBoolean());
 
         // Lose every grant. The account has no workspace membership.
         await factory.WriteAsync(db => db.Remove(db.Set<IdentityUserRole<Guid>>().Single(r => r.UserId == ownerId)));

@@ -1837,6 +1837,12 @@ public class AdminServiceTests : IDisposable
             ResolvedUserIds.Add(userId);
             return inner.ResolveAsync(userId, scope, cancellationToken);
         }
+
+        public Task<UserAuthority> ResolvePlatformAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            ResolvedUserIds.Add(userId);
+            return inner.ResolvePlatformAsync(userId, cancellationToken);
+        }
     }
 
     #endregion

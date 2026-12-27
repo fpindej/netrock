@@ -14,7 +14,8 @@ namespace MyProject.Application.Identity;
 /// escalation guard, the role management authority rule, the user assignment rule and the user
 /// role-assignment read model. The permissions a user holds are
 /// resolved from their roles per tenant scope by <c>IRoleAuthorityResolver</c> (Infrastructure):
-/// the access token carries that set for <see cref="HasPermission"/>, and the callers of
+/// authentication restores that set onto the request principal for <see cref="HasPermission"/>
+/// on legacy and platform requests only (never from token claims), and the callers of
 /// <see cref="HoldsAll"/> pass it in directly.
 /// </para>
 /// <para>
