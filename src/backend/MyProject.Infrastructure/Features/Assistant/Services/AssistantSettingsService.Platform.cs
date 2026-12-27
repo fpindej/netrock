@@ -61,12 +61,7 @@ internal sealed partial class AssistantSettingsService
                 return false;
             }
 
-            // The same usage milestones as every other deployment reservation, committed with the counters.
-            var total = reservation.DeploymentRequests;
-            if (total == 1 || total == row.DeploymentLimit / 2 || total == row.DeploymentLimit)
-            {
-                await AppendUsageMilestoneAsync(reservation.Day, total, token);
-            }
+            await AppendDeploymentMilestoneAsync(reservation, row.DeploymentLimit, token);
 
             name = provider;
             revision = row.ConnectionRevision;
@@ -104,9 +99,17 @@ internal sealed partial class AssistantSettingsService
         return Result.Success();
     }
 
-    private async Task AppendUsageMilestoneAsync(DateOnly day, int requests, CancellationToken ct)
+    // Both member traffic and operator tests contribute to the same budget. Commit only aggregate
+    // deployment milestones in the reservation transaction, without identifying a member or workspace.
+    private async Task AppendDeploymentMilestoneAsync(AssistantReservation reservation, int limit, CancellationToken ct)
     {
-        var metadata = JsonSerializer.Serialize(new { day, requests, authorityScope = AuditAuthorityScopes.Platform });
+        var requests = reservation.DeploymentRequests;
+        if (requests != 1 && requests != limit / 2 && requests != limit)
+        {
+            return;
+        }
+
+        var metadata = JsonSerializer.Serialize(new { day = reservation.Day, requests, authorityScope = AuditAuthorityScopes.Platform });
         var inserted = await dbContext.Database.ExecuteSqlAsync($"""
             INSERT INTO audit."AuditEvents" ("Id", "Action", "Metadata", "CreatedAt")
             VALUES ({Guid.NewGuid()}, {AuditActions.AssistantUsage}, {metadata}::jsonb, {timeProvider.GetUtcNow().UtcDateTime})

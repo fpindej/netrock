@@ -62,6 +62,8 @@ internal sealed partial class AssistantSettingsService
                 return false;
             }
 
+            await AppendDeploymentMilestoneAsync(reservation, limits.Deployment, token);
+
             // Milestones disclose no provider, payer, question or other workspace's activity.
             var count = reservation.WorkspaceRequests;
             var milestone = count == limits.Workspace ? "exhausted" : count == 1 ? "first"

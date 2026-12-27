@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -83,6 +84,42 @@ public sealed class AssistantConnectionTestApiTests(WorkspaceAdmissionFactory fa
         Assert.Equal(HttpStatusCode.NoContent, (await operatorClient.PostAsync(Path, null)).StatusCode);
         Assert.Equal(2, provider.ReceivedCalls().Count());
         Assert.Equal(new Dictionary<Guid, int> { [Guid.Empty] = 2, [manager.UserId] = 1, [superuser.UserId] = 1 }, await CountersAsync(verify));
+    }
+
+    [PostgresFact]
+    public async Task MemberRequests_AcrossWorkspaces_RecordOnlyAggregateDeploymentMilestones()
+    {
+        await ResetAsync(userLimit: 4, deploymentLimit: 4);
+        var (provider, host) = Host();
+        await using var _ = host;
+        var account = await factory.CreateAccountAsync();
+        using var client = Client(host, account.Token);
+        for (var index = 0; index < 2; index++)
+        {
+            var workspace = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use);
+            var member = await factory.JoinAsync(workspace.TenantId, account.UserId, workspace.RoleId);
+            var path = $"/api/v1/t/{workspace.TenantId}/assistant/help";
+            var request = new { question = Question, locale = "en", provider = "Default", model = "basic", expectedMembershipId = member };
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(path, request)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(path, request)).StatusCode);
+            // First the per-workspace ceiling, then the deployment budget. Neither refusal writes a receipt.
+            await ProblemDetailsAssert.HasCodeAsync(await client.PostAsJsonAsync(path, request), 400, "assistant_quota_exceeded");
+        }
+
+        Assert.Equal(4, provider.ReceivedCalls().Count());
+        await using var verify = factory.CreateAdminContext();
+        var events = await UsageEventsAsync(verify);
+        var counts = new List<int>();
+        foreach (var (actor, metadata) in events)
+        {
+            Assert.Null(actor);
+            using var json = JsonDocument.Parse(metadata);
+            var root = json.RootElement;
+            Assert.Equal(["authorityScope", "day", "requests"], root.EnumerateObject().Select(p => p.Name).Order());
+            Assert.Equal("platform", root.GetProperty("authorityScope").GetString());
+            counts.Add(root.GetProperty("requests").GetInt32());
+        }
+        Assert.Equal([1, 2, 4], counts.Order());
     }
 
     [PostgresFact]
