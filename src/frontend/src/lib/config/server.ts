@@ -5,8 +5,25 @@ import {
 	ALLOWED_ORIGINS
 } from '$app/env/private';
 
+/** The proxy appends its own path and query. Never echo configuration values in startup errors. */
+function apiBase(value: string | undefined) {
+	if (!value) return 'http://localhost:{INIT_API_PORT}';
+	const url = URL.parse(value);
+	if (
+		!url ||
+		!/^https?:\/\//i.test(value) ||
+		url.username ||
+		url.password ||
+		value.includes('?') ||
+		value.includes('#')
+	) {
+		throw new Error('API_URL must be an HTTP(S) base URL without credentials, query or fragment');
+	}
+	return url.href.replace(/\/+$/, '');
+}
+
 export const SERVER_CONFIG = {
-	API_URL: API_URL || 'http://localhost:{INIT_API_PORT}',
+	API_URL: apiBase(API_URL),
 	/** Cloudflare Turnstile site key - read at runtime so a single image works across environments. */
 	TURNSTILE_SITE_KEY: TURNSTILE_SITE_KEY || PUBLIC_TURNSTILE_SITE_KEY || '',
 	/**
@@ -20,12 +37,3 @@ export const SERVER_CONFIG = {
 			.map((o) => o.trim())
 			.filter(Boolean) ?? []
 };
-
-/** Validate API_URL is a well-formed URL at startup (only when explicitly set). */
-if (API_URL) {
-	try {
-		new URL(SERVER_CONFIG.API_URL);
-	} catch {
-		throw new Error(`Invalid API_URL: "${SERVER_CONFIG.API_URL}" is not a valid URL`);
-	}
-}

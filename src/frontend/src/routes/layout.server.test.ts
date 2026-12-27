@@ -9,8 +9,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MOCK_USER, createMockLoadEvent, createMockCookies } from '../test-utils';
 
-vi.mock('$app/env', () => ({ browser: false, dev: false }));
-vi.mock('#lib/config/server.ts', () => ({ SERVER_CONFIG: { API_URL: '' } }));
+const environment = vi.hoisted(() => ({ browser: false, dev: false }));
+vi.mock('$app/env', () => environment);
+vi.mock('#lib/config/server.ts', () => ({
+	SERVER_CONFIG: { API_URL: 'https://internal.test/private-prefix' }
+}));
 
 /** Mock getUser - we test its behavior separately in auth.test.ts. */
 const mockGetUser = vi.fn();
@@ -44,6 +47,19 @@ async function loadResult(event: LoadEvent) {
 }
 
 describe('root layout server load', () => {
+	it.each([
+		[false, undefined],
+		[true, 'https://internal.test']
+	] as const)('limits API details in layout data (dev=%s)', async (dev, expected) => {
+		environment.dev = dev;
+		try {
+			mockGetUser.mockResolvedValueOnce({ user: null, error: null });
+			expect((await loadResult(mockLoadEvent())).apiUrl).toBe(expected);
+		} finally {
+			environment.dev = false;
+		}
+	});
+
 	it('no refresh cookie - hadSession is false', async () => {
 		mockGetUser.mockResolvedValueOnce({ user: null, error: null });
 
