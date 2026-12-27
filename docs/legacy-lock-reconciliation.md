@@ -4,7 +4,7 @@ In v2.6.3, automatic sign-in throttling and administrative locks share the same 
 
 ## Before you start
 
-- The schema upgrade that adds `auth."AdministrativeLocks"` is applied and the table is empty.
+- The schema upgrade that adds `auth."AdministrativeLocks"` and `auth."OwnershipRevocations"` is applied. Both tables start empty. Complete this step before assigning workspace owners.
 - Stop the application and all jobs, then disconnect every other database client. Without `pg_read_all_stats`, the script treats hidden connections as clients. Retry after background workers disconnect.
 - Before exporting, wait for the longer of the configured access token lifetime and automatic lockout interval, including any clock skew allowance. Verify that at least one confirmed platform operator without a pending invitation can sign in once the maintenance window ends.
 - Keep the original pre-upgrade backup and take a second backup before reconciliation.
@@ -50,7 +50,7 @@ Both scripts stop if row security would filter the results. Reconciliation runs 
 | A locked login without a row | Incomplete decision set |
 | Unknown account, different lockout end, or a lock that has expired | Regenerate the worklist and review the stale decision again |
 | `administrative` where lockout is disabled | The legacy account settings contradict the decision |
-| Existing rows in `auth."AdministrativeLocks"` that are not exactly this file's earlier imports, or receipts of an earlier run without their rows | Drift since the last run |
+| Existing rows in either incident table that are not exactly this file's earlier imports, or receipts of an earlier run without their rows | Drift since the last run |
 | Administrative decisions that would leave no eligible platform operator after the upgrade | At least one confirmed platform operator without a pending invitation must have no effective lockout, even a temporary one |
 | Live credentials without explicit revocation, other connected clients, an unexpected table shape, or an option other than `on` or `off` | Preconditions |
 
@@ -62,7 +62,7 @@ Running it again with the same file, after a successful apply and before anythin
 
 ## What it writes
 
-For each `administrative` decision, one `audit."AuditEvents"` row and one `auth."AdministrativeLocks"` row with `"LockId"` equal to the event's `"Id"`. The event has action `AdminLockUser`, target type `User`, the login as target, no actor, the import time as `CreatedAt` (not the unknown original lock time), and metadata `{"source": "legacy-lock-reconciliation v1", "lockoutEnd": "<observed lockout end>"}`. Only `revoke_sessions=on` changes existing rows. It sets `RefreshTokens.Invalidated`, `Sessions.RevokedAt` and `TwoFactorChallenges.Used` on live credentials. A failure during import rolls these updates back too.
+For each `administrative` decision, one `audit."AuditEvents"` row, one `auth."AdministrativeLocks"` row and one `auth."OwnershipRevocations"` row. Both incident rows use the event ID as `LockId`. The ownership revocation survives unlock. The event has action `AdminLockUser`, target type `User`, the login as target, no actor, the import time as `CreatedAt` (not the unknown original lock time), and metadata `{"source": "legacy-lock-reconciliation v1", "lockoutEnd": "<observed lockout end>"}`. Only `revoke_sessions=on` changes existing rows. It sets `RefreshTokens.Invalidated`, `Sessions.RevokedAt` and `TwoFactorChallenges.Used` on live credentials. A failure during import rolls these updates back too.
 
 ## Verification
 

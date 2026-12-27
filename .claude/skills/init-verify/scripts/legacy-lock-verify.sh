@@ -146,7 +146,7 @@ reconcile "$DB" "$D/valid.csv" -v apply=on
 { [ "$RC" = 0 ] && grep -q 'applied' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'apply'; }
 AFTER=$(fingerprint "$DB")
 CHANGED=$({ diff <(echo "$BEFORE") <(echo "$AFTER") || true; } | sed -n 's/^> //p' | cut -d' ' -f1 | paste -sd' ' -)
-[ "$CHANGED" = 'audit.AuditEvents auth.AdministrativeLocks' ] || fail "apply changed: $CHANGED"
+[ "$CHANGED" = 'audit.AuditEvents auth.AdministrativeLocks auth.OwnershipRevocations' ] || fail "apply changed: $CHANGED"
 [ "$(q "$DB" "SELECT count(*) FROM audit.\"AuditEvents\"")" = 3 ] || fail 'expected one new audit event'
 [ "$(q "$DB" "$OLD_AUDIT")" = "$OLD_AUDIT_HASH" ] || fail 'existing audit events changed'
 RECEIPT=$(q "$DB" "SELECT l.\"UserId\" || ' ' || e.\"Action\" || ' ' || e.\"TargetEntityType\" || ' ' || (e.\"TargetEntityId\" = l.\"UserId\")
@@ -155,7 +155,7 @@ RECEIPT=$(q "$DB" "SELECT l.\"UserId\" || ' ' || e.\"Action\" || ' ' || e.\"Targ
 [ "$RECEIPT" = "${U}207 AdminLockUser User true true legacy-lock-reconciliation v1 9999-12-31 23:59:59+00" ] ||
     fail "unexpected receipt: $RECEIPT"
 LOCK_ID=$(q "$DB" 'SELECT "LockId" FROM auth."AdministrativeLocks"')
-echo "ok: one lock for 207 with a fresh receipt ($LOCK_ID); only AuditEvents (+1) and AdministrativeLocks changed"
+echo "ok: one lock for 207 with a fresh receipt ($LOCK_ID); only the receipt, active lock and ownership revocation changed"
 
 reconcile "$DB" "$D/valid.csv" -v apply=on
 { [ "$RC" = 0 ] && grep -q "present .*$LOCK_ID" "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'clean repeat'; }
@@ -197,6 +197,17 @@ q postgres "CREATE DATABASE c_drift TEMPLATE $APPLIED" >/dev/null
 DB=c_drift
 setup "$DB" -c 'DELETE FROM auth."AdministrativeLocks"'
 rejects 'receipt without its lock' "$D/valid.csv" 'receipts from an earlier run exist'
+
+q postgres "CREATE DATABASE c_revocation TEMPLATE $APPLIED" >/dev/null
+DB=c_revocation
+setup "$DB" -c 'DELETE FROM auth."OwnershipRevocations"'
+rejects 'missing ownership revocation on replay' "$D/valid.csv" 'post-check failed' -v apply=on
+fresh
+setup "$DB" -c 'ALTER TABLE auth."OwnershipRevocations" ADD CONSTRAINT reject_marker CHECK (false)'
+rejects 'marker failure rolls back lock and receipt' "$D/valid.csv" 'reject_marker' -v apply=on
+fresh
+setup "$DB" -c 'ALTER TABLE auth."OwnershipRevocations" ADD COLUMN "Note" text'
+rejects 'unexpected ownership revocation shape' "$D/valid.csv" 'does not have the expected shape'
 
 step 'Rejected decisions'
 fresh; grep -v "^${U}210," "$D/valid.csv" >"$D/missing.csv"

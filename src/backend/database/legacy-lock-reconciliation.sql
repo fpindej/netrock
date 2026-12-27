@@ -2,7 +2,7 @@
 --
 -- Before #600, auth."Users"."LockoutEnd" recorded both automatic sign-in throttling and administrator locks. This file
 -- turns an operator's explicit decision for each currently locked login into the explicit administrative lock state:
--- an auth."AdministrativeLocks" row whose "LockId" is a new audit."AuditEvents" receipt. Run it once the schema is
+-- a lock and ownership revocation sharing one new audit receipt. Run it once the schema is
 -- upgraded, while the application is stopped, as the database owner, with the
 -- decisions from legacy-lock-worklist.sql on standard input:
 --
@@ -15,11 +15,11 @@
 -- to invalidate live credentials atomically with the import. Otherwise live credentials stop the run.
 --
 -- Everything runs in one transaction that rolls back unless every check passes and apply is on. The checks: no other
--- client is connected to the database; auth."AdministrativeLocks" has the expected shape; every row is complete, valid
+-- client is connected to the database; both incident tables have the expected shape; every row is complete, valid
 -- and unique; the decisions cover exactly the logins locked now, with the observed lockout end; administrative only
 -- where lockout is enabled; no live refresh token, session or two-factor challenge exists; and at least one
--- eligible platform operator remains outside the administrative set. The only accepted prior states are an
--- empty auth."AdministrativeLocks" with no receipt from this file (import), or exactly the administrative set with its
+-- eligible platform operator remains outside the administrative set. The only accepted prior states are two
+-- empty incident tables with no receipt from this file (import), or exactly the administrative set with its
 -- matching receipts (clean repeat, changes nothing). Anything else is drift and stops the run.
 
 \set ON_ERROR_STOP on
@@ -43,7 +43,7 @@ SET LOCAL DateStyle = 'ISO, YMD';
 SET LOCAL row_security = off;
 
 -- Writers wait or fail here; readers can continue.
-LOCK TABLE auth."AdministrativeLocks", auth."Users", auth."Roles", auth."UserRoles", auth."RefreshTokens", auth."Sessions",
+LOCK TABLE auth."AdministrativeLocks", auth."OwnershipRevocations", auth."Users", auth."Roles", auth."UserRoles", auth."RefreshTokens", auth."Sessions",
     auth."TwoFactorChallenges", audit."AuditEvents" IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TEMP TABLE legacy_lock_input (line bigint GENERATED ALWAYS AS IDENTITY, user_id text, lockout_end text,
@@ -57,7 +57,7 @@ DO $$
 DECLARE
     marker CONSTANT text := 'legacy-lock-reconciliation v1';
     t CONSTANT timestamptz := transaction_timestamp();
-    locks CONSTANT oid := 'auth."AdministrativeLocks"'::regclass;
+    locks regclass;
     users CONSTANT oid := 'auth."Users"'::regclass;
     bad text;
     existing int;
@@ -85,28 +85,30 @@ BEGIN
     END IF;
 
     -- Shape: exactly "UserId" uuid primary key referencing auth."Users"("Id") on delete cascade, "LockId" uuid unique.
-    IF (SELECT string_agg(a.attname || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull, ', '
-                          ORDER BY a.attname)
-        FROM pg_catalog.pg_attribute a WHERE a.attrelid = locks AND a.attnum > 0 AND NOT a.attisdropped)
-           IS DISTINCT FROM 'LockId uuid true, UserId uuid true'
-       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = locks AND c.contype = 'p'
-                      AND c.conkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'UserId')])
-       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid = locks AND i.indisunique AND i.indisvalid
-                      AND i.indpred IS NULL AND i.indexprs IS NULL
-                      AND i.indnatts = 1
-                      AND i.indkey[0] = (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'LockId'))
-       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = locks AND c.contype = 'f'
-                      AND c.convalidated AND c.confrelid = users AND c.confdeltype = 'c'
-                      AND c.conkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'UserId')]
-                      AND c.confkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = users AND attname = 'Id')])
-       OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = locks AND c.contype = 'f'
-                      AND c.convalidated AND c.confrelid = audit_events AND c.confdeltype = 'r'
-                      AND c.conkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'LockId')]
-                      AND c.confkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = audit_events AND attname = 'Id')])
-    THEN
-        RAISE EXCEPTION 'legacy lock reconciliation: auth."AdministrativeLocks" does not have the expected shape.'
-            USING ERRCODE = 'object_not_in_prerequisite_state';
-    END IF;
+    FOREACH locks IN ARRAY ARRAY['auth."AdministrativeLocks"'::regclass, 'auth."OwnershipRevocations"'::regclass] LOOP
+        IF (SELECT string_agg(a.attname || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod) || ' ' || a.attnotnull, ', '
+                              ORDER BY a.attname)
+            FROM pg_catalog.pg_attribute a WHERE a.attrelid = locks AND a.attnum > 0 AND NOT a.attisdropped)
+               IS DISTINCT FROM 'LockId uuid true, UserId uuid true'
+           OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = locks AND c.contype = 'p'
+                          AND c.conkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'UserId')])
+           OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_index i WHERE i.indrelid = locks AND i.indisunique AND i.indisvalid
+                          AND i.indpred IS NULL AND i.indexprs IS NULL
+                          AND i.indnatts = 1
+                          AND i.indkey[0] = (SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'LockId'))
+           OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = locks AND c.contype = 'f'
+                          AND c.convalidated AND c.confrelid = users AND c.confdeltype = 'c'
+                          AND c.conkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'UserId')]
+                          AND c.confkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = users AND attname = 'Id')])
+           OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c WHERE c.conrelid = locks AND c.contype = 'f'
+                          AND c.convalidated AND c.confrelid = audit_events AND c.confdeltype = 'r'
+                          AND c.conkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = locks AND attname = 'LockId')]
+                          AND c.confkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid = audit_events AND attname = 'Id')])
+        THEN
+            RAISE EXCEPTION 'legacy lock reconciliation: % does not have the expected shape.', locks
+                USING ERRCODE = 'object_not_in_prerequisite_state';
+        END IF;
+    END LOOP;
 
     -- Complete and valid rows.
     SELECT string_agg(r.line::text, ', ' ORDER BY r.line) INTO bad FROM legacy_lock_input r
@@ -215,7 +217,16 @@ BEGIN
     INSERT INTO auth."AdministrativeLocks" ("UserId", "LockId")
     SELECT p.user_id, p.lock_id FROM legacy_lock_plan p WHERE p.outcome = 'import';
 
-    IF (SELECT count(*) FROM auth."AdministrativeLocks") <> admin_count THEN
+    INSERT INTO auth."OwnershipRevocations" ("UserId", "LockId")
+    SELECT p.user_id, p.lock_id FROM legacy_lock_plan p WHERE p.outcome = 'import';
+
+    -- Verify exact pairs on both import and replay. Never repair a missing marker silently.
+    IF (SELECT count(*) FROM auth."AdministrativeLocks") <> admin_count
+       OR (SELECT count(*) FROM auth."OwnershipRevocations") <> admin_count
+       OR (SELECT count(*) FROM legacy_lock_plan p
+           JOIN auth."AdministrativeLocks" l ON l."UserId" = p.user_id AND l."LockId" = p.lock_id
+           JOIN auth."OwnershipRevocations" r ON r."UserId" = l."UserId" AND r."LockId" = l."LockId"
+           WHERE p.decision = 'administrative') <> admin_count THEN
         RAISE EXCEPTION 'legacy lock reconciliation: post-check failed.' USING ERRCODE = 'internal_error';
     END IF;
 END
