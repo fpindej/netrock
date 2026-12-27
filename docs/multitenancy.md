@@ -4,50 +4,21 @@
 
 Issue numbers in this document (such as #590) refer to the NETrock template's issue tracker.
 
-**TL;DR**
-- Status: single tenant today.
-- Built: role and permission scopes, the authority resolver and tenant scope seam, the platform operator (Superuser) and its lockout guard.
-- Planned under #590. See the [workspace design](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
-- Upgrading a project made from v1.3.0? See [Upgrading an Existing Project](#upgrading-an-existing-project).
+## Deployment status
 
-**Building features today:** Classify [every HTTP action](#request-scopes). Workspace selection is still unavailable (#593). Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start; see [Role and permission scope](security.md#role-and-permission-scope) and the [`/add-permission`](../.claude/skills/add-permission/SKILL.md) skill.
+The release branch includes workspace routes, an account switcher, verified invitations, member and role administration, ownership transfer and operator suspension and recovery. The legacy single-installation API still combines permissions. Startup refuses an activated workspace installation until the remaining [release gates](#roadmap) are satisfied. Keep this build out of production.
 
-What is built today and what is planned under epic #590 (dashed = planned).
+Classify [every HTTP action](#request-scopes). Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start. See [permission scopes](security.md#role-and-permission-scope), [workspace boundaries](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
 
-```mermaid
-flowchart LR
-    subgraph built["Built today (single tenant)"]
-        direction TB
-        B1["Role and permission scopes"]
-        B2["Authority resolver + TenantScope"]
-        B3["Superuser platform operator<br/>+ lockout guard"]
-        B4["Audited platform actions<br/>+ actor tags on logs"]
-        B1 ~~~ B2 ~~~ B3 ~~~ B4
-    end
-    subgraph next["Planned: epic #590, roughly in order"]
-        direction TB
-        P1["#826, #596 to #598, #601: foundations"]
-        P2["#591, #600, #828: data and recovery"]
-        P3["#592, #593: requests and sessions"]
-        P4["#594, #595, #602, #827: administration"]
-        P5["#599, #829, #831: related services"]
-        P6["#830, #832: client and activation"]
-        P1 --> P2 --> P3 --> P4 --> P5 --> P6
-    end
-    built -->|"foundation for"| next
-    classDef planned stroke-dasharray: 5 5
-    class P1,P2,P3,P4,P5,P6 planned
-```
-
-Details: [What Is in Place](#what-is-in-place) and the [Roadmap](#roadmap). The planned order is approximate, not a strict dependency chain.
+For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an-existing-project).
 
 ## Direction
 
 | Topic | Decision |
 |---|---|
-| Isolation | One shared database. Tenant-owned rows get a `TenantId` column, filtered by EF Core named query filters |
+| Isolation | One shared database. Workspace-owned records use explicit workspace keys and PostgreSQL row security. Bind scope inside a transaction with the restricted runtime login |
 | Identity | One global account per person, with a membership in each tenant it belongs to. Roles are assigned on the membership |
-| Platform operator | The seeded `Superuser` role: platform scope, grants all permissions, sits outside every tenant. Acting inside a tenant only through an explicit, audited elevation is planned (#602) |
+| Platform operator | The seeded `Superuser` role grants platform authority only on scoped routes. Workspace access requires a separate membership. Audited elevation is tracked in #602 |
 | Role ownership | Account data stays global. Each workspace has its own role copies and membership grants |
 
 ## Request scopes
