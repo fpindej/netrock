@@ -41,6 +41,9 @@
               CopyToOutputDirectory="PreserveNewest" />
         <None Include="../../database/workspace-assistant-history-row-security.sql" Link="Postgres/workspace-assistant-history-row-security.sql"
               CopyToOutputDirectory="PreserveNewest" />
+        <!-- Read only to pin the receipt marker the offline history conversion accepts. -->
+        <None Include="../../database/workspace-cutover.sql" Link="Postgres/workspace-cutover.sql"
+              CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

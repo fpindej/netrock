@@ -148,3 +148,17 @@ The legacy chat route still consumes only deployment and account budgets and mus
 2. Report counts, removed admin operations, token contract changes and permission differences in a dry run. Verify external clients have migrated. Verify restore from backups including protected key material. Stop writers, drain queues and inspect delayed retries. Reject legacy envelopes without scope. Repeat the inventory under maintenance.
 3. Backfill, verify access and enforce constraints before enabling scoped traffic. Invalidate old access and refresh sessions. Reject mixed software versions. Keep the installation offline on failure. Restore the consistent backup and old version before reopening. After new writes, reconcile them before any rollback.
 4. Verify the [isolation matrix](tenant-isolation-tests.md), migration drift, query plans, all client contracts and independent integrated review. Publish compatibility notes and recovery instructions. Track progress on [the project board](https://github.com/users/fpindej/projects/5).
+
+### Moving saved assistant conversations
+
+This optional maintenance step runs **after the reviewed workspace cutover commits and before starting any API or worker**. Keep the default workspace pending. Use the original application schema, the schema owner connection, the original `Assistant:EncryptionKey` and the existing `Assistant:History:RetentionDays`. Keep the JSON outside the application and web roots in a private directory. It contains account and membership identifiers. Restrict its directory ACL on Windows.
+
+```sh
+dotnet MyProject.WebApi.dll --workspace-history review /private/upgrade/history.json
+# Review the membership mappings, counts, quarantined accounts and any refusals.
+dotnet MyProject.WebApi.dll --workspace-history apply /private/upgrade/history.json
+```
+
+Review runs the move and verification inside a transaction, then rolls back. Apply requires a successful review less than an hour old with the same retention setting, membership mappings and source fingerprint. Use a new file for each review. If the command loses its connection, review again to check the committed state before proceeding.
+
+For an eligible member, the command preserves conversation IDs, order, timestamps and exchanges, binds the encrypted content to the receiving membership and removes the old rows in the same commit. It never gives operators or unverified accounts a membership. Their conversations and expired conversations remain in legacy storage subject to retention. Keep the protected backup until the move and application access have been verified. A refusal requires investigation before activation. Never assign a conversation by matching a display name or email address.
