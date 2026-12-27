@@ -14,9 +14,9 @@
 -- tables. Only policies marked with this version may be replaced. A name collision stops the installation.
 -- Additional restrictive policies stay in place.
 --
--- Scope: a transaction sets exactly one of app.tenant_id (workspace work) or app.account_id (account work) with
--- set_config(..., true). Every permissive policy requires that its own setting is the only one set, so neither or
--- both settings hide every row.
+-- Scope: a transaction sets one of app.tenant_id, app.account_id or app.platform_directory with
+-- set_config(..., true). Missing and competing scopes hide all rows. The third scope is only for
+-- operator reads of workspace and offer metadata inside a read-only transaction.
 
 BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -66,6 +66,7 @@ BEGIN
         ORDER BY c.relname, p.polname
     LOOP
         IF (installed.relname::text, installed.polname::text) IN (
+            ('Workspaces', 'platform_catalog'), ('WorkspaceOwnerOffers', 'platform_catalog'),
             ('Workspaces', 'tenant_scope'), ('Workspaces', 'account_member'),
             ('WorkspaceMemberships', 'tenant_scope'), ('WorkspaceMemberships', 'account_read'),
             ('WorkspaceMemberships', 'account_lock'), ('WorkspaceMemberships', 'account_leave'),
@@ -92,32 +93,40 @@ ALTER TABLE auth."Workspaces" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."Workspaces" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON auth."Workspaces"
     USING ("Id" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                            AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                        THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END)
     WITH CHECK ("Id" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                 AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 CREATE POLICY account_member ON auth."Workspaces" FOR SELECT
     USING (EXISTS (SELECT 1 FROM auth."WorkspaceMemberships" m
                    WHERE m."TenantId" = "Workspaces"."Id"
                      AND m."UserId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+                                                AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                            THEN NULLIF(pg_catalog.current_setting('app.account_id', true), '')::pg_catalog.uuid END));
 
 ALTER TABLE auth."WorkspaceMemberships" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."WorkspaceMemberships" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON auth."WorkspaceMemberships"
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END)
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 CREATE POLICY account_read ON auth."WorkspaceMemberships" FOR SELECT
     USING ("UserId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+                                AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                            THEN NULLIF(pg_catalog.current_setting('app.account_id', true), '')::pg_catalog.uuid END);
 -- Lets the account deletion guard lock every own membership with FOR UPDATE; WITH CHECK (false) refuses every update.
 CREATE POLICY account_lock ON auth."WorkspaceMemberships" FOR UPDATE
     USING ("UserId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+                                AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                            THEN NULLIF(pg_catalog.current_setting('app.account_id', true), '')::pg_catalog.uuid END)
     WITH CHECK (false);
 CREATE POLICY account_leave ON auth."WorkspaceMemberships" FOR DELETE
     USING ("UserId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+                                AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                            THEN NULLIF(pg_catalog.current_setting('app.account_id', true), '')::pg_catalog.uuid END
            AND NOT "Owner");
 
@@ -125,24 +134,30 @@ ALTER TABLE auth."WorkspaceRoles" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."WorkspaceRoles" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON auth."WorkspaceRoles"
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END)
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 
 ALTER TABLE auth."WorkspaceRoleAssignments" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."WorkspaceRoleAssignments" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON auth."WorkspaceRoleAssignments"
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END)
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 
 ALTER TABLE auth."WorkspaceRolePermissions" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."WorkspaceRolePermissions" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON auth."WorkspaceRolePermissions"
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END)
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 
 ALTER TABLE auth."WorkspaceOwnerOffers" ENABLE ROW LEVEL SECURITY;
@@ -151,18 +166,37 @@ ALTER TABLE auth."WorkspaceOwnerOffers" FORCE ROW LEVEL SECURITY;
 -- 'nominate'. Redemption may only lock, read and consume the exact offer resolved from the inbox.
 CREATE POLICY tenant_scope ON auth."WorkspaceOwnerOffers"
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
            AND (pg_catalog.current_setting('app.owner_offer', true) = 'nominate'
                 OR pg_catalog.current_setting('app.owner_offer', true) = "Id"::pg_catalog.text))
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
                 AND pg_catalog.current_setting('app.owner_offer', true) = 'nominate');
 
 CREATE POLICY account_read ON auth."WorkspaceOwnerOffers" FOR SELECT
     USING ("UserId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+                                AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                            THEN NULLIF(pg_catalog.current_setting('app.account_id', true), '')::pg_catalog.uuid END);
 
 -- Version marker for later drift checks.
+-- The platform directory is read-only and has no access to memberships, roles or grants.
+CREATE POLICY platform_catalog ON auth."Workspaces" FOR SELECT
+    USING (pg_catalog.current_setting('transaction_read_only') = 'on'
+       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '')::pg_catalog.uuid IS NOT NULL
+       AND NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+       AND NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+       AND NULLIF(pg_catalog.current_setting('app.owner_offer', true), '') IS NULL);
+COMMENT ON POLICY platform_catalog ON auth."Workspaces" IS 'workspace-directory-row-security v1';
+CREATE POLICY platform_catalog ON auth."WorkspaceOwnerOffers" FOR SELECT
+    USING (pg_catalog.current_setting('transaction_read_only') = 'on'
+       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '')::pg_catalog.uuid IS NOT NULL
+       AND NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+       AND NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+       AND NULLIF(pg_catalog.current_setting('app.owner_offer', true), '') IS NULL);
+COMMENT ON POLICY platform_catalog ON auth."WorkspaceOwnerOffers" IS 'workspace-directory-row-security v1';
+
 COMMENT ON POLICY tenant_scope ON auth."Workspaces" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY account_member ON auth."Workspaces" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY tenant_scope ON auth."WorkspaceMemberships" IS 'workspace-directory-row-security v1';

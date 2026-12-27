@@ -10,7 +10,7 @@ DECLARE
     runtime oid := current_user::regrole;
     -- Exact pg_get_expr output with the fixed search path, shared with the directory contract.
     tenant_key text := $expr$CASE
-    WHEN (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
+    WHEN ((NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
     ELSE NULL::uuid
 END$expr$;
     predicate text := '("TenantId" =' || chr(10) || tenant_key || ')';

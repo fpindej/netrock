@@ -380,7 +380,7 @@ SQL
         expected_counts='5|9|9'
         if has_owner_offers; then
             query "$db" 'ALTER TABLE auth."WorkspaceOwnerOffers" OWNER TO directory_owner'
-            expected_counts='6|11|11'
+            expected_counts='6|13|13'
         fi
         psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$POLICY"
         policy_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),

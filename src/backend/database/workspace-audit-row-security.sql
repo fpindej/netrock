@@ -70,9 +70,11 @@ ALTER TABLE audit."WorkspaceAuditEvents" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit."WorkspaceAuditEvents" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_read ON audit."WorkspaceAuditEvents" FOR SELECT
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 CREATE POLICY tenant_append ON audit."WorkspaceAuditEvents" FOR INSERT
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 
 -- Version marker for later drift checks.

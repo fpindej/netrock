@@ -77,6 +77,30 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
             Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
         }
 
+        await using (var readWrite = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindPlatformReadAsync(db, _other, CancellationToken.None);
+            Assert.Empty(await db.Set<Workspace>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+        }
+        await using (var catalog = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead))
+        {
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY");
+            await DirectoryTransaction.BindPlatformReadAsync(db, _other, CancellationToken.None);
+            Assert.Equal(3, await db.Set<Workspace>().CountAsync());
+            Assert.Equal(offerId, await db.Set<WorkspaceOwnerOffer>().Select(o => o.Id).SingleAsync());
+            Assert.Empty(await db.Set<WorkspaceMembership>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceRole>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceRoleAssignment>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceRolePermission>().ToListAsync());
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindWorkspaceAsync(db, _c, CancellationToken.None));
+            await db.Database.ExecuteSqlAsync($"SELECT set_config('app.tenant_id', {_a.ToString("D")}, true)");
+            Assert.Empty(await db.Set<Workspace>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceMembership>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+        }
+        Assert.Empty(await db.Set<Workspace>().ToListAsync());
         await using (var own = await BeginAsync(db, null, nominee))
         {
             var visible = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().SingleAsync();

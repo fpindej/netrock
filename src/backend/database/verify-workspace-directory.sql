@@ -13,13 +13,14 @@ DECLARE
     -- Exact pg_get_expr output with the fixed search path. Do not normalize whitespace inside
     -- literals or trust policy names and comments alone. Review new PostgreSQL versions on upgrade.
     tenant_key text := $expr$CASE
-    WHEN (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
+    WHEN ((NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
     ELSE NULL::uuid
 END$expr$;
     account_key text := $expr$CASE
-    WHEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
+    WHEN ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
     ELSE NULL::uuid
 END$expr$;
+    catalog_read text := $expr$((current_setting('transaction_read_only'::text) = 'on'::text) AND ((NULLIF(current_setting('app.platform_directory'::text, true), ''::text))::uuid IS NOT NULL) AND (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.owner_offer'::text, true), ''::text) IS NULL))$expr$;
     nomination text := $expr$(current_setting('app.owner_offer'::text, true) = 'nominate'::text)$expr$;
     redemption text := $expr$(current_setting('app.owner_offer'::text, true) = ("Id")::text)$expr$;
     member_read text := '("UserId" =' || chr(10) || account_key || ')';
@@ -27,7 +28,7 @@ END$expr$;
    FROM auth."WorkspaceMemberships" m
   WHERE ((m."TenantId" = "Workspaces"."Id") AND (m."UserId" =
         CASE
-            WHEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
+            WHEN ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
             ELSE NULL::uuid
         END))))$expr$;
     invalid text;
@@ -98,6 +99,8 @@ BEGIN
             '(' || predicate || ' AND ' || nomination || ')'
         FROM tenant WHERE name = 'WorkspaceOwnerOffers'
         UNION ALL VALUES
+            ('Workspaces', 'platform_catalog', 'r', catalog_read, NULL),
+            ('WorkspaceOwnerOffers', 'platform_catalog', 'r', catalog_read, NULL),
             ('Workspaces', 'account_member', 'r', account_workspaces, NULL),
             ('WorkspaceOwnerOffers', 'account_read', 'r', member_read, NULL),
             ('WorkspaceMemberships', 'account_read', 'r', member_read, NULL),

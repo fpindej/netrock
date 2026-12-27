@@ -15,6 +15,7 @@ internal static class DirectoryTransaction
     private const string Account = "app.account_id";
     private const string Workspace = "app.tenant_id";
     private const string OwnerOffer = "app.owner_offer";
+    private const string Platform = "app.platform_directory";
     private const string Transaction = "app.directory_transaction";
 
     /// <summary>List the signed-in account's memberships without workspace authority.</summary>
@@ -23,6 +24,10 @@ internal static class DirectoryTransaction
         await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
         await BindAsync(db, Account, accountId, ct);
     }
+
+    /// <summary>Only for the live, eligible operator checked in the same read-only snapshot.</summary>
+    internal static Task BindPlatformReadAsync(MyProjectDbContext db, Guid operatorId, CancellationToken ct) =>
+        BindAsync(db, Platform, operatorId, ct);
 
     /// <summary>Bind the target of an authorized account deletion in its serializable transaction.</summary>
     internal static Task BindDeletionAsync(MyProjectDbContext db, Guid accountId, CancellationToken ct)
@@ -69,6 +74,7 @@ internal static class DirectoryTransaction
         return db.Database.SqlQuery<bool>($"""
             SELECT COALESCE(current_setting({Workspace}, true) = {workspaceId.ToString("D")}
                 AND current_setting({Transaction}, true) = {transaction.TransactionId.ToString("D")}
+                AND NULLIF(current_setting({Platform}, true), '') IS NULL
                 AND NULLIF(current_setting({Account}, true), '') IS NULL, false) AS "Value"
             """).SingleAsync(ct);
     }
@@ -89,6 +95,7 @@ internal static class DirectoryTransaction
                 AND set_config({Transaction}, {transactionId}, true) = {transactionId} AS "Value"
             WHERE NULLIF(current_setting({Account}, true), '') IS NULL
               AND NULLIF(current_setting({Workspace}, true), '') IS NULL
+              AND NULLIF(current_setting({Platform}, true), '') IS NULL
               AND NULLIF(current_setting({OwnerOffer}, true), '') IS NULL
               AND NULLIF(current_setting({Transaction}, true), '') IS NULL
             """).SingleOrDefaultAsync(ct);

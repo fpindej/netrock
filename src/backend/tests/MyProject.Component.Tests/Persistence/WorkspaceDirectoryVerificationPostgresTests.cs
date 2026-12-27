@@ -113,6 +113,8 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     [InlineData("""DROP POLICY account_leave ON auth."WorkspaceMemberships" """)]
     [InlineData("""COMMENT ON POLICY tenant_scope ON auth."Workspaces" IS 'v2'""")]
     [InlineData("""CREATE POLICY extra ON auth."WorkspaceRoleAssignments" USING (true)""")]
+    [InlineData("""ALTER POLICY platform_catalog ON auth."WorkspaceOwnerOffers" USING (true)""")]
+    [InlineData("""DROP POLICY platform_catalog ON auth."Workspaces" """)]
     public Task ChangedPolicy_Refused(string sql) => RejectAsync(sql, "directory policies");
 
     [PostgresTheory]

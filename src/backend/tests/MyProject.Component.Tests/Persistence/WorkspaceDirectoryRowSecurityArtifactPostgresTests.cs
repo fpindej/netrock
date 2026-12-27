@@ -119,7 +119,7 @@ public sealed class WorkspaceDirectoryRowSecurityArtifactPostgresTests
         await WorkspaceDirectorySchema.AssertForcedAsync(database);
         var applied = await SnapshotAsync(database);
         Assert.Contains(applied, row => row.Contains("narrow/False/*/true", StringComparison.Ordinal));
-        Assert.Equal(12, applied.Sum(row => row.Split(';').Length - 1));
+        Assert.Equal(14, applied.Sum(row => row.Split(';').Length - 1));
 
         await WorkspaceDirectorySchema.ApplyRowSecurityAsync(database, database.OwnerRole);
         Assert.Equal(applied, await SnapshotAsync(database));
