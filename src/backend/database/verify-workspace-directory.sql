@@ -60,13 +60,15 @@ BEGIN
            AND has_table_privilege(runtime, c.oid, 'UPDATE') AND has_table_privilege(runtime, c.oid, 'DELETE'))
        OR EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0 OR
            (a.grantee = runtime AND (a.is_grantable OR a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))))
+       OR EXISTS (SELECT 1 FROM pg_attribute attr CROSS JOIN LATERAL aclexplode(attr.attacl) column_grant
+                  WHERE attr.attrelid = c.oid AND column_grant.grantee = 0)
        OR has_any_column_privilege(runtime, c.oid,
            'REFERENCES, SELECT WITH GRANT OPTION, INSERT WITH GRANT OPTION, UPDATE WITH GRANT OPTION');
     IF invalid IS NOT NULL THEN
         RAISE EXCEPTION 'Unsafe directory ownership, grants or row security on %.', invalid;
     END IF;
 
-    -- Every permissive policy can widen visibility. Additional restrictive policies can only narrow it.
+    -- Every permissive policy can widen visibility. Review additional restrictive policies and their dependencies separately.
     WITH tenant AS (
         SELECT name, format('(%I =%s%s)', CASE name WHEN 'Workspaces' THEN 'Id' ELSE 'TenantId' END,
             chr(10), tenant_key) AS predicate FROM unnest(tables) t(name)
@@ -92,6 +94,7 @@ BEGIN
     IF invalid IS NOT NULL THEN
         RAISE EXCEPTION 'Missing, unexpected or changed directory policies: %.', invalid;
     END IF;
+    RAISE NOTICE 'Directory verification v1 passed.';
 END
 $verify$;
 

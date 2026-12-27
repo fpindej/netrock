@@ -12,6 +12,7 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     [InlineData("""REVOKE DELETE ON auth."WorkspaceRoles" FROM {runtime}""")]
     [InlineData("""GRANT TRUNCATE ON auth."WorkspaceRoles" TO {runtime}""")]
     [InlineData("""GRANT SELECT ON auth."WorkspaceRoles" TO PUBLIC""")]
+    [InlineData("""GRANT SELECT ("Name") ON auth."WorkspaceRoles" TO PUBLIC""")]
     [InlineData("""GRANT UPDATE ("Name") ON auth."WorkspaceRoles" TO {runtime} WITH GRANT OPTION""")]
     [InlineData("""ALTER TABLE auth."WorkspaceRoles" OWNER TO {runtime}""")]
     [InlineData("""CREATE TABLE auth.child () INHERITS (auth."Workspaces")""")]
@@ -30,10 +31,36 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     [PostgresTheory]
     [InlineData("ALTER ROLE {runtime} BYPASSRLS")]
     [InlineData("ALTER ROLE {runtime} INHERIT")]
+    [InlineData("ALTER ROLE {runtime} SET row_security = off")]
     [InlineData("GRANT {owner} TO {runtime}")]
     [InlineData("GRANT CREATE ON SCHEMA public TO {runtime}")]
     [InlineData("GRANT CREATE ON DATABASE {database} TO {runtime}")]
     public Task PrivilegedLogin_Refused(string sql) => RejectAsync(sql, "restricted directory runtime login");
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AdminConnection_WithOrWithoutRoleChange_Refused(bool switchRole)
+    {
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        var setup = switchRole ? $"SET ROLE {database.RuntimeRole}; " : "";
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            ModifyAsync(database, setup + WorkspaceDirectorySchema.RuntimeSql.Value));
+        Assert.Contains("restricted directory runtime login", error.MessageText);
+    }
+
+    [PostgresFact]
+    public Task DefaultWorkspaceOnLogin_Refused() =>
+        RejectAsync("ALTER ROLE {runtime} SET app.tenant_id = 'stale'", "unscoped connection");
+
+    [PostgresFact]
+    public async Task MissingTable_Refused()
+    {
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        await ModifyAsync(database, """DROP TABLE auth."WorkspaceRolePermissions" """);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
+        Assert.Equal(PostgresErrorCodes.UndefinedTable, error.SqlState);
+    }
 
     [PostgresFact]
     public async Task ExtraRestriction_AndDifferentSearchPath_Accepted_ButAmbientScopeRefused()

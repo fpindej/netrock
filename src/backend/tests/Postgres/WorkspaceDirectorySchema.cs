@@ -15,7 +15,7 @@ internal static class WorkspaceDirectorySchema
     private static readonly Lazy<string> RowSecuritySql = new(() =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Postgres", "workspace-directory-row-security.sql")));
 
-    private static readonly Lazy<string> RuntimeSql = new(() =>
+    internal static readonly Lazy<string> RuntimeSql = new(() =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Postgres", "verify-workspace-directory.sql")));
 
     /// <summary>The directory tables under forced row security, all in the <c>auth</c> schema.</summary>
