@@ -40,13 +40,13 @@ public sealed class WorkspaceMembersController(IWorkspaceMembers members, IWorks
         return result.Outcome == WorkspaceMemberOutcome.Success
             ? Ok(new WorkspaceMembersResponse(tenantId, member.MembershipId, result.TotalCount, result.PageNumber,
                 result.PageSize, result.Members.Select(m => new WorkspaceMemberResponse(m.MembershipId, m.Email, m.IsOwner,
-                    m.IsSuspended, m.RoleIds, m.CanManage)).ToArray()))
+                    m.IsSuspended, m.RoleIds, m.CanManage, m.CanGrantRoles)).ToArray()))
             : FromOutcome(result.Outcome);
     }
 
     /// <summary>Replaces one member's workspace roles.</summary>
     /// <response code="204">The member has exactly the requested roles.</response>
-    /// <response code="400">Invalid roles or request (bad_request, validation_failed).</response>
+    /// <response code="400">Invalid request or member verification required for new roles (bad_request, validation_failed, workspace_member_verification_required).</response>
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
     /// <response code="403">Only an owner can edit ordinary members (auth_insufficient_permissions).</response>
     /// <response code="404">Workspace or member unavailable (not_found).</response>
@@ -110,6 +110,8 @@ public sealed class WorkspaceMembersController(IWorkspaceMembers members, IWorks
         WorkspaceMemberOutcome.Forbidden or WorkspaceMemberOutcome.Protected =>
             ProblemFactory.Create(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden),
         WorkspaceMemberOutcome.Invalid => BadRequest(),
+        WorkspaceMemberOutcome.VerificationRequired =>
+            ProblemFactory.Create(ErrorMessages.Workspace.MemberVerificationRequired, ErrorType.Validation),
         WorkspaceMemberOutcome.Busy => ProblemFactory.Create(ErrorMessages.Workspace.ChangeBusy, ErrorType.Conflict),
         WorkspaceMemberOutcome.Stale => ProblemFactory.Create(ErrorMessages.Workspace.MemberChanged, ErrorType.Conflict),
         _ => throw new InvalidOperationException("Unknown workspace member outcome.")

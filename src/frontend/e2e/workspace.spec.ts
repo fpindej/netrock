@@ -18,7 +18,7 @@ async function readMembershipId(page: Page) {
 // First ownership is permanent. Only run on a newly initialized, disposable stack.
 // The last owner cannot be deleted while they hold ownership.
 if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
-	test('an operator nominates a first owner without gaining workspace access', async ({
+	test('an operator needs a membership to enter and a transfer to manage a workspace', async ({
 		page: operator,
 		browser,
 		accounts,
@@ -197,6 +197,9 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await expect(operator.getByRole('button', { name: 'Invite member' })).toBeVisible();
 			await second.reload();
 			await expect(second.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
+			const otherWorkspace = await operator.goto(recipient.url());
+			expect([403, 404]).toContain(otherWorkspace?.status());
+			await expect(operator.getByText(membershipId)).toHaveCount(0);
 			await recipient.reload();
 			await expect(recipient.getByLabel('Workspace name')).toHaveValue('Northwind');
 		} finally {

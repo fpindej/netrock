@@ -11,9 +11,9 @@ public sealed class ListWorkspaceMembersRequest : PaginatedRequest;
 public sealed record WorkspaceMembersResponse(Guid TenantId, Guid MembershipId, int TotalCount, int PageNumber,
     int PageSize, IReadOnlyList<WorkspaceMemberResponse> Items);
 
-/// <summary>Local membership details. Confirmed addresses are masked. Unconfirmed addresses are withheld.</summary>
+/// <summary>Local membership details. Only confirmed addresses after account setup are shown, masked. CanGrantRoles covers additions. CanManage still permits removals.</summary>
 public sealed record WorkspaceMemberResponse(Guid MembershipId, string? Email, bool IsOwner, bool IsSuspended,
-    IReadOnlyList<Guid> RoleIds, bool CanManage);
+    IReadOnlyList<Guid> RoleIds, bool CanManage, bool CanGrantRoles);
 
 /// <summary>Previously displayed target state, used to reject stale changes.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

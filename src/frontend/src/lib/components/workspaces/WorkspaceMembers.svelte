@@ -358,7 +358,7 @@
 				class="min-w-0 space-y-4"
 			>
 				{#if editing}
-					{#if !change.member.email}
+					{#if !change.member.canGrantRoles}
 						<p class="text-sm text-muted-foreground">{m.workspace_members_unverified()}</p>
 					{/if}
 					<fieldset disabled={pending} class="min-w-0">
@@ -366,7 +366,8 @@
 						{#each inventory.roles as role (role.id)}
 							<Label class="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
 								<Checkbox
-									disabled={!change.member.email && !change.member.roleIds.includes(role.id)}
+									disabled={!change.member.canGrantRoles &&
+										!change.member.roleIds.includes(role.id)}
 									checked={selected.includes(role.id)}
 									onCheckedChange={(checked) =>
 										(selected = checked

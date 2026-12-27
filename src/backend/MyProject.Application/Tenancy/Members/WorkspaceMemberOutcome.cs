@@ -34,5 +34,8 @@ public enum WorkspaceMemberOutcome
     /// The paging is out of range, or a role identifier is empty, repeated, over the limit or not a role of the
     /// routed workspace.
     /// </summary>
-    Invalid
+    Invalid,
+
+    /// <summary>The target account must finish setup before receiving additional roles.</summary>
+    VerificationRequired
 }

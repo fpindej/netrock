@@ -236,6 +236,7 @@ function memberPage(
 				isSuspended: false,
 				isOwner: false,
 				roleIds: [],
+				canGrantRoles: true,
 				canManage: true
 			}
 		],

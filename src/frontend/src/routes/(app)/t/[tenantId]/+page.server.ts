@@ -235,7 +235,8 @@ export const load: PageServerLoad = async ({
 				row.roleIds.every(isWorkspaceId) &&
 				typeof row.isOwner === 'boolean' &&
 				typeof row.isSuspended === 'boolean' &&
-				typeof row.canManage === 'boolean'
+				typeof row.canManage === 'boolean' &&
+				typeof row.canGrantRoles === 'boolean'
 		)
 	)
 		error(502, m.workspace_unavailable());

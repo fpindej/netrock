@@ -60,11 +60,14 @@ internal sealed class WorkspaceMemberService(
             var rows = await (
                     from m in memberships
                     join u in db.Users on m.UserId equals u.Id
+                    let verified = u.EmailConfirmed && u.InvitedAt == null
                     orderby m.IsOwner descending, m.Id
                     select new
                     {
                         m.Id,
-                        Email = u.EmailConfirmed && u.InvitedAt == null ? u.Email : null,
+                        Email = verified ? u.Email : null,
+                        CanManage = !m.IsOwner && m.Id != expectedMembershipId,
+                        Verified = verified,
                         m.IsOwner,
                         m.IsSuspended,
                         Roles = db.Set<WorkspaceRoleAssignment>()
@@ -78,8 +81,7 @@ internal sealed class WorkspaceMemberService(
 
             var members = rows
                 .Select(r => new WorkspaceMemberView(r.Id, r.Email is null ? null : PiiMasker.MaskEmail(r.Email),
-                    r.IsOwner, r.IsSuspended,
-                    r.Roles.Order().ToArray(), !r.IsOwner && r.Id != expectedMembershipId))
+                    r.IsOwner, r.IsSuspended, r.Roles.Order().ToArray(), r.CanManage, r.CanManage && r.Verified))
                 .ToList();
             return new WorkspaceMemberList(WorkspaceMemberOutcome.Success, members, total, pageNumber, pageSize);
         }, cancellationToken);
@@ -124,7 +126,7 @@ internal sealed class WorkspaceMemberService(
             }
             if (requested.Except(current.RoleIds).Any() && !await IsVerifiedAccountAsync(current.UserId, ct))
             {
-                return WorkspaceMemberOutcome.Invalid;
+                return WorkspaceMemberOutcome.VerificationRequired;
             }
 
             await ReplaceAssignmentsAsync(tenantId, membershipId, current.RoleIds, requested, ct);

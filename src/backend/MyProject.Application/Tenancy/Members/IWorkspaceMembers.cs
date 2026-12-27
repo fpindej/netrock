@@ -82,13 +82,14 @@ public sealed record WorkspaceMemberState(IReadOnlyList<Guid> RoleIds, bool IsSu
 /// workspace and never reused, so it cannot be correlated across workspaces.
 /// </summary>
 /// <param name="MembershipId">Immutable identifier within the workspace. A rejoin gets a new one.</param>
-/// <param name="Email">The member's masked address when confirmed, otherwise null.</param>
+/// <param name="Email">The member's masked address after confirmation and account setup, otherwise null.</param>
 /// <param name="IsOwner">Whether the membership holds ownership, even when that ownership is revoked or suspended.</param>
 /// <param name="IsSuspended">Whether workspace access is suspended.</param>
 /// <param name="RoleIds">Roles of this workspace assigned to the membership, in ascending order.</param>
 /// <param name="CanManage">Whether the caller may change this membership: neither an owner nor the caller's own.</param>
+/// <param name="CanGrantRoles">Whether the owner can add roles to this verified membership at read time.</param>
 public sealed record WorkspaceMemberView(Guid MembershipId, string? Email, bool IsOwner, bool IsSuspended,
-    IReadOnlyList<Guid> RoleIds, bool CanManage);
+    IReadOnlyList<Guid> RoleIds, bool CanManage, bool CanGrantRoles);
 
 /// <summary>Result of listing members.</summary>
 /// <param name="Outcome">Why the page may be empty.</param>

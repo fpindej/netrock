@@ -929,6 +929,7 @@ it.each([
 		isOwner: false,
 		isSuspended: false,
 		roleIds: [roleId],
+		canGrantRoles: true,
 		canManage: true
 	};
 	const paused = {
@@ -951,11 +952,12 @@ it.each([
 				email: 'ada@example.com',
 				isOwner: true,
 				roleIds: [],
+				canGrantRoles: false,
 				canManage: false
 			},
 			target,
 			paused,
-			{ ...target, membershipId: second, email: null }
+			{ ...target, membershipId: second, email: null, canGrantRoles: false }
 		]
 	};
 	const screen = await render(Workspace, {
@@ -1337,6 +1339,7 @@ it.each([
 			isSuspended: false,
 			isOwner: false,
 			roleIds: [roleId],
+			canGrantRoles: true,
 			canManage: true
 		};
 		const members = { ...scope, pageSize: 10, pageNumber: 1, totalCount: 1, items: [target] };

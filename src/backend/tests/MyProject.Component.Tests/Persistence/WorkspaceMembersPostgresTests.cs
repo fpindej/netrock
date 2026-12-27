@@ -259,12 +259,12 @@ public sealed class WorkspaceMembersPostgresTests
         var roster = await members.ListAsync(_a, _ownerMembership, 1, 10);
         Assert.Null(Assert.Single(roster.Members, m => m.MembershipId == _memberMembership).Email);
 
-        // Any addition is refused with the generic outcome: a superset, a swap and a roleless suspended member.
-        Assert.Equal(WorkspaceMemberOutcome.Invalid,
+        // Verification is required for a superset, a swap and a first role on a suspended membership.
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
             await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held, _support]));
-        Assert.Equal(WorkspaceMemberOutcome.Invalid,
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
             await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_support]));
-        Assert.Equal(WorkspaceMemberOutcome.Invalid,
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
             await members.SetRolesAsync(_a, _ownerMembership, _idleMembership, IdleState, [_support]));
         // The existing set stays an idempotent no-op, and a stale view is still reported as stale.
         Assert.Equal(WorkspaceMemberOutcome.Success,
@@ -296,7 +296,7 @@ public sealed class WorkspaceMembersPostgresTests
         await using var db = Runtime(database);
         var members = Members(db);
 
-        Assert.Equal(WorkspaceMemberOutcome.Invalid,
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
             await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held, _support]));
         await account.ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, true));
         Assert.Equal(WorkspaceMemberOutcome.Success,
@@ -307,7 +307,7 @@ public sealed class WorkspaceMembersPostgresTests
     }
 
     [PostgresFact]
-    public async Task SetRoles_VerificationWithdrawnWhileWaiting_IsInvalid()
+    public async Task SetRoles_VerificationWithdrawnWhileWaiting_RefusesGrant()
     {
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
@@ -322,7 +322,7 @@ public sealed class WorkspaceMembersPostgresTests
         await WaitForWaitersAsync(database, 1);
         await blocker.CommitAsync();
 
-        Assert.Equal(WorkspaceMemberOutcome.Invalid, await write.WaitAsync(Timeout));
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired, await write.WaitAsync(Timeout));
         await using var admin = Admin(database);
         Assert.Equal([_held], await AssignedAsync(admin, _a, _memberMembership));
         Assert.Empty(await ReceiptsAsync(admin, _a));
