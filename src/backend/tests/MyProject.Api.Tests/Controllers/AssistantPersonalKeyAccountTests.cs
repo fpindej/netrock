@@ -219,7 +219,10 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
 
         await factory.WriteAsync(db => db.Add(new AssistantWorkspacePolicy
         {
-            TenantId = a.TenantId, Revision = Guid.NewGuid(), IsEnabled = true, PersonalKeysEnabled = false
+            TenantId = a.TenantId,
+            Revision = Guid.NewGuid(),
+            IsEnabled = true,
+            PersonalKeysEnabled = false
         }));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(path, rotate with { revision = current })).StatusCode);

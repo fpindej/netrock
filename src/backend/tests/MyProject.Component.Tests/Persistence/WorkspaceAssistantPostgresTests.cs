@@ -94,7 +94,10 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         await admin.SaveChangesAsync();
         var key = _encryption.Encrypt(JsonSerializer.Serialize(new
         {
-            Provider = "Cloud", Destination = "https://example.invalid", Protocol = "Anthropic", Key = "paid"
+            Provider = "Cloud",
+            Destination = "https://example.invalid",
+            Protocol = "Anthropic",
+            Key = "paid"
         }));
         await admin.Set<AssistantSetting>().ExecuteUpdateAsync(set => set.SetProperty(x => x.Provider, "Cloud")
             .SetProperty(x => x.Model, "premium").SetProperty(x => x.Destination, "https://example.invalid")

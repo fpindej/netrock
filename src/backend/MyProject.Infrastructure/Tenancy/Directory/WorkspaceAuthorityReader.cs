@@ -155,6 +155,7 @@ internal static class WorkspaceAuthorityReader
 
         return new WorkspaceAuthority(tenantId, member.Name, userId, member.Id, member.IsOwner,
             member.Roles.Select(r => r.Rank).DefaultIfEmpty().Max(),
-            member.Roles.Select(r => r.Id).ToFrozenSet(), grants) { Multiple = member.Multiple };
+            member.Roles.Select(r => r.Id).ToFrozenSet(), grants)
+        { Multiple = member.Multiple };
     }
 }
