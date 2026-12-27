@@ -8,6 +8,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
@@ -17,12 +18,11 @@ using Npgsql;
 namespace MyProject.Component.Tests.Persistence;
 
 /// <summary>
-/// Prospective row security on the real workspace directory. The schema is the application's own EF model, created
+/// Row security on the real workspace directory. The schema is the application's own EF model, created
 /// by a non-superuser owner, and every directory table is forced by the owner-applied row security artifact. A
 /// restricted login runs the production <see cref="AccountMembershipGuard"/> and <c>ReadWorkspaceAuthorityAsync</c>
 /// through EF with exactly one transaction-local scope: <c>app.tenant_id</c> for workspace work or
-/// <c>app.account_id</c> for account work. Neither or both deny everything. No production code applies these
-/// policies.
+/// <c>app.account_id</c> for account work. Neither or both deny everything.
 /// </summary>
 public sealed class WorkspaceDirectoryRowSecurityPostgresTests
 {
@@ -45,6 +45,57 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
     private sealed record Membership(Guid TenantId, Guid Id, Guid UserId, bool Owner, bool Suspended);
 
     private sealed record Assignment(Guid TenantId, Guid MembershipId);
+
+    [PostgresFact]
+    public async Task OwnerOffers_GiveOnlyTheNomineeAReadOnlySnapshot_NotMembershipOrAccess()
+    {
+        await using var database = await CreateSeededAsync(memberOwnsA: true);
+        var nominee = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        await using (var admin = Admin(database))
+        {
+            admin.Add(new ApplicationUser { Id = nominee, UserName = "nominee", EmailConfirmed = true });
+            admin.Add(new AuditEvent { Id = offerId, Action = "OwnerNominated", CreatedAt = DateTime.UtcNow });
+            admin.Add(new WorkspaceOwnerOffer
+            {
+                TenantId = _c,
+                Id = offerId,
+                UserId = nominee,
+                ExpectedRevocationId = null,
+                Kind = OwnerOfferKind.Recovery,
+                WorkspaceName = "C",
+                ExpiresAt = DateTime.UtcNow.AddDays(1)
+            });
+            await admin.SaveChangesAsync();
+        }
+
+        await using var db = Runtime(database.CreateRuntimeDataSource());
+        foreach (var (tenant, account) in new (Guid?, Guid?)[] { (null, null), (_a, null), (_c, nominee), (null, _other) })
+        {
+            await using var denied = await BeginAsync(db, tenant, account);
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+        }
+
+        await using (var own = await BeginAsync(db, null, nominee))
+        {
+            var visible = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().SingleAsync();
+            Assert.Equal((offerId, "C"), (visible.Id, visible.WorkspaceName));
+            Assert.Empty(await db.Set<Workspace>().ToListAsync());
+            Assert.Empty(await db.Set<WorkspaceMembership>().ToListAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteUpdateAsync(setters =>
+                setters.SetProperty(o => o.WorkspaceName, "Other")));
+        }
+        await using (var scoped = await BeginAsync(db, _c, null))
+        {
+            Assert.Equal(offerId, await db.Set<WorkspaceOwnerOffer>().Select(o => o.Id).SingleAsync());
+        }
+        Assert.Equal(1, await db.Users.Where(u => u.Id == nominee).ExecuteDeleteAsync());
+        await using var verify = Admin(database);
+        Assert.Empty(await verify.Set<WorkspaceOwnerOffer>().ToListAsync());
+        Assert.True(await verify.AuditEvents.AnyAsync(e => e.Id == offerId));
+    }
 
     [PostgresFact]
     public async Task GeneratedDirectory_EveryTable_IsOwnedByOwnerRoleAndForced()

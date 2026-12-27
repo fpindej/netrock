@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Features.Audit.Models;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
 
@@ -15,6 +16,7 @@ internal sealed class WorkspaceDirectoryConfiguration :
     IEntityTypeConfiguration<WorkspaceInstallation>,
     IEntityTypeConfiguration<Workspace>,
     IEntityTypeConfiguration<WorkspaceMembership>,
+    IEntityTypeConfiguration<WorkspaceOwnerOffer>,
     IEntityTypeConfiguration<WorkspaceRole>,
     IEntityTypeConfiguration<WorkspaceRoleAssignment>,
     IEntityTypeConfiguration<WorkspaceRolePermission>
@@ -45,6 +47,25 @@ internal sealed class WorkspaceDirectoryConfiguration :
         builder.Property(x => x.Name).HasMaxLength(WorkspaceName.MaxLength);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(16)
             .HasComment("Workspace lifecycle: Pending, Active or Suspended.").IsConcurrencyToken();
+    }
+
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<WorkspaceOwnerOffer> builder)
+    {
+        builder.ToTable("WorkspaceOwnerOffers", "auth", table =>
+        {
+            table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Id", NonEmptyId);
+            table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Kind", """("Kind" IN ('FirstOwner', 'Recovery'))""");
+            table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Name", """btrim("WorkspaceName") <> ''""");
+        });
+        builder.HasKey(x => new { x.TenantId, x.Id });
+        builder.HasIndex(x => x.TenantId).IsUnique();
+        builder.HasIndex(x => new { x.UserId, x.ExpiresAt });
+        builder.Property(x => x.WorkspaceName).HasMaxLength(WorkspaceName.MaxLength);
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
+        builder.HasOne<Workspace>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<AuditEvent>().WithMany().HasForeignKey(x => x.Id).OnDelete(DeleteBehavior.Restrict);
     }
 
     /// <inheritdoc />

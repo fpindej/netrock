@@ -1,6 +1,6 @@
 -- Workspace directory row security, version 1.
 --
--- Forces row security on the five auth workspace directory tables. Run it as the role that owns them, after
+-- Forces row security on the auth workspace directory tables. Run it as the role that owns them, after
 -- migrations, in one session that stops at the first error (for a NOLOGIN owner, SET ROLE to it first):
 --
 --     psql -X -v ON_ERROR_STOP=1 -f workspace-directory-row-security.sql
@@ -24,7 +24,7 @@ SET LOCAL lock_timeout = '10s';
 
 -- Resolve and lock the complete set before checking ownership or replacing a policy. Missing tables abort here.
 LOCK TABLE auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
-    auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" IN ACCESS EXCLUSIVE MODE;
+    auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers" IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 DECLARE
@@ -35,7 +35,7 @@ BEGIN
     FROM pg_catalog.pg_class c
     WHERE c.relnamespace = 'auth'::pg_catalog.regnamespace
       AND c.relname IN ('Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles', 'WorkspaceRoleAssignments',
-                        'WorkspaceRolePermissions')
+                        'WorkspaceRolePermissions', 'WorkspaceOwnerOffers')
       AND c.relowner <> (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user);
     IF foreign_owned IS NOT NULL THEN
         RAISE EXCEPTION 'Run this file as the owner of every workspace directory table. Not owned by %: %.',
@@ -47,7 +47,7 @@ BEGIN
         SELECT 1 FROM pg_catalog.pg_class c
         WHERE c.relnamespace = 'auth'::pg_catalog.regnamespace
           AND c.relname IN ('Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles', 'WorkspaceRoleAssignments',
-                            'WorkspaceRolePermissions')
+                            'WorkspaceRolePermissions', 'WorkspaceOwnerOffers')
           AND (c.relkind <> 'r' OR EXISTS (
               SELECT 1 FROM pg_catalog.pg_inherits i WHERE c.oid IN (i.inhparent, i.inhrelid)))
     ) THEN
@@ -62,7 +62,7 @@ BEGIN
         JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
         WHERE c.relnamespace = 'auth'::pg_catalog.regnamespace
           AND c.relname IN ('Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles', 'WorkspaceRoleAssignments',
-                            'WorkspaceRolePermissions')
+                            'WorkspaceRolePermissions', 'WorkspaceOwnerOffers')
         ORDER BY c.relname, p.polname
     LOOP
         IF (installed.relname::text, installed.polname::text) IN (
@@ -70,7 +70,8 @@ BEGIN
             ('WorkspaceMemberships', 'tenant_scope'), ('WorkspaceMemberships', 'account_read'),
             ('WorkspaceMemberships', 'account_lock'), ('WorkspaceMemberships', 'account_leave'),
             ('WorkspaceRoles', 'tenant_scope'), ('WorkspaceRoleAssignments', 'tenant_scope'),
-            ('WorkspaceRolePermissions', 'tenant_scope')) THEN
+            ('WorkspaceRolePermissions', 'tenant_scope'),
+            ('WorkspaceOwnerOffers', 'tenant_scope'), ('WorkspaceOwnerOffers', 'account_read')) THEN
             IF NOT installed.polpermissive OR installed.marker IS DISTINCT FROM 'workspace-directory-row-security v1' THEN
                 RAISE EXCEPTION 'Refusing to replace policy % on auth.%.', installed.polname, installed.relname
                     USING ERRCODE = 'object_not_in_prerequisite_state';
@@ -144,6 +145,18 @@ CREATE POLICY tenant_scope ON auth."WorkspaceRolePermissions"
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
 
+ALTER TABLE auth."WorkspaceOwnerOffers" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth."WorkspaceOwnerOffers" FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_scope ON auth."WorkspaceOwnerOffers"
+    USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END)
+    WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
+
+CREATE POLICY account_read ON auth."WorkspaceOwnerOffers" FOR SELECT
+    USING ("UserId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+                           THEN NULLIF(pg_catalog.current_setting('app.account_id', true), '')::pg_catalog.uuid END);
+
 -- Version marker for later drift checks.
 COMMENT ON POLICY tenant_scope ON auth."Workspaces" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY account_member ON auth."Workspaces" IS 'workspace-directory-row-security v1';
@@ -151,6 +164,8 @@ COMMENT ON POLICY tenant_scope ON auth."WorkspaceMemberships" IS 'workspace-dire
 COMMENT ON POLICY account_read ON auth."WorkspaceMemberships" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY account_lock ON auth."WorkspaceMemberships" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY account_leave ON auth."WorkspaceMemberships" IS 'workspace-directory-row-security v1';
+COMMENT ON POLICY tenant_scope ON auth."WorkspaceOwnerOffers" IS 'workspace-directory-row-security v1';
+COMMENT ON POLICY account_read ON auth."WorkspaceOwnerOffers" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY tenant_scope ON auth."WorkspaceRoles" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY tenant_scope ON auth."WorkspaceRoleAssignments" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY tenant_scope ON auth."WorkspaceRolePermissions" IS 'workspace-directory-row-security v1';

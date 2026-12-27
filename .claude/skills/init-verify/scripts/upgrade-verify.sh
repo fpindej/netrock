@@ -279,7 +279,7 @@ check_seeder() {
         login=directory_runtime
         password=$runtime_password
     fi
-    PGDATABASE=$database PGUSER=$login PGPASSWORD=$password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+    PGDATABASE=$database PGUSER=$login PGPASSWORD=$password docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
         --user "$(id -u):$(id -g)" -e PGDATABASE -e PGUSER -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
         -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
@@ -356,6 +356,8 @@ POLICY=src/backend/database/workspace-directory-row-security.sql
 VERIFY=src/backend/database/verify-workspace-directory.sql
 AUDIT_POLICY=src/backend/database/workspace-audit-row-security.sql
 AUDIT_VERIFY=src/backend/database/verify-workspace-audit.sql
+has_owner_offers() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceOwnerOffer.cs" 2>/dev/null; }
+has_installation() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceInstallation.cs" 2>/dev/null; }
 has_audit() { git -C "$REPO" cat-file -e "$TO_SHA:$AUDIT_POLICY" 2>/dev/null; }
 if git -C "$REPO" cat-file -e "$TO_SHA:$POLICY" 2>/dev/null; then
     step 'Apply the directory policies as a non-superuser owner after migrations'
@@ -375,13 +377,18 @@ ALTER TABLE auth."WorkspaceRoles" OWNER TO directory_owner;
 ALTER TABLE auth."WorkspaceRoleAssignments" OWNER TO directory_owner;
 ALTER TABLE auth."WorkspaceRolePermissions" OWNER TO directory_owner;
 SQL
+        expected_counts='5|9|9'
+        if has_owner_offers; then
+            query "$db" 'ALTER TABLE auth."WorkspaceOwnerOffers" OWNER TO directory_owner'
+            expected_counts='6|11|11'
+        fi
         psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$POLICY"
         policy_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
             count(p.oid) FILTER (WHERE p.polpermissive AND obj_description(p.oid, 'pg_policy') = 'workspace-directory-row-security v1')
             FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
             WHERE c.relowner = 'directory_owner'::regrole AND c.relnamespace = 'auth'::regnamespace
               AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
-        [ "$policy_counts" = '5|9|9' ] || fail "$db expected five forced tables with nine v1 policies, got $policy_counts"
+        [ "$policy_counts" = "$expected_counts" ] || fail "$db expected $expected_counts forced table and policy counts, got $policy_counts"
         if has_audit; then
             psql_db "$db" <<'SQL'
 GRANT USAGE ON SCHEMA audit TO directory_owner;
@@ -403,6 +410,12 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleCl
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" TO directory_runtime;
 SQL
+            if has_installation; then
+                query "$db" 'GRANT SELECT ON auth."WorkspaceInstallation" TO directory_runtime'
+            fi
+            if has_owner_offers; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE, DELETE ON auth."WorkspaceOwnerOffers" TO directory_runtime'
+            fi
             if has_audit; then
                 psql_db "$db" <<'SQL'
 GRANT USAGE ON SCHEMA audit TO directory_runtime;
@@ -438,7 +451,7 @@ SQL
 docker exec "$CONTAINER" pg_restore -U postgres -d deployed --role=deployment_owner --exit-on-error --no-owner /tmp/before-upgrade.dump
 for attempt in 1 2; do
     ConnectionStrings__Database="Host=127.0.0.1;Database=deployed;Username=deployment_owner;Password=$owner_password" \
-        docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
         --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
         -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
         -e JobScheduling__Enabled=false -e DOTNET_ENVIRONMENT=Production \

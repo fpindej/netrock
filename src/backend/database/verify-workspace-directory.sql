@@ -9,7 +9,7 @@ DO $verify$
 DECLARE
     runtime oid := current_user::regrole;
     tables text[] := ARRAY['Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles',
-                           'WorkspaceRoleAssignments', 'WorkspaceRolePermissions'];
+                           'WorkspaceRoleAssignments', 'WorkspaceRolePermissions', 'WorkspaceOwnerOffers'];
     -- Exact pg_get_expr output with the fixed search path. Do not normalize whitespace inside
     -- literals or trust policy names and comments alone. Review new PostgreSQL versions on upgrade.
     tenant_key text := $expr$CASE
@@ -47,7 +47,7 @@ BEGIN
 
     -- Keep schema changes from racing the catalog checks. DML can continue.
     LOCK TABLE auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
-        auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" IN ACCESS SHARE MODE;
+        auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers" IN ACCESS SHARE MODE;
 
     SELECT string_agg(t.name, ', ' ORDER BY t.name) INTO invalid
     FROM unnest(tables) t(name)
@@ -76,6 +76,7 @@ BEGIN
         SELECT name, 'tenant_scope', '*', predicate, predicate FROM tenant
         UNION ALL VALUES
             ('Workspaces', 'account_member', 'r', account_workspaces, NULL),
+            ('WorkspaceOwnerOffers', 'account_read', 'r', member_read, NULL),
             ('WorkspaceMemberships', 'account_read', 'r', member_read, NULL),
             ('WorkspaceMemberships', 'account_lock', 'w', member_read, 'false'),
             ('WorkspaceMemberships', 'account_leave', 'd', '(' || member_read || ' AND (NOT "Owner"))', NULL)

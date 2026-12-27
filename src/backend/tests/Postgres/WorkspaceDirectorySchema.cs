@@ -8,7 +8,7 @@ namespace MyProject.Tests.Postgres;
 
 /// <summary>
 /// The application's EF schema with the owner-applied row security artifacts
-/// (<c>src/backend/database/workspace-directory-row-security.sql</c> on the five workspace directory tables and
+/// (<c>src/backend/database/workspace-directory-row-security.sql</c> on the workspace directory tables and
 /// <c>workspace-audit-row-security.sql</c> on the workspace receipts), shared by the component and API test projects.
 /// The owner preparation command embeds the same artifacts.
 /// </summary>
@@ -25,7 +25,7 @@ internal static class WorkspaceDirectorySchema
 
     /// <summary>The directory tables under forced row security, all in the <c>auth</c> schema.</summary>
     internal static readonly string[] Tables =
-        ["Workspaces", "WorkspaceMemberships", "WorkspaceRoles", "WorkspaceRoleAssignments", "WorkspaceRolePermissions"];
+        ["Workspaces", "WorkspaceMemberships", "WorkspaceRoles", "WorkspaceRoleAssignments", "WorkspaceRolePermissions", "WorkspaceOwnerOffers"];
 
     private static readonly Lazy<(string Sql, string[] Schemas)> ApplicationSchema = new(() =>
     {

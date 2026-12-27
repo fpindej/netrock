@@ -58,7 +58,7 @@ Each actual change appends one `workspace.renamed` receipt in the same transacti
 
 A multi-row insert with a foreign row fails as a whole. PostgreSQL also rejects binary `COPY FROM` for the restricted role even when the scope matches. Use policy-checked inserts for imports.
 
-The negative control deliberately uses a session setting with pool resets disabled. The next checkout sees the previous workspace. Use only a transaction-local setting after verifying the caller and target. Reapply it inside each retry. The runtime login can choose a setting, so the policy protects against missing predicates but cannot authenticate membership. The five directory tables require forced row security. Verify other workspace resources, provisioning and elevation separately before activation.
+The negative control deliberately uses a session setting with pool resets disabled. The next checkout sees the previous workspace. Use only a transaction-local setting after verifying the caller and target. Reapply it inside each retry. The runtime login can choose a setting, so the policy protects against missing predicates but cannot authenticate membership. The six directory tables require forced row security. Verify other workspace resources, provisioning and elevation separately before activation.
 
 ### Hangfire storage under a restricted login
 
@@ -72,7 +72,7 @@ EF, Hangfire and the job mutation lock share a connection string. The API refuse
 
 ### Directory policies under a restricted login
 
-[Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityPostgresTests.cs) apply the [row security artifact](../src/backend/database/workspace-directory-row-security.sql) to the five directory tables generated from the EF model. The runtime login sets either an account ID or a workspace ID inside a transaction. Setting both or neither hides all directory rows. The account path can lock its memberships, including suspended owners, and delete only its own non-owner memberships. Assignment deletion cascades even though the account cannot read grants.
+[Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityPostgresTests.cs) apply the [row security artifact](../src/backend/database/workspace-directory-row-security.sql) to the six directory tables generated from the EF model. The runtime login sets either an account ID or a workspace ID inside a transaction. Setting both or neither hides all directory rows. The account path can lock its memberships, including suspended owners, and delete only its own non-owner memberships. Assignment deletion cascades even though the account cannot read grants. Only the nominated account can see its own pending offer snapshot in account scope. It cannot change or consume an offer in that scope. A nomination alone exposes no workspace row, membership or permission. Account deletion discards the pending offer and preserves the nomination audit.
 
 The production directory reader and account deletion guard bind scope on every PostgreSQL attempt. The applied policies verify three cases.
 
