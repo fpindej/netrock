@@ -229,6 +229,12 @@ The frontend uses [Paraglide JS](https://inlang.com/m/gerre34r/library-inlang-pa
 
 When you add i18n keys later, add them in every locale.
 
+## Workflow changes
+
+Pin each external GitHub Action to a full commit SHA verified in the publisher's repository. Keep the release tag in a comment for review. Review weekly Dependabot updates, including changes to scripts, tool downloads and required permissions. An action pin covers its repository contents only. Review any plugins, images and tools it fetches separately.
+
+Start with read-only repository contents and disable checkout credential persistence. Grant extra permissions only to the job that needs them. For example, the change filters read pull requests and CodeQL uploads results. Keep credentials and production data out of test jobs, traces and build contexts. Build images from a clean checkout.
+
 ## Verify Before a PR
 
 Run these from the repository root (same as the Verification section in [CLAUDE.md](../CLAUDE.md)):
