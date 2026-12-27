@@ -597,7 +597,11 @@ new_catalog=$(git -C "$REPO" rev-parse "$TO_SHA:$PERMISSIONS")
 cp "$R/catalog-before.txt" "$WORK/expected"
 if [ "$old_catalog" != "$new_catalog" ]; then
     case "$old_catalog:$new_catalog" in
-        f465c22603316fd3c8ca72048252f8c5ed17eeed:0f9bdd76c37e2041fbfdd3e033b392d3df8515f3)
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:6723f28040f44341b665733b3612daee8f863872)
+            for grant in users.view users.view_pii users.manage users.assign_roles users.manage_2fa roles.view roles.manage; do
+                echo "permission Platform platform.$grant" >>"$WORK/expected"
+            done
+            echo 'reviewed: global administration requires platform grants, legacy grants are not promoted'
             echo 'permission Platform platform_operators.recover' >>"$WORK/expected"
             echo 'permission Platform workspaces.manage' >>"$WORK/expected"
             echo 'reviewed: platform wildcard gains operator directory management without membership (#827)'

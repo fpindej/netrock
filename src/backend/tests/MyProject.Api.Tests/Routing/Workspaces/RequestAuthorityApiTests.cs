@@ -100,12 +100,15 @@ public sealed class RequestAuthorityApiTests : IClassFixture<WorkspaceAdmissionF
     [Fact]
     public async Task CustomPlatformRole_AuthorizesItsPlatformPermission_AndTenantRolesStayOffPlatformRoutes()
     {
-        var (userId, _, token) = await _factory.CreateAccountWithGrantsAsync(AppPermissions.Users.View);
+        var (userId, _, token) = await _factory.CreateAccountWithGrantsAsync(
+            AppPermissions.Users.View, AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.View);
         using var client = Client(token);
         await AssertForbiddenAsync(client, WorkspaceProbeController.PlatformPath);
         var legacy = await client.GetFromJsonAsync<AuthorityProbe>(WorkspaceProbeController.LegacyPath, Json);
         Assert.NotNull(legacy);
         Assert.Equal([AppPermissions.Users.View], legacy.Permissions);
+        await AssertForbiddenAsync(client, "/api/v1/admin/users");
+        await AssertForbiddenAsync(client, "/api/v1/admin/roles");
 
         // Granted after the token was issued: the same token authorizes on the next request.
         var roleId = Guid.NewGuid();
@@ -130,23 +133,21 @@ public sealed class RequestAuthorityApiTests : IClassFixture<WorkspaceAdmissionF
     }
 
     [Fact]
-    public async Task PlatformAuditSearch_MasksPiiForALiveOperator_BecauseViewPiiIsTenantScoped()
+    public async Task PlatformAuditSearch_UsesPlatformPiiGrantForOperator()
     {
-        // users.view_pii is a tenant-scope permission, so no platform request carries it, operator or not.
         const string reason = """{"reason":"contact john.doe@corp.com"}""";
         _factory.AuditService.ListAuditEventsAsync(Arg.Any<AuditEventFilterInput>(), Arg.Any<CancellationToken>())
             .Returns(new AuditEventListOutput(
                 [new AuditEventOutput(Guid.NewGuid(), Guid.NewGuid(), AuditActions.AdminDisableTwoFactor, AuditTargetTypes.User,
                     Guid.NewGuid(), reason, DateTime.UtcNow)], 1, 1, 10));
         var op = await _factory.CreateAccountAsync(operatorRole: true);
-        await GrantTenantRoleAsync(op.UserId, AppPermissions.Users.ViewPii);
         using var client = Client(op.Token);
 
         var body = await client.GetFromJsonAsync<JsonElement>("/api/v1/admin/audit", Json);
 
         var item = Assert.Single(body.GetProperty("items").EnumerateArray());
         Assert.Equal(AuditActions.AdminDisableTwoFactor, item.GetProperty("action").GetString());
-        Assert.Equal(JsonValueKind.Null, item.GetProperty("metadata").ValueKind);
+        Assert.Contains("john.doe@corp.com", item.GetProperty("metadata").ToString());
     }
 
     private async Task GrantTenantRoleAsync(Guid userId, string permission)

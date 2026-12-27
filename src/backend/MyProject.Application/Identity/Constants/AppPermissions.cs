@@ -38,6 +38,37 @@ public static class AppPermissions
     /// </summary>
     public const string Wildcard = "*";
 
+    /// <summary>Global account administration. Legacy users.* grants cannot authorize these operations.</summary>
+    [PermissionScope(RoleScope.Platform)]
+    public static class PlatformUsers
+    {
+        /// <summary>List accounts and view their details.</summary>
+        public const string View = "platform.users.view";
+
+        /// <summary>See unmasked account information and platform audit metadata.</summary>
+        public const string ViewPii = "platform.users.view_pii";
+
+        /// <summary>Create, lock, unlock and delete global accounts.</summary>
+        public const string Manage = "platform.users.manage";
+
+        /// <summary>Manage platform role assignments.</summary>
+        public const string AssignRoles = "platform.users.assign_roles";
+
+        /// <summary>Disable two-factor authentication for a global account.</summary>
+        public const string ManageTwoFactor = "platform.users.manage_2fa";
+    }
+
+    /// <summary>Platform role administration. Workspace roles have their own permission boundary.</summary>
+    [PermissionScope(RoleScope.Platform)]
+    public static class PlatformRoles
+    {
+        /// <summary>View platform roles and their permissions.</summary>
+        public const string View = "platform.roles.view";
+
+        /// <summary>Manage lower-ranked platform roles within the caller's authority.</summary>
+        public const string Manage = "platform.roles.manage";
+    }
+
     /// <summary>
     /// User management permissions.
     /// </summary>

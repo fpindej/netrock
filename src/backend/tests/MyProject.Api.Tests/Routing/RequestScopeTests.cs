@@ -146,7 +146,7 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
 
             var legacy = action.ControllerName switch
             {
-                "Admin" or "AssistantHistory" or "AssistantTools" => true,
+                "AssistantHistory" or "AssistantTools" => true,
                 "Assistant" => action.ActionName is "GetStatus" or "AskForHelp",
                 "AssistantPersonalKeys" => action.ActionName == "SavePersonalKey",
                 "AssistantSettings" => action.ActionName == "TestAssistantConnection",

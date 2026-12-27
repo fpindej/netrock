@@ -37,9 +37,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("users")]
-    [RequirePermission(AppPermissions.Users.View)]
+    [RequirePermission(AppPermissions.PlatformUsers.View)]
     [ProducesResponseType(typeof(ListUsersResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -48,7 +48,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
         [FromQuery] ListUsersRequest request,
         CancellationToken cancellationToken)
     {
-        var canViewPii = userContext.HasPermission(AppPermissions.Users.ViewPii);
+        var canViewPii = userContext.HasPermission(AppPermissions.PlatformUsers.ViewPii);
 
         var result = await adminService.GetUsersAsync(
             request.PageNumber, request.PageSize, canViewPii, request.Search, request.Sort,
@@ -73,9 +73,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("users/{id:guid}")]
-    [RequirePermission(AppPermissions.Users.View)]
+    [RequirePermission(AppPermissions.PlatformUsers.View)]
     [ProducesResponseType(typeof(AdminUserResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -91,7 +91,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
 
         var response = result.Value.ToResponse();
 
-        if (id != userContext.AuthenticatedUserId && !userContext.HasPermission(AppPermissions.Users.ViewPii))
+        if (id != userContext.AuthenticatedUserId && !userContext.HasPermission(AppPermissions.PlatformUsers.ViewPii))
         {
             response = response.WithMaskedPii();
         }
@@ -106,7 +106,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// Gets what the caller may do with a user's roles and account: how their ranks compare
     /// (<c>relation</c>), the roles the user holds with whether the caller may remove each
     /// (<c>currentRoles</c>), the roles the caller may assign with why not (<c>assignableRoles</c>, only
-    /// for callers holding users.assign_roles) and the account flags (<c>canManage</c>,
+    /// for callers holding platform.users.assign_roles) and the account flags (<c>canManage</c>,
     /// <c>canAssignRoles</c>, <c>canManageTwoFactor</c>, <c>canViewAuditTrail</c>). Computed by the same
     /// rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name (ordinal).
     /// Not cached: it reflects role changes on the next request.
@@ -117,9 +117,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("users/{id:guid}/role-assignment")]
-    [RequirePermission(AppPermissions.Users.View)]
+    [RequirePermission(AppPermissions.PlatformUsers.View)]
     [ProducesResponseType(typeof(UserRoleAssignmentResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -152,9 +152,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (admin_role_assign_escalation)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("users/{id:guid}/roles")]
-    [RequirePermission(AppPermissions.Users.AssignRoles)]
+    [RequirePermission(AppPermissions.PlatformUsers.AssignRoles)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -192,9 +192,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
     /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpDelete("users/{id:guid}/roles/{role:roleName}")]
-    [RequirePermission(AppPermissions.Users.AssignRoles)]
+    [RequirePermission(AppPermissions.PlatformUsers.AssignRoles)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -231,9 +231,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (admin_role_assign_escalation)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found) or no role has this ID (admin_role_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPut("users/{id:guid}/role-assignments/{roleId:guid}")]
-    [RequirePermission(AppPermissions.Users.AssignRoles)]
+    [RequirePermission(AppPermissions.PlatformUsers.AssignRoles)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -270,9 +270,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found) or no role has this ID (admin_role_not_found)</response>
     /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpDelete("users/{id:guid}/role-assignments/{roleId:guid}")]
-    [RequirePermission(AppPermissions.Users.AssignRoles)]
+    [RequirePermission(AppPermissions.PlatformUsers.AssignRoles)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -307,9 +307,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
     /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("users/{id:guid}/lock")]
-    [RequirePermission(AppPermissions.Users.Manage)]
+    [RequirePermission(AppPermissions.PlatformUsers.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -334,7 +334,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// Unlocks a user account, allowing login.
     /// </summary>
     /// <remarks>
-    /// The caller needs users.manage and must outrank the target user. Platform operators require separate recovery.
+    /// The caller needs platform.users.manage and must outrank the target user. Platform operators require separate recovery.
     /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
@@ -344,9 +344,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
     /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("users/{id:guid}/unlock")]
-    [RequirePermission(AppPermissions.Users.Manage)]
+    [RequirePermission(AppPermissions.PlatformUsers.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -382,9 +382,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
     /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpDelete("users/{id:guid}")]
-    [RequirePermission(AppPermissions.Users.Manage)]
+    [RequirePermission(AppPermissions.PlatformUsers.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -418,9 +418,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("users/{id:guid}/verify-email")]
-    [RequirePermission(AppPermissions.Users.Manage)]
+    [RequirePermission(AppPermissions.PlatformUsers.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -453,9 +453,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("users/{id:guid}/send-password-reset")]
-    [RequirePermission(AppPermissions.Users.Manage)]
+    [RequirePermission(AppPermissions.PlatformUsers.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -489,9 +489,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("users/{id:guid}/disable-2fa")]
-    [RequirePermission(AppPermissions.Users.ManageTwoFactor)]
+    [RequirePermission(AppPermissions.PlatformUsers.ManageTwoFactor)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -522,13 +522,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </remarks>
     /// <param name="request">The user creation request containing email and optional name fields</param>
     /// <returns>The created user's ID</returns>
-    /// <response code="201">User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs users.view</response>
+    /// <response code="201">User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs platform.users.view</response>
     /// <response code="400">If validation fails (validation_failed), a user with this email already exists (admin_email_already_registered), or the account could not be created (admin_create_user_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("users")]
-    [RequirePermission(AppPermissions.Users.Manage)]
+    [RequirePermission(AppPermissions.PlatformUsers.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(typeof(CreatedResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -562,9 +562,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="200">Returns the list of roles</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("roles")]
-    [RequirePermission(AppPermissions.Roles.View)]
+    [RequirePermission(AppPermissions.PlatformRoles.View)]
     [ProducesResponseType(typeof(IReadOnlyList<AdminRoleResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -582,16 +582,16 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <remarks>
     /// Gets the caller's own authority over roles: their rank, the roles they hold at that rank, whether
-    /// they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
+    /// they hold platform.roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
     /// it reflects role changes on the next request.
     /// </remarks>
     /// <returns>The caller's role authority</returns>
     /// <response code="200">Returns the caller's role authority</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("roles/authority")]
-    [RequirePermission(AppPermissions.Roles.View)]
+    [RequirePermission(AppPermissions.PlatformRoles.View)]
     [ProducesResponseType(typeof(CallerRoleAuthorityResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -619,9 +619,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("roles/{id:guid}")]
-    [RequirePermission(AppPermissions.Roles.View)]
+    [RequirePermission(AppPermissions.PlatformRoles.View)]
     [ProducesResponseType(typeof(RoleDetailResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -655,9 +655,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("roles/{id:guid}/placements")]
-    [RequirePermission(AppPermissions.Roles.View)]
+    [RequirePermission(AppPermissions.PlatformRoles.View)]
     [ProducesResponseType(typeof(RolePlacementsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -694,9 +694,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPut("roles/{id:guid}/position")]
-    [RequirePermission(AppPermissions.Roles.Manage)]
+    [RequirePermission(AppPermissions.PlatformRoles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(typeof(RolePositionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -736,13 +736,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </remarks>
     /// <param name="request">The role name, optional description and optional rank</param>
     /// <returns>The created role's ID</returns>
-    /// <response code="201">Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs roles.view</response>
+    /// <response code="201">Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs platform.roles.view</response>
     /// <response code="400">If validation fails (validation_failed), the name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), the rank is outside the tenant rank range (roles_rank_out_of_range) or not below the caller's rank (roles_rank_insufficient), or the role could not be created (roles_create_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPost("roles")]
-    [RequirePermission(AppPermissions.Roles.Manage)]
+    [RequirePermission(AppPermissions.PlatformRoles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(typeof(CreatedResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -779,9 +779,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPut("roles/{id:guid}")]
-    [RequirePermission(AppPermissions.Roles.Manage)]
+    [RequirePermission(AppPermissions.PlatformRoles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -818,9 +818,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpDelete("roles/{id:guid}")]
-    [RequirePermission(AppPermissions.Roles.Manage)]
+    [RequirePermission(AppPermissions.PlatformRoles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -857,9 +857,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions), does not hold every permission the role currently grants (roles_target_permissions_unheld), or does not hold every requested permission (roles_cannot_grant_unheld_permission)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpPut("roles/{id:guid}/permissions")]
-    [RequirePermission(AppPermissions.Roles.Manage)]
+    [RequirePermission(AppPermissions.PlatformRoles.Manage)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -893,9 +893,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="200">Returns the permission groups</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("permissions")]
-    [RequirePermission(AppPermissions.Roles.View)]
+    [RequirePermission(AppPermissions.PlatformRoles.View)]
     [ProducesResponseType(typeof(IReadOnlyList<PermissionGroupResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -911,7 +911,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <remarks>
     /// Callers may read their own trail; for other users the caller must have a strictly higher role rank
     /// than the target. In another user's trail, <c>metadata</c> of <c>AdminDisableTwoFactor</c> events (the reason
-    /// an admin typed) is null unless the caller holds <c>users.view_pii</c>.
+    /// an admin typed) is null unless the caller holds <c>platform.users.view_pii</c>.
     /// </remarks>
     /// <param name="id">The user ID</param>
     /// <param name="request">Pagination parameters</param>
@@ -921,9 +921,9 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not outrank the user, unless the user is the caller (admin_hierarchy_insufficient)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
+    [RequestScope(RequestScopeKind.Platform)]
     [HttpGet("users/{id:guid}/audit")]
-    [RequirePermission(AppPermissions.Users.View)]
+    [RequirePermission(AppPermissions.PlatformUsers.View)]
     [ProducesResponseType(typeof(ListAuditEventsResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -945,7 +945,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
 
         var response = result.Value.ToResponse();
 
-        if (id != callerUserId && !userContext.HasPermission(AppPermissions.Users.ViewPii))
+        if (id != callerUserId && !userContext.HasPermission(AppPermissions.PlatformUsers.ViewPii))
         {
             response = response.WithMaskedPii();
         }

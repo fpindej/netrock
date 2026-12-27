@@ -26,7 +26,7 @@ public class AuditController(
     /// <remarks>
     /// Set filters combine with AND; <c>from</c> and <c>to</c> are inclusive. Events are ordered by most recent
     /// first, ties broken by event id, so pages are stable. The <c>metadata</c> of <c>AdminDisableTwoFactor</c>
-    /// events (the reason an admin typed) is null unless the caller holds <c>users.view_pii</c>.
+    /// events (the reason an admin typed) is null unless the caller holds <c>platform.users.view_pii</c>.
     /// </remarks>
     /// <param name="request">Filters and pagination</param>
     /// <returns>A paginated list of audit events</returns>
@@ -48,7 +48,7 @@ public class AuditController(
         var output = await auditService.ListAuditEventsAsync(request.ToInput(), cancellationToken);
         var response = output.ToResponse();
 
-        if (!userContext.HasPermission(AppPermissions.Users.ViewPii))
+        if (!userContext.HasPermission(AppPermissions.PlatformUsers.ViewPii))
         {
             response = response.WithMaskedPii();
         }
