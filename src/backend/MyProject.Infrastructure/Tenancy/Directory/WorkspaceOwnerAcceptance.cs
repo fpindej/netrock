@@ -12,7 +12,7 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// Redeems a platform owner nomination for its recipient in one workspace-scoped transaction, the sibling of
 /// <see cref="WorkspaceWriteTransaction"/> for an account that holds no authority in the workspace yet. Each attempt
 /// of the retrying execution strategy begins a fresh READ COMMITTED transaction, binds the workspace, bounds every
-/// lock wait and takes, in this order: the nominee's account (<c>FOR NO KEY UPDATE</c>, which holds off locks,
+/// lock wait and takes, in this order: the nominee and owner accounts in ID order (<c>FOR NO KEY UPDATE</c>, which holds off locks,
 /// deletion, stamp and email changes), the nominee's session (<c>FOR SHARE</c>, which holds off revocation), the
 /// workspace (<c>FOR NO KEY UPDATE</c>, which holds off status changes and other workspace writes), the exact offer
 /// (<c>FOR UPDATE</c>, which holds off cancellation and replacement) and every owner membership plus the nominee's own,
@@ -90,8 +90,16 @@ internal static class WorkspaceOwnerAcceptance
                 await DirectoryTransaction.BindAcceptanceAsync(db, tenantId, offerId, ct);
                 await db.Database.ExecuteSqlRawAsync(WorkspaceWriteTransaction.LockTimeoutSql, ct);
 
+                // Owner eligibility also depends on the account (e.g. email confirmation).
+                // Discover the lock set first. Reject a newly added owner after the workspace
+                // lock instead of taking account locks out of order.
+                var accounts = await db.Set<WorkspaceMembership>()
+                    .Where(m => m.TenantId == tenantId && m.IsOwner)
+                    .Select(m => m.UserId).ToListAsync(ct);
+                accounts.Add(nomineeId);
+                var accountIds = accounts.Distinct().ToArray();
                 await db.Database.ExecuteSqlAsync(
-                    $"""SELECT 1 FROM auth."Users" WHERE "Id" = {nomineeId} FOR NO KEY UPDATE""", ct);
+                    $"""SELECT 1 FROM auth."Users" WHERE "Id" = ANY({accountIds}) ORDER BY "Id" FOR NO KEY UPDATE""", ct);
                 await db.Database.ExecuteSqlAsync(
                     $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {session.SessionId} FOR SHARE""", ct);
                 await db.Database.ExecuteSqlAsync(
@@ -119,7 +127,11 @@ internal static class WorkspaceOwnerAcceptance
                     throw new InvalidOperationException("Verify workspace membership policies before changing ownership.");
                 }
 
-                if (!await db.IsSessionCurrentAsync(session, timeProvider, ct))
+                if (!await db.IsSessionCurrentAsync(session, timeProvider, ct)
+                    || await db.Set<WorkspaceInstallation>().AnyAsync(i => !i.Multiple && i.DefaultWorkspaceId != tenantId, ct)
+                    || await db.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == tenantId && m.IsOwner
+                        && !accountIds.Contains(m.UserId), ct)
+                    || await PlatformOperatorGuard.OperatorAssignments(db).AnyAsync(r => r.UserId == nomineeId, ct))
                 {
                     return WorkspaceWriteOutcome.Missing;
                 }

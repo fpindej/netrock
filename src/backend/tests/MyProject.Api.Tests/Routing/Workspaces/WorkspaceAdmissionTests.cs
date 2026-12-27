@@ -170,8 +170,8 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         Assert.Empty((await client.GetFromJsonAsync<WorkspaceDestination[]>("/api/v1/account/workspaces"))!);
         await AssertNotFoundAsync(user.Token, pending.TenantId);
         using var peer = Client(other.Token);
-        var own = Assert.Single((await peer.GetFromJsonAsync<OwnershipOffer[]>(path))!);
-        Assert.Equal(unrelated.TenantId, own.TenantId);
+        // An operator cannot use a peer nomination to acquire workspace ownership.
+        Assert.Empty((await peer.GetFromJsonAsync<OwnershipOffer[]>(path))!);
 
         await _factory.WriteAsync(db => db.Users.Single(u => u.Id == user.UserId).EmailConfirmed = false);
         Assert.Empty((await client.GetFromJsonAsync<OwnershipOffer[]>(path))!);

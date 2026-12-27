@@ -147,6 +147,19 @@ public sealed class WorkspaceProvisioningPostgresTests
     }
 
     [PostgresFact]
+    public async Task Create_PeerOperatorNomination_IsRefused()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        var role = await admin.UserRoles.SingleAsync(r => r.UserId == _operator);
+        admin.UserRoles.Add(new Microsoft.AspNetCore.Identity.IdentityUserRole<Guid> { UserId = _nominee, RoleId = role.RoleId });
+        await admin.SaveChangesAsync();
+        await using var db = Runtime(database);
+        Assert.Equal(OwnerOfferOutcome.NomineeIneligible, (await CreateAsync(db)).Outcome);
+        Assert.Empty(await admin.Set<WorkspaceOwnerOffer>().ToListAsync());
+    }
+
+    [PostgresFact]
     public async Task Create_NomineeWithRevokedOwnership_SnapshotsTheLatestRevocation()
     {
         await using var database = await SeedAsync();
@@ -285,6 +298,22 @@ public sealed class WorkspaceProvisioningPostgresTests
     }
 
     [PostgresFact]
+    public async Task Reissue_DifferentRecipient_WithdrawsOriginalOfferInTheirActivity()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        var first = await CreateAsync(db);
+        var next = await Service(db).IssueOwnerOfferAsync(first.TenantId!.Value, _owner,
+            ExpectedOwnerOffer.Exactly(first.OfferId!.Value));
+        Assert.Equal(OwnerOfferOutcome.Success, next.Outcome);
+        await using var admin = Admin(database);
+        var cancel = await admin.AuditEvents.SingleAsync(e => e.Action == AuditActions.AdminCancelWorkspaceOwnerOffer);
+        Assert.Equal(_nominee, cancel.TargetEntityId);
+        Assert.Contains(first.OfferId.Value.ToString(), cancel.Metadata);
+        Assert.Equal(_owner, (await admin.Set<WorkspaceOwnerOffer>().SingleAsync()).UserId);
+    }
+
+    [PostgresFact]
     public async Task Reissue_RequiresTheExactExpiredOffer_ThenReplacesItAndKeepsItsAudit()
     {
         await using var database = await SeedAsync();
@@ -352,6 +381,8 @@ public sealed class WorkspaceProvisioningPostgresTests
 
         Assert.Equal(OwnerOfferOutcome.Unavailable, result.Outcome);
         Assert.Equal(before, await SnapshotAsync(database));
+        Assert.Empty(await Directory(db, _nominee).ListOwnerOffersAsync(CancellationToken.None));
+        Assert.Equal(OwnerOfferOutcome.Success, (await CancelAsync(db, first.TenantId.Value, first.OfferId.Value)).Outcome);
     }
 
     [PostgresFact]

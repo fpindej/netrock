@@ -93,6 +93,7 @@ internal static class WorkspaceAuthorityReader
         var member = await db.Set<WorkspaceMembership>()
             .AsSingleQuery()
             .Where(m => m.TenantId == tenantId && m.UserId == userId && !m.IsSuspended)
+            .Where(m => !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != tenantId))
             .Where(m => !db.Set<AdministrativeLock>().Any(l => l.UserId == m.UserId))
             .Where(m => owners.Any(owner => !m.IsOwner || owner.Id == m.Id))
             .Join(db.Set<Workspace>().Where(w => w.Status == WorkspaceStatus.Active),

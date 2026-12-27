@@ -106,11 +106,11 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
 
     /// <inheritdoc />
     public Task<bool> IsOperatorAsync(Guid userId, CancellationToken cancellationToken) =>
-        OperatorAssignments().AnyAsync(a => a.UserId == userId, cancellationToken);
+        OperatorAssignments(dbContext).AnyAsync(a => a.UserId == userId, cancellationToken);
 
     /// <inheritdoc />
     public Task<bool> IsEligibleOperatorAsync(Guid userId, CancellationToken cancellationToken) =>
-        OperatorAssignments().Where(a => a.UserId == userId)
+        OperatorAssignments(dbContext).Where(a => a.UserId == userId)
             .Join(EligibleUsers(), a => a.UserId, u => u.Id, (a, _) => a)
             .AnyAsync(cancellationToken);
 
@@ -135,7 +135,7 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
         }
 
         var userId = capture.UserId;
-        var remaining = OperatorAssignments();
+        var remaining = OperatorAssignments(dbContext);
         remaining = capture.RoleId is { } roleId
             ? remaining.Where(a => a.UserId != userId || a.RoleId != roleId)
             : remaining.Where(a => a.UserId != userId);
@@ -156,7 +156,7 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
     /// <summary>
     /// All role assignments whose role is a platform-operator role, joined by role id.
     /// </summary>
-    private IQueryable<IdentityUserRole<Guid>> OperatorAssignments() =>
+    internal static IQueryable<IdentityUserRole<Guid>> OperatorAssignments(MyProjectDbContext dbContext) =>
         dbContext.UserRoles.Join(
             dbContext.Roles.Where(RoleAuthorityRules.IsPlatformOperatorRoleExpression),
             ur => ur.RoleId,

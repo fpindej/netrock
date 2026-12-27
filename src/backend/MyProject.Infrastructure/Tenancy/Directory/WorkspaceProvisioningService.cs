@@ -147,7 +147,9 @@ internal sealed class WorkspaceProvisioningService(
                 return new OwnerOfferResult(OwnerOfferOutcome.Missing);
             }
 
-            var current = await CurrentOfferIdAsync(tenantId, ct);
+            var offer = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().Where(o => o.TenantId == tenantId)
+                .Select(o => new { o.Id, o.UserId }).SingleOrDefaultAsync(ct);
+            var current = offer?.Id;
             if (current != expected.OfferId)
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
@@ -170,6 +172,11 @@ internal sealed class WorkspaceProvisioningService(
                 return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
             }
 
+            if (offer is not null && offer.UserId != nomineeUserId)
+            {
+                db.AuditEvents.Add(Audit(Guid.NewGuid(), AuditActions.AdminCancelWorkspaceOwnerOffer, caller.UserId,
+                    offer.UserId, Metadata(tenantId, "offerId", offer.Id)));
+            }
             await AddOfferAsync(caller, tenantId, offerId, nomineeUserId, nominee.RevocationId, workspace.Name, kind,
                 AuditActions.AdminIssueWorkspaceOwnerOffer, current, ct);
             return new OwnerOfferResult(OwnerOfferOutcome.Success, tenantId, offerId);
@@ -284,7 +291,9 @@ internal sealed class WorkspaceProvisioningService(
             }
 
             var installation = await db.Set<WorkspaceInstallation>().AsNoTracking().SingleOrDefaultAsync(ct);
-            if (installation is null || (existing && !installation.Multiple && installation.DefaultWorkspaceId != tenantId))
+            // Exact cancellation can only withdraw an offer, even after reverting to one workspace.
+            if (installation is null || (existing && nomineeUserId.HasValue && !installation.Multiple
+                && installation.DefaultWorkspaceId != tenantId))
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.Unavailable);
             }
@@ -342,7 +351,8 @@ internal sealed class WorkspaceProvisioningService(
             && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id), ct);
 
         // A suspension must stay in force, and an unavailable owner is never its own replacement.
-        if (!eligible || await db.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == tenantId
+        if (!eligible || await operators.IsOperatorAsync(nomineeUserId, ct)
+            || await db.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == tenantId
                 && m.UserId == nomineeUserId && (m.IsSuspended || m.IsOwner), ct))
         {
             return null;
@@ -352,11 +362,6 @@ internal sealed class WorkspaceProvisioningService(
             .Select(r => (Guid?)r.LockId).SingleOrDefaultAsync(ct);
         return new Nominee(revocation);
     }
-
-    /// <summary>The identity of the workspace's offer, expired or not, or <c>null</c> when it holds none.</summary>
-    private Task<Guid?> CurrentOfferIdAsync(Guid tenantId, CancellationToken ct) =>
-        db.Set<WorkspaceOwnerOffer>().Where(o => o.TenantId == tenantId).Select(o => (Guid?)o.Id)
-            .SingleOrDefaultAsync(ct);
 
     /// <summary>Deletes exactly the locked offer. Its nomination audit event stays.</summary>
     private async Task<bool> RemoveOfferAsync(Guid tenantId, Guid offerId, CancellationToken ct) =>

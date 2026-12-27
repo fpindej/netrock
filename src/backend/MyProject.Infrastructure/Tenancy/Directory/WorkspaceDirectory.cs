@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Identity;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
@@ -63,6 +64,8 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
         return (from offer in db.Set<WorkspaceOwnerOffer>()
                 join account in db.Users on offer.UserId equals account.Id
                 where offer.UserId == accountId && offer.ExpiresAt > now
+                      && !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != offer.TenantId)
+                      && !PlatformOperatorGuard.OperatorAssignments(db).Any(r => r.UserId == accountId)
                       && account.EmailConfirmed && account.InvitedAt == null
                       && !db.Set<AdministrativeLock>().Any(l => l.UserId == accountId)
                       && offer.ExpectedRevocationId == db.Set<OwnershipRevocation>()
@@ -81,6 +84,7 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
                 join workspace in db.Set<Workspace>() on member.TenantId equals workspace.Id
                 where member.UserId == accountId && !member.IsSuspended && workspace.Status == WorkspaceStatus.Active
                       && !db.Set<AdministrativeLock>().Any(l => l.UserId == accountId)
+                      && !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != workspace.Id)
                       && (!member.IsOwner || approved.Any(owner => owner.TenantId == member.TenantId && owner.Id == member.Id))
                 orderby workspace.Name, workspace.Id
                 select new WorkspaceDestination(workspace.Id, workspace.Name)).ToListAsync(ct);

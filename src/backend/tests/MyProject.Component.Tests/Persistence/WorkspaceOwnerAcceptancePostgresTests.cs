@@ -64,6 +64,29 @@ public sealed class WorkspaceOwnerAcceptancePostgresTests
         SuspendedNomineeMembership
     }
 
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Accept_PromotionToOperatorOrSwitchToSingleWorkspace_InvalidatesNomination(bool promotion)
+    {
+        await using var database = await SeedAsync();
+        var offerId = await OfferAsync(database, _pending, _nominee, OwnerOfferKind.FirstOwner);
+        await using var admin = Admin(database);
+        if (promotion)
+        {
+            TestRoles.AddOperatorRole(admin, _nominee);
+        }
+        else
+        {
+            admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _recovery, Multiple = false });
+        }
+        await admin.SaveChangesAsync();
+        var before = await SnapshotAsync(database);
+        await using var db = Runtime(database);
+        Assert.Equal(WorkspaceWriteOutcome.Missing, await AcceptAsync(db, _pending, offerId));
+        Assert.Equal(before, await SnapshotAsync(database));
+    }
+
     [PostgresFact]
     public async Task Accept_FirstOwnerOfPendingWorkspace_ActivatesAndInsertsTheOwnerInOneTransaction()
     {
