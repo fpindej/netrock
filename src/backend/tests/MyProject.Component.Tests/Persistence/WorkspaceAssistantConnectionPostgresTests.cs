@@ -71,7 +71,8 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
     private static AssistantQuestionInput Question(string provider, string model) =>
         new("Help", "en", null) { Provider = provider, Model = model };
 
-    private sealed record Member(AssistantSettingsService Settings, AssistantConnection Connection);
+    private sealed record Member(AssistantSettingsService Settings, AssistantConnection Connection,
+        ITenantContext Tenant, WorkspaceAssistantAccess Access);
 
     /// <summary>A member's reservation path, built the way the request pipeline admits it.</summary>
     private async Task<Member> MemberAsync(MyProjectDbContext db, AssistantOptions options)
@@ -93,7 +94,7 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
         var connection = new AssistantConnection();
         var keys = new AssistantPersonalKeyService(db, caller, tenant, http, wrapped, _encryption, _audit, access);
         return new(new AssistantSettingsService(db, wrapped, _audit, _clock, connection, _encryption, _cache, tenant,
-            NullLogger<AssistantSettingsService>.Instance, keys, access), connection);
+            NullLogger<AssistantSettingsService>.Instance, keys, access), connection, tenant, access);
     }
 
     /// <summary>The operator's settings service outside any tenant scope, on the administrative connection.</summary>
@@ -378,6 +379,116 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
             Question("Default", "standard") with { PersonalKeyRevision = revision }, default)).Error);
         Assert.Null(member.Connection.Settings);
         Assert.False(await admin.Set<AssistantUsage>().AnyAsync());
+    }
+
+    /// <summary>
+    /// The member's whole question path over the real router and SDK adapters. Only the network is replaced by
+    /// an in-process handler that receives the approved request and returns synthetic SSE.
+    /// </summary>
+    private AssistantService Ask(Member member, HttpMessageHandler network)
+    {
+        var anthropic = new AnthropicMessagesProvider(new HttpClient(new ProviderResponseLimitHandler { InnerHandler = network }),
+            member.Connection, _clock, NullLogger<AnthropicMessagesProvider>.Instance);
+        var openAi = new OpenAiChatProvider(new HttpClient(new ProviderResponseLimitHandler(rejectEof: true) { InnerHandler = network }),
+            member.Connection, _clock, NullLogger<OpenAiChatProvider>.Instance);
+        return new AssistantService(member.Settings, new AssistantProviderRouter(member.Connection, anthropic, openAi),
+            member.Tenant, _clock, NullLogger<AssistantService>.Instance, workspace: member.Access);
+    }
+
+    private static string AnthropicEvent(object data) =>
+        $"event: {JsonSerializer.SerializeToElement(data).GetProperty("type").GetString()}\ndata: {JsonSerializer.Serialize(data)}\n\n";
+
+    private static string OpenAiChunk(string? content, string? finish) =>
+        $"data: {JsonSerializer.Serialize(new { choices = new[] { new { index = 0, delta = new { content }, finish_reason = finish } } })}\n\n";
+
+    private static string SyntheticAnswer(string protocol, string first, string second) => protocol == "OpenAI"
+        ? OpenAiChunk(first, null) + OpenAiChunk(second, "stop") + "data: [DONE]\n\n"
+        : AnthropicEvent(new { type = "message_start", message = new { model = "standard", usage = new { input_tokens = 1 } } })
+            + AnthropicEvent(new { type = "content_block_start", index = 0, content_block = new { type = "text", text = "" } })
+            + AnthropicEvent(new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text = first } })
+            + AnthropicEvent(new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text = second } })
+            + AnthropicEvent(new { type = "content_block_stop", index = 0 })
+            + AnthropicEvent(new { type = "message_delta", delta = new { stop_reason = "end_turn" }, usage = new { output_tokens = 2 } })
+            + AnthropicEvent(new { type = "message_stop" });
+
+    /// <summary>Synthetic provider endpoint. Runs a change while the billed request is in flight, then answers.</summary>
+    private sealed class SyntheticProvider(string body, Func<HttpRequestMessage, Task> during) : HttpMessageHandler
+    {
+        private int _calls;
+
+        public int Calls => _calls;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _calls);
+            await during(request);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "text/event-stream")
+            };
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData("Anthropic", "none")]
+    [InlineData("OpenAI", "none")]
+    [InlineData("Anthropic", "revoke")]
+    [InlineData("OpenAI", "revoke")]
+    [InlineData("Anthropic", "scope")]
+    [InlineData("OpenAI", "scope")]
+    public async Task Ask_RealAdapter_ConsumesTheKey_AndStillRechecksRevocationScopeAndBilling(string protocol, string change)
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await using var db = Runtime(database);
+        var options = MultiProvider();
+        var (provider, key) = protocol == "OpenAI" ? ("Gateway", "gateway-secret") : ("Default", Environment);
+        if (protocol == "OpenAI")
+        {
+            await SelectAsync(admin, options, "Gateway", "standard", key);
+        }
+        var member = await MemberAsync(db, options);
+        var network = new SyntheticProvider(SyntheticAnswer(protocol, "Open ", "Settings."), async request =>
+        {
+            // The reserved secret reached the approved destination, and the scoped copy is already released.
+            Assert.True(request.Headers.Authorization?.Parameter == key
+                || (request.Headers.TryGetValues("x-api-key", out var sent) && sent.Single() == key));
+            Assert.Null(member.Connection.Settings);
+            if (change == "revoke")
+            {
+                await ConfigureAsync(admin, options, revision => new AssistantConfigurationInput { Revoke = true, Revision = revision });
+            }
+            else if (change == "scope")
+            {
+                await admin.Set<WorkspaceRolePermission>().Where(p => p.Permission == AppPermissions.Assistant.Use).ExecuteDeleteAsync();
+            }
+            // Past the recheck interval, so both the watcher and the delivery gate read the live grant again.
+            _clock.Advance(AssistantService.SwitchRecheckInterval * 2);
+        });
+        var delivered = new List<string>();
+
+        var result = await Ask(member, network).AskAsync(Question(provider, "standard"), CancellationToken.None,
+            (delta, _) =>
+            {
+                delivered.Add(delta);
+                return Task.CompletedTask;
+            });
+
+        Assert.Equal(1, network.Calls);
+        Assert.Null(member.Connection.Settings);
+        Assert.Equal(1, await ChargedAsync(admin));
+        if (change == "none")
+        {
+            Assert.True(result.IsSuccess, result.Error?.ToString());
+            Assert.Equal("Open Settings.", result.Value.Answer);
+            Assert.Equal(provider, result.Value.Provider);
+            Assert.Equal("Open Settings.", string.Concat(delivered));
+        }
+        else
+        {
+            Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+            Assert.Empty(delivered);
+        }
     }
 
     private async Task<PostgresRestrictedRoleDatabase> SeedAsync(string[]? grants = null, Guid? personalKey = null)
