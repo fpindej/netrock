@@ -357,6 +357,12 @@ enable "$DB" "${DECIDE[@]}" -v inventory="$INV" -v apply=on
 { [ "$RC" = 0 ] && grep -q 'outcome *| already_enabled' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'repeat apply'; }
 setup "$DB" -c "INSERT INTO auth.\"Sessions\" (\"Id\", \"UserId\", \"CreatedAt\", \"ExpiresAt\", \"Persistent\", \"RevokedAt\") VALUES ('${U}394', '$OWNER', now(), now() + interval '1 day', FALSE, NULL)"
 AFTER=$(fingerprint "$DB")
+RC=0
+docker exec -i "$CONTAINER" psql -X -q -U app_owner -d "$DB" -f /work/cutover.sql >"$WORK/out" 2>&1 || RC=$?
+{ [ "$RC" != 0 ] && grep -q 'multiple workspaces are already enabled' "$WORK/out"; } ||
+    { cat "$WORK/out" >&2; fail 'legacy cutover after activation'; }
+[ "$(fingerprint "$DB")" = "$AFTER" ] || fail 'legacy cutover changed a multiple-workspace installation'
+echo 'ok: legacy cutover refused after activation, no restore required'
 enable "$DB" -v apply=on -v default_workspace="$TENANT" -v incident=CHG-829 -v actor=dba.oncall -v inventory="$INV"
 { [ "$RC" = 0 ] && grep -q 'outcome *| already_enabled' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'repeat apply after new sign-in'; }
 [ "$(fingerprint "$DB")" = "$AFTER" ] || fail 'clean repeat changed the database (a new session must survive)'

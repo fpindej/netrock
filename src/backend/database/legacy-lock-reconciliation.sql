@@ -43,9 +43,9 @@ SET LOCAL DateStyle = 'ISO, YMD';
 -- Fail if a row security policy would silently hide records from this offline check.
 SET LOCAL row_security = off;
 
--- Writers wait or fail here; readers can continue.
+-- Fail immediately if a concurrent writer holds a conflicting lock.
 LOCK TABLE auth."AdministrativeLocks", auth."OwnershipRevocations", auth."Users", auth."Roles", auth."UserRoles", auth."RefreshTokens", auth."Sessions",
-    auth."TwoFactorChallenges", audit."AuditEvents" IN SHARE ROW EXCLUSIVE MODE;
+    auth."TwoFactorChallenges", audit."AuditEvents" IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 
 CREATE TEMP TABLE legacy_lock_input (line bigint GENERATED ALWAYS AS IDENTITY, user_id text, lockout_end text,
     decision text) ON COMMIT DROP;
@@ -53,6 +53,24 @@ CREATE TEMP TABLE legacy_lock_input (line bigint GENERATED ALWAYS AS IDENTITY, u
 
 CREATE TEMP TABLE legacy_lock_plan (user_id uuid PRIMARY KEY, lockout_end timestamptz NOT NULL,
     decision text NOT NULL, outcome text NOT NULL, lock_id uuid) ON COMMIT DROP;
+
+CREATE FUNCTION pg_temp.legacy_lock_check_clients() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    existing int;
+BEGIN
+    -- Offline: the application and every other client are disconnected. Without pg_read_all_stats, another role's
+    -- session shows a NULL backend_type, so a hidden row counts as a client.
+    PERFORM pg_catalog.pg_stat_clear_snapshot();
+    SELECT count(*) INTO existing FROM pg_catalog.pg_stat_activity
+    WHERE datname = current_database() AND pid <> pg_catalog.pg_backend_pid()
+      AND leader_pid IS DISTINCT FROM pg_catalog.pg_backend_pid()
+      AND (backend_type IS NULL OR backend_type = 'client backend');
+    IF existing > 0 THEN
+        RAISE EXCEPTION 'legacy lock reconciliation: % other client connection(s) to this database; stop the application first.',
+            existing USING ERRCODE = 'object_in_use';
+    END IF;
+END
+$$;
 
 DO $$
 DECLARE
@@ -74,16 +92,7 @@ BEGIN
         RAISE EXCEPTION 'legacy lock reconciliation: revoke_sessions must be on or off.' USING ERRCODE = 'invalid_parameter_value';
     END IF;
 
-    -- Offline: the application and every other client are disconnected. Without pg_read_all_stats, another role's
-    -- session shows a NULL backend_type, so a hidden row counts as a client.
-    SELECT count(*) INTO existing FROM pg_catalog.pg_stat_activity
-    WHERE datname = current_database() AND pid <> pg_catalog.pg_backend_pid()
-      AND leader_pid IS DISTINCT FROM pg_catalog.pg_backend_pid()
-      AND (backend_type IS NULL OR backend_type = 'client backend');
-    IF existing > 0 THEN
-        RAISE EXCEPTION 'legacy lock reconciliation: % other client connection(s) to this database; stop the application first.',
-            existing USING ERRCODE = 'object_in_use';
-    END IF;
+    PERFORM pg_temp.legacy_lock_check_clients();
 
     -- Shape: exactly "UserId" uuid primary key referencing auth."Users"("Id") on delete cascade, "LockId" uuid unique.
     FOREACH locks IN ARRAY ARRAY['auth."AdministrativeLocks"'::regclass, 'auth."OwnershipRevocations"'::regclass] LOOP
@@ -250,6 +259,7 @@ $$;
 SELECT user_id, lockout_end, decision, outcome, lock_id FROM legacy_lock_plan ORDER BY user_id;
 
 \if :apply
+DO $$ BEGIN PERFORM pg_temp.legacy_lock_check_clients(); END $$;
 COMMIT;
 \echo legacy lock reconciliation: applied
 \else

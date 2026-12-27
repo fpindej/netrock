@@ -367,8 +367,8 @@ internal sealed class WorkspaceProvisioningService(
             }
 
             var installation = await db.Set<WorkspaceInstallation>().AsNoTracking().SingleOrDefaultAsync(ct);
-            // Exact cancellation can only withdraw an offer, even after reverting to one workspace. Any other decision
-            // about an existing workspace needs it to be served by the current mode.
+            // Withdrawing an exact offer only revokes access. Nominations and lifecycle changes
+            // require a workspace served by the current mode.
             if (installation is null || (decision is Decision.Nominate or Decision.Lifecycle && !installation.Multiple
                 && installation.DefaultWorkspaceId != tenantId))
             {
@@ -492,7 +492,7 @@ internal sealed class WorkspaceProvisioningService(
         /// <summary>An owner offer for an existing workspace that the current mode serves.</summary>
         Nominate,
 
-        /// <summary>Withdrawal of an exact offer, which stays possible after reverting to one workspace.</summary>
+        /// <summary>Withdrawal of an exact offer, independent of the installation mode.</summary>
         Withdraw,
 
         /// <summary>A suspension or resumption of an existing workspace that the current mode serves.</summary>

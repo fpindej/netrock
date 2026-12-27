@@ -170,6 +170,10 @@ rejects 'apply other than on or off' 'apply must be on or off' -v apply=yes
 rejects 'a platform operator as first owner' 'is a platform operator' "${DECIDE[@]}" -v first_owner="${U}201" -v inventory="$INV"
 rejects 'an invited, unconfirmed first owner' 'is not eligible' "${DECIDE[@]}" -v first_owner="${U}206" -v inventory="$INV"
 rejects 'an administratively locked first owner' 'is not eligible' "${DECIDE[@]}" -v first_owner="${U}207" -v inventory="$INV"
+setup "$DB" -c "UPDATE auth.\"Users\" SET \"PasswordHash\" = '' WHERE \"Id\" = '$NOMINEE'"
+rejects 'lost password access since review' 'the inventory changed since review' "${DECIDE[@]}" -v inventory="$INV" -v apply=on
+rejects 'a first owner with an empty password hash and no external login' 'is not eligible' "${DECIDE[@]}" -v inventory="$(inventory "$DB")"
+fresh
 rejects 'an unknown first owner' "no account ${U}299" "${DECIDE[@]}" -v first_owner="${U}299" -v inventory="$INV"
 rejects 'two first owners' 'exactly one user ID' "${DECIDE[@]}" -v first_owner="${U}204,${U}202" -v inventory="$INV"
 rejects 'a padded workspace name' 'workspace_name must be' "${DECIDE[@]}" -v workspace_name=' Acme' -v inventory="$INV"

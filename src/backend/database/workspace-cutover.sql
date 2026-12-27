@@ -36,8 +36,8 @@
 -- accounts' pending reset and verification links. It refuses when no eligible platform operator would remain to reissue
 -- an expired offer. It expires pending assistant action approvals and preserves conversations, provider credentials,
 -- files and jobs. It never creates database roles or grants database privileges. Running it again
--- after a successful apply reports already_cut_over and changes nothing. Rollback is a restore of the backup taken
--- just before apply: no build of this release starts on a database with an installation record.
+-- in single-workspace mode reports already_cut_over and changes nothing. Multiple mode refuses this script.
+-- Roll back by restoring the pre-cutover backup with its matching application version.
 
 \set ON_ERROR_STOP on
 \if :{?apply}
@@ -243,7 +243,7 @@ BEGIN
         coalesce(string_agg(x, E'\n' ORDER BY x), ''), 'UTF8')), 'hex')
     INTO fp FROM (
         SELECT pg_catalog.format('user %s confirmed=%s invited=%s password=%s external=%s lockout=%s lock=%s revocation=%s',
-            u."Id", u."EmailConfirmed", u."InvitedAt" IS NOT NULL, u."PasswordHash" IS NOT NULL,
+            u."Id", u."EmailConfirmed", u."InvitedAt" IS NOT NULL, NULLIF(u."PasswordHash", '') IS NOT NULL,
             EXISTS (SELECT 1 FROM auth."UserLogins" l WHERE l."UserId" = u."Id"),
             u."LockoutEnabled" AND u."LockoutEnd" > t,
             (SELECT a."LockId" FROM auth."AdministrativeLocks" a WHERE a."UserId" = u."Id"),
@@ -260,7 +260,11 @@ BEGIN
     -- Existing directory state: only an exact earlier run of this file is accepted, and then nothing changes.
     SELECT * INTO installed FROM auth."WorkspaceInstallation";
     IF FOUND THEN
-        IF NOT installed."Multiple" AND EXISTS (
+        IF installed."Multiple" THEN
+            RAISE EXCEPTION 'workspace cutover: multiple workspaces are already enabled; this script applies only to a legacy installation.'
+                USING ERRCODE = 'object_not_in_prerequisite_state';
+        END IF;
+        IF EXISTS (
             SELECT 1 FROM audit."AuditEvents" e
             WHERE e."Action" = 'AdminCreateWorkspace' AND e."UserId" IS NULL
               AND e."Metadata" ->> 'source' = marker AND e."Metadata" ->> 'tenantId' = installed."DefaultWorkspaceId"::text) THEN
@@ -353,7 +357,7 @@ BEGIN
         nominee := owner_text::uuid;
         -- The same global eligibility as an operator nomination and its acceptance.
         SELECT u."EmailConfirmed", u."InvitedAt" IS NULL AS not_invited, a.treatment,
-               u."PasswordHash" IS NOT NULL OR EXISTS (SELECT 1 FROM auth."UserLogins" l WHERE l."UserId" = u."Id") AS can_sign_in,
+               NULLIF(u."PasswordHash", '') IS NOT NULL OR EXISTS (SELECT 1 FROM auth."UserLogins" l WHERE l."UserId" = u."Id") AS can_sign_in,
                EXISTS (SELECT 1 FROM auth."AdministrativeLocks" k WHERE k."UserId" = u."Id") AS locked
         INTO n FROM auth."Users" u JOIN cutover_accounts a ON a.user_id = u."Id" WHERE u."Id" = nominee;
         IF NOT FOUND THEN
@@ -434,10 +438,10 @@ BEGIN
     -- or external login holds no credential to void, so it keeps its stamp and its pending invitation link.
     SELECT count(*) INTO n_links FROM auth."EmailTokens" e JOIN auth."Users" u ON u."Id" = e."UserId"
     WHERE NOT e."Used" AND e."ExpiresAt" > t
-      AND (u."PasswordHash" IS NOT NULL OR EXISTS (SELECT 1 FROM auth."UserLogins" l WHERE l."UserId" = u."Id"));
+      AND (NULLIF(u."PasswordHash", '') IS NOT NULL OR EXISTS (SELECT 1 FROM auth."UserLogins" l WHERE l."UserId" = u."Id"));
     UPDATE auth."Users" u SET "SecurityStamp" = pg_catalog.upper(pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', '')),
         "ConcurrencyStamp" = pg_catalog.gen_random_uuid()::text
-    WHERE u."PasswordHash" IS NOT NULL OR EXISTS (SELECT 1 FROM auth."UserLogins" l WHERE l."UserId" = u."Id");
+    WHERE NULLIF(u."PasswordHash", '') IS NOT NULL OR EXISTS (SELECT 1 FROM auth."UserLogins" l WHERE l."UserId" = u."Id");
     GET DIAGNOSTICS n_stamps = ROW_COUNT;
 
     INSERT INTO auth."Workspaces" ("Id", "Name", "Status") VALUES (tenant, name_value, 'Pending');
