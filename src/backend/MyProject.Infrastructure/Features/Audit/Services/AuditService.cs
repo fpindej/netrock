@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MyProject.Application.Features.Audit;
@@ -18,6 +19,17 @@ internal class AuditService(
     TimeProvider timeProvider,
     ILogger<AuditService> logger) : IAuditService
 {
+    // Offline recovery has no application actor. Keep staff references, database login and peer
+    // IDs in the permanent receipt only, including when the target reads their own activity.
+    private static readonly Expression<Func<AuditEvent, AuditEventOutput>> PublicEvent = e => new AuditEventOutput(
+        e.Id,
+        e.UserId,
+        e.Action,
+        e.TargetEntityType,
+        e.TargetEntityId,
+        e.Action == AuditActions.AdminUnlockUser && e.UserId == null ? null : e.Metadata,
+        e.CreatedAt);
+
     /// <inheritdoc />
     public async Task LogAsync(
         string action,
@@ -100,14 +112,7 @@ internal class AuditService(
             .OrderByDescending(e => e.CreatedAt)
             .ThenByDescending(e => e.Id)
             .Paginate(pageNumber, pageSize)
-            .Select(e => new AuditEventOutput(
-                e.Id,
-                e.UserId,
-                e.Action,
-                e.TargetEntityType,
-                e.TargetEntityId,
-                e.Metadata,
-                e.CreatedAt))
+            .Select(PublicEvent)
             .ToListAsync(ct);
 
         return new AuditEventListOutput(events, totalCount, pageNumber, pageSize);
@@ -156,14 +161,7 @@ internal class AuditService(
             .OrderByDescending(e => e.CreatedAt)
             .ThenByDescending(e => e.Id)
             .Paginate(input.PageNumber, input.PageSize)
-            .Select(e => new AuditEventOutput(
-                e.Id,
-                e.UserId,
-                e.Action,
-                e.TargetEntityType,
-                e.TargetEntityId,
-                e.Metadata,
-                e.CreatedAt))
+            .Select(PublicEvent)
             .ToListAsync(ct);
 
         return new AuditEventListOutput(events, totalCount, input.PageNumber, input.PageSize);

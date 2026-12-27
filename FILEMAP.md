@@ -87,7 +87,7 @@ Docs restate these in prose, without the symbol names. Sections are in parenthes
 
 | When you change | Also update |
 |---|---|
-| `AdministrativeLock`, `OwnershipRevocation`, `PlatformOperatorGuard`, `RoleAuthorityRules`, session revocation and `AdminLockUser` receipts | `src/backend/database/legacy-lock-*.sql`, `docs/legacy-lock-reconciliation.md`, `docs/before-you-ship.md`, `.claude/rules/backend.md` |
+| `AdministrativeLock`, `OwnershipRevocation`, `PlatformOperatorGuard`, `RoleAuthorityRules`, session revocation and `AdminLockUser` receipts | `src/backend/database/legacy-lock-*.sql`, `offline-operator-recovery.sql`, `AuditService`, `docs/offline-operator-recovery.md`, `docs/legacy-lock-reconciliation.md`, `docs/before-you-ship.md`, `.claude/rules/backend.md` |
 | `RoleAuthorityRules`, `RolePermissionPolicy`, `IRoleAuthorityResolver`, `IPlatformOperatorGuard`, `PermissionEvaluator`, `TenantScope`, `ITenantContext` | `docs/security.md` (Multitenancy seam), `docs/multitenancy.md` (What Is in Place), `docs/architecture.md` (Authority and Tenancy) |
 | `RoleManagementService`, `AdminService`, `RoleCatalogReader`, `AdminRoleResponse`, `RoleDetailResponse` | `docs/security.md` (Role management rules, Role placement, User role-assignment read model), `docs/multitenancy.md` (API Consumers) |
 | `SeedRolesAsync`, `ValidateRoleDefinitions` | `docs/multitenancy.md` (Database and First Start, Operations), `docs/security.md` (Role and permission scope), `docs/troubleshooting.md` (Permission changes not taking effect) |

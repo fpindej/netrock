@@ -71,7 +71,7 @@ For a locked top-level platform operator, one other active platform operator wit
 
 1. Reuse the acting operator’s sign-in if it is less than 15 minutes old. Otherwise ask them to sign in again with their usual authentication factors. Check the current session's original sign-in time. Token rotation and activity cannot extend it. For external sign-in, session creation alone cannot prove fresh interaction with the provider.
 2. Before committing, recheck both accounts, the acting operator's role and session, and the specific lock being lifted. Commit a permanent platform audit record with the actor, target, time and lock ID alongside the recovery. A retry must never clear a later lock.
-3. The recovered operator signs in normally. Old sessions stay revoked. If no eligible peer can sign in, the installation needs an audited offline procedure. Document and rehearse it before enabling recovery.
+3. The recovered operator signs in normally. Old sessions stay revoked. If no eligible peer can sign in, the deployment owner follows the [offline recovery procedure](offline-operator-recovery.md).
 
 Recover workspace ownership separately. Verify a replacement and record their acceptance before reopening a frozen workspace. Remove the compromised owner's authority and preserve any independent suspension. Account recovery grants neither operator any new workspace access.
 
