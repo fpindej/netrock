@@ -46,6 +46,59 @@ public class ExternalAuthServiceCreateUserPostgresTests
             .Returns(new AuthenticationOutput("test-access-token", "test-refresh-token"));
     }
 
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HandleCallback_ProtectionChangesBeforeAutoLinkSave_PreservesInvitationAndRejectsRetry(
+        bool enableTwoFactor)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var invitedAt = _timeProvider.GetUtcNow().UtcDateTime;
+        var role = TestRoles.CreatePlatform("Support");
+        await using (var seed = database.CreateContext())
+        {
+            seed.Roles.Add(role);
+            using var users = new ScriptedUserManager(seed);
+            var user = new ApplicationUser
+            {
+                Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = true, InvitedAt = invitedAt
+            };
+            Assert.True((await users.CreateAsync(user)).Succeeded);
+        }
+
+        // Pause Identity's link save after both the email match and the platform role check.
+        var hold = new HeldCommand("UPDATE auth.\"Users\"");
+        await using var context = database.CreateContext(hold);
+        using var userManager = new ScriptedUserManager(context);
+        var callback = HandleCallbackAsync(CreateService(userManager, context), database);
+        try
+        {
+            await hold.Reached.WaitAsync(TimeSpan.FromSeconds(15));
+            await using var other = database.CreateContext();
+            using var users = new ScriptedUserManager(other);
+            var user = await other.Users.SingleAsync();
+            var update = enableTwoFactor
+                ? await users.SetTwoFactorEnabledAsync(user, true)
+                : await users.AddToRoleAsync(user, role.Name!);
+            Assert.True(update.Succeeded);
+        }
+        finally
+        {
+            hold.Release();
+        }
+
+        Assert.Equal(ErrorMessages.ExternalAuth.ProviderError, (await callback).Error);
+        await using var fresh = database.CreateContext();
+        using var retryUsers = new ScriptedUserManager(fresh);
+        var retry = await HandleCallbackAsync(CreateService(retryUsers, fresh), database);
+        Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, retry.Error);
+
+        await using var verify = database.CreateContext();
+        Assert.Equal(invitedAt, (await verify.Users.SingleAsync()).InvitedAt);
+        Assert.Empty(await verify.UserLogins.ToListAsync());
+        await AssertSideEffectCountAsync(0);
+    }
+
     [PostgresFact]
     public async Task HandleCallback_FailsAfterUserSaved_RollsBackUserAndAllowsSigningInAgain()
     {
