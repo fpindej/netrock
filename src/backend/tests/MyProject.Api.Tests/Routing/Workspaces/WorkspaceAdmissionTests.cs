@@ -76,7 +76,7 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         Assert.Equal("Workspace", verify.Set<Workspace>().Single(w => w.Id == unrelated.TenantId).Name);
     }
 
-    [Fact]
+    [PostgresFact]
     public async Task AcceptOwnerOffer_UsesOnlyTheRecipientInbox_AndConsumesExactlyOnce()
     {
         var user = await _factory.CreateAccountAsync();
@@ -310,7 +310,7 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
-    [Fact]
+    [PostgresFact]
     public async Task SoleOwnerLock_ConcealsWorkspaceEvenAfterUnlock_WithoutAffectingOtherWorkspaces()
     {
         var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);

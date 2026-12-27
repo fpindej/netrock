@@ -11,7 +11,7 @@ namespace MyProject.Api.Tests.Routing.Workspaces;
 /// <summary>Owner role administration through signed requests to the restricted database.</summary>
 public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : IClassFixture<WorkspaceAdmissionFactory>
 {
-    [Fact]
+    [PostgresFact]
     public async Task LocalReader_CanInspectButCannotGrant_AndLosesReadAccessOnRevocation()
     {
         var user = await factory.CreateAccountAsync();
@@ -35,7 +35,7 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         Assert.False(verify.Set<WorkspaceAuditEvent>().Any(e => e.TenantId == workspace.TenantId));
     }
 
-    [Fact]
+    [PostgresFact]
     public async Task OwnerEdits_StayInTheRoutedWorkspace_AndRefuseStaleForms()
     {
         var user = await factory.CreateAccountAsync(operatorRole: true);
