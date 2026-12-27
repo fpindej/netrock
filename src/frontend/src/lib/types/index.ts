@@ -6,6 +6,9 @@ import type { components } from '#lib/api/v1';
  */
 export type WorkspaceInvitation = components['schemas']['ReceivedWorkspaceInvitationResponse'];
 export type OwnerOffer = components['schemas']['OwnershipOfferResponse'];
+export type WorkspaceTransferReview = components['schemas']['OwnershipTransferResponse'];
+export type PendingWorkspaceInvitation =
+	components['schemas']['PendingWorkspaceInvitationResponse'];
 export type WorkspaceMembers = components['schemas']['WorkspaceMembersResponse'];
 export type WorkspaceCatalog = components['schemas']['WorkspaceCatalogResponse'];
 export type WorkspaceEntry = components['schemas']['WorkspaceEntryResponse'];

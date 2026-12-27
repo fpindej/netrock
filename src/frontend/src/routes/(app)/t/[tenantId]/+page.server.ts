@@ -1,5 +1,11 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import type { WorkspaceAccess, WorkspaceMembers, WorkspaceRoles } from '#lib/types';
+import type {
+	WorkspaceAccess,
+	WorkspaceMembers,
+	WorkspaceRoles,
+	WorkspaceTransferReview,
+	PendingWorkspaceInvitation
+} from '#lib/types';
 import { createApiClient } from '#lib/api';
 import { isWorkspaceId } from '#lib/server/workspaces.ts';
 import * as m from '#lib/paraglide/messages';
@@ -19,6 +25,8 @@ interface WorkspacePage {
 	roles: WorkspaceRoles | null;
 	memberView: boolean;
 	members: WorkspaceMembers | null;
+	transferReview: WorkspaceTransferReview | null;
+	pendingInvitations: PendingWorkspaceInvitation[] | null;
 }
 
 export const load: PageServerLoad = async ({
@@ -56,7 +64,14 @@ export const load: PageServerLoad = async ({
 	}
 	const data = await readAccess();
 	const memberView = data.isOwner && url.searchParams.get('view') === 'members';
-	const empty = { workspace: data, roles: null, members: null, memberView };
+	const empty = {
+		workspace: data,
+		roles: null,
+		members: null,
+		memberView,
+		transferReview: null,
+		pendingInvitations: null
+	};
 	if (!data.isOwner && !data.permissions.includes('roles.view')) return empty;
 	const pageNumber = memberView ? Number(url.searchParams.get('page') ?? '1') : 1;
 	const pageSize = 10;
@@ -67,7 +82,8 @@ export const load: PageServerLoad = async ({
 	)
 		error(400, m.workspace_unavailable());
 
-	const [result, list] = await Promise.all([
+	const route = { path: { tenantId } };
+	const [result, list, transfers, invites] = await Promise.all([
 		api.GET('/api/v1/t/{tenantId}/roles', { params: { path: { tenantId } } }).catch(() => null),
 		memberView
 			? api
@@ -75,14 +91,21 @@ export const load: PageServerLoad = async ({
 						params: { path: { tenantId }, query: { pageNumber, pageSize } }
 					})
 					.catch(() => null)
+			: null,
+		memberView
+			? api.GET('/api/v1/t/{tenantId}/ownership-transfers', { params: route }).catch(() => null)
+			: null,
+		memberView
+			? api.GET('/api/v1/t/{tenantId}/invitations', { params: route }).catch(() => null)
 			: null
 	]);
 	// A lost session or membership takes precedence even if another read timed out.
-	for (const read of [result, list]) {
+	const reads = [result, list, transfers, invites];
+	for (const read of reads) {
 		if (read && [401, 404].includes(read.response.status))
 			error(read.response.status, m.workspace_unavailable());
 	}
-	if (result?.response.status === 403 || list?.response.status === 403)
+	if (reads.some((read) => read?.response.status === 403))
 		return { ...empty, workspace: await readAccess(), memberView: false };
 	if (!result || result.response.status >= 500 || result.response.status === 429) return empty;
 	if (
@@ -121,8 +144,62 @@ export const load: PageServerLoad = async ({
 	)
 		error(502, m.workspace_unavailable());
 	if (pageNumber > 1 && !members.items.length) redirect(303, '/t/' + tenantId + '?view=members');
-	return { ...empty, roles: result.data, members };
+	// An unavailable review must not be interpreted as permission to create a new offer.
+	const transferReview = transfers?.response.ok ? transfers.data : null;
+	const pending = invites?.response.ok ? invites.data : null;
+	if (
+		transfers?.response.ok &&
+		(!transferReview ||
+			transferReview.tenantId !== tenantId ||
+			transferReview.membershipId !== data.membershipId ||
+			!validTransfer(transferReview.transfer))
+	)
+		error(502, m.workspace_unavailable());
+	if (
+		invites?.response.ok &&
+		(!pending ||
+			pending.tenantId !== tenantId ||
+			pending.membershipId !== data.membershipId ||
+			!Array.isArray(pending.items) ||
+			!pending.items.every(validInvitation) ||
+			new Set(pending.items.map((i) => i.id)).size !== pending.items.length)
+	)
+		error(502, m.workspace_unavailable());
+	return {
+		...empty,
+		roles: result.data,
+		members,
+		transferReview: transferReview ?? null,
+		pendingInvitations: pending?.items ?? null
+	};
 };
+
+function validTransfer(value: WorkspaceTransferReview['transfer'] | undefined) {
+	return (
+		value === null ||
+		(isWorkspaceId(value?.id) &&
+			isWorkspaceId(value.recipientMembershipId) &&
+			typeof value.expiresAt === 'string' &&
+			Number.isFinite(Date.parse(value.expiresAt)) &&
+			typeof value.canReplace === 'boolean' &&
+			typeof value.canWithdraw === 'boolean')
+	);
+}
+
+function validInvitation(value: PendingWorkspaceInvitation | null) {
+	return (
+		isWorkspaceId(value?.id) &&
+		typeof value.email === 'string' &&
+		value.email.trim().length > 0 &&
+		typeof value.expiresAt === 'string' &&
+		Number.isFinite(Date.parse(value.expiresAt)) &&
+		(value.roleId === null
+			? value.roleName === null
+			: isWorkspaceId(value.roleId) &&
+				typeof value.roleName === 'string' &&
+				value.roleName.trim().length > 0)
+	);
+}
 
 export const actions = {
 	default: async ({ request, params, fetch, url }) => {

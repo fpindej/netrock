@@ -8,7 +8,9 @@
 		WorkspaceRoles,
 		WorkspaceMembers,
 		OwnerOffer,
-		WorkspaceInvitation
+		WorkspaceInvitation,
+		WorkspaceTransferReview,
+		PendingWorkspaceInvitation
 	} from '#lib/types';
 	import { getLocale } from '#lib/paraglide/runtime';
 	import WorkspaceDetails from '../t/[tenantId]/+page.svelte';
@@ -27,6 +29,8 @@
 		workspace?: WorkspaceAccess;
 		roles?: WorkspaceRoles | null;
 		members?: WorkspaceMembers | null;
+		transferReview?: WorkspaceTransferReview | null;
+		pendingInvitations?: PendingWorkspaceInvitation[] | null;
 		ownerOffers?: OwnerOffer[] | null;
 		invitations?: WorkspaceInvitation[] | null;
 		destinations?: WorkspaceDestination[] | null;
@@ -39,6 +43,8 @@
 		workspace,
 		roles = null,
 		members,
+		transferReview,
+		pendingInvitations = [],
 		ownerOffers = [],
 		invitations = [],
 		destinations = [],
@@ -79,7 +85,12 @@
 				workspace,
 				roles,
 				memberView: members !== undefined,
-				members: members ?? null
+				members: members ?? null,
+				transferReview:
+					transferReview === undefined
+						? { tenantId: workspace.tenantId, membershipId: workspace.membershipId, transfer: null }
+						: transferReview,
+				pendingInvitations
 			}}
 			params={{ tenantId: workspace.tenantId }}
 			form={null}

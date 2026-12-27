@@ -209,7 +209,13 @@ it.each([403, 200])('rechecks lost ownership and clears the inventory after %i',
 	expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-function memberPage(overrides = {}, status = 200, owner = true) {
+function memberPage(
+	overrides = {},
+	status = 200,
+	owner = true,
+	transfer = Response.json({ tenantId: a, membershipId: member, transfer: null }),
+	pending = Response.json({ tenantId: a, membershipId: member, items: [] })
+) {
 	const access = {
 		tenantId: a,
 		membershipId: member,
@@ -242,6 +248,8 @@ function memberPage(overrides = {}, status = 200, owner = true) {
 			Response.json({ membershipId: member, roles: [], canManage: owner, grantablePermissions: [] })
 		)
 		.mockResolvedValueOnce(Response.json(members, { status }))
+		.mockResolvedValueOnce(transfer)
+		.mockResolvedValueOnce(pending)
 		.mockResolvedValueOnce(Response.json({ ...access, isOwner: false }));
 	const input = event(a, fetch);
 	input.url.search = '?view=members&page=2';
@@ -250,7 +258,12 @@ function memberPage(overrides = {}, status = 200, owner = true) {
 
 it('loads the requested member page for the current owner only', async () => {
 	const { input, fetch, members } = memberPage();
-	expect(await load(input)).toMatchObject({ members, memberView: true });
+	expect(await load(input)).toMatchObject({
+		members,
+		memberView: true,
+		transferReview: { transfer: null },
+		pendingInvitations: []
+	});
 	expect(new Request(fetch.mock.calls[2]![0]).url).toBe(
 		'http://localhost/api/v1/t/' + a + '/members?pageNumber=2&pageSize=10'
 	);
@@ -275,11 +288,57 @@ it('discards local roles and members if ownership changed between reads', async 
 		members: null,
 		memberView: false
 	});
-	expect(fetch).toHaveBeenCalledTimes(4);
+	expect(fetch).toHaveBeenCalledTimes(6);
 });
 it('returns to the first page after the last member on a later page leaves', async () => {
 	await expect(load(memberPage({ items: [], totalCount: 10 }).input)).rejects.toMatchObject({
 		status: 303,
 		location: '/t/' + a + '?view=members'
+	});
+});
+
+it('withholds owner actions if the review endpoints fail', async () => {
+	const { input } = memberPage(
+		{},
+		200,
+		true,
+		new Response(null, { status: 503 }),
+		new Response(null, { status: 429 })
+	);
+	expect(await load(input)).toMatchObject({
+		memberView: true,
+		transferReview: null,
+		pendingInvitations: null
+	});
+});
+it('prioritizes lost membership over a failed member request', async () => {
+	const { input } = memberPage({}, 503, true, undefined, new Response(null, { status: 404 }));
+	await expect(load(input)).rejects.toMatchObject({ status: 404 });
+});
+it('drops all lists on loss of invitation authority', async () => {
+	const { input } = memberPage({}, 200, true, undefined, new Response(null, { status: 403 }));
+	expect(await load(input)).toMatchObject({
+		workspace: { isOwner: false },
+		members: null,
+		roles: null,
+		memberView: false,
+		transferReview: null,
+		pendingInvitations: null
+	});
+});
+it.each([
+	{ tenantId: b, membershipId: member, transfer: null },
+	{ tenantId: a, membershipId: b, transfer: null },
+	{ tenantId: a, membershipId: member, transfer: {} },
+	{ tenantId: a, membershipId: member }
+])('rejects mismatched or incomplete ownership review %o', async (row) => {
+	await expect(load(memberPage({}, 200, true, Response.json(row)).input)).rejects.toMatchObject({
+		status: 502
+	});
+});
+it('rejects an invitation list from a previous membership', async () => {
+	const pending = Response.json({ tenantId: a, membershipId: b, items: [] });
+	await expect(load(memberPage({}, 200, true, undefined, pending).input)).rejects.toMatchObject({
+		status: 502
 	});
 });

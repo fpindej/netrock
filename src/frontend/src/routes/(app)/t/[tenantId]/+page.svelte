@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { WorkspaceMembers, WorkspaceRoles } from '#lib/components/workspaces';
+	import {
+		WorkspaceMembers,
+		WorkspaceRoles,
+		WorkspaceInvitations
+	} from '#lib/components/workspaces';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/components/ui/sonner';
 	import { onDestroy } from 'svelte';
@@ -46,8 +50,24 @@
 		</nav>
 	{/if}
 	{#if data.memberView && workspace.isOwner}
-		{#key workspace.tenantId + workspace.membershipId + data.members?.pageNumber}
-			<WorkspaceMembers {workspace} members={data.members} inventory={data.roles} />
+		{#key workspace.tenantId + workspace.membershipId}
+			<div
+				class="grid min-w-0 items-start gap-5 @min-[60rem]:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]"
+			>
+				{#key data.members?.pageNumber}
+					<WorkspaceMembers
+						{workspace}
+						members={data.members}
+						inventory={data.roles}
+						review={data.transferReview}
+					/>
+				{/key}
+				<WorkspaceInvitations
+					{workspace}
+					invitations={data.pendingInvitations}
+					inventory={data.roles}
+				/>
+			</div>
 		{/key}
 	{:else}
 		{#if form && 'recheck' in form}<p role="alert" class="text-sm text-destructive">

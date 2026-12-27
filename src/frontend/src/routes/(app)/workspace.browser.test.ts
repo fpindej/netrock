@@ -903,13 +903,17 @@ it.each([
 	});
 	const group = screen.getByRole('group', { name: target.email });
 	const dialog = page.getByRole('dialog');
-	const remove = group.getByRole('button', { name: m.workspace_members_remove() });
+	const actions = group.getByRole('button', {
+		name: m.workspace_members_actions({ member: target.email })
+	});
+	const remove = page.getByRole('menuitem', { name: m.workspace_members_remove() });
 	await settle();
 	expect(root.scrollWidth).toBe(width);
 	expect(content().scrollWidth).toBe(content().clientWidth);
 	expect(screen.getByRole('group', { name: 'ada@example.com' }).elements()).toHaveLength(0);
 	await checkAccessibility();
 	await capture('workspace-members-' + width);
+	await actions.click();
 	await remove.click();
 	await expect
 		.element(
@@ -920,7 +924,7 @@ it.each([
 		.toBeVisible();
 	await capture('workspace-remove-' + width);
 	await userEvent.keyboard('{Escape}');
-	await expect.element(remove).toHaveFocus();
+	await expect.element(actions).toHaveFocus();
 	expect(post).not.toHaveBeenCalled();
 	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
 	post.mockResolvedValue({ response: new Response(null, { status: 204 }) });
@@ -940,14 +944,18 @@ it.each([
 		expect.objectContaining({ params, body: { ...body, roleIds: [] } })
 	);
 	await expect.element(dialog).not.toBeInTheDocument();
-	await group.getByRole('button', { name: m.workspace_members_suspend() }).click();
+	await actions.click();
+	await page.getByRole('menuitem', { name: m.workspace_members_suspend() }).click();
 	await dialog.getByRole('button', { name: m.workspace_members_suspend() }).click();
 	expect(put).toHaveBeenCalledWith(
 		'/api/v1/t/{tenantId}/members/{membershipId}/suspension',
 		expect.objectContaining({ params, body: { ...body, suspended: true } })
 	);
 	await expect.element(dialog).not.toBeInTheDocument();
-	await screen.getByRole('button', { name: m.workspace_members_resume() }).click();
+	await screen
+		.getByRole('button', { name: m.workspace_members_actions({ member: paused.email }) })
+		.click();
+	await page.getByRole('menuitem', { name: m.workspace_members_resume() }).click();
 	await dialog.getByRole('button', { name: m.workspace_members_resume() }).click();
 	expect(put).toHaveBeenCalledWith(
 		'/api/v1/t/{tenantId}/members/{membershipId}/suspension',
@@ -957,6 +965,7 @@ it.each([
 		})
 	);
 	await expect.element(dialog).not.toBeInTheDocument();
+	await actions.click();
 	await remove.click();
 	await dialog.getByRole('button', { name: m.workspace_members_remove() }).click();
 	expect(post).toHaveBeenCalledWith(
@@ -1211,5 +1220,173 @@ it.each([
 			})
 		);
 		expect(refreshAll).toHaveBeenCalledOnce();
+	}
+);
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)(
+	'workspace access binds owner decisions to the reviewed invitation and offer at %i in %s',
+	async (width, locale) => {
+		await page.viewport(width, 900);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = 'pine';
+		root.classList.toggle('dark', width === 320);
+		route.url = new URL('http://localhost/t/' + first + '?view=members');
+		route.params = { tenantId: first };
+		const scope = { tenantId: first, membershipId: memberId };
+		const workspace = { ...scope, name: 'North Studio', isOwner: true, permissions: [] };
+		const target = {
+			membershipId: '00000000-0000-0000-0000-000000000022',
+			email: 'robin@example.com',
+			isSuspended: false,
+			isOwner: false,
+			roleIds: [roleId],
+			canManage: true
+		};
+		const members = { ...scope, pageSize: 10, pageNumber: 1, totalCount: 1, items: [target] };
+		const expiresAt = '2030-07-14T14:00:00Z';
+		const invitation = {
+			id: second,
+			email: 'alex@example.com',
+			roleId,
+			roleName: 'Support',
+			expiresAt
+		};
+		const transfer = {
+			id: roleId,
+			recipientMembershipId: target.membershipId,
+			expiresAt,
+			canWithdraw: true,
+			canReplace: true
+		};
+		const screen = await render(Workspace, {
+			user: account('member'),
+			workspace,
+			roles: inventory,
+			members,
+			pendingInvitations: [invitation],
+			destinations: sameName
+		});
+		const params = { path: { tenantId: first } };
+		const expectedMembershipId = memberId;
+		const created = { response: new Response(null, { status: 201 }) };
+		const removed = { response: new Response(null, { status: 204 }) };
+		const submit = screen.getByRole('button', { name: m.workspace_invites_create() });
+		await expect.element(submit).toBeDisabled();
+		const input = screen.getByRole('textbox', { name: m.profile_personalInfo_email() });
+		await input.fill('lee@example.com');
+		await screen.getByRole('combobox').click();
+		await page.getByRole('option', { name: 'Support' }).click();
+		post.mockResolvedValueOnce(created);
+		await submit.click();
+		expect(post).toHaveBeenCalledWith(
+			'/api/v1/t/{tenantId}/invitations',
+			expect.objectContaining({
+				params,
+				body: { email: 'lee@example.com', expectedMembershipId, roleId }
+			})
+		);
+		await expect.element(input).toHaveValue('');
+		await screen.getByRole('button', { name: m.workspace_invites_revoke() }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect
+			.element(
+				confirm.getByText(
+					m.workspace_invites_confirm({ workspace: workspace.name, email: invitation.email })
+				)
+			)
+			.toBeVisible();
+		expect(post).toHaveBeenCalledOnce();
+		post.mockResolvedValueOnce(removed);
+		await confirm.getByRole('button', { name: m.workspace_invites_revoke() }).click();
+		expect(post).toHaveBeenCalledWith(
+			'/api/v1/t/{tenantId}/invitations/{invitationId}/revoke',
+			expect.objectContaining({
+				params: { path: { tenantId: first, invitationId: second } },
+				body: { expectedMembershipId }
+			})
+		);
+		await expect.element(confirm).not.toBeInTheDocument();
+		const trigger = screen.getByRole('button', {
+			name: m.workspace_members_actions({ member: target.email })
+		});
+		(trigger.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect
+			.element(page.getByRole('menuitem', { name: m.workspace_transfer_action() }))
+			.toBeVisible();
+		await userEvent.keyboard('{Home}{ArrowDown}{Enter}');
+		const dialog = page.getByRole('dialog');
+		await expect
+			.element(
+				dialog.getByText(
+					m.workspace_transfer_warning({ member: target.email, workspace: workspace.name })
+				)
+			)
+			.toBeVisible();
+		await checkAccessibility();
+		await capture('workspace-transfer-' + width);
+		await userEvent.keyboard('{Escape}');
+		await expect.element(trigger).toHaveFocus();
+		expect(post).toHaveBeenCalledTimes(2);
+		post.mockResolvedValueOnce(created);
+		await trigger.click();
+		await page.getByRole('menuitem', { name: m.workspace_transfer_action() }).click();
+		await dialog.getByRole('button', { name: m.workspace_transfer_action() }).click();
+		const offerBody = {
+			expectedMembershipId,
+			recipientMembershipId: target.membershipId,
+			expectedOfferId: null
+		};
+		expect(post).toHaveBeenCalledWith(
+			'/api/v1/t/{tenantId}/ownership-transfers',
+			expect.objectContaining({ params, body: offerBody })
+		);
+		await expect.element(dialog).not.toBeInTheDocument();
+		await screen.rerender({ transferReview: { ...scope, transfer } });
+		await settle();
+		expect(content().scrollWidth).toBe(content().clientWidth);
+		await capture('workspace-invites-' + width);
+		await trigger.click();
+		await page.getByRole('menuitem', { name: m.workspace_transfer_replace() }).click();
+		await screen.rerender({ transferReview: { ...scope, transfer: { ...transfer, id: second } } });
+		post.mockResolvedValueOnce(created);
+		await dialog.getByRole('button', { name: m.workspace_transfer_replace() }).click();
+		expect(post).toHaveBeenLastCalledWith(
+			'/api/v1/t/{tenantId}/ownership-transfers',
+			expect.objectContaining({ params, body: { ...offerBody, expectedOfferId: roleId } })
+		);
+		await expect.element(dialog).not.toBeInTheDocument();
+		post.mockResolvedValueOnce(removed);
+		await screen.getByRole('button', { name: m.workspace_transfer_withdraw() }).click();
+		expect(post).toHaveBeenLastCalledWith(
+			'/api/v1/t/{tenantId}/ownership-transfers/{offerId}/withdraw',
+			expect.objectContaining({
+				params: { path: { tenantId: first, offerId: second } },
+				body: { expectedMembershipId }
+			})
+		);
+		await screen.rerender({
+			transferReview: { ...scope, transfer: { ...transfer, canReplace: false, canWithdraw: false } }
+		});
+		await expect
+			.element(screen.getByRole('button', { name: m.workspace_transfer_withdraw() }))
+			.not.toBeInTheDocument();
+		await trigger.click();
+		await expect.element(page.getByRole('menu')).toBeVisible();
+		await expect
+			.element(page.getByRole('menuitem', { name: m.workspace_transfer_replace() }))
+			.not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+		await screen.rerender({ transferReview: null, pendingInvitations: null });
+		await trigger.click();
+		await expect.element(page.getByRole('menu')).toBeVisible();
+		await expect
+			.element(page.getByRole('menuitem', { name: m.workspace_transfer_action() }))
+			.not.toBeInTheDocument();
+		await userEvent.keyboard('{Escape}');
+		await expect.element(submit).not.toBeInTheDocument();
 	}
 );

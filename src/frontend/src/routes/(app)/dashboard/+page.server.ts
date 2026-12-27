@@ -4,21 +4,21 @@ import type { OwnerOffer, WorkspaceInvitation } from '#lib/types';
 import type { PageServerLoad } from './$types';
 
 function validInbox<T extends OwnerOffer | WorkspaceInvitation>(
-	items: T[] | undefined,
+	items: (T | null)[] | undefined,
 	valid: (item: T) => boolean
 ): items is T[] {
 	return (
 		Array.isArray(items) &&
 		items.every(
 			(item) =>
-				item &&
+				item !== null &&
 				isWorkspaceId(item.id) &&
 				isWorkspaceId(item.tenantId) &&
 				typeof item.expiresAt === 'string' &&
 				Number.isFinite(Date.parse(item.expiresAt)) &&
 				valid(item)
 		) &&
-		new Set(items.map((item) => item.id)).size === items.length
+		new Set(items.map((item) => item?.id)).size === items.length
 	);
 }
 

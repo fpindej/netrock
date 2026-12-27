@@ -3,8 +3,11 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
+	import { formatAuditDateFull } from '#lib/utils';
 	import { createCooldown } from '#lib/state';
 	import * as Card from '#lib/components/ui/card';
+	import { Ellipsis } from '@lucide/svelte';
+	import * as Menu from '#lib/components/ui/dropdown-menu';
 	import * as Dialog from '#lib/components/ui/dialog';
 	import { Pagination } from '#lib/components/admin';
 	import { Button } from '#lib/components/ui/button';
@@ -13,6 +16,7 @@
 	import { toast } from '#lib/components/ui/sonner';
 	import type {
 		WorkspaceAccess,
+		WorkspaceTransferReview,
 		WorkspaceRoles,
 		WorkspaceMember,
 		WorkspaceMembers
@@ -23,10 +27,17 @@
 		workspace: WorkspaceAccess;
 		members: WorkspaceMembers | null;
 		inventory: WorkspaceRoles | null;
+		review: WorkspaceTransferReview | null;
 	}
 
-	let { workspace, members, inventory }: Props = $props();
-	type Change = { kind: 'roles' | 'suspension' | 'remove'; member: WorkspaceMember };
+	let { workspace, members, inventory, review }: Props = $props();
+	type Change =
+		| { kind: 'roles' | 'suspension' | 'remove'; member: WorkspaceMember }
+		| { kind: 'transfer'; member: WorkspaceMember; previous: WorkspaceTransferReview['transfer'] };
+	const offer = $derived(review?.transfer);
+	function recipient(id: string) {
+		return members?.items.find((m) => m.membershipId === id)?.email || id;
+	}
 	let change = $state<Change | null>(null);
 	let selected = $state<string[]>([]);
 	let pending = $state(false);
@@ -36,13 +47,17 @@
 	const cooldown = createCooldown();
 	const roles = $derived(new Map(inventory?.roles.map((role) => [role.id, role.name])));
 
-	function begin(event: MouseEvent, member: WorkspaceMember, kind: Change['kind']) {
-		trigger = event.currentTarget as HTMLElement;
+	function begin(member: WorkspaceMember, kind: Change['kind'], button?: HTMLElement) {
+		trigger = button ?? document.getElementById('actions-' + member.membershipId);
 		selected = [...member.roleIds];
-		change = { member, kind };
+		if (kind === 'transfer') {
+			if (!review || (review.transfer && !review.transfer.canReplace)) return;
+			change = { member, kind, previous: review.transfer };
+		} else change = { member, kind };
 	}
 
-	function submit({ kind, member }: Change) {
+	function submit(action: Change) {
+		const { kind, member } = action;
 		const params = { path: { tenantId: workspace.tenantId, membershipId: member.membershipId } };
 		const signal = lifetime.signal;
 		const body = {
@@ -50,6 +65,16 @@
 			expected: { roleIds: member.roleIds, isSuspended: member.isSuspended }
 		};
 		switch (kind) {
+			case 'transfer':
+				return browserClient.POST('/api/v1/t/{tenantId}/ownership-transfers', {
+					params: { path: { tenantId: workspace.tenantId } },
+					signal,
+					body: {
+						expectedMembershipId: workspace.membershipId,
+						recipientMembershipId: member.membershipId,
+						expectedOfferId: action.previous?.id ?? null
+					}
+				});
 			case 'roles':
 				return browserClient.PUT('/api/v1/t/{tenantId}/members/{membershipId}/roles', {
 					params,
@@ -71,15 +96,30 @@
 		}
 	}
 
-	async function save(event: SubmitEvent) {
-		event.preventDefault();
-		if (!change || pending || cooldown.active) return;
+	async function save(action: Change | { kind: 'withdraw'; offerId: string }) {
+		if (pending || cooldown.active) return;
 		pending = true;
 		try {
-			const { response, error } = await submit(change);
+			const { response, error } =
+				action.kind === 'withdraw'
+					? await browserClient.POST(
+							'/api/v1/t/{tenantId}/ownership-transfers/{offerId}/withdraw',
+							{
+								params: { path: { tenantId: workspace.tenantId, offerId: action.offerId } },
+								body: { expectedMembershipId: workspace.membershipId },
+								signal: lifetime.signal
+							}
+						)
+					: await submit(action);
 			if (lifetime.signal.aborted) return;
-			if (response.status === 204)
-				toast.success(m.workspace_members_updated({ workspace: workspace.name }));
+			if (response.status === (action.kind === 'transfer' ? 201 : 204))
+				toast.success(
+					action.kind === 'withdraw'
+						? m.workspace_transfer_withdrawn()
+						: action.kind === 'transfer'
+							? m.workspace_transfer_sent({ workspace: workspace.name })
+							: m.workspace_members_updated({ workspace: workspace.name })
+				);
 			else {
 				handleMutationError(response, error, { cooldown, fallback: m.workspace_unknown() });
 				if (response.status === 429 || getErrorCode(error) === 'workspace_change_busy') return;
@@ -95,7 +135,7 @@
 	}
 </script>
 
-<Card.Root>
+<Card.Root class="min-w-0">
 	<Card.Header>
 		<Card.Title>
 			{m.workspace_members()}{members ? ' · ' + members.totalCount : ''}
@@ -111,6 +151,38 @@
 				<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
 			</p>
 		{:else}
+			{#if !review}
+				<p role="alert" class="text-sm">
+					{m.workspace_transfer_unavailable()}
+					<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
+				</p>
+			{:else if offer}
+				{@const current = offer}
+				<div
+					class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted p-3 text-sm"
+				>
+					<div class="min-w-0 space-y-1 wrap-anywhere">
+						<p class="font-medium">
+							{m.workspace_transfer_pending({ member: recipient(current.recipientMembershipId) })}
+						</p>
+						<p class="text-muted-foreground">
+							{m.workspace_offer_expires({ date: formatAuditDateFull(current.expiresAt, 'UTC') })}
+						</p>
+					</div>
+					{#if current.canWithdraw}
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={pending || cooldown.active}
+							onclick={() => save({ kind: 'withdraw', offerId: current.id })}
+						>
+							{cooldown.active
+								? m.common_waitSeconds({ seconds: cooldown.remaining })
+								: m.workspace_transfer_withdraw()}
+						</Button>
+					{/if}
+				</div>
+			{/if}
 			<ul class="divide-y">
 				{#each members.items as member (member.membershipId)}
 					{@const name = member.email || member.membershipId}
@@ -135,29 +207,47 @@
 										variant="outline"
 										class="grow @sm:grow-0"
 										size="sm"
-										onclick={(e) => begin(e, member, 'roles')}
+										onclick={(e) => begin(member, 'roles', e.currentTarget)}
 									>
 										{m.workspace_members_roles()}
 									</Button>
 								{/if}
-								<Button
-									variant="ghost"
-									class="grow @sm:w-32 @sm:grow-0"
-									size="sm"
-									onclick={(e) => begin(e, member, 'suspension')}
-								>
-									{member.isSuspended
-										? m.workspace_members_resume()
-										: m.workspace_members_suspend()}
-								</Button>
-								<Button
-									variant="ghost"
-									class="grow text-destructive @sm:grow-0"
-									size="sm"
-									onclick={(e) => begin(e, member, 'remove')}
-								>
-									{m.workspace_members_remove()}
-								</Button>
+								<Menu.Root>
+									<Menu.Trigger id={'actions-' + member.membershipId}>
+										{#snippet child({ props })}
+											<Button
+												{...props}
+												variant="ghost"
+												size="icon-sm"
+												aria-label={m.workspace_members_actions({ member: name })}
+											>
+												<Ellipsis aria-hidden="true" />
+											</Button>
+										{/snippet}
+									</Menu.Trigger>
+									<Menu.Content
+										align="end"
+										class="min-w-44"
+										onCloseAutoFocus={(event) => {
+											if (change) event.preventDefault();
+										}}
+									>
+										<Menu.Item onSelect={() => begin(member, 'suspension')}>
+											{member.isSuspended
+												? m.workspace_members_resume()
+												: m.workspace_members_suspend()}
+										</Menu.Item>
+										{#if review && (!offer || offer.canReplace) && member.email && !member.isSuspended}
+											<Menu.Item onSelect={() => begin(member, 'transfer')}>
+												{offer ? m.workspace_transfer_replace() : m.workspace_transfer_action()}
+											</Menu.Item>
+										{/if}
+										<Menu.Separator />
+										<Menu.Item variant="destructive" onSelect={() => begin(member, 'remove')}>
+											{m.workspace_members_remove()}
+										</Menu.Item>
+									</Menu.Content>
+								</Menu.Root>
 							</div>
 						{/if}
 					</li>
@@ -197,26 +287,44 @@
 			{@const restoring = change.member.isSuspended}
 			{@const editing = change.kind === 'roles'}
 			{@const removing = change.kind === 'remove'}
-			{@const action = editing
-				? m.workspace_members_roles()
-				: removing
-					? m.workspace_members_remove()
-					: restoring
-						? m.workspace_members_resume()
-						: m.workspace_members_suspend()}
+			{@const action =
+				change.kind === 'transfer'
+					? change.previous
+						? m.workspace_transfer_replace()
+						: m.workspace_transfer_action()
+					: editing
+						? m.workspace_members_roles()
+						: removing
+							? m.workspace_members_remove()
+							: restoring
+								? m.workspace_members_resume()
+								: m.workspace_members_suspend()}
 			<Dialog.Header>
 				<Dialog.Title>{action}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					{editing
-						? m.workspace_members_roles_hint(target)
-						: removing
-							? m.workspace_members_remove_hint(target)
-							: restoring
-								? m.workspace_members_resume_hint(target)
-								: m.workspace_members_suspend_hint(target)}
+					{change.kind === 'transfer'
+						? m.workspace_transfer_warning(target)
+						: editing
+							? m.workspace_members_roles_hint(target)
+							: removing
+								? m.workspace_members_remove_hint(target)
+								: restoring
+									? m.workspace_members_resume_hint(target)
+									: m.workspace_members_suspend_hint(target)}
+					{#if change.kind === 'transfer' && change.previous}
+						{m.workspace_transfer_replaces({
+							member: recipient(change.previous.recipientMembershipId)
+						})}
+					{/if}
 				</Dialog.Description>
 			</Dialog.Header>
-			<form onsubmit={save} class="min-w-0 space-y-4">
+			<form
+				onsubmit={(e) => {
+					e.preventDefault();
+					if (change) void save(change);
+				}}
+				class="min-w-0 space-y-4"
+			>
 				{#if editing}
 					<fieldset disabled={pending} class="min-w-0">
 						<legend class="sr-only">{m.workspace_roles()}</legend>
