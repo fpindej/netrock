@@ -153,7 +153,7 @@ BEGIN
             ('FOREIGN KEY ("Id") REFERENCES audit."AuditEvents"("Id") ON DELETE RESTRICT'),
             ('FOREIGN KEY ("TenantId") REFERENCES auth."Workspaces"("Id") ON DELETE RESTRICT'),
             ($expr$CHECK (("ExpiresAt" = ("StartedAt" + '00:15:00'::interval)))$expr$),
-            ($expr$CHECK (((("EndedAt" IS NULL) AND ("EndReason" IS NULL) AND ("EndedByUserId" IS NULL)) OR (("EndedAt" IS NOT NULL) AND ("EndReason" IS NOT NULL) AND ("EndedAt" >= "StartedAt") AND (((("EndReason")::text = 'Expired'::text) AND ("EndedByUserId" IS NULL) AND ("EndedAt" >= "ExpiresAt")) OR ((("EndReason")::text = ANY ((ARRAY['Exited'::character varying, 'Revoked'::character varying])::text[])) AND ("EndedByUserId" IS NOT NULL) AND ("EndedAt" < "ExpiresAt"))))))$expr$)
+            ($expr$CHECK (((("EndedAt" IS NULL) AND ("EndReason" IS NULL) AND ("EndedByUserId" IS NULL)) OR (("EndedAt" IS NOT NULL) AND ("EndReason" IS NOT NULL) AND ("EndedAt" >= "StartedAt") AND (((("EndReason")::text = 'Expired'::text) AND ("EndedByUserId" IS NULL) AND ("EndedAt" >= "ExpiresAt")) OR ((("EndReason")::text = ANY (ARRAY['Exited'::text, 'Revoked'::text])) AND ("EndedByUserId" IS NOT NULL) AND ("EndedAt" < "ExpiresAt"))))))$expr$)
         ) required(definition)
         EXCEPT
         SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k

@@ -37,7 +37,7 @@ internal sealed class WorkspaceSupportGrantConfiguration : IEntityTypeConfigurat
                 ("EndedAt" IS NULL AND "EndReason" IS NULL AND "EndedByUserId" IS NULL)
                 OR ("EndedAt" IS NOT NULL AND "EndReason" IS NOT NULL AND "EndedAt" >= "StartedAt"
                     AND (("EndReason" = 'Expired' AND "EndedByUserId" IS NULL AND "EndedAt" >= "ExpiresAt")
-                        OR ("EndReason" IN ('Exited', 'Revoked') AND "EndedByUserId" IS NOT NULL
+                        OR ("EndReason"::text IN ('Exited', 'Revoked') AND "EndedByUserId" IS NOT NULL
                             AND "EndedAt" < "ExpiresAt")))
                 """);
         });
