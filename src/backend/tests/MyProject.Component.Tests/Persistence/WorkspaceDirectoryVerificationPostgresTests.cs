@@ -36,6 +36,18 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     }
 
     [PostgresTheory]
+    [InlineData("""ALTER TABLE auth."WorkspaceRoleAssignments" DROP CONSTRAINT "FK_WorkspaceRoleAssignments_Role" """)]
+    [InlineData("""DROP INDEX auth."IX_WorkspaceOwnerOffers_Id" """)]
+    public Task Startup_RefusesMissingDirectorySafeguards(string drift) =>
+        RejectAsync(drift, "Check workspace migrations");
+
+    [PostgresFact]
+    public Task Startup_RefusesMissingAuditTarget() =>
+        RejectAsync("""ALTER TABLE audit."WorkspaceAuditEvents" DROP COLUMN "TargetId" """, "Unsafe workspace audit");
+
+    [PostgresTheory]
+    [InlineData("""DROP TABLE auth."WorkspaceInstallation" """)]
+    [InlineData("""REVOKE SELECT ON auth."WorkspaceInstallation" FROM {runtime}""")]
     [InlineData("""GRANT UPDATE ON auth."WorkspaceInstallation" TO {runtime}""")]
     [InlineData("""GRANT UPDATE ("Multiple") ON auth."WorkspaceInstallation" TO {runtime}""")]
     [InlineData("""GRANT SELECT ON auth."WorkspaceInstallation" TO PUBLIC""")]

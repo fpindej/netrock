@@ -71,6 +71,21 @@ BEGIN
         RAISE EXCEPTION 'Unsafe directory ownership, grants or row security on %.', invalid;
     END IF;
 
+    -- A role may never cascade to hidden assignments. A nomination ID must resolve to one workspace.
+    IF NOT EXISTS (
+        SELECT FROM pg_constraint k
+        WHERE k.conrelid = 'auth."WorkspaceRoleAssignments"'::regclass
+          AND k.conname = 'FK_WorkspaceRoleAssignments_Role' AND k.convalidated
+          AND pg_get_constraintdef(k.oid) =
+              'FOREIGN KEY ("TenantId", "RoleId") REFERENCES auth."WorkspaceRoles"("TenantId", "Id") ON DELETE RESTRICT'
+    ) OR NOT EXISTS (
+        SELECT FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+        WHERE i.indrelid = 'auth."WorkspaceOwnerOffers"'::regclass AND a.attname = 'Id'
+          AND i.indisvalid AND i.indisunique AND i.indimmediate AND i.indnkeyatts = 1 AND i.indpred IS NULL
+    ) THEN
+        RAISE EXCEPTION 'Missing role deletion or owner offer safeguards. Check workspace migrations.';
+    END IF;
+
     -- Additional restrictive policies can hide existing owners from a recovery decision. Require the exact set.
     WITH tenant AS (
         SELECT name, format('(%I =%s%s)', CASE name WHEN 'Workspaces' THEN 'Id' ELSE 'TenantId' END,

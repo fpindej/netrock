@@ -77,6 +77,8 @@ internal static class RuntimeDatabaseVerifier
     }
 
     /// <summary>Legacy routes cannot serve a database that has already cut over to workspace access.</summary>
+    /// <param name="connection">Open runtime connection outside any transaction.</param>
+    /// <param name="cancellationToken">Startup cancellation.</param>
     internal static async Task VerifyInstallationAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         const string query = """
@@ -93,10 +95,17 @@ internal static class RuntimeDatabaseVerifier
             FROM pg_catalog.pg_class c WHERE c.oid = 'auth."WorkspaceInstallation"'::regclass
             """;
         await using var verify = new NpgsqlCommand(query, connection);
-        if (await verify.ExecuteScalarAsync(cancellationToken) is not true)
+        const string message = "This build requires an empty, read-only workspace installation table. Check migrations, grants and the cutover version.";
+        try
         {
-            throw new InvalidOperationException(
-                "This build requires an empty, read-only workspace installation table. Check grants and the cutover version.");
+            if (await verify.ExecuteScalarAsync(cancellationToken) is not true)
+            {
+                throw new InvalidOperationException(message);
+            }
+        }
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UndefinedTable or PostgresErrorCodes.InsufficientPrivilege)
+        {
+            throw new InvalidOperationException(message, ex);
         }
     }
 

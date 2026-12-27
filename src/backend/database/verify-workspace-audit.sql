@@ -29,6 +29,8 @@ BEGIN
     FROM pg_class c
     WHERE c.oid = 'audit."WorkspaceAuditEvents"'::regclass
       AND (c.relkind <> 'r' OR c.relowner = runtime
+       OR NOT EXISTS (SELECT FROM pg_attribute attr WHERE attr.attrelid = c.oid
+                      AND attr.attname = 'TargetId' AND attr.atttypid = 'uuid'::regtype AND NOT attr.attnotnull)
        OR c.relowner <> (SELECT relowner FROM pg_class WHERE oid = 'auth."Workspaces"'::regclass)
        OR EXISTS (SELECT 1 FROM pg_inherits WHERE c.oid IN (inhparent, inhrelid))
        OR NOT (c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid))
