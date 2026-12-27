@@ -18,10 +18,11 @@ namespace MyProject.Component.Tests.Persistence;
 
 /// <summary>
 /// Prospective row security on the real workspace directory. The schema is the application's own EF model, created
-/// by a non-superuser owner, and every directory table is forced under test-only policies. A restricted login runs
-/// the production <see cref="AccountMembershipGuard"/> and <c>ReadWorkspaceAuthorityAsync</c> through EF with
-/// exactly one transaction-local scope: <c>app.tenant_id</c> for workspace work or <c>app.account_id</c> for
-/// account work. Neither or both deny everything. No production code enables these policies.
+/// by a non-superuser owner, and every directory table is forced by the owner-applied row security artifact. A
+/// restricted login runs the production <see cref="AccountMembershipGuard"/> and <c>ReadWorkspaceAuthorityAsync</c>
+/// through EF with exactly one transaction-local scope: <c>app.tenant_id</c> for workspace work or
+/// <c>app.account_id</c> for account work. Neither or both deny everything. No production code applies these
+/// policies.
 /// </summary>
 public sealed class WorkspaceDirectoryRowSecurityPostgresTests
 {
