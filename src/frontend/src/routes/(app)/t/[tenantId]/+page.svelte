@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import {
 		WorkspaceMembers,
+		WorkspaceAssistantSettings,
 		WorkspaceRoles,
 		WorkspaceInvitations
 	} from '#lib/components/workspaces';
@@ -38,18 +39,33 @@
 	</PageHeader>
 	{#if workspace.isOwner}
 		<nav class="flex flex-wrap gap-1 border-b pb-2" aria-label={m.workspace_singular()}>
-			{#each [false, true] as members (members)}
+			{#each ['overview', 'members', 'assistant'] as view (view)}
 				<Button
-					variant={data.memberView === members ? 'secondary' : 'ghost'}
-					aria-current={data.memberView === members ? 'page' : undefined}
-					href={resolve(`t/${workspace.tenantId}${members ? '?view=members' : ''}`)}
+					variant={data.view === view ? 'secondary' : 'ghost'}
+					aria-current={data.view === view ? 'page' : undefined}
+					href={resolve(`t/${workspace.tenantId}${view === 'overview' ? '' : '?view=' + view}`)}
 				>
-					{members ? m.workspace_members() : m.workspace_overview()}
+					{view === 'members'
+						? m.workspace_members()
+						: view === 'assistant'
+							? m.admin_assistant_title()
+							: m.workspace_overview()}
 				</Button>
 			{/each}
 		</nav>
 	{/if}
-	{#if data.memberView && workspace.isOwner}
+	{#if data.view === 'assistant' && workspace.isOwner}
+		{#if data.assistantPolicy}
+			{#key workspace.tenantId + workspace.membershipId + data.assistantPolicy.revision}
+				<WorkspaceAssistantSettings tenantId={workspace.tenantId} policy={data.assistantPolicy} />
+			{/key}
+		{:else}
+			<div class="space-y-3">
+				<p role="alert" class="text-sm">{m.workspace_policy_unavailable()}</p>
+				<Button variant="outline" onclick={() => refreshAll()}>{m.error_tryAgain()}</Button>
+			</div>
+		{/if}
+	{:else if data.view === 'members' && workspace.isOwner}
 		{#key workspace.tenantId + workspace.membershipId}
 			<div
 				class="grid min-w-0 items-start gap-5 @min-[60rem]:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]"

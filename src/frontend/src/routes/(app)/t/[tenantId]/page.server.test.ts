@@ -260,7 +260,7 @@ it('loads the requested member page for the current owner only', async () => {
 	const { input, fetch, members } = memberPage();
 	expect(await load(input)).toMatchObject({
 		members,
-		memberView: true,
+		view: 'members',
 		transferReview: { transfer: null },
 		pendingInvitations: []
 	});
@@ -268,7 +268,7 @@ it('loads the requested member page for the current owner only', async () => {
 		'http://localhost/api/v1/t/' + a + '/members?pageNumber=2&pageSize=10'
 	);
 	const reader = memberPage({}, 200, false);
-	expect(await load(reader.input)).toMatchObject({ members: null, memberView: false });
+	expect(await load(reader.input)).toMatchObject({ members: null, view: 'overview' });
 	expect(reader.fetch).toHaveBeenCalledTimes(2);
 });
 it.each([
@@ -286,7 +286,7 @@ it('discards local roles and members if ownership changed between reads', async 
 		workspace: { isOwner: false },
 		roles: null,
 		members: null,
-		memberView: false
+		view: 'overview'
 	});
 	expect(fetch).toHaveBeenCalledTimes(6);
 });
@@ -306,7 +306,7 @@ it('withholds owner actions if the review endpoints fail', async () => {
 		new Response(null, { status: 429 })
 	);
 	expect(await load(input)).toMatchObject({
-		memberView: true,
+		view: 'members',
 		transferReview: null,
 		pendingInvitations: null
 	});
@@ -321,7 +321,7 @@ it('drops all lists on loss of invitation authority', async () => {
 		workspace: { isOwner: false },
 		members: null,
 		roles: null,
-		memberView: false,
+		view: 'overview',
 		transferReview: null,
 		pendingInvitations: null
 	});
@@ -340,5 +340,63 @@ it('rejects an invitation list from a previous membership', async () => {
 	const pending = Response.json({ tenantId: a, membershipId: b, items: [] });
 	await expect(load(memberPage({}, 200, true, undefined, pending).input)).rejects.toMatchObject({
 		status: 502
+	});
+});
+
+const policy = {
+	membershipId: member,
+	revision: '00000000-0000-0000-0000-000000000000',
+	isEnabled: true,
+	personalKeysEnabled: false,
+	historyEnabled: true,
+	workspaceLimit: null,
+	memberLimit: 0
+};
+function policyPage(response: Response, isOwner = true) {
+	const access = { tenantId: a, membershipId: member, name: 'Team', isOwner, permissions: [] };
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json(access))
+		.mockResolvedValueOnce(response)
+		.mockResolvedValueOnce(Response.json({ ...access, isOwner: false }));
+	const input = event(a, fetch);
+	input.url.searchParams.set('view', 'assistant');
+	return { input, fetch };
+}
+it('loads only the owner policy and retains the distinction between zero and inherited limits', async () => {
+	const { input, fetch } = policyPage(Response.json(policy));
+	expect(await load(input)).toMatchObject({
+		view: 'assistant',
+		assistantPolicy: policy,
+		roles: null
+	});
+	expect(fetch).toHaveBeenCalledTimes(2);
+	expect(new Request(fetch.mock.calls[1]![0]).url).toBe(
+		'http://localhost/api/v1/t/' + a + '/assistant/policy'
+	);
+	const reader = policyPage(Response.json(policy), false);
+	expect(await load(reader.input)).toMatchObject({ view: 'overview', assistantPolicy: null });
+	expect(reader.fetch).toHaveBeenCalledOnce();
+});
+it.each([
+	{ membershipId: b },
+	{ revision: 'bad' },
+	{ memberLimit: -1 },
+	{ workspaceLimit: undefined },
+	{ isEnabled: null }
+])('rejects a stale or malformed workspace policy %o', async (bad) => {
+	await expect(load(policyPage(Response.json({ ...policy, ...bad })).input)).rejects.toMatchObject({
+		status: 502
+	});
+});
+it('never invents defaults when the assistant policy is unavailable or ownership has changed', async () => {
+	expect(await load(policyPage(new Response(null, { status: 503 })).input)).toMatchObject({
+		view: 'assistant',
+		assistantPolicy: null
+	});
+	expect(await load(policyPage(new Response(null, { status: 403 })).input)).toMatchObject({
+		view: 'overview',
+		assistantPolicy: null,
+		workspace: { isOwner: false }
 	});
 });

@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type {
 	WorkspaceAccess,
+	WorkspaceAssistantPolicy,
 	WorkspaceMembers,
 	WorkspaceRoles,
 	WorkspaceTransferReview,
@@ -23,7 +24,8 @@ function hasCompetingSelector(request: Request, url: URL) {
 interface WorkspacePage {
 	workspace: WorkspaceAccess;
 	roles: WorkspaceRoles | null;
-	memberView: boolean;
+	view: 'overview' | 'members' | 'assistant';
+	assistantPolicy: WorkspaceAssistantPolicy | null;
 	members: WorkspaceMembers | null;
 	transferReview: WorkspaceTransferReview | null;
 	pendingInvitations: PendingWorkspaceInvitation[] | null;
@@ -63,15 +65,44 @@ export const load: PageServerLoad = async ({
 		return data;
 	}
 	const data = await readAccess();
-	const memberView = data.isOwner && url.searchParams.get('view') === 'members';
-	const empty = {
+	const view = data.isOwner ? url.searchParams.get('view') : null;
+	const memberView = view === 'members';
+	const empty: WorkspacePage = {
 		workspace: data,
 		roles: null,
 		members: null,
-		memberView,
+		view: memberView ? 'members' : 'overview',
+		assistantPolicy: null,
 		transferReview: null,
 		pendingInvitations: null
 	};
+	if (view === 'assistant') {
+		const result = await api
+			.GET('/api/v1/t/{tenantId}/assistant/policy', { params: { path: { tenantId } } })
+			.catch(() => null);
+		if (!result || result.response.status >= 500 || result.response.status === 429)
+			return { ...empty, view: 'assistant' };
+		if (result.response.status === 403) return { ...empty, workspace: await readAccess() };
+		if ([401, 404].includes(result.response.status))
+			error(result.response.status, m.workspace_unavailable());
+		const policy = result.data;
+		if (
+			!result.response.ok ||
+			!policy ||
+			policy.membershipId !== data.membershipId ||
+			!(
+				policy.revision === '00000000-0000-0000-0000-000000000000' || isWorkspaceId(policy.revision)
+			) ||
+			![policy.isEnabled, policy.historyEnabled, policy.personalKeysEnabled].every(
+				(flag) => typeof flag === 'boolean'
+			) ||
+			![policy.workspaceLimit, policy.memberLimit].every(
+				(n) => n === null || (Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000)
+			)
+		)
+			error(502, m.workspace_unavailable());
+		return { ...empty, view: 'assistant', assistantPolicy: policy };
+	}
 	if (!data.isOwner && !data.permissions.includes('roles.view')) return empty;
 	const pageNumber = memberView ? Number(url.searchParams.get('page') ?? '1') : 1;
 	const pageSize = 10;
@@ -106,7 +137,7 @@ export const load: PageServerLoad = async ({
 			error(read.response.status, m.workspace_unavailable());
 	}
 	if (reads.some((read) => read?.response.status === 403))
-		return { ...empty, workspace: await readAccess(), memberView: false };
+		return { ...empty, workspace: await readAccess(), view: 'overview' };
 	if (!result || result.response.status >= 500 || result.response.status === 429) return empty;
 	if (
 		!result.response.ok ||
@@ -116,7 +147,7 @@ export const load: PageServerLoad = async ({
 	)
 		error(502, m.workspace_unavailable());
 	if (data.isOwner !== result.data.canManage)
-		return { ...empty, workspace: await readAccess(), memberView: false };
+		return { ...empty, workspace: await readAccess(), view: 'overview' };
 	if (!list || list.response.status >= 500 || list.response.status === 429)
 		return { ...empty, roles: result.data };
 

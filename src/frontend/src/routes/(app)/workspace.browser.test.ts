@@ -1412,3 +1412,70 @@ it.each([
 		await expect.element(submit).not.toBeInTheDocument();
 	}
 );
+
+it.each([
+	[1440, 'en', 'pine', false],
+	[320, 'cs', 'lagoon', true]
+] as const)('workspace access assistant policy %i %s', async (width, locale, palette, dark) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = palette;
+	root.classList.toggle('dark', dark);
+	route.url = new URL('http://localhost/t/' + first + '?view=assistant');
+	route.params = { tenantId: first };
+	const workspace = {
+		tenantId: first,
+		name: 'North Studio',
+		membershipId: memberId,
+		isOwner: true,
+		permissions: []
+	};
+	const assistantPolicy = {
+		membershipId: memberId,
+		revision: roleId,
+		isEnabled: true,
+		personalKeysEnabled: false,
+		historyEnabled: true,
+		workspaceLimit: null,
+		memberLimit: 20
+	};
+	const screen = await render(Workspace, {
+		user: account('operator'),
+		workspace,
+		assistantPolicy,
+		destinations: sameName
+	});
+	await settle();
+	expect(root.scrollWidth).toBe(width);
+	expect(content().scrollWidth).toBe(content().clientWidth);
+	await checkAccessibility();
+	await capture('workspace-policy-' + width);
+	const save = screen.getByRole('button', { name: m.workspace_policy_save() });
+	await expect.element(save).toBeDisabled();
+	await screen.getByRole('switch', { name: m.workspace_policy_personal() }).click();
+	const limit = screen.getByLabelText(m.workspace_policy_workspace());
+	await limit.fill('1000001');
+	await expect.element(save).toBeDisabled();
+	await expect.element(limit).toHaveAttribute('aria-invalid', 'true');
+	await limit.fill('0');
+	await screen.getByLabelText(m.workspace_policy_member()).fill('');
+	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	vi.mocked(refreshAll).mockClear();
+	await save.click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/assistant/policy',
+		expect.objectContaining({
+			params: { path: { tenantId: first } },
+			body: {
+				expectedMembershipId: memberId,
+				expectedRevision: roleId,
+				isEnabled: true,
+				personalKeysEnabled: true,
+				historyEnabled: true,
+				workspaceLimit: 0,
+				memberLimit: null
+			}
+		})
+	);
+	expect(refreshAll).toHaveBeenCalledOnce();
+});
