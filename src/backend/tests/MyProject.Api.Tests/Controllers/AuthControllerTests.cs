@@ -1,10 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 using MyProject.Api.Tests.Contracts;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Features.Authentication.Dtos;
+using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Shared;
+using IAuthenticationService = MyProject.Application.Features.Authentication.IAuthenticationService;
 
 namespace MyProject.Api.Tests.Controllers;
 
@@ -227,24 +232,29 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
             .RefreshTokenAsync("cookie-token", true, Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Refresh_CookieFallback_Failure_PassesCookieModeForCleanup()
+    [Theory]
+    [InlineData("/api/auth/refresh")]
+    [InlineData("/api/auth/refresh?useCookies=false")]
+    public async Task Refresh_UnknownCookie_ClearsBothCookies(string url)
     {
-        _factory.AuthenticationService.RefreshTokenAsync("cookie-token", true, Arg.Any<CancellationToken>())
-            .Returns(Result<AuthenticationOutput>.Failure(
-                ErrorMessages.Auth.TokenReused, ErrorType.Unauthorized));
+        // Use the real session service and cookie writer with the factory's empty database.
+        await using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IAuthenticationService, AuthenticationService>()));
+        using var client = host.CreateClient();
+        using var request = Post(url, JsonContent.Create(new { }));
+        request.Headers.Add("Cookie", $"{CookieNames.RefreshToken}=unknown-token");
 
-        var request = Post("/api/auth/refresh?useCookies=false", JsonContent.Create(new { }));
-        request.Headers.Add("Cookie", $"{CookieNames.RefreshToken}=cookie-token");
+        using var response = await client.SendAsync(request);
 
-        var response = await _client.SendAsync(request);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.TokenReused);
-        await _factory.AuthenticationService.Received(1)
-            .RefreshTokenAsync("cookie-token", true, Arg.Any<CancellationToken>());
-        await _factory.AuthenticationService.DidNotReceive()
-            .RefreshTokenAsync(Arg.Any<string>(), false, Arg.Any<CancellationToken>());
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.TokenNotFound);
+        var cookies = response.Headers.GetValues(HeaderNames.SetCookie).Select(value => SetCookieHeaderValue.Parse(value)).ToList();
+        foreach (var name in new[] { CookieNames.AccessToken, CookieNames.RefreshToken })
+        {
+            var cookie = Assert.Single(cookies, c => c.Name == name);
+            Assert.True(cookie.Secure && cookie.HttpOnly);
+            Assert.True(cookie.Expires <= DateTimeOffset.UnixEpoch);
+            Assert.Equal(string.Empty, cookie.Value.ToString());
+        }
     }
 
     [Fact]

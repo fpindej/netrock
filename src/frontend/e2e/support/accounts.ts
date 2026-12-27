@@ -18,7 +18,7 @@ export class Accounts {
 	readonly #request: APIRequestContext;
 	readonly #emails: string[] = [];
 	readonly #roles = new Map<string, string>();
-	#authorization: string | undefined;
+	#signedIn = false;
 
 	constructor(request: APIRequestContext) {
 		this.#request = request;
@@ -35,15 +35,14 @@ export class Accounts {
 	/** Creates an account that has accepted its invitation: it can sign in and hold roles. */
 	async create(): Promise<Account> {
 		const { email, password } = this.newCredentials();
-		const headers = await this.#superuserHeaders();
+		await this.#ensureSignedIn();
 
 		const invitation = await this.#request.post('/api/v1/admin/users', {
-			headers,
 			data: { email }
 		});
 		const { id } = await readJson<{ id: string }>(invitation, 'invite an account');
 
-		const link = new URL(await getInvitationLink(this.#request, email));
+		const link = new URL(await getInvitationLink(email));
 		const reset = await this.#request.post('/api/auth/password/reset', {
 			data: { token: link.searchParams.get('token'), newPassword: password }
 		});
@@ -55,8 +54,8 @@ export class Accounts {
 	/** A unique, unprivileged platform role for this account's assignment test. */
 	async createRole(account: Account): Promise<string> {
 		const name = `Test-${randomUUID()}`;
+		await this.#ensureSignedIn();
 		const response = await this.#request.post('/api/v1/admin/roles', {
-			headers: await this.#superuserHeaders(),
 			data: { name }
 		});
 		const { id } = await readJson<{ id: string }>(response, 'create an empty platform role');
@@ -67,29 +66,25 @@ export class Accounts {
 	/** Deletes every account of this test, so repeated runs leave a local database as it was. */
 	async cleanUp(): Promise<void> {
 		for (const [roleId, userId] of this.#roles) {
-			const headers = await this.#superuserHeaders();
+			await this.#ensureSignedIn();
 			// A failed assertion may leave the role assigned. Remove it before deleting either row.
-			const assignment = await this.#request.get(`/api/v1/admin/users/${userId}/role-assignment`, {
-				headers
-			});
+			const assignment = await this.#request.get(`/api/v1/admin/users/${userId}/role-assignment`);
 			const { currentRoles } = await readJson<{ currentRoles: { id: string }[] }>(
 				assignment,
 				'check test roles'
 			);
 			if (currentRoles.some((role) => role.id === roleId)) {
 				const removal = await this.#request.delete(
-					`/api/v1/admin/users/${userId}/role-assignments/${roleId}`,
-					{ headers }
+					`/api/v1/admin/users/${userId}/role-assignments/${roleId}`
 				);
 				await readJson(removal, 'clear a test role assignment');
 			}
-			const deletion = await this.#request.delete(`/api/v1/admin/roles/${roleId}`, { headers });
+			const deletion = await this.#request.delete(`/api/v1/admin/roles/${roleId}`);
 			await readJson(deletion, 'delete a test role');
 		}
 		for (const email of this.#emails) {
-			const headers = await this.#superuserHeaders();
+			await this.#ensureSignedIn();
 			const search = await this.#request.get('/api/v1/admin/users', {
-				headers,
 				params: { search: email }
 			});
 			const { items } = await readJson<{ items: Pick<Account, 'id' | 'email'>[] }>(
@@ -98,24 +93,24 @@ export class Accounts {
 			);
 
 			for (const user of items.filter((item) => item.email === email)) {
-				const deletion = await this.#request.delete(`/api/v1/admin/users/${user.id}`, { headers });
+				const deletion = await this.#request.delete(`/api/v1/admin/users/${user.id}`);
 				await readJson(deletion, 'delete the account');
 			}
 		}
 	}
 
-	async #superuserHeaders(): Promise<{ authorization: string }> {
-		if (!this.#authorization) {
-			const { email, password } = environment.superuser;
-			const response = await this.#request.post('/api/auth/login', {
-				data: { username: email, password }
-			});
-			const { accessToken } = await readJson<{ accessToken: string }>(
-				response,
-				'sign in as the superuser'
-			);
-			this.#authorization = `Bearer ${accessToken}`;
-		}
-		return { authorization: this.#authorization };
+	async #ensureSignedIn(): Promise<void> {
+		if (this.#signedIn) return;
+		await signInOperator(this.#request);
+		this.#signedIn = true;
 	}
+}
+
+/** The proxy sets HttpOnly cookies on this test's request context. */
+export async function signInOperator(request: APIRequestContext): Promise<void> {
+	const { email, password } = environment.superuser;
+	const response = await request.post('/api/auth/login', {
+		data: { username: email, password }
+	});
+	await readJson(response, 'sign in as the superuser');
 }

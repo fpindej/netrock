@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, request as playwrightRequest, type APIRequestContext } from '@playwright/test';
 import { environment } from './environment.ts';
 import { readJson } from './http.ts';
 
@@ -11,10 +11,17 @@ interface Message {
 }
 
 /** Waits for the invitation sent to `email` and returns its set-password link. */
-export async function getInvitationLink(
-	request: APIRequestContext,
-	email: string
-): Promise<string> {
+export async function getInvitationLink(email: string): Promise<string> {
+	// Cookies are shared across ports. Keep the operator session out of Mailpit requests.
+	const mail = await playwrightRequest.newContext();
+	try {
+		return await readInvitation(mail, email);
+	} finally {
+		await mail.dispose();
+	}
+}
+
+async function readInvitation(request: APIRequestContext, email: string): Promise<string> {
 	const api = `${environment.mailpitUrl}/api/v1`;
 	let messageId: string | undefined;
 
