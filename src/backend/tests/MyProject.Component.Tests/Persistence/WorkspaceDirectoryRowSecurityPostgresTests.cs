@@ -70,7 +70,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         }
 
         await using var db = Runtime(database.CreateRuntimeDataSource());
-        foreach (var (tenant, account) in new (Guid?, Guid?)[] { (null, null), (_a, null), (_c, nominee), (null, _other) })
+        foreach (var (tenant, account) in new (Guid?, Guid?)[] { (null, null), (_a, null), (_c, null), (_c, nominee), (null, _other) })
         {
             await using var denied = await BeginAsync(db, tenant, account);
             Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
@@ -87,9 +87,30 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
             Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteUpdateAsync(setters =>
                 setters.SetProperty(o => o.WorkspaceName, "Other")));
         }
-        await using (var scoped = await BeginAsync(db, _c, null))
+        await using (var wrong = await db.Database.BeginTransactionAsync())
         {
+            await DirectoryTransaction.BindAcceptanceAsync(db, _c, Guid.NewGuid(), CancellationToken.None);
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+            Assert.Equal(0, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+        }
+        await using (var acceptance = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindAcceptanceAsync(db, _c, offerId, CancellationToken.None);
             Assert.Equal(offerId, await db.Set<WorkspaceOwnerOffer>().Select(o => o.Id).SingleAsync());
+            var denied = await Assert.ThrowsAsync<PostgresException>(() =>
+                db.Set<WorkspaceOwnerOffer>().ExecuteUpdateAsync(setters => setters.SetProperty(o => o.WorkspaceName, "Other")));
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+        }
+        await using (var nomination = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindNominationAsync(db, _c, CancellationToken.None);
+            Assert.Equal(1, await db.Set<WorkspaceOwnerOffer>().ExecuteDeleteAsync());
+            await nomination.RollbackAsync();
+        }
+        await using (var ordinary = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindWorkspaceAsync(db, _c, CancellationToken.None);
+            Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
         }
         Assert.Equal(1, await db.Users.Where(u => u.Id == nominee).ExecuteDeleteAsync());
         await using var verify = Admin(database);

@@ -147,11 +147,16 @@ CREATE POLICY tenant_scope ON auth."WorkspaceRolePermissions"
 
 ALTER TABLE auth."WorkspaceOwnerOffers" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."WorkspaceOwnerOffers" FORCE ROW LEVEL SECURITY;
+-- Ordinary workspace queries must not see pending nominations. Operator decisions bind
+-- 'nominate'. Redemption may only lock, read and consume the exact offer resolved from the inbox.
 CREATE POLICY tenant_scope ON auth."WorkspaceOwnerOffers"
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
-                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END)
+                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+           AND (pg_catalog.current_setting('app.owner_offer', true) = 'nominate'
+                OR pg_catalog.current_setting('app.owner_offer', true) = "Id"::pg_catalog.text))
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
-                                  THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
+                                  THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+                AND pg_catalog.current_setting('app.owner_offer', true) = 'nominate');
 
 CREATE POLICY account_read ON auth."WorkspaceOwnerOffers" FOR SELECT
     USING ("UserId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL

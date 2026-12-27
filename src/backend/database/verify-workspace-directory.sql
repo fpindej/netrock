@@ -20,6 +20,8 @@ END$expr$;
     WHEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
     ELSE NULL::uuid
 END$expr$;
+    nomination text := $expr$(current_setting('app.owner_offer'::text, true) = 'nominate'::text)$expr$;
+    redemption text := $expr$(current_setting('app.owner_offer'::text, true) = ("Id")::text)$expr$;
     member_read text := '("UserId" =' || chr(10) || account_key || ')';
     account_workspaces text := $expr$(EXISTS ( SELECT 1
    FROM auth."WorkspaceMemberships" m
@@ -41,6 +43,7 @@ BEGIN
     END IF;
     IF nullif(current_setting('app.tenant_id', true), '') IS NOT NULL
        OR nullif(current_setting('app.account_id', true), '') IS NOT NULL
+       OR nullif(current_setting('app.owner_offer', true), '') IS NOT NULL
        OR nullif(current_setting('app.directory_transaction', true), '') IS NOT NULL THEN
         RAISE EXCEPTION 'Directory verification requires an unscoped connection.';
     END IF;
@@ -73,7 +76,12 @@ BEGIN
         SELECT name, format('(%I =%s%s)', CASE name WHEN 'Workspaces' THEN 'Id' ELSE 'TenantId' END,
             chr(10), tenant_key) AS predicate FROM unnest(tables) t(name)
     ), expected(rel, policy, cmd, using_expr, check_expr) AS (
-        SELECT name, 'tenant_scope', '*', predicate, predicate FROM tenant
+        SELECT name, 'tenant_scope', '*', predicate, predicate FROM tenant WHERE name <> 'WorkspaceOwnerOffers'
+        UNION ALL
+        SELECT name, 'tenant_scope', '*',
+            '(' || predicate || ' AND (' || nomination || ' OR ' || redemption || '))',
+            '(' || predicate || ' AND ' || nomination || ')'
+        FROM tenant WHERE name = 'WorkspaceOwnerOffers'
         UNION ALL VALUES
             ('Workspaces', 'account_member', 'r', account_workspaces, NULL),
             ('WorkspaceOwnerOffers', 'account_read', 'r', member_read, NULL),

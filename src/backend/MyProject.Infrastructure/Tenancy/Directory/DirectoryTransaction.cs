@@ -14,6 +14,7 @@ internal static class DirectoryTransaction
 {
     private const string Account = "app.account_id";
     private const string Workspace = "app.tenant_id";
+    private const string OwnerOffer = "app.owner_offer";
     private const string Transaction = "app.directory_transaction";
 
     /// <summary>List the signed-in account's memberships without workspace authority.</summary>
@@ -37,6 +38,24 @@ internal static class DirectoryTransaction
     /// <summary>Bind the workspace before checking membership in a new transaction.</summary>
     internal static Task BindWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct) =>
         BindAsync(db, Workspace, workspaceId, ct);
+
+    /// <summary>Bind only the exact nomination already resolved from the signed-in recipient's inbox.</summary>
+    internal static async Task BindAcceptanceAsync(MyProjectDbContext db, Guid tenantId, Guid offerId, CancellationToken ct)
+    {
+        if (offerId == Guid.Empty)
+        {
+            throw new ArgumentException("An ownership nomination is required.", nameof(offerId));
+        }
+        await BindAsync(db, Workspace, tenantId, ct);
+        await db.Database.ExecuteSqlAsync($"SELECT set_config({OwnerOffer}, {offerId.ToString("D")}, true)", ct);
+    }
+
+    /// <summary>Authorize nomination statements only in the operator workflow, never during member writes.</summary>
+    internal static async Task BindNominationAsync(MyProjectDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        await BindAsync(db, Workspace, tenantId, ct);
+        await db.Database.ExecuteSqlAsync($"SELECT set_config({OwnerOffer}, 'nominate', true)", ct);
+    }
 
     /// <summary>Check a caller-owned transaction without choosing or changing its scope.</summary>
     internal static Task<bool> MatchesWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct)
@@ -70,6 +89,7 @@ internal static class DirectoryTransaction
                 AND set_config({Transaction}, {transactionId}, true) = {transactionId} AS "Value"
             WHERE NULLIF(current_setting({Account}, true), '') IS NULL
               AND NULLIF(current_setting({Workspace}, true), '') IS NULL
+              AND NULLIF(current_setting({OwnerOffer}, true), '') IS NULL
               AND NULLIF(current_setting({Transaction}, true), '') IS NULL
             """).SingleOrDefaultAsync(ct);
         if (!bound)

@@ -131,6 +131,10 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     }
 
     [PostgresFact]
+    public Task DefaultNominationOnLogin_Refused() =>
+        RejectAsync("ALTER ROLE {runtime} SET app.owner_offer = 'nominate'", "unscoped connection");
+
+    [PostgresFact]
     public Task DefaultWorkspaceOnLogin_Refused() =>
         RejectAsync("ALTER ROLE {runtime} SET app.tenant_id = 'stale'", "unscoped connection");
 

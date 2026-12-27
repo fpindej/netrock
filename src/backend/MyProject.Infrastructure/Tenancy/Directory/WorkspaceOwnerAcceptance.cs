@@ -87,7 +87,7 @@ internal static class WorkspaceOwnerAcceptance
             async Task<WorkspaceWriteOutcome> AttemptAsync(CancellationToken ct)
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-                await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, ct);
+                await DirectoryTransaction.BindAcceptanceAsync(db, tenantId, offerId, ct);
                 await db.Database.ExecuteSqlRawAsync(WorkspaceWriteTransaction.LockTimeoutSql, ct);
 
                 await db.Database.ExecuteSqlAsync(
