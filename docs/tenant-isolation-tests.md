@@ -42,6 +42,16 @@ A multi-row insert with a foreign row fails as a whole. PostgreSQL also rejects 
 
 The negative control deliberately uses a session setting with pool resets disabled. The next checkout sees the previous workspace. Use only a transaction-local setting after verifying the caller and target. Reapply it inside each retry. The runtime login can choose a setting, so the policy protects against missing predicates but cannot authenticate membership. No application table uses row security yet. Production role provisioning, endpoint authorization, transaction boundaries and elevation still need separate tests before activation.
 
+### Hangfire storage under a restricted login
+
+[Hangfire tests](../src/backend/tests/MyProject.Component.Tests/Persistence/HangfireRestrictedRolePostgresTests.cs) install the pinned Hangfire.PostgreSql schema as a non-superuser owner. A separate runtime login with `PrepareSchemaIfNecessary = false` can store, read and remove a recurring job and acquire distributed locks. PostgreSQL rejects attempts to create, alter, drop or truncate tables. A manual trigger enqueues a job. The runtime login can fetch it, remove it from the queue, mark it deleted, requeue it and fetch the same job again. No worker starts, so execution, expiration and counter aggregation still need verification.
+
+EF, Hangfire and the job mutation lock share a connection string. Before changing the runtime login in #599, verify these deployment steps. The application still uses its existing startup settings.
+
+1. Provision the `hangfire` schema for the owner before running the installer if that role lacks database `CREATE`.
+2. After each install or upgrade grant the runtime login schema `USAGE`, table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`. The installer does not grant these privileges.
+3. Compare `SELECT max(version) FROM hangfire.schema` with the package version expected by the tests (`InstalledVersion`, currently 23) before serving traffic. With startup installation enabled, a restricted login can open a current schema but cannot apply a pending script. Degraded mode can let startup succeed with the old version. With installation disabled, a missing schema surfaces on read as `undefined_table` and on lock acquisition as a timeout.
+
 ### Directory policies under a restricted login
 
 [Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityPostgresTests.cs) apply the [row security artifact](../src/backend/database/workspace-directory-row-security.sql) to the five directory tables generated from the EF model. The runtime login sets either an account ID or a workspace ID inside a transaction. Setting both or neither hides all directory rows. The account path can lock its memberships, including suspended owners, and delete only its own non-owner memberships. Assignment deletion cascades even though the account cannot read grants.
