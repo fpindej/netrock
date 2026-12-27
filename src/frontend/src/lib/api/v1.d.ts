@@ -1321,7 +1321,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Creates a new custom role, optionally ranked.
-		 * @description A rank above 0 must be strictly below the caller's rank and below every platform role's rank.
+		 * @description A rank above 0 must be strictly below the caller's rank and below every built-in platform role's rank.
 		 */
 		post: operations['Admin_CreateRole'];
 		delete?: never;
@@ -1340,7 +1340,7 @@ export interface paths {
 		/**
 		 * Gets the caller's own authority over roles.
 		 * @description Gets the caller's own authority over roles: their rank, the roles they hold at that rank, whether
-		 *     they hold platform.roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
+		 *     they hold platform.roles.manage, the ranks they may give a new role and the custom role rank ceiling. Not cached:
 		 *     it reflects role changes on the next request.
 		 */
 		get: operations['Admin_GetRoleAuthority'];
@@ -1371,7 +1371,7 @@ export interface paths {
 		 * Updates an existing role's name, description and/or rank.
 		 * @description System roles cannot be renamed or re-ranked. The caller must rank strictly above the role and hold
 		 *     every permission it grants, except for description-only edits of a role the caller holds; a new rank
-		 *     must also be strictly below the caller's rank and below every platform role's rank.
+		 *     must also be strictly below the caller's rank and below every built-in platform role's rank.
 		 */
 		put: operations['Admin_UpdateRole'];
 		post?: never;
@@ -1399,7 +1399,7 @@ export interface paths {
 		 *     the top level, SameAs and Below each level, NoAuthority last), each with `canPlace`, the first
 		 *     `lockReason`, `isCurrent` and how many other roles the move would shift to make room
 		 *     (`respacedRoleCount`). The move endpoint applies the same rule, so a place with `canPlace`
-		 *     true is accepted. Not cached. Empty for a platform role.
+		 *     true is accepted. Not cached.
 		 */
 		get: operations['Admin_GetRolePlacements'];
 		put?: never;
@@ -1444,8 +1444,8 @@ export interface paths {
 		get?: never;
 		/**
 		 * Replaces all permissions on a role.
-		 * @description Rotates security stamps for affected users. Superuser permissions cannot be modified, and platform
-		 *     permissions (the Platform permission groups) cannot be granted to a Tenant role. The caller must
+		 * @description Rotates security stamps for affected users. Superuser permissions are fixed.
+		 *     Custom platform roles can receive only platform permissions. The caller must
 		 *     rank strictly above the role, hold every permission it currently grants, and hold every permission
 		 *     being granted.
 		 */
@@ -2002,25 +2002,16 @@ export interface components {
 			 * @description The number of users assigned to this role.
 			 */
 			userCount: number;
-			/**
-			 * @description The permissions this role effectively grants. Platform permissions stored on a tenant role
-			 *     and unknown values are left out.
-			 */
+			/** @description The role’s platform permissions. Unknown or out-of-scope grants are omitted. */
 			permissions: string[];
 			/**
 			 * Format: int32
-			 * @description The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
+			 * @description The platform hierarchy rank. Custom roles default to 0 and must rank below every built-in platform role.
 			 */
 			rank: number;
-			/**
-			 * @description The authority scope of the role: Tenant for tenant administration (Admin, User and every
-			 *     custom role) or Platform for platform operation (built-in system roles only).
-			 */
+			/** @description Always Platform. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
-			/**
-			 * @description Whether the role implicitly grants every permission. Only a Platform role can; always false
-			 *     for a Tenant role.
-			 */
+			/** @description Whether this role grants every platform permission. It grants no workspace membership. */
 			grantsAllPermissions: boolean;
 			/**
 			 * @description Whether the caller may rename, re-rank, delete or change the permissions of this role. The
@@ -2038,7 +2029,7 @@ export interface components {
 			 * @description Why the caller cannot manage this role, or null when canManage is true. Checked in order:
 			 *     RankAboveCaller (the role ranks above the caller), RankEqualsCaller (the same rank; managing
 			 *     needs a strictly higher one), PermissionsNotHeld (the role grants a permission the caller
-			 *     does not hold), RolesManageNotHeld (the caller lacks the roles.manage permission). An open
+			 *     does not hold), RolesManageNotHeld (the caller lacks the platform.roles.manage permission). An open
 			 *     set: later versions may add values, so treat a value you do not know as locked.
 			 */
 			lockReason?: null | components['schemas']['RoleLockReason'];
@@ -2149,7 +2140,7 @@ export interface components {
 			 * @description The hierarchy rank of the role.
 			 */
 			rank: number;
-			/** @description The authority scope of the role: Tenant or Platform. */
+			/** @description Always Platform. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
 			/** @description Whether this is a system-defined role. */
 			isSystem: boolean;
@@ -2166,7 +2157,7 @@ export interface components {
 			lockReason?: null | components['schemas']['RoleAssignmentLockReason'];
 			/**
 			 * @description The permissions this role grants that the caller does not hold. Empty unless lockReason is
-			 *     PermissionsNotHeld and the caller holds roles.view; empty with that reason otherwise, or when
+			 *     PermissionsNotHeld and the caller holds platform.roles.view; empty with that reason otherwise, or when
 			 *     the role grants all permissions.
 			 */
 			missingPermissions: string[];
@@ -2188,7 +2179,7 @@ export interface components {
 			 * @description The hierarchy rank of the role.
 			 */
 			rank: number;
-			/** @description The authority scope of the role: Tenant or Platform. */
+			/** @description Always Platform. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
 			/** @description Whether this is a system-defined role. */
 			isSystem: boolean;
@@ -2200,7 +2191,7 @@ export interface components {
 			canRemove: boolean;
 			/**
 			 * @description Why the caller cannot remove this role, or null when canRemove is true. Checked in order:
-			 *     AssignRolesNotHeld (the caller lacks the users.assign_roles permission), SelfAssignment (the
+			 *     AssignRolesNotHeld (the caller lacks the platform.users.assign_roles permission), SelfAssignment (the
 			 *     user is the caller), TargetNotOutranked (the caller's rank is not strictly above the user's),
 			 *     RankAboveCaller and RankEqualsCaller (the role ranks at or above the caller). An open set:
 			 *     later versions may add values, so treat a value you do not know as locked.
@@ -2488,9 +2479,7 @@ export interface components {
 		CallerRoleAuthorityResponse: {
 			/**
 			 * Format: int32
-			 * @description The caller's hierarchy rank: the highest rank among the roles they hold, or 0 without roles.
-			 *     Today this combines platform and tenant roles; a later multi-tenant version reports them
-			 *     separately.
+			 * @description The highest rank among the caller’s platform roles, or 0 without platform roles.
 			 */
 			rank: number;
 			/**
@@ -2498,17 +2487,17 @@ export interface components {
 			 *     the caller holds no roles.
 			 */
 			highestRoles: components['schemas']['RoleReferenceResponse'][];
-			/** @description Whether the caller holds the roles.manage permission, which every role mutation requires. */
+			/** @description Whether the caller holds the platform.roles.manage permission, which every role mutation requires. */
 			canManageRoles: boolean;
 			/**
 			 * @description The ranks the caller may give a new custom role, or null when only rank 0 is possible because
-			 *     the caller's rank, or the tenant rank ceiling, is 0. Creating a role still requires canManageRoles.
+			 *     the caller's rank, or the custom role rank ceiling, is 0. Creating a role still requires canManageRoles.
 			 */
 			newRoleRankRange?: null | components['schemas']['RankRangeResponse'];
 			/**
 			 * Format: int32
-			 * @description The exclusive upper bound of any custom role's rank (the lowest platform role rank), or null
-			 *     when no platform role is defined.
+			 * @description The exclusive upper bound of any custom role's rank (the lowest built-in platform role rank), or null
+			 *     when no built-in platform role is defined.
 			 */
 			tenantRankCeiling?: null | number;
 		};
@@ -2532,9 +2521,8 @@ export interface components {
 			description?: null | string;
 			/**
 			 * Format: int32
-			 * @description The hierarchy rank of the new role. Higher rank means more authority: the built-in roles are
-			 *     User 100, Admin 200 and Superuser 300. Defaults to `0` (no hierarchy authority); a
-			 *     higher rank must be strictly below the caller's own rank and below every platform role's rank.
+			 * @description The new platform role defaults to rank `0` (no hierarchy authority). A
+			 *     higher rank must be strictly below the caller's own rank and below every built-in platform role's rank.
 			 */
 			rank?: number;
 		};
@@ -2912,7 +2900,7 @@ export interface components {
 		};
 		/**
 		 * @description The inclusive range of ranks the caller may give a custom role. The upper bound is one below the
-		 *     lower of the caller's own rank and the lowest platform role rank.
+		 *     lower of the caller's own rank and the lowest built-in platform role rank.
 		 */
 		RankRangeResponse: {
 			/**
@@ -2926,7 +2914,7 @@ export interface components {
 			 */
 			max: number;
 			/**
-			 * @description Whether max comes from the lowest platform role rank (the tenant rank ceiling) rather than
+			 * @description Whether max comes from the lowest built-in platform role rank (the custom role rank ceiling) rather than
 			 *     from the caller's own rank.
 			 */
 			limitedByCeiling: boolean;
@@ -3127,10 +3115,7 @@ export interface components {
 			description?: null | string;
 			/** @description Whether this is a system-defined role that cannot be deleted or renamed. */
 			isSystem: boolean;
-			/**
-			 * @description The permissions this role effectively grants. Platform permissions stored on a tenant role
-			 *     and unknown values are left out, so saving this list back removes them.
-			 */
+			/** @description The role’s platform permissions. Unknown or out-of-scope grants are omitted, so saving this list back removes them. */
 			permissions: string[];
 			/**
 			 * Format: int32
@@ -3139,23 +3124,16 @@ export interface components {
 			userCount: number;
 			/**
 			 * Format: int32
-			 * @description The hierarchy rank. Higher rank means more authority. Built-in roles: User 100, Admin 200, Superuser 300; custom roles default to 0 and may be ranked below the platform roles.
+			 * @description The platform hierarchy rank. Custom roles default to 0 and must rank below every built-in platform role.
 			 */
 			rank: number;
-			/**
-			 * @description The authority scope of the role: Tenant for tenant administration (Admin, User and every
-			 *     custom role) or Platform for platform operation (built-in system roles only). Permissions of
-			 *     a Platform permission group can only be granted to a Platform role.
-			 */
+			/** @description Always Platform. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
-			/**
-			 * @description Whether the role implicitly grants every permission. Only a Platform role can; always false
-			 *     for a Tenant role.
-			 */
+			/** @description Whether this role grants every platform permission. It grants no workspace membership. */
 			grantsAllPermissions: boolean;
 			/**
 			 * @description Whether the caller may rename, re-rank, delete or change the permissions of this role: they
-			 *     hold the roles.manage permission, their hierarchy rank is strictly above the role's rank, and
+			 *     hold the platform.roles.manage permission, their hierarchy rank is strictly above the role's rank, and
 			 *     they hold every permission the role grants. System-role and platform-operator protections still
 			 *     apply on top (a system role cannot be renamed, re-ranked or deleted), a new rank must stay
 			 *     strictly below the caller's rank, and a role with assigned users cannot be deleted (see
@@ -3163,7 +3141,7 @@ export interface components {
 			 */
 			canManage: boolean;
 			/**
-			 * @description Whether the caller may edit this role's description. Requires the roles.manage permission, and
+			 * @description Whether the caller may edit this role's description. Requires the platform.roles.manage permission, and
 			 *     then either canManage or the caller holding the role themselves. Server-authoritative.
 			 */
 			canEditDescription: boolean;
@@ -3173,7 +3151,7 @@ export interface components {
 			 * @description Why the caller cannot manage this role, or null when canManage is true. Checked in order:
 			 *     RankAboveCaller (the role ranks above the caller), RankEqualsCaller (the same rank; managing
 			 *     needs a strictly higher one), PermissionsNotHeld (the role grants a permission the caller
-			 *     does not hold), RolesManageNotHeld (the caller lacks the roles.manage permission). An open
+			 *     does not hold), RolesManageNotHeld (the caller lacks the platform.roles.manage permission). An open
 			 *     set: later versions may add values, so treat a value you do not know as locked.
 			 */
 			lockReason?: null | components['schemas']['RoleLockReason'];
@@ -3235,7 +3213,7 @@ export interface components {
 			canPlace: boolean;
 			/**
 			 * @description Why the caller cannot move the role here, or null when canPlace is true. Checked in order:
-			 *     RolesManageNotHeld (the caller lacks roles.manage), SystemRoleFixed (a system or platform role
+			 *     RolesManageNotHeld (the caller lacks platform.roles.manage), SystemRoleFixed (a system role
 			 *     never moves), RankAtOrAboveCaller (the role ranks at or above the caller), PermissionsNotHeld
 			 *     (the role grants a permission the caller does not hold), CurrentPosition (the role is already
 			 *     here), AtOrAboveCallerRank (the place is at or above the caller's own level), HoldersNotVerified
@@ -3270,7 +3248,7 @@ export interface components {
 			 * @description The places, highest first: Above the top level, then SameAs and Below each level, then
 			 *     NoAuthority. Rank 0 is offered only as NoAuthority. The role's current place is listed once,
 			 *     with isCurrent true: as SameAs another role of its level, as SameAs with a null anchor when the
-			 *     role is alone on its level, or as NoAuthority at rank 0. Empty for a platform role.
+			 *     role is alone on its level, or as NoAuthority at rank 0.
 			 */
 			options: components['schemas']['RolePlacementOptionResponse'][];
 		};
@@ -3289,10 +3267,7 @@ export interface components {
 			 */
 			respacedRoleIds: string[];
 		};
-		/**
-		 * @description A reference to a role by id, with its display name. Match roles by id: names can repeat across
-		 *     tenants in a later multi-tenant version.
-		 */
+		/** @description A platform role reference. Match by ID because different scopes can use the same name. */
 		RoleReferenceResponse: {
 			/**
 			 * Format: uuid
@@ -3351,7 +3326,7 @@ export interface components {
 		SetRolePositionRequest: {
 			/**
 			 * Format: uuid
-			 * @description The role to place this role relative to: another tenant role. Required for Above, SameAs and
+			 * @description The role to place this role relative to: another platform role. Required for Above, SameAs and
 			 *     Below; must be null for NoAuthority.
 			 */
 			anchorRoleId?: null | string;
@@ -3505,7 +3480,7 @@ export interface components {
 			 * Format: int32
 			 * @description The new hierarchy rank, or `null` to keep the current rank. Only custom roles can be
 			 *     re-ranked; the new rank must be at least `0`, strictly below the caller's own rank and
-			 *     below every platform role's rank.
+			 *     below every built-in platform role's rank.
 			 */
 			rank?: null | number;
 		};
@@ -3572,14 +3547,12 @@ export interface components {
 			relation: components['schemas']['UserHierarchyRelation'];
 			/**
 			 * Format: int32
-			 * @description The caller's hierarchy rank. Today this combines platform and tenant roles; a later
-			 *     multi-tenant version reports them separately.
+			 * @description The highest rank among the caller’s platform roles, or 0 without platform roles.
 			 */
 			callerRank: number;
 			/**
 			 * Format: int32
-			 * @description The user's hierarchy rank: the highest rank among the roles they hold, or 0 without roles.
-			 *     Combined the same way as callerRank.
+			 * @description The highest rank among the user’s platform roles, or 0 without platform roles.
 			 */
 			targetRank: number;
 			/**
@@ -3593,13 +3566,13 @@ export interface components {
 			 */
 			targetHighestRoles: components['schemas']['RoleReferenceResponse'][];
 			/**
-			 * @description Whether the caller outranks the user and holds users.manage (lock, unlock, delete, verify
+			 * @description Whether the caller outranks the user and holds platform.users.manage (lock, unlock, delete, verify
 			 *     email, send a password reset).
 			 */
 			canManage: boolean;
-			/** @description Whether the caller outranks the user and holds users.assign_roles. */
+			/** @description Whether the caller outranks the user and holds platform.users.assign_roles. */
 			canAssignRoles: boolean;
-			/** @description Whether the caller outranks the user and holds users.manage_2fa. */
+			/** @description Whether the caller outranks the user and holds platform.users.manage_2fa. */
 			canManageTwoFactor: boolean;
 			/** @description Whether the caller may read the user's audit trail: their own, or that of a user they outrank. */
 			canViewAuditTrail: boolean;
@@ -3607,7 +3580,7 @@ export interface components {
 			currentRoles: components['schemas']['AssignedRoleResponse'][];
 			/**
 			 * @description Every role the user does not hold, in the same order. Empty unless the caller holds
-			 *     users.assign_roles.
+			 *     platform.users.assign_roles.
 			 */
 			assignableRoles: components['schemas']['AssignableRoleResponse'][];
 		};
@@ -8120,12 +8093,12 @@ export interface operations {
 			query?: {
 				/**
 				 * @description Optional search term to filter users by first or last name. It also matches the email only
-				 *     when the caller has the users.view_pii permission.
+				 *     when the caller has the platform.users.view_pii permission.
 				 */
 				search?: string;
 				/**
 				 * @description Newest lists the newest accounts first, with accounts of unknown creation time last. Without it,
-				 *     users are ordered by email, or by name when the caller lacks the users.view_pii permission.
+				 *     users are ordered by email, or by name when the caller lacks the platform.users.view_pii permission.
 				 */
 				sort?: components['schemas']['AdminUserSort'];
 				/**
@@ -9162,7 +9135,7 @@ export interface operations {
 					'application/json': components['schemas']['CreatedResponse'];
 				};
 			};
-			/** @description If validation fails (validation_failed), the name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), the rank is outside the tenant rank range (roles_rank_out_of_range) or not below the caller's rank (roles_rank_insufficient), or the role could not be created (roles_create_failed) */
+			/** @description If validation fails (validation_failed), the name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), the rank is outside the custom role rank range (roles_rank_out_of_range) or not below the caller's rank (roles_rank_insufficient), or the role could not be created (roles_create_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -9330,7 +9303,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If validation fails (validation_failed), a system role would be renamed (roles_system_role_cannot_be_renamed) or re-ranked (roles_system_role_rank_cannot_be_changed), the role or the new rank is at or above the caller's rank (roles_rank_insufficient), the new rank is outside the tenant rank range (roles_rank_out_of_range), the rank would be raised while a user holding the role has no verified email (roles_rank_requires_verified_holders), the new name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), or the update failed, also when the role changed concurrently (roles_update_failed) */
+			/** @description If validation fails (validation_failed), a system role would be renamed (roles_system_role_cannot_be_renamed) or re-ranked (roles_system_role_rank_cannot_be_changed), the role or the new rank is at or above the caller's rank (roles_rank_insufficient), the new rank is outside the custom role rank range (roles_rank_out_of_range), the rank would be raised while a user holding the role has no verified email (roles_rank_requires_verified_holders), the new name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), or the update failed, also when the role changed concurrently (roles_update_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -9528,7 +9501,7 @@ export interface operations {
 					'application/json': components['schemas']['RolePositionResponse'];
 				};
 			};
-			/** @description If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another tenant role (roles_position_anchor_not_found), the role is a system role (roles_system_role_rank_cannot_be_changed), the role or the place is at or above the caller's rank (roles_rank_insufficient), the place is outside the tenant rank range (roles_rank_out_of_range, never reached while every stored tenant rank is valid), the move raises the role while a holder has no verified email (roles_rank_requires_verified_holders), there is no room at the place (roles_position_no_room), the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried), or the move was refused because it would reorder other roles (roles_update_failed) */
+			/** @description If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another platform role (roles_position_anchor_not_found), the role is a system role (roles_system_role_rank_cannot_be_changed), the role or the place is at or above the caller's rank (roles_rank_insufficient), the place is outside the custom role rank range (roles_rank_out_of_range, never reached while every stored custom rank is valid), the move raises the role while a holder has no verified email (roles_rank_requires_verified_holders), there is no room at the place (roles_position_no_room), the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried), or the move was refused because it would reorder other roles (roles_update_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;

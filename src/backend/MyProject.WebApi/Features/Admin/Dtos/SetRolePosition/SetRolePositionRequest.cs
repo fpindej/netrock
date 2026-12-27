@@ -9,7 +9,7 @@ namespace MyProject.WebApi.Features.Admin.Dtos.SetRolePosition;
 public class SetRolePositionRequest
 {
     /// <summary>
-    /// The role to place this role relative to: another tenant role. Required for Above, SameAs and
+    /// The role to place this role relative to: another platform role. Required for Above, SameAs and
     /// Below; must be null for NoAuthority.
     /// </summary>
     public Guid? AnchorRoleId { get; [UsedImplicitly] init; }

@@ -582,7 +582,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// </summary>
     /// <remarks>
     /// Gets the caller's own authority over roles: their rank, the roles they hold at that rank, whether
-    /// they hold platform.roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
+    /// they hold platform.roles.manage, the ranks they may give a new role and the custom role rank ceiling. Not cached:
     /// it reflects role changes on the next request.
     /// </remarks>
     /// <returns>The caller's role authority</returns>
@@ -647,7 +647,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// the top level, SameAs and Below each level, NoAuthority last), each with <c>canPlace</c>, the first
     /// <c>lockReason</c>, <c>isCurrent</c> and how many other roles the move would shift to make room
     /// (<c>respacedRoleCount</c>). The move endpoint applies the same rule, so a place with <c>canPlace</c>
-    /// true is accepted. Not cached. Empty for a platform role.
+    /// true is accepted. Not cached.
     /// </remarks>
     /// <param name="id">The role ID</param>
     /// <returns>The places the role could be moved to</returns>
@@ -690,7 +690,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <param name="request">The anchor role and the placement</param>
     /// <returns>The role's new rank and the roles shifted to make room</returns>
     /// <response code="200">Role moved (or already at the place)</response>
-    /// <response code="400">If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another tenant role (roles_position_anchor_not_found), the role is a system role (roles_system_role_rank_cannot_be_changed), the role or the place is at or above the caller's rank (roles_rank_insufficient), the place is outside the tenant rank range (roles_rank_out_of_range, never reached while every stored tenant rank is valid), the move raises the role while a holder has no verified email (roles_rank_requires_verified_holders), there is no room at the place (roles_position_no_room), the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried), or the move was refused because it would reorder other roles (roles_update_failed)</response>
+    /// <response code="400">If the request is invalid (validation_failed, also when the anchor is the moved role itself), the anchor is not another platform role (roles_position_anchor_not_found), the role is a system role (roles_system_role_rank_cannot_be_changed), the role or the place is at or above the caller's rank (roles_rank_insufficient), the place is outside the custom role rank range (roles_rank_out_of_range, never reached while every stored custom rank is valid), the move raises the role while a holder has no verified email (roles_rank_requires_verified_holders), there is no room at the place (roles_position_no_room), the roles kept changing while the role was being placed (roles_position_conflict: nothing was changed and the request can be retried), or the move was refused because it would reorder other roles (roles_update_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
@@ -732,12 +732,12 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// Creates a new custom role, optionally ranked.
     /// </summary>
     /// <remarks>
-    /// A rank above 0 must be strictly below the caller's rank and below every platform role's rank.
+    /// A rank above 0 must be strictly below the caller's rank and below every built-in platform role's rank.
     /// </remarks>
     /// <param name="request">The role name, optional description and optional rank</param>
     /// <returns>The created role's ID</returns>
     /// <response code="201">Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs platform.roles.view</response>
-    /// <response code="400">If validation fails (validation_failed), the name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), the rank is outside the tenant rank range (roles_rank_out_of_range) or not below the caller's rank (roles_rank_insufficient), or the role could not be created (roles_create_failed)</response>
+    /// <response code="400">If validation fails (validation_failed), the name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), the rank is outside the custom role rank range (roles_rank_out_of_range) or not below the caller's rank (roles_rank_insufficient), or the role could not be created (roles_create_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     [RequestScope(RequestScopeKind.Platform)]
@@ -769,13 +769,13 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <remarks>
     /// System roles cannot be renamed or re-ranked. The caller must rank strictly above the role and hold
     /// every permission it grants, except for description-only edits of a role the caller holds; a new rank
-    /// must also be strictly below the caller's rank and below every platform role's rank.
+    /// must also be strictly below the caller's rank and below every built-in platform role's rank.
     /// </remarks>
     /// <param name="id">The role ID</param>
     /// <param name="request">The fields to update</param>
     /// <returns>No content on success</returns>
     /// <response code="204">Role updated successfully</response>
-    /// <response code="400">If validation fails (validation_failed), a system role would be renamed (roles_system_role_cannot_be_renamed) or re-ranked (roles_system_role_rank_cannot_be_changed), the role or the new rank is at or above the caller's rank (roles_rank_insufficient), the new rank is outside the tenant rank range (roles_rank_out_of_range), the rank would be raised while a user holding the role has no verified email (roles_rank_requires_verified_holders), the new name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), or the update failed, also when the role changed concurrently (roles_update_failed)</response>
+    /// <response code="400">If validation fails (validation_failed), a system role would be renamed (roles_system_role_cannot_be_renamed) or re-ranked (roles_system_role_rank_cannot_be_changed), the role or the new rank is at or above the caller's rank (roles_rank_insufficient), the new rank is outside the custom role rank range (roles_rank_out_of_range), the rank would be raised while a user holding the role has no verified email (roles_rank_requires_verified_holders), the new name is reserved for a system role (roles_system_role_name_reserved) or taken (roles_role_name_taken), or the update failed, also when the role changed concurrently (roles_update_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions) or does not hold every permission the role grants (roles_target_permissions_unheld)</response>
     /// <response code="404">If no role has this ID (roles_role_not_found)</response>
@@ -844,8 +844,8 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// Replaces all permissions on a role.
     /// </summary>
     /// <remarks>
-    /// Rotates security stamps for affected users. Superuser permissions cannot be modified, and platform
-    /// permissions (the Platform permission groups) cannot be granted to a Tenant role. The caller must
+    /// Rotates security stamps for affected users. Superuser permissions are fixed.
+    /// Custom platform roles can receive only platform permissions. The caller must
     /// rank strictly above the role, hold every permission it currently grants, and hold every permission
     /// being granted.
     /// </remarks>

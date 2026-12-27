@@ -4,7 +4,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// Why the caller cannot move a role to a place. Serialized by name. The reasons are checked in
 /// declaration order and the first one that applies is reported.
 /// <see cref="RolesManageNotHeld"/> is reported by the read model only: the move endpoint refuses a
-/// caller without <c>roles.manage</c> before the rules run. <see cref="SystemRoleFixed"/>,
+/// caller without <c>platform.roles.manage</c> before the rules run. <see cref="SystemRoleFixed"/>,
 /// <see cref="RankAtOrAboveCaller"/> and <see cref="PermissionsNotHeld"/> describe the moved role,
 /// so every place of that role carries them; the later reasons describe the place.
 /// <para>
@@ -14,10 +14,10 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// </summary>
 public enum RolePlacementLockReason
 {
-    /// <summary>The caller does not hold the <c>roles.manage</c> permission.</summary>
+    /// <summary>The caller does not hold the <c>platform.roles.manage</c> permission.</summary>
     RolesManageNotHeld,
 
-    /// <summary>The role is a system role (or a platform role), whose rank is fixed.</summary>
+    /// <summary>The role is a system role, whose rank is fixed.</summary>
     SystemRoleFixed,
 
     /// <summary>The role's rank is at or above the caller's rank.</summary>
@@ -29,7 +29,7 @@ public enum RolePlacementLockReason
     /// <summary>The place is where the role already is; moving there changes nothing.</summary>
     CurrentPosition,
 
-    /// <summary>The place is at or above the caller's own rank (or above every rank a tenant role may hold).</summary>
+    /// <summary>The place is at or above the caller's own rank (or above every rank a custom role may hold).</summary>
     AtOrAboveCallerRank,
 
     /// <summary>
@@ -41,7 +41,7 @@ public enum RolePlacementLockReason
 
     /// <summary>
     /// No rank is free at the place, and the roles around it cannot be spaced out: a role in the way
-    /// is fixed (a system or platform role, a role at rank 0, a role the caller cannot manage, or one
+    /// is fixed (a system role, a role at rank 0, a role the caller cannot manage, or one
     /// at or above the caller), spacing out upward would raise a role with an unverified holder, or
     /// too many roles would move.
     /// </summary>

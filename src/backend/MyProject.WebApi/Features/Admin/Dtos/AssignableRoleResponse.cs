@@ -25,7 +25,7 @@ public class AssignableRoleResponse
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The authority scope of the role: Tenant or Platform.
+    /// Always Platform. Workspace roles are managed separately.
     /// </summary>
     public RoleScope Scope { [UsedImplicitly] get; [UsedImplicitly] init; }
 
@@ -51,7 +51,7 @@ public class AssignableRoleResponse
 
     /// <summary>
     /// The permissions this role grants that the caller does not hold. Empty unless lockReason is
-    /// PermissionsNotHeld and the caller holds roles.view; empty with that reason otherwise, or when
+    /// PermissionsNotHeld and the caller holds platform.roles.view; empty with that reason otherwise, or when
     /// the role grants all permissions.
     /// </summary>
     public IReadOnlyList<string> MissingPermissions { [UsedImplicitly] get; [UsedImplicitly] init; } = [];

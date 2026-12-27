@@ -4,7 +4,7 @@ namespace MyProject.WebApi.Features.Admin.Dtos;
 
 /// <summary>
 /// The inclusive range of ranks the caller may give a custom role. The upper bound is one below the
-/// lower of the caller's own rank and the lowest platform role rank.
+/// lower of the caller's own rank and the lowest built-in platform role rank.
 /// </summary>
 public class RankRangeResponse
 {
@@ -19,7 +19,7 @@ public class RankRangeResponse
     public int Max { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Whether max comes from the lowest platform role rank (the tenant rank ceiling) rather than
+    /// Whether max comes from the lowest built-in platform role rank (the custom role rank ceiling) rather than
     /// from the caller's own rank.
     /// </summary>
     public bool LimitedByCeiling { [UsedImplicitly] get; [UsedImplicitly] init; }

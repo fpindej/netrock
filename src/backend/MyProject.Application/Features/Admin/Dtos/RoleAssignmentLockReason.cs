@@ -5,7 +5,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// reasons are checked in declaration order and the first one that applies is reported.
 /// <see cref="PermissionsNotHeld"/> and <see cref="EmailNotVerified"/> apply to an assignment only.
 /// <see cref="AssignRolesNotHeld"/> and <see cref="SelfAssignment"/> are reported by the read model
-/// only: the endpoints refuse a caller without <c>users.assign_roles</c> before the rules run, and
+/// only: the endpoints refuse a caller without <c>platform.users.assign_roles</c> before the rules run, and
 /// acting on yourself fails the hierarchy check (or, for a removal, the self-removal check).
 /// <para>
 /// Open set: a later version may add values. Every property that carries this enum documents that
@@ -14,7 +14,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// </summary>
 public enum RoleAssignmentLockReason
 {
-    /// <summary>The caller does not hold the <c>users.assign_roles</c> permission.</summary>
+    /// <summary>The caller does not hold the <c>platform.users.assign_roles</c> permission.</summary>
     AssignRolesNotHeld,
 
     /// <summary>The target is the caller; nobody assigns or removes their own roles.</summary>

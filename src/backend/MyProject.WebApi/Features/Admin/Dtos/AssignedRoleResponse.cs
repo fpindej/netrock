@@ -26,7 +26,7 @@ public class AssignedRoleResponse
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The authority scope of the role: Tenant or Platform.
+    /// Always Platform. Workspace roles are managed separately.
     /// </summary>
     public RoleScope Scope { [UsedImplicitly] get; [UsedImplicitly] init; }
 
@@ -44,7 +44,7 @@ public class AssignedRoleResponse
 
     /// <summary>
     /// Why the caller cannot remove this role, or null when canRemove is true. Checked in order:
-    /// AssignRolesNotHeld (the caller lacks the users.assign_roles permission), SelfAssignment (the
+    /// AssignRolesNotHeld (the caller lacks the platform.users.assign_roles permission), SelfAssignment (the
     /// user is the caller), TargetNotOutranked (the caller's rank is not strictly above the user's),
     /// RankAboveCaller and RankEqualsCaller (the role ranks at or above the caller). An open set:
     /// later versions may add values, so treat a value you do not know as locked.

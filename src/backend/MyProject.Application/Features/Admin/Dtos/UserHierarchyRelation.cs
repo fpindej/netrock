@@ -2,7 +2,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 
 /// <summary>
 /// How the caller's hierarchy rank compares with a target user's, as the role-assignment read model
-/// reports it. Serialized by name. Taken from the ranks resolved in the current tenant scope.
+/// reports it. Serialized by name. Taken from the ranks resolved in the platform scope.
 /// <para>
 /// Open set: a later version may add values. Every property that carries this enum documents that
 /// a client must treat a value it does not know as "the caller does not outrank the target".

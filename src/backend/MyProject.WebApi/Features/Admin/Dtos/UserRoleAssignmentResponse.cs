@@ -17,14 +17,12 @@ public class UserRoleAssignmentResponse
     public UserHierarchyRelation Relation { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The caller's hierarchy rank. Today this combines platform and tenant roles; a later
-    /// multi-tenant version reports them separately.
+    /// The highest rank among the caller’s platform roles, or 0 without platform roles.
     /// </summary>
     public int CallerRank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The user's hierarchy rank: the highest rank among the roles they hold, or 0 without roles.
-    /// Combined the same way as callerRank.
+    /// The highest rank among the user’s platform roles, or 0 without platform roles.
     /// </summary>
     public int TargetRank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
@@ -41,18 +39,18 @@ public class UserRoleAssignmentResponse
     public IReadOnlyList<RoleReferenceResponse> TargetHighestRoles { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
 
     /// <summary>
-    /// Whether the caller outranks the user and holds users.manage (lock, unlock, delete, verify
+    /// Whether the caller outranks the user and holds platform.users.manage (lock, unlock, delete, verify
     /// email, send a password reset).
     /// </summary>
     public bool CanManage { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Whether the caller outranks the user and holds users.assign_roles.
+    /// Whether the caller outranks the user and holds platform.users.assign_roles.
     /// </summary>
     public bool CanAssignRoles { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Whether the caller outranks the user and holds users.manage_2fa.
+    /// Whether the caller outranks the user and holds platform.users.manage_2fa.
     /// </summary>
     public bool CanManageTwoFactor { [UsedImplicitly] get; [UsedImplicitly] init; }
 
@@ -68,7 +66,7 @@ public class UserRoleAssignmentResponse
 
     /// <summary>
     /// Every role the user does not hold, in the same order. Empty unless the caller holds
-    /// users.assign_roles.
+    /// platform.users.assign_roles.
     /// </summary>
     public IReadOnlyList<AssignableRoleResponse> AssignableRoles { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
 }

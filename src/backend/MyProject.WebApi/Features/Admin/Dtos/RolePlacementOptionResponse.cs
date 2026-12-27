@@ -32,7 +32,7 @@ public class RolePlacementOptionResponse
 
     /// <summary>
     /// Why the caller cannot move the role here, or null when canPlace is true. Checked in order:
-    /// RolesManageNotHeld (the caller lacks roles.manage), SystemRoleFixed (a system or platform role
+    /// RolesManageNotHeld (the caller lacks platform.roles.manage), SystemRoleFixed (a system role
     /// never moves), RankAtOrAboveCaller (the role ranks at or above the caller), PermissionsNotHeld
     /// (the role grants a permission the caller does not hold), CurrentPosition (the role is already
     /// here), AtOrAboveCallerRank (the place is at or above the caller's own level), HoldersNotVerified
