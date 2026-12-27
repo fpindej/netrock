@@ -18,12 +18,10 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 	if (hasCompetingSelector(request, url)) error(400, m.workspace_unavailable());
 	const { tenantId } = params;
 	if (!isWorkspaceId(tenantId)) error(404, m.workspace_unavailable());
-	const { response, data } = await createApiClient(fetch, url.origin).GET(
-		'/api/v1/t/{tenantId}/authority',
-		{
-			params: { path: { tenantId } }
-		}
-	);
+	const api = createApiClient(fetch, url.origin);
+	const { response, data } = await api.GET('/api/v1/t/{tenantId}/authority', {
+		params: { path: { tenantId } }
+	});
 	if (
 		!response.ok ||
 		!data ||
@@ -39,7 +37,22 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 			[401, 403, 404].includes(response.status) ? response.status : 502,
 			m.workspace_unavailable()
 		);
-	return { workspace: data };
+	if (!data.isOwner) return { workspace: data, roles: null };
+	const result = await api
+		.GET('/api/v1/t/{tenantId}/roles', { params: { path: { tenantId } } })
+		.catch(() => null);
+	if (!result || result.response.status >= 500 || result.response.status === 429)
+		return { workspace: data, roles: null };
+	if ([401, 403, 404].includes(result.response.status))
+		error(result.response.status, m.workspace_unavailable());
+	if (
+		!result.response.ok ||
+		result.data?.membershipId !== data.membershipId ||
+		!Array.isArray(result.data.roles) ||
+		!Array.isArray(result.data.grantablePermissions)
+	)
+		error(502, m.workspace_unavailable());
+	return { workspace: data, roles: result.data };
 };
 
 export const actions = {

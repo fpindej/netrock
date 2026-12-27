@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
+	import { WorkspaceRoles } from '#lib/components/workspaces';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/components/ui/sonner';
 	import { onDestroy } from 'svelte';
@@ -63,7 +64,7 @@
 					{#key workspace.membershipId}
 						<form
 							method="POST"
-							use:enhance={({ cancel, controller }) => {
+							use:enhance={({ cancel, controller, formElement }) => {
 								if (pending) return cancel();
 								pending = true;
 								const membership = workspace.membershipId;
@@ -75,6 +76,7 @@
 									pending = false;
 									if (membership !== workspace.membershipId) return;
 									if (result.type === 'failure' && result.status === 403) {
+										formElement.reset();
 										await update();
 										await refreshAll();
 										return;
@@ -113,4 +115,9 @@
 			</Card.Root>
 		{/if}
 	</div>
+	{#if workspace.isOwner}
+		{#key workspace.tenantId + workspace.membershipId}
+			<WorkspaceRoles {workspace} inventory={data.roles} />
+		{/key}
+	{/if}
 </div>

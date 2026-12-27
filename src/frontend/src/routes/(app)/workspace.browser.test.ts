@@ -12,9 +12,10 @@ import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
 import 'flag-icons/css/flag-icons.min.css';
 
+const put = vi.hoisted(() => vi.fn());
 const post = vi.hoisted(() => vi.fn());
 const get = vi.hoisted(() => vi.fn());
-vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET: get, POST: post } }));
+vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET: get, POST: post, PUT: put } }));
 
 const permissions = {
 	member: [],
@@ -104,6 +105,8 @@ beforeEach(() => {
 	route.params = {};
 	overwriteGetLocale(() => 'en');
 	get.mockReset().mockImplementation(fixture);
+	post.mockReset();
+	put.mockReset();
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -514,6 +517,21 @@ it.each([
 const first = '00000000-0000-0000-0000-00000000000a';
 const second = '00000000-0000-0000-0000-00000000000b';
 const memberId = '00000000-0000-0000-0000-00000000000c';
+const roleId = '00000000-0000-0000-0000-00000000000d';
+const inventory = {
+	membershipId: memberId,
+	grantablePermissions: ['assistant.use', 'roles.view'],
+	roles: [
+		{ id: roleId, name: 'Support', rank: 0, permissions: ['roles.view'], holderCount: 0 },
+		{
+			id: '00000000-0000-0000-0000-00000000000e',
+			name: 'Design',
+			rank: 0,
+			permissions: ['roles.view', 'assistant.use'],
+			holderCount: 3
+		}
+	]
+};
 const sameName = [
 	{ tenantId: first, name: 'North Studio' },
 	{ tenantId: second, name: 'North Studio' }
@@ -543,6 +561,7 @@ it.each([
 		const screen = await render(Workspace, {
 			user: account('operator'),
 			workspace,
+			roles: inventory,
 			destinations: sameName
 		});
 		await expect
@@ -551,6 +570,7 @@ it.each([
 		await settle();
 		expect(content().scrollWidth).toBe(content().clientWidth);
 		expect(root.scrollWidth).toBe(width);
+		expect(content().textContent.includes(m.workspace_roles_description())).toBe(isOwner);
 		const form = content().querySelector('form');
 		if (isOwner) {
 			expect(form).not.toBeNull();
@@ -608,4 +628,110 @@ it('opens the selected workspace with keyboard navigation', async () => {
 	link.addEventListener('click', select, { once: true });
 	await userEvent.keyboard('{End}{Enter}');
 	expect(select).toHaveBeenCalledOnce();
+});
+
+async function roleFixture() {
+	root.dataset.palette = 'pine';
+	route.url = new URL('http://localhost/t/' + first);
+	route.params = { tenantId: first };
+	const workspace = {
+		tenantId: first,
+		name: 'North Studio',
+		membershipId: memberId,
+		isOwner: true,
+		permissions: []
+	};
+	const screen = await render(Workspace, {
+		user: account('member'),
+		workspace,
+		roles: inventory,
+		destinations: sameName
+	});
+	return { screen, workspace };
+}
+
+it('workspace access keeps role edits bound to the reviewed snapshot', async () => {
+	await page.viewport(1440, 900);
+	const { screen } = await roleFixture();
+	const group = screen.getByRole('group', { name: 'Support' });
+	const dialog = page.getByRole('dialog');
+	const expected = { name: 'Support', permissions: ['roles.view'] };
+	const params = { path: { tenantId: first, roleId } };
+	const expectedMembershipId = memberId;
+	post.mockResolvedValue({ response: new Response(null, { status: 201 }) });
+	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	await screen.getByRole('button', { name: m.admin_roles_createRole() }).click();
+	await dialog.getByRole('textbox').fill(' Research ');
+	await dialog.getByRole('checkbox', { name: m.workspace_roles_view() }).click();
+	await dialog.getByRole('button', { name: m.admin_roles_createRole() }).click();
+	expect(post).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/roles',
+		expect.objectContaining({
+			params: { path: { tenantId: first } },
+			body: { expectedMembershipId, name: 'Research', permissions: ['roles.view'] }
+		})
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	await group.getByRole('button', { name: m.workspace_roles_rename() }).click();
+	await dialog.getByRole('textbox').fill('Helpdesk');
+	await dialog.getByRole('button', { name: m.workspace_roles_rename() }).click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/roles/{roleId}/name',
+		expect.objectContaining({ params, body: { expectedMembershipId, expected, name: 'Helpdesk' } })
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	const permissionsButton = group.getByRole('button', { name: m.admin_roles_permissionsTitle() });
+	await permissionsButton.click();
+	await dialog.getByRole('checkbox', { name: m.workspace_roles_assistant() }).click();
+	await capture('workspace-role-editor');
+	await dialog.getByRole('button', { name: m.admin_roles_savePermissions() }).click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/roles/{roleId}/permissions',
+		expect.objectContaining({
+			params,
+			body: { expectedMembershipId, expected, permissions: ['roles.view', 'assistant.use'] }
+		})
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	await expect.element(permissionsButton).toHaveFocus();
+	await expect
+		.element(
+			screen.getByRole('group', { name: 'Design' }).getByRole('button', { name: m.common_delete() })
+		)
+		.toBeDisabled();
+	await group.getByRole('button', { name: m.common_delete() }).click();
+	await expect
+		.element(
+			dialog.getByText(m.workspace_roles_remove({ role: 'Support', workspace: 'North Studio' }))
+		)
+		.toBeVisible();
+	expect(post).toHaveBeenCalledTimes(1);
+	post.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	await dialog.getByRole('button', { name: m.admin_roles_deleteRole() }).click();
+	expect(post).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/roles/{roleId}/delete',
+		expect.objectContaining({ params, body: { expectedMembershipId, expected } })
+	);
+});
+
+it('workspace access drops a pending editor on ownership loss and ignores the late result', async () => {
+	await page.viewport(375, 812);
+	const { screen, workspace } = await roleFixture();
+	const deferred = Promise.withResolvers<{ response: Response }>();
+	put.mockReturnValue(deferred.promise);
+	vi.mocked(refreshAll).mockClear();
+	await screen
+		.getByRole('group', { name: 'Support' })
+		.getByRole('button', { name: m.workspace_roles_rename() })
+		.click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('textbox').fill('Other');
+	await dialog.getByRole('button', { name: m.workspace_roles_rename() }).click();
+	const signal = put.mock.calls[0]![1].signal;
+	await screen.rerender({ workspace: { ...workspace, isOwner: false }, roles: null });
+	await expect.element(dialog).not.toBeInTheDocument();
+	expect(signal.aborted).toBe(true);
+	deferred.resolve({ response: new Response(null, { status: 204 }) });
+	await settle();
+	expect(refreshAll).not.toHaveBeenCalled();
 });

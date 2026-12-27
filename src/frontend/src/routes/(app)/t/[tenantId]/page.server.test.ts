@@ -21,7 +21,10 @@ function form(workspace = a, name = '  Příprava  ') {
 
 it('keeps simultaneous tabs with identical labels bound to the URL', async () => {
 	const fetch = vi.fn(async (input: RequestInfo | URL) => {
-		const tenantId = new URL(new Request(input).url).pathname.split('/')[4];
+		const path = new URL(new Request(input).url).pathname;
+		if (path.endsWith('/roles'))
+			return Response.json({ membershipId: member, roles: [], grantablePermissions: [] });
+		const tenantId = path.split('/')[4];
 		return Response.json({
 			tenantId,
 			membershipId: member,
@@ -32,7 +35,10 @@ it('keeps simultaneous tabs with identical labels bound to the URL', async () =>
 	});
 	const [first, second] = await Promise.all([load(event(a, fetch)), load(event(b, fetch))]);
 	expect(first).toMatchObject({ workspace: { tenantId: a, isOwner: true } });
-	expect(second).toMatchObject({ workspace: { tenantId: b, isOwner: false } });
+	expect(second).toMatchObject({ workspace: { tenantId: b, isOwner: false }, roles: null });
+	expect(
+		fetch.mock.calls.map(([r]) => new Request(r).url).filter((path) => path.endsWith('/roles'))
+	).toEqual(['http://localhost/api/v1/t/' + a + '/roles']);
 });
 
 it.each(['..', 'a/b', a.toUpperCase(), a + '\n', a.replace('a', '0')])(
@@ -128,3 +134,27 @@ it('does not render a malformed authority as an owner', async () => {
 	);
 	await expect(load(event(a, fetch))).rejects.toMatchObject({ status: 502 });
 });
+
+it.each([200, 403, 404, 503])(
+	'refuses stale owner data or isolates a role service failure (%i)',
+	async (status) => {
+		const fetch = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({
+					tenantId: a,
+					membershipId: member,
+					name: 'Team',
+					isOwner: true,
+					permissions: []
+				})
+			)
+			.mockResolvedValueOnce(
+				Response.json({ membershipId: b, roles: [], grantablePermissions: [] }, { status })
+			);
+		const result = load(event(a, fetch));
+		if (status === 503)
+			expect(await result).toMatchObject({ workspace: { tenantId: a }, roles: null });
+		else await expect(result).rejects.toMatchObject({ status: status === 200 ? 502 : status });
+	}
+);
