@@ -199,7 +199,8 @@ internal static class RefreshTokenRevocationExtensions
         /// COMMITTED: a SERIALIZABLE snapshot is taken before the lock wait and would miss rows committed during it.
         /// </para>
         /// <para>
-        /// Call it first in a transaction and from a clean change tracker, so the returned user is the current row and
+        /// Call it before any other read in a transaction (only a lock that takes no snapshot, such as the platform
+        /// operator gate, may precede it) and from a clean change tracker, so the returned user is the current row and
         /// not an instance tracked earlier. The InMemory test provider has no row locks and reads the user plainly.
         /// </para>
         /// </summary>

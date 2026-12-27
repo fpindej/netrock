@@ -374,7 +374,7 @@ internal class ExternalAuthService(
         if (!authenticatedUserId.HasValue)
         {
             // Check lockout before issuing tokens
-            if (await userManager.IsLockedOutAsync(linkedUser))
+            if (await dbContext.IsSignInBlockedAsync(userManager, linkedUser))
             {
                 await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: linkedUser.Id,
                     metadata: JsonSerializer.Serialize(new { provider, reason = "account_locked" }),
@@ -470,7 +470,7 @@ internal class ExternalAuthService(
                     ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation);
             }
 
-            if (await userManager.IsLockedOutAsync(existingUser))
+            if (await dbContext.IsSignInBlockedAsync(userManager, existingUser))
             {
                 await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: existingUser.Id,
                     metadata: JsonSerializer.Serialize(new { provider, reason = "account_locked" }),

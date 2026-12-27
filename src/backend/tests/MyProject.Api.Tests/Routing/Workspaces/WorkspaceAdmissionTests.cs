@@ -6,8 +6,10 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Cookies.Constants;
+using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Tenancy.Directory;
 
@@ -28,6 +30,40 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     {
         _factory = factory;
         _factory.ResetMocks();
+    }
+
+    [Fact]
+    public async Task LiveSession_SurvivesSignInThrottleButNotAnAdministrativeLock()
+    {
+        var workspace = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var member = await _factory.CreateAccountAsync();
+        await _factory.JoinAsync(workspace.TenantId, member.UserId);
+        await _factory.WriteAsync(db =>
+        {
+            var user = db.Users.Single(u => u.Id == member.UserId);
+            user.LockoutEnabled = true;
+            user.LockoutEnd = TimeProvider.System.GetUtcNow().AddMinutes(5);
+        });
+        Assert.Equal(workspace.TenantId, (await ProbeAsync(member.Token, workspace.TenantId)).TenantId);
+
+        // Leave the stamp and session untouched to exercise the independent request-time check.
+        await _factory.WriteAsync(db =>
+        {
+            db.Users.Single(u => u.Id == member.UserId).LockoutEnd = null;
+            var id = Guid.NewGuid();
+            db.AuditEvents.Add(new AuditEvent
+            {
+                Id = id,
+                Action = AuditActions.AdminLockUser,
+                TargetEntityId = member.UserId,
+                CreatedAt = TimeProvider.System.GetUtcNow().UtcDateTime
+            });
+            db.Add(new AdministrativeLock { UserId = member.UserId, LockId = id });
+        });
+
+        using var client = Client(member.Token);
+        using var response = await client.GetAsync(Probe(workspace.TenantId));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

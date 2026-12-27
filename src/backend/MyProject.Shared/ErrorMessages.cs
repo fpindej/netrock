@@ -115,12 +115,15 @@ public static class ErrorMessages
         public static readonly Error RoleAssignFailed = new("admin_role_assign_failed", "Failed to assign role.");
         public static readonly Error RoleRemoveFailed = new("admin_role_remove_failed", "Failed to remove role.");
         public static readonly Error LockFailed = new("admin_lock_failed", "Failed to lock user account.");
+        public static readonly Error OperatorUnlockRequiresRecovery = new("admin_operator_unlock_requires_recovery", "Platform operators require a separate recovery action.");
         public static readonly Error UnlockFailed = new("admin_unlock_failed", "Failed to unlock user account.");
         public static readonly Error DeleteFailed = new("admin_delete_failed", "Failed to delete user account.");
         public static readonly Error EmailVerificationFailed = new("admin_email_verification_failed", "Failed to verify email address.");
         public static readonly Error CreateUserFailed = new("admin_create_user_failed", "Failed to create user account.");
         /// <summary>Deleting the user would leave zero platform operators. Wire code frozen for API compatibility.</summary>
         public static readonly Error LastPlatformOperatorCannotDelete = new("admin_last_superuser_cannot_delete", "Cannot delete this user - they are the last superuser.");
+        /// <summary>Locking the user would leave no eligible platform operator able to sign in.</summary>
+        public static readonly Error LastPlatformOperatorCannotLock = new("admin_last_platform_operator_cannot_lock", "Locking this account would leave no eligible platform operator.");
         /// <summary>Deletion was refused because the user owns a workspace; ownership must be transferred first.</summary>
         public static readonly Error WorkspaceOwnerCannotDelete = new("admin_workspace_owner_cannot_delete", "Cannot delete this user while they own a workspace. Ownership must be transferred first.");
         public static readonly Error TwoFactorNotEnabled = new("admin_two_factor_not_enabled", "Two-factor authentication is not enabled for this user.");

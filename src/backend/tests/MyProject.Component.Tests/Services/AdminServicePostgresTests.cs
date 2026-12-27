@@ -22,7 +22,6 @@ using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Persistence.Interceptors;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
-using Npgsql;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -624,22 +623,18 @@ public class AdminServicePostgresTests
             await setup.SaveChangesAsync();
         }
 
-        // The first attempt captures with the eligible operator present. It is deleted before the
-        // save, and a serialization failure forces the retry a real conflict would cause.
-        var conflict = new RunOnceBeforeSaveInterceptor(
-            db => db.ChangeTracker.Entries<ApplicationUser>().Any(e => e.State == EntityState.Deleted),
-            async () =>
-            {
-                await using var writer = database.CreateContext();
-                Assert.Equal(1, await writer.Users.Where(u => u.Id == eligibleId).ExecuteDeleteAsync());
-                throw new PostgresException("Retry after concurrent deletion", "ERROR", "ERROR",
-                    PostgresErrorCodes.SerializationFailure);
-            });
+        // A concurrent deletion cannot cascade into AdministrativeLocks until rollback releases the
+        // table lock. Delete the other operator between attempts, before the next snapshot is taken.
+        var conflict = new RollbackBeforeCommitInterceptor(async () =>
+        {
+            await using var writer = database.CreateContext();
+            Assert.Equal(1, await writer.Users.Where(u => u.Id == eligibleId).ExecuteDeleteAsync());
+        });
         await using var context = database.CreateContext(conflict);
         using var userManager = new ScriptedUserManager(context);
         var result = await CreateService(userManager, context).DeleteUserAsync(_callerId, targetId);
 
-        Assert.True(conflict.Ran);
+        Assert.True(conflict.Fired);
         Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotDelete, result.Error);
         await using var verify = database.CreateContext();
         Assert.True(await verify.UserRoles.AnyAsync(ur => ur.UserId == targetId && ur.RoleId == operatorRole));

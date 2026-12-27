@@ -15,6 +15,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services;
@@ -49,6 +50,90 @@ public sealed class AdminLockPostgresTests : IDisposable
     public void Dispose() => _meterFactory.Dispose();
 
     [PostgresFact]
+    public async Task Refresh_ActiveIncidentWithUnchangedStampAndLiveSession_RefusesRotation()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        var id = Guid.NewGuid();
+        setup.AuditEvents.Add(new AuditEvent
+        {
+            Id = id,
+            Action = AuditActions.AdminLockUser,
+            TargetEntityId = _targetId,
+            CreatedAt = _clock.GetUtcNow().UtcDateTime
+        });
+        setup.Add(new AdministrativeLock { UserId = _targetId, LockId = id });
+        await setup.SaveChangesAsync();
+
+        await using var context = database.CreateContext();
+        var result = await CreateTokenSessionService(context)
+            .RefreshTokenAsync(RefreshTokenValue, useCookies: false, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
+        Assert.Single(await context.RefreshTokens.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task UnlockUser_AuditFails_LeavesTheLockAndSessionRevocationIntact()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        Assert.True((await CreateService(setup).LockUserAsync(_callerId, _targetId)).IsSuccess);
+
+        await using var context = database.CreateContext();
+        await context.Database.ExecuteSqlRawAsync(
+            """ALTER TABLE audit."AuditEvents" ADD CHECK ("Action" <> 'AdminUnlockUser')""");
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            CreateService(context).UnlockUserAsync(_callerId, _targetId));
+
+        await AssertLockedWithoutLiveSessionAsync(database);
+    }
+
+    [PostgresFact]
+    public async Task UnlockUser_LostCommitResponseAfterAnotherLock_LeavesNewIncidentAndRevocationsIntact()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        Assert.True((await CreateService(setup).LockUserAsync(_callerId, _targetId)).IsSuccess);
+        var first = await setup.Set<AdministrativeLock>().SingleAsync();
+        var interruption = new FailFirstCommitAfterSuccessInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            Assert.True((await CreateService(other).LockUserAsync(_callerId, _targetId)).IsSuccess);
+        });
+
+        await using var request = database.CreateContext(interruption);
+        Assert.True((await CreateService(request).UnlockUserAsync(_callerId, _targetId)).IsSuccess);
+
+        Assert.True(interruption.Fired);
+        await AssertLockedWithoutLiveSessionAsync(database);
+        await using var verify = database.CreateContext();
+        Assert.NotEqual(first.LockId, (await verify.Set<AdministrativeLock>().SingleAsync()).LockId);
+        var receipt = await verify.AuditEvents.SingleAsync(e => e.Action == AuditActions.AdminUnlockUser);
+        Assert.Contains(first.LockId.ToString(), receipt.Metadata);
+        Assert.Equal(3, await verify.AuditEvents.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task SignIn_IdentityTimeoutCleared_DoesNotReleaseAdministrativeLock()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        Assert.True((await CreateService(setup).LockUserAsync(_callerId, _targetId)).IsSuccess);
+        await setup.Users.Where(u => u.Id == _targetId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.LockoutEnd, (DateTimeOffset?)null));
+
+        await using var signIn = database.CreateContext();
+        var user = await signIn.Users.SingleAsync(u => u.Id == _targetId);
+        Assert.False(await signIn.TrySaveIssuedAsync(user, NewToken(_targetId), _clock.GetUtcNow()));
+        Assert.True((await CreateService(setup).UnlockUserAsync(_callerId, _targetId)).IsSuccess);
+        await using var verify = database.CreateContext();
+        Assert.Empty(await verify.Set<AdministrativeLock>().ToListAsync());
+        Assert.NotNull((await verify.Set<UserSession>().SingleAsync(s => s.Id == _targetSessionId)).RevokedAt);
+        Assert.True(await verify.TrySaveIssuedAsync(user, NewToken(_targetId), _clock.GetUtcNow()));
+    }
+
+    [PostgresFact]
     public async Task LockUser_ChallengeRevocationFails_RollsEverythingBackAndAnnouncesNothing()
     {
         await using var database = await SeedAsync();
@@ -65,6 +150,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         {
             var stored = await verify.Users.SingleAsync(u => u.Id == _targetId);
             Assert.Null(stored.LockoutEnd);
+            Assert.Empty(await verify.Set<AdministrativeLock>().ToListAsync());
             Assert.Equal(OriginalStamp, stored.SecurityStamp);
             Assert.False((await verify.RefreshTokens.SingleAsync()).IsInvalidated);
             Assert.False((await verify.TwoFactorChallenges.SingleAsync()).IsUsed);
@@ -288,6 +374,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var interruption = new FailFirstCommitAfterSuccessInterceptor(async () =>
         {
             await using var other = database.CreateContext();
+            await other.Set<AdministrativeLock>().Where(l => l.UserId == _targetId).ExecuteDeleteAsync();
             await other.Users.Where(u => u.Id == _targetId).ExecuteUpdateAsync(setters => setters
                 .SetProperty(u => u.LockoutEnd, (DateTimeOffset?)null)
                 .SetProperty(u => u.SecurityStamp, "after-unlock"));
@@ -567,6 +654,9 @@ public sealed class AdminLockPostgresTests : IDisposable
     {
         await using var verify = database.CreateContext();
         var stored = await verify.Users.SingleAsync(u => u.Id == _targetId);
+        var incident = await verify.Set<AdministrativeLock>().SingleAsync();
+        Assert.Equal(_targetId, incident.UserId);
+        Assert.True(await verify.AuditEvents.AnyAsync(e => e.Id == incident.LockId && e.Action == AuditActions.AdminLockUser));
         Assert.Equal(_clock.GetUtcNow().AddYears(100), stored.LockoutEnd);
         Assert.NotEqual(OriginalStamp, stored.SecurityStamp);
         Assert.Empty(await verify.RefreshTokens.Where(t => !t.IsInvalidated).ToListAsync());

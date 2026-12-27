@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -5,6 +6,7 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.FileStorage;
 using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Email.Options;
@@ -17,12 +19,13 @@ namespace MyProject.Component.Tests.Fixtures;
 internal static class AdminLockFixture
 {
     internal static AdminService Create(MyProjectDbContext context, TimeProvider clock,
-        ITemplatedEmailSender emailSender, ILogger<AdminService> logger, HybridCache? cache = null)
+        ITemplatedEmailSender emailSender, ILogger<AdminService> logger, HybridCache? cache = null,
+        RoleManager<ApplicationRole>? roleManager = null)
     {
         var authOptions = CreateAuthOptions();
         return new AdminService(
             new ScriptedUserManager(context),
-            IdentityMockHelpers.CreateMockRoleManager(),
+            roleManager ?? IdentityMockHelpers.CreateMockRoleManager(),
             context,
             cache ?? Substitute.For<HybridCache>(),
             clock,

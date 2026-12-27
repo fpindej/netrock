@@ -17,8 +17,8 @@
 #
 # Boundaries: no dev or production database (the container publishes no port); no change to the
 # source checkout, git config or user secrets (git, APPDATA and TMPDIR point into the temp dir);
-# shared NuGet and Docker image caches can be populated. The app is not booted, so the
-# startup role seeder is not exercised (see the seeder guard below).
+# shared NuGet and Docker image caches can be populated. Run the real database initializer
+# in the disposable database network namespace, without starting the web host.
 set -euo pipefail
 umask 077
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -56,6 +56,7 @@ fi
 # --- Isolation and cleanup -------------------------------------------------------------------
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/upgrade-verify.XXXXXX")
+WORK=$(cd -P "$WORK" && pwd -P)
 chmod 700 "$WORK"
 CONTAINER=''
 RUN_ID=$(openssl rand -hex 16)
@@ -68,6 +69,9 @@ cleanup() {
     # Recover only this run's container. Other rehearsals can run on the same daemon.
     if [ -z "$CONTAINER" ] && [ -f "$WORK/starting" ]; then
         CONTAINER=$(docker ps -aq --no-trunc --filter "label=netrock.upgrade-run=$RUN_ID") || rc=1
+    fi
+    if docker inspect "netrock-seed-$RUN_ID" >/dev/null 2>&1; then
+        docker rm -fv "netrock-seed-$RUN_ID" >/dev/null 2>&1 || rc=1
     fi
     if [ -n "$CONTAINER" ]; then docker rm -fv "$CONTAINER" >/dev/null 2>&1 || rc=1; fi
     case $WORK in */upgrade-verify.??????) rm -rf -- "$WORK" ;; esac
@@ -196,6 +200,13 @@ if grep -Eiq '(^|[^[:alnum:]_"])(DROP|RENAME)[[:space:]]' "$SQL/upgrade.sql"; th
 fi
 echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate model'
 
+# Only the two private exports are modified, after generating all migrations.
+for app in "$OLD" "$NEW"; do
+    api="$app/src/backend/$NAME.WebApi"
+    cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
+    (cd "$app" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore)
+done
+
 # --- Database --------------------------------------------------------------------------------
 
 step 'Start a disposable PostgreSQL 18 container (no published port)'
@@ -203,7 +214,6 @@ pg_password=$(openssl rand -hex 24)
 touch "$WORK/starting"
 CONTAINER=$(POSTGRES_PASSWORD=$pg_password docker run --network none -d -e POSTGRES_PASSWORD \
     --label netrock.upgrade-verify=1 --label "netrock.upgrade-run=$RUN_ID" postgres:18) || fail 'docker run'
-pg_password=''
 read -r -a VOLUMES <<<"$(docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$CONTAINER")"
 for ((i = 0; i < 60; i++)); do
     docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres -q && break
@@ -257,6 +267,22 @@ cat "$R/before.txt"
 NULL_SESSIONS=$(null_sessions upgraded)
 [ "$NULL_SESSIONS" -gt 0 ] || fail 'the fixture has no refresh token without a session'
 echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens without a session: $NULL_SESSIONS"
+
+# Reuse PostgreSQL's isolated loopback. Never pass a database URL from the host.
+check_seeder() {
+    local app=$1 snapshot=$2
+    PGPASSWORD=$pg_password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
+        -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+        dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
+    grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
+    grants upgraded | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
+    fingerprint upgraded | diff -u "$R/$snapshot.txt" - || fail "startup changed data in $snapshot"
+    echo "ok: database initialization preserved all rows and grants ($snapshot)"
+}
+
+step 'Run the release startup seeder before backup'
+check_seeder "$OLD" before
 
 step 'Back up before migrating'
 docker exec "$CONTAINER" pg_dump -U postgres -d upgraded -Fc -f /tmp/before-upgrade.dump
@@ -341,14 +367,16 @@ SQL
     echo 'ok: forced directory policies on fresh, upgraded and restored schemas, existing rows unchanged'
 fi
 
-step "Seeder guard ($FROM..$TO)"
-# The startup seeder adds missing default permissions to built-in roles. This harness does not
-# boot the app, so changes here require additional runtime review.
+step 'Run the candidate startup seeder twice against the upgrade'
+check_seeder "$NEW" after
+check_seeder "$NEW" after
+
+# Stored grants cannot prove unchanged semantics for a wildcard or a renamed permission.
+step "Role catalog guard ($FROM..$TO)"
 SEEDER_PATHS=(
     src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs
     src/backend/MyProject.Application/Identity/Constants/AppRoles.cs
     src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
-    src/backend/MyProject.Infrastructure/Persistence/Extensions/ApplicationBuilderExtensions.cs
 )
 for path in "${SEEDER_PATHS[@]}"; do
     for sha in "$FROM_SHA" "$TO_SHA"; do
@@ -356,10 +384,10 @@ for path in "${SEEDER_PATHS[@]}"; do
     done
 done
 if git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"; then
-    echo 'ok: role definitions, permissions and startup seeding unchanged between the refs'
+    echo 'ok: role definitions, ranks and permissions unchanged between the refs'
 else
     git -C "$REPO" diff --stat "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"
-    fail 'seeder inputs changed: boot the candidate on the upgraded data and audit the grant delta'
+    fail 'role catalog changed: audit effective access, including wildcard roles'
 fi
 
 if [ -n "$EVIDENCE" ]; then

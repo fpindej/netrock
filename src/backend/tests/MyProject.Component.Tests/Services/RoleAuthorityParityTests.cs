@@ -303,12 +303,21 @@ public class RoleAuthorityParityTests : IDisposable
     {
         var caller = CreateUser(callerSet);
         var target = CreateUser(targetSet);
-        _userManager.SetLockoutEndDateAsync(target, null).Returns(IdentityResult.Success);
+        _dbContext.Users.Add(target);
+        await _dbContext.SaveChangesAsync();
         var sut = CreateAdminService();
 
         var result = await sut.UnlockUserAsync(caller.Id, target.Id);
 
-        if (allowed)
+        if (allowed && callerSet == "User")
+        {
+            Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        }
+        else if (allowed && targetSet == "PlatformOperator")
+        {
+            Assert.Equal(ErrorMessages.Admin.OperatorUnlockRequiresRecovery, result.Error);
+        }
+        else if (allowed)
         {
             Assert.True(result.IsSuccess);
         }
@@ -409,6 +418,8 @@ public class RoleAuthorityParityTests : IDisposable
         shadow.Rank = 300;
         _dbContext.SaveChanges();
         var target = CreateUser("User");
+        _dbContext.Users.Add(target);
+        await _dbContext.SaveChangesAsync();
         var sut = CreateAdminService();
 
         var result = await sut.UnlockUserAsync(caller.Id, target.Id);

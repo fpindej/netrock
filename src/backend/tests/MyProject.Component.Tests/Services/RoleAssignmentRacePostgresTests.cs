@@ -211,21 +211,18 @@ public class RoleAssignmentRacePostgresTests
         var eligibleId = TestUsers.AddOperator(setup, operatorRole);
         TestUsers.AddOperator(setup, operatorRole, invitedAt: InvitationSentAt);
         await setup.SaveChangesAsync();
-        var conflict = new RunOnceBeforeSaveInterceptor(
-            db => db.ChangeTracker.Entries<IdentityUserRole<Guid>>().Any(e => e.State == EntityState.Deleted),
-            async () =>
-            {
-                await using var writer = database.CreateContext();
-                Assert.Equal(1, await writer.Users.Where(u => u.Id == eligibleId).ExecuteDeleteAsync());
-                // Force the same retry path as a PostgreSQL serializable conflict.
-                throw new PostgresException("Retry after concurrent deletion", "ERROR", "ERROR",
-                    PostgresErrorCodes.SerializationFailure);
-            });
+        // A concurrent deletion cannot cascade into AdministrativeLocks until rollback releases the
+        // table lock. Delete the other operator between attempts, before the next snapshot is taken.
+        var conflict = new RollbackBeforeCommitInterceptor(async () =>
+        {
+            await using var writer = database.CreateContext();
+            Assert.Equal(1, await writer.Users.Where(u => u.Id == eligibleId).ExecuteDeleteAsync());
+        });
 
         await using var request = database.CreateContext(conflict);
         var result = await CreateAdminService(request).RemoveRoleByIdAsync(_callerId, _targetId, operatorRole);
 
-        Assert.True(conflict.Ran);
+        Assert.True(conflict.Fired);
         Assert.Equal(ErrorMessages.Admin.LastRoleHolder, result.Error);
         Assert.Contains(operatorRole, await StoredRoleIdsOfTargetAsync(database));
     }

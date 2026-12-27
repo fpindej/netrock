@@ -12,8 +12,9 @@ using MyProject.Shared;
 namespace MyProject.Infrastructure.Identity.Services;
 
 /// <summary>
-/// Runs the same deletion transaction for account holders and administrators. Serializable
-/// isolation protects the last operator across simultaneous deletions of different accounts.
+/// Runs the same deletion transaction for account holders and administrators. The operator gate and
+/// serializable isolation protect the last operator across simultaneous deletions, operator demotions
+/// and administrative locks of different accounts.
 /// The audit row commits with the deletion. Callers handle cache, storage and cookies afterwards.
 /// </summary>
 internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<ApplicationUser> users,
@@ -69,6 +70,9 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, beginToken)
                 : await db.Database.BeginTransactionAsync(beginToken);
 
+            // First statement: wait for any other deletion, operator demotion or administrative lock to end
+            await operators.SerializeOperatorChangesAsync(beginToken);
+
             if (retry)
             {
                 db.ChangeTracker.Clear();
@@ -90,6 +94,11 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
             }
 
             retry = true;
+            if (self && await db.Set<AdministrativeLock>().AnyAsync(l => l.UserId == actorId, ct))
+            {
+                return Result.Failure(ErrorMessages.Auth.NotAuthenticated, ErrorType.Unauthorized);
+            }
+
             var authorization = await authorize(user);
             if (authorization.IsFailure)
             {

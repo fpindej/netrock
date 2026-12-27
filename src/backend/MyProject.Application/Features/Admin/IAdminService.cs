@@ -126,8 +126,8 @@ public interface IAdminService
     Task<Result> LockUserAsync(Guid callerUserId, Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Unlocks a user account, allowing login. The caller must have a strictly higher role rank
-    /// than the target user.
+    /// Unlocks a non-operator account and clears failed attempts in the same transaction as the audit.
+    /// The caller must hold users.manage and outrank the target. Previous sessions remain revoked.
     /// </summary>
     /// <param name="callerUserId">The ID of the admin performing the action.</param>
     /// <param name="userId">The target user ID.</param>

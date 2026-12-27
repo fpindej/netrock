@@ -221,20 +221,23 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UnlockUser_CountResetThrows_StillAuditsAndEvictsTheUser()
+    public async Task UnlockUser_RequestAbortedAfterCommit_StillAuditsAndEvicts()
     {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
+        SetupLockableTarget();
         using var request = new CancellationTokenSource();
-        _userManager.SetLockoutEndDateAsync(target, null).Returns(_ => CommitThenAbort(request));
-        _userManager.ResetAccessFailedCountAsync(target)
-            .Returns<IdentityResult>(_ => throw new InvalidOperationException("simulated reset failure"));
+        _hybridCache.RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                request.Cancel();
+                return ValueTask.CompletedTask;
+            });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _sut.UnlockUserAsync(_callerId, _targetId, request.Token));
+        var result = await _sut.UnlockUserAsync(_callerId, _targetId, request.Token);
 
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminUnlockUser);
-        await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>());
+        Assert.True(result.IsSuccess);
+        Assert.True(request.IsCancellationRequested);
+        Assert.Equal(AuditActions.AdminUnlockUser, Assert.Single(await _dbContext.AuditEvents.ToListAsync()).Action);
+        await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), CancellationToken.None);
     }
 
     [Fact]
@@ -1269,6 +1272,39 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LockUser_SoleOperatorBelowTheCallersRank_IsRefusedAndChangesNothing()
+    {
+        // The operator role was given rank 0, so the rank gate passes and only the operator guard refuses
+        SetupLockableTarget();
+        SeedAssignedPlatformOperatorCustomRole(_targetId);
+        AddRefreshToken(_targetId);
+
+        var result = await _sut.LockUserAsync(_callerId, _targetId);
+
+        Assert.Equal(ErrorMessages.Admin.LastPlatformOperatorCannotLock, result.Error);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId);
+        Assert.Null(stored.LockoutEnd);
+        Assert.Equal("original-stamp", stored.SecurityStamp);
+        Assert.False((await _dbContext.RefreshTokens.AsNoTracking().SingleAsync()).IsInvalidated);
+        await AssertNothingAnnouncedAsync();
+    }
+
+    [Fact]
+    public async Task LockUser_OperatorWithAnotherEligibleOperator_Locks()
+    {
+        SetupLockableTarget();
+        SeedAssignedPlatformOperatorCustomRole(_targetId);
+        var otherId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, otherId);
+        TestRoles.SeedAssigned(_dbContext, otherId, AppRoles.Superuser);
+
+        var result = await _sut.LockUserAsync(_callerId, _targetId);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull((await _dbContext.Users.AsNoTracking().SingleAsync(u => u.Id == _targetId)).LockoutEnd);
+    }
+
+    [Fact]
     public async Task LockUser_CallerLacksUsersManage_ReturnsForbiddenAndChangesNothing()
     {
         SetupCallerAsAdmin();
@@ -1331,36 +1367,90 @@ public class AdminServiceTests : IDisposable
     #region UnlockUser
 
     [Fact]
-    public async Task UnlockUser_Valid_ReturnsSuccess()
+    public async Task UnlockUser_SelfUnlock_PreservesHierarchyError()
     {
-        SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
-        _userManager.SetLockoutEndDateAsync(target, null).Returns(IdentityResult.Success);
-        _userManager.ResetAccessFailedCountAsync(target).Returns(IdentityResult.Success);
+        SetupCallerAsAdmin(AppPermissions.Users.Manage);
+        _dbContext.Users.Add(new ApplicationUser { Id = _callerId, UserName = "admin@test.com" });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _sut.UnlockUserAsync(_callerId, _callerId);
+
+        Assert.Equal(ErrorMessages.Admin.HierarchyInsufficient, result.Error);
+        await AssertNothingAnnouncedAsync();
+    }
+
+    [Fact]
+    public async Task UnlockUser_LockedOperatorBelowCallerRank_RequiresRecovery()
+    {
+        SetupLockableTarget();
+        SeedAssignedPlatformOperatorCustomRole(_targetId);
+        var otherId = Guid.NewGuid();
+        TestUsers.Seed(_dbContext, otherId);
+        TestRoles.SeedAssigned(_dbContext, otherId, AppRoles.Superuser);
+        Assert.True((await _sut.LockUserAsync(_callerId, _targetId)).IsSuccess);
+        var incident = await _dbContext.Set<AdministrativeLock>().SingleAsync();
+
+        var result = await _sut.UnlockUserAsync(_callerId, _targetId);
+
+        Assert.Equal(ErrorMessages.Admin.OperatorUnlockRequiresRecovery, result.Error);
+        Assert.Equal(incident.LockId, (await _dbContext.Set<AdministrativeLock>().SingleAsync()).LockId);
+        Assert.Equal(AuditActions.AdminLockUser, (await _dbContext.AuditEvents.SingleAsync()).Action);
+    }
+
+    [Fact]
+    public async Task LockedCaller_CannotLockDeleteOrDemote()
+    {
+        SetupLockableTarget();
+        _roleManager.FindByNameAsync("User").Returns(_targetUserRole);
+        _dbContext.Add(new AdministrativeLock { UserId = _callerId, LockId = Guid.NewGuid() });
+        await _dbContext.SaveChangesAsync();
+
+        var locked = await _sut.LockUserAsync(_callerId, _targetId);
+        var deleted = await _sut.DeleteUserAsync(_callerId, _targetId);
+        var demoted = await _sut.RemoveRoleAsync(_callerId, _targetId, "User");
+
+        Assert.All(new[] { locked, deleted, demoted }, result =>
+        {
+            Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+            Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        });
+        Assert.True(await _dbContext.UserRoles.AnyAsync(r => r.UserId == _targetId));
+        await _userManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationUser>());
+        await AssertNothingAnnouncedAsync();
+    }
+
+    [Fact]
+    public async Task UnlockUser_Valid_ClearsTheIncidentAndFailureCountAndAudits()
+    {
+        var target = SetupLockableTarget();
+        target.AccessFailedCount = 3;
+        await _dbContext.SaveChangesAsync();
+        Assert.True((await _sut.LockUserAsync(_callerId, _targetId)).IsSuccess);
+        var incident = await _dbContext.Set<AdministrativeLock>().SingleAsync();
 
         var result = await _sut.UnlockUserAsync(_callerId, _targetId);
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminUnlockUser,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Any<string?>(),
-            ct: Arg.Any<CancellationToken>());
+        var stored = await _dbContext.Users.SingleAsync(u => u.Id == _targetId);
+        Assert.Null(stored.LockoutEnd);
+        Assert.Equal(0, stored.AccessFailedCount);
+        Assert.Empty(await _dbContext.Set<AdministrativeLock>().ToListAsync());
+        var receipt = await _dbContext.AuditEvents.SingleAsync(e => e.Action == AuditActions.AdminUnlockUser);
+        Assert.Equal(_callerId, receipt.UserId);
+        Assert.Equal(_targetId, receipt.TargetEntityId);
+        Assert.Contains(incident.LockId.ToString(), receipt.Metadata);
     }
 
     [Fact]
-    public async Task UnlockUser_Valid_ResetsAccessFailedCount()
+    public async Task UnlockUser_MissingManagePermission_IsRefused()
     {
         SetupCallerAsAdmin();
-        var target = SetupTargetAsUser();
-        _userManager.SetLockoutEndDateAsync(target, null).Returns(IdentityResult.Success);
-        _userManager.ResetAccessFailedCountAsync(target).Returns(IdentityResult.Success);
+        SetupPersistedTarget();
 
-        await _sut.UnlockUserAsync(_callerId, _targetId);
+        var result = await _sut.UnlockUserAsync(_callerId, _targetId);
 
-        await _userManager.Received(1).ResetAccessFailedCountAsync(target);
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        await AssertNothingAnnouncedAsync();
     }
 
     [Fact]

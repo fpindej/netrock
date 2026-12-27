@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
@@ -11,6 +12,7 @@ public class PlatformOperatorGuardTests : IDisposable
 {
     private static readonly Error DeletionError = ErrorMessages.Admin.LastPlatformOperatorCannotDelete;
     private static readonly Error RemovalError = ErrorMessages.Admin.LastRoleHolder;
+    private static readonly Error LockError = ErrorMessages.Admin.LastPlatformOperatorCannotLock;
 
     private readonly MyProjectDbContext _dbContext;
     private readonly PlatformOperatorGuard _sut;
@@ -216,11 +218,9 @@ public class PlatformOperatorGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task CaptureForUserDeletion_RemainingOperatorLockedOut_StillCounts()
+    public async Task CaptureForUserDeletion_RemainingOperatorTemporarilyThrottled_StillCounts()
     {
-        // A lockout is not part of eligibility: an automatic lockout after failed sign-ins looks
-        // the same as an administrative lock, and excluding it would let anyone block deletions
-        // by failing sign-ins against the other operators
+        // A failed sign-in must never prevent an unrelated operator from leaving.
         TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Superuser);
         SeedOperatorRole(_otherUserId, "Owner");
         var other = _dbContext.Users.Single(u => u.Id == _otherUserId);
@@ -338,6 +338,72 @@ public class PlatformOperatorGuardTests : IDisposable
         Assert.True(recheck.IsFailure);
         Assert.Equal(RemovalError, recheck.Error);
     }
+
+    #region Administrative lock
+
+    [Fact]
+    public async Task CheckAdministrativeLock_SoleOperator_ReturnsCallerError()
+    {
+        SeedOperatorRole(_userId, "Owner");
+
+        var result = await _sut.CheckAdministrativeLockAsync(_userId, LockError);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(LockError, result.Error);
+    }
+
+    [Fact]
+    public async Task CheckAdministrativeLock_SecondEligibleOperatorExists_Succeeds()
+    {
+        SeedOperatorRole(_userId, "Owner");
+        TestRoles.SeedAssigned(_dbContext, _otherUserId, AppRoles.Superuser);
+
+        Assert.True((await _sut.CheckAdministrativeLockAsync(_userId, LockError)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task CheckAdministrativeLock_NonOperator_Succeeds()
+    {
+        TestRoles.SeedAssigned(_dbContext, _userId, AppRoles.Admin);
+
+        Assert.True((await _sut.CheckAdministrativeLockAsync(_userId, LockError)).IsSuccess);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task CheckAdministrativeLock_OnlyOtherOperatorIneligible_ReturnsCallerError(bool emailConfirmed,
+        bool invitationPending)
+    {
+        SeedOperatorRole(_userId, "Owner");
+        TestRoles.SeedAssigned(_dbContext, SeedIneligibleUser(emailConfirmed, invitationPending), AppRoles.Superuser);
+
+        var result = await _sut.CheckAdministrativeLockAsync(_userId, LockError);
+
+        Assert.Equal(LockError, result.Error);
+    }
+
+    [Fact]
+    public async Task CheckAdministrativeLock_OtherOperatorAdministrativelyLocked_Refuses()
+    {
+        SeedOperatorRole(_userId, "Owner");
+        TestRoles.SeedAssigned(_dbContext, _otherUserId, AppRoles.Superuser);
+        _dbContext.Add(new AdministrativeLock { UserId = _otherUserId, LockId = Guid.NewGuid() });
+        await _dbContext.SaveChangesAsync();
+
+        Assert.Equal(LockError, (await _sut.CheckAdministrativeLockAsync(_userId, LockError)).Error);
+    }
+
+    [Fact]
+    public async Task SerializeOperatorChanges_NonRelationalProvider_DoesNothing()
+    {
+        await _sut.SerializeOperatorChangesAsync(CancellationToken.None);
+
+        Assert.Null(_dbContext.Database.CurrentTransaction);
+    }
+
+    #endregion
 
     [Fact]
     public async Task OperatorRoles_AreMatchedByRoleId_NotByName()

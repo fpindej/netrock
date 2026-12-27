@@ -289,6 +289,23 @@ public class UserServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteAccount_CallerLockedAfterAuthentication_ReturnsUnauthorizedWithoutDeleting()
+    {
+        _userContext.UserId.Returns(_userId);
+        var user = new ApplicationUser { Id = _userId, UserName = "test@example.com" };
+        _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
+        _dbContext.Add(new AdministrativeLock { UserId = _userId, LockId = Guid.NewGuid() });
+        await _dbContext.SaveChangesAsync();
+
+        var result = await _sut.DeleteAccountAsync(new DeleteAccountInput("correct"));
+
+        Assert.Equal(ErrorType.Unauthorized, result.ErrorType);
+        Assert.Equal(ErrorMessages.Auth.NotAuthenticated, result.Error);
+        await _userManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationUser>());
+        Assert.Empty(await _dbContext.AuditEvents.ToListAsync());
+    }
+
+    [Fact]
     public async Task DeleteAccount_WrongPassword_ReturnsFailure()
     {
         _userContext.UserId.Returns(_userId);

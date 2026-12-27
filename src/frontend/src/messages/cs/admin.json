@@ -87,6 +87,8 @@
 	"admin_userDetail_deleteAccount": "Smazat účet",
 	"admin_userDetail_lockSuccess": "Uživatelský účet byl zamčen",
 	"admin_userDetail_lockError": "Nepodařilo se zamknout uživatelský účet",
+	"admin_userDetail_lockLastSuperuser": "Po zamknutí tohoto účtu by nezůstal žádný dostupný správce platformy.",
+	"admin_userDetail_operatorRecovery": "Tento účet vyžaduje obnovení přístupu správce platformy. Pokud je přihlášení dočasně zablokované po neúspěšných pokusech, počkejte a zkuste to znovu.",
 	"admin_userDetail_unlockSuccess": "Uživatelský účet byl odemčen",
 	"admin_userDetail_unlockError": "Nepodařilo se odemknout uživatelský účet",
 	"admin_userDetail_lockConfirmTitle": "Zamknout uživatelský účet",
