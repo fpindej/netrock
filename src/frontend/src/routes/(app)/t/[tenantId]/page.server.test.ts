@@ -404,3 +404,59 @@ it('never invents defaults when the assistant policy is unavailable or ownership
 		workspace: { isOwner: false }
 	});
 });
+
+const logEntry = {
+	action: 'workspace_member.suspended',
+	actorMembershipId: member,
+	occurredAt: '2026-10-11T12:15:00Z',
+	targetType: 'Membership',
+	targetId: b
+};
+const logPage = {
+	tenantId: a,
+	membershipId: member,
+	pageSize: 10,
+	pageNumber: 1,
+	totalCount: 1,
+	items: [logEntry]
+};
+function activityPage(response: Response, owner = true) {
+	const request = policyPage(response, owner);
+	request.input.url.searchParams.set('view', 'audit');
+	request.input.url.searchParams.set('member', b);
+	return request;
+}
+it('pins the viewing owner separately from the membership filter', async () => {
+	const { input, fetch } = activityPage(Response.json(logPage));
+	expect(await load(input)).toMatchObject({ view: 'audit', filterMember: b, audit: logPage });
+	expect(fetch).toHaveBeenCalledTimes(2);
+	const url = new URL(new Request(fetch.mock.calls[1]![0]).url);
+	expect(url.pathname).toBe('/api/v1/t/' + a + '/audit');
+	expect(Object.fromEntries(url.searchParams)).toEqual({
+		expectedMembershipId: member,
+		membershipId: b,
+		pageNumber: '1',
+		pageSize: '10'
+	});
+	const reader = activityPage(Response.json(logPage), false);
+	expect(await load(reader.input)).toMatchObject({ view: 'overview', audit: null });
+	expect(reader.fetch).toHaveBeenCalledOnce();
+});
+it.each([
+	{ tenantId: b },
+	{ membershipId: b },
+	{ pageNumber: 2 },
+	{ items: [{ ...logEntry, targetType: 'Role' }] },
+	{ items: [{ ...logEntry, occurredAt: 'yesterday' }] }
+])('rejects mismatched workspace activity %o', async (bad) => {
+	const { input } = activityPage(Response.json({ ...logPage, ...bad }));
+	await expect(load(input)).rejects.toMatchObject({ status: 502 });
+});
+it('rechecks authority when the workspace owner loses access during an audit request', async () => {
+	const { input } = activityPage(new Response(null, { status: 403 }));
+	expect(await load(input)).toMatchObject({
+		view: 'overview',
+		workspace: { isOwner: false },
+		audit: null
+	});
+});

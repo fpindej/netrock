@@ -9,6 +9,7 @@ export type OwnerOffer = components['schemas']['OwnershipOfferResponse'];
 export type WorkspaceTransferReview = components['schemas']['OwnershipTransferResponse'];
 export type PendingWorkspaceInvitation =
 	components['schemas']['PendingWorkspaceInvitationResponse'];
+export type WorkspaceAudit = components['schemas']['WorkspaceAuditResponse'];
 export type WorkspaceMembers = components['schemas']['WorkspaceMembersResponse'];
 export type WorkspaceCatalog = components['schemas']['WorkspaceCatalogResponse'];
 export type WorkspaceSupportGrant = components['schemas']['WorkspaceSupportGrantResponse'];

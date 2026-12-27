@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import {
 		WorkspaceMembers,
+		WorkspaceAuditLog,
 		WorkspaceAssistantSettings,
 		WorkspaceRoles,
 		WorkspaceInvitations
@@ -39,8 +40,11 @@
 		{/snippet}
 	</PageHeader>
 	{#if workspace.isOwner}
-		<nav class="flex flex-wrap gap-1 border-b pb-2" aria-label={m.workspace_singular()}>
-			{#each ['overview', 'members', 'assistant'] as view (view)}
+		<nav
+			class="grid grid-cols-2 gap-1 border-b pb-2 @min-[25rem]:flex @min-[25rem]:flex-wrap"
+			aria-label={m.workspace_singular()}
+		>
+			{#each ['overview', 'members', 'assistant', 'audit'] as view (view)}
 				<Button
 					variant={data.view === view ? 'secondary' : 'ghost'}
 					aria-current={data.view === view ? 'page' : undefined}
@@ -50,12 +54,16 @@
 						? m.workspace_members()
 						: view === 'assistant'
 							? m.admin_assistant_title()
-							: m.workspace_overview()}
+							: view === 'audit'
+								? m.workspace_audit_title()
+								: m.workspace_overview()}
 				</Button>
 			{/each}
 		</nav>
 	{/if}
-	{#if data.view === 'assistant' && workspace.isOwner}
+	{#if data.view === 'audit' && workspace.isOwner}
+		<WorkspaceAuditLog {workspace} audit={data.audit} filterMember={data.filterMember} />
+	{:else if data.view === 'assistant' && workspace.isOwner}
 		{#if data.assistantPolicy}
 			{#key workspace.tenantId + workspace.membershipId + data.assistantPolicy.revision}
 				<WorkspaceAssistantSettings tenantId={workspace.tenantId} policy={data.assistantPolicy} />

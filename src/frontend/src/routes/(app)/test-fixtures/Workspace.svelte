@@ -4,6 +4,7 @@
 		AdminUser,
 		AssistantStatus,
 		WorkspaceAccess,
+		WorkspaceAudit,
 		WorkspaceAssistantPolicy,
 		WorkspaceCatalog,
 		WorkspaceDestination,
@@ -32,6 +33,7 @@
 		workspace?: WorkspaceAccess;
 		roles?: WorkspaceRoles | null;
 		assistantPolicy?: WorkspaceAssistantPolicy | null;
+		audit?: WorkspaceAudit | null;
 		members?: WorkspaceMembers | null;
 		transferReview?: WorkspaceTransferReview | null;
 		pendingInvitations?: PendingWorkspaceInvitation[] | null;
@@ -48,6 +50,7 @@
 		workspace,
 		roles = null,
 		assistantPolicy,
+		audit,
 		members,
 		transferReview,
 		pendingInvitations = [],
@@ -93,12 +96,16 @@
 				...data,
 				workspace,
 				roles,
+				audit: audit ?? null,
+				filterMember: null,
 				view:
-					assistantPolicy !== undefined
-						? 'assistant'
-						: members !== undefined
-							? 'members'
-							: 'overview',
+					audit !== undefined
+						? 'audit'
+						: assistantPolicy !== undefined
+							? 'assistant'
+							: members !== undefined
+								? 'members'
+								: 'overview',
 				assistantPolicy: assistantPolicy ?? null,
 				members: members ?? null,
 				transferReview:

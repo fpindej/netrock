@@ -199,6 +199,15 @@
 									: member.roleIds.map((id) => roles.get(id)).join(', ') ||
 										m.workspace_members_no_roles()}
 							</p>
+							{#if workspace.isOwner}
+								<a
+									class="inline-flex min-h-8 items-center text-primary underline-offset-4 hover:underline"
+									href={resolve(`t/${workspace.tenantId}?view=audit&member=${member.membershipId}`)}
+									aria-label={m.workspace_audit_member({ member: name })}
+								>
+									{m.workspace_audit_title()}
+								</a>
+							{/if}
 						</div>
 						{#if member.canManage && !member.isOwner && member.membershipId !== workspace.membershipId}
 							<div role="group" aria-label={name} class="flex w-full flex-wrap gap-1 @sm:w-auto">

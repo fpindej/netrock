@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import type {
 	WorkspaceAccess,
+	WorkspaceAudit,
 	WorkspaceAssistantPolicy,
 	WorkspaceMembers,
 	WorkspaceRoles,
@@ -24,7 +25,9 @@ function hasCompetingSelector(request: Request, url: URL) {
 interface WorkspacePage {
 	workspace: WorkspaceAccess;
 	roles: WorkspaceRoles | null;
-	view: 'overview' | 'members' | 'assistant';
+	view: 'overview' | 'members' | 'assistant' | 'audit';
+	audit: WorkspaceAudit | null;
+	filterMember: string | null;
 	assistantPolicy: WorkspaceAssistantPolicy | null;
 	members: WorkspaceMembers | null;
 	transferReview: WorkspaceTransferReview | null;
@@ -70,6 +73,8 @@ export const load: PageServerLoad = async ({
 	const empty: WorkspacePage = {
 		workspace: data,
 		roles: null,
+		audit: null,
+		filterMember: null,
 		members: null,
 		view: memberView ? 'members' : 'overview',
 		assistantPolicy: null,
@@ -107,7 +112,8 @@ export const load: PageServerLoad = async ({
 		return { ...empty, view: 'assistant', assistantPolicy: policy };
 	}
 	if (!data.isOwner && !data.permissions.includes('roles.view')) return empty;
-	const pageNumber = memberView ? Number(url.searchParams.get('page') ?? '1') : 1;
+	const pageNumber =
+		memberView || view === 'audit' ? Number(url.searchParams.get('page') ?? '1') : 1;
 	const pageSize = 10;
 	if (
 		!Number.isSafeInteger(pageNumber) ||
@@ -117,6 +123,62 @@ export const load: PageServerLoad = async ({
 		error(400, m.workspace_unavailable());
 
 	const route = { path: { tenantId } };
+	if (view === 'audit') {
+		const filterMember = url.searchParams.get('member');
+		if (
+			filterMember !== null &&
+			(!isWorkspaceId(filterMember) || url.searchParams.getAll('member').length !== 1)
+		)
+			error(400, m.workspace_unavailable());
+		const result = await api
+			.GET('/api/v1/t/{tenantId}/audit', {
+				params: {
+					...route,
+					query: {
+						expectedMembershipId: data.membershipId,
+						membershipId: filterMember ?? undefined,
+						pageNumber,
+						pageSize
+					}
+				}
+			})
+			.catch(() => null);
+		if (!result || result.response.status >= 500 || result.response.status === 429)
+			return { ...empty, view, filterMember };
+		if (result.response.status === 403) return { ...empty, workspace: await readAccess() };
+		if ([401, 404].includes(result.response.status))
+			error(result.response.status, m.workspace_unavailable());
+		const audit = result.data;
+		if (
+			!result.response.ok ||
+			!audit ||
+			audit.tenantId !== tenantId ||
+			audit.membershipId !== data.membershipId ||
+			audit.pageNumber !== pageNumber ||
+			audit.pageSize !== pageSize ||
+			!Number.isSafeInteger(audit.totalCount) ||
+			!Array.isArray(audit.items) ||
+			audit.items.length > pageSize ||
+			audit.totalCount < audit.items.length ||
+			!audit.items.every(
+				(row) =>
+					Boolean(row) &&
+					isWorkspaceId(row.actorMembershipId) &&
+					typeof row.action === 'string' &&
+					typeof row.occurredAt === 'string' &&
+					Number.isFinite(Date.parse(row.occurredAt)) &&
+					(row.targetType === null
+						? row.targetId === null
+						: ['Membership', 'Role', 'Invitation', 'OwnershipTransfer'].includes(row.targetType) &&
+							isWorkspaceId(row.targetId)) &&
+					(!filterMember ||
+						row.actorMembershipId === filterMember ||
+						(row.targetType === 'Membership' && row.targetId === filterMember))
+			)
+		)
+			error(502, m.workspace_unavailable());
+		return { ...empty, view, audit, filterMember };
+	}
 	const [result, list, transfers, invites] = await Promise.all([
 		api.GET('/api/v1/t/{tenantId}/roles', { params: { path: { tenantId } } }).catch(() => null),
 		memberView

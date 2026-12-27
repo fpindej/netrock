@@ -1746,3 +1746,73 @@ it('workspace access requires confirmation to revoke another operator’s grant 
 	);
 	await expect.element(dialog.getByText(m.workspace_support_none())).toBeVisible();
 });
+
+it.each([
+	[320, 'cs', true],
+	[1440, 'en', false]
+] as const)('workspace access activity %i %s', async (width, locale, dark) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = 'pine';
+	root.classList.toggle('dark', dark);
+	route.url = new URL('http://localhost/t/' + first + '?view=audit');
+	route.params = { tenantId: first };
+	const workspace = {
+		tenantId: first,
+		name: 'North Studio',
+		membershipId: memberId,
+		isOwner: true,
+		permissions: []
+	};
+	const event = {
+		action: 'workspace_member.suspended',
+		occurredAt: '2026-12-26T14:50:00Z',
+		actorMembershipId: memberId,
+		targetType: 'Membership' as const,
+		targetId: second
+	};
+	const audit = {
+		tenantId: first,
+		membershipId: memberId,
+		pageNumber: 1,
+		pageSize: 10,
+		totalCount: 3,
+		items: [
+			event,
+			{
+				...event,
+				action: 'workspace_role.created',
+				targetType: 'Role' as const,
+				targetId: roleId,
+				occurredAt: '2026-12-26T12:50:00Z'
+			},
+			{
+				...event,
+				action: 'workspace.owner_accepted',
+				targetType: null,
+				targetId: null,
+				occurredAt: '2026-12-24T11:30:00Z'
+			}
+		]
+	};
+	const screen = await render(Workspace, {
+		user: account('member'),
+		workspace,
+		audit,
+		destinations: sameName
+	});
+	await expect
+		.element(screen.getByText(m.workspace_audit_workspace_member_suspended()))
+		.toBeVisible();
+	await settle();
+	const filter = content().querySelector(
+		'a[href="/t/' + first + '?view=audit&member=' + second + '"]'
+	);
+	expect(filter).not.toBeNull();
+	expect(root.scrollWidth).toBe(width);
+	expect(content().scrollWidth).toBe(content().clientWidth);
+	await checkAccessibility();
+	await capture('workspace-activity-' + width);
+	await screen.rerender({ workspace: { ...workspace, isOwner: false } });
+	expect(content().textContent).not.toContain(m.workspace_audit_workspace_member_suspended());
+});
