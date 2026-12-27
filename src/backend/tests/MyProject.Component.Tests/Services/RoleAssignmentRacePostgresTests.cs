@@ -256,8 +256,8 @@ public class RoleAssignmentRacePostgresTests
     }
 
     /// <summary>
-    /// Seeds an Admin caller, a verified target and two rank-0 custom roles, optionally both assigned
-    /// to the target.
+    /// Seeds an Admin caller holding <c>platform.users.assign_roles</c>, a verified target and two
+    /// rank-0 custom roles, optionally both assigned to the target.
     /// </summary>
     private async Task<(Guid SupportId, Guid HelpdeskId)> SeedAsync(IdentityPostgresDatabase database,
         bool assignBoth = false)
@@ -270,6 +270,12 @@ public class RoleAssignmentRacePostgresTests
         var helpdesk = TestRoles.CreatePlatform(HelpdeskName);
         context.Roles.AddRange(admin, support, helpdesk);
         context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _callerId, RoleId = admin.Id });
+        context.RoleClaims.Add(new IdentityRoleClaim<Guid>
+        {
+            RoleId = admin.Id,
+            ClaimType = AppPermissions.ClaimType,
+            ClaimValue = AppPermissions.PlatformUsers.AssignRoles
+        });
         if (assignBoth)
         {
             context.UserRoles.AddRange(

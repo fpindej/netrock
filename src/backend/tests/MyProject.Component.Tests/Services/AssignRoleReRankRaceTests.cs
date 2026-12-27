@@ -49,7 +49,7 @@ public class AssignRoleReRankRaceTests : IDisposable
         _assignContext = TestDbContextFactory.Create(_databaseName, _databaseRoot);
         _reRankContext = TestDbContextFactory.Create(_databaseName, _databaseRoot);
 
-        TestRoles.SeedPlatformAssigned(_assignContext, _callerId, AppRoles.Admin);
+        TestRoles.SeedPlatformAssigned(_assignContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.AssignRoles);
         var role = TestRoles.CreatePlatform(RoleName);
         _roleId = role.Id;
         _assignContext.Roles.Add(role);

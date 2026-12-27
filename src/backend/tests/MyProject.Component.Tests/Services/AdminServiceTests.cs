@@ -154,27 +154,23 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_RequestAbortedAfterCommit_AuditsAndRotatesTheStamp()
     {
-        SetupCallerAsAdmin();
-        var target = SetupPersistedTarget();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
+        SetupPersistedTarget();
         _roleManager.FindByNameAsync("User").Returns(TestRoles.CreatePlatform(AppRoles.User));
         using var request = new CancellationTokenSource();
-        _userManager.UpdateAsync(target).Returns(_ =>
-        {
-            SaveAndSucceed();
-            return CommitThenAbort(request);
-        });
+        AbortWhenTheCachedStampIsEvicted(request);
 
         var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("User"), request.Token);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminAssignRole);
+        await AssertRoleChangeReceiptAsync(AuditActions.AdminAssignRole, "User");
         await AssertStampRotatedAndEvicted();
     }
 
     [Fact]
     public async Task RemoveRole_RequestAbortedAfterCommit_AuditsAndRotatesTheStamp()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupPersistedTarget();
         _roleManager.FindByNameAsync("User").Returns(_targetUserRole);
         using var request = new CancellationTokenSource();
@@ -183,14 +179,14 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "User", request.Token);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminRemoveRole);
+        await AssertRoleChangeReceiptAsync(AuditActions.AdminRemoveRole, "User");
         await AssertStampRotatedAndEvicted();
     }
 
     [Fact]
     public async Task AssignRole_StampEvictionThrows_StillAuditsAndEvictsTheUser()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupPersistedTarget();
         _roleManager.FindByNameAsync("User").Returns(TestRoles.CreatePlatform(AppRoles.User));
         _hybridCache.RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>())
@@ -199,7 +195,7 @@ public class AdminServiceTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("User")));
 
-        await AssertAuditedWithoutTheRequestToken(AuditActions.AdminAssignRole);
+        await AssertRoleChangeReceiptAsync(AuditActions.AdminAssignRole, "User");
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(_targetId), Arg.Any<CancellationToken>());
     }
 
@@ -261,7 +257,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task VerifyEmail_RequestAbortedAfterCommit_Audits()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         var target = SetupTargetAsUser(emailConfirmed: false);
         _userManager.GenerateEmailConfirmationTokenAsync(target).Returns("token");
         using var request = new CancellationTokenSource();
@@ -275,7 +271,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task SendPasswordReset_RequestAbortedAfterSending_Audits()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         var target = SetupTargetAsUser();
         target.Email = "user@test.com";
         _userManager.GeneratePasswordResetTokenAsync(target).Returns("reset-token");
@@ -316,6 +312,26 @@ public class AdminServiceTests : IDisposable
         _auditService.Received(1).LogAsync(action, _callerId, AuditTargetTypes.User, _targetId,
             Arg.Any<string?>(), CancellationToken.None);
 
+    /// <summary>
+    /// Asserts that the role change committed exactly one audit receipt naming the caller, the target and the
+    /// role, stored with the change rather than logged afterwards.
+    /// </summary>
+    private async Task AssertRoleChangeReceiptAsync(string action, string roleName, Guid? roleId = null)
+    {
+        var receipt = Assert.Single(await _dbContext.AuditEvents.AsNoTracking().ToListAsync());
+        Assert.Equal(action, receipt.Action);
+        Assert.Equal(_callerId, receipt.UserId);
+        Assert.Equal(AuditTargetTypes.User, receipt.TargetEntityType);
+        Assert.Equal(_targetId, receipt.TargetEntityId);
+        Assert.Contains($"\"role\":\"{roleName}\"", receipt.Metadata);
+        if (roleId is { } id)
+        {
+            Assert.Contains(id.ToString(), receipt.Metadata);
+        }
+
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+    }
+
     private async Task AssertStampRotatedAndEvicted()
     {
         var stored = await _dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == _targetId);
@@ -327,10 +343,118 @@ public class AdminServiceTests : IDisposable
 
     #region AssignRole
 
+    #region Live grant and lock recheck
+
+    // The endpoint checks platform.users.assign_roles when the request arrives. The service checks the stored
+    // grant again, so a caller who lost it (or was locked) since then cannot finish the change.
+
+    [Fact]
+    public async Task AssignRole_CallerNoLongerHoldsAssignRoles_ReturnsForbiddenWithoutChanges()
+    {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
+        var target = SetupPersistedTarget();
+        var support = SeedRoleResolvableById("Support");
+
+        var result = await _sut.AssignRoleByIdAsync(_callerId, _targetId, support.Id);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await AssertRoleChangeRejectedAsync(target, support.Id, held: false);
+    }
+
+    [Fact]
+    public async Task RemoveRole_CallerNoLongerHoldsAssignRoles_ReturnsForbiddenWithoutChanges()
+    {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
+        var target = SetupPersistedTarget();
+        _roleManager.FindByNameAsync("User").Returns(_targetUserRole);
+
+        var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "User");
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await AssertRoleChangeRejectedAsync(target, _targetUserRole.Id, held: true);
+    }
+
+    [Fact]
+    public async Task AssignRole_CallerAdministrativelyLocked_ReturnsForbiddenWithoutChanges()
+    {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
+        _dbContext.Add(new AdministrativeLock { UserId = _callerId, LockId = Guid.NewGuid() });
+        var target = SetupPersistedTarget();
+        var support = SeedRoleResolvableById("Support");
+
+        var result = await _sut.AssignRoleByIdAsync(_callerId, _targetId, support.Id);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await AssertRoleChangeRejectedAsync(target, support.Id, held: false);
+    }
+
+    [Fact]
+    public async Task RemoveRole_CallerAdministrativelyLocked_ReturnsForbiddenWithoutChanges()
+    {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
+        _dbContext.Add(new AdministrativeLock { UserId = _callerId, LockId = Guid.NewGuid() });
+        var target = SetupPersistedTarget();
+        _roleManager.FindByNameAsync("User").Returns(_targetUserRole);
+
+        var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "User");
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await AssertRoleChangeRejectedAsync(target, _targetUserRole.Id, held: true);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_CallerNoLongerHoldsManage_ReturnsForbiddenWithoutConfirming()
+    {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
+        var target = SetupTargetAsUser(emailConfirmed: false);
+
+        var result = await _sut.VerifyEmailAsync(_callerId, _targetId);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _userManager.DidNotReceive().ConfirmEmailAsync(target, Arg.Any<string>());
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+    }
+
+    [Fact]
+    public async Task SendPasswordReset_CallerNoLongerHoldsManage_ReturnsForbiddenWithoutSending()
+    {
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
+        var target = SetupTargetAsUser();
+
+        var result = await _sut.SendPasswordResetAsync(_callerId, _targetId);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _userManager.DidNotReceive().GeneratePasswordResetTokenAsync(target);
+        await _templatedEmailSender.DidNotReceive().SendSafeAsync(
+            Arg.Any<string>(), Arg.Any<AdminResetPasswordModel>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
+    }
+
+    /// <summary>
+    /// Asserts that a rejected role change left the assignment, the target's stamp and the audit log untouched.
+    /// </summary>
+    private async Task AssertRoleChangeRejectedAsync(ApplicationUser target, Guid roleId, bool held)
+    {
+        Assert.Equal(held, await TargetHoldsAsync(roleId));
+        await _userManager.DidNotReceive().UpdateAsync(target);
+        var stored = await _dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == _targetId);
+        Assert.Equal("original-stamp", stored.SecurityStamp);
+        Assert.Empty(await _dbContext.AuditEvents.AsNoTracking().ToListAsync());
+        await _hybridCache.DidNotReceive().RemoveAsync(CacheKeys.SecurityStamp(_targetId), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
     [Fact]
     public async Task AssignRole_Valid_ReturnsSuccess()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         var role = TestRoles.CreatePlatform(AppRoles.User);
         _roleManager.FindByNameAsync("User").Returns(role);
@@ -338,13 +462,7 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.AssignRoleAsync(_callerId, _targetId, new AssignRoleInput("User"));
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminAssignRole,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Is<string>(m => m.Contains("User")),
-            ct: Arg.Any<CancellationToken>());
+        await AssertRoleChangeReceiptAsync(AuditActions.AdminAssignRole, "User", role.Id);
         AssertRoleLoggedById(role.Id);
     }
 
@@ -374,7 +492,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_HigherRoleThanCaller_ReturnsFailure()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         _roleManager.FindByNameAsync("Admin").Returns(TestRoles.CreatePlatform(AppRoles.Admin));
 
@@ -387,7 +505,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_UserAlreadyHasRole_ReturnsFailure()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         _roleManager.FindByNameAsync("User").Returns(_targetUserRole);
 
@@ -400,7 +518,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_SystemRole_UnverifiedEmail_ReturnsFailure()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = false };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
         _roleManager.FindByNameAsync("User").Returns(TestRoles.CreatePlatform(AppRoles.User));
@@ -414,7 +532,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_CustomRole_UnverifiedEmail_Succeeds()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = false };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
         _roleManager.FindByNameAsync("CustomRole").Returns(new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "CustomRole" });
@@ -430,7 +548,7 @@ public class AdminServiceTests : IDisposable
     [InlineData(true, true)]
     public async Task AssignRole_ChecksTheStampForEveryRole(bool emailConfirmed, bool isSystem)
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = emailConfirmed };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
         var role = new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "CustomRole", IsSystem = isSystem, ConcurrencyStamp = "original-stamp" };
@@ -447,7 +565,7 @@ public class AdminServiceTests : IDisposable
     {
         // A custom role given a rank carries hierarchy authority, so it needs a verified email
         // like the built-in roles; the stored rank decides, not whether the role is built in
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = false };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
         _roleManager.FindByNameAsync("Support").Returns(new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "Support", Rank = 150 });
@@ -461,7 +579,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_CustomRoleRankedAtCallerRank_ReturnsFailure()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         _roleManager.FindByNameAsync("Support").Returns(new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "Support", Rank = 200 });
 
@@ -473,7 +591,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_CustomRoleWithUnheldPermissions_ReturnsForbidden()
     {
-        SetupCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles, AppPermissions.PlatformUsers.View);
         SetupTargetAsUser();
 
         var customRole = new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "PrivilegedRole" };
@@ -491,7 +609,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_CustomRoleWithHeldPermissions_Succeeds()
     {
-        SetupCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles, AppPermissions.PlatformUsers.View);
         SetupTargetAsUser();
 
         var customRole = new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "ViewerRole" };
@@ -510,7 +628,8 @@ public class AdminServiceTests : IDisposable
     {
         // Caller has Admin (with users.view) + a custom "Ops" role (with roles.manage).
         // Target custom role requires both - should succeed via union of caller permissions.
-        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.View);
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.View,
+            AppPermissions.PlatformUsers.AssignRoles);
         TestRoles.SeedPlatformAssigned(_dbContext, _callerId, "Ops", AppPermissions.PlatformRoles.Manage);
 
         SetupTargetAsUser();
@@ -550,7 +669,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_SystemRoleWithoutStoredPermissions_Succeeds()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
 
         _roleManager.FindByNameAsync("User").Returns(TestRoles.CreatePlatform(AppRoles.User));
@@ -565,7 +684,7 @@ public class AdminServiceTests : IDisposable
     {
         // Operators can expand a system role's permission set at runtime, so ranked system
         // roles are escalation-checked too: the caller holds no permissions here.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
 
         var userRole = TestRoles.CreatePlatform(AppRoles.User);
@@ -637,7 +756,7 @@ public class AdminServiceTests : IDisposable
     {
         // A tenant permission and an unknown value stored on a platform role grant nothing,
         // so the caller does not need to hold them to assign the role
-        SetupCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles, AppPermissions.PlatformUsers.View);
         SetupTargetAsUser();
 
         var customRole = new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "LegacyRole" };
@@ -657,7 +776,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRole_CustomRoleNoPermissions_Succeeds()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
 
         var customRole = new ApplicationRole { Scope = RoleScope.Platform, Id = Guid.NewGuid(), Name = "LabelRole" };
@@ -677,7 +796,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task RemoveRole_Valid_ReturnsSuccess()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         var role = _targetUserRole;
         _roleManager.FindByNameAsync("User").Returns(_targetUserRole);
@@ -685,13 +804,7 @@ public class AdminServiceTests : IDisposable
         var result = await _sut.RemoveRoleAsync(_callerId, _targetId, "User");
 
         Assert.True(result.IsSuccess);
-        await _auditService.Received(1).LogAsync(
-            AuditActions.AdminRemoveRole,
-            userId: _callerId,
-            targetEntityType: "User",
-            targetEntityId: _targetId,
-            metadata: Arg.Is<string>(m => m.Contains("User")),
-            ct: Arg.Any<CancellationToken>());
+        await AssertRoleChangeReceiptAsync(AuditActions.AdminRemoveRole, "User", role.Id);
         AssertRoleLoggedById(role.Id);
     }
 
@@ -711,7 +824,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task RemoveRole_RoleAboveCallerRank_ReturnsFailure()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         _roleManager.FindByNameAsync("Admin").Returns(TestRoles.CreatePlatform(AppRoles.Admin));
 
@@ -724,7 +837,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task RemoveRole_UserDoesNotHaveRole_ReturnsFailure()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         _roleManager.FindByNameAsync("User").Returns(TestRoles.CreatePlatform(AppRoles.User));
 
@@ -738,7 +851,7 @@ public class AdminServiceTests : IDisposable
     public async Task RemoveRole_LastPlatformOperatorHolder_ReturnsFailure()
     {
         // Removing the only assignment of any platform-operator role would lock everyone out.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
 
         var ownerRole = CreatePlatformOperatorOwnerRole();
@@ -758,7 +871,7 @@ public class AdminServiceTests : IDisposable
     public async Task RemoveRole_PlatformOperatorRole_SecondHolderUnblocksRemoval()
     {
         // A second user holding another platform-operator role satisfies the lockout invariant.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
 
         var ownerRole = CreatePlatformOperatorOwnerRole();
@@ -781,7 +894,7 @@ public class AdminServiceTests : IDisposable
     {
         // Proves the in-transaction recheck is wired: the pre-check passes with two operators,
         // then the other operator disappears while the removal runs.
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = SetupTargetAsUser();
 
         var ownerRole = CreatePlatformOperatorOwnerRole();
@@ -811,7 +924,7 @@ public class AdminServiceTests : IDisposable
     public async Task RemoveRole_PlatformOperatorRole_OnlyOtherHolderPendingInvitation_ReturnsLastRoleHolder()
     {
         // A still-invited operator cannot recover the platform, so it does not unblock the removal
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
 
         var ownerRole = CreatePlatformOperatorOwnerRole();
@@ -899,7 +1012,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRoleById_CustomRole_WritesRowByIdRotatesStampsAndAudits()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = SetupPersistedTarget();
         var role = SeedRoleResolvableById("Support");
         var originalRoleStamp = role.ConcurrencyStamp;
@@ -913,8 +1026,7 @@ public class AdminServiceTests : IDisposable
         await _userManager.Received(1).UpdateAsync(target);
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         await _roleManager.DidNotReceive().FindByNameAsync(Arg.Any<string>());
-        await _auditService.Received(1).LogAsync(AuditActions.AdminAssignRole, _callerId, AuditTargetTypes.User,
-            _targetId, Arg.Is<string>(m => m.Contains("Support") && m.Contains(role.Id.ToString())), CancellationToken.None);
+        await AssertRoleChangeReceiptAsync(AuditActions.AdminAssignRole, "Support", role.Id);
         await AssertStampRotatedAndEvicted();
         AssertRoleLoggedById(role.Id);
     }
@@ -922,7 +1034,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRoleById_RoleAtCallerRank_ReturnsAboveRankWithoutWriting()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         var role = SeedRoleResolvableById("Support", rank: 200);
 
@@ -950,7 +1062,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRoleById_RoleGrantsUnheldPermission_ReturnsForbiddenEscalation()
     {
-        SetupCallerAsAdmin(AppPermissions.PlatformUsers.View);
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles, AppPermissions.PlatformUsers.View);
         SetupTargetAsUser();
         var role = SeedRoleResolvableById("Support");
         _roleManager.GetClaimsAsync(role).Returns(
@@ -966,7 +1078,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRoleById_AlreadyHeldById_ReturnsAlreadyAssigned()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         _roleManager.FindByIdAsync(_targetUserRole.Id.ToString()).Returns(_targetUserRole);
 
@@ -979,7 +1091,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRoleById_RankedRoleUnverifiedTarget_ReturnsEmailVerificationRequired()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = false };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
         var role = SeedRoleResolvableById("Support", rank: 150);
@@ -994,7 +1106,7 @@ public class AdminServiceTests : IDisposable
     public async Task AssignRoleById_SameNameAsAnotherRole_AssignsOnlyTheRoleWithThisId()
     {
         // A name lookup could land on either role; the id route writes exactly the one it checked
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         var role = SeedRoleResolvableById("Support");
         var namesake = TestRoles.Seed(_dbContext, "Support");
@@ -1009,7 +1121,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task AssignRoleById_SaveFails_ReturnsAssignFailedAndLeavesNoStagedRow()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = SetupTargetAsUser();
         var role = SeedRoleResolvableById("Support");
         _userManager.UpdateAsync(target).Returns(IdentityResult.Failed(new IdentityErrorDescriber().ConcurrencyFailure()));
@@ -1041,7 +1153,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task RemoveRoleById_HeldRole_DeletesOnlyThatRowRotatesStampAndAudits()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         var target = SetupPersistedTarget();
         var support = SeedRoleResolvableById("Support");
         _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _targetId, RoleId = support.Id });
@@ -1054,8 +1166,7 @@ public class AdminServiceTests : IDisposable
         Assert.True(await TargetHoldsAsync(_targetUserRole.Id));
         await _userManager.Received(1).UpdateAsync(target);
         await _userManager.DidNotReceive().RemoveFromRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
-        await _auditService.Received(1).LogAsync(AuditActions.AdminRemoveRole, _callerId, AuditTargetTypes.User,
-            _targetId, Arg.Is<string>(m => m.Contains("Support") && m.Contains(support.Id.ToString())), CancellationToken.None);
+        await AssertRoleChangeReceiptAsync(AuditActions.AdminRemoveRole, "Support", support.Id);
         await AssertStampRotatedAndEvicted();
         AssertRoleLoggedById(support.Id);
     }
@@ -1063,7 +1174,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task RemoveRoleById_NotHeld_ReturnsNotAssigned()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         var role = SeedRoleResolvableById("Support");
 
@@ -1089,7 +1200,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task RemoveRoleById_RoleAtCallerRank_ReturnsAboveRank()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         // Checked before membership: a holder of this role would no longer be outranked
         var role = SeedRoleResolvableById("Support", rank: 200);
@@ -1103,7 +1214,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task RemoveRoleById_LastPlatformOperatorHolder_ReturnsLastRoleHolder()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.AssignRoles);
         SetupTargetAsUser();
         var ownerRole = CreatePlatformOperatorOwnerRole();
         _dbContext.Roles.Add(ownerRole);
@@ -2183,7 +2294,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task VerifyEmail_Valid_ReturnsSuccess()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         var target = SetupTargetAsUser();
         target.EmailConfirmed = false;
         _userManager.GenerateEmailConfirmationTokenAsync(target).Returns("token");
@@ -2216,7 +2327,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task VerifyEmail_AlreadyVerified_ReturnsFailure()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         var target = SetupTargetAsUser();
         target.EmailConfirmed = true;
 
@@ -2249,7 +2360,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task SendPasswordReset_Valid_ReturnsSuccess()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         var target = SetupTargetAsUser();
         target.Email = "user@test.com";
         _userManager.GeneratePasswordResetTokenAsync(target).Returns("reset-token");
@@ -2276,7 +2387,7 @@ public class AdminServiceTests : IDisposable
     [Fact]
     public async Task SendPasswordReset_CreatesOpaqueEmailToken()
     {
-        SetupCallerAsAdmin();
+        SetupCallerAsAdmin(AppPermissions.PlatformUsers.Manage);
         var target = SetupTargetAsUser();
         target.Email = "user@test.com";
         _userManager.GeneratePasswordResetTokenAsync(target).Returns("reset-token");

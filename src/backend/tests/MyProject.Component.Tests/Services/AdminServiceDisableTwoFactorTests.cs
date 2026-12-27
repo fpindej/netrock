@@ -76,7 +76,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
 
     private void SetupCallerAsAdmin()
     {
-        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin);
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.ManageTwoFactor);
     }
 
     private ApplicationUser SetupTargetAsUser(bool twoFactorEnabled = true)
@@ -259,6 +259,21 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorMessages.Admin.TwoFactorNotEnabled, result.Error);
+    }
+
+    [Fact]
+    public async Task DisableTwoFactor_CallerNoLongerHoldsManageTwoFactor_ReturnsForbiddenWithoutChanges()
+    {
+        // The endpoint saw the grant when the request arrived; the stored role no longer carries it
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
+        var target = SetupTargetAsUser();
+
+        var result = await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        await _userManager.DidNotReceive().SetTwoFactorEnabledAsync(target, Arg.Any<bool>());
+        await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
     }
 
     [Fact]
