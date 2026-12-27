@@ -1,6 +1,7 @@
 // Replaces Program.cs only in the initialized, disposable UpgradeCheck exports.
 // Run the production database initializer without starting HTTP, jobs or outbound integrations.
 using System.Security.Cryptography;
+using UpgradeCheck.Application.Identity.Constants;
 using UpgradeCheck.Infrastructure.Identity.Extensions;
 using UpgradeCheck.Infrastructure.Persistence.Extensions;
 using UpgradeCheck.Infrastructure.Tenancy.Extensions;
@@ -26,3 +27,8 @@ builder.Services.AddTenantContext();
 await using var app = builder.Build();
 await app.InitializeDatabaseAsync();
 Console.WriteLine("Database initialization completed");
+
+foreach (var code in AppPermissions.All.Order(StringComparer.Ordinal))
+{
+    Console.WriteLine($"permission {AppPermissions.GetScope(code)} {code}");
+}

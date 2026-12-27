@@ -276,6 +276,12 @@ check_seeder() {
         -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
     grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
+    grep '^permission ' "$LOG" >"$WORK/catalog" || fail 'empty effective permission catalog'
+    if [ -f "$R/catalog-$snapshot.txt" ]; then
+        diff -u "$R/catalog-$snapshot.txt" "$WORK/catalog" || fail 'permission catalog changed after restart'
+    else
+        cp "$WORK/catalog" "$R/catalog-$snapshot.txt"
+    fi
     grants upgraded | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
     fingerprint upgraded | diff -u "$R/$snapshot.txt" - || fail "startup changed data in $snapshot"
     echo "ok: database initialization preserved all rows and grants ($snapshot)"
@@ -386,22 +392,35 @@ check_seeder "$NEW" after
 
 # Stored grants cannot prove unchanged semantics for a wildcard or a renamed permission.
 step "Role catalog guard ($FROM..$TO)"
-SEEDER_PATHS=(
-    src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs
-    src/backend/MyProject.Application/Identity/Constants/AppRoles.cs
-    src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
-)
-for path in "${SEEDER_PATHS[@]}"; do
+PERMISSIONS=src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
+for path in src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs \
+    src/backend/MyProject.Application/Identity/Constants/AppRoles.cs "$PERMISSIONS"; do
     for sha in "$FROM_SHA" "$TO_SHA"; do
         git -C "$REPO" cat-file -e "$sha:$path" 2>/dev/null || fail "seeder guard: $path is missing in ${sha:0:9}"
     done
+    if [ "$path" != "$PERMISSIONS" ]; then
+        git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "$path" || fail "review role definitions or ranks in $path"
+    fi
 done
-if git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"; then
-    echo 'ok: role definitions, ranks and permissions unchanged between the refs'
-else
-    git -C "$REPO" diff --stat "$FROM_SHA" "$TO_SHA" -- "${SEEDER_PATHS[@]}"
-    fail 'role catalog changed: audit effective access, including wildcard roles'
+
+# Pin the reviewed source pair as well as the compiled scope/code delta. Never allow a new grant
+# just because it has the same name as an approved one in a different version of the catalog.
+old_catalog=$(git -C "$REPO" rev-parse "$FROM_SHA:$PERMISSIONS")
+new_catalog=$(git -C "$REPO" rev-parse "$TO_SHA:$PERMISSIONS")
+cp "$R/catalog-before.txt" "$WORK/expected"
+if [ "$old_catalog" != "$new_catalog" ]; then
+    case "$old_catalog:$new_catalog" in
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:272f143d5e17b6af013b12802c9149cba409993b)
+            echo 'permission Platform platform_operators.recover' >>"$WORK/expected"
+            echo 'reviewed: platform wildcard gains peer recovery, subject to live operator checks (#600)'
+            ;;
+        *) fail 'unreviewed permission catalog change: audit effective access, including wildcard roles' ;;
+    esac
 fi
+LC_ALL=C sort "$WORK/expected" >"$WORK/expected-sorted"
+LC_ALL=C sort "$R/catalog-after.txt" >"$WORK/actual-sorted"
+diff -u "$WORK/expected-sorted" "$WORK/actual-sorted" || fail 'unexpected permission code or scope change'
+echo 'ok: role definitions and ranks unchanged, compiled permission catalog matches reviewed scope changes'
 
 if [ -n "$EVIDENCE" ]; then
     cp "$R"/* "$UPGRADE_CS" "$SQL/upgrade.sql" "$EVIDENCE/"

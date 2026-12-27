@@ -26,6 +26,10 @@ For each operation prove an allowed action, an absent object, and an existing bu
 | UX | Keyboard and screen reader checks, mobile through ultrawide, all palettes, both modes, English and Czech. No flash of the prior workspace, including errors and disconnected states. |
 | Upgrade | Fresh init and populated v2.6.3 migration with overlapping roles, stale sessions, pending invites, saved credentials and ambiguous ownership. Verify row counts, access deltas, interrupted upgrade, restart and restore from backup. Never silently assign authority. |
 
+## Upgrade permission checks
+
+The rehearsal compares the compiled permission names and scopes before and after the upgrade, including a second startup. It checks role definitions and rank rules separately. The reviewed v2.6.3 change adds `platform_operators.recover` to the platform wildcard. No stored assignment changes. Even an explicit stored grant cannot authorize recovery without current platform operator eligibility and a recent verified sign-in. Review any customized permission catalog before applying this upgrade. A different source change or an additional permission fails the rehearsal.
+
 ## Verified storage and authority checks
 
 [Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryPostgresTests.cs) cover composite references, scoped uniqueness and grant removal. [Authority tests](../src/backend/tests/MyProject.Component.Tests/Services/WorkspaceAuthorityPostgresTests.cs) use matching role and membership IDs across workspaces. They verify scoped permissions, one scope command and one membership query per read, and rejection after suspension or removal.
