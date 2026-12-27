@@ -1,6 +1,7 @@
-using MyProject.Infrastructure.Features.Jobs.Services;
 using System.Net;
 using System.Net.Sockets;
+using Microsoft.Extensions.Time.Testing;
+using MyProject.Infrastructure.Features.Jobs.Services;
 using Npgsql;
 
 namespace MyProject.Component.Tests.Services;
@@ -44,34 +45,28 @@ public class JobMutationLockTests
     [Fact]
     public async Task Acquire_LockStoreNeverAnswers_ThrowsTimeoutAtTheDeadlineAndReleasesTheStripe()
     {
-        // Accepts connections but never answers, so only the lock deadline can end the open; the connection
-        // string Timeout is far longer
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var accepted = new List<Socket>();
-        var accepting = AcceptForeverAsync(listener, accepted);
-        try
-        {
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            var sut = new JobMutationLock(
-                $"Host=127.0.0.1;Port={port};Username=u;Password=p;Database=d;Timeout=120;Pooling=false",
-                TimeSpan.FromSeconds(1));
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var clock = new FakeTimeProvider();
+        var timeout = TimeSpan.FromSeconds(1);
+        var sut = new JobMutationLock(
+            $"Host=127.0.0.1;Port={port};Username=u;Password=p;Database=d;Timeout=120;Pooling=false",
+            timeout, clock);
 
-            var first = sut.AcquireAsync("job-a");
-            Assert.Same(first, await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(10))));
-            await Assert.ThrowsAsync<TimeoutException>(() => first);
-
-            // The stripe was released, so the next attempt gets as far as the lock store again within its own deadline
-            var second = sut.AcquireAsync("job-a");
-            Assert.Same(second, await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(10))));
-            await Assert.ThrowsAsync<TimeoutException>(() => second);
-            Assert.Equal(2, accepted.Count);
-        }
-        finally
+        // Only advance the lock deadline after Npgsql has sent its handshake. The second connection
+        // proves that the first timeout released the same job's stripe. The real timer only bounds a hung test.
+        using var safety = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            listener.Stop();
-            await accepting;
-            accepted.ForEach(socket => socket.Dispose());
+            var acquiring = sut.AcquireAsync("job-a");
+            using var socket = await listener.AcceptSocketAsync(safety.Token);
+            Assert.Equal(1, await socket.ReceiveAsync(new byte[1], SocketFlags.None, safety.Token));
+            clock.Advance(timeout - TimeSpan.FromMilliseconds(1));
+            Assert.False(acquiring.IsCompleted);
+
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            await Assert.ThrowsAsync<TimeoutException>(() => acquiring.WaitAsync(safety.Token));
         }
     }
 
@@ -102,22 +97,6 @@ public class JobMutationLockTests
 
         // Released by the rollback, even though the connections stay open in the pool
         Assert.Equal(0, await CountGrantedAdvisoryLocksAsync(connectionString, jobId));
-    }
-
-    /// <summary>Accepts connections on <paramref name="listener"/> and never answers them, until it is stopped.</summary>
-    private static async Task AcceptForeverAsync(TcpListener listener, List<Socket> accepted)
-    {
-        try
-        {
-            while (true)
-            {
-                accepted.Add(await listener.AcceptSocketAsync());
-            }
-        }
-        catch (Exception exception) when (exception is SocketException or ObjectDisposedException)
-        {
-            // Stopped
-        }
     }
 
     /// <summary>Counts the granted job advisory locks on <paramref name="jobId"/> held by any session.</summary>

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Npgsql;
 
 namespace MyProject.Infrastructure.Features.Jobs.Services;
@@ -25,7 +24,8 @@ namespace MyProject.Infrastructure.Features.Jobs.Services;
 /// </summary>
 /// <param name="connectionString">The PostgreSQL connection string, or <c>null</c> for the process-local lock only.</param>
 /// <param name="lockTimeout">The longest one acquisition may take, across both layers.</param>
-internal sealed class JobMutationLock(string? connectionString, TimeSpan lockTimeout) : IJobMutationLock
+/// <param name="timeProvider">Monotonic clock for measuring elapsed time and enforcing the database deadline.</param>
+internal sealed class JobMutationLock(string? connectionString, TimeSpan lockTimeout, TimeProvider timeProvider) : IJobMutationLock
 {
     /// <summary>
     /// First key of the two-key advisory lock (<c>pg_advisory_xact_lock(int, int)</c>), so job locks never collide
@@ -50,14 +50,14 @@ internal sealed class JobMutationLock(string? connectionString, TimeSpan lockTim
     /// Creates the lock with the default timeout of 15 seconds.
     /// </summary>
     /// <param name="connectionString">The PostgreSQL connection string, or <c>null</c> for the process-local lock only.</param>
-    public JobMutationLock(string? connectionString) : this(connectionString, DefaultLockTimeout)
+    public JobMutationLock(string? connectionString) : this(connectionString, DefaultLockTimeout, TimeProvider.System)
     {
     }
 
     /// <inheritdoc />
     public async Task<IAsyncDisposable> AcquireAsync(string jobId)
     {
-        var started = Stopwatch.GetTimestamp();
+        var started = timeProvider.GetTimestamp();
         var stripe = _stripes[(uint)StringComparer.Ordinal.GetHashCode(jobId) % StripeCount];
         if (!await stripe.WaitAsync(lockTimeout))
         {
@@ -69,14 +69,14 @@ internal sealed class JobMutationLock(string? connectionString, TimeSpan lockTim
             return new Handle(stripe, connection: null);
         }
 
-        var remaining = lockTimeout - Stopwatch.GetElapsedTime(started);
+        var remaining = lockTimeout - timeProvider.GetElapsedTime(started);
         if (remaining <= TimeSpan.Zero)
         {
             stripe.Release();
             throw LockTimedOut();
         }
 
-        var deadline = new CancellationTokenSource(remaining);
+        var deadline = new CancellationTokenSource(remaining, timeProvider);
         var locking = OpenLockedConnectionAsync(connectionString, jobId, started, deadline.Token);
         try
         {
@@ -119,7 +119,7 @@ internal sealed class JobMutationLock(string? connectionString, TimeSpan lockTim
             var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
             // Whole milliseconds only, and never 0, which PostgreSQL reads as no timeout at all
-            var remainingMs = (int)(lockTimeout - Stopwatch.GetElapsedTime(started)).TotalMilliseconds;
+            var remainingMs = (int)(lockTimeout - timeProvider.GetElapsedTime(started)).TotalMilliseconds;
             if (remainingMs <= 0)
             {
                 throw LockTimedOut();
