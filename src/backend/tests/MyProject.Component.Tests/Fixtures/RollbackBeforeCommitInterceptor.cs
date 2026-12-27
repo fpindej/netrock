@@ -6,18 +6,18 @@ namespace MyProject.Component.Tests.Fixtures;
 /// <summary>Simulates a competing change between a failed commit and a retry.</summary>
 internal sealed class RollbackBeforeCommitInterceptor(Func<Task> afterRollback) : DbTransactionInterceptor
 {
-    private bool _fired;
+    public bool Fired { get; private set; }
 
     /// <inheritdoc />
     public override async ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction,
         TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
     {
-        if (_fired)
+        if (Fired)
         {
             return result;
         }
 
-        _fired = true;
+        Fired = true;
         await transaction.RollbackAsync(cancellationToken);
         await afterRollback();
         throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException();
