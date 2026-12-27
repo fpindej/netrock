@@ -20,6 +20,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Authentication.Services;
@@ -525,6 +526,9 @@ internal class ExternalAuthService(
         string provider, ExternalUserInfo externalUser,
         bool useCookies, CancellationToken cancellationToken)
     {
+        // Fixed across attempts, used only when the creation commits with an initial workspace membership.
+        var initialMembershipId = Guid.NewGuid();
+        var initialReceiptId = Guid.NewGuid();
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -551,6 +555,8 @@ internal class ExternalAuthService(
                 };
 
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                // Before any Identity write, so the workspace scope precedes every savepoint of this transaction.
+                var initialWorkspace = await dbContext.BindInitialWorkspaceAsync(cancellationToken);
 
                 var createResult = await userManager.CreateAsync(user);
                 if (!createResult.Succeeded)
@@ -576,6 +582,12 @@ internal class ExternalAuthService(
                     logger.LogError("Default role assignment failed for a new user from external provider {Provider}, rolling back: {ErrorCodes}",
                         provider, string.Join(", ", roleResult.Errors.Select(e => e.Code)));
                     return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
+                }
+
+                if (initialWorkspace is { } workspaceId)
+                {
+                    await dbContext.EnrolInitialMemberAsync(workspaceId, user.Id, initialMembershipId, initialReceiptId,
+                        timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
                 }
 
                 committingUserId = user.Id;

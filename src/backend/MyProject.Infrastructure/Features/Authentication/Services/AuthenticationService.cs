@@ -17,6 +17,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Telemetry;
 using MyProject.Shared;
 
@@ -331,6 +332,10 @@ internal class AuthenticationService(
             return Result<Guid>.Failure(ErrorMessages.Auth.RegistrationInvalid);
         }
 
+        // Fixed across attempts, used only when the creation commits with an initial workspace membership.
+        var initialMembershipId = Guid.NewGuid();
+        var initialReceiptId = Guid.NewGuid();
+
         // Identity saves the user and the role assignment separately, so both run in one transaction:
         // a role step that fails or throws rolls the user back, leaving no role-less account that
         // blocks registering again with the same email. EnableRetryOnFailure requires a user-started
@@ -365,6 +370,8 @@ internal class AuthenticationService(
 
                 // Default isolation suffices; the InMemory test provider ignores the transaction
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                // Before any Identity write, so the workspace scope precedes every savepoint of this transaction.
+                var initialWorkspace = await dbContext.BindInitialWorkspaceAsync(cancellationToken);
 
                 var result = await userManager.CreateAsync(user, input.Password);
 
@@ -383,6 +390,12 @@ internal class AuthenticationService(
                     logger.LogError("Default role assignment failed during registration, rolling back: {ErrorCodes}",
                         string.Join(", ", roleResult.Errors.Select(e => e.Code)));
                     return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
+                }
+
+                if (initialWorkspace is { } workspaceId)
+                {
+                    await dbContext.EnrolInitialMemberAsync(workspaceId, user.Id, initialMembershipId, initialReceiptId,
+                        timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
                 }
 
                 committingUserId = user.Id;

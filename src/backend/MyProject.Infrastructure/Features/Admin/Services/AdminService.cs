@@ -27,6 +27,7 @@ using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Persistence.Extensions;
+using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Admin.Services;
@@ -1032,6 +1033,9 @@ internal class AdminService(
 
         var tempPassword = GenerateTemporaryPassword();
 
+        // Fixed across attempts, used only when the creation commits with an initial workspace membership.
+        var initialMembershipId = Guid.NewGuid();
+        var initialReceiptId = Guid.NewGuid();
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -1059,6 +1063,8 @@ internal class AdminService(
                 };
 
                 await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+                // Before any Identity write, so the workspace scope precedes every savepoint of this transaction.
+                var initialWorkspace = await dbContext.BindInitialWorkspaceAsync(cancellationToken);
 
                 var createResult = await userManager.CreateAsync(user, tempPassword);
                 if (!createResult.Succeeded)
@@ -1074,6 +1080,12 @@ internal class AdminService(
                     logger.LogError("Default role assignment failed for an admin-created user, rolling back: {ErrorCodes}",
                         string.Join(", ", roleResult.Errors.Select(e => e.Code)));
                     return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
+                }
+
+                if (initialWorkspace is { } workspaceId)
+                {
+                    await dbContext.EnrolInitialMemberAsync(workspaceId, user.Id, initialMembershipId, initialReceiptId,
+                        timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
                 }
 
                 committingUserId = user.Id;
