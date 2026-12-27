@@ -1,8 +1,19 @@
+import type { Page } from '@playwright/test';
 import { checkAccessibility } from './support/accessibility.ts';
 import { Accounts } from './support/accounts.ts';
 import { environment } from './support/environment.ts';
 import { openPage, signIn } from './support/session.ts';
 import { expect, test } from './support/test.ts';
+
+async function readMembershipId(page: Page) {
+	const id = await page
+		.getByText('Your membership ID', { exact: true })
+		.locator('..')
+		.getByRole('definition')
+		.innerText();
+	expect(id).toMatch(/^[a-f0-9-]{36}$/);
+	return id;
+}
 
 // First ownership is permanent. Only run on a newly initialized, disposable stack.
 // The last owner cannot be deleted while they hold ownership.
@@ -10,6 +21,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 	test('an operator nominates a first owner without gaining workspace access', async ({
 		page: operator,
 		browser,
+		accounts,
 		request
 	}) => {
 		const owner = await new Accounts(request).create();
@@ -36,12 +48,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await recipient.getByRole('link', { name: 'Workspace', exact: true }).click();
 			await expect(recipient).toHaveURL(/\/t\/[\da-f-]{36}$/);
 			await checkAccessibility(recipient, 'owner overview');
-			const membershipId = await recipient
-				.getByText('Your membership ID', { exact: true })
-				.locator('..')
-				.getByRole('definition')
-				.innerText();
-			expect(membershipId).toMatch(/^[a-f0-9-]{36}$/);
+			const membershipId = await readMembershipId(recipient);
 			await recipient.getByRole('link', { name: 'Members', exact: true }).click();
 			const roster = recipient.getByRole('main');
 			await expect(roster.getByText(membershipId, { exact: true })).toBeVisible();
@@ -102,6 +109,45 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await expect(actions.getByRole('button', { name: 'Suspend' })).toBeVisible();
 			await openPage(second, orchard);
 			await expect(second.getByLabel('Workspace name')).toHaveValue('Orchard');
+
+			// Give another account access to Orchard alone. Removing that membership must
+			// invalidate its open URL without changing the owner's other workspace.
+			const invitee = await accounts.create();
+			await second.getByRole('link', { name: 'Members', exact: true }).click();
+			await second.getByRole('textbox', { name: 'Email', exact: true }).fill(invitee.email);
+			await second.getByRole('button', { name: 'Invite member' }).click();
+			await expect(second.getByRole('button', { name: 'Revoke', exact: true })).toBeVisible();
+
+			const guest = await browser.newContext();
+			try {
+				const member = await guest.newPage();
+				await signIn(member, invitee);
+				await member.getByRole('button', { name: 'Review offer' }).click();
+				await member.getByRole('button', { name: 'Join workspace' }).click();
+				await member.getByRole('link', { name: 'Orchard', exact: true }).click();
+				await expect(member).toHaveURL(orchard);
+				const localId = await readMembershipId(member);
+				await expect(member.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
+				const foreign = await guest.request.get(recipient.url());
+				expect([403, 404]).toContain(foreign.status());
+				expect(await foreign.text()).not.toContain('Northwind');
+
+				await openPage(second, second.url());
+				await expect(second.getByText(invitee.email, { exact: true })).toHaveCount(0);
+				await second.getByRole('button', { name: new RegExp('Actions for .*' + localId) }).click();
+				await second.getByRole('menuitem', { name: 'Remove', exact: true }).click();
+				const removal = second.getByRole('dialog');
+				await expect(removal).toContainText(localId);
+				await removal.getByRole('button', { name: 'Remove', exact: true }).click();
+				await expect(second.getByText(localId, { exact: true })).toHaveCount(0);
+				const revoked = await member.reload();
+				expect([403, 404]).toContain(revoked?.status());
+				await expect(member.getByText(localId)).toHaveCount(0);
+				await recipient.reload();
+				await expect(recipient.getByLabel('Workspace name')).toHaveValue('Northwind');
+			} finally {
+				await guest.close();
+			}
 		} finally {
 			await context.close();
 		}
