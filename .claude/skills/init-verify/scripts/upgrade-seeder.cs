@@ -7,13 +7,14 @@ using UpgradeCheck.Infrastructure.Identity.Extensions;
 using UpgradeCheck.Infrastructure.Persistence.Extensions;
 using UpgradeCheck.Infrastructure.Tenancy.Extensions;
 
+var database = Environment.GetEnvironmentVariable("PGDATABASE") ?? throw new InvalidOperationException();
 var login = Environment.GetEnvironmentVariable("PGUSER") ?? throw new InvalidOperationException();
 var password = Environment.GetEnvironmentVariable("PGPASSWORD") ?? throw new InvalidOperationException();
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
 builder.Configuration.Sources.Clear();
 builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
 {
-    ["ConnectionStrings:Database"] = $"Host=127.0.0.1;Database=upgraded;Username={login};Password={password}",
+    ["ConnectionStrings:Database"] = $"Host=127.0.0.1;Database={database};Username={login};Password={password}",
     ["JobScheduling:Enabled"] = "false",
     ["Authentication:Jwt:Key"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(64)),
     ["Authentication:Jwt:Issuer"] = "upgrade-check",

@@ -200,6 +200,9 @@ if grep -Eiq '(^|[^[:alnum:]_"])(DROP|RENAME)[[:space:]]' "$SQL/upgrade.sql"; th
 fi
 echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate model'
 
+# Preserve the real candidate entry point before replacing it with the startup probe.
+(cd "$NEW" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore -o "$WORK/owner")
+
 # Only the two private exports are modified, after generating all migrations.
 for app in "$OLD" "$NEW"; do
     api="$app/src/backend/$NAME.WebApi"
@@ -271,13 +274,13 @@ echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens witho
 
 # Reuse PostgreSQL's isolated loopback. Never pass a database URL from the host.
 check_seeder() {
-    local app=$1 snapshot=$2 login=postgres password=$pg_password
+    local app=$1 snapshot=$2 database=${3:-upgraded} login=postgres password=$pg_password
     if [ "$snapshot" = after ] && git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
         login=directory_runtime
         password=$runtime_password
     fi
-    PGUSER=$login PGPASSWORD=$password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        --user "$(id -u):$(id -g)" -e PGUSER -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
+    PGDATABASE=$database PGUSER=$login PGPASSWORD=$password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" -e PGDATABASE -e PGUSER -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
         -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
     grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
@@ -287,8 +290,8 @@ check_seeder() {
     else
         cp "$WORK/catalog" "$R/catalog-$snapshot.txt"
     fi
-    grants upgraded | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
-    fingerprint upgraded | diff -u "$R/$snapshot.txt" - || fail "startup changed data in $snapshot"
+    grants "$database" | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
+    fingerprint "$database" | diff -u "$R/$snapshot.txt" - || fail "startup changed data in $snapshot"
     echo "ok: database initialization preserved all rows and grants ($snapshot)"
 }
 
@@ -399,6 +402,29 @@ fi
 step 'Run the candidate startup seeder twice against the upgrade'
 check_seeder "$NEW" after
 check_seeder "$NEW" after
+
+step 'Rehearse the actual owner command on a separate copy of the populated backup'
+owner_password=$(openssl rand -hex 24)
+OWNER_PASSWORD=$owner_password docker exec -i -e OWNER_PASSWORD "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+\getenv password OWNER_PASSWORD
+CREATE ROLE deployment_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
+CREATE DATABASE deployed OWNER deployment_owner;
+SQL
+docker exec "$CONTAINER" pg_restore -U postgres -d deployed --role=deployment_owner --exit-on-error --no-owner /tmp/before-upgrade.dump
+for attempt in 1 2; do
+    ConnectionStrings__Database="Host=127.0.0.1;Database=deployed;Username=deployment_owner;Password=$owner_password" \
+        docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+        -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
+        -e JobScheduling__Enabled=false -e DOTNET_ENVIRONMENT=Production \
+        -v "$WORK/owner:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1 ||
+        { tail -n 20 "$LOG" >&2; fail "owner preparation attempt $attempt"; }
+    [ "$(history deployed)" = "$(history upgraded)" ] || fail 'owner migration history mismatch'
+    schema deployed | diff -u "$R/protected-upgraded.sql" - || fail 'owner command and offline schemas differ'
+    check_seeder "$NEW" after deployed
+done
+echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
 
 # Stored grants cannot prove unchanged semantics for a wildcard or a renamed permission.
 step "Role catalog guard ($FROM..$TO)"
