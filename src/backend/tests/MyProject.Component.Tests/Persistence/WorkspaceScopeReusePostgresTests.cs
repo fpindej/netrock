@@ -34,7 +34,7 @@ public sealed class WorkspaceScopeReusePostgresTests
     private readonly Guid _b = Guid.NewGuid();
     private readonly Guid _user = Guid.NewGuid();
 
-    // Shared across workspaces on purpose, so a plan that kept the first workspace's rows would show both.
+    // Shared across workspaces on purpose, so both rows match each probe before row security is applied.
     private readonly Guid _membership = Guid.NewGuid();
     private readonly Guid _receipt = Guid.NewGuid();
 
@@ -60,7 +60,7 @@ public sealed class WorkspaceScopeReusePostgresTests
             pid ??= connection.ProcessID;
             Assert.Equal(pid, connection.ProcessID);
             await DirectoryTransaction.BindWorkspaceAsync(db, tenant, CancellationToken.None);
-            Assert.Equal([tenant, tenant], await ProbeAsync(db, transaction));
+            await AssertScopeAsync(db, transaction, tenant);
             await body(db, transaction);
         }
 
@@ -121,19 +121,17 @@ public sealed class WorkspaceScopeReusePostgresTests
                 """, r => (r.GetInt64(0), r.GetDecimal(1), r.GetDecimal(2))));
     }
 
-    private async Task<List<Guid>> ProbeAsync(MyProjectDbContext db, IDbContextTransaction transaction)
+    private async Task AssertScopeAsync(MyProjectDbContext db, IDbContextTransaction transaction, Guid tenant)
     {
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
-        var tenants = new List<Guid>();
         foreach (var (sql, id) in new[] { (MembershipProbe, _membership), (ReceiptProbe, _receipt) })
         {
             await using var command = new NpgsqlCommand(sql, connection, (NpgsqlTransaction)transaction.GetDbTransaction());
             command.Parameters.AddWithValue("ids", new[] { id });
             await command.PrepareAsync();
             Assert.True(command.IsPrepared);
-            tenants.AddRange(await ReadAsync(command, r => r.GetGuid(0)));
+            Assert.Equal([tenant], await ReadAsync(command, r => r.GetGuid(0)));
         }
-        return tenants;
     }
 
     private static async Task WaitForLockWaitAsync(NpgsqlConnection admin, int pid)
