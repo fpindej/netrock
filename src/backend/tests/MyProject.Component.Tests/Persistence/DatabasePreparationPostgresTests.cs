@@ -237,6 +237,12 @@ public sealed class DatabasePreparationPostgresTests
     [InlineData("GRANT CREATE ON DATABASE {database} TO {runtime}", "must not create objects in the database")]
     [InlineData("CREATE TABLE public.probe (id int); ALTER TABLE public.probe OWNER TO {runtime}", "must not own objects")]
     [InlineData("ALTER DEFAULT PRIVILEGES FOR ROLE {owner} GRANT SELECT ON TABLES TO {runtime}", "Default privileges")]
+    [InlineData("ALTER DEFAULT PRIVILEGES FOR ROLE {owner} GRANT SELECT ON TABLES TO pg_monitor",
+        "Default privileges of the owner role must not grant future tables in every schema to pg_monitor.")]
+    [InlineData("ALTER DEFAULT PRIVILEGES FOR ROLE {owner} GRANT USAGE ON SEQUENCES TO pg_monitor",
+        "Default privileges of the owner role must not grant future sequences in every schema to pg_monitor.")]
+    [InlineData("ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT INSERT ON TABLES TO pg_monitor",
+        "Default privileges of the owner role must not grant future tables in schema public to pg_monitor.")]
     public async Task Prepare_SeparationViolated_RefusesBeforeChangingAnything(string sql, string expected)
     {
         await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
@@ -351,6 +357,17 @@ public sealed class DatabasePreparationPostgresTests
     [InlineData("GRANT TRUNCATE ON auth.\"Users\" TO {runtime}", "must not hold TRUNCATE on auth.\"Users\"")]
     [InlineData("GRANT TRIGGER, REFERENCES ON audit.\"AuditEvents\" TO {runtime}", "must not hold REFERENCES on audit.\"AuditEvents\"")]
     [InlineData("GRANT UPDATE ON SEQUENCE hangfire.job_id_seq TO {runtime}", "must not hold UPDATE on sequence hangfire.job_id_seq")]
+    [InlineData("GRANT SELECT ON auth.\"Users\" TO pg_monitor", "Role pg_monitor must not hold SELECT on auth.\"Users\".")]
+    [InlineData("GRANT UPDATE ON auth.\"WorkspaceInstallation\" TO pg_monitor",
+        "Role pg_monitor must not hold UPDATE on auth.\"WorkspaceInstallation\".")]
+    [InlineData("GRANT UPDATE (\"Multiple\") ON auth.\"WorkspaceInstallation\" TO pg_monitor",
+        "Role pg_monitor must not hold column UPDATE on auth.\"WorkspaceInstallation\".")]
+    [InlineData("GRANT INSERT ON auth.\"Workspaces\" TO pg_monitor", "Role pg_monitor must not hold INSERT on auth.\"Workspaces\".")]
+    [InlineData("GRANT DELETE ON hangfire.job TO pg_monitor", "Role pg_monitor must not hold DELETE on hangfire.job.")]
+    [InlineData("GRANT UPDATE ON SEQUENCE hangfire.job_id_seq TO pg_monitor",
+        "Role pg_monitor must not hold UPDATE on sequence hangfire.job_id_seq.")]
+    [InlineData("ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA auth GRANT UPDATE ON TABLES TO pg_monitor",
+        "Default privileges of the owner role must not grant future tables in schema auth to pg_monitor.")]
     [InlineData("ALTER TABLE auth.\"Sessions\" OWNER TO CURRENT_USER", "auth.\"Sessions\" must be owned by the owner role.")]
     [InlineData("ALTER SCHEMA audit OWNER TO CURRENT_USER", "Schema audit must be owned by the owner role.")]
     public async Task Prepare_DriftAfterPreparation_RefusesBeforeChangingAnything(string sql, string expected)
@@ -392,6 +409,82 @@ public sealed class DatabasePreparationPostgresTests
         Assert.Empty(await SequencePrivilegesAsync(database));
         await WorkspaceDirectorySchema.AssertForcedAsync(database);
         await WorkspaceDirectorySchema.AssertAuditForcedAsync(database);
+    }
+
+    /// <summary>
+    /// Owner default privileges that appear after the separation check still take effect when the migration creates
+    /// the tables: the final validation names both the default and the resulting grants and commits no runtime grant.
+    /// </summary>
+    [PostgresFact]
+    public async Task Prepare_ThirdPartyDefaultPrivilegeAfterPreflight_RefusesWithoutRuntimeGrants()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        var service = new DatabasePreparationService(new CapturingLogger<DatabasePreparationService>(),
+            async (context, ct) =>
+            {
+                await AdminExecuteAsync(database,
+                    $"ALTER DEFAULT PRIVILEGES FOR ROLE {database.OwnerRole} GRANT INSERT, UPDATE ON TABLES TO pg_monitor");
+                await ApplyTestSchemaAsync(context, ct);
+            });
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            service.PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None));
+
+        Assert.Contains("Default privileges of the owner role must not grant future tables in every schema to pg_monitor.",
+            error.Problems);
+        Assert.Contains("Role pg_monitor must not hold UPDATE on auth.\"WorkspaceInstallation\".", error.Problems);
+        Assert.Contains("Role pg_monitor must not hold INSERT on hangfire.job.", error.Problems);
+        Assert.Empty(await TablePrivilegesAsync(database));
+        Assert.Empty(await SequencePrivilegesAsync(database));
+    }
+
+    /// <summary>
+    /// Grants and default privileges that never reach a protected object stay legal: the owner's own default
+    /// entries, other roles' defaults, and third-party access to objects outside the application's tables.
+    /// </summary>
+    [PostgresFact]
+    public async Task Prepare_UnrelatedThirdPartyAccess_IsPreserved()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await AdminExecuteAsync(database, Substitute("""
+            ALTER DEFAULT PRIVILEGES FOR ROLE {owner} REVOKE TRUNCATE ON TABLES FROM {owner};
+            ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER GRANT SELECT, INSERT ON TABLES TO pg_monitor;
+            CREATE SCHEMA reporting AUTHORIZATION {owner};
+            ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA reporting GRANT SELECT ON TABLES TO pg_monitor;
+            """, database));
+
+        await Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+        // After the first run: the template's EnsureCreated fallback skips a database that already has tables.
+        await AdminExecuteAsync(database, "CREATE TABLE public.unrelated (id int); GRANT ALL ON public.unrelated TO pg_monitor");
+        await Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
+        Assert.True(await AdminScalarAsync<bool>(database, "SELECT has_table_privilege('pg_monitor', 'public.unrelated', 'UPDATE')"));
+        Assert.False(await AdminScalarAsync<bool>(database, "SELECT has_table_privilege('pg_monitor', 'auth.\"Users\"', 'SELECT')"));
+    }
+
+    /// <summary>
+    /// An offline owner transfer moves tables with ALTER ... OWNER, which rewrites the previous owner's ACL entries to
+    /// the new owner, so a transferred table carries no third-party entry and the next preparation accepts it.
+    /// </summary>
+    [PostgresFact]
+    public async Task Prepare_AfterOwnershipRoundTrip_Accepts()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+        await AdminExecuteAsync(database, Substitute("""
+            ALTER TABLE auth."WorkspaceInstallation" OWNER TO CURRENT_USER;
+            ALTER TABLE auth."WorkspaceInstallation" OWNER TO {owner};
+            ALTER TABLE auth."Users" OWNER TO CURRENT_USER;
+            ALTER TABLE auth."Users" OWNER TO {owner};
+            """, database));
+
+        await Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
     }
 
     private static DatabasePreparationService Service(CapturingLogger<DatabasePreparationService>? logger = null) =>

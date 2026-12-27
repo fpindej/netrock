@@ -128,7 +128,10 @@ internal static class RuntimeDatabaseVerifier
         }
     }
 
-    /// <summary>Verify the read-only installation contract even before an offline cutover has been applied.</summary>
+    /// <summary>
+    /// Verify the read-only installation contract even before an offline cutover has been applied. Only the owner
+    /// and the runtime's own plain SELECT may appear in its ACLs, so no third role can change the installation mode.
+    /// </summary>
     internal static async Task VerifyInstallationTableAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         const string query = """
@@ -153,10 +156,11 @@ internal static class RuntimeDatabaseVerifier
                 AND NOT EXISTS (
                     SELECT FROM pg_catalog.aclexplode(c.relacl) a
                     WHERE a.grantee = 0 OR (a.grantee = current_user::regrole AND
-                        (a.privilege_type <> 'SELECT' OR a.is_grantable)))
+                        (a.privilege_type <> 'SELECT' OR a.is_grantable))
+                       OR a.grantee NOT IN (c.relowner, current_user::regrole))
                 AND NOT EXISTS (
                     SELECT FROM pg_catalog.pg_attribute attr, pg_catalog.aclexplode(attr.attacl) a
-                    WHERE attr.attrelid = c.oid AND a.grantee IN (0, current_user::regrole))
+                    WHERE attr.attrelid = c.oid AND a.grantee <> c.relowner)
             FROM pg_catalog.pg_class c WHERE c.oid = 'auth."WorkspaceInstallation"'::regclass
             """;
         await using var verify = new NpgsqlCommand(query, connection);

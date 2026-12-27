@@ -40,6 +40,7 @@ Changing mode revokes sessions and outstanding sign-in challenges. It creates no
 - Stop every API and worker instance, scheduled job and admin tool, and block new connections, for example in `pg_hba.conf`. The script refuses other clients before the changes and again just before `COMMIT`. Without `pg_read_all_stats`, the owner cannot see other logins' session types and treats them as clients. It takes every lock with `NOWAIT`, so a remaining writer stops the run.
 - Drain the job queue, including delayed retries. The script refuses while the job store holds enqueued, processing, scheduled or awaiting jobs.
 - Record the decision and the confirmed default workspace ID in a change ticket.
+- Repeat the [database privilege review](before-you-ship.md#database-preparation), including owner defaults and cluster-wide roles. Do not grant a reporting or backup login direct access to workspace tables.
 - Take and verify a [full backup under forced row security](before-you-ship.md#backups) immediately before apply.
 - Connect directly (no pooler) as the owner of the application tables, as for preparation and the cutover. Sign in as the dedicated owner login. Preparation rejects delegated role membership. Superusers, roles that bypass row security and the runtime login are refused. PostgreSQL 18 is the verified target.
 

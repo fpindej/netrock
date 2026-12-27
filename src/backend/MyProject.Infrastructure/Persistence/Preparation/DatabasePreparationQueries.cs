@@ -77,7 +77,9 @@ internal static class DatabasePreparationQueries
     /// (before installing) only forbidden state is reported; with it true (after granting) the grants must also be
     /// complete and every mapped table present.
     /// </summary>
-    /// <remarks>Effective privileges include PUBLIC. The default public schema belongs to
+    /// <remarks>Effective privileges include PUBLIC. No role other than the owner and the runtime role may hold an
+    /// ACL entry on a mapped or job table or its sequences, and the owner's default privileges must not grant future
+    /// tables or sequences in the application schemas to anyone. The default public schema belongs to
     /// pg_database_owner. The owner role must be dedicated to preparation. Only development may use the
     /// local PostgreSQL administrator, which is exempt from both owner checks.</remarks>
     internal const string Problems = AllowedObjects + $"""
@@ -159,6 +161,19 @@ internal static class DatabasePreparationQueries
                 SELECT 1 FROM pg_default_acl d, aclexplode(d.defaclacl) a
                 WHERE d.defaclobjtype IN ('r', 'S', 'n') AND a.grantee IN (runtime.oid, 0))
             UNION ALL
+            -- Tables and sequences the owner creates while migrating must start with no third-party grant.
+            -- Default privileges in unrelated schemas and those of other roles never apply to them.
+            SELECT DISTINCT 11, format('Default privileges of the owner role must not grant future %s in %s to %I.',
+                CASE d.defaclobjtype WHEN 'r' THEN 'tables' ELSE 'sequences' END,
+                CASE WHEN d.defaclnamespace = 0 THEN 'every schema' ELSE format('schema %I', n.nspname) END,
+                pg_get_userbyid(a.grantee))
+            FROM owner, pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace,
+                 aclexplode(d.defaclacl) a
+            WHERE d.defaclrole = owner.oid AND d.defaclobjtype IN ('r', 'S')
+              AND (d.defaclnamespace = 0 OR n.nspname = 'public' OR n.nspname = ANY (@schemas::text[])
+                   OR (@hangfire AND n.nspname = '{HangfireSchema}'))
+              AND a.grantee NOT IN (0, owner.oid) AND a.grantee IS DISTINCT FROM (SELECT oid FROM runtime)
+            UNION ALL
             SELECT 12, format('The runtime role must not hold %s on %s.', p.priv, r.name)
             FROM runtime, relations r, table_privileges p
             WHERE r.relkind <> 'S' AND has_table_privilege(runtime.oid, r.oid, p.priv)
@@ -189,6 +204,19 @@ internal static class DatabasePreparationQueries
                    OR (a.grantee = runtime.oid AND a.is_grantable))
                OR EXISTS (SELECT FROM pg_attribute attr CROSS JOIN LATERAL aclexplode(attr.attacl) a
                 WHERE attr.attrelid = c.oid AND (a.grantee = 0 OR (a.grantee = runtime.oid AND a.is_grantable)))
+            UNION ALL
+            -- Session settings, not roles, scope the row policies, so no other role may hold any privilege on
+            -- protected objects. Superusers and predefined data roles bypass these ACLs and are not checked here.
+            SELECT DISTINCT 14, format('Role %I must not hold %s%s on %s%s.', pg_get_userbyid(a.grantee),
+                CASE WHEN a.column_grant THEN 'column ' ELSE '' END, a.privilege_type,
+                CASE WHEN r.relkind = 'S' THEN 'sequence ' ELSE '' END, r.name)
+            FROM owner, relations r JOIN pg_class c ON c.oid = r.oid CROSS JOIN LATERAL (
+                SELECT x.grantee, x.privilege_type, false AS column_grant FROM aclexplode(c.relacl) x
+                UNION ALL
+                SELECT x.grantee, x.privilege_type, true FROM pg_attribute attr CROSS JOIN LATERAL aclexplode(attr.attacl) x
+                WHERE attr.attrelid = c.oid AND attr.attnum > 0 AND NOT attr.attisdropped) a
+            WHERE (r.table_allowed OR r.read_only OR r.sequence_allowed)
+              AND a.grantee NOT IN (0, owner.oid, c.relowner) AND a.grantee IS DISTINCT FROM (SELECT oid FROM runtime)
             UNION ALL
             SELECT 15, format('%s must be owned by the owner role.', r.name)
             FROM owner, relations r WHERE (r.table_allowed OR r.sequence_allowed OR r.read_only) AND r.relowner <> owner.oid

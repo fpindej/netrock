@@ -63,6 +63,9 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     [InlineData("""GRANT UPDATE ON auth."WorkspaceInstallation" TO {runtime}""")]
     [InlineData("""GRANT UPDATE ("Multiple") ON auth."WorkspaceInstallation" TO {runtime}""")]
     [InlineData("""GRANT SELECT ON auth."WorkspaceInstallation" TO PUBLIC""")]
+    [InlineData("""GRANT UPDATE ON auth."WorkspaceInstallation" TO pg_monitor""")]
+    [InlineData("""GRANT INSERT ("Multiple") ON auth."WorkspaceInstallation" TO pg_monitor""")]
+    [InlineData("""GRANT SELECT ON auth."WorkspaceInstallation" TO pg_monitor""")]
     [InlineData("""ALTER TABLE auth."WorkspaceInstallation" ENABLE ROW LEVEL SECURITY""")]
     public async Task Startup_RefusesUnsafeInstallationGrantsOrHiddenMode(string drift)
     {
