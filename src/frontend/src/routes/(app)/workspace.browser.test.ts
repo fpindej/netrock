@@ -1142,6 +1142,14 @@ it.each([
 		screen.getByRole('button', { name: m.workspace_catalog_recover() }).elements()
 	).toHaveLength(0);
 	await screen.rerender({ user });
+	await screen.getByRole('button', { name: m.workspace_catalog_create() }).click();
+	await expect.element(page.getByRole('dialog')).toBeVisible();
+	await screen.rerender({
+		user: { ...user, permissions: user.permissions.filter((p) => p !== 'platform.users.view') }
+	});
+	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+	await screen.rerender({ user });
+	await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 	const openWorkspace = screen.getByRole('link', { name: m.workspace_catalog_open() });
 	await expect.element(openWorkspace).toHaveAttribute('href', '/t/' + first);
 	await expect.element(openWorkspace).toHaveAttribute('data-sveltekit-reload');
@@ -1167,7 +1175,8 @@ it.each([
 		data: {
 			items: [
 				user,
-				{ id: memberId, email: 'robin@example.com', emailConfirmed: true, isLockedOut: false },
+				{ id: second, email: 'r***@e***.com', emailConfirmed: true, isLockedOut: false },
+				{ id: memberId, email: 'r***@e***.com', emailConfirmed: true, isLockedOut: false },
 				{ id: roleId, email: 'locked@example.com', emailConfirmed: true, isLockedOut: true }
 			]
 		},
@@ -1181,7 +1190,9 @@ it.each([
 		'/api/v1/admin/users',
 		expect.objectContaining({ params: { query: { search: 'robin', pageNumber: 2, pageSize: 10 } } })
 	);
-	await dialog.getByRole('button', { name: 'robin@example.com' }).click();
+	await expect.element(dialog.getByRole('button', { name: new RegExp(second) })).toBeVisible();
+	await dialog.getByRole('button', { name: new RegExp(memberId) }).click();
+	await expect.element(dialog.getByText(memberId, { exact: true })).toBeVisible();
 	await expect.element(create).toBeEnabled();
 	expect(post).not.toHaveBeenCalled();
 	await capture('workspace-nomination-' + width);

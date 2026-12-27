@@ -241,7 +241,14 @@
 												results = null;
 											}}
 										>
-											<span class="min-w-0 wrap-anywhere">{candidate.email}</span>
+											<span class="min-w-0 wrap-anywhere">
+												<bdi>{candidate.email}</bdi>
+												{#if results.some((other) => other.id !== candidate.id && other.email === candidate.email)}
+													<bdi dir="ltr" class="block font-mono text-xs text-muted-foreground">
+														{candidate.id}
+													</bdi>
+												{/if}
+											</span>
 										</Button>
 									</li>
 								{:else}

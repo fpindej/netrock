@@ -335,15 +335,17 @@
 			<Dialog.Header>
 				<Dialog.Title>{action}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					{change.kind === 'transfer'
-						? m.workspace_transfer_warning(target)
-						: editing
-							? m.workspace_members_roles_hint(target)
-							: removing
-								? m.workspace_members_remove_hint(target)
-								: restoring
-									? m.workspace_members_resume_hint(target)
-									: m.workspace_members_suspend_hint(target)}
+					<span>
+						{change.kind === 'transfer'
+							? m.workspace_transfer_warning(target)
+							: editing
+								? m.workspace_members_roles_hint(target)
+								: removing
+									? m.workspace_members_remove_hint(target)
+									: restoring
+										? m.workspace_members_resume_hint(target)
+										: m.workspace_members_suspend_hint(target)}
+					</span>
 					{#if change.kind === 'transfer' && change.previous}
 						{m.workspace_transfer_replaces({
 							member: recipient(change.previous.recipientMembershipId)

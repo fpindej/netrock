@@ -229,12 +229,13 @@
 			<Dialog.Header>
 				<Dialog.Title>{action}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					{edit.kind === 'create'
-						? m.workspace_roles_scope({ workspace: workspace.name })
-						: edit.kind === 'delete'
-							? m.workspace_roles_remove({ role: edit.role.name, workspace: workspace.name })
-							: m.workspace_roles_target({ role: edit.role.name, workspace: workspace.name })}
-
+					<span>
+						{edit.kind === 'create'
+							? m.workspace_roles_scope({ workspace: workspace.name })
+							: edit.kind === 'delete'
+								? m.workspace_roles_remove({ role: edit.role.name, workspace: workspace.name })
+								: m.workspace_roles_target({ role: edit.role.name, workspace: workspace.name })}
+					</span>
 					{#if edit.kind === 'delete'}
 						<span class="mt-2 block text-xs">
 							{m.entity_id_role()}

@@ -27,13 +27,25 @@
 		support = { entry, trigger: event.currentTarget as HTMLElement };
 	}
 	let dialog = $state<{
+		actorId: string;
 		entry: WorkspaceEntry | null;
 		withdraw: boolean;
 		trigger: HTMLElement;
 	} | null>(null);
 	function open(event: MouseEvent, entry: WorkspaceEntry | null, withdraw = false) {
-		dialog = { entry, withdraw, trigger: event.currentTarget as HTMLElement };
+		dialog = {
+			actorId: data.user.id,
+			entry,
+			withdraw,
+			trigger: event.currentTarget as HTMLElement
+		};
 	}
+
+	// Discard the reviewed selection when a refreshed session loses access.
+	$effect(() => {
+		if (dialog && (dialog.actorId !== data.user.id || (!dialog.withdraw && !canChoose)))
+			dialog = null;
+	});
 </script>
 
 <svelte:head><title>{m.meta_titleTemplate({ title: m.workspace_title() })}</title></svelte:head>
@@ -139,7 +151,7 @@
 	</Card.Root>
 </div>
 {#if dialog}
-	<WorkspaceOfferDialog {...dialog} actorId={data.user.id} onDismiss={() => (dialog = null)} />
+	<WorkspaceOfferDialog {...dialog} onDismiss={() => (dialog = null)} />
 {/if}
 {#if support}
 	{#key data.user.id}
