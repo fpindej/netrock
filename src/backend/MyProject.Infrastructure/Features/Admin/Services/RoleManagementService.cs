@@ -11,7 +11,6 @@ using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
-using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Admin.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -23,47 +22,56 @@ using Npgsql;
 namespace MyProject.Infrastructure.Features.Admin.Services;
 
 /// <summary>
-/// Identity-backed implementation of <see cref="IRoleManagementService"/> for role CRUD and permission management.
+/// Identity-backed implementation of <see cref="IRoleManagementService"/> for platform role CRUD,
+/// placement and permission management.
+/// <para>
+/// Platform only: the service reads, creates, edits, ranks, deletes and sets the permissions of
+/// <see cref="RoleScope.Platform"/> roles alone (the built-in operator role and custom platform
+/// roles). A role of any other scope is stored legacy data: every entry point reports it as not found
+/// (<c>roles_role_not_found</c>, the same 404 as a missing id), the placement ignores it, and it never
+/// contributes to the caller's authority. Only <see cref="AppPermissions.Platform"/> values are
+/// reported, offered or accepted, and the caller's authority is their platform authority
+/// (<see cref="IRoleAuthorityResolver.ResolvePlatformAsync"/>): named platform permissions and the
+/// rank of their platform roles, never the wildcard.
+/// </para>
 /// <para>
 /// Role authority: updating, deleting or setting the permissions of a role requires the caller's
-/// hierarchy rank to be strictly above the role's rank <b>and</b> the caller to hold every
-/// permission the role effectively grants (a platform operator holds everything). Rank alone
-/// does not protect custom roles, which start at rank 0, below every <c>User</c> holder, until an
-/// administrator ranks them.
-/// A description-only edit of a role the caller holds is exempt, so operators can document their
-/// own role. The caller's authority comes from <see cref="IRoleAuthorityResolver"/> in the current
-/// tenant scope. The rule is defined once in <see cref="RoleManageAuthority"/>: the mutations map its
-/// failures to error codes, and its read layer, which adds the caller holding <c>roles.manage</c>
-/// (which every role mutation endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/>,
+/// platform rank to be strictly above the role's rank <b>and</b> the caller to hold every platform
+/// permission the role grants. A platform-operator role requires the wildcard, which no caller
+/// resolved by name holds, so it is never manageable (<see cref="RoleManageAuthority"/>). Rank alone does not
+/// protect custom roles, which start at rank 0 until an operator ranks them. A description-only edit
+/// of a role the caller holds is exempt, so operators can document their own role. The rule is defined
+/// once in <see cref="RoleManageAuthority"/>: the mutations map its failures to error codes, and its
+/// read layer, which adds the caller holding <c>platform.roles.manage</c> (which every role mutation
+/// endpoint requires), computes <see cref="RoleDetailOutput.CanManage"/>,
 /// <see cref="RoleDetailOutput.CanEditDescription"/> and <see cref="RoleDetailOutput.LockReason"/>
 /// without logging. Only a refused mutation logs a warning.
 /// </para>
 /// <para>
-/// Rank: a custom role's rank is set on create or update. A new rank must be valid for a tenant
-/// role (<see cref="RoleRankRules"/>, otherwise <c>roles_rank_out_of_range</c>) and strictly below
-/// the caller's rank (otherwise <c>roles_rank_insufficient</c>), so a caller can never create or
-/// raise a role they could not manage. Rank <c>0</c> on create carries no hierarchy authority and
-/// is always allowed, as before ranks were settable. Raising a role above <c>0</c> requires every
-/// holder to have a verified email (otherwise <c>roles_rank_requires_verified_holders</c>), the
+/// Rank: a custom role's rank is set on create or update. A new rank must be below the lowest built-in
+/// platform rank (<see cref="RoleRankRules"/>, otherwise <c>roles_rank_out_of_range</c>) and strictly
+/// below the caller's rank (otherwise <c>roles_rank_insufficient</c>), so a caller can never create or
+/// raise a role they could not manage, and no custom role reaches the operator. Rank <c>0</c> on
+/// create carries no hierarchy authority and is always allowed. Raising a role above <c>0</c> requires
+/// every holder to have a verified email (otherwise <c>roles_rank_requires_verified_holders</c>), the
 /// rule role assignment applies to a ranked role. A built-in role's rank is defined in
-/// <see cref="AppRoles.Definitions"/> and cannot be changed. The rank is in no token or cache
-/// entry (every check resolves it per request), so a rank change rotates no security stamps.
+/// <see cref="AppRoles.Definitions"/> and cannot be changed. The rank is in no token or cache entry
+/// (every check resolves it per request), so a rank change rotates no security stamps.
 /// </para>
 /// <para>
 /// Placement: <see cref="GetRolePlacementsAsync"/> and <see cref="SetRolePositionAsync"/> place a
-/// role relative to other roles through <see cref="RolePlacementCalculator"/>, the same rank rules
-/// (<see cref="RoleRankRules.FindViolation(int, int, int)"/>, <see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>)
-/// and authority rule as a rank update. A move runs in one serializable transaction with a single
-/// save, writing the concurrency stamp of every role it changes. Known limitation: a rank set by
-/// create or update is not serializable, so it can interleave with a move; a role the move does not
-/// write can then end up on the same level as one it does. Each change still passes every authority
-/// and rank rule on its own, and a stamp conflict on a role both write fails one of them.
+/// platform role relative to the other platform roles through <see cref="RolePlacementCalculator"/>,
+/// the same rank rules (<see cref="RoleRankRules.FindViolation(int, int, int)"/>,
+/// <see cref="RoleRankRules.RaiseRequiresVerifiedHolders"/>) and authority rule as a rank update. A
+/// move runs in one serializable transaction with a single save, writing the concurrency stamp of every
+/// role it changes. Known limitation: a rank set by create or update is not serializable, so it can
+/// interleave with a move; a role the move does not write can then end up on the same level as one it
+/// does. Each change still passes every authority and rank rule on its own, and a stamp conflict on a
+/// role both write fails one of them.
 /// </para>
 /// <para>
-/// Scope: what a role grants is read through <see cref="RolePermissionPolicy.Effective"/>, so
-/// platform-scope permissions stored on a tenant-scope role are never reported or counted, and
-/// only a platform-operator role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>) grants
-/// everything. Platform-scope permissions cannot be assigned to a tenant-scope role.
+/// Audit: every role event is a platform action, so its metadata ends with
+/// <c>authorityScope = platform</c> (<see cref="AuditAuthorityScopes.Platform"/>).
 /// </para>
 /// </summary>
 internal class RoleManagementService(
@@ -73,20 +81,19 @@ internal class RoleManagementService(
     IAuditService auditService,
     PermissionEscalationGuard escalationGuard,
     IRoleAuthorityResolver roleAuthorityResolver,
-    ITenantContext tenantContext,
     ILogger<RoleManagementService> logger) : IRoleManagementService
 {
     /// <inheritdoc />
     public async Task<Result<RoleDetailOutput>> GetRoleDetailAsync(Guid roleId, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var role = await roleManager.FindByIdAsync(roleId.ToString());
+        var role = await FindPlatformRoleAsync(roleId);
         if (role is null)
         {
             return Result<RoleDetailOutput>.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
         }
 
-        var permissions = await roleManager.GetGrantedPermissionsAsync(role);
+        var permissions = PlatformGrants(await roleManager.GetGrantedPermissionsAsync(role));
         var isPlatformOperatorRole = RoleAuthorityRules.IsPlatformOperatorRole(role.Scope, role.GrantsAllPermissions);
         var effectivePermissions =
             RolePermissionPolicy.EffectiveForAuthority(role.Scope, role.GrantsAllPermissions, permissions);
@@ -94,7 +101,7 @@ internal class RoleManagementService(
         var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
 
         // The flags describe what the caller can actually change, so they also require the
-        // roles.manage permission that every role mutation endpoint demands. Pure: a read never
+        // platform.roles.manage permission that every role mutation endpoint demands. Pure: a read never
         // logs a refusal.
         var decision = RoleManageAuthority.Evaluate(caller, role, effectivePermissions);
 
@@ -108,9 +115,10 @@ internal class RoleManagementService(
             ? await HasUnverifiedHolderAsync(role.Id, cancellationToken)
             : null;
 
-        // A platform-operator role's permissions are fixed, so nothing is grantable on it
+        // A platform-operator role's permissions are fixed, so nothing is grantable on it; any other
+        // platform role may be granted the platform permissions the caller holds by name
         IReadOnlyList<string> grantablePermissions = decision.CanManage && !isPlatformOperatorRole
-            ? RolePermissionPolicy.Effective(role.Scope, AppPermissions.All)
+            ? AppPermissions.Platform
                 .Where(permission => PermissionEvaluator.HoldsAll(caller.Permissions, [permission]))
                 .ToList()
             : [];
@@ -152,7 +160,7 @@ internal class RoleManagementService(
             var rank = caller.HierarchyRank;
             var rows = await dbContext.Roles
                 .AsNoTracking()
-                .Where(r => roleIds.Contains(r.Id) && r.Rank == rank)
+                .Where(r => roleIds.Contains(r.Id) && r.Scope == RoleScope.Platform && r.Rank == rank)
                 .Select(r => new { r.Id, r.Name })
                 .ToListAsync(cancellationToken);
 
@@ -169,7 +177,7 @@ internal class RoleManagementService(
         return new CallerRoleAuthorityOutput(
             caller.HierarchyRank,
             highestRoles,
-            PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]),
+            PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformRoles.Manage]),
             newRoleRankRange,
             RoleRankRules.CeilingOrNull(RoleRankRules.TenantRankCeiling));
     }
@@ -203,7 +211,7 @@ internal class RoleManagementService(
             Name = input.Name,
             Description = input.Description,
             Rank = input.Rank,
-            Scope = RoleScope.Tenant
+            Scope = RoleScope.Platform
         };
 
         var result = await roleManager.CreateAsync(role);
@@ -214,14 +222,14 @@ internal class RoleManagementService(
             return Result<Guid>.Failure(ErrorMessages.Roles.CreateFailed);
         }
 
-        logger.LogInformation("Custom role '{RoleId}' created at rank {Rank}",
+        logger.LogInformation("Custom platform role '{RoleId}' created at rank {Rank}",
             role.Id, input.Rank);
 
         // The rank is recorded only when it carries hierarchy authority, so a default create keeps
         // the metadata shape it always had
         var metadata = input.Rank != 0
-            ? JsonSerializer.Serialize(new { role = input.Name, rank = input.Rank })
-            : JsonSerializer.Serialize(new { role = input.Name });
+            ? JsonSerializer.Serialize(new { role = input.Name, rank = input.Rank, authorityScope = AuditAuthorityScopes.Platform })
+            : JsonSerializer.Serialize(new { role = input.Name, authorityScope = AuditAuthorityScopes.Platform });
 
         await auditService.LogAsync(AuditActions.AdminCreateRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: role.Id,
@@ -234,7 +242,7 @@ internal class RoleManagementService(
     public async Task<Result> UpdateRoleAsync(Guid roleId, UpdateRoleInput input, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var role = await roleManager.FindByIdAsync(roleId.ToString());
+        var role = await FindPlatformRoleAsync(roleId);
         if (role is null)
         {
             return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
@@ -340,7 +348,7 @@ internal class RoleManagementService(
     public async Task<Result> DeleteRoleAsync(Guid roleId, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var role = await roleManager.FindByIdAsync(roleId.ToString());
+        var role = await FindPlatformRoleAsync(roleId);
         if (role is null)
         {
             return Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
@@ -379,7 +387,8 @@ internal class RoleManagementService(
         // The role row is gone; the name recorded here is the only trace of which role it was
         await auditService.LogAsync(AuditActions.AdminDeleteRole, userId: callerUserId,
             targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: JsonSerializer.Serialize(new { role = role.Name }), ct: CancellationToken.None);
+            metadata: JsonSerializer.Serialize(new { role = role.Name, authorityScope = AuditAuthorityScopes.Platform }),
+            ct: CancellationToken.None);
 
         return Result.Success();
     }
@@ -400,21 +409,24 @@ internal class RoleManagementService(
                 // Read the concurrency token before the claims on every attempt. Updating it even
                 // for legacy clients serializes replacements when there are no old rows to delete.
                 var current = await dbContext.Roles.SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken);
-                if (current is null)
+                if (current is null || current.Scope != RoleScope.Platform)
                 {
                     return (Result.Failure(ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound), null, []);
                 }
 
                 // Replaces every stored permission claim, including values the role does not
-                // effectively grant (a platform permission on a tenant-scope role, an unknown
-                // value), which the role detail never returns and so never sends back
+                // effectively grant (a tenant-scope permission, an unknown value), which the role
+                // detail never returns and so never sends back
                 var storedClaims = await dbContext.RoleClaims
                     .Where(rc => rc.RoleId == roleId && rc.ClaimType == AppPermissions.ClaimType)
                     .ToListAsync(cancellationToken);
 
                 // A retry can see a different rank, scope or caller authority even when the
                 // client still has the correct claim set. Authorize the rows this attempt will write.
-                var grants = RolePermissionPolicy.Effective(current.Scope, storedClaims.Select(c => c.ClaimValue));
+                // The same platform-only set the role detail reports, so the expected permissions a
+                // client read back always match
+                var grants = PlatformGrants(
+                    RolePermissionPolicy.Effective(current.Scope, storedClaims.Select(c => c.ClaimValue)));
                 var authorization = await AuthorizePermissionChangeAsync(current, grants, distinctPermissions,
                     callerUserId, cancellationToken);
                 if (authorization.IsFailure)
@@ -495,19 +507,11 @@ internal class RoleManagementService(
             return authorityResult;
         }
 
-        if (permissions.Any(p => !AppPermissions.All.Contains(p)))
+        // A platform role grants only platform permissions, so anything else (a tenant-scope or
+        // unknown value) is rejected rather than stored inert
+        if (permissions.Any(p => !RoleManageAuthority.IsPlatformPermission(p)))
         {
             return Result.Failure(ErrorMessages.Roles.InvalidPermission);
-        }
-
-        // A tenant-scope role can never grant a platform-scope permission, so storing one is
-        // rejected rather than silently ignored. Checked after the authority and validity checks
-        // (every value is a defined permission here) and before the escalation guard, so a
-        // platform permission the caller does not hold reports the scope violation.
-        if (role.Scope != RoleScope.Platform
-            && permissions.Any(p => AppPermissions.GetScope(p) == RoleScope.Platform))
-        {
-            return Result.Failure(ErrorMessages.Roles.PlatformPermissionNotAssignable);
         }
 
         // Escalation guard: callers cannot grant permissions they don't hold
@@ -519,7 +523,7 @@ internal class RoleManagementService(
     public async Task<Result<RolePlacementsOutput>> GetRolePlacementsAsync(Guid roleId, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
+        var catalog = await LoadPlatformCatalogAsync(cancellationToken);
         var role = catalog.FirstOrDefault(entry => entry.Role.Id == roleId)?.Role;
         if (role is null)
         {
@@ -527,9 +531,9 @@ internal class RoleManagementService(
         }
 
         var caller = await ResolveCallerAsync(callerUserId, cancellationToken);
-        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]);
+        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformRoles.Manage]);
 
-        // Without roles.manage every place is locked first by that, so the holders are never read
+        // Without platform.roles.manage every place is locked first by that, so the holders are never read
         var unverifiedRoleIds = holdsRolesManage
             ? await LoadRoleIdsWithUnverifiedHoldersAsync(cancellationToken)
             : new HashSet<Guid>();
@@ -617,7 +621,7 @@ internal class RoleManagementService(
     private async Task<StagedPlacement> StagePlacementAsync(Guid roleId, SetRolePositionInput input,
         Guid callerUserId, CancellationToken cancellationToken)
     {
-        var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
+        var catalog = await LoadPlatformCatalogAsync(cancellationToken);
         var role = catalog.FirstOrDefault(entry => entry.Role.Id == roleId)?.Role;
         if (role is null)
         {
@@ -663,7 +667,7 @@ internal class RoleManagementService(
         {
             // The rows this attempt decided on must be the rows it writes; anything else restarts it
             if (!tracked.TryGetValue(changedId, out var entity) || entity.Rank != previousRank
-                || entity.Scope != RoleScope.Tenant || entity.IsSystem)
+                || entity.Scope != RoleScope.Platform || entity.IsSystem)
             {
                 throw new DbUpdateConcurrencyException($"Role '{changedId}' changed while a role was being placed.");
             }
@@ -681,6 +685,15 @@ internal class RoleManagementService(
                 outcome.Shifts.Select(shift => shift.RoleId).ToList())),
             true, role.Name, role.Rank, shifts);
     }
+
+    /// <summary>
+    /// The platform roles of the catalog (<see cref="RoleCatalogReader"/>): the only roles a placement
+    /// reads, moves or shifts. A role of any other scope is legacy data that never takes part.
+    /// </summary>
+    private async Task<IReadOnlyList<RoleCatalogEntry>> LoadPlatformCatalogAsync(CancellationToken cancellationToken)
+        => (await RoleCatalogReader.LoadAsync(dbContext, cancellationToken))
+            .Where(entry => entry.Role.Scope == RoleScope.Platform)
+            .ToList();
 
     /// <summary>
     /// Builds the calculator's view of the catalog: each role with whether the caller manages it
@@ -772,8 +785,10 @@ internal class RoleManagementService(
     /// <inheritdoc />
     public IReadOnlyList<PermissionGroupOutput> GetAllPermissions()
     {
-        // Scope is declared per category, so every permission of a group shares it
+        // Scope is declared per category, so every permission of a group shares it. Only platform
+        // categories are listed: a platform role cannot be granted anything else.
         return AppPermissions.ByCategory
+            .Where(kvp => kvp.Value[0].Scope == RoleScope.Platform)
             .Select(kvp => new PermissionGroupOutput(
                 kvp.Key,
                 kvp.Value[0].Scope,
@@ -782,10 +797,25 @@ internal class RoleManagementService(
     }
 
     /// <summary>
-    /// Resolves the caller's effective authority in the current tenant scope.
+    /// Resolves the caller's platform authority: their platform roles' rank and named platform
+    /// permissions. Tenant-scope roles contribute nothing.
     /// </summary>
     private Task<UserAuthority> ResolveCallerAsync(Guid callerUserId, CancellationToken cancellationToken)
-        => roleAuthorityResolver.ResolveAsync(callerUserId, tenantContext.Current, cancellationToken);
+        => roleAuthorityResolver.ResolvePlatformAsync(callerUserId, cancellationToken);
+
+    /// <summary>
+    /// Finds a role by id for the role API: <c>null</c> when it is missing or is not a platform role,
+    /// so stored legacy roles of any other scope read exactly like a missing id.
+    /// </summary>
+    private async Task<ApplicationRole?> FindPlatformRoleAsync(Guid roleId)
+        => await roleManager.FindByIdAsync(roleId.ToString()) is { Scope: RoleScope.Platform } role ? role : null;
+
+    /// <summary>
+    /// The platform permissions among a platform role's effective grants, in the given order: the set
+    /// the role API reports and compares, since nothing else is effective on a platform request.
+    /// </summary>
+    private static IReadOnlyList<string> PlatformGrants(IEnumerable<string> effectivePermissions)
+        => effectivePermissions.Where(RoleManageAuthority.IsPlatformPermission).ToList();
 
     /// <summary>
     /// Applies the role authority rule (see the class remarks) to a role loaded for mutation,
@@ -852,7 +882,7 @@ internal class RoleManagementService(
     /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata: the role name after the
     /// update under <c>role</c> (which the frontend renders as "Role: X"), then the name before a
     /// rename under <c>previousName</c> and the new and previous rank under <c>rank</c> and
-    /// <c>previousRank</c>, each pair only when that value changed.
+    /// <c>previousRank</c>, each pair only when that value changed, and last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The role name after the update.</param>
     /// <param name="previousName">The name before a rename, or <c>null</c> when the name did not change.</param>
@@ -860,13 +890,18 @@ internal class RoleManagementService(
     /// <returns>The metadata JSON to store with the audit event.</returns>
     internal static string BuildUpdateAuditMetadata(string? roleName, string? previousName,
         (int Rank, int PreviousRank)? rankChange)
-        => CreateUpdateAuditMetadata(roleName, previousName, rankChange).ToJsonString();
+    {
+        var metadata = CreateUpdateAuditMetadata(roleName, previousName, rankChange);
+        metadata["authorityScope"] = AuditAuthorityScopes.Platform;
+        return metadata.ToJsonString();
+    }
 
     /// <summary>
     /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata of a role moved by
     /// <see cref="SetRolePositionAsync"/>: the <see cref="BuildUpdateAuditMetadata"/> keys for the
     /// rank change, then the place under <c>anchorRoleId</c> (<c>null</c> for no authority) and
-    /// <c>placement</c>, and the ids of the roles shifted to make room under <c>respacedRoleIds</c>.
+    /// <c>placement</c>, the ids of the roles shifted to make room under <c>respacedRoleIds</c>, and
+    /// last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The moved role's name.</param>
     /// <param name="rankChange">The moved role's new and previous rank.</param>
@@ -881,13 +916,14 @@ internal class RoleManagementService(
         metadata["anchorRoleId"] = anchorRoleId;
         metadata["placement"] = placement.ToString();
         metadata["respacedRoleIds"] = new JsonArray(respacedRoleIds.Select(id => (JsonNode?)id).ToArray());
+        metadata["authorityScope"] = AuditAuthorityScopes.Platform;
         return metadata.ToJsonString();
     }
 
     /// <summary>
     /// Builds the <see cref="AuditActions.AdminUpdateRole"/> metadata of a role shifted to make room
     /// for another role's move: the <see cref="BuildUpdateAuditMetadata"/> keys for the rank change,
-    /// then the moved role's id under <c>respacedFor</c>.
+    /// then the moved role's id under <c>respacedFor</c>, and last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The shifted role's name.</param>
     /// <param name="rankChange">The shifted role's new and previous rank.</param>
@@ -898,11 +934,13 @@ internal class RoleManagementService(
     {
         var metadata = CreateUpdateAuditMetadata(roleName, null, rankChange);
         metadata["respacedFor"] = respacedFor;
+        metadata["authorityScope"] = AuditAuthorityScopes.Platform;
         return metadata.ToJsonString();
     }
 
     /// <summary>
-    /// The <see cref="BuildUpdateAuditMetadata"/> keys as a JSON object, for the builders that add to them.
+    /// The <see cref="BuildUpdateAuditMetadata"/> keys before <c>authorityScope</c> as a JSON object,
+    /// for the builders that add to them.
     /// </summary>
     private static JsonObject CreateUpdateAuditMetadata(string? roleName, string? previousName,
         (int Rank, int PreviousRank)? rankChange)
@@ -927,7 +965,7 @@ internal class RoleManagementService(
     /// Builds the <see cref="AuditActions.AdminSetRolePermissions"/> metadata: the role name under
     /// <c>role</c> (which the frontend renders as "Role: X") and the permissions the role grants
     /// after the change under <c>permissions</c>, in ordinal order so the recorded sets of
-    /// successive events are directly comparable.
+    /// successive events are directly comparable, and last <c>authorityScope</c>.
     /// </summary>
     /// <param name="roleName">The name of the role whose permissions were set.</param>
     /// <param name="grantedPermissions">The distinct permissions the role now grants.</param>
@@ -937,6 +975,7 @@ internal class RoleManagementService(
         => JsonSerializer.Serialize(new
         {
             role = roleName,
-            permissions = grantedPermissions.Order(StringComparer.Ordinal).ToList()
+            permissions = grantedPermissions.Order(StringComparer.Ordinal).ToList(),
+            authorityScope = AuditAuthorityScopes.Platform
         });
 }

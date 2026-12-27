@@ -23,10 +23,7 @@
 		pinRank?: number;
 		/** Opens the Move dialog for a role (see `RoleLadderItem`). */
 		onMove?: (role: AdminRole) => void;
-		/**
-		 * The drag on the ladder, on a mouse only. Its drop targets are indexed by tenant level, so
-		 * only the tenant section gets it; platform roles never move.
-		 */
+		/** Mouse drag targets indexed by platform level. */
 		drag?: RoleLadderDrag;
 		/** Rows after the levels, such as the No authority level. */
 		footer?: Snippet;

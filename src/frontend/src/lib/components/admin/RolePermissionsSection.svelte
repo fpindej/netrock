@@ -16,17 +16,12 @@
 		formatRoleNamesAnd,
 		getAssignablePermissionGroups,
 		getDisplayedRolePermissions,
-		getHiddenPlatformGroupNames,
 		getRolePermissionsToSave
 	} from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
 		roleId: string;
-		/**
-		 * The role's scope: a tenant role lists no platform permission group and never saves a
-		 * platform permission.
-		 */
 		roleScope: RoleScope;
 		permissionGroups: PermissionGroup[];
 		selectedPermissions: string[];
@@ -69,8 +64,13 @@
 	// A grants-all role is never editable here, so the all-checked display set cannot reach the
 	// bound selection or the save request. Without the permission list there is nothing to choose
 	// from, so the save action is withheld too.
-	let editable = $derived(canEditPermissions && !grantsAllPermissions && !permissionsLoadFailed);
 	let assignableGroups = $derived(getAssignablePermissionGroups(permissionGroups, roleScope));
+	let editable = $derived(
+		canEditPermissions &&
+			!grantsAllPermissions &&
+			!permissionsLoadFailed &&
+			assignableGroups.length > 0
+	);
 	// Keep the original grants while editing so a refresh cannot silently overwrite a concurrent change.
 	let draft = $state<{ base: string[]; values: string[] } | null>(null);
 	let saved = $derived(getRolePermissionsToSave(selectedPermissions, permissionGroups, roleScope));
@@ -116,7 +116,6 @@
 			grantsAllPermissions
 		)
 	);
-	let hiddenGroups = $derived(getHiddenPlatformGroupNames(permissionGroups, roleScope));
 
 	let isSavingPermissions = $state(false);
 
@@ -166,11 +165,6 @@
 			grantable={editable ? grantable : null}
 			onchange={(values) => (draft = { base: saved, values })}
 		/>
-		{#if hiddenGroups.length > 0}
-			<p class="text-xs text-muted-foreground">
-				{m.admin_roles_platformGroupsHidden({ groups: formatRoleNamesAnd(hiddenGroups) })}
-			</p>
-		{/if}
 		{#if editable || dirty}
 			{#if dirty}
 				<div role="status" class="space-y-1 text-sm wrap-anywhere">

@@ -35,7 +35,7 @@ function makeAssignment(overrides: Partial<UserRoleAssignment> = {}): UserRoleAs
 	};
 }
 
-/** Creates a role the user does not hold: an assignable custom tenant role unless overridden. */
+/** Creates a role the user does not hold: an assignable custom platform role unless overridden. */
 function makeAssignable(
 	name: string,
 	rank: number,
@@ -45,7 +45,7 @@ function makeAssignable(
 		id: `id-${name}`,
 		name,
 		rank,
-		scope: 'Tenant',
+		scope: 'Platform',
 		isSystem: false,
 		canAssign: true,
 		lockReason: null,
@@ -60,7 +60,7 @@ function makeAssigned(lockReason: AssignedRole['lockReason']): AssignedRole {
 		id: 'id-User',
 		name: 'User',
 		rank: 100,
-		scope: 'Tenant',
+		scope: 'Platform',
 		isSystem: true,
 		canRemove: false,
 		lockReason
@@ -106,6 +106,19 @@ describe('getRankRelationCopy', () => {
 			'Your highest role, Admin, is above their highest role, Compliance Reviewer.'
 		);
 		expect(copy.noPermissions).toBe(false);
+	});
+
+	it('ignores historical role references in the level descriptions', () => {
+		const original = makeAssignment();
+		const legacy = { ...makeAssigned(null), scope: 'Tenant' as const };
+		const other = makeAssignable('Historical', 200, { scope: 'Tenant' });
+		const assignment = makeAssignment({
+			currentRoles: [legacy],
+			assignableRoles: [other],
+			targetHighestRoles: [legacy, ...original.targetHighestRoles],
+			callerHighestRoles: [other, ...original.callerHighestRoles]
+		});
+		expect(getRankRelationCopy(assignment)).toEqual(getRankRelationCopy(original));
 	});
 
 	it('words tied highest roles in the plural', () => {

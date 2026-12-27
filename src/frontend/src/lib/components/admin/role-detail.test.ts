@@ -15,7 +15,7 @@ import RoleDeleteSection from './RoleDeleteSection.svelte';
 const GROUPS: PermissionGroup[] = [
 	{
 		category: 'Users',
-		scope: 'Tenant',
+		scope: 'Platform',
 		permissions: ['platform.users.view', 'platform.users.view_pii']
 	}
 ];
@@ -105,7 +105,7 @@ describe('RolePermissionEditor', () => {
 /** Ranks no other number on the page could match, so a leaked rank is easy to spot. */
 const RANKS = { superuser: 9000, admin: 4217, manager: 3109, reviewer: 2551, user: 1733 };
 
-/** Creates a role as the roles list returns it: a custom tenant role unless overridden. */
+/** Creates a role as the roles list returns it: a custom platform role unless overridden. */
 function makeRole(
 	id: string,
 	name: string,
@@ -117,7 +117,7 @@ function makeRole(
 		name,
 		rank,
 		isSystem: false,
-		scope: 'Tenant',
+		scope: 'Platform',
 		userCount: 0,
 		permissions: [],
 		grantsAllPermissions: false,

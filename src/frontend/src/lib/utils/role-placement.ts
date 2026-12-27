@@ -9,7 +9,7 @@
 import * as m from '#lib/paraglide/messages';
 import { getLocale } from '#lib/paraglide/runtime';
 import type { AdminRole, RolePlacementLockReason, RolePlacementOption } from '#lib/types';
-import { isPlatformScope } from './roles';
+import { isPlatformScoped } from './roles';
 
 /** The role being moved: its id (left out of every level) and its name for the copy. */
 export type MovedRole = Pick<AdminRole, 'id' | 'name'>;
@@ -31,9 +31,18 @@ export function formatRoleNamesOr(names: string[]): string {
 	return `${list} ${m.admin_roles_moreCount({ count: rest })}`;
 }
 
-/** The tenant roles other than the moved one: the roles a place is relative to. */
-function otherTenantRoles(roles: AdminRole[], moved: MovedRole): AdminRole[] {
-	return roles.filter((role) => role.id !== moved.id && !isPlatformScope(role.scope));
+/** The platform roles other than the moved one: the roles a place is relative to. */
+function otherPlatformRoles(roles: AdminRole[], moved: MovedRole): AdminRole[] {
+	return roles.filter((role) => role.id !== moved.id && isPlatformScoped(role));
+}
+
+/** Discard places whose anchor cannot be identified as a platform role in this catalog. */
+export function getPlatformPlacements(
+	options: RolePlacementOption[],
+	roles: AdminRole[]
+): RolePlacementOption[] {
+	const ids = new Set(roles.filter(isPlatformScoped).map((role) => role.id));
+	return options.filter((option) => !option.anchorRoleId || ids.has(option.anchorRoleId));
 }
 
 /** The names of the roles on the anchor's level, the moved role left out, by list order. */
@@ -42,15 +51,15 @@ function anchorLevelNames(
 	roles: AdminRole[],
 	moved: MovedRole
 ): string[] {
-	const others = otherTenantRoles(roles, moved);
+	const others = otherPlatformRoles(roles, moved);
 	const anchor = others.find((role) => role.id === option.anchorRoleId);
-	if (!anchor) return option.anchorRoleName ? [option.anchorRoleName] : [];
+	if (!anchor) return [];
 	return others.filter((role) => role.rank === anchor.rank).map((role) => role.name);
 }
 
 /** The rank of the anchor in the roles list, or `undefined` when the list does not have it. */
 function anchorRank(option: RolePlacementOption, roles: AdminRole[]): number | undefined {
-	return roles.find((role) => role.id === option.anchorRoleId)?.rank;
+	return roles.find((role) => isPlatformScoped(role) && role.id === option.anchorRoleId)?.rank;
 }
 
 /** The names on the nearest level above (`direction` 1) or below (-1) a rank, above rank 0. */
@@ -60,12 +69,12 @@ function neighbourLevelNames(
 	rank: number,
 	direction: 1 | -1
 ): string[] {
-	const ranks = otherTenantRoles(roles, moved)
+	const ranks = otherPlatformRoles(roles, moved)
 		.map((role) => role.rank)
 		.filter((other) => other > 0 && (direction === 1 ? other > rank : other < rank));
 	if (ranks.length === 0) return [];
 	const nearest = direction === 1 ? Math.min(...ranks) : Math.max(...ranks);
-	return otherTenantRoles(roles, moved)
+	return otherPlatformRoles(roles, moved)
 		.filter((role) => role.rank === nearest)
 		.map((role) => role.name);
 }
@@ -204,7 +213,7 @@ export interface PlacementPreview {
 
 /** The roles on levels below a rank, rank 0 included, by list order. */
 function namesBelow(roles: AdminRole[], moved: MovedRole, rank: number, inclusive: boolean) {
-	return otherTenantRoles(roles, moved)
+	return otherPlatformRoles(roles, moved)
 		.filter((role) => (inclusive ? role.rank <= rank : role.rank < rank))
 		.map((role) => role.name);
 }

@@ -4,26 +4,29 @@ using MyProject.Shared;
 namespace MyProject.Application.Features.Admin;
 
 /// <summary>
-/// Provides CRUD operations for roles and permission management.
+/// Provides CRUD, placement and permission management for platform roles.
 /// <para>
-/// System roles (Superuser, Admin, User) cannot be deleted or renamed. A platform operator role
-/// (platform scope and grants all permissions; the Superuser) grants every permission through the
-/// wildcard, so its permissions cannot be modified via this service.
+/// Platform only: the service manages platform-scope roles alone (the built-in Superuser and custom
+/// platform roles). A role of any other scope is never read, reported, edited, ranked or deleted:
+/// every operation on its id fails with <c>roles_role_not_found</c> (404). Only platform-scope
+/// permissions are listed, reported or accepted. The caller's authority is their platform authority:
+/// the rank of their platform roles and the platform permissions those roles grant by name.
 /// </para>
 /// <para>
-/// Custom roles are always tenant-scope, and a tenant-scope role never grants a platform-scope
-/// permission: such permissions cannot be assigned to it and are left out of what it reports.
+/// System roles cannot be deleted or renamed. A platform operator role (platform scope and grants
+/// all permissions; the Superuser) grants every platform permission, so its permissions cannot be
+/// modified via this service.
 /// </para>
 /// <para>
-/// Updating, deleting or setting the permissions of a role requires the caller's hierarchy rank
+/// Updating, deleting or setting the permissions of a role requires the caller's platform rank
 /// to be strictly above the role's rank (otherwise <c>roles_rank_insufficient</c>, 400) and the
-/// caller to hold every permission the role grants (otherwise
+/// caller to hold every platform permission the role grants (otherwise
 /// <c>roles_target_permissions_unheld</c>, 403). Description-only edits of a role the caller
 /// holds are exempt.
 /// </para>
 /// <para>
 /// A custom role's rank can be set on create and update. The new rank must be at least <c>0</c>
-/// and below every platform role's rank (otherwise <c>roles_rank_out_of_range</c>, 400) and
+/// and below every built-in platform role's rank (otherwise <c>roles_rank_out_of_range</c>, 400) and
 /// strictly below the caller's rank (otherwise <c>roles_rank_insufficient</c>, 400); rank
 /// <c>0</c> on create is always allowed. A system role's rank cannot be changed
 /// (<c>roles_system_role_rank_cannot_be_changed</c>, 400). Raising a role to a rank above
@@ -35,7 +38,7 @@ public interface IRoleManagementService
 {
     /// <summary>
     /// Gets detailed information about a single role, including its permissions, user count and
-    /// what the caller may change on it (which also requires the <c>roles.manage</c> permission):
+    /// what the caller may change on it (which also requires the <c>platform.roles.manage</c> permission):
     /// the management flags, the first reason the role is locked to the caller, the permissions the
     /// caller lacks, the ranks the caller may set, whether raising the rank is blocked by an
     /// unverified holder, and the permissions the caller may grant the role.
@@ -48,9 +51,10 @@ public interface IRoleManagementService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Gets the caller's own authority over roles in the current tenant scope: their rank, the roles
-    /// they hold at that rank, whether they hold <c>roles.manage</c>, the ranks they may give a new
-    /// role and the tenant rank ceiling. Never fails: a caller without roles has rank <c>0</c>.
+    /// Gets the caller's own platform authority over roles: their platform rank, the platform roles
+    /// they hold at that rank, whether they hold <c>platform.roles.manage</c>, the ranks they may give
+    /// a new role and the custom role rank ceiling. Never fails: a caller without platform roles has
+    /// rank <c>0</c>.
     /// </summary>
     /// <param name="callerUserId">The ID of the user asking.</param>
     /// <param name="cancellationToken">A cancellation token.</param>
@@ -59,9 +63,9 @@ public interface IRoleManagementService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a new custom role. The role starts tenant-scope with no permissions at the requested
+    /// Creates a new custom platform role. The role starts with no permissions at the requested
     /// rank. At rank <c>0</c> no authority check beyond the endpoint permission applies; a higher
-    /// rank must be strictly below the caller's rank and below every platform role's rank. Granting
+    /// rank must be strictly below the caller's rank and below every built-in platform role's rank. Granting
     /// permissions goes through <see cref="SetRolePermissionsAsync"/>.
     /// </summary>
     /// <param name="input">The role name, optional description and rank.</param>
@@ -76,7 +80,7 @@ public interface IRoleManagementService
     /// System roles cannot be renamed and their rank cannot be changed. Requires role authority
     /// (checked against the role's current rank) unless the edit changes only the description of a
     /// role the caller holds; a new rank must also be strictly below the caller's rank and below
-    /// every platform role's rank. The audit event records a rename and a rank change with their
+    /// every built-in platform role's rank. The audit event records a rename and a rank change with their
     /// previous values.
     /// </summary>
     /// <param name="roleId">The role ID.</param>
@@ -100,10 +104,9 @@ public interface IRoleManagementService
     /// <summary>
     /// Replaces all permission claims on a role. Rotates security stamps for all users in the role
     /// in the same transaction. Cannot modify the permissions of a platform operator role
-    /// (<c>roles_superuser_permissions_fixed</c>, 400). Requires role authority,
-    /// platform-scope permissions cannot be assigned to a tenant-scope role
-    /// (<c>roles_platform_permission_not_assignable</c>, 400), and callers cannot grant permissions
-    /// they do not hold. When the role's users keep changing concurrently (for example failed
+    /// (<c>roles_superuser_permissions_fixed</c>, 400). Requires role authority, every value must be
+    /// a platform-scope permission (<c>roles_invalid_permission</c>, 400), and callers cannot grant
+    /// permissions they do not hold. When the role's users keep changing concurrently (for example failed
     /// sign-ins) through every save attempt, nothing is changed and the call fails with
     /// <c>roles_permissions_update_conflict</c> (400); the caller can retry.
     /// </summary>
@@ -116,12 +119,12 @@ public interface IRoleManagementService
         Guid callerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Lists the places the caller could move a role to, highest first, relative to the other roles:
+    /// Lists the places the caller could move a role to, highest first, relative to the other platform roles:
     /// <c>Above</c> the top level, <c>SameAs</c> and <c>Below</c> each level, and <c>NoAuthority</c>
     /// (rank <c>0</c>) last. Each place reports whether the caller may move the role there, the first
     /// reason they may not, whether the role is already there, and how many other roles the move
     /// would shift to make room. The same rule decides <see cref="SetRolePositionAsync"/>, so every
-    /// place reported as placeable is accepted. A platform-scope role has no places.
+    /// place reported as placeable is accepted. A system role's places are all locked.
     /// </summary>
     /// <param name="roleId">The role to move.</param>
     /// <param name="callerUserId">The ID of the user asking.</param>
@@ -131,18 +134,18 @@ public interface IRoleManagementService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Moves a custom role relative to another role: onto the anchor's level (<c>SameAs</c>), onto a
+    /// Moves a custom platform role relative to another platform role: onto the anchor's level (<c>SameAs</c>), onto a
     /// new level directly above or below it, or to rank <c>0</c> (<c>NoAuthority</c>). The server picks
     /// the rank; when no rank is free there, it shifts other roles the caller manages just enough to
     /// make room (down first, then up), never changing which of them outranks which.
     /// <para>
-    /// The role must be a tenant custom role the caller manages (otherwise
+    /// The role must be a platform custom role the caller manages (otherwise
     /// <c>roles_system_role_rank_cannot_be_changed</c> or <c>roles_rank_insufficient</c>, 400, or
-    /// <c>roles_target_permissions_unheld</c>, 403); the anchor must be another tenant role
+    /// <c>roles_target_permissions_unheld</c>, 403); the anchor must be another platform custom role
     /// (<c>roles_position_anchor_not_found</c>, 400; an anchor equal to the route id is refused
     /// earlier by the controller with <c>validation_failed</c>, 400); the place must be below the caller's rank
-    /// (<c>roles_rank_insufficient</c>, 400) and inside the tenant rank range
-    /// (<c>roles_rank_out_of_range</c>, 400, never reached while every stored tenant rank is valid);
+    /// (<c>roles_rank_insufficient</c>, 400) and below every built-in platform role's rank
+    /// (<c>roles_rank_out_of_range</c>, 400);
     /// raising the role needs every holder verified (<c>roles_rank_requires_verified_holders</c>, 400);
     /// and room must be possible (<c>roles_position_no_room</c>, 400). A place where the role already is changes nothing. When
     /// the roles keep changing concurrently, nothing is changed and the call fails with
@@ -158,7 +161,8 @@ public interface IRoleManagementService
         Guid callerUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns all available permissions grouped by category, with each category's scope.
+    /// Returns the platform permissions, the only ones a platform role can grant, grouped by
+    /// category, with each category's scope.
     /// </summary>
     /// <returns>The permission groups.</returns>
     IReadOnlyList<PermissionGroupOutput> GetAllPermissions();

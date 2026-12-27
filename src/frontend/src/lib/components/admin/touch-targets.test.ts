@@ -117,12 +117,12 @@ describe('RoleDetailsCard', () => {
 describe('RolePermissionsSection', () => {
 	it('renders Save Permissions at least 44px tall', () => {
 		const groups: PermissionGroup[] = [
-			{ category: 'Users', scope: 'Tenant', permissions: ['platform.users.view'] }
+			{ category: 'Users', scope: 'Platform', permissions: ['platform.users.view'] }
 		];
 		const { body } = render(RolePermissionsSection, {
 			props: {
 				roleId: 'role',
-				roleScope: 'Tenant',
+				roleScope: 'Platform',
 				permissionGroups: groups,
 				selectedPermissions: [],
 				canEditPermissions: true,

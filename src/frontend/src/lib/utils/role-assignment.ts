@@ -15,6 +15,7 @@ import type {
 } from '#lib/types';
 import { formatMissingPermissions } from './role-ladder';
 import { formatRoleNamesAnd } from './role-placement';
+import { isPlatformScoped } from './roles';
 
 /** How the rank relation banner looks: the success banner or the dashed locked notice. */
 export type RankRelationTone = 'outranks' | 'locked';
@@ -63,19 +64,23 @@ function tie(names: string[]): 'yes' | 'no' {
 	return names.length > 1 ? 'yes' : 'no';
 }
 
-/** The names of a list of highest roles. */
-function getRoleNames(roles: UserRoleAssignment['targetHighestRoles']): string[] {
-	return roles.map((role) => role.name);
-}
-
 /**
  * The banner copy for the rank relation between the caller and the user, worded by role and
  * level, never by rank number. Both sides are named from the read model's `callerHighestRoles`
  * and `targetHighestRoles`; an empty side falls back to wording that names no role.
  */
 export function getRankRelationCopy(assignment: UserRoleAssignment): RankRelationCopy {
-	const target = getRoleNames(assignment.targetHighestRoles);
-	const caller = getRoleNames(assignment.callerHighestRoles);
+	// Highest-role references have no scope. The assignment list can identify historical
+	// references, but it may omit caller roles when the caller cannot assign roles.
+	const excluded = new Set(
+		[...assignment.currentRoles, ...assignment.assignableRoles]
+			.filter((role) => !isPlatformScoped(role))
+			.map((role) => role.id)
+	);
+	const names = (roles: UserRoleAssignment['targetHighestRoles']) =>
+		roles.filter((role) => !excluded.has(role.id)).map((role) => role.name);
+	const target = names(assignment.targetHighestRoles);
+	const caller = names(assignment.callerHighestRoles);
 
 	if (isCallerOutranking(assignment.relation)) {
 		return {

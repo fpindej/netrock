@@ -41,13 +41,18 @@ namespace MyProject.Component.Tests.Services;
 /// InMemory also applies the rows of a save before the conflicting one, so these tests conflict on
 /// the first row a save writes or assert only the rows the conflict protects.
 /// </para>
+/// <para>
+/// Every role placed here is a platform role. The built-in Admin and User and a tenant custom role
+/// stay stored as legacy tenant-scope data at their own levels, and the caller also holds the legacy
+/// Admin role with <c>roles.manage</c>: none of it may show up, block a place or lend authority.
+/// </para>
 /// </summary>
 public class RolePlacementServiceTests : IDisposable
 {
     private static readonly string[] CallerPermissions =
     [
-        AppPermissions.Roles.View, AppPermissions.Roles.Manage, AppPermissions.Users.View,
-        AppPermissions.Users.Manage, AppPermissions.Users.AssignRoles
+        AppPermissions.PlatformRoles.View, AppPermissions.PlatformRoles.Manage, AppPermissions.PlatformUsers.View,
+        AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.AssignRoles
     ];
 
     private readonly InMemoryDatabaseRoot _databaseRoot = new();
@@ -56,15 +61,29 @@ public class RolePlacementServiceTests : IDisposable
     private readonly MyProjectDbContext _dbContext;
     private readonly IAuditService _auditService = Substitute.For<IAuditService>();
     private readonly Guid _callerId = Guid.NewGuid();
+    /// <summary>The caller's own platform role at rank 200: a fixed level that anchors places.</summary>
     private readonly ApplicationRole _admin;
+
+    /// <summary>A platform role at rank 100 granting a permission the caller lacks: a fixed level that anchors places.</summary>
     private readonly ApplicationRole _user;
+
+    /// <summary>Legacy tenant-scope roles: never listed, anchored, moved or shifted.</summary>
+    private readonly ApplicationRole _legacyAdmin;
+    private readonly ApplicationRole _legacyCustom;
 
     public RolePlacementServiceTests()
     {
         _dbContext = TestDbContextFactory.Create(_databaseName, _databaseRoot, _concurrentRoleWrites);
         TestRoles.Seed(_dbContext, AppRoles.Superuser);
-        _admin = TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin, CallerPermissions);
-        _user = TestRoles.Seed(_dbContext, AppRoles.User);
+        _legacyAdmin = TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin,
+            AppPermissions.Roles.View, AppPermissions.Roles.Manage, AppPermissions.Users.View);
+        TestRoles.Seed(_dbContext, AppRoles.User);
+        _legacyCustom = TestRoles.Seed(_dbContext, "LegacyLead");
+        _legacyCustom.Rank = 175;
+        _dbContext.SaveChanges();
+        _admin = AddRole("Operations", 200, CallerPermissions);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _callerId, RoleId = _admin.Id });
+        _user = AddRole("Staff", 100, AppPermissions.PlatformUsers.ViewPii);
         AddUser(_callerId, emailConfirmed: true);
         _dbContext.ChangeTracker.Clear();
     }
@@ -88,6 +107,7 @@ public class RolePlacementServiceTests : IDisposable
     [Fact]
     public async Task GetPlacements_ListsThePlacesWithTheirOutcome()
     {
+        var superuser = await _dbContext.Roles.SingleAsync(r => r.Name == AppRoles.Superuser);
         var support = AddRole("Support", 150);
         var auditor = AddRole("Auditor", 0);
 
@@ -97,7 +117,9 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal((auditor.Id, 0), (result.Value.RoleId, result.Value.CurrentRank));
         Assert.Equal(
             [
-                (_admin.Id, RolePlacement.Above, false, RolePlacementLockReason.AtOrAboveCallerRank, false),
+                (superuser.Id, RolePlacement.Above, false, RolePlacementLockReason.AtOrAboveCallerRank, false),
+                (superuser.Id, RolePlacement.SameAs, false, RolePlacementLockReason.AtOrAboveCallerRank, false),
+                (superuser.Id, RolePlacement.Below, false, RolePlacementLockReason.AtOrAboveCallerRank, false),
                 (_admin.Id, RolePlacement.SameAs, false, RolePlacementLockReason.AtOrAboveCallerRank, false),
                 (_admin.Id, RolePlacement.Below, true, null, false),
                 (support.Id, RolePlacement.SameAs, true, null, false),
@@ -107,7 +129,7 @@ public class RolePlacementServiceTests : IDisposable
                 ((Guid?)null, RolePlacement.NoAuthority, false, RolePlacementLockReason.CurrentPosition, true)
             ],
             result.Value.Options.Select(o => (o.AnchorRoleId, o.Placement, o.CanPlace, o.LockReason, o.IsCurrent)));
-        Assert.Equal("Support", result.Value.Options[3].AnchorRoleName);
+        Assert.Equal("Support", result.Value.Options[5].AnchorRoleName);
     }
 
     [Fact]
@@ -133,7 +155,14 @@ public class RolePlacementServiceTests : IDisposable
 
         var options = (await CreateService().GetRolePlacementsAsync(auditor.Id, _callerId)).Value.Options;
 
-        Assert.All(options.Where(o => o.Placement != RolePlacement.NoAuthority && o.AnchorRoleId != _admin.Id),
+        // The places on or over the caller's own level fail on rank first; every other one is a raise
+        var superuserId = (await _dbContext.Roles.SingleAsync(r => r.Name == AppRoles.Superuser)).Id;
+        var overCaller = options.Where(o => o.AnchorRoleId == superuserId
+                                            || (o.AnchorRoleId == _admin.Id && o.Placement != RolePlacement.Below))
+            .ToList();
+        Assert.Equal(4, overCaller.Count);
+        Assert.All(overCaller, o => Assert.Equal(RolePlacementLockReason.AtOrAboveCallerRank, o.LockReason));
+        Assert.All(options.Except(overCaller).Where(o => o.Placement != RolePlacement.NoAuthority),
             o => Assert.Equal(RolePlacementLockReason.HoldersNotVerified, o.LockReason));
     }
 
@@ -141,8 +170,8 @@ public class RolePlacementServiceTests : IDisposable
     public async Task GetPlacements_WithoutRolesManage_LocksEveryPlaceAndSkipsTheHolders()
     {
         var viewerId = Guid.NewGuid();
-        var steward = TestRoles.SeedAssigned(_dbContext, viewerId, "Steward", AppPermissions.Roles.View);
-        steward.Rank = 180;
+        var steward = AddRole("Steward", 180, AppPermissions.PlatformRoles.View);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = viewerId, RoleId = steward.Id });
         _dbContext.SaveChanges();
         var auditor = AddRole("Auditor", 0);
         AddHolder(auditor.Id, emailConfirmed: false);
@@ -159,23 +188,53 @@ public class RolePlacementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetPlacements_PlatformRole_HasNoPlaces()
+    public async Task GetPlacements_TenantRole_ReturnsNotFound()
     {
-        var superuser = await _dbContext.Roles.SingleAsync(r => r.Name == AppRoles.Superuser);
+        foreach (var legacy in new[] { _legacyAdmin, _legacyCustom })
+        {
+            var result = await CreateService().GetRolePlacementsAsync(legacy.Id, _callerId);
 
-        var result = await CreateService().GetRolePlacementsAsync(superuser.Id, _callerId);
-
-        Assert.True(result.IsSuccess);
-        Assert.Empty(result.Value.Options);
+            AssertRefused(result, ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+        }
     }
 
     [Fact]
     public async Task GetPlacements_SystemRole_IsFixedEverywhere()
     {
-        var options = (await CreateService().GetRolePlacementsAsync(_user.Id, _callerId)).Value.Options;
+        var superuser = await _dbContext.Roles.SingleAsync(r => r.Name == AppRoles.Superuser);
 
+        var options = (await CreateService().GetRolePlacementsAsync(superuser.Id, _callerId)).Value.Options;
+
+        Assert.NotEmpty(options);
         Assert.All(options, o => Assert.Equal(RolePlacementLockReason.SystemRoleFixed, o.LockReason));
-        Assert.Single(options, o => o.IsCurrent);
+        Assert.DoesNotContain(options, o => o.AnchorRoleId == _legacyAdmin.Id || o.AnchorRoleId == _legacyCustom.Id);
+    }
+
+    [Fact]
+    public async Task GetPlacements_OnlyAPlatformRolesManager_CanPlace()
+    {
+        // The legacy Admin role grants roles.manage and outranks the platform role, yet lends nothing
+        var legacyOnlyId = AddUser(Guid.NewGuid(), emailConfirmed: true);
+        _dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = legacyOnlyId, RoleId = _legacyAdmin.Id });
+        var mixedId = AddUser(Guid.NewGuid(), emailConfirmed: true);
+        var low = AddRole("Coordinator", 50, AppPermissions.PlatformRoles.Manage);
+        _dbContext.UserRoles.AddRange(
+            new IdentityUserRole<Guid> { UserId = mixedId, RoleId = _legacyAdmin.Id },
+            new IdentityUserRole<Guid> { UserId = mixedId, RoleId = low.Id });
+        _dbContext.SaveChanges();
+        var auditor = AddRole("Auditor", 0);
+
+        var legacyOnly = (await CreateService().GetRolePlacementsAsync(auditor.Id, legacyOnlyId)).Value.Options;
+        Assert.All(legacyOnly, o => Assert.Equal(RolePlacementLockReason.RolesManageNotHeld, o.LockReason));
+        AssertRefused(await CreateService().SetRolePositionAsync(auditor.Id,
+                new SetRolePositionInput(null, RolePlacement.NoAuthority), legacyOnlyId),
+            ErrorMessages.Roles.RankInsufficient, ErrorType.Validation);
+
+        // Platform rank 50 counts, the legacy rank 200 does not: nothing at or above 50 is placeable
+        var mixed = (await CreateService().GetRolePlacementsAsync(auditor.Id, mixedId)).Value.Options;
+        Assert.All(mixed.Where(o => o.CanPlace), o => Assert.True(
+            o.Placement == RolePlacement.Below && o.AnchorRoleId == low.Id));
+        Assert.Single(mixed, o => o.CanPlace);
     }
 
     #endregion
@@ -199,7 +258,7 @@ public class RolePlacementServiceTests : IDisposable
         Assert.NotEqual(stamp, stored.ConcurrencyStamp);
         await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
             auditor.Id,
-            $$"""{"role":"Auditor","rank":150,"previousRank":0,"anchorRoleId":"{{_admin.Id}}","placement":"Below","respacedRoleIds":[]}""",
+            $$"""{"role":"Auditor","rank":150,"previousRank":0,"anchorRoleId":"{{_admin.Id}}","placement":"Below","respacedRoleIds":[],"authorityScope":"platform"}""",
             CancellationToken.None);
     }
 
@@ -214,7 +273,7 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal(0, result.Value.Rank);
         await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
             support.Id,
-            """{"role":"Support","rank":0,"previousRank":150,"anchorRoleId":null,"placement":"NoAuthority","respacedRoleIds":[]}""",
+            """{"role":"Support","rank":0,"previousRank":150,"anchorRoleId":null,"placement":"NoAuthority","respacedRoleIds":[],"authorityScope":"platform"}""",
             CancellationToken.None);
     }
 
@@ -239,17 +298,17 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal(152, (await StoredRoleAsync(upper.Id)).Rank);
         await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
             auditor.Id,
-            $$"""{"role":"Auditor","rank":151,"previousRank":0,"anchorRoleId":"{{upper.Id}}","placement":"Below","respacedRoleIds":["{{lower.Id}}"]}""",
+            $$"""{"role":"Auditor","rank":151,"previousRank":0,"anchorRoleId":"{{upper.Id}}","placement":"Below","respacedRoleIds":["{{lower.Id}}"],"authorityScope":"platform"}""",
             CancellationToken.None);
         await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
-            lower.Id, $$"""{"role":"Lower","rank":150,"previousRank":151,"respacedFor":"{{auditor.Id}}"}""",
+            lower.Id, $$"""{"role":"Lower","rank":150,"previousRank":151,"respacedFor":"{{auditor.Id}}","authorityScope":"platform"}""",
             CancellationToken.None);
     }
 
     [Fact]
     public async Task SetPosition_SplittingATieByLoweringThePartner_KeepsTheRankAndAuditsTheShift()
     {
-        AddRole("Locked", 152, AppPermissions.Users.ViewPii);
+        AddRole("Locked", 152, AppPermissions.PlatformUsers.ViewPii);
         var support = AddRole("Support", 151);
         var helpdesk = AddRole("Helpdesk", 151);
         AddRole("Base", 120);
@@ -263,7 +322,7 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal(150, (await StoredRoleAsync(helpdesk.Id)).Rank);
         await _auditService.Received(1).LogAsync(AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role,
             support.Id,
-            $$"""{"role":"Support","rank":151,"previousRank":151,"anchorRoleId":"{{helpdesk.Id}}","placement":"Above","respacedRoleIds":["{{helpdesk.Id}}"]}""",
+            $$"""{"role":"Support","rank":151,"previousRank":151,"anchorRoleId":"{{helpdesk.Id}}","placement":"Above","respacedRoleIds":["{{helpdesk.Id}}"],"authorityScope":"platform"}""",
             CancellationToken.None);
     }
 
@@ -293,17 +352,18 @@ public class RolePlacementServiceTests : IDisposable
         Assert.Equal(ErrorType.NotFound, result.ErrorType);
     }
 
-    public static TheoryData<string> UnknownAnchors => new() { "missing", "self", "platform" };
+    public static TheoryData<string> UnknownAnchors => new() { "missing", "self", "tenant", "tenantSystem" };
 
     [Theory]
     [MemberData(nameof(UnknownAnchors))]
-    public async Task SetPosition_AnchorThatIsNotAnotherTenantRole_ReturnsAnchorNotFound(string anchorKind)
+    public async Task SetPosition_AnchorThatIsNotAnotherPlatformRole_ReturnsAnchorNotFound(string anchorKind)
     {
         var auditor = AddRole("Auditor", 0);
         var anchorId = anchorKind switch
         {
             "self" => auditor.Id,
-            "platform" => (await _dbContext.Roles.SingleAsync(r => r.Name == AppRoles.Superuser)).Id,
+            "tenant" => _legacyCustom.Id,
+            "tenantSystem" => _legacyAdmin.Id,
             _ => Guid.NewGuid()
         };
 
@@ -314,17 +374,57 @@ public class RolePlacementServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task SetPosition_SystemOrPlatformRole_ReturnsRankCannotBeChanged()
+    public async Task SetPosition_SystemRole_ReturnsRankCannotBeChanged()
     {
         var superuser = await _dbContext.Roles.SingleAsync(r => r.Name == AppRoles.Superuser);
         var support = AddRole("Support", 150);
 
-        AssertRefused(await CreateService().SetRolePositionAsync(_user.Id,
-            new SetRolePositionInput(support.Id, RolePlacement.Above), _callerId),
-            ErrorMessages.Roles.SystemRoleRankCannotBeChanged, ErrorType.Validation);
         AssertRefused(await CreateService().SetRolePositionAsync(superuser.Id,
             new SetRolePositionInput(support.Id, RolePlacement.Above), _callerId),
             ErrorMessages.Roles.SystemRoleRankCannotBeChanged, ErrorType.Validation);
+    }
+
+    [Fact]
+    public async Task SetPosition_TenantRole_ReturnsNotFoundAndWritesNothing()
+    {
+        var support = AddRole("Support", 150);
+        var stamp = _legacyCustom.ConcurrencyStamp;
+
+        foreach (var legacy in new[] { _legacyAdmin, _legacyCustom })
+        {
+            AssertRefused(await CreateService().SetRolePositionAsync(legacy.Id,
+                new SetRolePositionInput(support.Id, RolePlacement.Above), _callerId),
+                ErrorMessages.Roles.RoleNotFound, ErrorType.NotFound);
+        }
+
+        var stored = await StoredRoleAsync(_legacyCustom.Id);
+        Assert.Equal((175, stamp), (stored.Rank, stored.ConcurrencyStamp));
+        Assert.Empty(_auditService.ReceivedCalls());
+    }
+
+    [Fact]
+    public async Task SetPosition_TenantRoleInTheGap_IsNeitherALevelNorShifted()
+    {
+        // Upper and Lower leave no free rank; the legacy role at 151 would otherwise make it a tie
+        var upper = AddRole("Upper", 152);
+        var lower = AddRole("Lower", 151);
+        AddRole("Base", 120);
+        var legacy = TestRoles.Seed(_dbContext, "LegacyTie");
+        legacy.Rank = 151;
+        _dbContext.SaveChanges();
+        var legacyStamp = legacy.ConcurrencyStamp;
+        _dbContext.ChangeTracker.Clear();
+        var auditor = AddRole("Auditor", 0);
+
+        var result = await CreateService().SetRolePositionAsync(auditor.Id,
+            new SetRolePositionInput(upper.Id, RolePlacement.Below), _callerId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(151, result.Value.Rank);
+        Assert.Equal([lower.Id], result.Value.RespacedRoleIds);
+        var storedLegacy = await StoredRoleAsync(legacy.Id);
+        Assert.Equal((151, legacyStamp), (storedLegacy.Rank, storedLegacy.ConcurrencyStamp));
+        Assert.Equal(175, (await StoredRoleAsync(_legacyCustom.Id)).Rank);
     }
 
     [Fact]
@@ -340,7 +440,7 @@ public class RolePlacementServiceTests : IDisposable
     [Fact]
     public async Task SetPosition_RoleGrantingAnUnheldPermission_ReturnsForbidden()
     {
-        var auditor = AddRole("Auditor", 0, AppPermissions.Users.ViewPii);
+        var auditor = AddRole("Auditor", 0, AppPermissions.PlatformUsers.ViewPii);
 
         AssertRefused(await CreateService().SetRolePositionAsync(auditor.Id,
             new SetRolePositionInput(_user.Id, RolePlacement.Above), _callerId),
@@ -371,7 +471,7 @@ public class RolePlacementServiceTests : IDisposable
     [Fact]
     public async Task SetPosition_NoRoom_ReturnsNoRoom()
     {
-        var locked = AddRole("Locked", 101, AppPermissions.Users.ViewPii);
+        var locked = AddRole("Locked", 101, AppPermissions.PlatformUsers.ViewPii);
         var auditor = AddRole("Auditor", 0);
 
         // User (fixed) is right under the unmanageable role, which cannot be raised either
@@ -506,9 +606,11 @@ public class RolePlacementServiceTests : IDisposable
 
     #region Fixture
 
+    /// <summary>Adds a custom platform role at the given rank with the given stored permissions.</summary>
     private ApplicationRole AddRole(string name, int rank, params string[] permissions)
     {
         var role = TestRoles.Create(name);
+        role.Scope = RoleScope.Platform;
         role.Rank = rank;
         _dbContext.Roles.Add(role);
         _dbContext.RoleClaims.AddRange(permissions.Select(permission => new IdentityRoleClaim<Guid>
@@ -567,8 +669,7 @@ public class RolePlacementServiceTests : IDisposable
     private RoleManagementService CreateService() =>
         new(CreateRoleManager(_dbContext), _dbContext, Substitute.For<HybridCache>(), _auditService,
             new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext)),
-            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
-            Substitute.For<ILogger<RoleManagementService>>());
+            new RoleAuthorityResolver(_dbContext), Substitute.For<ILogger<RoleManagementService>>());
 
     private static RoleManager<ApplicationRole> CreateRoleManager(MyProjectDbContext context) => new(
         new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(context),

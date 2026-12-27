@@ -26,7 +26,6 @@
 	} from './role-drag';
 	import NoAuthorityLevel from './NoAuthorityLevel.svelte';
 	import RoleLadderSection from './RoleLadderSection.svelte';
-	import RoleScopeBoundary from './RoleScopeBoundary.svelte';
 	import YouAreHereMarker from './YouAreHereMarker.svelte';
 
 	interface Props {
@@ -54,7 +53,7 @@
 	let levels = $derived(getRoleLadderLevels(roles));
 	let placement = $derived(authority ? getYouAreHerePlacement(levels, authority.rank) : undefined);
 	let pinRank = $derived(getCallerPinRank(roles, authority));
-	let hasPlatform = $derived(levels.platform.length > 0);
+	let markerIndex = $derived(placement?.section === 'platform' ? placement.index : undefined);
 	let markerAfterNoAuthority = $derived(placement?.section === 'noAuthority');
 
 	// Drag and drop: a shortcut for Move on a mouse only. Touch, keyboard and screen reader users
@@ -195,11 +194,6 @@
 				}
 			: undefined
 	);
-
-	/** The marker index for a section, or undefined when the marker is elsewhere. */
-	function markerIndexFor(section: 'platform' | 'tenant'): number | undefined {
-		return placement && placement.section === section ? placement.index : undefined;
-	}
 </script>
 
 <svelte:window
@@ -237,34 +231,17 @@
 	</div>
 {/if}
 
-{#if roles.length === 0}
+{#if levels.platform.length === 0 && levels.noAuthority.length === 0}
 	<EmptyState icon={Shield} message={m.admin_roles_noResults()} />
 {:else}
 	<div class="min-w-0" bind:this={ladder}>
-		{#if hasPlatform}
-			<RoleLadderSection
-				title={m.admin_roles_platformScope()}
-				hint={m.admin_roles_platformScopeHint()}
-				listLabel={m.admin_roles_platformLadderLabel()}
-				levels={levels.platform}
-				markerAuthority={markerIndexFor('platform') !== undefined
-					? (authority ?? undefined)
-					: undefined}
-				markerIndex={markerIndexFor('platform')}
-				{pinRank}
-				{onMove}
-			/>
-			<RoleScopeBoundary />
-		{/if}
 		<RoleLadderSection
-			title={m.admin_roles_tenantScope()}
-			hint={m.admin_roles_tenantScopeHint()}
-			listLabel={m.admin_roles_tenantLadderLabel()}
-			levels={levels.tenant}
-			markerAuthority={markerIndexFor('tenant') !== undefined
-				? (authority ?? undefined)
-				: undefined}
-			markerIndex={markerIndexFor('tenant')}
+			title={m.admin_roles_platformScope()}
+			hint={m.admin_roles_platformScopeHint()}
+			listLabel={m.admin_roles_platformLadderLabel()}
+			levels={levels.platform}
+			markerAuthority={markerIndex !== undefined ? (authority ?? undefined) : undefined}
+			{markerIndex}
 			{pinRank}
 			{onMove}
 			drag={ladderDrag}

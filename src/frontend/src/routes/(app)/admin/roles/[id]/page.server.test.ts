@@ -18,11 +18,11 @@ const { load } = await import('./+page.server');
 type LoadEvent = Parameters<typeof load>[0];
 
 // Ranks that are no built-in role's, so a change to the built-in ranks never touches this file.
-const ROLE = { id: 'support', name: 'Support', rank: 2551 };
+const ROLE = { id: 'support', name: 'Support', rank: 2551, scope: 'Platform' };
 const PERMISSION_GROUPS = [
-	{ category: 'Users', scope: 'Tenant', permissions: ['platform.users.view'] }
+	{ category: 'Users', scope: 'Platform', permissions: ['platform.users.view'] }
 ];
-const ROLES = [ROLE, { id: 'helper', name: 'Helper', rank: 1733 }];
+const ROLES = [ROLE, { id: 'helper', name: 'Helper', rank: 1733, scope: 'Platform' }];
 const AUTHORITY = {
 	rank: 3109,
 	highestRoles: [],
@@ -90,6 +90,36 @@ describe('admin role detail page server load', () => {
 			authority: AUTHORITY,
 			permissionGroups: PERMISSION_GROUPS,
 			permissionsLoadFailed: false
+		});
+	});
+
+	it('returns a 404 for a historical role even if the API returns its details', async () => {
+		mockApi();
+		mockGet.mockResolvedValueOnce({
+			response: { ok: true, status: 200 },
+			data: { ...ROLE, scope: 'Tenant' }
+		});
+		await expect(load(mockLoadEvent(['platform.roles.view']))).rejects.toMatchObject({
+			status: 404
+		});
+	});
+
+	it('keeps historical roles and permission groups out of the editor', async () => {
+		mockApi();
+		const response = { ok: true, status: 200 };
+		mockGet
+			.mockResolvedValueOnce({ response, data: ROLE })
+			.mockResolvedValueOnce({
+				response,
+				data: [
+					...PERMISSION_GROUPS,
+					{ category: 'Legacy', scope: 'Tenant', permissions: ['users.view'] }
+				]
+			})
+			.mockResolvedValueOnce({ response, data: [...ROLES, { name: 'Legacy', scope: 'Tenant' }] });
+		expect(await load(mockLoadEvent(['platform.roles.view']))).toMatchObject({
+			roles: ROLES,
+			permissionGroups: PERMISSION_GROUPS
 		});
 	});
 

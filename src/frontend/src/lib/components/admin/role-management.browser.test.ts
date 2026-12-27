@@ -11,12 +11,37 @@ const role: AssignableRole = {
 	id: 'reviewer',
 	name: 'Reviewer',
 	rank: 10,
-	scope: 'Tenant',
+	scope: 'Platform',
 	isSystem: false,
 	canAssign: true,
 	lockReason: null,
 	missingPermissions: []
 };
+
+it('omits historical roles even if the response permits assignment and removal', async () => {
+	const legacy = { ...role, id: 'legacy', name: 'Legacy', scope: 'Tenant' as const };
+	const screen = await render(RoleManagement, {
+		user: { id: 'target', emailConfirmed: true } as AdminUser,
+		assignment: {
+			relation: 'CallerOutranks',
+			callerRank: 100,
+			targetRank: 10,
+			callerHighestRoles: [],
+			targetHighestRoles: [],
+			canAssignRoles: true,
+			canManage: false,
+			canManageTwoFactor: false,
+			canViewAuditTrail: false,
+			currentRoles: [{ ...legacy, canRemove: true }],
+			assignableRoles: [{ ...legacy, id: 'other-legacy' }, role]
+		},
+		cooldown: createCooldown()
+	});
+	await expect.element(screen.getByText('Legacy')).not.toBeInTheDocument();
+	await screen.getByRole('combobox').click();
+	await expect.element(screen.getByRole('option', { name: /Legacy/ })).not.toBeInTheDocument();
+	await screen.getByRole('option', { name: /Reviewer/ }).click();
+});
 
 it('withdraws a selected assignment after the server locks the role', async () => {
 	const screen = await render(AssignRoleSelect, {

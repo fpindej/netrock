@@ -6,10 +6,10 @@ import RolePermissionEditor from './RolePermissionEditor.svelte';
 const GROUPS: PermissionGroup[] = [
 	{
 		category: 'Users',
-		scope: 'Tenant',
+		scope: 'Platform',
 		permissions: ['platform.users.view', 'platform.users.manage']
 	},
-	{ category: 'Roles', scope: 'Tenant', permissions: ['platform.roles.view'] }
+	{ category: 'Roles', scope: 'Platform', permissions: ['platform.roles.view'] }
 ];
 
 describe('RolePermissionEditor', () => {

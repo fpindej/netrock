@@ -87,11 +87,11 @@ it.each([
 
 		const editor = await render(RolePermissionsSection, {
 			roleId: 'reviewer',
-			roleScope: 'Tenant',
+			roleScope: 'Platform',
 			permissionGroups: [
 				{
 					category: 'Users',
-					scope: 'Tenant',
+					scope: 'Platform',
 					permissions: ['platform.users.view', 'platform.users.manage']
 				}
 			],
@@ -140,7 +140,7 @@ it('keeps long role names inside the ladder and the user row on phones', async (
 			id: 'support',
 			rank: 20,
 			isSystem: false,
-			scope: 'Tenant',
+			scope: 'Platform',
 			userCount: 1,
 			permissions: [],
 			grantsAllPermissions: false,

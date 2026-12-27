@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { AdminRole, RolePlacementOption } from '#lib/types';
 import { getRoleDragScrollStep, getRoleDropTargets, isRoleDropPlace } from './role-drag';
 
-/** Creates a tenant role as the roles list returns it. */
+/** Creates a platform role as the roles list returns it. */
 function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}): AdminRole {
 	return {
 		id: `id-${name}`,
 		name,
 		rank,
 		isSystem: false,
-		scope: 'Tenant',
+		scope: 'Platform',
 		userCount: 0,
 		permissions: [],
 		grantsAllPermissions: false,
@@ -21,9 +21,8 @@ function makeRole(name: string, rank: number, overrides: Partial<AdminRole> = {}
 	};
 }
 
-// The mock's catalog, in the server's order, seen by RoleManager while dragging Auditor, which sits
-// alone between Helpdesk/Support and User. Tenant levels on the ladder: 0 Admin, 1 BillingAdmin,
-// 2 RoleManager, 3 Helpdesk/Support, 4 Auditor, 5 User; then No authority (ReportsBot).
+// The seven ranked levels start at Superuser. Helpdesk and Support share level index 4.
+// The draft ReportsBot sits at No authority.
 const ROLES: AdminRole[] = [
 	makeRole('Superuser', 300, { isSystem: true, scope: 'Platform' }),
 	makeRole('Admin', 200, { isSystem: true }),
@@ -92,13 +91,13 @@ describe('getRoleDropTargets', () => {
 	it('maps open gaps, levels and No authority to their places on the ladder', () => {
 		const targets = getRoleDropTargets(OPTIONS, ROLES);
 
-		// Join Helpdesk/Support (level 3) and User (level 5).
+		// Join Helpdesk/Support (level 4) and User (level 6).
 		expect(indexes(targets.levels)).toEqual([
-			[3, 7],
-			[5, 9]
+			[4, 7],
+			[6, 9]
 		]);
-		// Below User: the line above No authority (after the 6 tenant levels).
-		expect(indexes(targets.gaps)).toEqual([[6, 10]]);
+		// Below User: the line above No authority (after the 7 platform levels).
+		expect(indexes(targets.gaps)).toEqual([[7, 10]]);
 		expect(targets.noAuthority?.index).toBe(11);
 	});
 
@@ -120,8 +119,8 @@ describe('getRoleDropTargets', () => {
 		);
 
 		expect(indexes(targets.gaps)).toEqual([
-			[0, 0],
-			[4, 1]
+			[1, 0],
+			[5, 1]
 		]);
 		expect(targets.levels.size).toBe(0);
 	});
@@ -132,8 +131,8 @@ describe('getRoleDropTargets', () => {
 			ROLES
 		);
 
-		expect(indexes(targets.levels)).toEqual([[3, 0]]);
-		expect(indexes(targets.gaps)).toEqual([[4, 1]]);
+		expect(indexes(targets.levels)).toEqual([[4, 0]]);
+		expect(indexes(targets.gaps)).toEqual([[5, 1]]);
 	});
 
 	it('puts both spellings of one gap on the same line, the first one listed winning', () => {
@@ -142,13 +141,13 @@ describe('getRoleDropTargets', () => {
 			ROLES
 		);
 
-		expect(indexes(targets.gaps)).toEqual([[2, 0]]);
+		expect(indexes(targets.gaps)).toEqual([[3, 0]]);
 	});
 
 	it('puts a gap above a role at rank 0 on the line above No authority', () => {
 		const targets = getRoleDropTargets([place('Above', 'ReportsBot')], ROLES);
 
-		expect(indexes(targets.gaps)).toEqual([[6, 0]]);
+		expect(indexes(targets.gaps)).toEqual([[7, 0]]);
 	});
 
 	it('never shows a level or a line below No authority', () => {
@@ -162,10 +161,18 @@ describe('getRoleDropTargets', () => {
 		expect(targets.noAuthority).toBeUndefined();
 	});
 
-	it('shows nothing for an anchor the roles list does not have or a platform anchor', () => {
+	it('places the first custom role below the system operator when the server offers it', () => {
 		const targets = getRoleDropTargets(
-			[place('SameAs', 'Gone'), place('Below', 'Gone'), place('Above', 'Superuser')],
-			ROLES
+			[place('Below', 'Superuser')],
+			[makeRole('Superuser', 300, { isSystem: true }), makeRole('Draft', 0)]
+		);
+		expect(indexes(targets.gaps)).toEqual([[1, 0]]);
+	});
+
+	it('shows nothing for an absent or historical anchor', () => {
+		const targets = getRoleDropTargets(
+			[place('SameAs', 'Gone'), place('Below', 'Gone'), place('Above', 'Legacy')],
+			[...ROLES, makeRole('Legacy', 130, { scope: 'Tenant' })]
 		);
 
 		expect(targets.levels.size).toBe(0);

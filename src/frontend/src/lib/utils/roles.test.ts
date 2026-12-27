@@ -9,7 +9,6 @@ import {
 	getRoleEditorState,
 	getRolePermissionsToSave,
 	isPlatformScope,
-	getHiddenPlatformGroupNames,
 	getGrantablePermissions,
 	type RoleEditorInput
 } from './roles';
@@ -235,11 +234,11 @@ describe('getDisplayedRolePermissions', () => {
 	const groups: PermissionGroup[] = [
 		{
 			category: 'Users',
-			scope: 'Tenant',
+			scope: 'Platform',
 			permissions: ['platform.users.view', 'platform.users.manage']
 		},
-		{ category: 'Roles', scope: 'Tenant', permissions: ['platform.roles.view'] },
-		{ category: 'Empty', scope: 'Tenant', permissions: [] }
+		{ category: 'Roles', scope: 'Platform', permissions: ['platform.roles.view'] },
+		{ category: 'Empty', scope: 'Platform', permissions: [] }
 	];
 
 	it('shows the stored selection for a regular role', () => {
@@ -260,16 +259,17 @@ describe('getDisplayedRolePermissions', () => {
 	});
 });
 
-/** The permission groups as the server lists them: tenant categories, then platform ones. */
+/** A mixed catalog containing one historical group. */
 const SCOPED_GROUPS: PermissionGroup[] = [
+	{ category: 'Legacy', scope: 'Tenant', permissions: ['users.view', 'roles.manage'] },
 	{
 		category: 'Users',
-		scope: 'Tenant',
+		scope: 'Platform',
 		permissions: ['platform.users.view', 'platform.users.manage']
 	},
 	{
 		category: 'Roles',
-		scope: 'Tenant',
+		scope: 'Platform',
 		permissions: ['platform.roles.view', 'platform.roles.manage']
 	},
 	{
@@ -286,20 +286,20 @@ describe('isPlatformScope', () => {
 		expect(isPlatformScope('Tenant')).toBe(false);
 	});
 
-	it('reads an unknown scope as tenant scope', () => {
+	it('rejects an unknown scope', () => {
 		expect(isPlatformScope('SomethingNewer' as RoleScope)).toBe(false);
 	});
 });
 
 describe('getAssignablePermissionGroups', () => {
-	it('hides the platform groups for a tenant role', () => {
-		const groups = getAssignablePermissionGroups(SCOPED_GROUPS, 'Tenant');
-
-		expect(groups.map((group) => group.category)).toEqual(['Users', 'Roles']);
+	it('offers no groups for a historical role', () => {
+		expect(getAssignablePermissionGroups(SCOPED_GROUPS, 'Tenant')).toEqual([]);
 	});
 
-	it('lists every group for a platform role', () => {
-		expect(getAssignablePermissionGroups(SCOPED_GROUPS, 'Platform')).toEqual(SCOPED_GROUPS);
+	it('lists only platform groups for a platform role', () => {
+		expect(getAssignablePermissionGroups(SCOPED_GROUPS, 'Platform')).toEqual(
+			SCOPED_GROUPS.slice(1)
+		);
 	});
 
 	it('still shows every permission checked on a grants-all platform role', () => {
@@ -319,24 +319,22 @@ describe('getAssignablePermissionGroups', () => {
 });
 
 describe('getRolePermissionsToSave', () => {
-	it('never sends a platform permission for a tenant role', () => {
+	it('offers no selection for a historical role', () => {
+		expect(getRolePermissionsToSave(['platform.users.view'], SCOPED_GROUPS, 'Tenant')).toEqual([]);
+	});
+
+	it('only sends values listed in platform groups', () => {
 		const selected = [
 			'platform.users.view',
-			'jobs.view',
-			'platform.roles.manage',
-			'oauth_providers.manage'
+			'users.view',
+			'roles.manage',
+			'unknown',
+			'platform.roles.manage'
 		];
-
-		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Tenant')).toEqual([
+		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Platform')).toEqual([
 			'platform.users.view',
 			'platform.roles.manage'
 		]);
-	});
-
-	it('sends a tenant role selection without platform permissions unchanged', () => {
-		const selected = ['platform.roles.view', 'platform.users.manage'];
-
-		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Tenant')).toEqual(selected);
 	});
 
 	it('sends every selected permission for a platform role', () => {
@@ -345,10 +343,10 @@ describe('getRolePermissionsToSave', () => {
 		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Platform')).toEqual(selected);
 	});
 
-	it('keeps the selection when the permission list failed to load, instead of emptying the role', () => {
+	it('offers no selection without a platform catalog', () => {
 		const selected = ['platform.users.view', 'platform.roles.view'];
 
-		expect(getRolePermissionsToSave(selected, [], 'Tenant')).toEqual(selected);
+		expect(getRolePermissionsToSave(selected, [], 'Platform')).toEqual([]);
 	});
 });
 
@@ -382,24 +380,6 @@ describe('buildUpdateRoleBody', () => {
 		const body = buildUpdateRoleBody({ ...fields, canEditName: false });
 		expect(body).toEqual({ name: null, description: 'Help desk' });
 		expect(body).not.toHaveProperty('rank');
-	});
-});
-
-// --- Role detail permissions (#603) ---
-
-describe('getHiddenPlatformGroupNames', () => {
-	const groups: PermissionGroup[] = [
-		{ category: 'Users', scope: 'Tenant', permissions: ['platform.users.view'] },
-		{ category: 'Jobs', scope: 'Platform', permissions: ['jobs.view'] },
-		{ category: 'OAuth Providers', scope: 'Platform', permissions: ['oauth_providers.view'] }
-	];
-
-	it('names the platform groups hidden from a tenant role', () => {
-		expect(getHiddenPlatformGroupNames(groups, 'Tenant')).toEqual(['Jobs', 'OAuth Providers']);
-	});
-
-	it('hides nothing from a platform role', () => {
-		expect(getHiddenPlatformGroupNames(groups, 'Platform')).toEqual([]);
 	});
 });
 

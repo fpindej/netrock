@@ -179,65 +179,32 @@ export function getDisplayedRolePermissions(
 	return grantsAllPermissions ? permissionGroups.flatMap((group) => group.permissions) : selected;
 }
 
-/**
- * Whether a role or permission group has platform scope: decides the "Platform" badge and which
- * permission groups a role can be granted. Only the exact `Platform` value counts; any other value
- * reads as tenant scope, as on the server, so a role of unexpected scope is never offered platform
- * permissions.
- */
+/** Account administration accepts only explicitly platform-scoped roles and permissions. */
 export function isPlatformScope(scope: RoleScope): boolean {
 	return scope === 'Platform';
 }
 
-/**
- * The permission groups the role editor lists for a role. A tenant role can never be granted a
- * platform permission (the server answers `roles_platform_permission_not_assignable`), so the
- * platform groups are hidden for it; a platform role lists every group.
- */
+export function isPlatformScoped(item: { scope: RoleScope }): boolean {
+	return isPlatformScope(item.scope);
+}
+
+/** Only platform groups can supply grants for a platform role. */
 export function getAssignablePermissionGroups(
 	permissionGroups: PermissionGroup[],
 	roleScope: RoleScope
 ): PermissionGroup[] {
-	return isPlatformScope(roleScope)
-		? permissionGroups
-		: permissionGroups.filter((group) => !isPlatformScope(group.scope));
+	return isPlatformScope(roleScope) ? permissionGroups.filter(isPlatformScoped) : [];
 }
 
-/**
- * The permissions to send when saving a role: for a tenant role, the selection without any
- * permission of a platform group, which the server would reject. It removes platform permissions
- * instead of keeping only the listed ones, so even a save without the permission list (no groups,
- * which the editor does not offer) could never empty the role.
- */
+/** Limit both the saved selection and the expected grants to the platform catalog. */
 export function getRolePermissionsToSave(
 	selected: string[],
 	permissionGroups: PermissionGroup[],
 	roleScope: RoleScope
 ): string[] {
-	if (isPlatformScope(roleScope)) return selected;
-
-	const platformPermissions = new Set(
-		permissionGroups
-			.filter((group) => isPlatformScope(group.scope))
-			.flatMap((group) => group.permissions)
-	);
-	return selected.filter((permission) => !platformPermissions.has(permission));
-}
-
-// --- Role detail permissions (#603): hidden platform groups and held-permission locks ---
-
-/**
- * The names of the permission groups the editor hides for a role: the platform groups, for a
- * tenant role. Empty for a platform role, which lists every group.
- */
-export function getHiddenPlatformGroupNames(
-	permissionGroups: PermissionGroup[],
-	roleScope: RoleScope
-): string[] {
-	if (isPlatformScope(roleScope)) return [];
-	return permissionGroups
-		.filter((group) => isPlatformScope(group.scope))
-		.map((group) => group.category);
+	const groups = getAssignablePermissionGroups(permissionGroups, roleScope);
+	const permissions = new Set(groups.flatMap((group) => group.permissions));
+	return selected.filter((permission) => permissions.has(permission));
 }
 
 /**

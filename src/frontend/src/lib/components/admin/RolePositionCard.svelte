@@ -126,7 +126,7 @@
 					{@render moreLevels(m.admin_roles_positionMoreAbove())}
 				{/if}
 				{#each list.levels as level (level.key)}
-					<!-- The hidden lower levels sit above No authority, which always closes a tenant list. -->
+					<!-- The hidden lower levels sit above No authority, which always closes the list. -->
 					{#if level.noAuthority && list.moreBelow}
 						{@render moreLevels(m.admin_roles_positionMoreBelow())}
 					{/if}
@@ -193,9 +193,6 @@
 						{/if}
 					</li>
 				{/each}
-				{#if list.moreBelow && !list.levels.some((level) => level.noAuthority)}
-					{@render moreLevels(m.admin_roles_positionMoreBelow())}
-				{/if}
 			</ol>
 
 			<Alert.Root role="note" class="bg-muted/50">

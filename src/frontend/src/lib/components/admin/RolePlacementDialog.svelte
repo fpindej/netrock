@@ -7,7 +7,7 @@
 	import { CircleAlert, Loader2 } from '@lucide/svelte';
 	import { createCooldown, type Cooldown } from '#lib/state';
 	import type { AdminRole, RolePlacementOption } from '#lib/types';
-	import type { MovedRole } from '#lib/utils';
+	import { getPlatformPlacements, type MovedRole } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 	import {
 		getPlacementDialogLayout,
@@ -51,7 +51,7 @@
 
 	/** Shows freshly loaded places (`null` when they failed) and clears the choice. */
 	function showPlaces(loaded: RolePlacementOption[] | null) {
-		options = loaded;
+		options = loaded && getPlatformPlacements(loaded, roles);
 		loadFailed = loaded === null;
 		value = '';
 	}

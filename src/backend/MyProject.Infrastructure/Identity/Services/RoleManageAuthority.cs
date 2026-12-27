@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
@@ -28,8 +29,8 @@ internal enum RoleAuthorityFailure
 /// <param name="HeldByCaller">Whether the caller holds the role.</param>
 /// <param name="LockReason">The first reason the caller cannot manage the role, or <c>null</c> when they can.</param>
 /// <param name="MissingPermissions">
-/// The permissions the role grants that the caller does not hold, without the wildcard. Empty
-/// unless <paramref name="LockReason"/> is <see cref="RoleLockReason.PermissionsNotHeld"/>.
+/// The platform permissions the role grants that the caller does not hold, by name (never the
+/// wildcard). Empty unless <paramref name="LockReason"/> is <see cref="RoleLockReason.PermissionsNotHeld"/>.
 /// </param>
 internal sealed record RoleManageDecision(
     bool CanManage,
@@ -39,27 +40,65 @@ internal sealed record RoleManageDecision(
     IReadOnlyList<string> MissingPermissions);
 
 /// <summary>
-/// The single definition of the role authority rule, in two layers. Pure: it never queries, so
-/// callers resolve the caller's <see cref="UserAuthority"/> once and load the role's permissions
+/// The single definition of the platform role authority rule, in two layers. Pure: it never
+/// queries, so callers resolve the caller's platform <see cref="UserAuthority"/> once
+/// (<c>IRoleAuthorityResolver.ResolvePlatformAsync</c>) and load the role's permissions
 /// (<see cref="RolePermissionPolicy.EffectiveForAuthority"/>) once.
 /// <para>
 /// <see cref="EvaluateAuthority"/> is the rule the role mutations enforce (through
 /// <c>RoleManagementService.CheckManageAuthority</c>): the caller's rank must be strictly above the
-/// role's rank, then the caller must hold every permission the role effectively grants.
+/// role's rank, then the caller must hold every permission the role requires
+/// (<see cref="RequiredPermissions"/>).
 /// </para>
 /// <para>
 /// <see cref="Evaluate"/> is the read layer behind the role list and the role detail. It adds the
-/// <c>roles.manage</c> permission that every role mutation endpoint requires, the description-only
-/// exemption for a held role, and the missing permissions. It never logs: only a refused mutation
-/// is worth a warning.
+/// <see cref="AppPermissions.PlatformRoles.Manage"/> permission that every role mutation endpoint
+/// requires, the description-only exemption for a held role, and the missing permissions. It never
+/// logs: only a refused mutation is worth a warning.
 /// </para>
 /// <para>
-/// Multitenancy seam: once roles are per tenant, the caller authority passed in is the active
-/// tenant's, and this rule needs no change.
+/// Platform only: what a role requires is counted in platform permissions by name, and a value outside
+/// the platform catalog grants nothing on a platform request, so it is never required. Fail closed for
+/// a platform-operator role: it requires the wildcard, which no caller resolved by name ever holds,
+/// because the role grants more than every named platform permission (operator status, and every
+/// permission added later). Such a role is never manageable through the API, whatever the caller's
+/// rank or grants; only a description-only edit of a held role stays open.
 /// </para>
 /// </summary>
 internal static class RoleManageAuthority
 {
+    private static readonly FrozenSet<string> PlatformPermissions =
+        AppPermissions.Platform.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// What a caller must hold to manage a role: exactly the wildcard when the role grants it (a
+    /// platform-operator role, see the class remarks), otherwise the role's effective permissions that
+    /// are platform-scope, in catalog order. Values outside the platform catalog are dropped.
+    /// </summary>
+    /// <param name="roleEffectivePermissions">
+    /// The permissions the role grants for authority decisions
+    /// (<see cref="RolePermissionPolicy.EffectiveForAuthority"/>).
+    /// </param>
+    /// <returns>The wildcard alone, or the distinct platform permissions the role requires of a caller.</returns>
+    public static IReadOnlyList<string> RequiredPermissions(IReadOnlyCollection<string> roleEffectivePermissions)
+    {
+        if (roleEffectivePermissions.Contains(AppPermissions.Wildcard, StringComparer.Ordinal))
+        {
+            return [AppPermissions.Wildcard];
+        }
+
+        var granted = roleEffectivePermissions.ToHashSet(StringComparer.Ordinal);
+        return AppPermissions.Platform.Where(granted.Contains).ToList();
+    }
+
+    /// <summary>
+    /// Whether a permission can be granted to, or reported on, a platform role.
+    /// </summary>
+    /// <param name="permission">The permission value.</param>
+    /// <returns><c>true</c> for a defined platform-scope permission.</returns>
+    public static bool IsPlatformPermission(string permission)
+        => PlatformPermissions.Contains(permission);
+
     /// <summary>
     /// Whether the caller is assigned the role, matched by role id. A held role is exempt from the
     /// authority rule for a description-only edit.
@@ -93,7 +132,7 @@ internal static class RoleManageAuthority
             return RoleAuthorityFailure.RankEqualsCaller;
         }
 
-        return PermissionEvaluator.HoldsAll(caller.Permissions, roleEffectivePermissions)
+        return PermissionEvaluator.HoldsAll(caller.Permissions, RequiredPermissions(roleEffectivePermissions))
             ? null
             : RoleAuthorityFailure.PermissionsNotHeld;
     }
@@ -125,10 +164,10 @@ internal static class RoleManageAuthority
         };
 
         // Listed only for an unheld-permission lock, because it explains that lock; the role's full
-        // permission set is already in its permissions. The wildcard is never listed: a role that
-        // grants it is reported with the reason and an empty list.
+        // permission set is already in its permissions. The wildcard is never listed: an operator
+        // role is reported with the reason and an empty list.
         IReadOnlyList<string> missingPermissions = lockReason == RoleLockReason.PermissionsNotHeld
-            ? roleEffectivePermissions
+            ? RequiredPermissions(roleEffectivePermissions)
                 .Where(permission => permission != AppPermissions.Wildcard
                                      && !PermissionEvaluator.HoldsAll(caller.Permissions, [permission]))
                 .ToList()
