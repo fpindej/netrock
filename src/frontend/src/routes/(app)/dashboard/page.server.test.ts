@@ -19,7 +19,7 @@ function inbox(fetch: typeof globalThis.fetch, emailConfirmed = true) {
 	);
 }
 it('loads the signed-in inbox without taking a workspace selector', async () => {
-	const fetch = vi.fn(async (_request: RequestInfo | URL) => Response.json([offer]));
+	const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json([offer]));
 	expect(await inbox(fetch, false)).toEqual({ ownerOffers: [] });
 	expect(fetch).not.toHaveBeenCalled();
 	expect(await inbox(fetch)).toEqual({ ownerOffers: [offer] });
@@ -30,6 +30,7 @@ it('loads the signed-in inbox without taking a workspace selector', async () => 
 it('keeps Home available on an outage or ambiguous offer', async () => {
 	for (const data of [
 		[offer, offer],
+		[null],
 		[{ ...offer, id: '../wrong' }],
 		[{ ...offer, expiresAt: 'unknown' }],
 		null
