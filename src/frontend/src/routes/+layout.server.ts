@@ -15,6 +15,6 @@ export const load: LayoutServerLoad = async ({ locals, fetch, url, cookies }) =>
 		backendError,
 		hadSession,
 		locale: locals.locale,
-		apiUrl: dev ? SERVER_CONFIG.API_URL : undefined
+		apiUrl: dev ? URL.parse(SERVER_CONFIG.API_URL)?.origin : undefined
 	};
 };

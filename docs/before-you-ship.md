@@ -52,7 +52,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 | JWT secret | `Authentication__Jwt__Key` | API | 64+ random chars: `openssl rand -base64 64` |
 | OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars, generated separately with `openssl rand -base64 32`. Required even before configuring a provider |
 | CORS origins | `Cors__AllowedOrigins__0` (`__1`, ... for more) | API | Your production domain |
-| Internal API origin | `API_URL` | Frontend | The API base URL reachable from the frontend container. Set it explicitly and use a trusted destination. The server forwards session credentials here. |
+| Internal API origin | `API_URL` | Frontend | The API base URL reachable from the frontend container. Use a trusted HTTP(S) base URL without credentials, query or fragment. The server forwards session credentials here. Use HTTPS across trust boundaries. |
 | Frontend origin | `ORIGIN=https://your-domain.com` | Frontend | Public origin for SvelteKit URLs and its CSRF check, read at runtime. One hostname per deployment: redirect others (for example `www`) to it, or use `PROTOCOL_HEADER`/`HOST_HEADER` behind a trusted proxy ([Troubleshooting](troubleshooting.md#sveltekit-csrf-errors-in-production-403-cross-site-post-form-submissions-are-forbidden)) |
 | Links in emails | `Email__FrontendBaseUrl` | API | Your domain, for verification and reset links |
 | Email delivery | `Email__Enabled=true`, `Email__Smtp__*` | API | Off by default outside Development ([Email](#email)) |
@@ -91,7 +91,7 @@ The published manifest expects external storage. Before switching, preserve the 
 |---|---|
 | `storage-endpoint`, `storage-bucket` | API storage endpoint and bucket |
 | `storage-access-key`, `storage-secret-key` | API credentials supplied through your deployment secret store |
-| `api-url` | Frontend server's `API_URL`. Use the API's reachable origin without a trailing slash. |
+| `api-url` | Frontend server's `API_URL`. Use the trusted HTTP(S) base URL described above. The proxy trims trailing slashes. |
 
 If your provider requires a region, add `FileStorage__Region` to the API service environment in your deployment configuration or in the AppHost publish branch.
 
