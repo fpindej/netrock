@@ -12,7 +12,7 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// the mutation passes the authority it resolved inside its own transaction attempt, after locking the
 /// caller's account row, so a retry never decides on an authority read by an earlier attempt.
 /// </summary>
-internal class PermissionEscalationGuard
+internal static class PermissionEscalationGuard
 {
     /// <summary>
     /// Verifies that <paramref name="caller"/> holds every permission in <paramref name="requiredPermissions"/>.
@@ -22,7 +22,7 @@ internal class PermissionEscalationGuard
     /// <param name="caller">The caller's platform authority, resolved in the current transaction attempt.</param>
     /// <param name="requiredPermissions">The permissions being granted.</param>
     /// <param name="failureError">The error returned when the caller does not hold all permissions.</param>
-    public Result EnsureCallerHoldsAll(UserAuthority caller, IReadOnlyCollection<string> requiredPermissions,
+    public static Result EnsureCallerHoldsAll(UserAuthority caller, IReadOnlyCollection<string> requiredPermissions,
         Error failureError)
         => requiredPermissions.Count == 0 || PermissionEvaluator.HoldsAll(caller.Permissions, requiredPermissions)
             ? Result.Success()

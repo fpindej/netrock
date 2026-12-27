@@ -5,7 +5,6 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MyProject.Application.Features.Admin.Dtos;
-using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
@@ -384,7 +383,6 @@ public class RolePlacementParityTests : IDisposable
                 new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(_dbContext),
                 [new RoleValidator<ApplicationRole>()], new UpperInvariantLookupNormalizer(),
                 new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance),
-            _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(),
+            _dbContext, Substitute.For<HybridCache>(),
             new RoleAuthorityResolver(_dbContext), TimeProvider.System, Substitute.For<ILogger<RoleManagementService>>());
 }

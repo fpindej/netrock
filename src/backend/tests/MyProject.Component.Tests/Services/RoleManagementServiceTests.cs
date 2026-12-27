@@ -4,14 +4,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Caching.Hybrid;
-using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Caching.Constants;
 using MyProject.Application.Features.Admin.Dtos;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
-using MyProject.Infrastructure.Features.Audit.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
@@ -38,7 +36,6 @@ public class RoleManagementServiceTests : IDisposable
     private readonly ConcurrentUserWriteInterceptor _concurrentUserWrites = new();
     private readonly RoleManager<ApplicationRole> _roleManager;
     private readonly HybridCache _hybridCache;
-    private readonly IAuditService _auditService;
     private readonly MyProjectDbContext _dbContext;
     private readonly RoleManagementService _sut;
 
@@ -47,8 +44,8 @@ public class RoleManagementServiceTests : IDisposable
         _roleManager = IdentityMockHelpers.CreateMockRoleManager();
         _hybridCache = Substitute.For<HybridCache>();
         _dbContext = TestDbContextFactory.Create(_databaseName, _databaseRoot, _concurrentUserWrites);
-        _auditService = Substitute.For<IAuditService>();
-        _sut = CreateService(_auditService);
+        _sut = new RoleManagementService(_roleManager, _dbContext, _hybridCache,
+            new RoleAuthorityResolver(_dbContext), TimeProvider.System, _logger);
 
         // Every role mutation requires the caller to hold platform.roles.manage. A rank-0 role grants it
         // without adding hierarchy authority, so each test sets the caller's rank and other grants itself.
@@ -62,17 +59,6 @@ public class RoleManagementServiceTests : IDisposable
     private readonly Guid _callerId = Guid.NewGuid();
 
     private readonly CapturingLogger<RoleManagementService> _logger = new();
-
-    /// <summary>
-    /// Creates the service over the shared role manager, context, cache and logger, recording audit
-    /// events through <paramref name="auditService"/>; the caller's platform authority is resolved
-    /// from the shared context.
-    /// </summary>
-    private RoleManagementService CreateService(IAuditService auditService)
-        => new(
-            _roleManager, _dbContext, _hybridCache, auditService,
-            new PermissionEscalationGuard(),
-            new RoleAuthorityResolver(_dbContext), TimeProvider.System, _logger);
 
     /// <summary>Assigns the caller a custom platform role named Admin (rank 200) with the given permissions.</summary>
     private ApplicationRole SeedCallerAsAdmin(params string[] permissions)
@@ -215,29 +201,20 @@ public class RoleManagementServiceTests : IDisposable
         await _hybridCache.DidNotReceive().RemoveAsync(CacheKeys.User(userId), Arg.Any<CancellationToken>());
     }
 
-    /// <summary>
-    /// Asserts that nothing was audited: no event logged after a commit and none committed with a
-    /// permission or placement change.
-    /// </summary>
-    private async Task AssertNotAudited()
-    {
-        await _auditService.DidNotReceive().LogAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<string?>(),
-            Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
-        Assert.Empty(Read(c => c.AuditEvents.AsNoTracking().ToList()));
-    }
+    /// <summary>Asserts that nothing was audited: no event committed with any role change.</summary>
+    private void AssertNotAudited() => Assert.Empty(Read(c => c.AuditEvents.AsNoTracking().ToList()));
 
     /// <summary>
-    /// Asserts the one audit event committed with a permission change: the caller as the actor, the role
-    /// as the target and the exact metadata JSON. Nothing is logged after the commit.
+    /// Asserts the one audit event committed with a role change: the caller as the actor, the role as the
+    /// target and the exact metadata JSON (the role name under <c>role</c>, which the frontend renders as
+    /// "Role: X").
     /// </summary>
-    private async Task AssertCommittedAuditByCaller(string action, Guid roleId, string expectedMetadata)
+    private void AssertCommittedAuditByCaller(string action, Guid roleId, string expectedMetadata)
     {
         var auditEvent = Assert.Single(Read(c => c.AuditEvents.AsNoTracking().ToList()));
         Assert.Equal((action, _callerId, AuditTargetTypes.Role, roleId, expectedMetadata),
             (auditEvent.Action, auditEvent.UserId, auditEvent.TargetEntityType, auditEvent.TargetEntityId,
                 auditEvent.Metadata));
-        await _auditService.DidNotReceive().LogAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<string?>(),
-            Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -248,19 +225,6 @@ public class RoleManagementServiceTests : IDisposable
         _dbContext.Roles.Remove(_roleManagerGrant);
         _dbContext.SaveChanges();
     }
-
-    /// <summary>
-    /// Asserts one audit event for the role, recorded with the caller as the actor and the exact
-    /// metadata JSON (the role name under <c>role</c>, which the frontend renders as "Role: X").
-    /// </summary>
-    private Task AssertAuditedByCaller(string action, Guid roleId, string expectedMetadata)
-        => _auditService.Received(1).LogAsync(
-            action,
-            userId: _callerId,
-            targetEntityType: AuditTargetTypes.Role,
-            targetEntityId: roleId,
-            metadata: expectedMetadata,
-            ct: Arg.Any<CancellationToken>());
 
     public void Dispose()
     {
@@ -280,7 +244,7 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.CreateRoleAsync(input, _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"CustomRole","authorityScope":"platform"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"CustomRole","authorityScope":"platform"}""");
         // The audit event keeps the requested name; the application log identifies the role by ID
         AssertLogged(LogLevel.Information, result.Value.ToString());
         AssertNotLogged("CustomRole");
@@ -362,7 +326,7 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.Equal("NewName", role.Name);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id,
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id,
             """{"role":"NewName","previousName":"CustomRole","authorityScope":"platform"}""");
     }
 
@@ -409,7 +373,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal("New description", adminRole.Description);
         // An API client may resend the unchanged name (the frontend editor sends null when the
         // name is read-only); an unchanged name is not a rename, so no previousName is recorded
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, adminRole.Id, """{"role":"Admin","authorityScope":"platform"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, adminRole.Id, """{"role":"Admin","authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -424,7 +388,7 @@ public class RoleManagementServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.Equal("Platform operators", superuserRole.Description);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, superuserRole.Id, """{"role":"Superuser","authorityScope":"platform"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, superuserRole.Id, """{"role":"Superuser","authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -573,7 +537,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.True(result.IsSuccess);
         await _roleManager.Received(1).CreateAsync(Arg.Is<ApplicationRole>(r =>
             r.Name == "Support" && r.Rank == 150 && r.Scope == RoleScope.Platform));
-        await AssertAuditedByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"Support","rank":150,"authorityScope":"platform"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminCreateRole, result.Value, """{"role":"Support","rank":150,"authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -601,7 +565,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
         Assert.Equal(ErrorType.Validation, result.ErrorType);
         await _roleManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Theory]
@@ -663,7 +627,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.True(result.IsSuccess);
         Assert.Equal(150, role.Rank);
         await _roleManager.Received(1).UpdateAsync(role);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id,
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id,
             """{"role":"Support","rank":150,"previousRank":0,"authorityScope":"platform"}""");
     }
 
@@ -678,7 +642,7 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.UpdateRoleAsync(role.Id, new UpdateRoleInput("Helpdesk", null, 50), _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id,
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id,
             """{"role":"Helpdesk","previousName":"Support","rank":50,"previousRank":150,"authorityScope":"platform"}""");
     }
 
@@ -692,7 +656,7 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.UpdateRoleAsync(role.Id, new UpdateRoleInput(null, "Support desk", 150), _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminUpdateRole, role.Id, """{"role":"Support","authorityScope":"platform"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminUpdateRole, role.Id, """{"role":"Support","authorityScope":"platform"}""");
     }
 
     [Theory]
@@ -708,7 +672,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
         Assert.Equal(0, role.Rank);
         await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]
@@ -761,7 +725,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.RankInsufficient, result.Error);
         Assert.Equal(150, support.Rank);
         await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     /// <summary>Persists a user with the given email verification state, assigned the role.</summary>
@@ -788,7 +752,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorType.Validation, result.ErrorType);
         Assert.Equal(0, role.Rank);
         await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]
@@ -919,7 +883,7 @@ public class RoleManagementServiceTests : IDisposable
         var result = await _sut.DeleteRoleAsync(role.Id, _callerId);
 
         Assert.True(result.IsSuccess);
-        await AssertAuditedByCaller(AuditActions.AdminDeleteRole, role.Id, """{"role":"CustomRole","authorityScope":"platform"}""");
+        AssertCommittedAuditByCaller(AuditActions.AdminDeleteRole, role.Id, """{"role":"CustomRole","authorityScope":"platform"}""");
     }
 
     [Fact]
@@ -963,7 +927,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.RoleNotFound, result.Error);
         Assert.Equal(ErrorType.NotFound, result.ErrorType);
         await _roleManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationRole>());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]
@@ -1030,71 +994,61 @@ public class RoleManagementServiceTests : IDisposable
         await _roleManager.DidNotReceive().UpdateAsync(Arg.Any<ApplicationRole>());
         await _roleManager.DidNotReceive().DeleteAsync(Arg.Any<ApplicationRole>());
         Assert.Empty(StoredPermissionsOf(role.Id));
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     #endregion
 
-    #region Request aborted after the commit
+    #region Request aborted before the commit
 
     [Fact]
-    public async Task CreateRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    public async Task CreateRole_RequestAbortedBeforeTheCommit_CommitsNoAuditEvent()
     {
         using var request = new CancellationTokenSource();
-        _roleManager.CreateAsync(Arg.Any<ApplicationRole>()).Returns(_ => CommitThenAbort(request));
+        _roleManager.CreateAsync(Arg.Any<ApplicationRole>()).Returns(_ => AbortAfterTheStoreSave(request));
 
-        var result = await CreateServiceWithRealAudit()
-            .CreateRoleAsync(new CreateRoleInput("CustomRole", null, 0), _callerId, request.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _sut.CreateRoleAsync(new CreateRoleInput("CustomRole", null, 0), _callerId, request.Token));
 
-        Assert.True(result.IsSuccess);
-        AssertPersistedAuditEvent(AuditActions.AdminCreateRole, result.Value);
+        AssertNotAudited();
     }
 
     [Fact]
-    public async Task UpdateRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
-    {
-        SeedCallerAsAdmin();
-        var role = SetupCustomRole();
-        using var request = new CancellationTokenSource();
-        _roleManager.UpdateAsync(role).Returns(_ => CommitThenAbort(request));
-
-        var result = await CreateServiceWithRealAudit()
-            .UpdateRoleAsync(role.Id, new UpdateRoleInput(null, "New description", null), _callerId, request.Token);
-
-        Assert.True(result.IsSuccess);
-        AssertPersistedAuditEvent(AuditActions.AdminUpdateRole, role.Id);
-    }
-
-    [Fact]
-    public async Task DeleteRole_RequestAbortedAfterCommit_StillPersistsAuditEvent()
+    public async Task UpdateRole_RequestAbortedBeforeTheCommit_CommitsNoAuditEvent()
     {
         SeedCallerAsAdmin();
         var role = SetupCustomRole();
         using var request = new CancellationTokenSource();
-        _roleManager.DeleteAsync(role).Returns(_ => CommitThenAbort(request));
+        _roleManager.UpdateAsync(role).Returns(_ => AbortAfterTheStoreSave(request));
 
-        var result = await CreateServiceWithRealAudit().DeleteRoleAsync(role.Id, _callerId, request.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _sut.UpdateRoleAsync(role.Id,
+            new UpdateRoleInput(null, "New description", null), _callerId, request.Token));
 
-        Assert.True(result.IsSuccess);
-        AssertPersistedAuditEvent(AuditActions.AdminDeleteRole, role.Id);
+        AssertNotAudited();
     }
 
-    private static IdentityResult CommitThenAbort(CancellationTokenSource request)
+    [Fact]
+    public async Task DeleteRole_RequestAbortedBeforeTheCommit_CommitsNoAuditEvent()
+    {
+        SeedCallerAsAdmin();
+        var role = SetupCustomRole();
+        using var request = new CancellationTokenSource();
+        _roleManager.DeleteAsync(role).Returns(_ => AbortAfterTheStoreSave(request));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _sut.DeleteRoleAsync(role.Id, _callerId, request.Token));
+
+        AssertNotAudited();
+    }
+
+    /// <summary>
+    /// The store's save succeeds inside the attempt's transaction and the client disconnects before the
+    /// commit: the event staged with the change must not be saved on its own.
+    /// </summary>
+    private static IdentityResult AbortAfterTheStoreSave(CancellationTokenSource request)
     {
         request.Cancel();
         return IdentityResult.Success;
-    }
-
-    /// <summary>Creates the service with the real audit service, which leaves a cancelled event unsaved.</summary>
-    private RoleManagementService CreateServiceWithRealAudit() =>
-        CreateService(new AuditService(_dbContext, new FakeTimeProvider(), Substitute.For<ILogger<AuditService>>()));
-
-    private void AssertPersistedAuditEvent(string action, Guid roleId)
-    {
-        var auditEvent = Assert.Single(Read(c => c.AuditEvents.AsNoTracking().ToList()));
-        Assert.Equal(action, auditEvent.Action);
-        Assert.Equal(_callerId, auditEvent.UserId);
-        Assert.Equal(roleId, auditEvent.TargetEntityId);
     }
 
     #endregion
@@ -1130,7 +1084,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ReadUser(holderId).SecurityStamp, stampAtEviction);
         Assert.False(_dbContext.ChangeTracker.HasChanges());
         // The new permission set is recorded distinct and in ordinal order
-        await AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
+        AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
             """{"role":"CustomRole","permissions":["platform.users.manage","platform.users.view"],"authorityScope":"platform"}""");
         // The application log identifies the role by ID and counts the distinct permissions
         AssertLogged(LogLevel.Information, $"'{role.Id}': 2 permission(s)");
@@ -1142,20 +1096,15 @@ public class RoleManagementServiceTests : IDisposable
     public async Task SetPermissions_RequestAbortedAfterCommit_StillPersistsAuditEvent()
     {
         // The client disconnects after the commit, while the holders' cache entries are evicted.
-        // The real audit service leaves an event whose save was cancelled pending, and nothing saves
-        // the context afterwards, so the committed change keeps its audit event only if it is
-        // recorded without the request's token
+        // The audit event committed with the change, so the disconnect cannot drop it
         SeedCallerAsAdmin(AppPermissions.PlatformUsers.View, AppPermissions.PlatformUsers.Manage);
         var role = SetupCustomRole(AppPermissions.PlatformUsers.View);
         var holderId = AddUser(role.Id);
         using var requestAborted = new CancellationTokenSource();
         _hybridCache.When(h => h.RemoveAsync(CacheKeys.SecurityStamp(holderId), Arg.Any<CancellationToken>()))
             .Do(_ => requestAborted.Cancel());
-        var sut = CreateService(new AuditService(_dbContext,
-            new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 8, 0, 0, TimeSpan.Zero)),
-            Substitute.For<ILogger<AuditService>>()));
 
-        var result = await sut.SetRolePermissionsAsync(role.Id,
+        var result = await _sut.SetRolePermissionsAsync(role.Id,
             new SetRolePermissionsInput([AppPermissions.PlatformUsers.Manage]), _callerId, requestAborted.Token);
 
         Assert.True(result.IsSuccess);
@@ -1191,7 +1140,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(1, ReadUser(holderId).AccessFailedCount);
         AssertRotated(holderId);
         await AssertEvicted(holderId);
-        await AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
+        AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
             """{"role":"CustomRole","permissions":["platform.users.manage"],"authorityScope":"platform"}""");
     }
 
@@ -1273,7 +1222,7 @@ public class RoleManagementServiceTests : IDisposable
             await AssertEvicted(holderId);
         }
 
-        await AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
+        AssertCommittedAuditByCaller(AuditActions.AdminSetRolePermissions, role.Id,
             """{"role":"CustomRole","permissions":["platform.users.manage"],"authorityScope":"platform"}""");
     }
 
@@ -1299,7 +1248,7 @@ public class RoleManagementServiceTests : IDisposable
         AssertNotRotated(holderId);
         await AssertNotEvicted(holderId);
         Assert.False(_dbContext.ChangeTracker.HasChanges());
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]
@@ -1349,7 +1298,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorType.NotFound, result.ErrorType);
         Assert.Equal([AppPermissions.Users.View], StoredPermissionsOf(role.Id));
         Assert.Equal(stamp, Read(c => c.Roles.AsNoTracking().Single(r => r.Id == role.Id).ConcurrencyStamp));
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Theory]
@@ -1369,7 +1318,7 @@ public class RoleManagementServiceTests : IDisposable
         Assert.Equal(ErrorMessages.Roles.InvalidPermission, result.Error);
         Assert.Equal(ErrorType.Validation, result.ErrorType);
         Assert.Empty(StoredPermissionsOf(role.Id));
-        await AssertNotAudited();
+        AssertNotAudited();
     }
 
     [Fact]

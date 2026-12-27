@@ -544,8 +544,7 @@ public class PlatformRoleAuthorityParityTests : IDisposable
         new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance);
 
     private RoleManagementService CreateService() =>
-        new(CreateRoleManager(), _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(),
+        new(CreateRoleManager(), _dbContext, Substitute.For<HybridCache>(),
             new RoleAuthorityResolver(_dbContext), TimeProvider.System, Substitute.For<ILogger<RoleManagementService>>());
 
     private AdminService CreateAdminService()

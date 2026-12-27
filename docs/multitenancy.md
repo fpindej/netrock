@@ -59,14 +59,14 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 | Capability | Where | What it does today |
 |---|---|---|
 | Workspace authority | `WorkspaceAuthorityReader` | Binds or checks the PostgreSQL workspace scope, then checks owner availability and loads the active membership and its roles in one query. |
-| Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. The authority endpoint is read-only. Provisioning and activation are still gated. |
+| Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. The authority endpoint is read-only. Operator nomination and verified acceptance activate a pending workspace. |
 | Platform authority by role ID | `IRoleAuthorityResolver` | Resolves only platform roles and grants for the account API, hierarchy checks and global administration. Tokens carry no authority |
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Deleting, demoting or administratively locking an operator must leave an operator with confirmed email, no pending invitation and no administrative lock. Temporary failed-login throttling does not affect eligibility. See [upgrade requirements](before-you-ship.md). |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
 | Role and permission scope | `RoleScope`, `[PermissionScope]` | Every role and permission category is `Tenant` or `Platform` (`jobs.*`, `oauth_providers.*`, `audit.*` and `assistant_settings.*` are platform); a tenant role never grants a platform permission |
-| Admin navigation split | `adminRoutes` in `#lib/config/routes.ts` | Administration (users, roles) and Platform (jobs, OAuth providers, audit log) sections, by the scope of each page's gating permission |
-| Rankable custom roles | `RoleRankRules`, `RoleManagementService` | An admin can place a custom role below their own level and every platform role, such as a "Support" role above `User` but below `Admin` |
+| Admin navigation split | `adminRoutes` in `#lib/config/routes.ts` | Both Administration and Platform pages require platform grants. Workspace roles and members have separate routes |
+| Rankable custom roles | `RoleRankRules`, `RoleManagementService` | A platform role manager can place a custom platform role below their own rank and the operator ceiling. Legacy `User` and `Admin` roles contribute no platform rank |
 | Actor tags on logs | Request and recurring job logs | `ActorScope` (`user`, `anonymous` or `system`) and, when authenticated, `UserId`, never an email or username; the tenant id joins them later ([PII Compliance](security.md#pii-compliance)) |
 
 ## Roadmap
@@ -161,7 +161,7 @@ Users affected by step 1 or 3 get one 401 (`auth_not_authenticated`); their refr
 
 ### API Consumers
 
-For the upcoming workspace release, review the [planned breaking changes](tenant-boundaries.md#changes-clients-must-plan-for) to JWTs, `/api/users/me` and administrator operations before upgrading. The table below describes the earlier authority changes.
+For v3.0.0, review the [breaking changes](tenant-boundaries.md#changes-clients-must-plan-for) to JWTs, `/api/users/me` and administrator operations before upgrading. The table below records historical changes for projects upgrading from v1.3.0. The v3.0.0 scope rules supersede those examples.
 
 
 | Change | Endpoint or field | Kind | Code and status |

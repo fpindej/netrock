@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -117,9 +118,8 @@ public class RoleManagementServicePostgresTests
             });
 
         var cache = Substitute.For<HybridCache>();
-        var audit = Substitute.For<IAuditService>();
         await using var context = database.CreateContext(competingWrite);
-        var refused = await ReplaceAsync(context, role.Id, callerId, AppPermissions.PlatformUsers.View, cache, audit);
+        var refused = await ReplaceAsync(context, role.Id, callerId, AppPermissions.PlatformUsers.View, cache);
 
         Assert.True(competingWrite.Ran);
         Assert.Equal(loss switch
@@ -128,9 +128,9 @@ public class RoleManagementServicePostgresTests
             AuthorityLoss.GrantRevoked => ErrorMessages.Roles.CannotGrantUnheldPermission,
             _ => ErrorMessages.Auth.InsufficientPermissions
         }, refused.Error);
-        Assert.Empty(audit.ReceivedCalls());
         Assert.Empty(cache.ReceivedCalls());
         await using var verify = database.CreateContext();
+        Assert.False(await verify.AuditEvents.AnyAsync(e => e.Action == AuditActions.AdminSetRolePermissions));
         Assert.False(await verify.RoleClaims.AnyAsync(c => c.RoleId == role.Id));
         Assert.Equal(holder.SecurityStamp, (await verify.Users.SingleAsync(u => u.Id == holder.Id)).SecurityStamp);
     }
@@ -339,15 +339,14 @@ public class RoleManagementServicePostgresTests
             });
 
         var cache = Substitute.For<HybridCache>();
-        var audit = Substitute.For<IAuditService>();
         await using var context = database.CreateContext(competingWrite);
-        var refused = await ReplaceAsync(context, role.Id, callerId, AppPermissions.PlatformUsers.View, cache, audit);
+        var refused = await ReplaceAsync(context, role.Id, callerId, AppPermissions.PlatformUsers.View, cache);
 
         Assert.True(competingWrite.Ran);
         Assert.Equal((ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden), (refused.Error, refused.ErrorType));
-        Assert.Empty(audit.ReceivedCalls());
         Assert.Empty(cache.ReceivedCalls());
         await using var verify = database.CreateContext();
+        Assert.False(await verify.AuditEvents.AnyAsync(e => e.Action == AuditActions.AdminSetRolePermissions));
         Assert.False(await verify.RoleClaims.AnyAsync(c => c.RoleId == role.Id));
         Assert.Equal(holder.SecurityStamp, (await verify.Users.SingleAsync(u => u.Id == holder.Id)).SecurityStamp);
         Assert.False(await verify.AuditEvents.AnyAsync(e => e.Action == AuditActions.AdminSetRolePermissions));
@@ -559,12 +558,10 @@ public class RoleManagementServicePostgresTests
         }
 
         // Serializable: the attempt's snapshot predates the lock, so the gate fails it and the retry reads the lock
-        var audit = Substitute.For<IAuditService>();
         var refused = await LockCallerWhileWaitingAsync(database, callerId, async context =>
-            await ReplaceAsync(context, role.Id, callerId, AppPermissions.PlatformUsers.View, audit: audit));
+            await ReplaceAsync(context, role.Id, callerId, AppPermissions.PlatformUsers.View));
 
         Assert.Equal((ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden), (refused.Error, refused.ErrorType));
-        Assert.Empty(audit.ReceivedCalls());
         await using var verify = database.CreateContext();
         Assert.False(await verify.RoleClaims.AnyAsync(c => c.RoleId == role.Id));
         Assert.False(await verify.AuditEvents.AnyAsync(e => e.Action == AuditActions.AdminSetRolePermissions));
@@ -584,14 +581,13 @@ public class RoleManagementServicePostgresTests
         }
 
         // Read committed: every statement after the gate's wait reads the committed lock
-        var audit = Substitute.For<IAuditService>();
         var refused = await LockCallerWhileWaitingAsync(database, callerId,
-            async context => await CreateService(context, audit: audit).DeleteRoleAsync(role.Id, callerId));
+            async context => await CreateService(context).DeleteRoleAsync(role.Id, callerId));
 
         Assert.Equal((ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden), (refused.Error, refused.ErrorType));
-        Assert.Empty(audit.ReceivedCalls());
         await using var verify = database.CreateContext();
         Assert.True(await verify.Roles.AnyAsync(r => r.Id == role.Id));
+        Assert.False(await verify.AuditEvents.AnyAsync(e => e.Action == AuditActions.AdminDeleteRole));
     }
 
     [PostgresFact]
@@ -664,6 +660,193 @@ public class RoleManagementServicePostgresTests
         Assert.Equal(("Support", (string?)null), (stored.Name, stored.Description));
     }
 
+    [PostgresFact]
+    public async Task CreateRole_CommitAcknowledgementLost_ReportsTheCreatedRoleWithOneAuditEvent()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var callerId = Guid.NewGuid();
+        await using (var seed = database.CreateContext())
+        {
+            seed.Users.Add(new ApplicationUser { Id = callerId, UserName = "admin" });
+            SeedPlatformCaller(seed, callerId, 200, AppPermissions.PlatformRoles.Manage);
+        }
+
+        // The commit succeeds but reports a dropped connection, and the caller is locked right after it.
+        // Without the receipt, the retry would refuse the caller or find its own role holding the name.
+        var commitFailure = new FailFirstCommitAfterSuccessInterceptor(async () =>
+        {
+            await using var other = database.CreateContext();
+            AddAdministrativeLock(other, callerId);
+            await other.SaveChangesAsync();
+        });
+        await using var context = database.CreateContext(commitFailure);
+        var result = await CreateService(context).CreateRoleAsync(new CreateRoleInput("Auditor", null, 50), callerId);
+
+        Assert.True(commitFailure.Fired);
+        Assert.True(result.IsSuccess);
+        await using var verify = database.CreateContext();
+        var created = await verify.Roles.SingleAsync(r => r.Name == "Auditor");
+        Assert.Equal((created.Id, 50), (result.Value, created.Rank));
+        var auditEvent = await verify.AuditEvents.SingleAsync(e => e.Action == AuditActions.AdminCreateRole);
+        Assert.Equal((callerId, AuditTargetTypes.Role, created.Id),
+            (auditEvent.UserId, auditEvent.TargetEntityType, auditEvent.TargetEntityId));
+        AssertMetadata("""{"role":"Auditor","rank":50,"authorityScope":"platform"}""", auditEvent);
+    }
+
+    [PostgresFact]
+    public async Task UpdateRole_CommitAcknowledgementLost_ReportsTheUpdateWithItsPreviousNameAndRank()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var callerId = Guid.NewGuid();
+        var role = PlatformRole("Support", 0);
+        await using (var seed = database.CreateContext())
+        {
+            seed.Users.Add(new ApplicationUser { Id = callerId, UserName = "admin" });
+            seed.Roles.Add(role);
+            SeedPlatformCaller(seed, callerId, 200, AppPermissions.PlatformRoles.Manage);
+        }
+
+        // Without the receipt, the retry would see the new name and rank as unchanged and record neither
+        var commitFailure = new FailFirstCommitAfterSuccessInterceptor();
+        await using var context = database.CreateContext(commitFailure);
+        var result = await CreateService(context).UpdateRoleAsync(role.Id,
+            new UpdateRoleInput("Helpdesk", "After", 50), callerId);
+
+        Assert.True(commitFailure.Fired);
+        Assert.True(result.IsSuccess);
+        await using var verify = database.CreateContext();
+        var stored = await verify.Roles.SingleAsync(r => r.Id == role.Id);
+        Assert.Equal(("Helpdesk", "After", 50), (stored.Name, stored.Description, stored.Rank));
+        var auditEvent = await verify.AuditEvents.SingleAsync(e => e.Action == AuditActions.AdminUpdateRole);
+        Assert.Equal((callerId, role.Id), (auditEvent.UserId, auditEvent.TargetEntityId));
+        AssertMetadata(
+            """{"role":"Helpdesk","previousName":"Support","rank":50,"previousRank":0,"authorityScope":"platform"}""",
+            auditEvent);
+    }
+
+    [PostgresFact]
+    public async Task DeleteRole_CommitAcknowledgementLost_ReportsTheDeletionWithOneAuditEvent()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var callerId = Guid.NewGuid();
+        var role = PlatformRole("Support", 0);
+        await using (var seed = database.CreateContext())
+        {
+            seed.Users.Add(new ApplicationUser { Id = callerId, UserName = "admin" });
+            seed.Roles.Add(role);
+            SeedPlatformCaller(seed, callerId, 200, AppPermissions.PlatformRoles.Manage);
+        }
+
+        // Without the receipt, the retry would report the role it deleted as not found
+        var commitFailure = new FailFirstCommitAfterSuccessInterceptor();
+        await using var context = database.CreateContext(commitFailure);
+        var result = await CreateService(context).DeleteRoleAsync(role.Id, callerId);
+
+        Assert.True(commitFailure.Fired);
+        Assert.True(result.IsSuccess);
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.Roles.AnyAsync(r => r.Id == role.Id));
+        var auditEvent = await verify.AuditEvents.SingleAsync(e => e.Action == AuditActions.AdminDeleteRole);
+        Assert.Equal((callerId, role.Id), (auditEvent.UserId, auditEvent.TargetEntityId));
+        AssertMetadata("""{"role":"Support","authorityScope":"platform"}""", auditEvent);
+    }
+
+    [PostgresTheory]
+    [InlineData("Create")]
+    [InlineData("Update")]
+    [InlineData("Delete")]
+    public async Task RoleChange_RolledBackAtTheCommit_RetriesWithoutAReceiptAndCommitsOnce(string mutation)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var callerId = Guid.NewGuid();
+        var role = PlatformRole("Support", 0);
+        await using (var seed = database.CreateContext())
+        {
+            seed.Users.Add(new ApplicationUser { Id = callerId, UserName = "admin" });
+            seed.Roles.Add(role);
+            SeedPlatformCaller(seed, callerId, 200, AppPermissions.PlatformRoles.Manage);
+        }
+
+        // The first attempt staged its event and then really failed: no receipt was committed, so the retry
+        // must apply the change again from the rolled-back rows instead of reporting the first attempt
+        var droppedSave = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<AuditEvent>().Any(e => e.State == EntityState.Added),
+            () => throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException());
+        await using var context = database.CreateContext(droppedSave);
+        var service = CreateService(context);
+
+        var result = mutation switch
+        {
+            "Create" => (Result)await service.CreateRoleAsync(new CreateRoleInput("Auditor", null, 0), callerId),
+            "Update" => await service.UpdateRoleAsync(role.Id, new UpdateRoleInput("Helpdesk", "After", 50), callerId),
+            _ => await service.DeleteRoleAsync(role.Id, callerId)
+        };
+
+        Assert.True(droppedSave.Ran);
+        Assert.True(result.IsSuccess);
+        await using var verify = database.CreateContext();
+        var auditEvent = await verify.AuditEvents.SingleAsync(e => e.UserId == callerId);
+        switch (mutation)
+        {
+            case "Create":
+                var created = await verify.Roles.SingleAsync(r => r.Name == "Auditor");
+                Assert.Equal((created.Id, AuditActions.AdminCreateRole, created.Id),
+                    (((Result<Guid>)result).Value, auditEvent.Action, auditEvent.TargetEntityId));
+                break;
+            case "Update":
+                var updated = await verify.Roles.SingleAsync(r => r.Id == role.Id);
+                Assert.Equal(("Helpdesk", 50), (updated.Name, updated.Rank));
+                Assert.Equal((AuditActions.AdminUpdateRole, role.Id), (auditEvent.Action, auditEvent.TargetEntityId));
+                AssertMetadata(
+                    """{"role":"Helpdesk","previousName":"Support","rank":50,"previousRank":0,"authorityScope":"platform"}""",
+                    auditEvent);
+                break;
+            default:
+                Assert.False(await verify.Roles.AnyAsync(r => r.Id == role.Id));
+                Assert.Equal((AuditActions.AdminDeleteRole, role.Id), (auditEvent.Action, auditEvent.TargetEntityId));
+                break;
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData("Create")]
+    [InlineData("Update")]
+    [InlineData("Delete")]
+    public async Task RoleChange_AuditEventFailsToSave_RollsBackTheChange(string mutation)
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        var callerId = Guid.NewGuid();
+        var role = PlatformRole("Support", 0);
+        await using (var seed = database.CreateContext())
+        {
+            seed.Users.Add(new ApplicationUser { Id = callerId, UserName = "admin" });
+            seed.Roles.Add(role);
+            SeedPlatformCaller(seed, callerId, 200, AppPermissions.PlatformRoles.Manage);
+        }
+
+        // The store has already saved the role change inside the attempt's transaction when the event's save fails
+        var failingAudit = new RunOnceBeforeSaveInterceptor(
+            context => context.ChangeTracker.Entries<AuditEvent>().Any(e => e.State == EntityState.Added),
+            () => throw new InvalidOperationException("simulated audit write failure"));
+        await using var context = database.CreateContext(failingAudit);
+        var service = CreateService(context);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => _ = mutation switch
+        {
+            "Create" => (Result)await service.CreateRoleAsync(new CreateRoleInput("Auditor", null, 0), callerId),
+            "Update" => await service.UpdateRoleAsync(role.Id, new UpdateRoleInput("Helpdesk", "After", 50), callerId),
+            _ => await service.DeleteRoleAsync(role.Id, callerId)
+        });
+
+        Assert.True(failingAudit.Ran);
+        await using var verify = database.CreateContext();
+        Assert.False(await verify.Roles.AnyAsync(r => r.Name == "Auditor"));
+        var stored = await verify.Roles.SingleAsync(r => r.Id == role.Id);
+        Assert.Equal(("Support", (string?)null, 0, role.ConcurrencyStamp),
+            (stored.Name, stored.Description, stored.Rank, stored.ConcurrencyStamp));
+        Assert.False(await verify.AuditEvents.AnyAsync());
+    }
+
     /// <summary>
     /// Runs a role mutation while an administrative lock of the caller is in flight: a side transaction takes the
     /// caller's account row FOR UPDATE, records the lock and rewrites the row like <c>AdminService</c>, waits until
@@ -729,6 +912,14 @@ public class RoleManagementServicePostgresTests
         }
     }
 
+    /// <summary>
+    /// Asserts an event's metadata as JSON: the column is <c>jsonb</c>, which keeps the values but not the key order
+    /// or spacing of the serialized text.
+    /// </summary>
+    private static void AssertMetadata(string expected, AuditEvent auditEvent)
+        => Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(auditEvent.Metadata ?? "null")),
+            auditEvent.Metadata);
+
     /// <summary>Stages an administrative lock of the user with the audit receipt it references.</summary>
     private static void AddAdministrativeLock(MyProjectDbContext context, Guid userId)
     {
@@ -774,12 +965,12 @@ public class RoleManagementServicePostgresTests
     }
 
     private static async Task<Result> ReplaceAsync(MyProjectDbContext context, Guid roleId, Guid callerId,
-        string permission, HybridCache? cache = null, IAuditService? audit = null)
-        => await CreateService(context, cache, audit).SetRolePermissionsAsync(roleId,
+        string permission, HybridCache? cache = null)
+        => await CreateService(context, cache).SetRolePermissionsAsync(roleId,
             new SetRolePermissionsInput([permission], ExpectedPermissions: []), callerId);
 
     private static RoleManagementService CreateService(MyProjectDbContext context, HybridCache? cache = null,
-        IAuditService? audit = null, IRoleValidator<ApplicationRole>? validator = null)
+        IRoleValidator<ApplicationRole>? validator = null)
     {
         var manager = new RoleManager<ApplicationRole>(
             new RoleStore<ApplicationRole, MyProjectDbContext, Guid>(context),
@@ -787,7 +978,6 @@ public class RoleManagementServicePostgresTests
             new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance);
         var resolver = new RoleAuthorityResolver(context);
         return new RoleManagementService(manager, context, cache ?? Substitute.For<HybridCache>(),
-            audit ?? Substitute.For<IAuditService>(), new PermissionEscalationGuard(),
             resolver, TimeProvider.System, NullLogger<RoleManagementService>.Instance);
     }
 

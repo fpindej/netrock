@@ -300,7 +300,7 @@ public class RoleAuthorityParityTests : IDisposable
         var caller = CreateUser(callerSet);
         var authority = await new RoleAuthorityResolver(_dbContext).ResolvePlatformAsync(caller.Id);
 
-        var result = new PermissionEscalationGuard().EnsureCallerHoldsAll(authority, required,
+        var result = PermissionEscalationGuard.EnsureCallerHoldsAll(authority, required,
             ErrorMessages.Roles.CannotGrantUnheldPermission);
 
         Assert.Equal(allowed, result.IsSuccess);

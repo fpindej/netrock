@@ -415,6 +415,7 @@ On top of the [error code table](#authorization-error-codes):
 
 - **Description-only edits** of a role you hold skip the level and permission checks; renames and rank changes never do.
 - **A role at the lowest level** needs only `platform.roles.manage` to create, because it grants nothing.
+- **Role audit.** Platform role creation, edits, deletion, permission changes and placement commit their audit events with the change. A retry after a lost commit response verifies the event for this request, actor, action and role. A failed audit insert rolls back the change.
 - **Concurrent role changes.** An admin assignment writes the role's concurrency stamp with the grant. A change to rank or permissions after the checks forces the administrator to retry. This includes permission changes to built-in roles.
 - **Rank is never cached.** It is read from the database on every request and lives in no token, so a rank change rotates no stamps and applies on the next request.
 - **System roles** (`IsSystem`) cannot be deleted or renamed; the Superuser's permission set cannot be edited.
@@ -428,7 +429,7 @@ On top of the [error code table](#authorization-error-codes):
 `PUT /api/v1/admin/roles/{id}/position` (`platform.roles.manage`, `AdminMutations` rate limit) moves a custom role relative to a platform anchor; `GET /api/v1/admin/roles/{id}/placements` (`platform.roles.view`) lists the places.
 
 - **Same rule as the move.** Both go through the pure `RolePlacementCalculator`, so every `canPlace` and `lockReason` matches the move's outcome (`RolePlacementParityTests`). The moved role passes the same checks as a rank update (system role fixed, `RoleManageAuthority`, `RoleRankRules.FindViolation`, verified holders when raised).
-- **Making room.** The server shifts only whole levels whose every role the caller manages, below the caller's level and above the lowest (system, platform, lowest-level and unmanageable roles stay fixed), down first and up only if every raised role's holders are verified. A shift never reorders or merges levels: the order is re-checked on the catalog the attempt read, and every role the move writes is re-checked against its stored row before saving.
+- **Making room.** The server shifts only whole levels whose every role the caller manages, below the caller's level and above the lowest (system, lowest-level and unmanageable roles stay fixed), down first and up only if every raised role's holders are verified. A shift never reorders or merges levels: the order is re-checked on the catalog the attempt read, and every role the move writes is re-checked against its stored row before saving.
 - **One transaction.** The move runs in one serializable transaction with a single save that writes every changed role's concurrency stamp, so a concurrent assignment or re-rank of those roles conflicts; if the roles keep changing it fails with `roles_position_conflict` and nothing changes. Every changed role is audited, without PII.
 - **Known limitation.** A rank set by role create or update is not serializable and can interleave with a move; when it changes a role the move does not write, the two may end up on one level. Each change still passes every rule on its own, so no one gains authority they could not already grant.
 
@@ -439,7 +440,7 @@ Use the returned role ID in `PUT` or `DELETE /api/v1/admin/users/{id}/role-assig
 `GET /api/v1/admin/users/{id}/role-assignment` (`platform.users.view`) reports what the caller may do with one user's roles and account: the rank `relation`, both ranks, the caller's and the user's highest roles, `canManage`, `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`, `currentRoles` (`canRemove`, `lockReason`) and `assignableRoles` (`canAssign`, `lockReason`, `missingPermissions`).
 
 - **Same rule as the mutations.** Flags come from `UserAssignmentAuthority`, which the assign and remove endpoints enforce (`RoleAuthorityParityTests`).
-- **Caller's authority, server-side.** Every permission it reflects is the caller's, resolved in the current tenant scope, never read from token claims. An unresolved tenant scope fails closed: no roles, rank 0, everything locked.
+- **Caller's authority, server-side.** The server resolves platform permissions and rank from current account assignments. Workspace roles and token claims cannot grant account administration.
 - **Catalog visibility.** `platform.users.assign_roles` implies seeing the catalog's ids, names, ranks, scopes and system flags in `assignableRoles` (empty without it). `missingPermissions` names a role's permissions, so it is filled only for callers who also hold `platform.roles.view`; otherwise only the reason is reported.
 - **No PII.** No name, email or phone in the response.
 - **Lockout stays mutation-only.** `admin_last_role_holder` is never pre-checked, because a pre-check would race the serializable lockout guard.

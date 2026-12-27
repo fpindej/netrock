@@ -85,18 +85,18 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// </para>
 /// <para>
 /// Audit: every role event is a platform action, so its metadata ends with
-/// <c>authorityScope = platform</c> (<see cref="AuditAuthorityScopes.Platform"/>). Permission and
-/// placement events commit in the same transaction as the change, and a retry after a commit whose
-/// acknowledgement was lost finds the first event as a receipt and reports the committed change instead
-/// of applying it again. Create, update and delete events are logged right after their commit.
+/// <c>authorityScope = platform</c> (<see cref="AuditAuthorityScopes.Platform"/>). Every mutation's
+/// event commits in the same transaction as the change, so a change never commits without its event
+/// and a rolled-back attempt leaves none. The event's id is the request's receipt: a retry after a
+/// commit whose acknowledgement was lost finds the receipt of exactly that request (its id, action,
+/// actor and role) and reports the committed change, with the metadata of the attempt that committed,
+/// instead of applying it again or refusing it as a duplicate or a missing role.
 /// </para>
 /// </summary>
 internal class RoleManagementService(
     RoleManager<ApplicationRole> roleManager,
     MyProjectDbContext dbContext,
     HybridCache hybridCache,
-    IAuditService auditService,
-    PermissionEscalationGuard escalationGuard,
     IRoleAuthorityResolver roleAuthorityResolver,
     TimeProvider timeProvider,
     ILogger<RoleManagementService> logger) : IRoleManagementService
@@ -204,12 +204,29 @@ internal class RoleManagementService(
     public async Task<Result<Guid>> CreateRoleAsync(CreateRoleInput input, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
+        // The audit event commits with the role, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        Guid? attemptedRoleId = null;
+
         Result<Guid> created;
         try
         {
             created = await dbContext.CommitRoleChangeAsync(async () =>
             {
-                if (await AuthorizeCallerAsync(callerUserId, cancellationToken) is not { } caller)
+                // Once a commit was attempted, only the receipt decides the outcome
+                var token = attemptedRoleId is null ? cancellationToken : CancellationToken.None;
+                var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+                // A retry after a commit whose acknowledgement was lost reports the role it created
+                // instead of refusing the request because its own role now holds the name
+                if (attemptedRoleId is { } previousRoleId
+                    && await HasReceiptAsync(receiptId, AuditActions.AdminCreateRole, callerUserId, previousRoleId, token))
+                {
+                    return Result<Guid>.Success(previousRoleId);
+                }
+
+                attemptedRoleId = null;
+                if (caller is null)
                 {
                     return Result<Guid>.Failure(CallerRefused, ErrorType.Forbidden);
                 }
@@ -249,6 +266,14 @@ internal class RoleManagementService(
                         : ErrorMessages.Roles.CreateFailed);
                 }
 
+                // The rank is recorded only when it carries hierarchy authority, so a default create keeps
+                // the metadata shape it always had
+                var metadata = input.Rank != 0
+                    ? JsonSerializer.Serialize(new { role = input.Name, rank = input.Rank, authorityScope = AuditAuthorityScopes.Platform })
+                    : JsonSerializer.Serialize(new { role = input.Name, authorityScope = AuditAuthorityScopes.Platform });
+                StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminCreateRole, callerUserId, role.Id, metadata);
+
+                attemptedRoleId = role.Id;
                 return Result<Guid>.Success(role.Id);
             }, cancellationToken);
         }
@@ -265,19 +290,8 @@ internal class RoleManagementService(
             return created;
         }
 
-        var roleId = created.Value;
         logger.LogInformation("Custom platform role '{RoleId}' created at rank {Rank}",
-            roleId, input.Rank);
-
-        // The rank is recorded only when it carries hierarchy authority, so a default create keeps
-        // the metadata shape it always had
-        var metadata = input.Rank != 0
-            ? JsonSerializer.Serialize(new { role = input.Name, rank = input.Rank, authorityScope = AuditAuthorityScopes.Platform })
-            : JsonSerializer.Serialize(new { role = input.Name, authorityScope = AuditAuthorityScopes.Platform });
-
-        await auditService.LogAsync(AuditActions.AdminCreateRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: metadata, ct: CancellationToken.None);
+            created.Value, input.Rank);
 
         return created;
     }
@@ -286,17 +300,28 @@ internal class RoleManagementService(
     public async Task<Result> UpdateRoleAsync(Guid roleId, UpdateRoleInput input, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        // Set by the committed attempt, for the log and the audit event
-        string? roleName = null;
-        string? previousName = null;
-        (int Rank, int PreviousRank)? rankChange = null;
+        // The audit event commits with the change, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        var attempted = false;
 
         Result updated;
         try
         {
             updated = await dbContext.CommitRoleChangeAsync(async () =>
             {
-                if (await AuthorizeCallerAsync(callerUserId, cancellationToken) is not { } caller)
+                // Once a commit was attempted, only the receipt decides the outcome
+                var token = attempted ? CancellationToken.None : cancellationToken;
+                var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+                // A retry after a commit whose acknowledgement was lost reports that commit, whose event
+                // already holds the previous name and rank, instead of applying it again to the changed row
+                if (attempted && await HasReceiptAsync(receiptId, AuditActions.AdminUpdateRole, callerUserId, roleId, token))
+                {
+                    return Result.Success();
+                }
+
+                attempted = false;
+                if (caller is null)
                 {
                     return Result.Failure(CallerRefused, ErrorType.Forbidden);
                 }
@@ -393,9 +418,11 @@ internal class RoleManagementService(
                         : ErrorMessages.Roles.UpdateFailed);
                 }
 
-                roleName = role.Name;
-                previousName = isRename ? nameBefore : null;
-                rankChange = isRankChange ? (role.Rank, rankBefore) : null;
+                StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminUpdateRole, callerUserId, roleId,
+                    BuildUpdateAuditMetadata(role.Name, isRename ? nameBefore : null,
+                        isRankChange ? (role.Rank, rankBefore) : null));
+
+                attempted = true;
                 return Result.Success();
             }, cancellationToken);
         }
@@ -413,11 +440,6 @@ internal class RoleManagementService(
 
         logger.LogInformation("Role '{RoleId}' updated", roleId);
 
-        await auditService.LogAsync(AuditActions.AdminUpdateRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: BuildUpdateAuditMetadata(roleName, previousName, rankChange),
-            ct: CancellationToken.None);
-
         return Result.Success();
     }
 
@@ -425,12 +447,27 @@ internal class RoleManagementService(
     public async Task<Result> DeleteRoleAsync(Guid roleId, Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        // Set by the committed attempt: the role row is gone afterwards
-        string? roleName = null;
+        // The audit event commits with the deletion, so its id is the receipt a retry looks for
+        var receiptId = Guid.NewGuid();
+        // Set by the attempt that staged the deletion: the role row is gone afterwards
+        string? attemptedRoleName = null;
+        var attempted = false;
 
         var deleted = await dbContext.CommitRoleChangeAsync(async () =>
         {
-            if (await AuthorizeCallerAsync(callerUserId, cancellationToken) is not { } caller)
+            // Once a commit was attempted, only the receipt decides the outcome
+            var token = attempted ? CancellationToken.None : cancellationToken;
+            var caller = await AuthorizeCallerAsync(callerUserId, token);
+
+            // A retry after a commit whose acknowledgement was lost reports the deletion instead of
+            // reporting the role it deleted as not found
+            if (attempted && await HasReceiptAsync(receiptId, AuditActions.AdminDeleteRole, callerUserId, roleId, token))
+            {
+                return Result.Success();
+            }
+
+            attempted = false;
+            if (caller is null)
             {
                 return Result.Failure(CallerRefused, ErrorType.Forbidden);
             }
@@ -470,7 +507,12 @@ internal class RoleManagementService(
                 return Result.Failure(ErrorMessages.Roles.DeleteFailed);
             }
 
-            roleName = role.Name;
+            // The role row is gone after the commit; the name recorded here is the only trace of which role it was
+            StageAuditEvent(AttemptEventId(receiptId), AuditActions.AdminDeleteRole, callerUserId, roleId,
+                JsonSerializer.Serialize(new { role = role.Name, authorityScope = AuditAuthorityScopes.Platform }));
+
+            attemptedRoleName = role.Name;
+            attempted = true;
             return Result.Success();
         }, cancellationToken);
 
@@ -479,13 +521,7 @@ internal class RoleManagementService(
             return deleted;
         }
 
-        logger.LogWarning("Custom role '{RoleName}' (ID '{RoleId}') deleted", roleName, roleId);
-
-        // The role row is gone; the name recorded here is the only trace of which role it was
-        await auditService.LogAsync(AuditActions.AdminDeleteRole, userId: callerUserId,
-            targetEntityType: AuditTargetTypes.Role, targetEntityId: roleId,
-            metadata: JsonSerializer.Serialize(new { role = roleName, authorityScope = AuditAuthorityScopes.Platform }),
-            ct: CancellationToken.None);
+        logger.LogWarning("Custom role '{RoleName}' (ID '{RoleId}') deleted", attemptedRoleName, roleId);
 
         return Result.Success();
     }
@@ -514,7 +550,8 @@ internal class RoleManagementService(
 
                 // A retry after a commit whose acknowledgement was lost reports that commit instead
                 // of replacing the claims and rotating the holders again
-                if (staged is { } previous && await HasReceiptAsync(receiptId, token))
+                if (staged is { } previous
+                    && await HasReceiptAsync(receiptId, AuditActions.AdminSetRolePermissions, callerUserId, roleId, token))
                 {
                     return previous;
                 }
@@ -629,7 +666,7 @@ internal class RoleManagementService(
         }
 
         // Escalation guard: callers cannot grant permissions they don't hold
-        return escalationGuard.EnsureCallerHoldsAll(caller, permissions,
+        return PermissionEscalationGuard.EnsureCallerHoldsAll(caller, permissions,
             ErrorMessages.Roles.CannotGrantUnheldPermission);
     }
 
@@ -694,7 +731,8 @@ internal class RoleManagementService(
 
                 // A retry after a commit whose acknowledgement was lost reports that move instead of
                 // computing a new one from the rows it already changed
-                if (attempted is not null && await HasReceiptAsync(receiptId, token))
+                if (attempted is not null
+                    && await HasReceiptAsync(receiptId, AuditActions.AdminUpdateRole, callerUserId, roleId, token))
                 {
                     return attempted;
                 }
@@ -971,13 +1009,26 @@ internal class RoleManagementService(
         });
 
     /// <summary>
-    /// Whether the audit event with the given id was committed, which marks an earlier attempt of the same
-    /// change as committed. Only a relational provider runs the attempt in a transaction; without one (the
-    /// InMemory test provider) a failed save can keep some of its rows, so the receipt proves nothing.
+    /// Whether this request's receipt was committed, which marks an earlier attempt of the same request as
+    /// committed: the audit event with the request's <paramref name="receiptId"/>, recorded for exactly this
+    /// action, actor and role, so no other event can stand in for it. Only a relational provider runs the
+    /// attempt in a transaction; without one (the InMemory test provider) a failed save can keep some of its
+    /// rows, so the receipt proves nothing.
     /// </summary>
-    private async Task<bool> HasReceiptAsync(Guid receiptId, CancellationToken cancellationToken)
+    /// <param name="receiptId">The receipt id the request staged its event under.</param>
+    /// <param name="action">The action the request audits.</param>
+    /// <param name="callerUserId">The caller who made the request.</param>
+    /// <param name="roleId">The role the committed attempt changed (for a create, the role it created).</param>
+    /// <param name="cancellationToken">A token to cancel the check.</param>
+    private async Task<bool> HasReceiptAsync(Guid receiptId, string action, Guid callerUserId, Guid roleId,
+        CancellationToken cancellationToken)
         => dbContext.Database.IsRelational()
-           && await dbContext.AuditEvents.AnyAsync(e => e.Id == receiptId, cancellationToken);
+           && await dbContext.AuditEvents.AnyAsync(e => e.Id == receiptId
+                                                        && e.Action == action
+                                                        && e.UserId == callerUserId
+                                                        && e.TargetEntityType == AuditTargetTypes.Role
+                                                        && e.TargetEntityId == roleId,
+               cancellationToken);
 
     /// <summary>
     /// The id of an attempt's receipt event: the change's <paramref name="receiptId"/> on a relational provider,

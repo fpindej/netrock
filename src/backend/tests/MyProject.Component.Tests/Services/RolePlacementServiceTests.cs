@@ -59,7 +59,6 @@ public class RolePlacementServiceTests : IDisposable
     private readonly string _databaseName = Guid.NewGuid().ToString();
     private readonly ConcurrentRoleWriteInterceptor _concurrentRoleWrites = new();
     private readonly MyProjectDbContext _dbContext;
-    private readonly IAuditService _auditService = Substitute.For<IAuditService>();
     private readonly Guid _callerId = Guid.NewGuid();
     /// <summary>The caller's own platform role at rank 200: a fixed level that anchors places.</summary>
     private readonly ApplicationRole _admin;
@@ -608,15 +607,13 @@ public class RolePlacementServiceTests : IDisposable
             .Where(e => e.TargetEntityId == roleId).ToListAsync());
         Assert.Equal((AuditActions.AdminUpdateRole, _callerId, AuditTargetTypes.Role, expectedMetadata),
             (auditEvent.Action, auditEvent.UserId, auditEvent.TargetEntityType, auditEvent.Metadata));
-        Assert.Empty(_auditService.ReceivedCalls());
     }
 
-    /// <summary>Asserts that no audit event was logged or committed.</summary>
+    /// <summary>Asserts that no audit event was committed.</summary>
     private async Task AssertNothingAuditedAsync()
     {
         await using var verify = TestDbContextFactory.Create(_databaseName, _databaseRoot);
         Assert.Empty(await verify.AuditEvents.AsNoTracking().ToListAsync());
-        Assert.Empty(_auditService.ReceivedCalls());
     }
 
     /// <summary>Adds a custom platform role at the given rank with the given stored permissions.</summary>
@@ -680,8 +677,7 @@ public class RolePlacementServiceTests : IDisposable
     }
 
     private RoleManagementService CreateService() =>
-        new(CreateRoleManager(_dbContext), _dbContext, Substitute.For<HybridCache>(), _auditService,
-            new PermissionEscalationGuard(),
+        new(CreateRoleManager(_dbContext), _dbContext, Substitute.For<HybridCache>(),
             new RoleAuthorityResolver(_dbContext), TimeProvider.System, Substitute.For<ILogger<RoleManagementService>>());
 
     private static RoleManager<ApplicationRole> CreateRoleManager(MyProjectDbContext context) => new(
