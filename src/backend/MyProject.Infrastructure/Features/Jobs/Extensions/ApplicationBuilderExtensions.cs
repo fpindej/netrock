@@ -131,12 +131,9 @@ public static class ApplicationBuilderExtensions
             var pausedJob = await dbContext.PausedJobs.AsNoTracking().FirstOrDefaultAsync(p => p.JobId == jobId);
             if (pausedJob is null)
             {
-                JobManagementService.PausedJobCrons.TryRemove(jobId, out _);
                 logger.LogInformation("Job '{JobId}' was resumed or removed meanwhile, pause state not restored", jobId);
                 continue;
             }
-
-            JobManagementService.PausedJobCrons[jobId] = pausedJob.OriginalCron;
 
             jobManager.AddOrUpdate(
                 jobId,

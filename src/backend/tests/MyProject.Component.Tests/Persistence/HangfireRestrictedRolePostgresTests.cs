@@ -11,8 +11,8 @@ namespace MyProject.Component.Tests.Persistence;
 /// <summary>
 /// The pinned Hangfire.PostgreSql storage under a split role model. A non-superuser owner installs the
 /// <c>hangfire</c> schema with the library's own installer, then a runtime login that owns nothing and holds only
-/// <see cref="RuntimeGrants"/> drives the storage with <c>PrepareSchemaIfNecessary = false</c>. No server or worker
-/// starts here. Each test constructs storage directly to avoid changing global Hangfire state.
+/// <see cref="RuntimeGrants"/> drives the storage with <c>PrepareSchemaIfNecessary = false</c>. Each test
+/// constructs storage directly to avoid changing global Hangfire state.
 /// </summary>
 public sealed class HangfireRestrictedRolePostgresTests
 {
@@ -31,7 +31,7 @@ public sealed class HangfireRestrictedRolePostgresTests
         GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {Schema} TO {runtime};
         """;
 
-    /// <summary>The synthetic recurring job target. It is stored, never executed.</summary>
+    /// <summary>The synthetic recurring job target.</summary>
     public static void Noop()
     {
     }
@@ -118,6 +118,41 @@ public sealed class HangfireRestrictedRolePostgresTests
         {
             Assert.Empty(connection.GetRecurringJobs());
         }
+    }
+
+    [PostgresFact]
+    public async Task RestrictedServer_ExecutesJobs_AggregatesCounters_AndExpiresOldJobs()
+    {
+        await using var database = await CreateInstalledAsync();
+        var storage = RuntimeStorage(database, options =>
+        {
+            options.QueuePollInterval = TimeSpan.FromMilliseconds(100);
+            options.JobExpirationCheckInterval = TimeSpan.FromSeconds(1);
+            options.CountersAggregateInterval = TimeSpan.FromSeconds(1);
+        });
+        var client = new BackgroundJobClient(storage);
+        var expired = client.Enqueue(() => Noop());
+        Assert.True(client.Delete(expired));
+        await using var admin = await OpenAdminAsync(database);
+        await ExecuteAsync(admin, "UPDATE hangfire.job SET expireat = now() - interval '1 day' WHERE statename = 'Deleted'");
+        Assert.Equal(1, await ScalarAsync<long>(admin, "SELECT count(*) FROM hangfire.job WHERE expireat < now()"));
+
+        var active = client.Enqueue(() => Noop());
+        using var server = new BackgroundJobServer(new BackgroundJobServerOptions { WorkerCount = 1 }, storage);
+        const string completed = """
+            SELECT EXISTS (SELECT FROM hangfire.aggregatedcounter WHERE key = 'stats:succeeded' AND value = 1)
+               AND NOT EXISTS (SELECT FROM hangfire.job WHERE expireat < now())
+            """;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!await ScalarAsync<bool>(admin, completed) && !timeout.IsCancellationRequested)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+
+        using var connection = storage.GetConnection();
+        Assert.Equal("Succeeded", connection.GetStateData(active)?.Name);
+        Assert.Null(connection.GetJobData(expired));
+        Assert.True(await ScalarAsync<bool>(admin, completed), "The restricted worker did not aggregate the succeeded counter.");
     }
 
     [PostgresFact]

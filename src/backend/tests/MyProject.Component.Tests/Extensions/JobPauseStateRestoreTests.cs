@@ -19,7 +19,6 @@ public sealed class JobPauseStateRestoreTests : IDisposable
 {
     private const string OriginalCron = "0 3 * * *";
 
-    // PausedJobCrons is static and shared by every test, so each test works on job ids of its own
     private readonly string _jobId = $"paused-job-{Guid.NewGuid():N}";
 
     private readonly string _databaseName = Guid.NewGuid().ToString();
@@ -41,7 +40,6 @@ public sealed class JobPauseStateRestoreTests : IDisposable
 
     public void Dispose()
     {
-        JobManagementService.PausedJobCrons.TryRemove(_jobId, out _);
         _provider.Dispose();
         _dbContext.Dispose();
     }
@@ -70,7 +68,6 @@ public sealed class JobPauseStateRestoreTests : IDisposable
 
         _jobManager.Received(1).AddOrUpdate(
             _jobId, Arg.Any<Job>(), JobManagementService.NeverCron, Arg.Any<RecurringJobOptions>());
-        Assert.Equal(OriginalCron, JobManagementService.PausedJobCrons[_jobId]);
         Assert.Equal([_jobId], _jobMutationLock.AcquiredJobIds);
         Assert.Equal(0, _jobMutationLock.HeldCount);
     }
@@ -79,7 +76,6 @@ public sealed class JobPauseStateRestoreTests : IDisposable
     public async Task RestorePauseState_ResumedOnAnotherInstanceBeforeTheLock_LeavesTheJobOnItsSchedule()
     {
         await MarkPausedAsync();
-        JobManagementService.PausedJobCrons[_jobId] = OriginalCron;
 
         // Another instance resumes the job after the candidate rows are read and before this restore takes the lock:
         // it deletes the row and puts the job back on its cron while holding the lock
@@ -94,7 +90,6 @@ public sealed class JobPauseStateRestoreTests : IDisposable
 
         _jobManager.DidNotReceive().AddOrUpdate(
             Arg.Any<string>(), Arg.Any<Job>(), Arg.Any<string>(), Arg.Any<RecurringJobOptions>());
-        Assert.False(JobManagementService.PausedJobCrons.ContainsKey(_jobId));
         Assert.Equal(0, _jobMutationLock.HeldCount);
     }
 

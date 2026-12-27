@@ -5,7 +5,7 @@ import { openPage, signIn } from './support/session.ts';
 import { expect, test } from './support/test.ts';
 
 // First ownership is permanent. Only run on a newly initialized, disposable stack.
-// The owner cannot be cleaned up individually without leaving the workspace frozen.
+// The last owner cannot be deleted while they hold ownership.
 if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 	test('an operator nominates a first owner without gaining workspace access', async ({
 		page: operator,
@@ -22,6 +22,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 		await dialog.getByLabel('Proposed owner').fill(owner.email);
 		await dialog.getByRole('button', { name: 'Find' }).click();
 		await dialog.getByRole('button', { name: owner.email }).click();
+		await checkAccessibility(operator, 'owner nomination');
 		await dialog.getByRole('button', { name: 'Nominate owner' }).click();
 		await expect(operator.getByRole('button', { name: 'Withdraw offer' })).toBeVisible();
 
@@ -30,6 +31,7 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 		try {
 			await signIn(recipient, owner);
 			await recipient.getByRole('button', { name: 'Review offer' }).click();
+			await checkAccessibility(recipient, 'first owner confirmation');
 			await recipient.getByRole('button', { name: 'Accept ownership' }).click();
 			await recipient.getByRole('link', { name: 'Workspace', exact: true }).click();
 			await expect(recipient).toHaveURL(/\/t\/[\da-f-]{36}$/);
