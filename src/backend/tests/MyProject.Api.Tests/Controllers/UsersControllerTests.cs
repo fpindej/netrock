@@ -266,6 +266,7 @@ public class UsersControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             Get($"/api/users/{userId}/avatar", TestAuth.User()));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.Equal("image/webp", response.Content.Headers.ContentType?.MediaType);
         var content = await response.Content.ReadAsByteArrayAsync();
         Assert.Equal(imageBytes, content);

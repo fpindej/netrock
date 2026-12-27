@@ -137,17 +137,17 @@ public class UsersController(IUserService userService, IAuditService auditServic
     }
 
     /// <summary>
-    /// Gets a user's avatar image by user ID.
+    /// Gets the authenticated user's own avatar image.
     /// </summary>
     /// <param name="userId">The user ID</param>
     /// <returns>The avatar image file</returns>
     /// <response code="200">Returns the avatar image</response>
     /// <response code="400">If the image could not be read from storage (file_storage_download_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="404">If no user has this ID or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found)</response>
+    /// <response code="404">If the ID belongs to another account or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found)</response>
     [RequestScope(RequestScopeKind.Account)]
     [HttpGet("{userId:guid}/avatar")]
-    [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(Stream), StatusCodes.Status200OK, "image/webp")]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

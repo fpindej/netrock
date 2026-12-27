@@ -767,6 +767,7 @@ public class UserServiceTests : IDisposable
     [Fact]
     public async Task GetAvatar_UserHasAvatar_ReturnsFileData()
     {
+        _userContext.UserId.Returns(_userId);
         var user = new ApplicationUser { Id = _userId, UserName = "test@example.com", HasAvatar = true };
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
 
@@ -783,9 +784,10 @@ public class UserServiceTests : IDisposable
     [Fact]
     public async Task GetAvatar_UserNotFound_ReturnsNotFound()
     {
+        _userContext.UserId.Returns(_userId);
         _userManager.FindByIdAsync(Arg.Any<string>()).Returns((ApplicationUser?)null);
 
-        var result = await _sut.GetAvatarAsync(Guid.NewGuid(), CancellationToken.None);
+        var result = await _sut.GetAvatarAsync(_userId, CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorType.NotFound, result.ErrorType);
@@ -794,6 +796,7 @@ public class UserServiceTests : IDisposable
     [Fact]
     public async Task GetAvatar_UserHasNoAvatar_ReturnsNotFound()
     {
+        _userContext.UserId.Returns(_userId);
         var user = new ApplicationUser { Id = _userId, UserName = "test@example.com", HasAvatar = false };
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
 
@@ -806,6 +809,7 @@ public class UserServiceTests : IDisposable
     [Fact]
     public async Task GetAvatar_StorageFailure_ReturnsFailure()
     {
+        _userContext.UserId.Returns(_userId);
         var user = new ApplicationUser { Id = _userId, UserName = "test@example.com", HasAvatar = true };
         _userManager.FindByIdAsync(_userId.ToString()).Returns(user);
         _fileStorageService.DownloadAsync($"avatars/{_userId}.webp", Arg.Any<CancellationToken>())
@@ -814,6 +818,21 @@ public class UserServiceTests : IDisposable
         var result = await _sut.GetAvatarAsync(_userId, CancellationToken.None);
 
         Assert.True(result.IsFailure);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetAvatar_OtherOrMissingCaller_DoesNotReadIdentityOrStorage(bool signedIn)
+    {
+        _userContext.UserId.Returns(signedIn ? Guid.NewGuid() : (Guid?)null);
+
+        var result = await _sut.GetAvatarAsync(_userId, CancellationToken.None);
+
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+        Assert.Equal(ErrorMessages.Avatar.NotFound, result.Error);
+        await _userManager.DidNotReceive().FindByIdAsync(Arg.Any<string>());
+        await _fileStorageService.DidNotReceive().DownloadAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     #endregion

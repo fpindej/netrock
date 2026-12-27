@@ -458,7 +458,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets a user's avatar image by user ID. */
+		/** Gets the authenticated user's own avatar image. */
 		get: operations['Users_GetAvatar'];
 		put?: never;
 		post?: never;
@@ -6084,7 +6084,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description If no user has this ID or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found) */
+			/** @description If the ID belongs to another account or the user has no avatar (avatar_not_found), or the image is missing from storage (file_storage_not_found) */
 			404: {
 				headers: {
 					[name: string]: unknown;

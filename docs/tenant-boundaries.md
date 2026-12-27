@@ -34,6 +34,8 @@ In v2.6.3, the account API and JWT described combined authority. Now `GET /api/u
 
 The following six account operations return HTTP 409 if any individual database lock wait reaches five seconds before the first commit attempt. Self-deletion returns `user_delete_busy`. Administrative deletion, lock, unlock and both forms of role removal return `admin_account_change_busy`. These conflicts roll back the attempt. Show the localized message and let the caller retry. A lost commit response requires separate verification and never qualifies for this conflict.
 
+The avatar URL remains `GET /api/users/{userId}/avatar`. Only the authenticated account can download its own image. Other IDs return the same 404 as a missing avatar, even for an operator. Clients must discard previously cached avatar responses on upgrade. New responses use `no-store`. Upload and deletion use `/api/users/me/avatar` and derive the object key from the account. No workspace file, signed URL or audit export endpoint ships in the template. For future workspace files, authorize each operation against live membership and scope both metadata and object keys to the workspace. A shared account avatar is never a workspace attachment.
+
 Legacy tenant grants such as `users.manage` and `users.manage_2fa` confer no platform authority. Global account deletion and local membership removal are separate actions.
 
 | Current admin operation | After cutover |

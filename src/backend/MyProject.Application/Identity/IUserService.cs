@@ -60,7 +60,7 @@ public interface IUserService
     Task<Result<UserOutput>> RemoveAvatarAsync(CancellationToken ct);
 
     /// <summary>
-    /// Gets the avatar image for a specific user.
+    /// Gets the signed-in account’s avatar. Other account IDs return the same result as a missing avatar.
     /// </summary>
     /// <param name="userId">The user ID whose avatar to retrieve.</param>
     /// <param name="ct">A cancellation token.</param>

@@ -230,6 +230,12 @@ internal sealed class UserService(
     /// <inheritdoc />
     public async Task<Result<FileDownloadOutput>> GetAvatarAsync(Guid userId, CancellationToken ct)
     {
+        // A shared workspace or platform grant never conveys access to another account's files.
+        if (userId == Guid.Empty || userContext.UserId != userId)
+        {
+            return Result<FileDownloadOutput>.Failure(ErrorMessages.Avatar.NotFound, ErrorType.NotFound);
+        }
+
         var user = await userManager.FindByIdAsync(userId.ToString());
 
         if (user is null || !user.HasAvatar)
