@@ -67,6 +67,52 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     }
 
     [Fact]
+    public async Task SoleOwnerLock_ConcealsWorkspaceEvenAfterUnlock_WithoutAffectingOtherWorkspaces()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var member = await _factory.CreateAccountAsync();
+        await _factory.JoinAsync(a.TenantId, member.UserId, a.RoleId);
+        await _factory.JoinAsync(b.TenantId, member.UserId);
+        var incident = Guid.NewGuid();
+        await _factory.WriteAsync(db =>
+        {
+            var owner = db.Set<WorkspaceMembership>().Single(m => m.TenantId == a.TenantId && m.IsOwner);
+            var user = db.Users.Single(u => u.Id == owner.UserId);
+            user.LockoutEnabled = true;
+            user.LockoutEnd = TimeProvider.System.GetUtcNow().AddMinutes(5);
+        });
+        Assert.Equal(a.TenantId, (await ProbeAsync(member.Token, a.TenantId, "roles")).TenantId);
+
+        await _factory.WriteAsync(db =>
+        {
+            var owner = db.Set<WorkspaceMembership>().Single(m => m.TenantId == a.TenantId && m.IsOwner);
+            db.AuditEvents.Add(new AuditEvent
+            {
+                Id = incident,
+                Action = AuditActions.AdminLockUser,
+                TargetEntityId = owner.UserId,
+                CreatedAt = TimeProvider.System.GetUtcNow().UtcDateTime
+            });
+            db.Add(new AdministrativeLock { UserId = owner.UserId, LockId = incident });
+            db.Add(new OwnershipRevocation { UserId = owner.UserId, LockId = incident });
+        });
+
+        using var client = Client(member.Token);
+        var unknown = await NotFoundShapeAsync(client, "/unknown-resource");
+        Assert.Equal(unknown, await NotFoundShapeAsync(client, Probe(a.TenantId, "roles")));
+        Assert.Equal(b.TenantId, (await ProbeAsync(member.Token, b.TenantId)).TenantId);
+        await _factory.WriteAsync(db =>
+        {
+            var active = db.Set<AdministrativeLock>().Single(l => l.LockId == incident);
+            db.Users.Single(u => u.Id == active.UserId).LockoutEnd = null;
+            db.Remove(active);
+        });
+        Assert.Equal(unknown, await NotFoundShapeAsync(client, Probe(a.TenantId)));
+        Assert.Equal(b.TenantId, (await ProbeAsync(member.Token, b.TenantId)).TenantId);
+    }
+
+    [Fact]
     public async Task GeneratedGuidLink_RoundTripsToTheAdmittedWorkspace()
     {
         var workspace = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);

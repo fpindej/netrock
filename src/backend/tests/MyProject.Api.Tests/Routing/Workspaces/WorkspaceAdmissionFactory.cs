@@ -104,7 +104,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
-        var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = $"user-{Guid.NewGuid():N}", SecurityStamp = "stamp" };
+        var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = $"user-{Guid.NewGuid():N}", EmailConfirmed = true, SecurityStamp = "stamp" };
         db.Add(user);
         if (operatorRole)
         {
@@ -142,6 +142,9 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
         await WriteAsync(db =>
         {
             db.Add(new Workspace { Id = tenantId, Name = "Workspace", Status = status });
+            var ownerId = Guid.NewGuid();
+            db.Add(new ApplicationUser { Id = ownerId, UserName = $"owner-{ownerId:N}", EmailConfirmed = true });
+            db.Add(new WorkspaceMembership { TenantId = tenantId, Id = Guid.NewGuid(), UserId = ownerId, IsOwner = true });
             // Every workspace uses the same role name, as the isolation matrix requires.
             db.Add(new WorkspaceRole { TenantId = tenantId, Id = roleId, Name = "Support", NormalizedName = "SUPPORT", Rank = 10 });
             db.AddRange(grants.Select(p => new WorkspaceRolePermission { TenantId = tenantId, RoleId = roleId, Permission = p }));
@@ -210,7 +213,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
 
         Assert.Equal(new[] { 0, 0, 0, 0, 0 }, await DirectoryCountsAsync(db));
         await using var admin = Admin(database);
-        Assert.Equal(new[] { 1, 1, 1, 1, 1 }, await DirectoryCountsAsync(admin));
+        Assert.Equal(new[] { 1, 2, 1, 1, 1 }, await DirectoryCountsAsync(admin));
     }
 
     private static async Task<int[]> DirectoryCountsAsync(MyProjectDbContext db) =>

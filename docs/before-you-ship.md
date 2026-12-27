@@ -150,7 +150,7 @@ Generate and review the additive migration in your initialized application, subs
 dotnet ef migrations add AddSessionVerifiedSignIn --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-This adds the nullable `VerifiedSignInAt` column and the `CK_Session_VerifiedSignIn` check constraint to `auth.Sessions`. Existing sessions keep `NULL`, which counts as no proof. Never backfill the column from `CreatedAt`, refresh tokens or audit events. Users need a fresh local password or two-factor sign-in to get proof. No sign-in has to be repeated. Apply the migration before any new API instance starts. Older instances only write `NULL`, so a rolling deploy fails closed.
+This adds the nullable `VerifiedSignInAt` column and the `CK_Session_VerifiedSignIn` check constraint to `auth.Sessions`. Existing sessions keep `NULL`, which counts as no proof. Never backfill the column from `CreatedAt`, refresh tokens or audit events. A local password or two-factor sign-in establishes proof for operator recovery. Ordinary session refresh keeps the original value. Apply the migration before any new API instance starts. Older instances only write `NULL`, so a rolling deploy fails closed.
 
 </details>
 
@@ -163,7 +163,7 @@ Generate and review the additive migration in your initialized application, subs
 dotnet ef migrations add AddAdministrativeLocks --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-This creates `auth.AdministrativeLocks`. The API reads this table during authentication. Apply the migration before starting any new instance. Stop old writers and take a backup first. Do not mix application versions.
+This creates `auth.AdministrativeLocks` and `auth.OwnershipRevocations` and adds the nullable approval receipt and active owner index to `auth.WorkspaceMemberships`. The API reads this table during authentication. Apply the migration before starting any new instance. Stop old writers and take a backup first. Do not mix application versions.
 
 **Upgrade hold for #828.** Keep the application offline and follow the [legacy lock reconciliation guide](legacy-lock-reconciliation.md) for every active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
 

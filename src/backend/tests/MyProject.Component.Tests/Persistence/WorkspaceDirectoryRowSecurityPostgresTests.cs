@@ -32,6 +32,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
     private static readonly Error OwnerError = new("test_owner", "Transfer ownership first.");
 
     private readonly Guid _member = Guid.NewGuid();
+    private readonly Guid _ownerB = Guid.NewGuid();
     private readonly Guid _other = Guid.NewGuid();
     private readonly Guid _a = Guid.NewGuid();
     private readonly Guid _b = Guid.NewGuid();
@@ -262,7 +263,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         }
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(_other, await verify.Users.Select(u => u.Id).SingleAsync());
+        Assert.Equal(new[] { _other, _ownerB }.Order(), await verify.Users.Select(u => u.Id).OrderBy(id => id).ToListAsync());
         var receipt = await verify.AuditEvents.SingleAsync();
         Assert.Equal(_member, receipt.UserId);
         Assert.Equal(AuditActions.AccountDeletion, receipt.Action);
@@ -350,7 +351,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
 
     /// <summary>
     /// A: the member (owner or not) and the other account, both holding the A role. B: the member with the B role,
-    /// under the same membership and role ids as in A. C: the other account only.
+    /// under the same membership and role ids as in A, and a distinct owner. C: the other account only.
     /// </summary>
     private async Task<PostgresRestrictedRoleDatabase> CreateSeededAsync(bool memberOwnsA, bool memberSuspendedInA = false)
     {
@@ -359,8 +360,9 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         {
             await using var db = Admin(database);
             db.AddRange(
-                new ApplicationUser { Id = _member, UserName = "member", SecurityStamp = "test" },
-                new ApplicationUser { Id = _other, UserName = "other", SecurityStamp = "test" });
+                new ApplicationUser { Id = _member, UserName = "member", EmailConfirmed = true, SecurityStamp = "test" },
+                new ApplicationUser { Id = _ownerB, UserName = "owner", EmailConfirmed = true, SecurityStamp = "test" },
+                new ApplicationUser { Id = _other, UserName = "other", EmailConfirmed = true, SecurityStamp = "test" });
             foreach (var (tenant, permission) in new[] { (_a, AppPermissions.Roles.View), (_b, AppPermissions.Assistant.Use) })
             {
                 db.AddRange(
@@ -383,6 +385,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
                 },
                 new WorkspaceMembership { TenantId = _a, Id = otherInA, UserId = _other, IsOwner = !memberOwnsA },
                 new WorkspaceMembership { TenantId = _b, Id = _membershipId, UserId = _member },
+                new WorkspaceMembership { TenantId = _b, Id = Guid.NewGuid(), UserId = _ownerB, IsOwner = true },
                 new WorkspaceMembership { TenantId = _c, Id = Guid.NewGuid(), UserId = _other, IsOwner = true },
                 new WorkspaceRoleAssignment { TenantId = _a, MembershipId = otherInA, RoleId = _roleId });
             await db.SaveChangesAsync();

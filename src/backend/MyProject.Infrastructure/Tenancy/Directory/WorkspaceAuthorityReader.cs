@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 
@@ -54,12 +55,31 @@ internal static class WorkspaceAuthorityReader
         }
     }
 
+    /// <summary>
+    /// Owners who can keep this workspace open. A failed-sign-in throttle is temporary and
+    /// never changes ownership. Administrative revocation persists beyond account unlock.
+    /// </summary>
+    internal static IQueryable<WorkspaceMembership> RecoverableOwners(MyProjectDbContext db, Guid tenantId) =>
+        from m in db.Set<WorkspaceMembership>()
+        join u in db.Users on m.UserId equals u.Id
+        where m.TenantId == tenantId && m.IsOwner && !m.IsSuspended
+            && u.EmailConfirmed && u.InvitedAt == null
+            && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)
+            && m.OwnerApprovedAfterLockId == db.Set<OwnershipRevocation>()
+                .Where(r => r.UserId == u.Id).Select(r => (Guid?)r.LockId).FirstOrDefault()
+        select m;
+
     private static async Task<WorkspaceAuthority?> LoadAsync(MyProjectDbContext db, Guid userId,
         Guid tenantId, CancellationToken cancellationToken)
     {
+        // Evaluate owner availability and the caller's own approval in the same snapshot as grants.
+        // Another eligible owner keeps the workspace available, never the compromised membership.
+        var owners = RecoverableOwners(db, tenantId);
         var member = await db.Set<WorkspaceMembership>()
             .AsSingleQuery()
             .Where(m => m.TenantId == tenantId && m.UserId == userId && !m.IsSuspended)
+            .Where(m => !db.Set<AdministrativeLock>().Any(l => l.UserId == m.UserId))
+            .Where(m => owners.Any(owner => !m.IsOwner || owner.Id == m.Id))
             .Where(m => db.Set<Workspace>().Any(w => w.Id == m.TenantId && w.Status == WorkspaceStatus.Active))
             .Select(m => new
             {

@@ -39,9 +39,15 @@ internal sealed class WorkspaceDirectoryConfiguration :
     public void Configure(EntityTypeBuilder<WorkspaceMembership> builder)
     {
         builder.ToTable("WorkspaceMemberships", "auth", table =>
-            table.HasCheckConstraint("CK_WorkspaceMembership_Id", NonEmptyId));
+        {
+            table.HasCheckConstraint("CK_WorkspaceMembership_Id", NonEmptyId);
+            table.HasCheckConstraint("CK_WorkspaceMembership_Approval",
+                """("OwnerApprovedAfterLockId" IS NULL OR "Owner")""");
+        });
         builder.HasKey(x => new { x.TenantId, x.Id });
         builder.HasIndex(x => new { x.UserId, x.TenantId }).IsUnique();
+        builder.HasIndex(x => x.TenantId).HasFilter(""" "Owner" AND NOT "Suspended" """);
+        builder.Property(x => x.OwnerApprovedAfterLockId).IsConcurrencyToken();
         builder.Property(x => x.IsOwner).HasColumnName("Owner").IsConcurrencyToken();
         builder.Property(x => x.IsSuspended).HasColumnName("Suspended").IsConcurrencyToken();
         builder.HasOne<Workspace>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);

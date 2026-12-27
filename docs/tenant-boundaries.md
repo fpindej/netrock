@@ -59,9 +59,11 @@ Operators must explicitly elevate into one workspace with a reason, session bind
 
 An administrative lock has a distinct ID matching its permanent audit event. [Upgraded installations](before-you-ship.md) must reconcile older lockouts before serving traffic. Locking, deleting or demoting an operator must leave another confirmed operator with no pending invitation or administrative lock.
 
-An administrative lock revokes access immediately. The lock, session revocation and audit event commit together. The following workspace containment and peer recovery steps are still required before activation (#600).
+An administrative lock commits the lock, session revocation, audit receipt and account-wide ownership revocation together. The account operation never reads or writes a workspace. The latest receipt stays in `auth.OwnershipRevocations` after unlock. A new owner who has previously been locked must explicitly accept ownership against that receipt. The internal `OwnerApprovedAfterLockId` belongs only to that membership. Clear it on demotion. Never copy it on rejoin, update it on unlock or expose it through a workspace response.
 
-Suspend the account's ownership authority in the same transaction. If a workspace has no other recoverable owner, freeze access to it, including jobs and elevated access. Other workspaces remain available to their eligible members. Temporary lockouts after failed sign-ins never trigger this process.
+The authority query checks owners in the routed workspace in the same snapshot as membership grants. A recoverable owner has a confirmed account, no pending invitation, no active administrative lock, an unsuspended owner membership and approval matching the latest receipt. Both values are null before the first incident. Temporary sign-in throttles have no effect. If no owner qualifies, admission fails for everyone. This freeze leaves an independent workspace suspension intact. With a second eligible owner, only the affected owner's membership is blocked. Unlocking restores ordinary non-owner access but leaves old ownership invalid.
+
+Before activation, apply the same check to job execution, elevation, streams and protected writes. Serialize ownership changes with administrative locks and recheck after waiting. Only the dedicated recovery flow may replace an owner while a workspace is frozen (#600).
 
 For a locked top-level platform operator, one other active platform operator with confirmed email and no pending invitation can choose **Recover operator**. Keep the usual rank checks on every other action, including ordinary unlock. Reject self-recovery.
 

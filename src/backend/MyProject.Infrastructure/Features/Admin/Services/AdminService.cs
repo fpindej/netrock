@@ -517,6 +517,19 @@ internal class AdminService(
                         active.LockId = auditId;
                     }
 
+                    // Invalidate every prior ownership in the same commit, without enumerating workspaces.
+                    // An account unlock only clears the active incident. This marker survives it.
+                    var revocation = await dbContext.Set<OwnershipRevocation>().SingleOrDefaultAsync(
+                        r => r.UserId == userId, cancellationToken);
+                    if (revocation is null)
+                    {
+                        dbContext.Add(new OwnershipRevocation { UserId = userId, LockId = auditId });
+                    }
+                    else
+                    {
+                        revocation.LockId = auditId;
+                    }
+
                     // Keep the existing Identity and client lockout signal alongside the incident record.
                     user.LockoutEnd = utcNow.AddYears(100);
                     user.SecurityStamp = SecurityStampRotationExtensions.NewSecurityStamp();
