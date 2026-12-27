@@ -211,8 +211,8 @@ for app in "$OLD" "$NEW"; do
     cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
     if [ "$app" = "$NEW" ] && has_cutover; then
         cp "$HERE/upgrade-cutover.cs" "$app/src/backend/$NAME.Infrastructure/UpgradeCutover.cs"
-        sed '/^await app.InitializeDatabaseAsync();/i\
-if (Environment.GetEnvironmentVariable("CUTOVER_PROBE") == "1") { await UpgradeCheck.Infrastructure.UpgradeCutover.RunAsync(app.Services); return; }
+        sed '/^    await app.InitializeDatabaseAsync();/i\
+    if (Environment.GetEnvironmentVariable("CUTOVER_PROBE") == "1") { await UpgradeCheck.Infrastructure.UpgradeCutover.RunAsync(app.Services); return; }
 ' "$HERE/upgrade-seeder.cs" >"$api/Program.cs"
     fi
     (cd "$app" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore)
@@ -534,7 +534,7 @@ SQL
             -v "$NEW/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
             dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1
     }
-    if cutover_probe 0 || ! grep -q 'requires an empty, read-only workspace installation table' "$LOG"; then
+    if ! cutover_probe 0 || ! grep -Fxq 'Legacy initializer rejected the installed workspace' "$LOG"; then
         tail -n 15 "$LOG" >&2
         fail 'legacy initializer must reject an installed workspace'
     fi

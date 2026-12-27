@@ -30,7 +30,22 @@ builder.Services.AddUserContext();
 builder.Services.AddTenantContext();
 
 await using var app = builder.Build();
-await app.InitializeDatabaseAsync();
+try
+{
+    await app.InitializeDatabaseAsync();
+}
+catch (InvalidOperationException ex) when (Environment.GetEnvironmentVariable("CUTOVER_PROBE") == "0" &&
+    ex.Message.Contains("requires an empty, read-only workspace installation table", StringComparison.Ordinal))
+{
+    Console.WriteLine("Legacy initializer rejected the installed workspace");
+    return;
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine(ex);
+    Environment.ExitCode = 1;
+    return;
+}
 Console.WriteLine("Database initialization completed");
 
 foreach (var code in AppPermissions.All.Order(StringComparer.Ordinal))
