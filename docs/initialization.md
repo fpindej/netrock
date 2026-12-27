@@ -31,7 +31,9 @@ From the template root (the folder that contains `init.sh`):
 .\init.ps1                      # Windows
 ```
 
-Init checks the prerequisites, asks for the project name, base port, dev superuser email and password (Enter keeps the default), prints the plan, and asks `Proceed? [Y/n]`. Nothing changes before you confirm.
+Init checks the prerequisites, asks for the project name, base port, dev superuser email and password (Enter keeps the default) and the workspace mode, prints the plan, and asks `Proceed? [Y/n]`. Nothing changes before you confirm.
+
+The workspace prompt defaults to **Single workspace** (`1`, or Enter). Choose **Multiple workspaces** (`2`) to support separate memberships and invitations per workspace from the first start. The plan, the summary and the retry command show the choice.
 
 Unattended, with flags and defaults only:
 
@@ -50,6 +52,20 @@ To see the plan without changing anything, add `--dry-run` (`-DryRun`):
 ```
 
 A dry run runs the checks, prints the plan with every rename and every edited file, writes no log and exits 0. Without a terminal it needs `--name`.
+
+### Workspace mode
+
+Unattended runs keep a single workspace unless you add `--multitenancy` (`-Multitenancy`):
+
+```bash
+./init.sh --name MyApp --port 14000 --multitenancy --yes
+```
+
+```powershell
+.\init.ps1 -Name MyApp -Port 14000 -Multitenancy -Yes
+```
+
+Multiple workspaces add `"DatabasePreparation": { "InitializeMultipleWorkspaces": true }` to `src/backend/<Name>.AppHost/appsettings.json`. The AppHost passes it to database preparation on every launch, so it survives init exiting, `--no-aspire` and a new shell. It is the existing first-preparation setting and needs no environment variable or machine-wide setting. Preparation creates one pending workspace in a new, empty database and leaves the mode of an existing installation unchanged. It refuses to convert an existing single-workspace database, which keeps its data. The single-workspace default writes nothing, so the AppHost behaves as before. The generated README describes the selected mode. See [multiple workspaces](enable-multiple-workspaces.md).
 
 ### Before you run it
 
@@ -72,7 +88,7 @@ A ZIP download without `.git` works: init creates a repository and a baseline co
 | Creating a git baseline commit | No repository, or a repository without commits |
 | Replacing template identity files | Always. Copies `.init/overlay/` (README, SECURITY, CONTRIBUTING, issue templates) and deletes `.github/FUNDING.yml` and `CODE_OF_CONDUCT.md` |
 | Renaming MyProject to `<Name>` | The name is not `MyProject`. Renames file contents and paths |
-| Configuring ports, slug and secrets | Always. Writes ports, the kebab-case slug, a local database password and the WebApi User Secrets ID |
+| Configuring ports, slug and secrets | Always. Writes ports, the kebab-case slug, a local database password, the WebApi User Secrets ID and the workspace mode (AppHost settings and the generated README) |
 | Seeding the dev superuser | Always. Writes the email and password into `appsettings.Development.json` |
 | Restoring .NET tools | No `--no-migration` |
 | Restoring packages | The build runs |
@@ -99,6 +115,7 @@ At the end, init prints the URLs and the dev login. In an interactive terminal i
 | `-p`, `--port <port>` | `-Port`, `-p` | `13000` | Base port; the stack uses base to base + 10 |
 | `-e`, `--email <email>` | `-Email`, `-e` | `superuser@test.com` | Dev superuser email (also the login username) |
 | `--password <pw>` | `-Password` | `Superuser123!` | Dev superuser password. Prefer `NETROCK_INIT_PASSWORD` |
+| `--multitenancy` | `-Multitenancy` | single workspace (prompted) | Start with multiple workspaces. See [Workspace mode](#workspace-mode) |
 | `-y`, `--yes` | `-Yes`, `-y` | off | No prompts; flags and defaults only. Never starts the app |
 | `--dry-run` | `-DryRun` | off | Checks and plan only; changes nothing |
 | `--no-migration` | `-NoMigration` | off | Skip tool restore and the initial migration |

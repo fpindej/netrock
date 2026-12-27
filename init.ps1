@@ -36,6 +36,9 @@
     Dev superuser password (default Superuser123!).
     Prefer the NETROCK_INIT_PASSWORD environment variable.
 
+.PARAMETER Multitenancy
+    Start with multiple workspaces (default: single workspace).
+
 .PARAMETER Yes
     No prompts: use flags and defaults (requires -Name). Alias: -y.
 
@@ -73,6 +76,9 @@
     .\init.ps1 -Name Acme -Port 14000 -DryRun
 
 .EXAMPLE
+    .\init.ps1 -Name Acme -Port 14000 -Multitenancy -Yes
+
+.EXAMPLE
     $env:NETROCK_INIT_PASSWORD = 'Str0ng-dev-pass'; .\init.ps1 -n Acme -y
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console tool: all output is for the user at the terminal, never for the pipeline.')]
@@ -83,6 +89,7 @@ param (
     [Alias('p')][string]$Port,
     [Alias('e')][string]$Email,
     [string]$Password,
+    [switch]$Multitenancy,
     [Alias('y')][switch]$Yes,
     [switch]$DryRun,
     [switch]$NoMigration,
@@ -152,6 +159,7 @@ $script:CleanupItems = @(
 
 $script:GnuFlagMap = @(
     @('--name', '-Name'), @('--port', '-Port'), @('--email', '-Email'), @('--password', '-Password'),
+    @('--multitenancy', '-Multitenancy'),
     @('--yes', '-Yes'), @('--dry-run', '-DryRun'), @('--no-migration', '-NoMigration'),
     @('--no-build', '-NoBuild'), @('--no-commit', '-NoCommit'), @('--no-aspire', '-NoAspire'),
     @('--keep-on-failure', '-KeepOnFailure'), @('--help', '-Help')
@@ -180,6 +188,7 @@ Options:
   -Email, -e <email>    Dev superuser email (default superuser@test.com)
   -Password <pw>        Dev superuser password (default Superuser123!)
                         Prefer the NETROCK_INIT_PASSWORD environment variable
+  -Multitenancy         Start with multiple workspaces (default: single workspace)
   -Yes, -y              No prompts: use flags and defaults (requires -Name)
   -DryRun               Check prerequisites and show the plan; change nothing
   -NoMigration          Do not create the initial database migration
@@ -203,6 +212,7 @@ Examples:
   .\init.ps1
   .\init.ps1 -Name Acme -Yes
   .\init.ps1 -Name Acme -Port 14000 -DryRun
+  .\init.ps1 -Name Acme -Port 14000 -Multitenancy -Yes
   $env:NETROCK_INIT_PASSWORD = 'Str0ng-dev-pass'; .\init.ps1 -n Acme -y
 '@
 
@@ -261,6 +271,8 @@ $script:BasePort = 0
 $script:SuperuserEmail = ''
 $script:SuperuserPassword = ''
 $script:PasswordSource = 'default'
+$script:Workspaces = 'single'
+$script:WorkspacesGiven = $false
 $script:NameGiven = $false
 $script:PortGiven = $false
 $script:EmailGiven = $false
@@ -486,6 +498,7 @@ function Initialize-Log {
     Write-InitLog '  email:    (redacted)'
     if ($script:SuperuserPassword -ceq $script:DefaultPassword) { Write-InitLog '  password: default' }
     else { Write-InitLog '  password: custom (redacted)' }
+    Write-InitLog ('  workspaces: ' + $script:Workspaces)
     foreach ($k in @('Yes', 'DryRun', 'NoMigration', 'NoBuild', 'NoCommit', 'NoAspire', 'KeepOnFailure')) {
         Write-InitLog ('  -{0}: {1}' -f $k, $script:Opt[$k])
     }
@@ -727,7 +740,7 @@ function Write-ProjectText {
 # Applies ordered literal replacements to every listed file; only changed files are
 # written. Returns the problems (path: error).
 function Edit-ProjectFile {
-    param($Files, [object[]]$Pairs, [string]$LogSuffix = '', $Edited = $null)
+    param($Files, [object[]]$Pairs, [string]$LogSuffix = '', $Edited = $null, [string[]]$DropLineTokens = @())
     $problems = New-Object 'System.Collections.Generic.List[string]'
     foreach ($rel in $Files) {
         $full = Get-FullPath $rel
@@ -736,6 +749,8 @@ function Edit-ProjectFile {
         catch [System.Text.DecoderFallbackException] { $problems.Add("${rel}: not valid UTF-8, cannot rewrite safely"); continue }
         catch { $problems.Add(('{0}: {1}' -f $rel, $_.Exception.Message)); continue }
         $text = $doc.Text
+        # Removes each whole line holding the token with its line ending, as sed's d does.
+        foreach ($token in $DropLineTokens) { $text = [regex]::Replace($text, '(?m)^[^\r\n]*' + [regex]::Escape($token) + '[^\r\n]*(\r?\n|\z)', '') }
         foreach ($pair in $Pairs) { $text = $text.Replace([string]$pair[0], [string]$pair[1]) }
         if ([string]::Equals($text, $doc.Text, [System.StringComparison]::Ordinal)) { continue }
         try {
@@ -1602,6 +1617,25 @@ function Read-Input {
             Write-Host ('  ' + $err)
         }
     }
+    if (-not $script:WorkspacesGiven) {
+        Write-Host 'Workspaces:'
+        Write-Host '  1) Single workspace (default): one workspace for the whole app'
+        Write-Host '  2) Multiple workspaces: separate memberships and invitations per workspace'
+        while ($true) {
+            $v = Read-Line 'Workspaces [1]: '
+            if ([string]::IsNullOrWhiteSpace($v)) { $script:Workspaces = 'single'; break }
+            $a = $v.ToLowerInvariant()
+            if ($a -ceq '1' -or $a -ceq 'single') { $script:Workspaces = 'single'; break }
+            if ($a -ceq '2' -or $a -ceq 'multiple') { $script:Workspaces = 'multiple'; break }
+            Write-Host '  Please answer 1 or 2.'
+        }
+    }
+}
+
+# The selected mode as shown in the plan and the summary.
+function Get-WorkspacesText {
+    if ($script:Workspaces -eq 'multiple') { return ('multiple (stored in src/backend/{0}.AppHost/appsettings.json)' -f $script:ProjectName) }
+    return 'single (default)'
 }
 
 # =============================================================================
@@ -1696,6 +1730,7 @@ function Write-Plan {
     }
     elseif ($script:Opt.NoCommit) { $gitText = 'no commit (-NoCommit); ' + $onFailure }
     else { $gitText = 'one commit at the end on {0} (now at {1}); {2}' -f (Get-BranchText), $script:StartSha.Substring(0, 7), $onFailure }
+    Write-Host ('  Workspaces  {0}' -f (Get-WorkspacesText))
     Write-Host ('  Git         {0}' -f $gitText)
     if ($script:Opt.DryRun) { Write-Host '  Log         (not written in a dry run)' }
     else { Write-Host ('  Log         {0}' -f $LogPath) }
@@ -1813,6 +1848,7 @@ function Invoke-Step {
 
 function Get-RetryCommand {
     $parts = @('.\init.ps1', '-Name', $script:ProjectName, '-Port', [string]$script:BasePort, '-Email', $script:SuperuserEmail, '-Yes')
+    if ($script:Workspaces -eq 'multiple') { $parts += '-Multitenancy' }
     foreach ($k in @('NoMigration', 'NoBuild', 'NoCommit', 'NoAspire', 'KeepOnFailure')) {
         if ($script:Opt[$k]) { $parts += ('-' + $k) }
     }
@@ -2235,9 +2271,14 @@ function Invoke-ConfigureStep {
         @('{INIT_USER_SECRETS_ID}', $script:UserSecretsId),
         @('{INIT_RUNTIME_DB_PASSWORD}', $runtimePassword)
     )
+    # Lines marked for the other workspace mode go first; the selected mode keeps its lines.
+    $keep = '{INIT_IF_SINGLE}'
+    $drop = '{INIT_IF_MULTIPLE}'
+    if ($script:Workspaces -eq 'multiple') { $keep = '{INIT_IF_MULTIPLE}'; $drop = '{INIT_IF_SINGLE}' }
+    $pairs = @(, @($keep, '')) + $pairs
     $files = Find-TokenFile -Tokens @('{INIT_')
     if ($script:ScanFailed) { $script:StepFailure = Get-ProblemFailure @('searching the files failed (see the log)'); return }
-    $problems = Edit-ProjectFile -Files $files -Pairs $pairs
+    $problems = Edit-ProjectFile -Files $files -Pairs $pairs -DropLineTokens @($drop)
     if ($problems.Count -gt 0) { $script:StepFailure = Get-ProblemFailure $problems }
 }
 
@@ -2494,6 +2535,7 @@ function Write-Summary {
         }
         else { Write-Host ('  Commit      ' + $line) }
     }
+    Write-Host ('  Workspaces  {0}' -f (Get-WorkspacesText))
     Write-Host ''
     Write-Host 'Start the app (Docker must be running)'
     Write-Host ('  dotnet run --project src/backend/{0}.AppHost' -f $n)
@@ -2629,6 +2671,8 @@ function Initialize-Value {
     $script:NameGiven = $script:BoundName
     $script:PortGiven = $script:BoundPort
     $script:EmailGiven = $script:BoundEmail
+    $script:WorkspacesGiven = $script:ArgMultitenancy
+    if ($script:WorkspacesGiven) { $script:Workspaces = 'multiple' }
     if ($script:NameGiven) {
         $err = Get-NameError $script:ArgName
         if ($null -ne $err) { Write-UsageError @(('Invalid -Name: ' + $err), 'Run .\init.ps1 -Help for usage.') }
@@ -2690,7 +2734,7 @@ function Invoke-Preflight {
     }
 
     if ($script:Interactive) {
-        if (-not ($script:NameGiven -and $script:PortGiven -and $script:EmailGiven) -or $script:PasswordSource -eq 'default') { Write-Host '' }
+        if (-not ($script:NameGiven -and $script:PortGiven -and $script:EmailGiven -and $script:WorkspacesGiven) -or $script:PasswordSource -eq 'default') { Write-Host '' }
         Read-Input
     }
     $script:LowerName = $script:ProjectName.ToLowerInvariant()
@@ -2864,6 +2908,7 @@ $script:ArgPort = [string]$Port
 $script:ArgEmail = [string]$Email
 $script:ArgPassword = [string]$Password
 $script:ArgHelp = [bool]$Help
+$script:ArgMultitenancy = [bool]$Multitenancy
 $script:ArgExtra = @()
 if ($null -ne $ExtraArgs) { $script:ArgExtra = @($ExtraArgs) }
 # Started with -File (powershell.exe -File init.ps1 --name Acme): the host turns "--name"

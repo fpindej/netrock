@@ -91,6 +91,8 @@ init_state() {
     EMAIL_GIVEN=0
     PASSWORD="$DEFAULT_PASSWORD"
     PASSWORD_SOURCE='default'
+    WORKSPACES='single'
+    WORKSPACES_GIVEN=0
     YES=0
     DRY_RUN=0
     NO_MIGRATION=0
@@ -392,6 +394,7 @@ print_help() {
         '  -e, --email <email>   Dev superuser email (default superuser@test.com)' \
         '      --password <pw>   Dev superuser password (default Superuser123!)' \
         '                        Prefer the NETROCK_INIT_PASSWORD environment variable' \
+        '      --multitenancy    Start with multiple workspaces (default: single workspace)' \
         '  -y, --yes             No prompts: use flags and defaults (requires --name)' \
         '      --dry-run         Check prerequisites and show the plan; change nothing' \
         '      --no-migration    Do not create the initial database migration' \
@@ -415,6 +418,7 @@ print_help() {
         '  ./init.sh' \
         '  ./init.sh --name Acme --yes' \
         '  ./init.sh --name Acme --port 14000 --dry-run' \
+        '  ./init.sh --name Acme --port 14000 --multitenancy --yes' \
         "  NETROCK_INIT_PASSWORD='Str0ng-dev-pass' ./init.sh -n Acme -y"
 }
 
@@ -453,6 +457,7 @@ parse_args() {
                         ;;
                 esac
                 ;;
+            --multitenancy) WORKSPACES='multiple'; WORKSPACES_GIVEN=1; continue ;;
             -y | --yes) YES=1; continue ;;
             --dry-run) DRY_RUN=1; continue ;;
             --no-migration) NO_MIGRATION=1; continue ;;
@@ -1169,7 +1174,8 @@ input_ended() {
 prompt_inputs() {
     local ans
     [ "$INTERACTIVE" = 1 ] || return 0
-    if [ "$NAME_GIVEN" = 0 ] || [ "$PORT_GIVEN" = 0 ] || [ "$EMAIL_GIVEN" = 0 ] || [ "$PASSWORD_SOURCE" = default ]; then
+    if [ "$NAME_GIVEN" = 0 ] || [ "$PORT_GIVEN" = 0 ] || [ "$EMAIL_GIVEN" = 0 ] || [ "$PASSWORD_SOURCE" = default ] ||
+        [ "$WORKSPACES_GIVEN" = 0 ]; then
         out ''
     fi
     if [ "$NAME_GIVEN" = 0 ]; then
@@ -1225,6 +1231,32 @@ prompt_inputs() {
             fi
             out "  $VALID_MSG"
         done
+    fi
+    if [ "$WORKSPACES_GIVEN" = 0 ]; then
+        out 'Workspaces:'
+        out '  1) Single workspace (default): one workspace for the whole app'
+        out '  2) Multiple workspaces: separate memberships and invitations per workspace'
+        while :; do
+            IFS= read -r -p 'Workspaces [1]: ' ans || input_ended
+            case $(to_lower "$ans") in
+                '' | 1 | single) WORKSPACES='single'; break ;;
+                2 | multiple) WORKSPACES='multiple'; break ;;
+            esac
+            if is_blank "$ans"; then
+                WORKSPACES='single'
+                break
+            fi
+            out '  Please answer 1 or 2.'
+        done
+    fi
+}
+
+# Sets WORKSPACES_TEXT, the selected mode as shown in the plan and the summary.
+workspaces_text() {
+    if [ "$WORKSPACES" = multiple ]; then
+        WORKSPACES_TEXT="multiple (stored in src/backend/$NAME.AppHost/appsettings.json)"
+    else
+        WORKSPACES_TEXT='single (default)'
     fi
 }
 
@@ -1384,6 +1416,8 @@ print_plan() {
             fi
             ;;
     esac
+    workspaces_text
+    field 'Workspaces' "$WORKSPACES_TEXT"
     field 'Git' "$GIT_LINE"
     if [ "$DRY_RUN" = 1 ]; then
         field 'Log' '(not written in a dry run)'
@@ -1550,6 +1584,7 @@ create_log() {
         else
             printf '%s\n' '  password: custom (redacted)'
         fi
+        printf '  workspaces: %s\n' "$WORKSPACES"
         printf '  yes: %s, dry-run: %s, no-migration: %s, no-build: %s, no-commit: %s, no-aspire: %s, keep-on-failure: %s\n' \
             "$YES" "$DRY_RUN" "$NO_MIGRATION" "$NO_BUILD" "$NO_COMMIT" "$NO_ASPIRE" "$KEEP"
         printf '  interactive: %s, fancy output: %s\n' "$INTERACTIVE" "$FANCY"
@@ -1914,6 +1949,7 @@ rollback() {
 
 retry_command() {
     RETRY="./init.sh --name $NAME --port $PORT --email $EMAIL --yes"
+    [ "$WORKSPACES" = multiple ] && RETRY="$RETRY --multitenancy"
     [ "$NO_MIGRATION" = 1 ] && RETRY="$RETRY --no-migration"
     [ "$NO_BUILD" = 1 ] && RETRY="$RETRY --no-build"
     [ "$NO_COMMIT" = 1 ] && RETRY="$RETRY --no-commit"
@@ -2152,7 +2188,7 @@ configure_development_secrets() {
 }
 
 step_configure() {
-    local f runtime_password script volume_id
+    local f runtime_password script volume_id keep=SINGLE drop=MULTIPLE
     step_begin 4
     if ! priv_dir_create; then
         problem 'could not create a private temp directory'
@@ -2170,8 +2206,12 @@ step_configure() {
     USER_SECRETS_ID=$SECRET
     volume_id=$(printf '%s' "${USER_SECRETS_ID:0:12}" | tr '[:upper:]' '[:lower:]')
     SECRET=''
+    [ "$WORKSPACES" = multiple ] && keep=MULTIPLE drop=SINGLE
     script="$PRIV_DIR/configure.sed"
+    # Lines marked for the other workspace mode go first; the selected mode keeps its lines.
     if ! (umask 077 && printf '%s\n' \
+        "/[{]INIT_IF_${drop}[}]/d" \
+        "s/[{]INIT_IF_${keep}[}]//g" \
         "s/[{]INIT_FRONTEND_PORT[}]/$PORT/g" \
         "s/[{]INIT_DASHBOARD_PORT[}]/$((PORT + 1))/g" \
         "s/[{]INIT_API_PORT[}]/$((PORT + 2))/g" \
@@ -2522,6 +2562,8 @@ print_summary() {
     else
         field "$pad" "$COMMIT_SHA chore: initialize $NAME from the NETrock template"
     fi
+    workspaces_text
+    field 'Workspaces' "$WORKSPACES_TEXT"
     out ''
     out 'Start the app (Docker must be running)'
     out "  dotnet run --project src/backend/$NAME.AppHost"
