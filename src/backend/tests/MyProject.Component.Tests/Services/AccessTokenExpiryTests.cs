@@ -118,7 +118,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
     {
         _timeProvider.SetUtcNow(T.AddMilliseconds(400));
 
-        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: false);
+        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: false, null);
 
         Assert.NotNull(output);
         var jwt = Read(output.AccessToken);
@@ -135,7 +135,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
     {
         _timeProvider.SetUtcNow(T.AddMilliseconds(600));
 
-        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: true);
+        var output = await CreateSut().GenerateTokensAsync(_user, useCookies: true, rememberMe: true, null);
 
         Assert.NotNull(output);
         var jwt = Read(output.AccessToken);
@@ -265,7 +265,7 @@ public sealed class AccessTokenExpiryTests : IDisposable
         await using var setup = database.CreateContext();
         setup.Users.Add(_user);
         await setup.SaveChangesAsync();
-        var signIn = await CreateSut(setup).GenerateTokensAsync(_user, useCookies: false, rememberMe: true);
+        var signIn = await CreateSut(setup).GenerateTokensAsync(_user, useCookies: false, rememberMe: true, null);
         Assert.NotNull(signIn);
         var deadline = T.Add(PersistentLifetime);
         _timeProvider.SetUtcNow(deadline.AddSeconds(-2));

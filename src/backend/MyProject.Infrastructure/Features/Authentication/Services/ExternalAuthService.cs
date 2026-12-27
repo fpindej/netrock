@@ -384,8 +384,10 @@ internal class ExternalAuthService(
                     ErrorMessages.Auth.LoginAccountLocked, ErrorType.Unauthorized);
             }
 
-            // Not logged in, existing link -> login
-            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false);
+            // Not logged in, existing link -> login. The provider may have signed the user in silently, so an
+            // external sign-in never counts as a verified interactive sign-in.
+            var tokens = await tokenSessionService.GenerateTokensAsync(linkedUser, useCookies, rememberMe: false,
+                verifiedSignInAt: null);
             if (tokens is null)
             {
                 return await RejectChangedAccountAsync(linkedUser.Id, provider);
@@ -501,7 +503,8 @@ internal class ExternalAuthService(
 
             await hybridCache.RemoveAsync(CacheKeys.User(existingUser.Id), CancellationToken.None);
 
-            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false);
+            var tokens = await tokenSessionService.GenerateTokensAsync(existingUser, useCookies, rememberMe: false,
+                verifiedSignInAt: null);
             if (tokens is null)
             {
                 return await RejectChangedAccountAsync(existingUser.Id, provider);
@@ -602,7 +605,8 @@ internal class ExternalAuthService(
         await auditService.LogAsync(AuditActions.ExternalAccountCreated, userId: createdUser.Id,
             metadata: JsonSerializer.Serialize(new { provider }), ct: CancellationToken.None);
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false);
+        var tokens = await tokenSessionService.GenerateTokensAsync(createdUser, useCookies, rememberMe: false,
+            verifiedSignInAt: null);
         if (tokens is null)
         {
             return await RejectChangedAccountAsync(createdUser.Id, provider);

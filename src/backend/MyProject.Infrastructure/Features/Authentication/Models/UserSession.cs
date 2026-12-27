@@ -23,6 +23,15 @@ internal sealed class UserSession
     public required bool IsPersistent { get; init; }
 
     /// <summary>
+    /// When the sign-in that issued the session last verified the user's own credentials interactively (UTC), or
+    /// <c>null</c> when it supplied no such proof. Only a local password sign-in without two-factor authentication
+    /// (the password check) and a completed local two-factor sign-in (the authenticator or recovery code check) set it.
+    /// External sign-ins and sessions saved before the column existed have none. Written once at issuance, never by a
+    /// refresh, stored at PostgreSQL microsecond precision and never later than <see cref="CreatedAt"/>.
+    /// </summary>
+    public DateTime? VerifiedSignInAt { get; init; }
+
+    /// <summary>
     /// When an account-wide revocation first marked the session (UTC), or <c>null</c> when nothing has recorded one.
     /// Later revocations keep the first value.
     /// </summary>

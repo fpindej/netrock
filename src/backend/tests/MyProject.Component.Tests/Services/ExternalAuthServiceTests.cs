@@ -71,7 +71,9 @@ public class ExternalAuthServiceTests : IDisposable
 
         _tokenSessionService = Substitute.For<ITokenSessionService>();
         _tokenSessionService
-            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
+            // An external sign-in never supplies verified sign-in proof: any proof gets no tokens.
+            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Is<DateTimeOffset?>(proof => proof == null))
             .Returns(new AuthenticationOutput("test-access-token", "test-refresh-token"));
 
         _sut = CreateSut(_googleProvider);
@@ -186,7 +188,7 @@ public class ExternalAuthServiceTests : IDisposable
         _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
         _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
         _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
-        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
+        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>())
             .Returns<AuthenticationOutput?>(_ => throw new InvalidOperationException("simulated token failure"));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -281,7 +283,7 @@ public class ExternalAuthServiceTests : IDisposable
             });
         }
 
-        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
+        _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>())
             .Returns((AuthenticationOutput?)null);
 
         var result = await RunCallbackAsync(user.Email!, CancellationToken.None);
@@ -320,7 +322,7 @@ public class ExternalAuthServiceTests : IDisposable
             .Returns(_ => throw new InvalidOperationException("simulated cache failure"));
 
     private Task AssertTokensIssued(ApplicationUser user) =>
-        _tokenSessionService.Received(1).GenerateTokensAsync(user, false, false);
+        _tokenSessionService.Received(1).GenerateTokensAsync(user, false, false, null);
 
     private Task AssertAuditedWithoutTheRequestToken(string action, Guid? userId) =>
         _auditService.Received(1).LogAsync(action, userId, Arg.Any<string?>(), Arg.Any<Guid?>(),
@@ -885,7 +887,7 @@ public class ExternalAuthServiceTests : IDisposable
         await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
         await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>());
     }
 
     [Fact]
@@ -906,7 +908,7 @@ public class ExternalAuthServiceTests : IDisposable
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
         await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
         await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>());
         await _auditService.Received(1).LogAsync(
             AuditActions.ExternalLoginFailure,
             userId: null,
@@ -979,7 +981,7 @@ public class ExternalAuthServiceTests : IDisposable
         Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
         await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
         await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>());
     }
 
     [Fact]
@@ -1101,7 +1103,7 @@ public class ExternalAuthServiceTests : IDisposable
 
     private async Task AssertNotSignedInAsync()
     {
-        await _tokenSessionService.DidNotReceiveWithAnyArgs().GenerateTokensAsync(default!, default, default);
+        await _tokenSessionService.DidNotReceiveWithAnyArgs().GenerateTokensAsync(default!, default, default, default);
         await _auditService.DidNotReceiveWithAnyArgs().LogAsync(default!);
     }
 

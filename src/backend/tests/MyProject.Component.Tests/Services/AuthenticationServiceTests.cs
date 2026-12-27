@@ -793,6 +793,86 @@ public class AuthenticationServiceTests : IDisposable
 
     #endregion
 
+    #region Verified sign-in proof
+
+    [Fact]
+    public async Task Login_ValidCredentials_RecordsThePasswordCheckAsVerifiedSignIn()
+    {
+        var user = CreateTestUser();
+        SetupSuccessfulLogin(user);
+        _signInManager.CheckPasswordSignInAsync(user, "password123", true)
+            .Returns(_ => AdvanceThen(TimeSpan.FromSeconds(3), SignInResult.Success));
+        var checkedAt = _timeProvider.GetUtcNow().AddSeconds(3).UtcDateTime;
+
+        Assert.True((await _sut.Login(user.UserName!, "password123")).IsSuccess);
+
+        var session = await _dbContext.Set<UserSession>().AsNoTracking().SingleAsync();
+        Assert.Equal(checkedAt, session.VerifiedSignInAt);
+        Assert.True(session.VerifiedSignInAt <= session.CreatedAt);
+    }
+
+    [Fact]
+    public async Task Login_TwoFactorEnabled_SavesNoSessionBeforeTheCodeIsChecked()
+    {
+        var user = CreateTestUser();
+        user.TwoFactorEnabled = true;
+        SetupSuccessfulLogin(user);
+
+        Assert.True((await _sut.Login(user.UserName!, "password123")).Value.RequiresTwoFactor);
+
+        Assert.Empty(await _dbContext.Set<UserSession>().AsNoTracking().ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoFactorLogin_ValidCode_RecordsTheCodeCheckNotTheChallengeAsVerifiedSignIn(bool recovery)
+    {
+        var user = SetupTwoFactorUser();
+        // The seeded challenge was issued a minute ago; the proof is the later code check.
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        _userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, "123456")
+            .Returns(_ => AdvanceThen(TimeSpan.FromSeconds(2), true));
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "recovery-code")
+            .Returns(_ => AdvanceThen(TimeSpan.FromSeconds(2), IdentityResult.Success));
+        var checkedAt = _timeProvider.GetUtcNow().AddSeconds(2).UtcDateTime;
+
+        var result = recovery
+            ? await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, "recovery-code", false)
+            : await _sut.CompleteTwoFactorLoginAsync(challengeToken, "123456", false);
+
+        Assert.True(result.IsSuccess);
+        var session = await _dbContext.Set<UserSession>().AsNoTracking().SingleAsync();
+        Assert.Equal(checkedAt, session.VerifiedSignInAt);
+    }
+
+    [Fact]
+    public async Task TwoFactorRecoveryLogin_SlowStepsAfterTheRedemption_DoNotMakeTheProofNewer()
+    {
+        var user = SetupTwoFactorUser();
+        var challengeToken = await SeedTwoFactorChallengeAsync(user.Id);
+        _userManager.RedeemTwoFactorRecoveryCodeAsync(user, "recovery-code").Returns(IdentityResult.Success);
+        var redeemedAt = _timeProvider.GetUtcNow().UtcDateTime;
+        _auditService.LogAsync(AuditActions.TwoFactorRecoveryCodeUsed, Arg.Any<Guid?>(), Arg.Any<string?>(),
+                Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => AdvanceThen(TimeSpan.FromMinutes(1), Task.CompletedTask));
+
+        Assert.True((await _sut.CompleteTwoFactorRecoveryLoginAsync(challengeToken, "recovery-code", false)).IsSuccess);
+
+        var session = await _dbContext.Set<UserSession>().AsNoTracking().SingleAsync();
+        Assert.Equal(redeemedAt, session.VerifiedSignInAt);
+        Assert.Equal(redeemedAt.AddMinutes(1), session.CreatedAt);
+    }
+
+    /// <summary>Lets a credential check take time on the fake clock before it answers.</summary>
+    private T AdvanceThen<T>(TimeSpan duration, T result)
+    {
+        _timeProvider.Advance(duration);
+        return result;
+    }
+
+    #endregion
+
     #region Register
 
     [Fact]

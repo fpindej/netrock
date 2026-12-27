@@ -28,12 +28,18 @@ internal interface ITokenSessionService
     /// <param name="user">The user to generate tokens for.</param>
     /// <param name="useCookies">Whether to set authentication cookies on the response.</param>
     /// <param name="rememberMe">Whether to use persistent (remember-me) token lifetimes.</param>
+    /// <param name="verifiedSignInAt">
+    /// Server time at which this request verified the user's own credentials interactively, saved as
+    /// <see cref="UserSession.VerifiedSignInAt"/>, or <c>null</c> when the sign-in proves nothing (external sign-in).
+    /// Only a successful local password check or a completed local two-factor check may supply it.
+    /// </param>
     /// <returns>
     /// The generated access and refresh tokens, or <c>null</c> when the user was locked or deleted, or their
     /// security stamp changed, since <paramref name="user"/> was read. No session then exists, and the caller must reject the sign-in.
     /// </returns>
     /// <remarks>Deliberately not cancellable: the sign-in was already accepted.</remarks>
-    Task<AuthenticationOutput?> GenerateTokensAsync(ApplicationUser user, bool useCookies, bool rememberMe);
+    Task<AuthenticationOutput?> GenerateTokensAsync(ApplicationUser user, bool useCookies, bool rememberMe,
+        DateTimeOffset? verifiedSignInAt);
 
     /// <summary>
     /// Rotates a refresh token: validates the existing token, atomically marks it as used together with
@@ -90,7 +96,7 @@ internal class TokenSessionService(
 
     /// <inheritdoc />
     public async Task<AuthenticationOutput?> GenerateTokensAsync(
-        ApplicationUser user, bool useCookies, bool rememberMe)
+        ApplicationUser user, bool useCookies, bool rememberMe, DateTimeOffset? verifiedSignInAt)
     {
         var sessionId = Guid.NewGuid();
         var utcNow = timeProvider.GetUtcNow();
@@ -119,7 +125,7 @@ internal class TokenSessionService(
             IsPersistent = rememberMe
         };
 
-        if (!await dbContext.TrySaveIssuedAsync(user, refreshTokenEntity, utcNow))
+        if (!await dbContext.TrySaveIssuedAsync(user, refreshTokenEntity, utcNow, verifiedSignInAt))
         {
             logger.LogWarning("Sign-in of user {TargetUserId} rejected: the account changed while it was in progress",
                 user.Id);

@@ -143,6 +143,9 @@ internal class AuthenticationService(
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
+        // The password check just succeeded: the time this sign-in last verified the user's credentials
+        var passwordVerifiedAt = timeProvider.GetUtcNow();
+
         if (user.TwoFactorEnabled)
         {
             var challengeToken = GenerateChallengeToken();
@@ -170,7 +173,7 @@ internal class AuthenticationService(
                 RequiresTwoFactor: true));
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, rememberMe, passwordVerifiedAt);
         if (tokens is null)
         {
             return await RejectChangedAccountAsync();
@@ -225,6 +228,9 @@ internal class AuthenticationService(
             return await RejectWrongCodeAsync(user, TwoFactorMethod.Authenticator, ErrorMessages.TwoFactor.InvalidCode);
         }
 
+        // Two-factor sign-in completes with this check, not when the challenge was issued
+        var codeVerifiedAt = timeProvider.GetUtcNow();
+
         // Not cancellable from here: the code was accepted, so either this request or the one that used the challenge
         // first signs in, and both are audited
         if (!await TryClaimChallengeAsync(challenge))
@@ -232,7 +238,8 @@ internal class AuthenticationService(
             return await RejectChallengeAsync(challenge, TwoFactorMethod.Authenticator, TwoFactorFailureReason.ChallengeAlreadyUsed, "challenge_already_used");
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe,
+            codeVerifiedAt);
         if (tokens is null)
         {
             return await RejectChallengeAsync(challenge, TwoFactorMethod.Authenticator, TwoFactorFailureReason.AccountChanged, AccountChangedReason);
@@ -286,6 +293,9 @@ internal class AuthenticationService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.TwoFactor.RecoveryCodeInvalid, ErrorType.Unauthorized);
         }
 
+        // Two-factor sign-in completes with this redemption, not when the challenge was issued
+        var codeVerifiedAt = timeProvider.GetUtcNow();
+
         // The code is already spent: audit that first (LogAsync never throws). Nothing below is cancellable.
         await auditService.LogAsync(AuditActions.TwoFactorRecoveryCodeUsed, userId: user.Id, ct: CancellationToken.None);
 
@@ -294,7 +304,8 @@ internal class AuthenticationService(
             return await RejectChallengeAsync(challenge, TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.ChallengeAlreadyUsed, "challenge_already_used");
         }
 
-        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe);
+        var tokens = await tokenSessionService.GenerateTokensAsync(user, useCookies, challenge.IsRememberMe,
+            codeVerifiedAt);
         if (tokens is null)
         {
             return await RejectChallengeAsync(challenge, TwoFactorMethod.RecoveryCode, TwoFactorFailureReason.AccountChanged, AccountChangedReason);

@@ -142,6 +142,19 @@ Verify that an old access token and an old refresh token both return 401. A fres
 </details>
 
 <details>
+<summary>Project initialized before sessions recorded a verified sign-in</summary>
+
+Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
+
+```bash
+dotnet ef migrations add AddSessionVerifiedSignIn --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
+```
+
+This adds the nullable `VerifiedSignInAt` column and the `CK_Session_VerifiedSignIn` check constraint to `auth.Sessions`. Existing sessions keep `NULL`, which counts as no proof. Never backfill the column from `CreatedAt`, refresh tokens or audit events. Users need a fresh local password or two-factor sign-in to get proof. No sign-in has to be repeated. Apply the migration before any new API instance starts. Older instances only write `NULL`, so a rolling deploy fails closed.
+
+</details>
+
+<details>
 <summary>Project initialized before administrative locks were recorded separately</summary>
 
 Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.

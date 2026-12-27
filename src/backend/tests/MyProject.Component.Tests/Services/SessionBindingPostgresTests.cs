@@ -47,7 +47,7 @@ public class SessionBindingPostgresTests
         await db.SaveChangesAsync();
 
         var sessions = scope.ServiceProvider.GetRequiredService<ITokenSessionService>();
-        var signIn = await sessions.GenerateTokensAsync(user, useCookies: false, rememberMe: false);
+        var signIn = await sessions.GenerateTokensAsync(user, useCookies: false, rememberMe: false, null);
         Assert.NotNull(signIn);
         var sessionId = await db.RefreshTokens.Select(t => t.SessionId).SingleAsync();
         Assert.NotNull(sessionId);

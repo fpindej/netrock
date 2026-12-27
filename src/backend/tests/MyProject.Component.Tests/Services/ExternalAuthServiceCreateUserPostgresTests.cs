@@ -34,7 +34,9 @@ public class ExternalAuthServiceCreateUserPostgresTests
     public ExternalAuthServiceCreateUserPostgresTests()
     {
         _tokenSessionService
-            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>())
+            // An external sign-in never supplies verified sign-in proof: any proof gets no tokens.
+            .GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Is<DateTimeOffset?>(proof => proof == null))
             .Returns(new AuthenticationOutput("test-access-token", "test-refresh-token"));
     }
 
@@ -204,14 +206,15 @@ public class ExternalAuthServiceCreateUserPostgresTests
         var userRole = Assert.Single(await verify.UserRoles.ToListAsync());
         Assert.Equal((user.Id, database.UserRoleId), (userRole.UserId, userRole.RoleId));
         await _tokenSessionService.Received(1).GenerateTokensAsync(
-            Arg.Is<ApplicationUser>(u => u.Id == user.Id), Arg.Any<bool>(), Arg.Any<bool>());
+            Arg.Is<ApplicationUser>(u => u.Id == user.Id), Arg.Any<bool>(), Arg.Any<bool>(),
+            Arg.Is<DateTimeOffset?>(proof => proof == null));
         await AssertSideEffectCountAsync(1);
     }
 
     private async Task AssertSideEffectCountAsync(int count)
     {
         await _tokenSessionService.Received(count).GenerateTokensAsync(
-            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>());
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>());
         await _auditService.Received(count).LogAsync(
             AuditActions.ExternalAccountCreated,
             userId: Arg.Any<Guid?>(),
