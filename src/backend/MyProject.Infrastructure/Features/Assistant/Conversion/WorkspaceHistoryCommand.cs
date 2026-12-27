@@ -91,8 +91,14 @@ public static class WorkspaceHistoryCommand
     {
         await using var input = File.OpenRead(file);
         var review = await JsonSerializer.DeserializeAsync<Review>(input, Json, ct);
-        if (review is not { Report: { Outcome: LegacyHistoryConversionOutcome.Reviewed, Refusal: null,
-                Fingerprint: not null, Mappings: not null } }
+        if (review is not
+            {
+                Report:
+                {
+                    Outcome: LegacyHistoryConversionOutcome.Reviewed, Refusal: null,
+                    Fingerprint: not null, Mappings: not null
+                }
+            }
             || review.RetentionCutoff.Kind != DateTimeKind.Utc || review.RetentionCutoff > cutoff
             || cutoff - review.RetentionCutoff > TimeSpan.FromHours(1))
         {
