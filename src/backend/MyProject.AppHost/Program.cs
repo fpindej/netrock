@@ -20,22 +20,9 @@ var mailpitHttpPort = frontendPort + 8;
 // so database and file data survive. Explicit passwords ensure new containers
 // can mount existing volumes without credential mismatch.
 
-var pgPassword = builder.AddParameter("postgres-password", secret: true);
 var storageUser = builder.AddParameter("storage-user");
 var storagePassword = builder.AddParameter("storage-password", secret: true);
 var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
-
-var postgres = builder.AddPostgres("db", password: pgPassword)
-    .WithEndpoint("tcp", e => e.Port = postgresPort)
-    .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-db-data");
-
-// pgAdmin only for local development
-if (builder.ExecutionContext.IsRunMode)
-{
-    postgres.WithPgAdmin(pgAdmin => pgAdmin.WithEndpoint("http", e => e.Port = pgAdminPort));
-}
-
-var db = postgres.AddDatabase("Database");
 
 // RustFS (S3-compatible). The API creates the bucket itself on the first S3 health
 // check (/health, /health/ready) or the first upload, whichever comes first, so no
@@ -57,9 +44,7 @@ var prepare = builder.AddDotnetProject("prepare-database", apiProject, options =
         options.ExcludeLaunchProfile = true;
         options.ExcludeKestrelEndpoints = true;
     })
-    .WithArgs("--prepare-database")
-    .WithReference(db)
-    .WaitFor(db);
+    .WithArgs("--prepare-database");
 
 var api = builder.AddDotnetProject("api", apiProject)
     .WithEndpoint("http", e =>
@@ -79,6 +64,14 @@ var api = builder.AddDotnetProject("api", apiProject)
 // Local development only. Production uses real SMTP and its own provider configuration.
 if (builder.ExecutionContext.IsRunMode)
 {
+    var pgPassword = builder.AddParameter("postgres-password", secret: true);
+    var postgres = builder.AddPostgres("db", password: pgPassword)
+        .WithEndpoint("tcp", e => e.Port = postgresPort)
+        .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-db-data")
+        .WithPgAdmin(pgAdmin => pgAdmin.WithEndpoint("http", e => e.Port = pgAdminPort));
+    var db = postgres.AddDatabase("Database");
+    prepare.WithReference(db).WaitFor(db);
+
     // Init generates a separate local password so a second API instance can share the same login.
     var runtimePassword = builder.AddParameter("runtime-db-password", secret: true);
     prepare.WithEnvironment("DOTNET_ENVIRONMENT", "Development")
@@ -96,11 +89,11 @@ if (builder.ExecutionContext.IsRunMode)
         .WithEnvironment("Email__Smtp__Port", () => mailpitSmtpPort.ToString())
         .WithEnvironment("Email__Smtp__UseSsl", "false");
 }
-
 else
 {
     // Published deployments supply an existing runtime login and a separate connection for it.
-    prepare.WithEnvironment("DatabasePreparation__RuntimeRole", builder.AddParameter("runtime-db-role"));
+    prepare.WithReference(builder.AddConnectionString("owner-database"), "Database")
+        .WithEnvironment("DatabasePreparation__RuntimeRole", builder.AddParameter("runtime-db-role"));
     api.WithReference(builder.AddConnectionString("runtime-database"), "Database");
 }
 

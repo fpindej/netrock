@@ -80,7 +80,15 @@ internal static class DatabasePreparationQueries
                    c.oid IN (SELECT oid FROM allowed_tables) AS table_allowed,
                    c.oid IN (SELECT oid FROM append_only) AS append_only,
                    c.oid IN (SELECT oid FROM histories) AS read_only,
-                   c.oid IN (SELECT oid FROM allowed_sequences) AS sequence_allowed
+                   c.oid IN (SELECT oid FROM allowed_sequences) AS sequence_allowed,
+                   -- Permit only an extension's original public read grant. Never exempt application
+                   -- tables, user-created views, column grants, or direct grants to the runtime login.
+                   c.oid NOT IN (SELECT oid FROM allowed_tables UNION SELECT oid FROM histories)
+                     AND c.relkind IN ('r', 'v') AND EXISTS (
+                         SELECT FROM pg_init_privs i CROSS JOIN LATERAL aclexplode(i.initprivs) a
+                         WHERE i.classoid = 'pg_class'::regclass AND i.objoid = c.oid AND i.objsubid = 0
+                           AND i.privtype = 'e' AND a.grantee = 0 AND a.privilege_type = 'SELECT'
+                           AND i.initprivs = c.relacl) AS extension_read
             FROM pg_class c JOIN user_namespaces n ON n.oid = c.relnamespace
             WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')),
         table_privileges AS (
@@ -124,7 +132,7 @@ internal static class DatabasePreparationQueries
             SELECT 12, format('The runtime role must not hold %s on %s.', p.priv, r.name)
             FROM runtime, relations r, table_privileges p
             WHERE r.relkind <> 'S' AND has_table_privilege(runtime.oid, r.oid, p.priv)
-              AND NOT (r.read_only AND p.priv = 'SELECT')
+              AND NOT ((r.read_only OR r.extension_read) AND p.priv = 'SELECT')
               AND NOT (r.append_only AND p.priv IN ('SELECT', 'INSERT'))
               AND NOT (r.table_allowed AND NOT r.append_only AND p.priv IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))
             UNION ALL
@@ -141,7 +149,8 @@ internal static class DatabasePreparationQueries
             SELECT 14, format('PUBLIC or transferable privileges on %s are forbidden.', r.name)
             FROM runtime, relations r JOIN pg_class c ON c.oid = r.oid
             WHERE EXISTS (SELECT FROM aclexplode(c.relacl) a
-                WHERE a.grantee = 0 OR (a.grantee = runtime.oid AND a.is_grantable))
+                WHERE (a.grantee = 0 AND NOT (r.extension_read AND a.privilege_type = 'SELECT' AND NOT a.is_grantable))
+                   OR (a.grantee = runtime.oid AND a.is_grantable))
                OR EXISTS (SELECT FROM pg_attribute attr CROSS JOIN LATERAL aclexplode(attr.attacl) a
                 WHERE attr.attrelid = c.oid AND (a.grantee = 0 OR (a.grantee = runtime.oid AND a.is_grantable)))
             UNION ALL
@@ -179,6 +188,9 @@ internal static class DatabasePreparationQueries
             UNION ALL
             SELECT 21, format('The runtime role lacks SELECT on %s.', r.name)
             FROM runtime, relations r WHERE @complete AND r.read_only AND NOT has_table_privilege(runtime.oid, r.oid, 'SELECT')
+            UNION ALL
+            SELECT 23, 'The runtime role requires CONNECT on this database.' FROM runtime
+            WHERE NOT has_database_privilege(runtime.oid, current_database(), 'CONNECT')
             UNION ALL
             SELECT 22, format('The runtime role lacks USAGE on schema %I.', n.nspname)
             FROM runtime, user_namespaces n

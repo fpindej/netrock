@@ -65,7 +65,19 @@ internal sealed partial class DatabasePreparationService(
             ApplicationName = "database-preparation"
         };
         await using var connection = new NpgsqlConnection(builder.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
+        // Retry only connection establishment. Once we take the session lock, no step may be replayed blindly.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await connection.OpenAsync(cancellationToken);
+                break;
+            }
+            catch (NpgsqlException error) when (error.IsTransient && attempt < 4)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1 << attempt), cancellationToken);
+            }
+        }
 
         if (await ScalarAsync(connection, "SELECT pg_try_advisory_lock(@key)", cancellationToken,
                 new NpgsqlParameter("key", AdvisoryLockKey)) is not true)
@@ -92,7 +104,11 @@ internal sealed partial class DatabasePreparationService(
         logger.LogInformation("Database preparation: role separation checked for {TableCount} mapped tables",
             tables.Length);
 
+        // An unscoped owner migration must fail if row policies would silently filter data.
+        // This PostgreSQL setting cannot grant a role permission to bypass those policies.
+        await ExecuteAsync(connection, "SET row_security = off", cancellationToken);
         await applySchema(context, cancellationToken);
+        await ExecuteAsync(connection, "RESET row_security", cancellationToken);
         logger.LogInformation("Database preparation: schema is current");
 
         if (request.HangfireEnabled)

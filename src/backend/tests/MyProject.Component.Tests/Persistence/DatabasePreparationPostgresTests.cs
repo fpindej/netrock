@@ -85,6 +85,43 @@ public sealed class DatabasePreparationPostgresTests
     }
 
     [PostgresFact]
+    public async Task Prepare_ExtensionPublicReadOnly_AllowsDefaultButRejectsAddedGrants()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await AdminExecuteAsync(database, "CREATE EXTENSION pg_stat_statements");
+
+        await Service().PrepareAsync(Request(database, owner, hangfire: false), CancellationToken.None);
+
+        Assert.False(await AdminScalarAsync<bool>(database,
+            $"SELECT has_table_privilege('{database.RuntimeRole}', 'public.pg_stat_statements', 'UPDATE')"));
+        await AdminExecuteAsync(database, $"GRANT UPDATE ON public.pg_stat_statements TO {database.RuntimeRole}");
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            Service().PrepareAsync(Request(database, owner, hangfire: false), CancellationToken.None));
+        Assert.Contains(error.Problems, p => p.Contains("must not hold UPDATE on public.pg_stat_statements", StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_MigrationAfterForcedRowSecurity_RefusesSilentPartialUpdate()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        var request = Request(database, owner, hangfire: false);
+        await Service().PrepareAsync(request, CancellationToken.None);
+        await AdminExecuteAsync(database, """
+            INSERT INTO auth."Workspaces" ("Id", "Name", "Status") VALUES (gen_random_uuid(), 'Original', 'Active')
+            """);
+        var service = new DatabasePreparationService(new CapturingLogger<DatabasePreparationService>(),
+            (context, ct) => context.Database.ExecuteSqlRawAsync("""UPDATE auth."Workspaces" SET "Name" = 'Changed'""", ct));
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => service.PrepareAsync(request, CancellationToken.None));
+
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+        Assert.Equal("Original", await AdminScalarAsync<string>(database, """SELECT "Name" FROM auth."Workspaces" """));
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
+    }
+
+    [PostgresFact]
     public async Task Prepare_Rerun_ChangesNoPrivilegeOrPolicy()
     {
         await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
@@ -98,6 +135,7 @@ public sealed class DatabasePreparationPostgresTests
     }
 
     [PostgresTheory]
+    [InlineData("REVOKE CONNECT ON DATABASE {database} FROM PUBLIC, {runtime}", "requires CONNECT")]
     [InlineData("ALTER ROLE {runtime} SUPERUSER", "must not be a superuser or hold")]
     [InlineData("ALTER ROLE {runtime} CREATEROLE", "must not be a superuser or hold")]
     [InlineData("ALTER ROLE {runtime} BYPASSRLS", "must not be a superuser or hold")]
