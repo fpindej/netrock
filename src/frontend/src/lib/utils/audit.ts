@@ -32,6 +32,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
 	'AdminCreateWorkspace',
 	'AdminIssueWorkspaceOwnerOffer',
 	'AdminCancelWorkspaceOwnerOffer',
+	'AdminSuspendWorkspace',
+	'AdminResumeWorkspace',
 	'AdminDeleteUser',
 	'AdminVerifyEmail',
 	'AdminSendPasswordReset',
