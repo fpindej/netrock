@@ -57,7 +57,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          persist-credentials: false
+          # On push paths-filter fetches the previous SHA, including in private repos.
+          persist-credentials: ${{ github.event_name == 'push' }}
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
@@ -80,10 +81,9 @@ jobs:
               - 'global.json'
             init:
               - 'src/backend/test-postgres.sh'
-              - 'src/backend/tests/MyProject.Component.Tests/Fixtures/*Postgres*.cs'
-              - 'src/backend/tests/Postgres/**'
+              # Linux smoke runs the full suite against the generated migration.
+              - 'src/backend/tests/**'
               - 'src/backend/database/**'
-              - 'src/backend/tests/MyProject.Component.Tests/Persistence/PostgresSchemaTests.cs'
               - 'init.ps1'
               - 'init.sh'
               - '.init/**'

@@ -233,7 +233,7 @@ When you add i18n keys later, add them in every locale.
 
 Pin each external GitHub Action to a full commit SHA verified in the publisher's repository. Keep the release tag in a comment for review. Review weekly Dependabot updates, including changes to scripts, tool downloads and required permissions. An action pin covers its repository contents only. Review any plugins, images and tools it fetches separately.
 
-Start with read-only repository contents and disable checkout credential persistence. Grant extra permissions only to the job that needs them. For example, the change filters read pull requests and CodeQL uploads results. Keep credentials and production data out of test jobs, traces and build contexts. Build images from a clean checkout.
+Start with read-only repository contents and disable checkout credential persistence. Grant extra permissions only to the job that needs them. The `changes` jobs read pull requests via the API. Only on pushes do these jobs keep read-only checkout credentials so the filter can fetch the previous commit in private repositories. CodeQL needs permission to upload results. Keep credentials and production data out of test jobs, traces and build contexts. Build images from a clean checkout.
 
 ## Verify Before a PR
 
@@ -259,7 +259,7 @@ Run `bash src/backend/test-postgres.sh` with Docker, Bash and OpenSSL. It starts
 
 The normal solution test command keeps database-free development fast. Without `TEST_POSTGRES_CONNECTION_STRING`, PostgreSQL facts and theories skip. The script and CI provision a maintenance database named `test_disposable`. The restricted-role fixture requires this explicit database name and a superuser on a server with no other application databases. It creates temporary cluster roles as well as databases. Never point this variable at a development or production server. The OpenAPI export test separately requires `OPENAPI_EXPORT_PATH` and runs during API type generation and the full CI test run.
 
-CI fails the full backend run on any skipped test or empty test assembly. This includes intentional skips. Keep platform-specific checks in separate jobs. Initialized applications must also discover EF migrations. To reproduce the gate locally, run the full solution without filters. A focused filter can leave entire projects without matching tests.
+CI fails the full backend run on any skipped test or empty test assembly. This includes intentional skips. Keep platform-specific checks in separate jobs. Initialized applications must also discover EF migrations. If you skipped migration creation during init, add your first migration before running CI. To reproduce the gate locally, run the full solution without filters. A focused filter can leave entire projects without matching tests.
 
 ```bash
 (
@@ -271,7 +271,7 @@ CI fails the full backend run on any skipped test or empty test assembly. This i
 )
 ```
 
-The component project shares service fixtures between fast tests and PostgreSQL cases. The disposable database fixtures live in `src/backend/tests/Postgres/`, compiled into the component and API test projects as linked sources. The restricted directory fixture runs the same [SQL installer](tenant-isolation-tests.md#directory-policies-under-a-restricted-login) as the table owner. Both test projects copy it next to their test assemblies. `WorkspaceAdmissionTests` runs in memory without the variable and on a restricted-role database with it. A configured but unusable server fails those tests instead of falling back to memory. One server per run and unique scratch databases isolate concurrent tests without a second test project or a second container manager. The restricted directory fixture builds the schema from the EF model in both runs. The separate Identity fixture builds from the model in the template and applies migrations after init. Set `TEST_REQUIRE_MIGRATIONS=1` to fail the schema test if no migrations were discovered.
+The component project shares service fixtures between fast tests and PostgreSQL cases. The disposable database fixtures live in `src/backend/tests/Postgres/`, compiled into the component and API test projects as linked sources. The restricted directory fixture runs the same [SQL installer](tenant-isolation-tests.md#directory-policies-under-a-restricted-login) as the table owner. Both test projects copy it next to their test assemblies. `WorkspaceAdmissionTests` runs in memory without the variable and on a restricted-role database with it. A configured but unusable server fails those tests instead of falling back to memory. One server per run and unique scratch databases isolate concurrent tests without a second test project or a second container manager. The restricted directory fixture generates SQL from the migrations when available and from the EF model in the template. The separate Identity fixture builds from the model in the template and applies migrations after init. Set `TEST_REQUIRE_MIGRATIONS=1` to fail the schema test if no migrations were discovered.
 
 ---
 
