@@ -2140,7 +2140,7 @@ generate_secret() {
 }
 
 step_configure() {
-    local f jwt key script volume_id
+    local f jwt key runtime_password script volume_id
     step_begin 4
     if ! priv_dir_create; then
         problem 'could not create a private temp directory'
@@ -2156,6 +2156,11 @@ step_configure() {
         fail_script_step
     fi
     key=$SECRET
+    if ! generate_secret; then
+        problem 'could not generate a local database password'
+        fail_script_step
+    fi
+    runtime_password=$SECRET
     if ! generate_secret; then
         problem 'could not generate a user secrets ID'
         fail_script_step
@@ -2176,6 +2181,7 @@ step_configure() {
         "s/[{]INIT_PROJECT_SLUG[}]/$SLUG/g" \
         "s/[{]INIT_VOLUME_ID[}]/$volume_id/g" \
         "s/[{]INIT_USER_SECRETS_ID[}]/$USER_SECRETS_ID/g" \
+        "s/[{]INIT_RUNTIME_DB_PASSWORD[}]/$runtime_password/g" \
         "s/[{]INIT_JWT_SECRET[}]/$jwt/g" \
         "s/[{]INIT_ENCRYPTION_KEY[}]/$key/g" >"$script") 2>/dev/null; then
         problem 'could not write the private sed script'
@@ -2183,6 +2189,7 @@ step_configure() {
     fi
     jwt=''
     key=''
+    runtime_password=''
     if ! scan_files 0 '{INIT_'; then
         problem 'searching the files failed (see the log)'
     else

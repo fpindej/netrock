@@ -9,7 +9,7 @@ namespace MyProject.Tests.Postgres;
 /// <summary>
 /// The application's EF schema with the owner-applied row security artifact
 /// (<c>src/backend/database/workspace-directory-row-security.sql</c>) forcing policies on the five workspace
-/// directory tables, shared by the component and API test projects. No production code applies the artifact.
+/// directory tables, shared by the component and API test projects. The owner preparation command embeds the same artifact.
 /// </summary>
 internal static class WorkspaceDirectorySchema
 {

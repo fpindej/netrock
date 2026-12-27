@@ -31,6 +31,21 @@ Log.Logger = LoggerConfigurationExtensions.ConfigureMinimalLogging(environmentNa
 
 try
 {
+    if (args.Contains("--prepare-database", StringComparer.Ordinal))
+    {
+        if (args is not ["--prepare-database"])
+        {
+            throw new InvalidOperationException("Run --prepare-database alone. Supply database settings through configuration.");
+        }
+
+        // Do not register hosted services, HTTP endpoints, job workers or telemetry with owner credentials.
+        var preparation = WebApplication.CreateBuilder();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        await preparation.PrepareDatabaseAsync(timeout.Token);
+        Log.Information("Database preparation completed");
+        return;
+    }
+
     Log.Information("Starting web host");
     var builder = WebApplication.CreateBuilder(args);
 

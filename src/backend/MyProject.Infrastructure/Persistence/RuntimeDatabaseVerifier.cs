@@ -9,6 +9,12 @@ internal static class RuntimeDatabaseVerifier
     /// <summary>Last schema installed by the pinned Hangfire.PostgreSql package.</summary>
     internal const int HangfireVersion = 23;
 
+    /// <summary>Writable tables in the pinned job store. The schema version itself is read-only.</summary>
+    internal static readonly string[] JobTables =
+    [
+        "aggregatedcounter", "counter", "hash", "job", "jobparameter", "jobqueue", "list", "lock", "server", "set", "state"
+    ];
+
     // Use the same versioned SQL as the operator's psql preflight, including its read-only transaction.
     private static readonly Lazy<string> DirectoryScript = new(() =>
     {
@@ -68,7 +74,7 @@ internal static class RuntimeDatabaseVerifier
     /// <summary>Refuses missing, older and newer job stores before Hangfire starts any workers.</summary>
     /// <param name="connection">Open runtime connection.</param>
     /// <param name="cancellationToken">Startup cancellation.</param>
-    internal static async Task VerifyHangfireAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    internal static async Task VerifyHangfireVersionAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand("SELECT max(version) FROM hangfire.schema", connection);
         if (await command.ExecuteScalarAsync(cancellationToken) is not int version || version != HangfireVersion)
@@ -76,14 +82,16 @@ internal static class RuntimeDatabaseVerifier
             throw new InvalidOperationException(
                 $"Expected Hangfire schema version {HangfireVersion}. Run database preparation for this application version.");
         }
+    }
 
+    /// <summary>Check both the package version and access as the runtime login.</summary>
+    internal static async Task VerifyHangfireAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await VerifyHangfireVersionAsync(connection, cancellationToken);
         // The installer can be up to date even if the latest grant step failed. Check the
         // package tables explicitly so a missing table cannot disappear from the inventory.
         const string grants = """
-            WITH required(name) AS (
-                VALUES ('aggregatedcounter'), ('counter'), ('hash'), ('job'), ('jobparameter'),
-                       ('jobqueue'), ('list'), ('lock'), ('server'), ('set'), ('state')
-            )
+            WITH required(name) AS (SELECT unnest(@jobs::text[]))
             SELECT NOT EXISTS (
                 SELECT FROM required r
                 LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = 'hangfire'::regnamespace AND c.relname = r.name
@@ -96,6 +104,7 @@ internal static class RuntimeDatabaseVerifier
             )
             """;
         await using var verify = new NpgsqlCommand(grants, connection);
+        verify.Parameters.AddWithValue("jobs", JobTables);
         if (await verify.ExecuteScalarAsync(cancellationToken) is not true)
         {
             throw new InvalidOperationException("The Hangfire storage tables or runtime grants are incomplete.");

@@ -50,17 +50,24 @@ var storage = builder.AddRustFs("storage",
     .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-rustfs-data");
 
 // ── API ─────────────────────────────────────────────────────────────────────
-// Migrations and seeding are handled by the API on startup (development only).
-// See: ApplicationBuilderExtensions.InitializeDatabaseAsync
+// Only the short-lived preparation process receives the database owner's credentials.
+const string apiProject = "../MyProject.WebApi/MyProject.WebApi.csproj";
+var prepare = builder.AddDotnetProject("prepare-database", apiProject, options =>
+    {
+        options.ExcludeLaunchProfile = true;
+        options.ExcludeKestrelEndpoints = true;
+    })
+    .WithArgs("--prepare-database")
+    .WithReference(db)
+    .WaitFor(db);
 
-var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.csproj")
+var api = builder.AddDotnetProject("api", apiProject)
     .WithEndpoint("http", e =>
     {
         e.Port = apiPort;
         e.IsProxied = false;
     })
-    .WithReference(db)
-    .WaitFor(db)
+    .WaitForCompletion(prepare)
     .WaitFor(storage)
     .WithEnvironment("Authentication__Jwt__Key", jwtSecret)
     .WithEnvironment("FileStorage__Endpoint", storage.Resource.PrimaryEndpoint)
@@ -72,6 +79,14 @@ var api = builder.AddDotnetProject("api", "../MyProject.WebApi/MyProject.WebApi.
 // Local development only. Production uses real SMTP and its own provider configuration.
 if (builder.ExecutionContext.IsRunMode)
 {
+    // Init generates a separate local password so a second API instance can share the same login.
+    var runtimePassword = builder.AddParameter("runtime-db-password", secret: true);
+    prepare.WithEnvironment("DOTNET_ENVIRONMENT", "Development")
+        .WithEnvironment("DatabasePreparation__RuntimeRole", "app_runtime")
+        .WithEnvironment("DatabasePreparation__DevelopmentPassword", runtimePassword);
+    api.WithEnvironment("ConnectionStrings__Database", ReferenceExpression.Create(
+        $"Host={postgres.Resource.Host};Port={postgres.Resource.Port};Database={db.Resource.DatabaseName};Username=app_runtime;Password={runtimePassword}"));
+
     // The Anthropic SDK would otherwise forward headers from unrelated tools in the developer's shell.
     api.WithEnvironment("ANTHROPIC_CUSTOM_HEADERS", string.Empty);
 
@@ -80,6 +95,13 @@ if (builder.ExecutionContext.IsRunMode)
         .WithEnvironment("Email__Smtp__Host", mailpit.Resource.Host)
         .WithEnvironment("Email__Smtp__Port", () => mailpitSmtpPort.ToString())
         .WithEnvironment("Email__Smtp__UseSsl", "false");
+}
+
+else
+{
+    // Published deployments supply an existing runtime login and a separate connection for it.
+    prepare.WithEnvironment("DatabasePreparation__RuntimeRole", builder.AddParameter("runtime-db-role"));
+    api.WithReference(builder.AddConnectionString("runtime-database"), "Database");
 }
 
 // ── Frontend (SvelteKit) ────────────────────────────────────────────────────

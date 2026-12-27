@@ -1,0 +1,426 @@
+using System.Security.Cryptography;
+using Hangfire;
+using Hangfire.Common;
+using Hangfire.PostgreSql;
+using Hangfire.Storage;
+using Microsoft.EntityFrameworkCore;
+using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Persistence.Preparation;
+using Npgsql;
+
+namespace MyProject.Component.Tests.Persistence;
+
+/// <summary>
+/// <see cref="DatabasePreparationService"/> on a disposable server. The fixture's NOLOGIN owner becomes a login that owns
+/// the database, so it can create schemas and the migrations history in <c>public</c> like a production owner; the
+/// fixture's runtime login is the preexisting data-only role. Template runs have no migrations, so the schema step
+/// falls back to <c>EnsureCreated</c> the way <see cref="IdentityPostgresDatabase"/> does; initialized projects run the
+/// production migration step.
+/// </summary>
+public sealed class DatabasePreparationPostgresTests
+{
+    private const string Dml = "DELETE,INSERT,SELECT,UPDATE";
+
+    /// <summary>The tables the pinned Hangfire installer (schema version 23) creates.</summary>
+    private static readonly string[] HangfireTables =
+    [
+        "aggregatedcounter", "counter", "hash", "job", "jobparameter", "jobqueue", "list", "lock", "schema", "server",
+        "set", "state"
+    ];
+
+    [Fact]
+    public async Task Prepare_InvalidRuntimeRoleName_RefusesBeforeConnecting()
+    {
+        var service = new DatabasePreparationService(new CapturingLogger<DatabasePreparationService>());
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() => service.PrepareAsync(
+            new DatabasePreparationRequest("Host=192.0.2.1;Timeout=1", "runtime; DROP ROLE x", true),
+            CancellationToken.None));
+
+        Assert.Contains("lowercase PostgreSQL identifier", Assert.Single(error.Problems));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_HangfireEnabled_GrantsExactlyMappedAndHangfireTables_AndRuntimeWorks()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        var logger = new CapturingLogger<DatabasePreparationService>();
+
+        await Service(logger).PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+
+        var expected = MappedTables().Concat(HangfireTables.Select(t => $"hangfire.{t}")).Distinct()
+            .ToDictionary(name => name, _ => Dml);
+        expected["audit.\"AuditEvents\""] = "INSERT,SELECT";
+        expected["hangfire.schema"] = "SELECT";
+        if (HasMigrations()) expected["public.\"__EFMigrationsHistory\""] = "SELECT";
+        Assert.Equal(expected.OrderBy(p => p.Key, StringComparer.Ordinal),
+            (await TablePrivilegesAsync(database)).OrderBy(p => p.Key, StringComparer.Ordinal));
+        var sequences = await SequencePrivilegesAsync(database);
+        Assert.Contains("hangfire.job_id_seq", sequences.Keys);
+        Assert.All(sequences, p => Assert.Equal("SELECT,USAGE", p.Value));
+        Assert.Empty(await RuntimeCreatableSchemasAsync(database));
+
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
+        await WorkspaceDirectorySchema.AssertForcedAsync(database);
+        AssertRecurringJobRoundTrip(database);
+        Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(owner.Password, StringComparison.Ordinal)
+            || e.Values.Any(v => v.Value?.ToString()?.Contains(owner.Password, StringComparison.Ordinal) == true));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_HangfireDisabled_GrantsOnlyMappedTables_AndInstallsNoHangfireStorage()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+
+        await Service().PrepareAsync(Request(database, owner, hangfire: false), CancellationToken.None);
+
+        var expected = MappedTables().ToList();
+        if (HasMigrations()) expected.Add("public.\"__EFMigrationsHistory\"");
+        Assert.Equal(expected.Order(StringComparer.Ordinal),
+            (await TablePrivilegesAsync(database)).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(0L, await AdminScalarAsync<long>(database, "SELECT count(*) FROM pg_class WHERE oid = to_regclass('hangfire.job')"));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_Rerun_ChangesNoPrivilegeOrPolicy()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+        var before = await SnapshotAsync(database);
+
+        await Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+
+        Assert.Equal(before, await SnapshotAsync(database));
+    }
+
+    [PostgresTheory]
+    [InlineData("ALTER ROLE {runtime} SUPERUSER", "must not be a superuser or hold")]
+    [InlineData("ALTER ROLE {runtime} CREATEROLE", "must not be a superuser or hold")]
+    [InlineData("ALTER ROLE {runtime} BYPASSRLS", "must not be a superuser or hold")]
+    [InlineData("ALTER ROLE {runtime} INHERIT", "must not be a superuser or hold")]
+    [InlineData("ALTER ROLE {runtime} NOLOGIN", "must be a login that is valid now")]
+    [InlineData("ALTER ROLE {runtime} VALID UNTIL '2000-01-01'", "must be a login that is valid now")]
+    [InlineData("GRANT {owner} TO {runtime}", "must not be a member of")]
+    [InlineData("GRANT CREATE ON SCHEMA public TO {runtime}", "must not create objects in schema public")]
+    [InlineData("GRANT CREATE ON SCHEMA public TO PUBLIC", "must not create objects in schema public")]
+    [InlineData("GRANT CREATE ON DATABASE {database} TO {runtime}", "must not create objects in the database")]
+    [InlineData("CREATE TABLE public.probe (id int); ALTER TABLE public.probe OWNER TO {runtime}", "must not own objects")]
+    [InlineData("ALTER DEFAULT PRIVILEGES FOR ROLE {owner} GRANT SELECT ON TABLES TO {runtime}", "Default privileges")]
+    public async Task Prepare_SeparationViolated_RefusesBeforeChangingAnything(string sql, string expected)
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await AdminExecuteAsync(database, Substitute(sql, database));
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None));
+
+        Assert.Contains(error.Problems, p => p.Contains(expected, StringComparison.Ordinal));
+        Assert.Equal(0L, await AdminScalarAsync<long>(database, "SELECT count(*) FROM pg_namespace WHERE nspname IN ('auth', 'audit', 'hangfire')"));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_MissingRuntimeRole_Refuses()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() => Service().PrepareAsync(
+            new DatabasePreparationRequest(owner.ConnectionString, "missing_runtime_role", true), CancellationToken.None));
+
+        Assert.Equal(["The runtime role does not exist."], error.Problems);
+    }
+
+    [PostgresFact]
+    public async Task Prepare_RuntimeIsOwner_Refuses()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() => Service().PrepareAsync(
+            new DatabasePreparationRequest(owner.ConnectionString, database.OwnerRole, true), CancellationToken.None));
+
+        Assert.Contains("The runtime role must differ from the owner role.", error.Problems);
+    }
+
+    [PostgresFact]
+    public async Task Prepare_SuperuserOrSwitchedOwner_Refuses()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var switched = new NpgsqlConnectionStringBuilder(database.AdminConnectionString)
+        {
+            Options = $"-c role={database.OwnerRole}"
+        }.ConnectionString;
+
+        var superuser = await Assert.ThrowsAsync<DatabasePreparationException>(() => Service().PrepareAsync(
+            new DatabasePreparationRequest(database.AdminConnectionString, database.RuntimeRole, true), CancellationToken.None));
+        var setRole = await Assert.ThrowsAsync<DatabasePreparationException>(() => Service().PrepareAsync(
+            new DatabasePreparationRequest(switched, database.RuntimeRole, true), CancellationToken.None));
+
+        Assert.Contains("The owner role must not be a superuser.", superuser.Problems);
+        Assert.Contains("The owner connection must log in as the owner role itself, without SET ROLE.", setRole.Problems);
+    }
+
+    [PostgresFact]
+    public async Task Prepare_ConcurrentRun_Refuses()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await using var holder = new NpgsqlConnection(owner.ConnectionString);
+        await holder.OpenAsync();
+        await using (var command = new NpgsqlCommand("SELECT pg_advisory_lock(@key)", holder))
+        {
+            command.Parameters.AddWithValue("key", DatabasePreparationService.AdvisoryLockKey);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None));
+
+        Assert.Equal(["Another database preparation is running."], error.Problems);
+    }
+
+    /// <summary>
+    /// Drift introduced after a successful run, as the superuser: the rerun refuses at the role separation check,
+    /// before migrating or granting, so the privileges and policies stay exactly as the drift left them.
+    /// </summary>
+    [PostgresTheory]
+    [InlineData("CREATE TABLE auth.extra (id int); GRANT SELECT ON auth.extra TO {runtime}",
+        "must not hold SELECT on auth.extra")]
+    [InlineData("CREATE TABLE public.\"__EFMigrationsHistory_probe\" (id int); GRANT INSERT ON public.\"__EFMigrationsHistory_probe\" TO {runtime}",
+        "must not hold INSERT on public.\"__EFMigrationsHistory_probe\"")]
+    [InlineData("CREATE TABLE public.secret (a int); GRANT SELECT (a) ON public.secret TO PUBLIC",
+        "must not hold column SELECT on public.secret")]
+    [InlineData("GRANT SELECT ON auth.\"Users\" TO PUBLIC", "PUBLIC or transferable privileges")]
+    [InlineData("GRANT SELECT ON auth.\"Users\" TO {runtime} WITH GRANT OPTION", "PUBLIC or transferable privileges")]
+    [InlineData("GRANT UPDATE ON audit.\"AuditEvents\" TO {runtime}", "must not hold UPDATE on audit.\"AuditEvents\"")]
+    [InlineData("GRANT DELETE ON hangfire.schema TO {runtime}", "must not hold DELETE on hangfire.schema")]
+    [InlineData("GRANT TRUNCATE ON auth.\"Users\" TO {runtime}", "must not hold TRUNCATE on auth.\"Users\"")]
+    [InlineData("GRANT TRIGGER, REFERENCES ON audit.\"AuditEvents\" TO {runtime}", "must not hold REFERENCES on audit.\"AuditEvents\"")]
+    [InlineData("GRANT UPDATE ON SEQUENCE hangfire.job_id_seq TO {runtime}", "must not hold UPDATE on sequence hangfire.job_id_seq")]
+    [InlineData("ALTER TABLE auth.\"Sessions\" OWNER TO CURRENT_USER", "auth.\"Sessions\" must be owned by the owner role.")]
+    [InlineData("ALTER SCHEMA audit OWNER TO CURRENT_USER", "Schema audit must be owned by the owner role.")]
+    public async Task Prepare_DriftAfterPreparation_RefusesBeforeChangingAnything(string sql, string expected)
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None);
+        await AdminExecuteAsync(database, Substitute(sql, database));
+        var drifted = await SnapshotAsync(database);
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            Service().PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None));
+
+        Assert.Contains(error.Problems, p => p.Contains(expected, StringComparison.Ordinal));
+        Assert.Equal(drifted, await SnapshotAsync(database));
+    }
+
+    /// <summary>
+    /// A forbidden grant that appears after the separation check (injected with the schema step): the grants and the
+    /// final validation share one transaction, so the refusal commits none of them.
+    /// </summary>
+    [PostgresFact]
+    public async Task Prepare_ForbiddenGrantAfterPreflight_RollsBackEveryGrant()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        var service = new DatabasePreparationService(new CapturingLogger<DatabasePreparationService>(),
+            async (context, ct) =>
+            {
+                await ApplyTestSchemaAsync(context, ct);
+                await AdminExecuteAsync(database, $"GRANT TRUNCATE ON auth.\"Users\" TO {database.RuntimeRole}");
+            });
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            service.PrepareAsync(Request(database, owner, hangfire: true), CancellationToken.None));
+
+        Assert.Equal(["The runtime role must not hold TRUNCATE on auth.\"Users\"."], error.Problems);
+        Assert.Equal(new Dictionary<string, string> { ["auth.\"Users\""] = "TRUNCATE" }, await TablePrivilegesAsync(database));
+        Assert.Empty(await SequencePrivilegesAsync(database));
+        await WorkspaceDirectorySchema.AssertForcedAsync(database);
+    }
+
+    private static DatabasePreparationService Service(CapturingLogger<DatabasePreparationService>? logger = null) =>
+        new(logger ?? new CapturingLogger<DatabasePreparationService>(), ApplyTestSchemaAsync);
+
+    /// <summary>Production migrations when the project has them; the template's model-created schema otherwise.</summary>
+    private static async Task ApplyTestSchemaAsync(MyProjectDbContext context, CancellationToken cancellationToken)
+    {
+        if (context.Database.GetMigrations().Any())
+        {
+            await DatabasePreparationService.ApplyMigrationsAsync(context, cancellationToken);
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("TEST_REQUIRE_MIGRATIONS") == "1")
+        {
+            throw new InvalidOperationException("The initialized application must contain EF migrations.");
+        }
+        await context.Database.EnsureCreatedAsync(cancellationToken);
+    }
+
+    private static DatabasePreparationRequest Request(PostgresRestrictedRoleDatabase database, OwnerLogin owner,
+        bool hangfire) => new(owner.ConnectionString, database.RuntimeRole, hangfire);
+
+    private sealed record OwnerLogin(string ConnectionString, string Password);
+
+    /// <summary>
+    /// Turn the fixture's owner into a login that owns the database, as a production owner would. The fixture drops the
+    /// role with the database. The random password exists only in this test.
+    /// </summary>
+    private static async Task<OwnerLogin> MakeOwnerLoginAsync(PostgresRestrictedRoleDatabase database)
+    {
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        await AdminExecuteAsync(database, $"""
+            ALTER ROLE {database.OwnerRole} LOGIN PASSWORD '{password}';
+            ALTER DATABASE {database.DatabaseName} OWNER TO {database.OwnerRole};
+            GRANT CONNECT ON DATABASE {database.DatabaseName} TO {database.OwnerRole};
+            """);
+        var connectionString = new NpgsqlConnectionStringBuilder(database.AdminConnectionString)
+        {
+            Username = database.OwnerRole,
+            Password = password,
+            Pooling = false
+        }.ConnectionString;
+        return new OwnerLogin(connectionString, password);
+    }
+
+    private static string Substitute(string sql, PostgresRestrictedRoleDatabase database) => sql
+        .Replace("{runtime}", database.RuntimeRole, StringComparison.Ordinal)
+        .Replace("{owner}", database.OwnerRole, StringComparison.Ordinal)
+        .Replace("{database}", database.DatabaseName, StringComparison.Ordinal);
+
+    /// <summary>Every EF-mapped table as <c>schema.table</c>, quoted like <c>format('%I.%I')</c>.</summary>
+    private static string[] MappedTables()
+    {
+        using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql("Host=127.0.0.1").Options);
+        return db.Model.GetRelationalModel().Tables
+            .Select(t => Quote(t.Schema ?? "public") + "." + Quote(t.Name)).Distinct().ToArray();
+    }
+
+    private static bool HasMigrations()
+    {
+        using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql("Host=127.0.0.1").Options);
+        return db.Database.GetMigrations().Any();
+    }
+
+    private static string Quote(string identifier)
+    {
+        using var builder = new NpgsqlCommandBuilder();
+        return identifier.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
+            ? identifier : builder.QuoteIdentifier(identifier);
+    }
+
+    /// <summary>The runtime role's effective table privileges, per relation outside the catalogs.</summary>
+    private static Task<Dictionary<string, string>> TablePrivilegesAsync(PostgresRestrictedRoleDatabase database) =>
+        PrivilegesAsync(database, """
+            SELECT format('%I.%I', n.nspname, c.relname), string_agg(p, ',' ORDER BY p)
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace,
+                 unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) p
+            WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname NOT IN ('pg_catalog','information_schema')
+              AND n.nspname !~ '^pg_' AND has_table_privilege(@runtime, c.oid, p)
+            GROUP BY 1
+            """);
+
+    private static Task<Dictionary<string, string>> SequencePrivilegesAsync(PostgresRestrictedRoleDatabase database) =>
+        PrivilegesAsync(database, """
+            SELECT format('%I.%I', n.nspname, c.relname), string_agg(p, ',' ORDER BY p)
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace, unnest(ARRAY['USAGE','SELECT','UPDATE']) p
+            WHERE c.relkind = 'S' AND n.nspname !~ '^pg_' AND has_sequence_privilege(@runtime, c.oid, p)
+            GROUP BY 1
+            """);
+
+    private static async Task<string[]> RuntimeCreatableSchemasAsync(PostgresRestrictedRoleDatabase database) =>
+        (await PrivilegesAsync(database, """
+            SELECT nspname::text, 'CREATE' FROM pg_namespace WHERE has_schema_privilege(@runtime, oid, 'CREATE')
+            UNION ALL SELECT '(database)', 'CREATE' WHERE has_database_privilege(@runtime, current_database(), 'CREATE')
+            """)).Keys.ToArray();
+
+    /// <summary>Table and sequence privileges, explicit ACLs and policies with their definitions, in a stable text form.</summary>
+    private static async Task<string> SnapshotAsync(PostgresRestrictedRoleDatabase database)
+    {
+        var tables = await TablePrivilegesAsync(database);
+        var sequences = await SequencePrivilegesAsync(database);
+        var policies = await PrivilegesAsync(database, """
+            SELECT format('%I.%I', n.nspname, c.relname) || ':' || p.polname,
+                   concat_ws('|', p.polcmd, p.polpermissive, pg_get_expr(p.polqual, p.polrelid),
+                             pg_get_expr(p.polwithcheck, p.polrelid), obj_description(p.oid, 'pg_policy'))
+            FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+            """);
+        var acls = await PrivilegesAsync(database, """
+            SELECT format('%I.%I', n.nspname, c.relname), coalesce(c.relacl::text, '') FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+            UNION ALL SELECT 'schema ' || nspname, coalesce(nspacl::text, '') FROM pg_namespace WHERE nspname !~ '^pg_'
+            """);
+        return string.Join("\n", new[] { tables, sequences, policies, acls }
+            .SelectMany(map => map.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"))
+            .Prepend($"tables:{tables.Count} sequences:{sequences.Count}"));
+    }
+
+    private static async Task<Dictionary<string, string>> PrivilegesAsync(PostgresRestrictedRoleDatabase database, string sql)
+    {
+        await using var connection = new NpgsqlConnection(database.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("runtime", database.RuntimeRole);
+        await using var reader = await command.ExecuteReaderAsync();
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        while (await reader.ReadAsync())
+        {
+            result[reader.GetString(0)] = reader.GetString(1);
+        }
+        return result;
+    }
+
+    /// <summary>The runtime login drives Hangfire without preparing the schema: a recurring job, a trigger and a lock.</summary>
+    private static void AssertRecurringJobRoundTrip(PostgresRestrictedRoleDatabase database)
+    {
+        var storage = new PostgreSqlStorage(
+            new DataSourceConnectionFactory(database.CreateRuntimeDataSource(builder => builder.MaxPoolSize = 4)),
+            new PostgreSqlStorageOptions
+            {
+                PrepareSchemaIfNecessary = false,
+                StartupConnectionMaxRetries = 0,
+                AllowDegradedModeWithoutStorage = false
+            });
+        var manager = new RecurringJobManager(storage);
+        manager.AddOrUpdate("preparation-probe", Job.FromExpression(() => HangfireRestrictedRolePostgresTests.Noop()), Cron.Never());
+        manager.Trigger("preparation-probe");
+
+        using var connection = storage.GetConnection();
+        var job = Assert.Single(connection.GetRecurringJobs());
+        Assert.Equal("Enqueued", job.LastJobState);
+        using (connection.AcquireDistributedLock("preparation-probe", TimeSpan.FromSeconds(1)))
+        {
+        }
+        manager.RemoveIfExists("preparation-probe");
+    }
+
+    private static async Task AdminExecuteAsync(PostgresRestrictedRoleDatabase database, string sql)
+    {
+        await using var connection = new NpgsqlConnection(database.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<T> AdminScalarAsync<T>(PostgresRestrictedRoleDatabase database, string sql)
+    {
+        await using var connection = new NpgsqlConnection(database.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (T)(await command.ExecuteScalarAsync() ?? throw new InvalidOperationException("No value returned."));
+    }
+
+    /// <summary>Hands Hangfire connections from the fixture's runtime pool, which the fixture disposes.</summary>
+    private sealed class DataSourceConnectionFactory(NpgsqlDataSource dataSource) : IConnectionFactory
+    {
+        /// <inheritdoc />
+        public NpgsqlConnection GetOrCreateConnection() => dataSource.CreateConnection();
+    }
+}

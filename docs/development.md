@@ -85,7 +85,9 @@ flowchart LR
     mailpit["mailpit<br/>SMTP :BASE+7, UI :BASE+8"]
 
     frontend -- "API_URL, waits for" --> api
-    api -- "connection string, waits for" --> db
+    api -- "waits for success" --> prepare["prepare-database"]
+    prepare -- "schema owner" --> db
+    api -- "restricted login" --> db
     api -- "FileStorage__*, waits for" --> storage
     api -- "Email__Smtp__*, waits for" --> mailpit
     pgadmin -. "browses" .-> db
@@ -94,7 +96,7 @@ flowchart LR
     class pgadmin,mailpit optional
 ```
 
-The API waits for PostgreSQL, RustFS and MailPit before it starts. The frontend waits for the API and gets its address through `API_URL`. pgAdmin and MailPit run only in local run mode.
+Aspire starts `prepare-database` after PostgreSQL is ready. This process exits after preparing storage. The API waits for successful preparation, RustFS and MailPit. A failed preparation keeps the API offline. Check its logs before restarting. The frontend waits for the API and gets its address through `API_URL`. pgAdmin and MailPit run only in local run mode.
 
 Init picks the base port (default 13000). Every service lives at an offset from it, so the stack uses base to base + 10. The three Aspire ports are set in `src/backend/MyProject.AppHost/Properties/launchSettings.json`; the rest derive from `Ports` in the AppHost `appsettings.json`. Init also writes the PostgreSQL, RustFS and MailPit SMTP ports into the WebApi `appsettings.Development.json` for [standalone runs](#running-a-second-api-instance):
 
@@ -173,7 +175,7 @@ With the AppHost running, start another API process against the same PostgreSQL,
 dotnet run --project src/backend/MyProject.WebApi
 ```
 
-It listens on `http://localhost:5142` (launch profile `Development - http`) and needs no extra environment variables: `appsettings.Development.json` points at the Aspire ports and database, with the same dev credentials. Useful for concurrent requests, load tests, or debugging one instance while the other serves traffic.
+It listens on `http://localhost:5142` (launch profile `Development - http`) and needs no extra environment variables: `appsettings.Development.json` points at the Aspire ports and database, using the same restricted `app_runtime` login. Useful for concurrent requests, load tests, or debugging one instance while the other serves traffic.
 
 - The containers stop with the AppHost, so keep it running.
 - Both instances share the data and the Hangfire queue: a background job, including an email, may run in either one.
@@ -186,7 +188,7 @@ It listens on `http://localhost:5142` (launch profile `Development - http`) and 
 |---|---|
 | WebApi `appsettings.Development.json` | Log levels, rate limits, access token lifetime, CORS, seed users, and [standalone defaults](#running-a-second-api-instance) for the Aspire-managed infrastructure |
 | Env vars injected by Aspire | Connection string, JWT key, file storage and SMTP settings (nothing to set by hand); they override `appsettings.Development.json` |
-| AppHost `appsettings.json` | Parameters: PostgreSQL password, storage credentials, JWT secret |
+| AppHost `appsettings.json` | PostgreSQL owner and runtime passwords, storage credentials and JWT secret |
 | Database (admin UI) | OAuth providers and their credentials |
 
 ## Database Migrations
@@ -201,7 +203,9 @@ dotnet ef migrations add <Name> \
   --output-dir Persistence/Migrations
 ```
 
-Migrations apply automatically when the API starts in Development. For other environments, apply them yourself before deploying ([First Deploy](before-you-ship.md#first-deploy)).
+Restart the AppHost after adding a migration. Its one-shot preparation process applies migrations, configures row security and grants access to the runtime login. Restarting just the API checks the existing schema and refuses missing or unknown migrations. See [First Deploy](before-you-ship.md#first-deploy) for other environments.
+
+Init generates a separate local runtime password in both development configurations. Keep it local. On reuse of the PostgreSQL volume, preparation updates only a login that carries the development marker and still meets the restricted role checks. If an unrelated `app_runtime` role already exists, preparation stops. Check the connection and the role before retrying. Do not remove a volume to resolve a login conflict.
 
 ## Frontend API Types
 

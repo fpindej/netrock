@@ -575,6 +575,10 @@ jobs:
           Check ($null -ne $user -and $user.Email -ceq $env:INIT_EMAIL) 'superuser email round-trips exactly'
           Check ($null -ne $user -and $user.Password -ceq $env:NETROCK_INIT_PASSWORD) 'superuser password round-trips exactly'
           Check ($dev.ConnectionStrings.Database -clike "Host=localhost;Port=$($base + 4);Database=Database;*") 'standalone API uses the Aspire database at base + 4'
+          $parameters = (Read-Json "src/backend/$name.AppHost/appsettings.json").Parameters
+          $runtime = [string]$parameters.'runtime-db-password'
+          Check ($runtime -cmatch '^[A-Za-z0-9]{64}\z' -and $runtime -cne $parameters.'postgres-password') 'dedicated local runtime password'
+          Check ($dev.ConnectionStrings.Database.EndsWith(";Username=app_runtime;Password=$runtime")) 'standalone API shares the restricted Aspire login'
           Check ($dev.FileStorage.Endpoint -ceq "http://localhost:$($base + 5)") 'standalone API uses RustFS at base + 5'
           Check ($dev.Email.Smtp.Port -eq $base + 7) 'standalone API uses MailPit SMTP at base + 7'
 
@@ -583,6 +587,7 @@ jobs:
           $enc = if ($settings) { [string]$settings.Authentication.ExternalProviders.EncryptionKey } else { '' }
           Check ($jwt -cmatch '^[A-Za-z0-9]{64}\z') 'JWT key is 64 alphanumeric characters'
           Check ($enc -cmatch '^[A-Za-z0-9]{64}\z') 'encryption key is 64 alphanumeric characters'
+          Check ($runtime -cne $jwt -and $runtime -cne $enc) 'local runtime password is independent'
           Check ($jwt -and $jwt -cne $enc) 'JWT key and encryption key differ'
 
           # Keep the secret out of the workflow output, including failure messages.

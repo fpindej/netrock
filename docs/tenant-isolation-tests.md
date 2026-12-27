@@ -46,13 +46,13 @@ The admission tests use the in-memory store by default. Set `TEST_POSTGRES_CONNE
 
 A multi-row insert with a foreign row fails as a whole. PostgreSQL also rejects binary `COPY FROM` for the restricted role even when the scope matches. Use policy-checked inserts for imports.
 
-The negative control deliberately uses a session setting with pool resets disabled. The next checkout sees the previous workspace. Use only a transaction-local setting after verifying the caller and target. Reapply it inside each retry. The runtime login can choose a setting, so the policy protects against missing predicates but cannot authenticate membership. No application table uses row security yet. Production role provisioning, endpoint authorization, transaction boundaries and elevation still need separate tests before activation.
+The negative control deliberately uses a session setting with pool resets disabled. The next checkout sees the previous workspace. Use only a transaction-local setting after verifying the caller and target. Reapply it inside each retry. The runtime login can choose a setting, so the policy protects against missing predicates but cannot authenticate membership. The five directory tables require forced row security. Verify other workspace resources, provisioning and elevation separately before activation.
 
 ### Hangfire storage under a restricted login
 
 [Hangfire tests](../src/backend/tests/MyProject.Component.Tests/Persistence/HangfireRestrictedRolePostgresTests.cs) install the pinned Hangfire.PostgreSql schema as a non-superuser owner. A separate runtime login with `PrepareSchemaIfNecessary = false` can store, read and remove a recurring job and acquire distributed locks. PostgreSQL rejects attempts to create, alter, drop or truncate tables. A manual trigger enqueues a job. The runtime login can fetch it, remove it from the queue, mark it deleted, requeue it and fetch the same job again. No worker starts, so execution, expiration and counter aggregation still need verification.
 
-EF, Hangfire and the job mutation lock share a connection string. Before changing the runtime login in #599, verify these deployment steps. The application still uses its existing startup settings.
+EF, Hangfire and the job mutation lock share a connection string. The API refuses to install or upgrade job storage. Verify these deployment steps before enabling job execution.
 
 1. Provision the `hangfire` schema for the owner before running the installer if that role lacks database `CREATE`.
 2. After each install or upgrade grant the runtime login schema `USAGE`, table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`. The installer does not grant these privileges.
@@ -86,6 +86,6 @@ psql -X -v ON_ERROR_STOP=1 -f src/backend/database/verify-workspace-directory.sq
 
 The check compares each permissive policy's command, target roles, version, read expression and write check with the expected PostgreSQL 18 catalog output. Review views, triggers, rules, functions that run as their owner and additional restrictive policies separately. The check covers direct directory access only. Verify application workflows separately. A database upgrade that changes expression formatting requires review before rollout. The upgrade rehearsal runs the check on fresh, upgraded and restored databases.
 
-Application startup does not yet provision these roles or run the check. Global accounts remain outside row security. The application must still protect the last owner and authorize each operation.
+Application startup runs this same embedded directory check before seeding. An initialized application also requires the exact migration history. When jobs are enabled it checks the job store version, required tables and runtime table and sequence privileges. Global accounts remain outside row security. The application must still protect the last owner and authorize each operation.
 
 Forced policies also apply to later data migrations run by the owner. An unscoped update can affect zero rows. Run scoped migrations offline with explicit row-count checks, then reapply and verify the policies after any table replacement. To undo a rehearsal, discard the scratch database or restore the verified pre-install backup to an isolated instance. Do not disable row security on a serving database.

@@ -156,7 +156,11 @@ dotnet build src/backend/MyProject.slnx
 
 The message contains `has pending changes`.
 
-**Cause:** you changed an entity without adding a migration. In Development the API applies pending migrations at startup, so the schema follows your model only once a migration exists. If your deployment manages the schema some other way, this entry may not apply. **Fix:** add a migration ([Database Migrations](development.md#database-migrations)), then use Rebuild on the `api` resource in the Aspire Dashboard.
+Add a [migration](development.md#database-migrations) for the model change, then restart the AppHost. Inspect `prepare-database` in the Aspire dashboard. Restarting the API alone cannot apply a migration.
+
+### Database preparation failed
+
+Check the owner connection and the runtime role name. The API requires a separate restricted login. A role left by an unrelated deployment, inaccurate migration history or unexpected privileges can stop startup. Keep the application offline while you investigate the [preparation steps](before-you-ship.md#database-preparation). Keep the original data volume and backup intact.
 
 ### Cannot access a disposed context
 

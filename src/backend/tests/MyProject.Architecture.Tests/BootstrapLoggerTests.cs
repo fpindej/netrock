@@ -6,7 +6,7 @@ namespace MyProject.Architecture.Tests;
 /// Pins the static Serilog logger to Program.cs. Program.cs keeps it as the console-only bootstrap
 /// logger (<c>preserveStaticLogger: true</c>), which ignores the configured levels and never reaches
 /// OpenTelemetry, so everything else logs through the configured logger from DI. The scan also covers
-/// paths no runtime test reaches, such as the development-only wait for the database at startup.
+/// paths no runtime test reaches, such as a failed startup before host construction.
 /// </summary>
 public class BootstrapLoggerTests
 {

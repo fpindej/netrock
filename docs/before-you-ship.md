@@ -5,7 +5,7 @@
 **TL;DR**
 - Production config is environment variables on two containers: the API and the frontend. Set them however your platform supports it (env files, UI, secrets manager).
 - Init generated a random JWT key and OAuth encryption key and wrote them into `appsettings.json` (and committed it to git). Replace both with secrets from your secret store.
-- Migrations only auto-apply in Development: apply them yourself before the first deploy.
+- Run [database preparation](#database-preparation) as the schema owner before deployment. The API uses a separate restricted login.
 - Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
 - The API refuses to start with `AllowAllOrigins=true` outside Development.
 - Run one API instance: caches and rate limits are per process.
@@ -37,7 +37,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 | Behaviour | Development | Every other environment |
 |---|---|---|
 | `AllowAllOrigins=true` | Allowed | The API refuses to start |
-| Database migrations | Applied automatically | Apply them yourself |
+| Database preparation | Aspire runs the owner process | Run a separate owner process before deployment |
 | HSTS | Off (HTTP) | On |
 | Hangfire dashboard | On | Off: platform operators use the Jobs page in the admin UI's Platform section or `/api/v1/admin/jobs/*` |
 | Email | On (`Email__Enabled=true`); under Aspire it goes to MailPit | Off until you set `Email__Enabled=true` ([Email](#email)) |
@@ -48,7 +48,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 |---|---|---|---|
 | Environment | `ASPNETCORE_ENVIRONMENT=Production` | API | [Environment Behaviour](#environment-behaviour) |
 | Instance count | One API replica, no autoscaling | API | [Running More Than One API Instance](#running-more-than-one-api-instance) |
-| Database | `ConnectionStrings__Database` | API | Production PostgreSQL |
+| Database | `ConnectionStrings__Database` | API | Restricted PostgreSQL login |
 | JWT secret | `Authentication__Jwt__Key` | API | 64+ random chars: `openssl rand -base64 64` |
 | OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars: `openssl rand -base64 32`. Otherwise OAuth secrets stay under the committed init key |
 | CORS origins | `Cors__AllowedOrigins__0` (`__1`, ... for more) | API | Your production domain |
@@ -251,10 +251,20 @@ The project does not prescribe an orchestrator, pipeline or registry. Both image
 
 The API image strips `appsettings.Development.json` and `appsettings.Testing.json` and includes a health probe binary.
 
+### Database preparation
+
+Give the API and worker processes a dedicated PostgreSQL login. Provision it before deployment with `LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, a secret from your deployment system and no role memberships. It must own no application objects and have no schema creation privileges. Use a separate non-superuser owner for migrations. It must own the database, application schemas and their tables. Keep the owner connection out of the web and worker environments.
+
+1. Review the generated migrations, stop older processes, drain queues and take a backup. Rehearse upgrades in isolation before touching production.
+2. Run `dotnet MyProject.WebApi.dll --prepare-database` from the published API directory with the owner connection in `ConnectionStrings__Database` and the restricted login name in `DatabasePreparation__RuntimeRole`. Substitute your initialized project name. Match the application's `JobScheduling__Enabled` setting. Leave `DatabasePreparation__DevelopmentPassword` unset.
+3. Verify that only the restricted login can serve requests. Migration and scheduler version tables are read-only to this login. The audit log allows reads and inserts. Disabling scheduling leaves any previously installed job storage and its grants intact.
+4. On failure, keep traffic off. Inspect the migration history, ownership, job storage and [directory checks](tenant-isolation-tests.md#directory-policies-under-a-restricted-login) before retrying. A later failure can occur after a migration has already committed.
+5. Start the API with the restricted connection in `ConnectionStrings__Database`. Startup verifies storage before seeding and serving requests. Repeat preparation when deploying upgrades or enabling job scheduling.
+
 ## First Deploy
 
 1. Set the [Must Do](#must-do) variables, including `Seed__Users__0__*`.
-2. Apply the migrations to the production database (they only auto-apply in Development).
+2. Run [database preparation](#database-preparation) as a separate task and verify a zero exit code.
 3. Deploy the API and frontend containers ([images](#build-the-images)). Startup seeds the Superuser.
 4. Check `/health/ready` ([Monitoring](#monitoring)).
 5. Sign in as the Superuser and configure [OAuth providers](#oauth-providers).

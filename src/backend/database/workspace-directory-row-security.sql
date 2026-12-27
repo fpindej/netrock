@@ -5,7 +5,7 @@
 --
 --     psql -X -v ON_ERROR_STOP=1 -f workspace-directory-row-security.sql
 --
--- Nothing applies this file automatically, and no application code enables row security yet. It does not create
+-- The owner preparation command applies this file after migrations. The SQL itself does not create
 -- roles, grant privileges or verify the runtime login. A superuser or BYPASSRLS login ignores these policies. FORCE
 -- also restricts the owner, but an owner can drop or disable them, so the runtime login must not own the tables.
 --
