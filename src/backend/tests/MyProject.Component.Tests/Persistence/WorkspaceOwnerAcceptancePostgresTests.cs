@@ -78,7 +78,7 @@ public sealed class WorkspaceOwnerAcceptancePostgresTests
         }
         else
         {
-            admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _recovery, Multiple = false });
+            await admin.Set<WorkspaceInstallation>().ExecuteUpdateAsync(s => s.SetProperty(x => x.Multiple, false));
         }
         await admin.SaveChangesAsync();
         var before = await SnapshotAsync(database);
@@ -539,6 +539,7 @@ public sealed class WorkspaceOwnerAcceptancePostgresTests
                     Session(_nomineeSession, _nominee),
                     Session(_otherSession, _other),
                     Session(_oldOwnerSession, _oldOwner),
+                    new WorkspaceInstallation { DefaultWorkspaceId = _recovery, Multiple = true },
                     new Workspace { Id = _pending, Name = "Pending", Status = WorkspaceStatus.Pending },
                     new Workspace { Id = _recovery, Name = "Recovery", Status = WorkspaceStatus.Active },
                     new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },

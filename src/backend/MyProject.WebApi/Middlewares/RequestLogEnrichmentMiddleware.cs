@@ -1,5 +1,4 @@
 using MyProject.Application.Identity;
-using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Logging;
 using Serilog;
 using Serilog.Context;
@@ -39,11 +38,6 @@ namespace MyProject.WebApi.Middlewares;
 /// actor and <c>{TargetUserId}</c> for any other user the event is about, such as the target of an admin
 /// action or the account of an anonymous flow; the audit service names its recorded user <c>{AuditUserId}</c>.
 /// See <see cref="LogPropertyNames.UserId"/>.
-/// </para>
-/// <para>
-/// Multitenancy seam: no tenant property is logged. Requests run in <see cref="TenantScope.SingleTenant"/>
-/// and nothing produces <see cref="TenantScopeKind.Tenant"/> yet. When the tenancy epic does, the tenant
-/// id is tagged here, next to the user id and only for that kind.
 /// </para>
 /// </remarks>
 public class RequestLogEnrichmentMiddleware(RequestDelegate next, IDiagnosticContext diagnosticContext)

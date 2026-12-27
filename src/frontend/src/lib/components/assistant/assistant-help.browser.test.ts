@@ -297,9 +297,7 @@ describe('AssistantHelp', () => {
 				usedToday: 0,
 				sharedLimitReached: false,
 				userLimit: 20,
-				historyEnabled: false,
-				toolsEnabled: false,
-				actionsEnabled: false
+				historyEnabled: false
 			}
 		});
 		const picker = screen.getByRole('combobox', { name: 'Model' });

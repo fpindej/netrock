@@ -37,10 +37,10 @@ public interface IAssistantSettingsService
     /// <summary>Apply a provider, credential or budget change without changing the switch.</summary>
     Task<Result> ConfigureAsync(Guid actor, AssistantConfigurationInput input, CancellationToken ct);
 
-    /// <summary>Bind the approved connection and reserve both daily budgets before sending.</summary>
-    Task<Result> ReserveAsync(CancellationToken ct);
-
-    /// <summary>Reserve an explicitly selected model and credential source.</summary>
+    /// <summary>
+    /// Reserve an explicitly selected model and credential source for the admitted workspace membership. Refused
+    /// outside a workspace request.
+    /// </summary>
     Task<Result> ReserveAsync(AssistantQuestionInput question, CancellationToken ct);
 
     /// <summary>
@@ -52,6 +52,9 @@ public interface IAssistantSettingsService
     /// </summary>
     Task<Result> ReserveConnectionTestAsync(CancellationToken ct);
 
-    /// <summary>Reads user availability without querying operator usage or exposing the catalog.</summary>
+    /// <summary>
+    /// Reads the admitted workspace member's availability without querying operator usage or exposing the catalog.
+    /// Unavailable outside a workspace request.
+    /// </summary>
     Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct);
 }

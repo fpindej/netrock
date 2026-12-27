@@ -1,5 +1,4 @@
--- Workspace cutover, version 1. Rehearsal only until the activation release.
--- Apply requires the disposable test database marker. Do not mark an application database.
+-- Workspace cutover, version 1. Stop all application instances and workers and verify a restorable backup before applying.
 --
 -- Moves an upgraded single-installation v2.6.3 database into the workspace directory: one Pending default workspace,
 -- a WorkspaceInstallation record with Multiple = false, a non-owner membership for verified accounts without pending
@@ -237,10 +236,6 @@ BEGIN
     IF apply_value = 'on' AND NOT decided THEN
         RAISE EXCEPTION 'workspace cutover: apply needs workspace_name, first_owner, incident, actor and the reviewed inventory.'
             USING ERRCODE = 'invalid_parameter_value';
-    END IF;
-
-    IF apply_value = 'on' AND pg_catalog.to_regnamespace('test_disposable') IS NULL THEN
-        RAISE EXCEPTION 'workspace cutover: apply is restricted to the disposable upgrade rehearsal until activation.';
     END IF;
 
     -- The source inventory, bound by the fingerprint. Stamps and counters are excluded: they change on every sign-in.

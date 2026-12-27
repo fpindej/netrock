@@ -173,7 +173,7 @@ public sealed class CurrentUserCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task GetCurrentUser_ResolvesPlatformAuthorityOnly_NeverTheScopedResolver()
+    public async Task GetCurrentUser_ResolvesPlatformAuthority_OnEveryCall()
     {
         var resolver = Substitute.For<IRoleAuthorityResolver>();
         resolver.ResolvePlatformAsync(_user.Id, Arg.Any<CancellationToken>())
@@ -184,7 +184,6 @@ public sealed class CurrentUserCacheTests : IDisposable
         await sut.GetCurrentUserAsync();
 
         await resolver.Received(2).ResolvePlatformAsync(_user.Id, Arg.Any<CancellationToken>());
-        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default, default, default);
     }
 
     [Fact]

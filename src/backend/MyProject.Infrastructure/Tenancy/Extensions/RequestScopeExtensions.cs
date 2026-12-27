@@ -16,8 +16,7 @@ public static class RequestScopeExtensions
     extension(IApplicationBuilder app)
     {
         /// <summary>
-        /// Only authenticated legacy operations can enter the single-installation scope, and only an
-        /// authenticated active member can enter a workspace scope. Anonymous requests continue to
+        /// Only an authenticated active member can enter a workspace scope. Anonymous requests continue to
         /// authorization for its usual challenge. Leave the framework's unmatched requests and
         /// synthetic method rejections to the routing pipeline.
         /// </summary>
@@ -36,10 +35,6 @@ public static class RequestScopeExtensions
                     else if (kind == RequestScopeKind.Account)
                     {
                         ScopeSetter(context).SetScope(TenantScope.Account);
-                    }
-                    else if (kind == RequestScopeKind.Legacy)
-                    {
-                        ScopeSetter(context).SetScope(TenantScope.SingleTenant);
                     }
                     else if (kind == RequestScopeKind.Workspace && await AdmitWorkspaceAsync(context) is { } status)
                     {

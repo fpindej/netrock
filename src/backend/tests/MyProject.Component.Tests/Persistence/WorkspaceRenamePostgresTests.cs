@@ -340,6 +340,7 @@ public sealed class WorkspaceRenamePostgresTests
                     ExpiresAt = _clock.GetUtcNow().UtcDateTime.AddDays(7),
                     IsPersistent = false
                 },
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new WorkspaceMembership { TenantId = _a, Id = _membershipId, UserId = _member, IsOwner = true },

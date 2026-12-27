@@ -103,6 +103,7 @@ public sealed class WorkspaceAuditArtifactPostgresTests
         var runtime = database.CreateRuntimeDataSource(builder => builder.SearchPath = PostgresRestrictedRoleDatabase.Schema);
         await using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
             .UseNpgsql(runtime).EnableServiceProviderCaching(false).Options);
+        await WorkspaceDirectorySchema.InstallPendingAsync(database);
         await RuntimeDatabaseVerifier.VerifyAsync(db, false, CancellationToken.None);
         await ExecuteAsync(database, $"GRANT UPDATE ON {Table} TO {database.RuntimeRole}");
 

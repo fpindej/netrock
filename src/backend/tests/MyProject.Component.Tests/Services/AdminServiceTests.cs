@@ -21,7 +21,6 @@ using MyProject.Infrastructure.Features.Email.Options;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 using MyProject.Infrastructure.Identity.Services;
-using MyProject.Application.Tenancy;
 
 namespace MyProject.Component.Tests.Services;
 
@@ -1824,13 +1823,6 @@ public class AdminServiceTests : IDisposable
     private sealed class CountingRoleAuthorityResolver(IRoleAuthorityResolver inner) : IRoleAuthorityResolver
     {
         public List<Guid> ResolvedUserIds { get; } = [];
-
-        public Task<UserAuthority> ResolveAsync(Guid userId, TenantScope scope,
-            CancellationToken cancellationToken = default)
-        {
-            ResolvedUserIds.Add(userId);
-            return inner.ResolveAsync(userId, scope, cancellationToken);
-        }
 
         public Task<UserAuthority> ResolvePlatformAsync(Guid userId, CancellationToken cancellationToken = default)
         {

@@ -211,7 +211,7 @@ for app in "$OLD" "$NEW"; do
     cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
     if [ "$app" = "$NEW" ] && has_cutover; then
         cp "$HERE/upgrade-cutover.cs" "$app/src/backend/$NAME.Infrastructure/UpgradeCutover.cs"
-        sed '/^    await app.InitializeDatabaseAsync();/i\
+        sed '/^    await app.InitializeDatabaseAsync();/a\
     if (Environment.GetEnvironmentVariable("CUTOVER_PROBE") == "1") { await UpgradeCheck.Infrastructure.UpgradeCutover.RunAsync(app.Services); return; }
 ' "$HERE/upgrade-seeder.cs" >"$api/Program.cs"
     fi
@@ -287,11 +287,16 @@ check_seeder() {
         login=directory_runtime
         password=$runtime_password
     fi
-    PGDATABASE=$database PGUSER=$login PGPASSWORD=$password docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        --user "$(id -u):$(id -g)" -e PGDATABASE -e PGUSER -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
+    local expected='Database initialization completed' require_cutover=0
+    if [ "$snapshot" = after ] && has_cutover; then
+        expected='Startup refused before workspace cutover'
+        require_cutover=1
+    fi
+    EXPECT_CUTOVER=$require_cutover PGDATABASE=$database PGUSER=$login PGPASSWORD=$password docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" -e PGDATABASE -e PGUSER -e PGPASSWORD -e EXPECT_CUTOVER --cap-drop ALL --security-opt no-new-privileges \
         -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
-    grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
+    grep -Fxq "$expected" "$LOG" || fail "expected $expected"
     grep '^permission ' "$LOG" >"$WORK/catalog" || fail 'empty effective permission catalog'
     if [ -f "$R/catalog-$snapshot.txt" ]; then
         diff -u "$R/catalog-$snapshot.txt" "$WORK/catalog" || fail 'permission catalog changed after restart'
@@ -300,7 +305,7 @@ check_seeder() {
     fi
     grants "$database" | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
     fingerprint "$database" | diff -u "$R/$snapshot.txt" - || fail "startup changed data in $snapshot"
-    echo "ok: database initialization preserved all rows and grants ($snapshot)"
+    echo "ok: $expected, all rows and grants preserved ($snapshot)"
 }
 
 step 'Run the release startup seeder before backup'
@@ -538,9 +543,8 @@ if has_cutover; then
     step 'Consume the offline offer with the real restricted application services'
     prepare_deployed true
     [ "$(query deployed "SELECT to_regclass('hangfire.job') IS NOT NULL")" = t ] || fail 'job storage missing'
-    # Match the reconciled lock in the refusal matrix and label this throwaway database.
+    # Match the reconciled lock in the refusal matrix.
     psql_db deployed <<'SQL'
-CREATE SCHEMA test_disposable;
 INSERT INTO audit."AuditEvents" ("Id", "UserId", "Action", "TargetEntityType", "TargetEntityId", "Metadata", "CreatedAt")
 VALUES ('00000000-0000-4000-8000-000000000771', NULL, 'AdminLockUser', 'User', '00000000-0000-4000-8000-000000000207',
     '{"source":"legacy-lock-reconciliation v1"}', '2026-12-01');
@@ -564,17 +568,25 @@ SQL
             -v "$NEW/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
             dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1
     }
-    if ! cutover_probe 0 || ! grep -Fxq 'Legacy initializer rejected the installed workspace' "$LOG"; then
-        tail -n 15 "$LOG" >&2
-        fail 'legacy initializer must reject an installed workspace'
-    fi
+    verify_restart() {
+        fingerprint deployed >"$WORK/pre-restart"
+        if ! cutover_probe 0 || ! grep -Fxq 'Database initialization completed' "$LOG"; then
+            tail -n 15 "$LOG" >&2
+            fail 'restricted startup after workspace cutover'
+        fi
+        fingerprint deployed | diff "$WORK/pre-restart" - || fail 'restart changed application data'
+        grants deployed | diff "$R/grants-before.txt" - || fail 'restart changed global grants'
+    }
+    verify_restart
+    verify_restart
     if ! cutover_probe 1 || ! grep -Fxq 'Workspace offer accepted exactly once' "$LOG"; then
         tail -n 20 "$LOG" >&2
         fail 'application cutover probe'
     fi
     [ "$(query deployed "SELECT count(*) FROM audit.\"WorkspaceAuditEvents\" WHERE \"Action\"='workspace.owner_accepted'")" = 1 ] ||
         fail 'expected one workspace owner receipt'
-    echo 'ok: real Hangfire and prepared database, legacy startup refused, operator excluded, owner accepted once'
+    verify_restart
+    echo 'ok: startup blocked before cutover, restarts preserved rows and grants, operator excluded, owner accepted once'
 fi
 
 # Stored grants cannot prove unchanged semantics for a wildcard or a renamed permission.

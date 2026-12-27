@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
-using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 
 namespace MyProject.Infrastructure.Features.Assistant.Options;
@@ -68,10 +67,6 @@ public sealed class AssistantOptions : IValidatableObject
     /// <summary>Permit shared billing for tiered models in multi-workspace mode. Member grants still apply.</summary>
     public bool AllowSharedTieredModels { get; init; }
 
-    /// <summary>Enable explicit tool reads for permitted users.</summary>
-    public bool AllowTools { get; init; }
-    /// <summary>Enable confirmed mutations through registered tools.</summary>
-    public bool AllowActions { get; init; }
     /// <summary>Dedicated secret supplied by a deployment secret store.</summary>
     public string EncryptionKey { get; init; } = string.Empty;
     /// <summary>Wire format used by the approved endpoint.</summary>
@@ -218,9 +213,6 @@ public sealed class AssistantDestination
     public string[] Models { get; init; } = [];
 
     /// <summary>Require every tier granted to this model, independent of the billing source.</summary>
-    internal bool CanUse(string model, IUserContext user) =>
-        Models.Contains(model, StringComparer.Ordinal) && RequiredGrants(model).All(user.HasPermission);
-
     internal IEnumerable<string> RequiredGrants(string model)
     {
         if (PremiumModels.Contains(model))

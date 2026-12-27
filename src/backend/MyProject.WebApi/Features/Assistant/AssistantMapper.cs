@@ -41,8 +41,6 @@ internal static class AssistantMapper
             Models = output.Models,
             PersonalModels = output.PersonalModels,
             HistoryEnabled = output.HistoryEnabled,
-            ToolsEnabled = output.ToolsEnabled,
-            ActionsEnabled = output.ActionsEnabled,
             MembershipId = output.MembershipId,
             SharedLimitReached = output.SharedLimitReached,
             UsedToday = output.UsedToday,

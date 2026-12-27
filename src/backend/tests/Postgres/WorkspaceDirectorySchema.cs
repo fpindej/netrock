@@ -143,6 +143,17 @@ internal static class WorkspaceDirectorySchema
         await RuntimeDatabaseVerifier.VerifyWorkspaceHistoryAsync(connection, CancellationToken.None);
     }
 
+    /// <summary>Install a fresh pending workspace for tests of the complete runtime preflight.</summary>
+    internal static Task InstallPendingAsync(PostgresRestrictedRoleDatabase database) =>
+        ApplyArtifactAsync(database, """
+            WITH pending AS (
+                INSERT INTO auth."Workspaces" ("Id", "Name", "Status") VALUES (gen_random_uuid(), 'Example', 'Pending')
+                RETURNING "Id"
+            )
+            INSERT INTO auth."WorkspaceInstallation" ("Singleton", "DefaultWorkspaceId", "Multiple")
+            SELECT true, "Id", false FROM pending
+            """, null, PostgresRestrictedRoleDatabase.Schema);
+
     private static async Task ApplyArtifactAsync(PostgresRestrictedRoleDatabase database, string artifact, string? role,
         string searchPath)
     {

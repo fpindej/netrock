@@ -66,7 +66,7 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
         return (from offer in db.Set<WorkspaceOwnerOffer>()
                 join account in db.Users on offer.UserId equals account.Id
                 where offer.UserId == accountId && offer.ExpiresAt > now
-                      && !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != offer.TenantId)
+                      && db.Set<WorkspaceInstallation>().Any(i => i.Multiple || i.DefaultWorkspaceId == offer.TenantId)
                       && !db.Set<WorkspaceMembership>().Any(m => m.TenantId == offer.TenantId
                           && m.UserId == accountId && (m.IsSuspended || m.IsOwner))
                       && (offer.Kind == OwnerOfferKind.Transfer
@@ -92,7 +92,7 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
                 join workspace in db.Set<Workspace>() on member.TenantId equals workspace.Id
                 where member.UserId == accountId && !member.IsSuspended && workspace.Status == WorkspaceStatus.Active
                       && !db.Set<AdministrativeLock>().Any(l => l.UserId == accountId)
-                      && !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != workspace.Id)
+                      && db.Set<WorkspaceInstallation>().Any(i => i.Multiple || i.DefaultWorkspaceId == workspace.Id)
                       && (!member.IsOwner || approved.Any(owner => owner.TenantId == member.TenantId && owner.Id == member.Id))
                 orderby workspace.Name, workspace.Id
                 select new WorkspaceDestination(workspace.Id, workspace.Name)).ToListAsync(ct);

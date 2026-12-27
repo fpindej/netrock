@@ -26,12 +26,12 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
     private const string TestKey = "sk-private-account-key";
 
     [Fact]
-    public async Task OwnerWithoutPermissionsOrMemberships_ListsMetadataAndRemovesExactRevision_ButCannotSave()
+    public async Task OwnerWithoutPermissionsOrMemberships_ListsMetadataAndRemovesExactRevision()
     {
         await using var host = await EnabledHostAsync();
         var (ownerId, token) = await CreateKeyOwnerAsync();
         using var owner = SignedIn(host, token);
-        var revision = await SaveAsync(owner, Guid.Empty);
+        var revision = await SaveAsync(host, ownerId);
         // Listing is an account action, so it carries no global permission even while the owner holds the grant.
         Assert.False(Assert.Single(await KeysAsync(owner)).GetProperty("usable").GetBoolean());
 
@@ -52,8 +52,6 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
         Assert.Equal(("Default", revision, false),
             (key.GetProperty("provider").GetString(), key.GetProperty("revision").GetGuid(), key.GetProperty("usable").GetBoolean()));
 
-        using var save = await client.PutAsJsonAsync(Url, new { provider = "Default", apiKey = TestKey, revision });
-        await ProblemDetailsAssert.HasCodeAsync(save, 403, "auth_insufficient_permissions");
         await ProblemDetailsAssert.HasCodeAsync(await client.DeleteAsync($"{Url}/{Guid.NewGuid()}"), 409,
             "assistant_configuration_conflict");
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Url}/{revision}")).StatusCode);
@@ -66,9 +64,9 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
     public async Task AnotherAccount_EvenAPlatformOperator_CannotSeeOrRemoveTheKey()
     {
         await using var host = await EnabledHostAsync();
-        var (_, token) = await CreateKeyOwnerAsync();
+        var (ownerId, token) = await CreateKeyOwnerAsync();
         using var owner = SignedIn(host, token);
-        var revision = await SaveAsync(owner, Guid.Empty);
+        var revision = await SaveAsync(host, ownerId);
         var stranger = await factory.CreateAccountAsync();
         var operatorAccount = await factory.CreateAccountAsync(operatorRole: true);
 
@@ -87,10 +85,11 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
     public async Task RotatedRevision_IsStaleAndOnlyTheCurrentOneIsRemoved()
     {
         await using var host = await EnabledHostAsync();
-        var (_, token) = await CreateKeyOwnerAsync();
+        var (ownerId, token) = await CreateKeyOwnerAsync();
         using var owner = SignedIn(host, token);
-        var first = await SaveAsync(owner, Guid.Empty);
-        var current = await SaveAsync(owner, first);
+        var first = await SaveAsync(host, ownerId);
+        Assert.Equal(first, Assert.Single(await KeysAsync(owner)).GetProperty("revision").GetGuid());
+        var current = await SaveAsync(host, ownerId);
 
         await ProblemDetailsAssert.HasCodeAsync(await owner.DeleteAsync($"{Url}/{first}"), 409,
             "assistant_configuration_conflict");
@@ -204,9 +203,21 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(denied)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(denied, request with { expectedMembershipId = other })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(path, request with { expectedMembershipId = other })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(path, request with { apiKey = "invalid key" })).StatusCode);
+        var invalid = await client.PutAsJsonAsync(path, request with { apiKey = TestKey + " invalid" });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.DoesNotContain(TestKey, await invalid.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Empty(await KeysAsync(client));
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(path, request)).StatusCode);
+
+        // The save seals the key at rest and audits only the provider and the change.
+        List<string> stored = [];
+        await factory.WriteAsync(db => stored = db.Set<AssistantPersonalKey>().Where(x => x.UserId == user.UserId)
+            .Select(x => x.EncryptedKey).ToList());
+        Assert.DoesNotContain(TestKey, Assert.Single(stored), StringComparison.Ordinal);
+        Assert.Contains(factory.AuditService.ReceivedCalls(), call => call.GetArguments().OfType<string>()
+            .Any(argument => argument.Contains("\"credential\":\"added\"", StringComparison.Ordinal)));
+        Assert.All(factory.AuditService.ReceivedCalls().SelectMany(call => call.GetArguments().OfType<string>()),
+            argument => Assert.DoesNotContain(TestKey, argument, StringComparison.Ordinal));
         var response = await client.GetFromJsonAsync<JsonElement>(path);
         Assert.DoesNotContain(TestKey, response.ToString(), StringComparison.Ordinal);
         var key = Assert.Single(response.GetProperty("keys").EnumerateArray());
@@ -217,6 +228,13 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(path, rotate)).StatusCode);
         var current = Assert.Single(await KeysAsync(client)).GetProperty("revision").GetGuid();
         Assert.NotEqual(revision, current);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync(path, rotate)).StatusCode);
+
+        // The deployment switch also gates a workspace save, even with every local grant and the policy on.
+        await WriteAsync(host, db => db.Set<AssistantSetting>().Find(AssistantSetting.SingletonId)!.PersonalKeysEnabled = false);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(path, rotate with { revision = current })).StatusCode);
+        Assert.Equal(current, Assert.Single(await KeysAsync(client)).GetProperty("revision").GetGuid());
+        await WriteAsync(host, db => db.Set<AssistantSetting>().Find(AssistantSetting.SingletonId)!.PersonalKeysEnabled = null);
 
         await factory.WriteAsync(db => db.Add(new AssistantWorkspacePolicy
         {
@@ -286,12 +304,8 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
         await db.SaveChangesAsync();
     }
 
-    private static async Task<Guid> SaveAsync(HttpClient client, Guid revision)
-    {
-        using var save = await client.PutAsJsonAsync(Url, new { provider = "Default", apiKey = TestKey, revision });
-        Assert.Equal(HttpStatusCode.NoContent, save.StatusCode);
-        return Assert.Single(await KeysAsync(client)).GetProperty("revision").GetGuid();
-    }
+    private static Task<Guid> SaveAsync(WebApplicationFactory<Program> host, Guid owner) =>
+        AssistantPersonalKeySeed.SealedAsync(host, owner, TestKey);
 
     private static async Task<JsonElement[]> KeysAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<JsonElement>(Url)).GetProperty("keys").EnumerateArray().ToArray();

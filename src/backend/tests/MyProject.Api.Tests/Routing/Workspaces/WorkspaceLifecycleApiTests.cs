@@ -35,7 +35,8 @@ public sealed class WorkspaceLifecycleApiTests(WorkspaceAdmissionFactory factory
         await using var verify = factory.CreateAdminContext();
         var memberships = await MembershipsAsync(verify);
 
-        // Legacy installation: no lifecycle decisions at all.
+        // Missing installation: no lifecycle decisions at all.
+        await verify.Set<WorkspaceInstallation>().ExecuteDeleteAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync(suspendA, null)).StatusCode);
         verify.Add(new WorkspaceInstallation { DefaultWorkspaceId = b.TenantId, Multiple = false });
         await verify.SaveChangesAsync();

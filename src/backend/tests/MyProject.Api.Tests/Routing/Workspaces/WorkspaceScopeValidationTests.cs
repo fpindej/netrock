@@ -106,8 +106,8 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
     [InlineData(RequestScopeKind.Account, "API/V1/T")]
     [InlineData(RequestScopeKind.Account, "api/v1/items/{tenantId}")]
     [InlineData(RequestScopeKind.Account, "api/v1/items/{TenantId:guid}")]
-    [InlineData(RequestScopeKind.Legacy, "api/v1/items/{workspaceId}")]
-    [InlineData(RequestScopeKind.Legacy, "api/v1/t/{tenantId:workspaceId}/items")]
+    [InlineData(RequestScopeKind.Account, "api/v1/items/{workspaceId}")]
+    [InlineData(RequestScopeKind.Account, "api/v1/t/{tenantId:workspaceId}/items")]
     public void OtherScopes_CannotUseTheWorkspaceRoute(RequestScopeKind kind, string route) =>
         Reject(route, new RequestScopeAttribute(kind), Auth);
 
@@ -121,7 +121,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
 
         Reject("api/v1/items", account, Roles);
         Reject("api/v1/items", account, new AuthorizeAttribute("workspacepermission:roles.view"));
-        Reject("api/v1/items", new RequestScopeAttribute(RequestScopeKind.Legacy), Auth,
+        Reject("api/v1/items", account, Auth,
             new AuthorizationPolicyBuilder().AddRequirements(new WorkspacePermissionRequirement(AppPermissions.Roles.View)).Build());
         Reject("api/v1/items", platform, jobs,
             new RequirementData(new WorkspacePermissionRequirement(AppPermissions.Roles.View)));

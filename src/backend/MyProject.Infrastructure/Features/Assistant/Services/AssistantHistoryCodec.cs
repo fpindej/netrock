@@ -68,7 +68,11 @@ internal sealed class AssistantHistoryCodec(ISecretEncryptionService encryption)
     private sealed record WorkspaceEnvelope<T>(string Format, string Kind, Guid Tenant, Guid Membership, Guid Account,
         Guid Conversation, int Position, Guid RowRevision, T Payload);
 
-    /// <summary>Seals a single-tenant value. Sequence 0 is the metadata, 1 and up are turns.</summary>
+    /// <summary>
+    /// Seals a single-tenant value in the retired stored format. Sequence 0 is the metadata, 1 and up are turns.
+    /// Nothing writes this format any more; it is kept beside <see cref="OpenLegacy{T}"/> so tests can reproduce
+    /// existing rows for the offline conversion.
+    /// </summary>
     internal string SealLegacy<T>(Guid userId, Guid conversationId, int sequence, T value) =>
         encryption.Encrypt(JsonSerializer.Serialize(new LegacyEnvelope<T>(userId, conversationId, sequence, value)));
 

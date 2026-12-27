@@ -62,11 +62,6 @@ public sealed class RequestAuthorityApiTests : IClassFixture<WorkspaceAdmissionF
         using var client = Client(stale);
 
         // The session is valid, so the request authenticates, but nothing the token claimed survives.
-        var legacy = await client.GetFromJsonAsync<AuthorityProbe>(WorkspaceProbeController.LegacyPath, Json);
-        Assert.NotNull(legacy);
-        Assert.Equal(TenantScopeKind.SingleTenant, legacy.Scope);
-        Assert.Empty(legacy.Roles);
-        Assert.Empty(legacy.Permissions);
         Assert.Equal(new WorkspaceProbe(TenantScopeKind.Account, null, false, false),
             await client.GetFromJsonAsync<WorkspaceProbe>(WorkspaceProbeController.ControlPath, Json));
         await AssertForbiddenAsync(client, WorkspaceProbeController.PlatformPath);
@@ -89,12 +84,6 @@ public sealed class RequestAuthorityApiTests : IClassFixture<WorkspaceAdmissionF
         Assert.Equal(TenantScopeKind.Platform, platform.Scope);
         Assert.Single(platform.Roles, role => role.StartsWith("Operator-", StringComparison.Ordinal));
         Assert.Equal(AppPermissions.Platform.Order(StringComparer.Ordinal), platform.Permissions);
-
-        // Legacy operations keep the combined authority, wildcard included, until they are removed.
-        var legacy = await client.GetFromJsonAsync<AuthorityProbe>(WorkspaceProbeController.LegacyPath, Json);
-        Assert.NotNull(legacy);
-        Assert.Equal(2, legacy.Roles.Length);
-        Assert.Equal([AppPermissions.Wildcard], legacy.Permissions);
     }
 
     [Fact]
@@ -104,9 +93,6 @@ public sealed class RequestAuthorityApiTests : IClassFixture<WorkspaceAdmissionF
             AppPermissions.Users.View, AppPermissions.PlatformUsers.View, AppPermissions.PlatformRoles.View);
         using var client = Client(token);
         await AssertForbiddenAsync(client, WorkspaceProbeController.PlatformPath);
-        var legacy = await client.GetFromJsonAsync<AuthorityProbe>(WorkspaceProbeController.LegacyPath, Json);
-        Assert.NotNull(legacy);
-        Assert.Equal([AppPermissions.Users.View], legacy.Permissions);
         await AssertForbiddenAsync(client, "/api/v1/admin/users");
         await AssertForbiddenAsync(client, "/api/v1/admin/roles");
 

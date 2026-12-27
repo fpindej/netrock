@@ -3,7 +3,7 @@ using MyProject.Shared;
 
 namespace MyProject.Application.Features.Assistant;
 
-/// <summary>Optional conversation storage restricted to the authenticated owner.</summary>
+/// <summary>Optional conversation storage private to the admitted workspace membership.</summary>
 public interface IAssistantHistoryService
 {
     /// <summary>Lists the caller's unexpired conversations.</summary>

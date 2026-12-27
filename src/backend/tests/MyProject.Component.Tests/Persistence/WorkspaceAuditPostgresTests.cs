@@ -236,6 +236,7 @@ public sealed class WorkspaceAuditPostgresTests
             await using var db = Admin(database);
             db.AddRange(
                 new ApplicationUser { Id = _user, UserName = "member", EmailConfirmed = true, SecurityStamp = "test" },
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new WorkspaceMembership { TenantId = _a, Id = _actor, UserId = _user, IsOwner = true });

@@ -39,19 +39,22 @@ internal static class RequestScopeValidation
 
         var anonymous = endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null;
         var authenticated = authorization.Count > 0 && !anonymous;
-        var valid = scope == RequestScopeKind.Workspace
+        // A scheme-specific or foreign policy may replace the principal after scope resolution.
+        var valid = endpoint.Metadata.GetMetadata<AuthorizationPolicy>() is null
+            && endpoint.Metadata.GetMetadata<IAuthorizationRequirementData>() is null
+            && authorization.All(a => a.Roles is null && a.AuthenticationSchemes is null)
+            && HasValidScope();
+
+        bool HasValidScope() => scope == RequestScopeKind.Workspace
             ? IsValidWorkspace(endpoint, authorization, authenticated)
-            : !UsesWorkspaceRoute(endpoint) && !UsesWorkspaceAuthorization(endpoint, authorization)
+            : !UsesWorkspaceRoute(endpoint) && permissions.Count == authorization.Count(a => a.Policy is not null)
               && permissions.All(AppPermissions.All.Contains) && scope switch
               {
                   // Allow an explicit public action to opt out of plain [Authorize] on its controller.
-                  RequestScopeKind.Public => authorization.Count == 0 || (anonymous && authorization.All(a =>
-                      a.Policy is null && a.Roles is null && a.AuthenticationSchemes is null)),
+                  RequestScopeKind.Public => authorization.Count == 0 || (anonymous && permissions.Count == 0),
                   RequestScopeKind.Account => authenticated && permissions.Count == 0,
                   RequestScopeKind.Platform => authenticated && permissions.Count > 0
                       && permissions.All(p => AppPermissions.GetScope(p) == RoleScope.Platform),
-                  // Scheme-specific authorization may change the principal after scope resolution.
-                  RequestScopeKind.Legacy => authenticated && authorization.All(a => a.AuthenticationSchemes is null),
                   _ => false
               };
 
@@ -71,11 +74,8 @@ internal static class RequestScopeValidation
     private static bool IsValidWorkspace(Endpoint endpoint, IReadOnlyList<IAuthorizeData> authorization, bool authenticated) =>
         endpoint is RouteEndpoint route && HasWorkspaceRoute(route.RoutePattern)
         && authenticated && !HasCompetingBinding(endpoint)
-        && endpoint.Metadata.GetMetadata<AuthorizationPolicy>() is null
-        && endpoint.Metadata.GetMetadata<IAuthorizationRequirementData>() is null
-        && authorization.All(a => a.Roles is null && a.AuthenticationSchemes is null
-            && (a.Policy is null || (a.Policy.StartsWith(WorkspacePermissionRequirement.PolicyPrefix, StringComparison.Ordinal)
-                && WorkspacePermissionRequirement.IsGrantable(a.Policy[WorkspacePermissionRequirement.PolicyPrefix.Length..]))));
+        && authorization.All(a => a.Policy is null || (a.Policy.StartsWith(WorkspacePermissionRequirement.PolicyPrefix, StringComparison.Ordinal)
+                && WorkspacePermissionRequirement.IsGrantable(a.Policy[WorkspacePermissionRequirement.PolicyPrefix.Length..])));
 
     /// <summary>Reserve workspace selector names on MVC actions and their top-level input models.</summary>
     private static bool HasCompetingBinding(Endpoint endpoint)
@@ -153,14 +153,6 @@ internal static class RequestScopeValidation
 
         return reserved || pattern.Parameters.Any(p => IsSelector(p.Name));
     }
-
-    /// <summary>A workspace requirement outside a workspace action, whichever metadata carries it.</summary>
-    private static bool UsesWorkspaceAuthorization(Endpoint endpoint, IReadOnlyList<IAuthorizeData> authorization) =>
-        authorization.Any(a => a.Policy?.StartsWith(WorkspacePermissionRequirement.PolicyPrefix, StringComparison.OrdinalIgnoreCase) == true)
-        || endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>()
-            .Any(p => p.Requirements.OfType<WorkspacePermissionRequirement>().Any())
-        || endpoint.Metadata.GetOrderedMetadata<IAuthorizationRequirementData>()
-            .Any(d => d.GetRequirements().OfType<WorkspacePermissionRequirement>().Any());
 
     private static bool IsSelector(string name) =>
         WorkspaceRoute.SelectorNames.Contains(name, StringComparer.OrdinalIgnoreCase);

@@ -534,6 +534,7 @@ public sealed class WorkspaceRolesPostgresTests
                 Session(_memberSession, _member, now),
                 Session(_operatorSession, _operator, now),
                 new IdentityUserRole<Guid> { UserId = _operator, RoleId = platformRole },
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new WorkspaceMembership { TenantId = _a, Id = _ownerMembership, UserId = _owner, IsOwner = true },

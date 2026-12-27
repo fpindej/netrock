@@ -449,8 +449,6 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 		usedToday: 0,
 		userLimit: 10,
 		sharedLimitReached: false,
-		toolsEnabled: false,
-		actionsEnabled: false,
 		historyEnabled: false
 	};
 	const user = account('member');
@@ -1562,8 +1560,6 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 			usedToday: 2,
 			userLimit: 10,
 			sharedLimitReached: false,
-			toolsEnabled: false,
-			actionsEnabled: false,
 			historyEnabled: true
 		};
 		const base = '/api/v1/t/{tenantId}/assistant/';

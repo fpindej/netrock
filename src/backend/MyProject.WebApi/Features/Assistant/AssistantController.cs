@@ -15,8 +15,9 @@ using MyProject.WebApi.Shared;
 namespace MyProject.WebApi.Features.Assistant;
 
 /// <summary>
-/// Read-only product help. Available only when the server configures a provider, an administrator turns
-/// the assistant on and the caller holds <c>assistant.use</c>.
+/// Read-only product help for an admitted workspace membership. Available only when the server configures a
+/// provider, an operator turns the assistant on, the workspace policy allows it and the member holds
+/// <c>assistant.use</c> in that workspace.
 /// </summary>
 [Tags("Assistant")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -69,62 +70,6 @@ public class AssistantController(IAssistantService assistantService, IWorkspaceA
         }
         return await AnswerAsync(request, cancellationToken);
     }
-
-    /// <summary>
-    /// Gets whether the assistant can answer the caller right now.
-    /// </summary>
-    /// <remarks>
-    /// Reads the server configuration and the runtime switch; never contacts the provider. Clients show
-    /// no assistant entry point while isAvailable is false.
-    /// </remarks>
-    /// <returns>The assistant availability</returns>
-    /// <response code="200">Returns the assistant availability</response>
-    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
-    [HttpGet("status")]
-    [RequirePermission(AppPermissions.Assistant.Use)]
-    [ProducesResponseType(typeof(AssistantStatusResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<AssistantStatusResponse>> GetStatus(CancellationToken cancellationToken)
-    {
-        var status = await assistantService.GetStatusAsync(cancellationToken);
-        return Ok(status.ToResponse());
-    }
-
-    /// <summary>
-    /// Asks the assistant one product help question.
-    /// </summary>
-    /// <remarks>
-    /// Sends only the question, the locale and the optional route label to the configured provider, with
-    /// fixed product help instructions. Only daily request counts are stored. The answer is untrusted plain text: render it as
-    /// text. Request application/x-ndjson for provisional {delta} lines followed by one {model, provider}
-    /// on success. Discard partial text on a {code} line or an interrupted stream.
-    /// </remarks>
-    /// <param name="request">The question, locale and optional route label</param>
-    /// <returns>The answer and the model that wrote it</returns>
-    /// <response code="200">Returns the answer</response>
-    /// <response code="400">If validation fails (validation_failed) or the daily limit is reached (assistant_quota_exceeded)</response>
-    /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
-    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    /// <response code="404">If the assistant is disabled, not configured or turned off (assistant_not_available)</response>
-    /// <response code="424">If the provider failed (assistant_provider_failed), timed out (assistant_provider_timeout) or gave no answer (assistant_no_answer)</response>
-    /// <response code="409">Retry a busy quota reservation (assistant_reservation_conflict)</response>
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [RequestScope(RequestScopeKind.Legacy)]
-    [HttpPost("help")]
-    [RequirePermission(AppPermissions.Assistant.Use)]
-    [EnableRateLimiting(RateLimitPolicies.Assistant)]
-    [ProducesResponseType(typeof(AssistantAnswerResponse), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status424FailedDependency)]
-    public Task<ActionResult<AssistantAnswerResponse>> AskForHelp(
-        [FromBody] AskForHelpRequest request,
-        CancellationToken cancellationToken) => AnswerAsync(request, cancellationToken);
 
     private async Task<ActionResult<AssistantAnswerResponse>> AnswerAsync(AskForHelpRequest request,
         CancellationToken cancellationToken)

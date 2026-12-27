@@ -12,11 +12,6 @@ public enum TenantScopeKind
     Unresolved = 0,
 
     /// <summary>
-    /// An authenticated legacy request uses the single-installation services.
-    /// </summary>
-    SingleTenant = 1,
-
-    /// <summary>
     /// Trusted platform work that runs outside any request (for example recurring jobs).
     /// Only infrastructure code can enter this scope; request code never can.
     /// </summary>

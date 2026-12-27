@@ -10,7 +10,6 @@ namespace MyProject.Application.Tenancy;
 /// to a permissive default.
 /// </para>
 /// <para>
-/// Legacy HTTP operations run in <see cref="SingleTenant"/> after authentication.
 /// Recurring jobs run in <see cref="System"/>. An admitted workspace request runs in
 /// <see cref="ForTenant"/>. Account and platform routes set distinct markers without a tenant id.
 /// </para>
@@ -38,11 +37,6 @@ public readonly record struct TenantScope
     /// Gets the tenant id. Non-null only when <see cref="Kind"/> is <see cref="TenantScopeKind.Tenant"/>.
     /// </summary>
     public Guid? TenantId { get; }
-
-    /// <summary>
-    /// Gets the scope used by authenticated legacy requests.
-    /// </summary>
-    public static TenantScope SingleTenant { get; } = new(TenantScopeKind.SingleTenant, null);
 
     /// <summary>
     /// Gets the scope for trusted platform work outside a request, such as recurring jobs.

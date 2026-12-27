@@ -259,7 +259,7 @@ internal sealed class WorkspaceInvitationService(
                 from invitation in db.Set<WorkspaceInvitation>()
                 join account in db.Users on invitation.RecipientUserId equals account.Id
                 where invitation.RecipientUserId == accountId && invitation.ExpiresAt > now
-                      && !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != invitation.TenantId)
+                      && db.Set<WorkspaceInstallation>().Any(i => i.Multiple || i.DefaultWorkspaceId == invitation.TenantId)
                       && account.EmailConfirmed && account.InvitedAt == null
                       && account.NormalizedEmail == invitation.NormalizedEmail
                       && !db.Set<AdministrativeLock>().Any(l => l.UserId == accountId)

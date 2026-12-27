@@ -17,16 +17,18 @@ public class TenantScopeTests
     public void Unresolved_IsTheZeroEnumValue()
     {
         Assert.Equal(0, (int)TenantScopeKind.Unresolved);
-        Assert.Equal(1, (int)TenantScopeKind.SingleTenant);
+        Assert.False(Enum.IsDefined((TenantScopeKind)1));
         Assert.Equal(2, (int)TenantScopeKind.System);
         Assert.Equal(3, (int)TenantScopeKind.Tenant);
     }
 
     [Fact]
-    public void SingleTenant_HasSingleTenantKindAndNoTenant()
+    public void AccountAndPlatform_HaveNoTenant()
     {
-        Assert.Equal(TenantScopeKind.SingleTenant, TenantScope.SingleTenant.Kind);
-        Assert.Null(TenantScope.SingleTenant.TenantId);
+        Assert.Equal(TenantScopeKind.Account, TenantScope.Account.Kind);
+        Assert.Null(TenantScope.Account.TenantId);
+        Assert.Equal(TenantScopeKind.Platform, TenantScope.Platform.Kind);
+        Assert.Null(TenantScope.Platform.TenantId);
     }
 
     [Fact]
@@ -60,15 +62,15 @@ public class TenantScopeTests
 
         Assert.Equal(TenantScope.ForTenant(tenantId), TenantScope.ForTenant(tenantId));
         Assert.NotEqual(TenantScope.ForTenant(tenantId), TenantScope.ForTenant(Guid.NewGuid()));
-        Assert.NotEqual(TenantScope.SingleTenant, TenantScope.System);
-        Assert.NotEqual(default, TenantScope.SingleTenant);
+        Assert.NotEqual(TenantScope.Account, TenantScope.System);
+        Assert.NotEqual(default, TenantScope.Account);
     }
 
     [Fact]
     public void Properties_AreGetOnly_SoScopesCannotBeForged()
     {
         // Get-only properties (no init accessor) mean `with { Kind = ... }` cannot compile,
-        // so a SingleTenant scope can never be turned into System or Tenant.
+        // so an account scope can never be turned into System or Tenant.
         foreach (var property in typeof(TenantScope).GetProperties())
         {
             Assert.Null(property.SetMethod);

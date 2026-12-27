@@ -12,10 +12,10 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// when the assistant is turned off, and checks the switch again before returning an answer, so no answer
 /// is delivered once the assistant is off. Never logs questions or answers.
 /// <para>
-/// A workspace request requires admission, a live member grant and a separate quota reservation.
+/// A help question requires an admitted workspace, a live member grant and a separate quota reservation.
 /// The system scope can never dispatch a provider request. A request with no tenant scope can dispatch only the
 /// fixed operator connection test, after the settings service rechecked the session and the platform permission
-/// in the transaction that reserved it. Help questions never run outside a legacy or admitted workspace scope.
+/// in the transaction that reserved it. Help questions never run outside an admitted workspace scope.
 /// </para>
 /// </summary>
 internal sealed class AssistantService(
@@ -38,7 +38,7 @@ internal sealed class AssistantService(
     /// <inheritdoc />
     public async Task<AssistantStatusOutput> GetStatusAsync(CancellationToken cancellationToken)
     {
-        if (!IsSupportedScope())
+        if (!IsAdmittedWorkspace())
         {
             return new AssistantStatusOutput(false, null);
         }
@@ -51,7 +51,7 @@ internal sealed class AssistantService(
         AssistantQuestionInput input, CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? onText = null)
     {
-        if (!IsSupportedScope())
+        if (!IsAdmittedWorkspace())
         {
             logger.LogWarning("Assistant question refused outside an admitted scope ({ScopeKind})",
                 tenantContext.Current.Kind);
@@ -59,7 +59,7 @@ internal sealed class AssistantService(
         }
 
         AssistantHistoryContext? context = null;
-        var prompt = AssistantPromptBuilder.Build(input, tenantContext.Current.Kind == TenantScopeKind.Tenant);
+        var prompt = AssistantPromptBuilder.Build(input, workspace: true);
         if (input.ConversationId is Guid id)
         {
             if (history is null || input.Provider is null || input.Model is null)
@@ -76,15 +76,13 @@ internal sealed class AssistantService(
             prompt = prompt with { History = context.Turns.Select(t => new AssistantTurn(t.Question, t.Answer)).ToArray() };
         }
 
-        var reservation = input.Provider is null && input.Model is null && input.PersonalKeyRevision is null
-            ? await settingsService.ReserveAsync(cancellationToken)
-            : await settingsService.ReserveAsync(input, cancellationToken);
+        var reservation = await settingsService.ReserveAsync(input, cancellationToken);
         if (!reservation.IsSuccess)
         {
             return Result<AssistantAnswerOutput>.Failure(reservation.Error ?? ErrorMessages.Assistant.NotAvailable, reservation.ErrorType ?? ErrorType.NotFound);
         }
 
-        var answered = await AnswerAsync(prompt, IsSupportedScope, cancellationToken, onText);
+        var answered = await AnswerAsync(prompt, IsAdmittedWorkspace, cancellationToken, onText);
         if (!answered.IsSuccess)
         {
             return answered;
@@ -265,8 +263,8 @@ internal sealed class AssistantService(
     // Only an explicitly classified platform request may send the fixed prompt. The settings service authorizes the caller live before any reservation.
     private bool IsPlatformScope() => tenantContext.Current.Kind == TenantScopeKind.Platform;
 
-    private bool IsSupportedScope() => tenantContext.Current.Kind == TenantScopeKind.SingleTenant
-        || (tenantContext.Current.Kind == TenantScopeKind.Tenant && workspace?.IsAdmitted == true);
+    private bool IsAdmittedWorkspace() =>
+        tenantContext.Current.Kind == TenantScopeKind.Tenant && workspace?.IsAdmitted == true;
 
     private static Result<AssistantAnswerOutput> NotAvailable() =>
         Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);

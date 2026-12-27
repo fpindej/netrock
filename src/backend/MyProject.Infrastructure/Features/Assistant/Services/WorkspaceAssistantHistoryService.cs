@@ -15,8 +15,8 @@ using MyProject.Shared;
 namespace MyProject.Infrastructure.Features.Assistant.Services;
 
 /// <summary>
-/// Private assistant history of one workspace membership, reached only through <see cref="AssistantHistoryService"/>
-/// in a workspace scope. Every call rereads the session, membership, grants and both history switches through
+/// Private assistant history of one workspace membership; every other scope is unavailable. Every call rereads the
+/// session, membership, grants and both history switches through
 /// <see cref="WorkspaceAssistantAccess"/>, then opens exactly that membership's rows with
 /// <see cref="DirectoryTransaction.BindHistoryMembershipAsync"/>. Reads use a read-only snapshot; writes are
 /// set-based statements in the locked member-data transaction, never <c>SaveChanges</c>, and repeat whole on a
@@ -36,7 +36,25 @@ internal sealed class WorkspaceAssistantHistoryService(
     [FromKeyedServices("AssistantHistory")] ISecretEncryptionService encryption,
     TimeProvider clock) : IAssistantHistoryService
 {
+    /// <summary>Most unexpired conversations one membership may keep.</summary>
+    internal const int MaxConversations = 50;
+    /// <summary>Most completed turns in one conversation.</summary>
+    internal const int MaxTurns = 50;
+    /// <summary>Most earlier turns sent to the provider as context.</summary>
+    internal const int MaxContextTurns = 6;
+    /// <summary>Most characters of earlier turns sent to the provider as context.</summary>
+    internal const int MaxContextCharacters = 12_000;
+    private const int MaxTitleLength = 100;
+
     private readonly AssistantHistoryCodec _codec = new(encryption);
+
+    /// <summary>The first question with whitespace collapsed, cut to the title limit without splitting a surrogate pair.</summary>
+    internal static string TitleFrom(string question)
+    {
+        var title = string.Join(' ', question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return title.Length <= MaxTitleLength ? title
+            : title[..(char.IsHighSurrogate(title[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength)];
+    }
 
     private sealed record Loaded(WorkspaceConversation Row, WorkspaceHistoryBinding Binding, WorkspaceHistoryMetadata Metadata);
 
@@ -45,7 +63,7 @@ internal sealed class WorkspaceAssistantHistoryService(
         ReadAsync(async (grant, cutoff, token) =>
         {
             var rows = await Live(grant, cutoff).OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id)
-                .Take(AssistantHistoryService.MaxConversations).ToListAsync(token);
+                .Take(MaxConversations).ToListAsync(token);
             // Keep unreadable rows deletable by the member without exposing a broken title.
             var conversations = rows.Select(row => Summary(row, Open(grant, row)?.Metadata
                 ?? new WorkspaceHistoryMetadata(string.Empty, null, Guid.Empty, row.TurnCount))).ToList();
@@ -60,14 +78,14 @@ internal sealed class WorkspaceAssistantHistoryService(
             var cutoff = Cutoff(now);
             await Scoped(grant).Where(x => x.UpdatedAt <= cutoff).ExecuteDeleteAsync(token);
             var slots = (await Scoped(grant).Select(x => x.Slot).ToListAsync(token)).ToHashSet();
-            if (slots.Count >= AssistantHistoryService.MaxConversations)
+            if (slots.Count >= MaxConversations)
             {
                 return Result<AssistantConversationOutput>.Failure(ErrorMessages.Assistant.HistoryLimit);
             }
 
             var id = Guid.NewGuid();
             var revision = Guid.NewGuid();
-            var slot = Enumerable.Range(0, AssistantHistoryService.MaxConversations).First(x => !slots.Contains(x));
+            var slot = Enumerable.Range(0, MaxConversations).First(x => !slots.Contains(x));
             var metadata = new WorkspaceHistoryMetadata(string.Empty, null, Guid.NewGuid(), 0);
             var sealedMetadata = _codec.SealWorkspaceMetadata(Binding(grant, id), revision, metadata);
             // A concurrent create can take the same slot. That is a clean conflict, not an aborted transaction.
@@ -148,7 +166,7 @@ internal sealed class WorkspaceAssistantHistoryService(
             {
                 return Conflict<AssistantHistoryContext>();
             }
-            if (loaded.Row.TurnCount >= AssistantHistoryService.MaxTurns)
+            if (loaded.Row.TurnCount >= MaxTurns)
             {
                 return Result<AssistantHistoryContext>.Failure(ErrorMessages.Assistant.HistoryLimit);
             }
@@ -182,7 +200,7 @@ internal sealed class WorkspaceAssistantHistoryService(
                 return Conflict<bool>();
             }
             var row = loaded.Row;
-            if (row.TurnCount >= AssistantHistoryService.MaxTurns || loaded.Metadata.ContentRevision != context.Revision
+            if (row.TurnCount >= MaxTurns || loaded.Metadata.ContentRevision != context.Revision
                 || (loaded.Metadata.Target is { } bound && bound != target))
             {
                 return Conflict<bool>();
@@ -193,7 +211,7 @@ internal sealed class WorkspaceAssistantHistoryService(
                 return Conflict<bool>();
             }
 
-            var title = loaded.Metadata.Title.Length == 0 ? AssistantHistoryService.TitleFrom(question) : loaded.Metadata.Title;
+            var title = loaded.Metadata.Title.Length == 0 ? TitleFrom(question) : loaded.Metadata.Title;
             var sequence = row.TurnCount + 1;
             var revision = Guid.NewGuid();
             var sealedMetadata = _codec.SealWorkspaceMetadata(loaded.Binding, revision,
@@ -264,7 +282,7 @@ internal sealed class WorkspaceAssistantHistoryService(
     private async Task<List<AssistantHistoryTurn>?> ReadTurnsAsync(Loaded loaded, bool forPrompt, CancellationToken ct)
     {
         var row = loaded.Row;
-        var limit = forPrompt ? AssistantHistoryService.MaxContextTurns : AssistantHistoryService.MaxTurns;
+        var limit = forPrompt ? MaxContextTurns : MaxTurns;
         // No filter on the turn count: a stored turn beyond it means the row was rolled back, and nothing opens.
         var exchanges = await Exchanges(row).OrderByDescending(x => x.Sequence).Take(limit).ToListAsync(ct);
         if (exchanges.Count != Math.Min(row.TurnCount, limit))
@@ -273,7 +291,7 @@ internal sealed class WorkspaceAssistantHistoryService(
         }
 
         var turns = new List<AssistantHistoryTurn>(exchanges.Count);
-        var remaining = AssistantHistoryService.MaxContextCharacters;
+        var remaining = MaxContextCharacters;
         foreach (var exchange in exchanges)
         {
             if (exchange.Sequence != row.TurnCount - turns.Count

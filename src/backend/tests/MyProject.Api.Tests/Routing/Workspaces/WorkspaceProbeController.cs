@@ -27,7 +27,6 @@ public sealed class WorkspaceProbeController(ITenantContext tenant, IUserContext
     : ControllerBase
 {
     internal const string ControlPath = "/api/v1/workspace-probe-control";
-    internal const string LegacyPath = "/api/v1/authority-probe/legacy";
     internal const string PlatformPath = "/api/v1/authority-probe/platform";
 
     [HttpGet]
@@ -48,11 +47,6 @@ public sealed class WorkspaceProbeController(ITenantContext tenant, IUserContext
     [HttpGet(ControlPath)]
     [RequestScope(RequestScopeKind.Account)]
     public Task<WorkspaceProbe> Control() => ProbeAsync();
-
-    /// <summary>A single-installation action, which keeps the account's full legacy authority until activation.</summary>
-    [HttpGet(LegacyPath)]
-    [RequestScope(RequestScopeKind.Legacy)]
-    public AuthorityProbe Legacy() => Authority();
 
     /// <summary>A platform action, authorized only by a platform-scope permission held through a platform role.</summary>
     [HttpGet(PlatformPath)]

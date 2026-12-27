@@ -1,15 +1,29 @@
+using System.Collections.Frozen;
+using Microsoft.AspNetCore.Http;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Assistant.Dtos;
+using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Persistence;
+using MyProject.Infrastructure.Tenancy;
+using MyProject.Infrastructure.Tenancy.Directory;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Shared;
+using MsOptions = Microsoft.Extensions.Options.Options;
 
 namespace MyProject.Component.Tests.Services.Assistant;
 
-public class AssistantServiceTests
+/// <summary>
+/// The dispatch, streaming and switch-watch rules of an admitted workspace question. Live grants, reservations and
+/// row security are covered against PostgreSQL in <c>WorkspaceAssistantPostgresTests</c>.
+/// </summary>
+public sealed class AssistantServiceTests : IDisposable
 {
     private const string Question = "How do I turn on two-factor authentication?";
 
@@ -20,8 +34,34 @@ public class AssistantServiceTests
     private readonly CapturingLogger<AssistantService> _logger = new();
     private readonly ITenantContext _tenantContext = Substitute.For<ITenantContext>();
     private readonly FakeTimeProvider _timeProvider = new();
+    private readonly MyProjectDbContext _db = TestDbContextFactory.Create();
+    private readonly Guid _workspace = Guid.NewGuid();
+    private readonly WorkspaceAssistantAccess _access;
 
-    public AssistantServiceTests() => _tenantContext.Current.Returns(TenantScope.SingleTenant);
+    public AssistantServiceTests()
+    {
+        var account = Guid.NewGuid();
+        _tenantContext.Current.Returns(TenantScope.ForTenant(_workspace));
+        var admission = new WorkspaceAdmission();
+        admission.Bind(new WorkspaceAuthority(_workspace, "A", account, Guid.NewGuid(), false, 0, FrozenSet<Guid>.Empty,
+            new[] { AppPermissions.Assistant.Use }.ToFrozenSet()));
+        var context = new DefaultHttpContext();
+        context.Features.Set(new ValidatedSession(account, Guid.NewGuid(), HashHelper.Sha256("stamp")));
+        var user = Substitute.For<IUserContext>();
+        user.UserId.Returns(account);
+        _access = new WorkspaceAssistantAccess(_db, _tenantContext, admission, Accessor(context),
+            user, _timeProvider, MsOptions.Create(Configured), MsOptions.Create(new AssistantHistoryOptions()));
+    }
+
+    public void Dispose() => _db.Dispose();
+
+    // A substitute, not HttpContextAccessor, whose async-local context would not reach the test method.
+    private static IHttpContextAccessor Accessor(HttpContext context)
+    {
+        var http = Substitute.For<IHttpContextAccessor>();
+        http.HttpContext.Returns(context);
+        return http;
+    }
 
     private AssistantService CreateSut(AssistantOptions? options = null)
     {
@@ -37,26 +77,30 @@ public class AssistantServiceTests
             return settings.Availability == AssistantAvailability.Available
                 ? new AssistantStatusOutput(true, settings.Model) : new AssistantStatusOutput(false, null);
         });
-        _settings.ReserveAsync(Arg.Any<CancellationToken>()).Returns(async call =>
+        _settings.ReserveAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>()).Returns(async call =>
             (await _settings.GetAsync(call.Arg<CancellationToken>())).Availability == AssistantAvailability.Available
                 ? Result.Success() : Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound));
-        return new(_settings, _provider, _tenantContext, _timeProvider, _logger);
+        return new(_settings, _provider, _tenantContext, _timeProvider, _logger, workspace: _access);
     }
 
-    public static TheoryData<string> UnsupportedScopes => ["unresolved", "system", "tenant"];
+    /// <summary>Every scope but the admitted workspace, including account and platform requests.</summary>
+    public static TheoryData<string> UnsupportedScopes => ["unresolved", "system", "account", "platform", "other-workspace"];
 
     private void UseScope(string scope) => _tenantContext.Current.Returns(scope switch
     {
         "system" => TenantScope.System,
-        "tenant" => TenantScope.ForTenant(Guid.NewGuid()),
+        "account" => TenantScope.Account,
+        "platform" => TenantScope.Platform,
+        "other-workspace" => TenantScope.ForTenant(Guid.NewGuid()),
         _ => default
     });
 
-    private static AssistantQuestionInput Input(string? routeLabel = "Settings") => new(Question, "cs", routeLabel);
+    private static AssistantQuestionInput Input(string? routeLabel = "Settings") =>
+        new(Question, "cs", routeLabel) { Provider = "Default", Model = "test-model" };
 
     private void SwitchOn() => _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true);
 
-    public static TheoryData<string> NonPlatformScopes => ["single", "system", "tenant", "unresolved", "account"];
+    public static TheoryData<string> NonPlatformScopes => ["system", "tenant", "unresolved", "account"];
 
     [Theory]
     [MemberData(nameof(NonPlatformScopes))]
@@ -70,15 +114,33 @@ public class AssistantServiceTests
             "tenant" => TenantScope.ForTenant(Guid.NewGuid()),
             "account" => TenantScope.Account,
             "unresolved" => default,
-            _ => TenantScope.SingleTenant
+            _ => throw new ArgumentOutOfRangeException(nameof(scope))
         });
 
         var result = await sut.TestConnectionAsync(CancellationToken.None);
 
         Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
         await _settings.DidNotReceive().ReserveConnectionTestAsync(Arg.Any<CancellationToken>());
-        await _settings.DidNotReceive().ReserveAsync(Arg.Any<CancellationToken>());
+        await _settings.DidNotReceive().ReserveAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>());
         Assert.Empty(_provider.Prompts);
+    }
+
+    [Fact]
+    public async Task TestConnection_PlatformRequest_SendsOnlyTheFixedPromptAndDiscardsTheReply()
+    {
+        SwitchOn();
+        var sut = CreateSut();
+        _tenantContext.Current.Returns(TenantScope.Platform);
+        _settings.ReserveConnectionTestAsync(Arg.Any<CancellationToken>()).Returns(Result.Success());
+
+        var result = await sut.TestConnectionAsync(CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        var prompt = Assert.Single(_provider.Prompts);
+        Assert.Equal(AssistantPromptBuilder.SystemPrompt, prompt.SystemPrompt);
+        Assert.DoesNotContain("inspect jobs", prompt.SystemPrompt, StringComparison.Ordinal);
+        Assert.Equal("Locale: en\nQuestion:\nHow do I open Settings?", prompt.UserMessage);
+        await _settings.DidNotReceive().ReserveAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -207,7 +269,9 @@ public class AssistantServiceTests
         await CreateSut().AskAsync(Input(), CancellationToken.None);
 
         var prompt = Assert.Single(_provider.Prompts);
-        Assert.Equal(AssistantPromptBuilder.SystemPrompt, prompt.SystemPrompt);
+        Assert.Equal(AssistantPromptBuilder.Build(Input(), workspace: true).SystemPrompt, prompt.SystemPrompt);
+        Assert.NotEqual(AssistantPromptBuilder.SystemPrompt, prompt.SystemPrompt);
+        Assert.Contains("Workspace:", prompt.SystemPrompt, StringComparison.Ordinal);
         Assert.Equal($"Locale: cs\nPage: Settings\nQuestion:\n{Question}", prompt.UserMessage);
     }
 
@@ -303,7 +367,7 @@ public class AssistantServiceTests
 
     [Theory]
     [MemberData(nameof(UnsupportedScopes))]
-    public async Task Ask_OutsideTheSingleTenantScope_IsNotAvailableAndSendsNothing(string scope)
+    public async Task Ask_OutsideAnAdmittedWorkspace_IsNotAvailableAndReservesOrSendsNothing(string scope)
     {
         SwitchOn();
         UseScope(scope);
@@ -313,11 +377,12 @@ public class AssistantServiceTests
         Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
         Assert.Empty(_provider.Prompts);
         await _settings.DidNotReceive().IsTurnedOnAsync(Arg.Any<CancellationToken>());
+        await _settings.DidNotReceive().ReserveAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
     [MemberData(nameof(UnsupportedScopes))]
-    public async Task Status_OutsideTheSingleTenantScope_IsUnavailable(string scope)
+    public async Task Status_OutsideAnAdmittedWorkspace_IsUnavailableAndReadsNothing(string scope)
     {
         SwitchOn();
         UseScope(scope);
@@ -326,6 +391,7 @@ public class AssistantServiceTests
 
         Assert.False(status.IsAvailable);
         Assert.Null(status.Model);
+        await _settings.DidNotReceiveWithAnyArgs().GetStatusAsync(default);
     }
 
     [Fact]

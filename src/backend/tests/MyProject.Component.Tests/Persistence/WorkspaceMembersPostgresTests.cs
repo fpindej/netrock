@@ -733,6 +733,7 @@ public sealed class WorkspaceMembersPostgresTests
                 Session(_operatorSession, _operator, now),
                 new AuditEvent { Id = incident, Action = "AdminLockUser", CreatedAt = now },
                 new OwnershipRevocation { UserId = _revoked, LockId = incident },
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new WorkspaceMembership { TenantId = _a, Id = _ownerMembership, UserId = _owner, IsOwner = true },

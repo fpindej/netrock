@@ -33,12 +33,12 @@ await using var app = builder.Build();
 try
 {
     await app.InitializeDatabaseAsync();
+    Console.WriteLine("Database initialization completed");
 }
-catch (InvalidOperationException ex) when (Environment.GetEnvironmentVariable("CUTOVER_PROBE") == "0" &&
-    ex.Message.Contains("requires an empty, read-only workspace installation table", StringComparison.Ordinal))
+catch (InvalidOperationException ex) when (Environment.GetEnvironmentVariable("EXPECT_CUTOVER") == "1" &&
+    ex.Message == "Workspace installation missing. Complete database preparation or the reviewed offline cutover before startup.")
 {
-    Console.WriteLine("Legacy initializer rejected the installed workspace");
-    return;
+    Console.WriteLine("Startup refused before workspace cutover");
 }
 catch (Exception ex)
 {
@@ -46,7 +46,6 @@ catch (Exception ex)
     Environment.ExitCode = 1;
     return;
 }
-Console.WriteLine("Database initialization completed");
 
 foreach (var code in AppPermissions.All.Order(StringComparer.Ordinal))
 {

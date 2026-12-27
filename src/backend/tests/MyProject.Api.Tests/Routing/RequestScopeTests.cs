@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
-using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
@@ -50,14 +49,22 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
         Reject(account);
         Reject(account, users);
         Reject(platform, new RequirePermissionAttribute("unknown.permission"));
-        Reject(new RequestScopeAttribute(RequestScopeKind.Legacy), new AuthorizeAttribute { AuthenticationSchemes = "other" });
+        Reject(new RequestScopeAttribute((RequestScopeKind)4), auth);
+        foreach (var boundary in new[] { account, platform })
+        {
+            var required = boundary == account ? auth : (AuthorizeAttribute)jobs;
+            Reject(boundary, required, new AuthorizeAttribute { AuthenticationSchemes = "other" });
+            Reject(boundary, required, new AuthorizeAttribute { Roles = "Admin" });
+            Reject(boundary, required, new AuthorizeAttribute("other"));
+            Reject(boundary, required, new AuthorizationPolicyBuilder().RequireRole("other").Build());
+        }
         Reject(new RequestScopeAttribute(RequestScopeKind.Public), jobs, new AllowAnonymousAttribute());
         RequestScopeValidation.Validate(new Endpoint(null, new EndpointMetadataCollection(
             new RequestScopeAttribute(RequestScopeKind.Public), auth, new AllowAnonymousAttribute()), "Public.Action"));
         Reject(platform, auth);
         Reject(platform, jobs, users);
         Reject(platform, jobs, new AllowAnonymousAttribute());
-        Reject(new RequestScopeAttribute(RequestScopeKind.Legacy), new AllowAnonymousAttribute());
+        Reject(account, auth, new AllowAnonymousAttribute());
         Reject(new RequestScopeAttribute(RequestScopeKind.Public), auth);
 
         static void Reject(params object[] metadata)
@@ -133,28 +140,6 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
         Assert.Contains(routes, r => r?.Contains("scalar", StringComparison.OrdinalIgnoreCase) == true);
     }
 
-    [Fact]
-    public void OnlyKnownMixedOperationsUseLegacyAuthority()
-    {
-        // Keep this list shrinking as mixed actions move to account, platform or workspace routes.
-        foreach (var endpoint in _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints)
-        {
-            if (endpoint.Metadata.GetMetadata<ControllerActionDescriptor>() is not { } action)
-            {
-                continue;
-            }
-
-            var legacy = action.ControllerName switch
-            {
-                "AssistantHistory" or "AssistantTools" => true,
-                "Assistant" => action.ActionName is "GetStatus" or "AskForHelp",
-                "AssistantPersonalKeys" => action.ActionName == "SavePersonalKey",
-                _ => false
-            };
-            Assert.Equal(legacy, RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Legacy);
-        }
-    }
-
     [Theory]
     [InlineData("GET", "/health/live", 200)]
     [InlineData("GET", "/openapi/v1.json", 200)]
@@ -172,7 +157,7 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SignedRequest_EntersOnlyDeclaredLegacyScope_AndPreservesRefreshChallenge(bool cookie)
+    public async Task SignedRequest_EntersOnlyDeclaredScope_AndPreservesRefreshChallenge(bool cookie)
     {
         await using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -215,7 +200,6 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
         await Check(HttpMethod.Get, "/api/users/me/sessions", TenantScopeKind.Account);
         await Check(HttpMethod.Get, "/api/v1/admin/assistant", TenantScopeKind.Platform);
         await Check(HttpMethod.Post, "/api/v1/admin/assistant/test", TenantScopeKind.Platform);
-        await Check(HttpMethod.Put, "/api/v1/assistant/personal-keys", TenantScopeKind.SingleTenant);
         await Check(HttpMethod.Get, "/api/v1/assistant/personal-keys", TenantScopeKind.Account);
         await Check(HttpMethod.Delete, $"/api/v1/assistant/personal-keys/{Guid.NewGuid()}", TenantScopeKind.Account);
         await Check(HttpMethod.Get, "/api/auth/external/providers", TenantScopeKind.Unresolved);

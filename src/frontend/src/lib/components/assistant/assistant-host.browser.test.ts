@@ -63,9 +63,7 @@ const status: AssistantStatus = {
 	usedToday: 0,
 	userLimit: 20,
 	sharedLimitReached: false,
-	historyEnabled: false,
-	toolsEnabled: false,
-	actionsEnabled: false
+	historyEnabled: false
 };
 type GetResult = Awaited<ReturnType<typeof browserClient.GET>>;
 function mockStatus(

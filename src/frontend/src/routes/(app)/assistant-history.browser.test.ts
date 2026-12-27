@@ -44,8 +44,6 @@ const status: AssistantStatus = {
 	models: { Anthropic: ['Sonnet'], Gateway: ['Atlas'] },
 	personalModels: { Gateway: ['Atlas'] },
 	historyEnabled: true,
-	toolsEnabled: false,
-	actionsEnabled: false,
 	sharedLimitReached: false,
 	userLimit: 20,
 	usedToday: 4

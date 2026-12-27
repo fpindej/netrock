@@ -115,16 +115,16 @@ internal static class RuntimeDatabaseVerifier
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    /// <summary>Legacy routes cannot serve a database that has already cut over to workspace access.</summary>
+    /// <summary>Require a fresh installation or reviewed cutover before serving requests or running jobs.</summary>
     /// <param name="connection">Open runtime connection outside any transaction.</param>
     /// <param name="cancellationToken">Startup cancellation.</param>
     internal static async Task VerifyInstallationAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         await VerifyInstallationTableAsync(connection, cancellationToken);
-        await using var verify = new NpgsqlCommand("""SELECT NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")""", connection);
+        await using var verify = new NpgsqlCommand("""SELECT count(*) = 1 AND bool_and("Singleton") FROM auth."WorkspaceInstallation" """, connection);
         if (await verify.ExecuteScalarAsync(cancellationToken) is not true)
         {
-            throw new InvalidOperationException("This build requires an empty, read-only workspace installation table.");
+            throw new InvalidOperationException("Workspace installation missing. Complete database preparation or the reviewed offline cutover before startup.");
         }
     }
 
@@ -134,6 +134,22 @@ internal static class RuntimeDatabaseVerifier
         const string query = """
             SELECT c.relkind = 'r' AND NOT c.relrowsecurity AND NOT c.relhassubclass
                 AND c.relowner <> current_user::regrole AND has_table_privilege(c.oid, 'SELECT')
+                AND (SELECT count(DISTINCT k.contype) = 3
+                     FROM pg_catalog.pg_constraint k
+                     WHERE k.conrelid = c.oid AND k.convalidated AND NOT k.condeferrable
+                       AND (
+                           (k.contype = 'p' AND pg_catalog.pg_get_constraintdef(k.oid) = 'PRIMARY KEY ("Singleton")')
+                           OR (k.contype = 'c' AND pg_catalog.pg_get_expr(k.conbin, k.conrelid) = '"Singleton"')
+                           OR (k.contype = 'f' AND k.confrelid = 'auth."Workspaces"'::regclass
+                               AND k.confdeltype = 'r' AND k.confupdtype = 'a'
+                               AND k.conkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute
+                                   WHERE attrelid = c.oid AND attname = 'DefaultWorkspaceId')]
+                               AND k.confkey = ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute
+                                   WHERE attrelid = k.confrelid AND attname = 'Id')])
+                       ))
+                AND (SELECT count(*) = 3 FROM pg_catalog.pg_attribute attr
+                     WHERE attr.attrelid = c.oid AND attr.attnotnull AND NOT attr.attisdropped
+                       AND attr.attname IN ('Singleton', 'Multiple', 'DefaultWorkspaceId'))
                 AND NOT EXISTS (
                     SELECT FROM pg_catalog.aclexplode(c.relacl) a
                     WHERE a.grantee = 0 OR (a.grantee = current_user::regrole AND

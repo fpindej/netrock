@@ -592,6 +592,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var sole = Guid.NewGuid();
         var shared = Guid.NewGuid();
         var unrelated = Guid.NewGuid();
+        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = sole, Multiple = true });
         foreach (var id in new[] { sole, shared, unrelated })
         {
             db.AddRange(
@@ -639,6 +640,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var scope = TenantScope.ForTenant(id);
         await using var reader = database.CreateContext();
         reader.AddRange(CreateStoredUser(second, "second@example.com"),
+            new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = false },
             new IdentityUserRole<Guid> { UserId = second, RoleId = database.UserRoleId },
             new Workspace { Id = id, Name = "Example", Status = WorkspaceStatus.Active },
             new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = _targetId, IsOwner = true },

@@ -11,7 +11,6 @@ using Microsoft.IdentityModel.Tokens;
 using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
-using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -172,7 +171,7 @@ public sealed class BearerSessionTests
 
     public static TheoryData<RequestScopeKind?> AllScopes => new()
     {
-        RequestScopeKind.Public, RequestScopeKind.Account, RequestScopeKind.Platform, RequestScopeKind.Legacy,
+        RequestScopeKind.Public, RequestScopeKind.Account, RequestScopeKind.Platform,
         RequestScopeKind.Workspace, null
     };
 
@@ -210,7 +209,7 @@ public sealed class BearerSessionTests
     }
 
     [PostgresFact]
-    public async Task SignedToken_LiveRoles_AreRestoredPerScopeAndFollowCommittedChanges()
+    public async Task SignedToken_LivePlatformRoles_AreRestoredOnlyForPlatformAndFollowCommittedChanges()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var services = CreateServices(database);
@@ -246,16 +245,17 @@ public sealed class BearerSessionTests
             await writer.SaveChangesAsync();
         }
 
-        // The same token, granted nothing at issue, gains only what each scope reads from the database.
+        // The same token, granted nothing at issue, gains only the platform authority read from the database.
         var platform = (await AuthenticateAsync(services, token, useCookie: false, RequestScopeKind.Platform)).Principal!;
         Assert.Equal(["Operator"], Values(platform, ClaimTypes.Role));
         Assert.Equal(AppPermissions.Platform.Order(StringComparer.Ordinal), Values(platform, AppPermissions.ClaimType));
         Assert.True(PermissionEvaluator.HasPermission(platform, AppPermissions.Jobs.Manage));
         Assert.False(PermissionEvaluator.HasPermission(platform, AppPermissions.Users.View));
 
-        var legacy = (await AuthenticateAsync(services, token, useCookie: true, RequestScopeKind.Legacy)).Principal!;
-        Assert.Equal(["Operator", "Support"], Values(legacy, ClaimTypes.Role));
-        Assert.Equal([AppPermissions.Wildcard], Values(legacy, AppPermissions.ClaimType));
+        // No other scope restores a role or permission, so neither the wildcard nor the tenant role can surface.
+        var account = (await AuthenticateAsync(services, token, useCookie: true, RequestScopeKind.Account)).Principal!;
+        Assert.Empty(Values(account, ClaimTypes.Role));
+        Assert.Empty(Values(account, AppPermissions.ClaimType));
 
         // Revoking the operator role takes effect on the next request with the unchanged token.
         await using (var writer = database.CreateContext())
@@ -267,9 +267,6 @@ public sealed class BearerSessionTests
         Assert.Empty(Values(platform, ClaimTypes.Role));
         Assert.Empty(Values(platform, AppPermissions.ClaimType));
         Assert.False(PermissionEvaluator.HasPermission(platform, AppPermissions.Jobs.View));
-        legacy = (await AuthenticateAsync(services, token, useCookie: false, RequestScopeKind.Legacy)).Principal!;
-        Assert.Equal(["Support"], Values(legacy, ClaimTypes.Role));
-        Assert.Equal([AppPermissions.Users.View], Values(legacy, AppPermissions.ClaimType));
     }
 
     [PostgresTheory]
@@ -277,9 +274,8 @@ public sealed class BearerSessionTests
     [InlineData(RequestScopeKind.Account, 0)]
     [InlineData(RequestScopeKind.Workspace, 0)]
     [InlineData(null, 0)]
-    [InlineData(RequestScopeKind.Legacy, 1)]
     [InlineData(RequestScopeKind.Platform, 1)]
-    public async Task SignedToken_ReadsRolesOnlyForLegacyAndPlatformRequests(RequestScopeKind? kind, int expected)
+    public async Task SignedToken_ReadsRolesOnlyForPlatformRequests(RequestScopeKind? kind, int expected)
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         var counter = new CountingResolver();
@@ -301,7 +297,7 @@ public sealed class BearerSessionTests
         var token = await IssueAsync(services, new ApplicationUser { UserName = "member", SecurityStamp = "original" },
             Guid.NewGuid());
         var endpoint = new Endpoint(null, new EndpointMetadataCollection(
-            new RequestScopeAttribute(RequestScopeKind.Legacy), new RequestScopeAttribute(RequestScopeKind.Platform)), "ambiguous");
+            new RequestScopeAttribute(RequestScopeKind.Account), new RequestScopeAttribute(RequestScopeKind.Platform)), "ambiguous");
 
         var result = await AuthenticateAsync(services, token, useCookie: false, endpoint: endpoint);
 
@@ -313,7 +309,7 @@ public sealed class BearerSessionTests
     private static string[] Values(ClaimsPrincipal principal, string type) =>
         principal.Claims.Where(c => c.Type == type).Select(c => c.Value).Order(StringComparer.Ordinal).ToArray();
 
-    /// <summary>Counts resolutions across scopes and delegates to the real resolver.</summary>
+    /// <summary>Counts platform resolutions made by the real resolver.</summary>
     private sealed class CountingResolver
     {
         public int Calls;
@@ -322,12 +318,6 @@ public sealed class BearerSessionTests
     private sealed class CountingRoleAuthorityResolver(RoleAuthorityResolver inner, CountingResolver counter)
         : IRoleAuthorityResolver
     {
-        public Task<UserAuthority> ResolveAsync(Guid userId, TenantScope scope, CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref counter.Calls);
-            return inner.ResolveAsync(userId, scope, cancellationToken);
-        }
-
         public Task<UserAuthority> ResolvePlatformAsync(Guid userId, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref counter.Calls);

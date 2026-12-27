@@ -45,7 +45,7 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
             services.AddScoped<IAssistantService, AssistantService>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
             services.RemoveAll<IAssistantHistoryService>();
-            services.AddScoped<IAssistantHistoryService, AssistantHistoryService>();
+            services.AddScoped<IAssistantHistoryService, WorkspaceAssistantHistoryService>();
             services.AddSingleton<IOptions<AssistantHistoryOptions>>(Options.Create(new AssistantHistoryOptions { Enabled = true }));
             services.AddSingleton(provider);
             services.AddSingleton<IOptions<AssistantOptions>>(Options.Create(new AssistantOptions
@@ -67,7 +67,6 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
         var status = await client.GetFromJsonAsync<AssistantStatusResponse>($"{path}/status");
         Assert.True(status!.IsAvailable);
         Assert.Equal("basic", status.Model);
-        Assert.False(status.ToolsEnabled);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"{denied}/status")).StatusCode);
         var request = new { question = "Help", locale = "en", provider = "Default", model = "basic", expectedMembershipId = member };
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"{denied}/help", request)).StatusCode);
@@ -89,6 +88,8 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
         var chat = (await created.Content.ReadFromJsonAsync<AssistantConversationResponse>())!;
         var detail = $"{history}/{chat.Id}";
         Assert.Equal(detail, created.Headers.Location!.OriginalString);
+        Assert.True(created.Headers.CacheControl?.NoStore);
+        Assert.Empty(chat.Turns);
         using var sent = await client.PostAsJsonAsync($"{path}/help", new
         {
             request.question,

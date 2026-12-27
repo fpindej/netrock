@@ -49,7 +49,6 @@ step 'Base: reconciled lock, non-superuser owner, forced row security, restricte
 q postgres "CREATE ROLE app_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS" >/dev/null
 q postgres "CREATE ROLE app_runtime LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS" >/dev/null
 setup base <<SQL
-CREATE SCHEMA test_disposable;
 -- 207 is locked until 9999: legacy lock reconciliation records it as an administrative incident.
 INSERT INTO audit."AuditEvents" ("Id", "UserId", "Action", "TargetEntityType", "TargetEntityId", "Metadata", "CreatedAt")
 VALUES ('${U}771', NULL, 'AdminLockUser', 'User', '${U}207', '{"source": "legacy-lock-reconciliation v1"}', '2026-12-01');
@@ -93,7 +92,7 @@ runtime_verify() {
             fail "$f as the runtime login on $1"
     done
 }
-# The startup check of this release (RuntimeDatabaseVerifier.VerifyInstallationAsync), as the runtime login.
+# The pre-activation verifier rejected any installation row. Keep that incompatibility visible.
 legacy_startup() {
     docker exec -i "$CONTAINER" psql -X -q -At -U app_runtime -d "$1" -c 'SELECT NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")'
 }
@@ -176,9 +175,6 @@ rejects 'two first owners' 'exactly one user ID' "${DECIDE[@]}" -v first_owner="
 rejects 'a padded workspace name' 'workspace_name must be' "${DECIDE[@]}" -v workspace_name=' Acme' -v inventory="$INV"
 rejects 'a long workspace name' 'workspace_name must be' "${DECIDE[@]}" -v workspace_name="$(printf 'w%.0s' {1..129})" -v inventory="$INV"
 rejects 'an email as actor' 'short references' "${DECIDE[@]}" -v actor=dba@example.test -v inventory="$INV"
-setup "$DB" -c 'DROP SCHEMA test_disposable'
-rejects 'apply outside the rehearsal' 'restricted to the disposable' "${DECIDE[@]}" -v inventory="$INV" -v apply=on
-setup "$DB" -c 'CREATE SCHEMA test_disposable'
 RUN_AS=postgres rejects 'a superuser session' 'not as a superuser'
 RUN_AS=app_runtime rejects 'the runtime login' 'permission denied'
 

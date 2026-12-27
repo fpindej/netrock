@@ -175,8 +175,7 @@ public sealed class WorkspaceInvitationsPostgresTests
         await using var database = await SeedAsync();
         var id = await IssueAsync(database);
         await ExecuteAdminAsync(database, $"""
-            INSERT INTO auth."WorkspaceInstallation" ("Singleton", "DefaultWorkspaceId", "Multiple")
-            VALUES (true, '{_b}', false)
+            UPDATE auth."WorkspaceInstallation" SET "DefaultWorkspaceId" = '{_b}', "Multiple" = false
             """);
         await using var db = Runtime(database);
         Assert.Empty(await Invitations(db, _recipient, _recipientSession, RecipientStamp).ListMineAsync());
@@ -1127,6 +1126,7 @@ public sealed class WorkspaceInvitationsPostgresTests
                 Session(_memberSession, _member),
                 Session(_recipientSession, _recipient),
                 Session(_otherSession, _other),
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new WorkspaceMembership { TenantId = _a, Id = _ownerMembership, UserId = _owner, IsOwner = true },

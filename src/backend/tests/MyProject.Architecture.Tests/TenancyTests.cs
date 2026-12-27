@@ -24,10 +24,11 @@ public class TenancyTests
     public void SystemScope_IsOnlyReferencedByJobDispatcher() =>
         Assert.Equal([DispatcherTypeName], Callers(ScopeTypeName, "get_System"));
 
-    [Fact]
-    public void SingleTenantScope_IsOnlySelectedByLegacyMiddlewareAndRequestAuthority() =>
-        Assert.Equal(new[] { MiddlewareTypeName, "MyProject.Infrastructure.Features.Authentication.Services.RequestAuthority" }
-            .Order(StringComparer.Ordinal), Callers(ScopeTypeName, "get_SingleTenant"));
+    [Theory]
+    [InlineData("get_Account")]
+    [InlineData("get_Platform")]
+    public void AuthenticatedScope_IsOnlySelectedByRequestMiddleware(string getter) =>
+        Assert.Equal([MiddlewareTypeName], Callers(ScopeTypeName, getter));
 
     private const string ScopeTypeName = "MyProject.Application.Tenancy.TenantScope";
 

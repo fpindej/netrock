@@ -5,8 +5,6 @@ import { browserClient } from '#lib/api';
 export function assistantPolicy(status?: AssistantStatus) {
 	return JSON.stringify([
 		status?.membershipId,
-		status?.toolsEnabled,
-		status?.actionsEnabled,
 		status?.historyEnabled,
 		status?.models,
 		status?.personalModels

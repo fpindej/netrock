@@ -11,7 +11,7 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 
 internal sealed partial class AssistantSettingsService
 {
-    private async Task<Result> ReserveWorkspaceAsync(AssistantQuestionInput? question, CancellationToken ct)
+    private async Task<Result> ReserveWorkspaceAsync(AssistantQuestionInput question, CancellationToken ct)
     {
         // A workspace never implicitly chooses another model, provider or payment source.
         if (workspace is null || question is not { Provider: { } name, Model: { } model }

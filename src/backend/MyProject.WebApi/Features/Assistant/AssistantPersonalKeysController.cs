@@ -17,11 +17,11 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
     /// <summary>Lists the signed-in account's personal assistant keys without secrets.</summary>
     /// <remarks>
     /// Acts only on the account whose session signed the request and needs no permission or workspace membership,
-    /// so keys can still be found for removal after access is lost or personal billing is disabled. Whether a key
-    /// is usable still follows the caller's assistant permissions and the deployment policy. Workspace selectors
-    /// are rejected.
+    /// so keys can still be found for removal after access is lost or personal billing is disabled. The account response
+    /// always reports allowed and usable as false. Use the workspace route for billing and key availability.
+    /// Workspace selectors are rejected here.
     /// </remarks>
-    /// <response code="200">The caller's key metadata and current policy</response>
+    /// <response code="200">The caller's key metadata for removal</response>
     /// <response code="400">If a workspace selector is present (bad_request)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="404">If the request carries no signed account session (assistant_not_available)</response>
@@ -104,30 +104,6 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
                 Usable = key.Usable
             }).ToArray()
         });
-    }
-
-    /// <summary>Adds or rotates the caller's key for an approved assistant provider.</summary>
-    /// <response code="204">Saved</response>
-    /// <response code="400">If validation fails (validation_failed) or the provider is not approved (assistant_invalid_configuration)</response>
-    /// <response code="401">If the user is not authenticated (auth_not_authenticated) or the account no longer exists (auth_user_not_found)</response>
-    /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
-    /// <response code="404">If personal keys are unavailable (assistant_not_available)</response>
-    /// <response code="409">If the credential has changed (assistant_configuration_conflict)</response>
-    [RequestScope(RequestScopeKind.Legacy)]
-    [HttpPut]
-    [RequirePermission(AppPermissions.Assistant.Use)]
-    [RequirePermission(AppPermissions.Assistant.PersonalKeys)]
-    [EnableRateLimiting(RateLimitPolicies.Sensitive)]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult> SavePersonalKey([FromBody] SaveAssistantPersonalKeyRequest request, CancellationToken cancellationToken)
-    {
-        var result = await personalKeys.SaveAsync(request.Provider, request.ApiKey, request.Revision, cancellationToken);
-        return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
     }
 
     /// <summary>Removes the signed-in account's stored key for the specified revision.</summary>

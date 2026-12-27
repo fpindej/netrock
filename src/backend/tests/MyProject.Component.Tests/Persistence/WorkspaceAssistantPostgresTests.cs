@@ -57,8 +57,6 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         var (b, second) = await AssistantAsync(db, _b);
         var status = await a.GetStatusAsync(default);
         Assert.True(status.IsAvailable);
-        Assert.False(status.ToolsEnabled);
-        Assert.False(status.ActionsEnabled);
         Assert.Contains("premium", status.PersonalModels!["Cloud"]);
         var restricted = await b.GetStatusAsync(default);
         Assert.True(restricted.IsAvailable);
@@ -90,8 +88,6 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
     {
         await using var database = await SeedAsync();
         await using var admin = Admin(database);
-        admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
-        await admin.SaveChangesAsync();
         var key = _encryption.Encrypt(JsonSerializer.Serialize(new
         {
             Provider = "Cloud",
@@ -125,8 +121,6 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
     {
         await using var database = await SeedAsync();
         await using var admin = Admin(database);
-        admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
-        await admin.SaveChangesAsync();
         await admin.Set<AssistantSetting>().ExecuteUpdateAsync(set => set.SetProperty(x => x.DeploymentLimit, 4));
         await admin.Set<AssistantWorkspacePolicy>().ExecuteUpdateAsync(set => set.SetProperty(x => x.MemberLimit, 20));
         await using var db = Runtime(database);
@@ -278,8 +272,6 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
             AllowPersonalKeys = true,
             ApiKey = "platform",
             Model = "basic",
-            AllowTools = true,
-            AllowActions = true,
             Providers = new()
             {
                 ["Cloud"] = new AssistantDestination
@@ -292,7 +284,7 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         var audit = Substitute.For<IAuditService>();
         var keys = new AssistantPersonalKeyService(db, caller, tenant, http, options, _encryption, audit);
         var settings = new AssistantSettingsService(db, options, audit, _clock, connection, _encryption, _cache,
-            caller, tenant, NullLogger<AssistantSettingsService>.Instance, keys, history, workspace: access);
+            tenant, NullLogger<AssistantSettingsService>.Instance, keys, workspace: access);
         var provider = new Provider(db, connection);
         return (new AssistantService(settings, provider, tenant, _clock, NullLogger<AssistantService>.Instance,
             workspace: access), provider);
@@ -360,6 +352,7 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
                         Key = "private"
                     }))
                 });
+            db.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
             foreach (var id in new[] { _a, _b })
             {
                 db.AddRange(new Workspace { Id = id, Name = "Team", Status = WorkspaceStatus.Active },

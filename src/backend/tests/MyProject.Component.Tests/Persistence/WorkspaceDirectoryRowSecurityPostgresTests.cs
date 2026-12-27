@@ -468,6 +468,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
             }
             var otherInA = Guid.NewGuid();
             db.AddRange(
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _c, Name = "C", Status = WorkspaceStatus.Active },

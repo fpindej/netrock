@@ -167,7 +167,7 @@ internal static class WorkspaceOwnerTransferAcceptance
                 }
 
                 if (!await db.Set<Workspace>().AnyAsync(w => w.Id == tenantId && w.Status == WorkspaceStatus.Active, ct)
-                    || await db.Set<WorkspaceInstallation>().AnyAsync(i => !i.Multiple && i.DefaultWorkspaceId != tenantId, ct))
+                    || !await db.Set<WorkspaceInstallation>().AnyAsync(i => i.Multiple || i.DefaultWorkspaceId == tenantId, ct))
                 {
                     return WorkspaceWriteOutcome.Missing;
                 }

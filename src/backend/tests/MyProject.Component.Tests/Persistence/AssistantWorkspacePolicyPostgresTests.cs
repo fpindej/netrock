@@ -60,7 +60,6 @@ public sealed class AssistantWorkspacePolicyPostgresTests
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
         await using var admin = Admin(database);
-        admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
         admin.Add(new AssistantSetting
         {
             Id = AssistantSetting.SingletonId,
@@ -340,6 +339,7 @@ public sealed class AssistantWorkspacePolicyPostgresTests
                 new ApplicationUser { Id = _reader, UserName = "reader", EmailConfirmed = true, SecurityStamp = Stamp },
                 new UserSession { Id = _ownerSession, UserId = _owner, CreatedAt = now, ExpiresAt = now.AddDays(7), IsPersistent = false },
                 new UserSession { Id = _readerSession, UserId = _reader, CreatedAt = now, ExpiresAt = now.AddDays(7), IsPersistent = false },
+                new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true },
                 new Workspace { Id = _a, Name = "A", Status = WorkspaceStatus.Active },
                 new Workspace { Id = _b, Name = "B", Status = WorkspaceStatus.Active },
                 new WorkspaceMembership { TenantId = _a, Id = _ownerMembership, UserId = _owner, IsOwner = true },

@@ -48,12 +48,14 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     {
         if (PostgresFactAttribute.ConnectionString is null)
         {
+            await WriteAsync(Install);
             return;
         }
 
         _database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
         try
         {
+            await WriteAsync(Install);
             // Several connections, and no reset on return, so a pooled session's settings can reach the next request.
             _runtime = _database.CreateRuntimeDataSource(connection =>
             {
@@ -68,6 +70,14 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
             await DisposeResourcesAsync();
             throw;
         }
+    }
+
+    // The relational host verifies installation before resolving any application services.
+    private static void Install(MyProjectDbContext db)
+    {
+        var id = Guid.NewGuid();
+        db.Add(new Workspace { Id = id, Name = "Default", Status = WorkspaceStatus.Pending });
+        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = true });
     }
 
     /// <inheritdoc />
@@ -276,7 +286,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
 
         Assert.Equal(new[] { 0, 0, 0, 0, 0 }, await DirectoryCountsAsync(db));
         await using var admin = Admin(database);
-        Assert.Equal(new[] { 1, 2, 1, 1, 1 }, await DirectoryCountsAsync(admin));
+        Assert.Equal(new[] { 2, 2, 1, 1, 1 }, await DirectoryCountsAsync(admin));
     }
 
     private static async Task<int[]> DirectoryCountsAsync(MyProjectDbContext db) =>

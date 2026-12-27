@@ -1,11 +1,10 @@
-using MyProject.Application.Features.Assistant.Tools.Dtos;
 using MyProject.Application.Tenancy;
 
 namespace MyProject.Infrastructure.Features.Assistant.Models;
 
 /// <summary>
-/// A single-use, expiring server approval for one proposed assistant action. Holds only the hash of the token
-/// handed to the user. Deleted when confirmed, cancelled, replaced or found expired.
+/// Retired storage of a single-use, expiring approval for one proposed assistant action. Nothing issues or confirms
+/// approvals any more; the table is kept so existing databases keep a valid model. Holds only a token hash.
 /// </summary>
 internal class AssistantActionApproval
 {

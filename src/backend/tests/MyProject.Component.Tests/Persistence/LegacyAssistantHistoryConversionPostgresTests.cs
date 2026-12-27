@@ -808,7 +808,7 @@ public sealed class LegacyAssistantHistoryConversionPostgresTests
         return new AssistantHistoryDestination("Default", "basic", destination.BaseUrl, destination.Protocol, false);
     }
 
-    // Seals one legacy conversation exactly as AssistantHistoryService does.
+    // Seals one legacy conversation exactly as the retired account-wide history service did.
     private void Legacy(MyProjectDbContext db, Guid id, Guid owner, int slot, DateTime updatedAt,
         AssistantHistoryLegacyMetadata metadata, string label, int turns, Guid? revision = null)
     {
@@ -883,9 +883,7 @@ public sealed class LegacyAssistantHistoryConversionPostgresTests
         var options = MsOptions.Create(_options);
         var history = MsOptions.Create(new AssistantHistoryOptions { Enabled = true });
         var access = new WorkspaceAssistantAccess(db, tenant, admission, http, caller, _clock, options, history);
-        var workspace = new WorkspaceAssistantHistoryService(db, access, history, options, _encryption, _clock);
-        return new AssistantHistoryService(db, caller, tenant, Substitute.For<IAssistantSettingsService>(), history,
-            options, _encryption, _clock, workspace);
+        return new WorkspaceAssistantHistoryService(db, access, history, options, _encryption, _clock);
     }
 
     private static string Unpooled(string connectionString) =>

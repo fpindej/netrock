@@ -16,6 +16,10 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
         await using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
             .UseNpgsql(runtime).EnableServiceProviderCaching(false).Options);
 
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RuntimeDatabaseVerifier.VerifyAsync(db, false, CancellationToken.None));
+        Assert.Contains("Workspace installation missing", missing.Message);
+        await WorkspaceDirectorySchema.InstallPendingAsync(database);
         await RuntimeDatabaseVerifier.VerifyAsync(db, false, CancellationToken.None);
         var missingJobs = await Assert.ThrowsAsync<PostgresException>(() =>
             RuntimeDatabaseVerifier.VerifyAsync(db, true, CancellationToken.None));
@@ -50,6 +54,10 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
         RejectAsync("""ALTER TABLE audit."WorkspaceAuditEvents" DROP COLUMN "TargetId" """, "Unsafe workspace audit");
 
     [PostgresTheory]
+    [InlineData("""ALTER TABLE auth."WorkspaceInstallation" DROP CONSTRAINT "CK_WorkspaceInstallation_Singleton" """)]
+    [InlineData("""ALTER TABLE auth."WorkspaceInstallation" DROP CONSTRAINT "FK_WorkspaceInstallation_Workspaces_DefaultWorkspaceId" """)]
+    [InlineData("""ALTER TABLE auth."WorkspaceInstallation" DROP CONSTRAINT "PK_WorkspaceInstallation" """)]
+    [InlineData("""ALTER TABLE auth."WorkspaceInstallation" ALTER COLUMN "Multiple" DROP NOT NULL""")]
     [InlineData("""DROP TABLE auth."WorkspaceInstallation" """)]
     [InlineData("""REVOKE SELECT ON auth."WorkspaceInstallation" FROM {runtime}""")]
     [InlineData("""GRANT UPDATE ON auth."WorkspaceInstallation" TO {runtime}""")]
@@ -67,7 +75,7 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     [PostgresTheory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Installation_SingleOwnerManagedSelection_RequiresNewApplicationAtCutover(bool multiple)
+    public async Task Installation_RequiresExactlyOneOwnerManagedSelection(bool multiple)
     {
         await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
         var id = Guid.NewGuid();
@@ -94,7 +102,7 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
         await using var command = new NpgsqlCommand("""UPDATE auth."WorkspaceInstallation" SET "Multiple" = true""", connection);
         var denied = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync());
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None));
+        await RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None);
     }
 
     [PostgresTheory]

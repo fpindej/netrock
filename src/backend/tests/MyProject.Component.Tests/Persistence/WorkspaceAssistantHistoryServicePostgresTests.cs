@@ -24,7 +24,7 @@ using MsOptions = Microsoft.Extensions.Options.Options;
 namespace MyProject.Component.Tests.Persistence;
 
 /// <summary>
-/// Workspace history through <see cref="AssistantHistoryService"/> in a workspace scope, run by the restricted runtime
+/// Workspace history through <see cref="WorkspaceAssistantHistoryService"/> in a workspace scope, run by the restricted runtime
 /// login under forced row security. The account holds the same membership ID in workspaces A and B, both with history
 /// on; a second account is a member of A.
 /// </summary>
@@ -109,7 +109,7 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
         var service = await ServiceAsync(db, _a);
-        for (var i = 0; i < AssistantHistoryService.MaxConversations; i++)
+        for (var i = 0; i < WorkspaceAssistantHistoryService.MaxConversations; i++)
         {
             Assert.True((await service.CreateAsync(default)).IsSuccess);
         }
@@ -131,7 +131,7 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
         await using var db = Runtime(database);
         var service = await ServiceAsync(db, _a);
         var id = (await service.CreateAsync(default)).Value.Summary.Id;
-        for (var i = 0; i < AssistantHistoryService.MaxTurns; i++)
+        for (var i = 0; i < WorkspaceAssistantHistoryService.MaxTurns; i++)
         {
             Assert.True((await service.AppendAsync(await PrepareAsync(service, id), $"Q{i}", Answer, default)).IsSuccess);
         }
@@ -139,7 +139,7 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
         var prepared = await service.PrepareAsync(id, "Default", "basic", false, default);
         Assert.Equal(ErrorMessages.Assistant.HistoryLimit, prepared.Error);
         var read = await service.GetAsync(id, default);
-        Assert.Equal(AssistantHistoryService.MaxTurns, read.Value.Turns.Count);
+        Assert.Equal(WorkspaceAssistantHistoryService.MaxTurns, read.Value.Turns.Count);
     }
 
     [PostgresFact]
@@ -467,9 +467,7 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
         });
         var history = MsOptions.Create(new AssistantHistoryOptions { Enabled = true });
         var access = new WorkspaceAssistantAccess(db, tenant, admission, http, caller, _clock, options, history);
-        var workspace = new WorkspaceAssistantHistoryService(db, access, history, options, encryption ?? _encryption, _clock);
-        return new AssistantHistoryService(db, caller, tenant, Substitute.For<IAssistantSettingsService>(), history,
-            options, encryption ?? _encryption, _clock, workspace);
+        return new WorkspaceAssistantHistoryService(db, access, history, options, encryption ?? _encryption, _clock);
     }
 
     private async Task<PostgresRestrictedRoleDatabase> SeedAsync()
@@ -492,6 +490,7 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
                     ConnectionRevision = Guid.NewGuid(),
                     UpdatedAt = now
                 });
+            db.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
             foreach (var id in new[] { _a, _b })
             {
                 db.AddRange(new Workspace { Id = id, Name = "Team", Status = WorkspaceStatus.Active },

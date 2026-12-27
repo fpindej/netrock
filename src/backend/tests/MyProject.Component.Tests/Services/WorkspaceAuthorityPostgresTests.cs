@@ -19,6 +19,18 @@ public sealed class WorkspaceAuthorityPostgresTests
     private readonly Guid _b = Guid.NewGuid();
 
     [PostgresFact]
+    public async Task MissingInstallation_DeniesMembershipEvenWithAnActiveOwner()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var db = database.CreateContext();
+        var scope = TenantScope.ForTenant(_a);
+        Assert.NotNull(await db.ReadWorkspaceAuthorityAsync(_user, scope));
+        await db.Set<WorkspaceInstallation>().ExecuteDeleteAsync();
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, scope));
+    }
+
+    [PostgresFact]
     public async Task AssistantCapabilities_NeverCrossMembershipsOrGrantToolAccess()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
@@ -154,8 +166,9 @@ public sealed class WorkspaceAuthorityPostgresTests
         var counter = new CommandCounter();
         await using var db = database.CreateContext(counter);
         Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, default));
-        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.SingleTenant));
         Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.System));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.Account));
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_user, TenantScope.Platform));
         Assert.Null(await db.ReadWorkspaceAuthorityAsync(Guid.Empty, TenantScope.ForTenant(_a)));
         Assert.Equal(0, counter.Count);
 
@@ -219,6 +232,7 @@ public sealed class WorkspaceAuthorityPostgresTests
             new WorkspaceMembership { TenantId = _b, Id = Guid.NewGuid(), UserId = _secondOwner, IsOwner = true },
             global, new IdentityUserRole<Guid> { UserId = _user, RoleId = global.Id });
 
+        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
         foreach (var id in new[] { _a, _b })
         {
             db.AddRange(

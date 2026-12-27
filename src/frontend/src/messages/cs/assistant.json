@@ -155,7 +155,5 @@
 	"assistant_nav_unknown": "Stránku se nepodařilo otevřít. Zkuste „Otevři nastavení“ nebo vyhledávání.",
 	"assistant_history_cleanup": "Prošlé konverzace asistenta",
 	"error_assistant_historyLimit": "Dosažen limit konverzací. Začněte novou nebo smažte starou konverzaci.",
-	"error_assistant_historyConflict": "Konverzace se změnila. Otevřete ji znovu s původním modelem a zdrojem klíče.",
-	"error_assistant_actionStale": "Úloha se změnila. Zkontrolujte ji znovu.",
-	"error_assistant_approvalInvalid": "Potvrzení již neplatí. Zkontrolujte úlohu znovu."
+	"error_assistant_historyConflict": "Konverzace se změnila. Otevřete ji znovu s původním modelem a zdrojem klíče."
 }

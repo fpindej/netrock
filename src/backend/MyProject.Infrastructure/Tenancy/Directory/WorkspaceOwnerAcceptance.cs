@@ -128,7 +128,7 @@ internal static class WorkspaceOwnerAcceptance
                 }
 
                 if (!await db.IsSessionCurrentAsync(session, timeProvider, ct)
-                    || await db.Set<WorkspaceInstallation>().AnyAsync(i => !i.Multiple && i.DefaultWorkspaceId != tenantId, ct)
+                    || !await db.Set<WorkspaceInstallation>().AnyAsync(i => i.Multiple || i.DefaultWorkspaceId == tenantId, ct)
                     || await db.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == tenantId && m.IsOwner
                         && !accountIds.Contains(m.UserId), ct)
                     || await PlatformOperatorGuard.OperatorAssignments(db).AnyAsync(r => r.UserId == nomineeId, ct))

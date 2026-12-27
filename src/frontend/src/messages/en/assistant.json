@@ -155,7 +155,5 @@
 	"assistant_nav_unknown": "I couldn’t open that page. Try “Open Settings” or use workspace search.",
 	"assistant_history_cleanup": "Expired assistant chats",
 	"error_assistant_historyLimit": "Chat limit reached. Start another chat or delete an old one.",
-	"error_assistant_historyConflict": "This conversation changed. Reopen it with its original model and key source.",
-	"error_assistant_actionStale": "The job changed. Review it again.",
-	"error_assistant_approvalInvalid": "Confirmation is no longer valid. Review the job again."
+	"error_assistant_historyConflict": "This conversation changed. Reopen it with its original model and key source."
 }

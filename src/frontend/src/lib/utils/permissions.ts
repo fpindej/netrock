@@ -33,9 +33,7 @@ export const Permissions = {
 		History: 'assistant.history',
 		PersonalKeys: 'assistant.personal_keys',
 		Premium: 'assistant.premium',
-		Restricted: 'assistant.restricted',
-		Tools: 'assistant.tools',
-		Actions: 'assistant.actions'
+		Restricted: 'assistant.restricted'
 	},
 	Workspaces: {
 		Manage: 'workspaces.manage'

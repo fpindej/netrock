@@ -41,14 +41,7 @@ export async function getWorkspaceAssistant(
 			'/api/v1/t/{tenantId}/assistant/status',
 			{ params: { path: { tenantId } } }
 		);
-		if (
-			response.ok &&
-			data?.isAvailable === true &&
-			isWorkspaceId(data.membershipId) &&
-			!data.toolsEnabled &&
-			!data.actionsEnabled
-		)
-			return data;
+		if (response.ok && data?.isAvailable === true && isWorkspaceId(data.membershipId)) return data;
 	} catch {
 		// The workspace remains usable when the optional assistant is down.
 	}

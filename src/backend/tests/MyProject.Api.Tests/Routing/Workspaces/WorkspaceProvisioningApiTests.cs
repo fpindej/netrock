@@ -28,8 +28,9 @@ public sealed class WorkspaceProvisioningApiTests(WorkspaceAdmissionFactory fact
         Assert.Equal(HttpStatusCode.Forbidden, (await member.GetAsync(Path)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await member.PostAsJsonAsync(Path, input)).StatusCode);
         admin.DefaultRequestHeaders.Authorization = new("Bearer", fresh.Token);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(Path)).StatusCode);
         await using var verify = factory.CreateAdminContext();
+        await verify.Set<WorkspaceInstallation>().ExecuteDeleteAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(Path)).StatusCode);
         var before = await verify.Set<Workspace>().CountAsync();
         verify.Add(new WorkspaceInstallation { DefaultWorkspaceId = first.TenantId, Multiple = false });
         await verify.SaveChangesAsync();

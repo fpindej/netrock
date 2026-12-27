@@ -32,7 +32,7 @@ internal static class AssistantPromptBuilder
           external accounts, a personal activity log, and account deletion in the danger zone.
         """;
 
-    /// <summary>Help for unscoped pages.</summary>
+    /// <summary>Instructions of the fixed platform connection test, the only request outside a workspace.</summary>
     internal const string SystemPrompt = CommonPrompt + "\n" +
         """
         - Administration (depends on the user's permissions): users (view, lock, unlock, delete, assign
@@ -40,9 +40,8 @@ internal static class AssistantPromptBuilder
           only manage roles below its own level.
         - Platform (platform operators only): background jobs, external sign-in providers, the audit log
           across all users, and the assistant on/off switch.
-        - Assistant: users can type "Open Settings" to navigate locally. Depending on permissions,
-          they can select an approved model, manage personal provider keys in Settings, start or delete
-          saved chats, or type "inspect jobs" to review jobs and confirm a pause or resume themselves.
+        - Assistant: available inside a workspace, where members choose an approved model, save a
+          personal provider key and keep private saved chats, as workspace policy and their role allow.
           These controls are separate from your replies. Never ask a user to send a secret in chat.
         - A command palette (Ctrl+K or Cmd+K) to jump between pages, and Shift+? for keyboard shortcuts.
         """;
@@ -61,7 +60,7 @@ internal static class AssistantPromptBuilder
     /// Builds the prompt for one question.
     /// </summary>
     /// <param name="input">The validated question input.</param>
-    /// <param name="workspace">Whether the question comes from an admitted workspace.</param>
+    /// <param name="workspace">Whether the question comes from an admitted workspace, otherwise the platform connection test.</param>
     /// <returns>The prompt to send to the provider.</returns>
     public static AssistantPrompt Build(AssistantQuestionInput input, bool workspace = false)
     {

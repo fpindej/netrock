@@ -145,10 +145,9 @@ public class AssistantPersonalKeySwitchTests : IClassFixture<WorkspaceAdmissionF
             (await admin.PutAsJsonAsync(AdminUrl, new { isEnabled = true })).StatusCode);
         var account = await _factory.CreateAccountWithGrantsAsync(AppPermissions.Assistant.Use, AppPermissions.Assistant.PersonalKeys);
         using var owner = SignedIn(host, account.Token);
-        Assert.Equal(HttpStatusCode.NoContent,
-            (await owner.PutAsJsonAsync(KeysUrl, new { provider = "Default", apiKey = TestKey, revision = Guid.Empty })).StatusCode);
-        var revision = Assert.Single((await owner.GetFromJsonAsync<JsonElement>(KeysUrl))
-            .GetProperty("keys").EnumerateArray()).GetProperty("revision").GetGuid();
+        var revision = await AssistantPersonalKeySeed.SealedAsync(host, account.UserId, TestKey);
+        Assert.Equal(revision, Assert.Single((await owner.GetFromJsonAsync<JsonElement>(KeysUrl))
+            .GetProperty("keys").EnumerateArray()).GetProperty("revision").GetGuid());
 
         Assert.Equal(HttpStatusCode.NoContent, (await SetAsync(admin, false)).StatusCode);
         var settings = await admin.GetFromJsonAsync<JsonElement>(AdminUrl);
@@ -158,8 +157,6 @@ public class AssistantPersonalKeySwitchTests : IClassFixture<WorkspaceAdmissionF
         var retained = Assert.Single(inventory.GetProperty("keys").EnumerateArray());
         Assert.Equal(revision, retained.GetProperty("revision").GetGuid());
         Assert.False(retained.GetProperty("usable").GetBoolean());
-        Assert.Equal(HttpStatusCode.NotFound,
-            (await owner.PutAsJsonAsync(KeysUrl, new { provider = "Default", apiKey = TestKey, revision })).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await SetAsync(admin, true)).StatusCode);
         Assert.Equal("Available", (await admin.GetFromJsonAsync<JsonElement>(AdminUrl)).GetProperty("availability").GetString());

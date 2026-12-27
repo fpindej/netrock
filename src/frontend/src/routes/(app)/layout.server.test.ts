@@ -122,18 +122,16 @@ describe('(app) layout server load', () => {
 });
 
 it.each([
-	['00000000-0000-0000-0000-00000000000c', false, true],
-	[null, false, false],
-	['00000000-0000-0000-0000-00000000000c', true, false]
+	['00000000-0000-0000-0000-00000000000c', true, true],
+	[null, true, false],
+	['00000000-0000-0000-0000-00000000000c', false, false]
 ] as const)(
-	'checks workspace assistant status without a platform grant (%s, tools %s)',
-	async (membershipId, toolsEnabled, allowed) => {
+	'checks workspace assistant status without a platform grant (%s, available %s)',
+	async (membershipId, isAvailable, allowed) => {
 		const tenantId = '00000000-0000-0000-0000-00000000000a';
 		const fetch = vi.fn(async (input: RequestInfo | URL) => {
 			const path = new Request(input).url;
-			return Response.json(
-				path.endsWith('/status') ? { isAvailable: true, membershipId, toolsEnabled } : []
-			);
+			return Response.json(path.endsWith('/status') ? { isAvailable, membershipId } : []);
 		});
 		const event = createMockLoadEvent({
 			fetch,
