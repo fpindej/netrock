@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace MyProject.Infrastructure.Persistence;
@@ -20,6 +21,7 @@ internal static class RuntimeDatabaseVerifier
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
     private static readonly Lazy<string> WorkspacePolicyScript = new(() => ReadScript("verify-assistant-workspace-policy.sql"));
     private static readonly Lazy<string> WorkspaceHistoryScript = new(() => ReadScript("verify-workspace-assistant-history.sql"));
+    private static readonly Lazy<string> WorkspaceHistoryChecks = new(() => TransactionBody(WorkspaceHistoryScript.Value));
     private static readonly Lazy<string> WorkspaceUsageScript = new(() => ReadScript("verify-assistant-workspace-usage.sql"));
     private static readonly Lazy<string> WorkspaceInvitationScript = new(() => ReadScript("verify-workspace-invitations.sql"));
 
@@ -112,8 +114,74 @@ internal static class RuntimeDatabaseVerifier
     /// <summary>Checks membership-private conversations and append-only encrypted exchanges.</summary>
     internal static async Task VerifyWorkspaceHistoryAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
+        // The retention purge reuses the checks inside its own transaction: refuse a script it could not reuse here.
+        _ = WorkspaceHistoryChecks.Value;
         await using var command = new NpgsqlCommand(WorkspaceHistoryScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Run the same history checks inside the caller's open transaction, under the locks it already holds, so the
+    /// verified policies are the ones its next statement runs under. The checks run read-only in a savepoint that is
+    /// always rolled back: their <c>SET LOCAL</c> settings and the read-only mode end there, the caller's earlier
+    /// locks and settings stay, and the caller's transaction remains usable after a refusal.
+    /// </summary>
+    /// <param name="db">Context whose current transaction runs the checks. Nothing in it may be bound yet.</param>
+    /// <param name="cancellationToken">Cancels the checks. The savepoint is rolled back regardless.</param>
+    internal static async Task VerifyWorkspaceHistoryInTransactionAsync(MyProjectDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction?.GetDbTransaction() is not NpgsqlTransaction transaction)
+        {
+            throw new InvalidOperationException("The workspace assistant history checks require an open transaction.");
+        }
+
+        const string savepoint = "workspace_history_checks";
+        var checks = "SET TRANSACTION READ ONLY;\n" + WorkspaceHistoryChecks.Value;
+        await transaction.SaveAsync(savepoint, cancellationToken);
+        try
+        {
+            await using var command = new NpgsqlCommand(checks, transaction.Connection, transaction);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            await transaction.RollbackAsync(savepoint, CancellationToken.None);
+            await transaction.ReleaseAsync(savepoint, CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// The statements between a verification script's own <c>BEGIN READ ONLY;</c> and <c>COMMIT;</c>, for a caller
+    /// that supplies the transaction. Fails closed unless the rest is exactly comments, single-statement <c>SET LOCAL</c>
+    /// lines and one <c>DO $verify$</c> block, which PostgreSQL never lets end the caller's transaction.
+    /// </summary>
+    /// <param name="script">Verification script text, as embedded.</param>
+    internal static string TransactionBody(string script)
+    {
+        var lines = script.ReplaceLineEndings("\n").Split('\n');
+        var begin = Array.FindIndex(lines, line => !IsBlankOrComment(line));
+        var end = Array.FindLastIndex(lines, line => !IsBlankOrComment(line));
+        var open = Array.IndexOf(lines, "DO $verify$");
+        var close = Array.IndexOf(lines, "$verify$;");
+        if (begin < 0 || lines[begin] != "BEGIN READ ONLY;" || lines[end] != "COMMIT;"
+            || open <= begin || close <= open || close >= end
+            || Array.LastIndexOf(lines, "DO $verify$") != open || Array.LastIndexOf(lines, "$verify$;") != close
+            || !lines[(begin + 1)..open].All(line => IsBlankOrComment(line) || IsSingleSetLocal(line))
+            || !lines[(close + 1)..end].All(IsBlankOrComment))
+        {
+            throw new InvalidOperationException(
+                "A database verification script no longer has the expected transaction boundaries.");
+        }
+
+        return string.Join('\n', lines[(begin + 1)..end]);
+
+        static bool IsBlankOrComment(string line) =>
+            string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith("--", StringComparison.Ordinal);
+
+        // One statement per line, so no other statement can hide behind a SET LOCAL.
+        static bool IsSingleSetLocal(string line) =>
+            line.StartsWith("SET LOCAL ", StringComparison.Ordinal) && line.IndexOf(';') == line.Length - 1;
     }
 
     /// <summary>Require a fresh installation or reviewed cutover before serving requests or running jobs.</summary>

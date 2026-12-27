@@ -1,6 +1,9 @@
 -- Verify workspace assistant history policy v2 as the actual runtime login, on a fresh connection after migrations.
 -- Run with psql -X -v ON_ERROR_STOP=1 after verify-workspace-directory.sql, which checks the login itself.
 -- Never use SET ROLE to simulate this login. No data reads, grants or repairs.
+-- The retention purge also runs the statements between BEGIN READ ONLY and COMMIT inside its own transaction, read-only
+-- in a savepoint it rolls back, under its table lock. Keep this shape: only SET LOCAL lines and the one DO $verify$
+-- block between those two lines, or the purge refuses to run.
 BEGIN READ ONLY;
 SET LOCAL search_path = pg_catalog, pg_temp;
 SET LOCAL lock_timeout = '5s';

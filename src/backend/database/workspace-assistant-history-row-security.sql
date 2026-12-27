@@ -32,7 +32,10 @@
 --
 -- and its exchanges follow through the cascade. Any directory or history selector beside it, a malformed value or a
 -- value out of range matches nothing without raising, so member deletes keep working. The runtime helper also refuses
--- a value left on a pooled connection and a connection that row security does not restrict.
+-- a value left on a pooled connection and a connection that row security does not restrict, and before binding the value
+-- it runs verify-workspace-assistant-history.sql in the same transaction, so it refuses to purge under any changed
+-- policy, grant or login and deletes nothing. Its lock on conversations keeps policy and row security changes there out
+-- until the purge commits; grants and role attributes are checked as of that moment.
 --
 -- Version 2 adds history_purge. Rerunning it over version 1 replaces the managed policies in place.
 
