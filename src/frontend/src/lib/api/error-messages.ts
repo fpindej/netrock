@@ -85,6 +85,8 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	admin_operator_unlock_requires_recovery: m.admin_userDetail_operatorRecovery,
 	admin_unlock_failed: m.admin_userDetail_unlockError,
 	workspace_change_busy: m.error_workspaceChangeBusy,
+	workspace_role_changed: m.error_workspaceRoleChanged,
+	workspace_invalid_role: m.error_workspaceInvalidRole,
 	admin_account_change_busy: m.error_accountChangeBusy,
 	admin_delete_failed: m.admin_userDetail_deleteError,
 	admin_email_verification_failed: m.admin_userDetail_verifyEmailError,

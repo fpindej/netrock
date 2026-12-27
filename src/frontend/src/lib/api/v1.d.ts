@@ -58,6 +58,75 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/roles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists this workspace's roles and the permissions an owner can grant. */
+		get: operations['WorkspaceRoles_ListWorkspaceRoles'];
+		put?: never;
+		/** Creates an unassigned role in this workspace. */
+		post: operations['WorkspaceRoles_CreateWorkspaceRole'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/roles/{roleId}/name': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Renames the selected workspace role. */
+		put: operations['WorkspaceRoles_RenameWorkspaceRole'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/roles/{roleId}/permissions': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Replaces all explicit permissions on this role. */
+		put: operations['WorkspaceRoles_SetWorkspaceRolePermissions'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/roles/{roleId}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Deletes an unchanged, unassigned role. */
+		delete: operations['WorkspaceRoles_DeleteWorkspaceRole'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/name': {
 		parameters: {
 			query?: never;
@@ -2169,6 +2238,13 @@ export interface components {
 			/** @description An optional last name for the new user. */
 			lastName?: null | string;
 		};
+		/** @description New workspace role with explicit grants and no assigned members. */
+		CreateWorkspaceRoleRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			name: string;
+			permissions: string[];
+		};
 		/** @description The body of a 201 Created response: the identifier of the resource that was created. */
 		CreatedResponse: {
 			/**
@@ -2182,10 +2258,21 @@ export interface components {
 			/** @description The user's current password for confirmation. */
 			password: string;
 		};
+		/** @description Delete only if the role is still unassigned and unchanged. */
+		DeleteWorkspaceRoleRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			expected: components['schemas']['ExpectedWorkspaceRole'];
+		};
 		/** @description Request to disable two-factor authentication for a user. */
 		DisableTwoFactorRequest: {
 			/** @description Optional reason for disabling two-factor authentication. */
 			reason?: null | string;
+		};
+		/** @description Original role values used for optimistic concurrency. Neither field grants authority. */
+		ExpectedWorkspaceRole: {
+			name: string;
+			permissions: string[];
 		};
 		/** @description Request to handle the OAuth2 provider callback with authorization code and state. */
 		ExternalCallbackRequest: {
@@ -2590,6 +2677,13 @@ export interface components {
 			/** @description Single-line workspace display name. */
 			name: string;
 		};
+		/** @description New display name for a role in the original workspace. */
+		RenameWorkspaceRoleRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			expected: components['schemas']['ExpectedWorkspaceRole'];
+			name: string;
+		};
 		/** @description Represents a request to reset a password using an opaque email token. */
 		ResetPasswordRequest: {
 			/** @description The opaque token received via the password reset email. */
@@ -2834,6 +2928,13 @@ export interface components {
 			 *     anchor's level) or NoAuthority (rank 0, outranking no one).
 			 */
 			placement: components['schemas']['RolePlacement'];
+		};
+		/** @description Complete replacement for the listed role's workspace grants. */
+		SetWorkspaceGrantsRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			expected: components['schemas']['ExpectedWorkspaceRole'];
+			permissions: string[];
 		};
 		/** Format: binary */
 		Stream: string;
@@ -3080,6 +3181,29 @@ export interface components {
 			/** @description Display name. May be shared by multiple workspaces. */
 			name: string;
 		};
+		/** @description Identifier of the role created in the routed workspace. */
+		WorkspaceRoleCreatedResponse: {
+			/** Format: uuid */
+			id: string;
+		};
+		/** @description One local role, including suspended members in its holder count. */
+		WorkspaceRoleResponse: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			/** Format: int32 */
+			rank: number;
+			permissions: string[];
+			/** Format: int32 */
+			holderCount: number;
+		};
+		/** @description Current role inventory and available explicit grants for this workspace. */
+		WorkspaceRolesResponse: {
+			/** Format: uuid */
+			membershipId: string;
+			roles: components['schemas']['WorkspaceRoleResponse'][];
+			grantablePermissions: string[];
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -3206,6 +3330,390 @@ export interface operations {
 			};
 			/** @description The session is missing or invalid (auth_not_authenticated). */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceRoles_ListWorkspaceRoles: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The owner's membership, roles and grantable permissions. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceRolesResponse'];
+				};
+			};
+			/** @description Conflicting selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceRoles_CreateWorkspaceRole: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateWorkspaceRoleRequest'];
+			};
+		};
+		responses: {
+			/** @description The new role ID. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceRoleCreatedResponse'];
+				};
+			};
+			/** @description Invalid role or request (workspace_invalid_role, bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Name taken or concurrent write (roles_role_name_taken, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceRoles_RenameWorkspaceRole: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				roleId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RenameWorkspaceRoleRequest'];
+			};
+		};
+		responses: {
+			/** @description Change saved. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid role or request (workspace_invalid_role, bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or role unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Change conflicts with current state (roles_role_name_taken, workspace_role_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceRoles_SetWorkspaceRolePermissions: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				roleId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetWorkspaceGrantsRequest'];
+			};
+		};
+		responses: {
+			/** @description Change saved. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid role or request (workspace_invalid_role, bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or role unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Change conflicts with current state (workspace_role_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceRoles_DeleteWorkspaceRole: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				roleId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DeleteWorkspaceRoleRequest'];
+			};
+		};
+		responses: {
+			/** @description Change saved. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid role or request (workspace_invalid_role, bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or role unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Change conflicts with current state (roles_role_has_users, workspace_role_changed, workspace_change_busy). */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

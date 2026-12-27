@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Shared;
@@ -25,6 +26,7 @@ public sealed class WorkspaceSettingsController(IWorkspaceSettings settings) : A
     /// <response code="404">No active membership at this address (not_found).</response>
     /// <response code="409">Another change is in progress. Try again (workspace_change_busy).</response>
     [HttpPut("name")]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [RequestScope(RequestScopeKind.Workspace)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

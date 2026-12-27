@@ -25,6 +25,12 @@ public static class ErrorMessages
     {
         /// <summary>A bounded lock wait expired before the write could commit.</summary>
         public static readonly Error ChangeBusy = new("workspace_change_busy", "Another workspace change is in progress. Please try again.");
+
+        /// <summary>The role no longer matches the original values supplied with an edit.</summary>
+        public static readonly Error RoleChanged = new("workspace_role_changed", "This role has changed. Reload the roles before editing it again.");
+
+        /// <summary>A submitted role name or permission list is not valid for this workspace.</summary>
+        public static readonly Error InvalidRole = new("workspace_invalid_role", "Check the role name and choose only available workspace permissions.");
     }
 
     /// <summary>

@@ -106,6 +106,8 @@
 	"error_validationFailed": "Některé z odeslaných údajů nejsou platné. Zkontrolujte je a zkuste to znovu.",
 	"error_insufficientPermissions": "K této akci nemáte potřebná oprávnění.",
 	"error_notFound": "Požadovaná položka nebyla nalezena.",
+	"error_workspaceRoleChanged": "Role se změnila. Před další úpravou načtěte seznam rolí znovu.",
+	"error_workspaceInvalidRole": "Zkontrolujte název role a vyberte pouze dostupná oprávnění pracovního prostoru.",
 	"error_workspaceChangeBusy": "Probíhá jiná změna pracovního prostoru. Zkuste to znovu za pár sekund.",
 	"error_accountChangeBusy": "Probíhá jiná změna účtu. Zkuste to znovu za pár sekund.",
 	"error_userNotFound": "Uživatel nebyl nalezen.",
