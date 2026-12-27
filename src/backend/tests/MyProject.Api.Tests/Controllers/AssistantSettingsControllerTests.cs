@@ -126,8 +126,7 @@ public class AssistantSettingsControllerTests : IClassFixture<CustomWebApplicati
     {
         _factory.AssistantSettingsService.ConfigureAsync(Arg.Any<Guid>(), Arg.Any<AssistantConfigurationInput>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        _factory.AssistantService.AskAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>())
-            .Returns(Result<AssistantAnswerOutput>.Success(new AssistantAnswerOutput("hidden", "test-model")));
+        _factory.AssistantService.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(Result.Success());
 
         var actor = Guid.NewGuid();
         foreach (var granted in new[] { true, false })
@@ -139,12 +138,12 @@ public class AssistantSettingsControllerTests : IClassFixture<CustomWebApplicati
             test.RequestUri = new Uri(Url + "/test", UriKind.Relative);
             var expected = granted ? HttpStatusCode.NoContent : HttpStatusCode.Forbidden;
             Assert.Equal(expected, (await _client.SendAsync(configure)).StatusCode);
-            var result = await _client.SendAsync(test);
-            Assert.Equal(expected, result.StatusCode);
-            Assert.DoesNotContain("hidden", await result.Content.ReadAsStringAsync());
+            Assert.Equal(expected, (await _client.SendAsync(test)).StatusCode);
         }
         await _factory.AssistantSettingsService.Received(1).ConfigureAsync(actor, Arg.Any<AssistantConfigurationInput>(), Arg.Any<CancellationToken>());
-        await _factory.AssistantService.Received(1).AskAsync(Arg.Is<AssistantQuestionInput>(q => q.Question == "How do I open Settings?"), Arg.Any<CancellationToken>());
+        await _factory.AssistantService.Received(1).TestConnectionAsync(Arg.Any<CancellationToken>());
+        await _factory.AssistantService.DidNotReceive().AskAsync(Arg.Any<AssistantQuestionInput>(), Arg.Any<CancellationToken>(),
+            Arg.Any<Func<string, CancellationToken, Task>?>());
     }
 
     [Fact]

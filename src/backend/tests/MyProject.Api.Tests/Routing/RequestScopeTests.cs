@@ -149,7 +149,6 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
                 "AssistantHistory" or "AssistantTools" => true,
                 "Assistant" => action.ActionName is "GetStatus" or "AskForHelp",
                 "AssistantPersonalKeys" => action.ActionName == "SavePersonalKey",
-                "AssistantSettings" => action.ActionName == "TestAssistantConnection",
                 "Users" => action.ActionName is "GetCurrentUser" or "UpdateCurrentUser" or "UploadAvatar"
                     or "RemoveAvatar" or "GetAvatar",
                 _ => false
@@ -217,7 +216,7 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
         await Check(HttpMethod.Get, "/api/users/me", TenantScopeKind.SingleTenant);
         await Check(HttpMethod.Get, "/api/users/me/sessions", TenantScopeKind.Unresolved);
         await Check(HttpMethod.Get, "/api/v1/admin/assistant", TenantScopeKind.Unresolved);
-        await Check(HttpMethod.Post, "/api/v1/admin/assistant/test", TenantScopeKind.SingleTenant);
+        await Check(HttpMethod.Post, "/api/v1/admin/assistant/test", TenantScopeKind.Unresolved);
         await Check(HttpMethod.Put, "/api/v1/assistant/personal-keys", TenantScopeKind.SingleTenant);
         await Check(HttpMethod.Get, "/api/v1/assistant/personal-keys", TenantScopeKind.Unresolved);
         await Check(HttpMethod.Delete, $"/api/v1/assistant/personal-keys/{Guid.NewGuid()}", TenantScopeKind.Unresolved);

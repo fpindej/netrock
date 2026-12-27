@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
 
@@ -7,7 +8,7 @@ namespace MyProject.Infrastructure.Features.Assistant.Extensions;
 /// <summary>The outcome of one assistant request reservation.</summary>
 internal enum AssistantReservationOutcome
 {
-    /// <summary>All four counters were incremented in the caller's transaction.</summary>
+    /// <summary>Every counter of the reservation was incremented in the caller's transaction.</summary>
     Reserved,
 
     /// <summary>The deployment total is exhausted. Nothing changed.</summary>
@@ -44,10 +45,10 @@ internal readonly record struct AssistantReservation(AssistantReservationOutcome
     int DeploymentRequests, int AccountRequests, int WorkspaceRequests, int MemberRequests);
 
 /// <summary>
-/// Reserves one assistant request against four rolling UTC day counters in the caller's workspace transaction: the
-/// deployment total and the account's global counter (the existing <c>AssistantUsage</c> rows, shared with the
-/// single-tenant settings service), then the workspace total and the account's counter in that workspace
-/// (<c>auth."AssistantWorkspaceUsage"</c>).
+/// Reserves one assistant request against rolling UTC day counters in the caller's transaction: always the deployment
+/// total and the account's global counter (the existing <c>AssistantUsage</c> rows, shared with the single-tenant
+/// settings service), then, for a workspace request only, the workspace total and the account's counter in that
+/// workspace (<c>auth."AssistantWorkspaceUsage"</c>). The platform connection test reserves the first two only.
 /// </summary>
 internal static class AssistantReservationExtensions
 {
@@ -97,47 +98,95 @@ internal static class AssistantReservationExtensions
                 throw new InvalidOperationException("Assistant reservation requires a transaction bound to the same workspace.");
             }
 
-            var day = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
-            await transaction.CreateSavepointAsync(Savepoint, ct);
+            return await ReserveUnderSavepointAsync(db, transaction, tenantId, accountId, limits, timeProvider, ct);
+        }
+
+        /// <summary>
+        /// Increment only the deployment total and the account's deployment-wide counter, or neither, for a platform
+        /// operation that runs in no workspace. Runs inside the caller's open READ COMMITTED transaction, which binds no
+        /// directory scope and must already hold the caller's account (<c>FOR KEY SHARE</c>) and session locks.
+        /// Uses the same guarded upserts, order, day rules and savepoint as <see cref="ReserveAssistantRequestAsync"/>, so
+        /// both paths serialize on the same deployment row and never drift apart. Never touches workspace counters.
+        /// Neither saves tracked changes nor commits.
+        /// </summary>
+        /// <param name="accountId">The account, already revalidated by the caller in this transaction.</param>
+        /// <param name="deploymentLimit">Today's deployment total limit, zero or greater.</param>
+        /// <param name="accountLimit">Today's per-account limit, zero or greater.</param>
+        /// <param name="timeProvider">Clock for the UTC budget day.</param>
+        /// <param name="ct">Cancels the statements. The savepoint rollback is not cancellable.</param>
+        /// <returns>The reservation with zero workspace counts, or the first limit that refused it.</returns>
+        /// <exception cref="InvalidOperationException">No transaction is open.</exception>
+        internal async Task<AssistantReservation> ReservePlatformAssistantRequestAsync(Guid accountId,
+            int deploymentLimit, int accountLimit, TimeProvider timeProvider, CancellationToken ct)
+        {
+            if (accountId == Guid.Empty)
+            {
+                throw new ArgumentException("Assistant reservation identifiers must be nonempty.");
+            }
+            if (deploymentLimit < 0 || accountLimit < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(deploymentLimit), "Assistant limits cannot be negative.");
+            }
+            if (db.Database.CurrentTransaction is not { } transaction)
+            {
+                throw new InvalidOperationException("A platform assistant reservation requires an open transaction.");
+            }
+
+            return await ReserveUnderSavepointAsync(db, transaction, null, accountId,
+                new AssistantRequestLimits(deploymentLimit, accountLimit, 0, 0), timeProvider, ct);
+        }
+    }
+
+    // Shared by the workspace and platform reservations. Without a workspace only the two global counters change.
+    private static async Task<AssistantReservation> ReserveUnderSavepointAsync(MyProjectDbContext db,
+        IDbContextTransaction transaction, Guid? tenantId, Guid accountId, AssistantRequestLimits limits,
+        TimeProvider timeProvider, CancellationToken ct)
+    {
+        var day = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        await transaction.CreateSavepointAsync(Savepoint, ct);
+        try
+        {
+            var deployment = await ReserveGlobalAsync(db, Guid.Empty, day, limits.Deployment, ct);
+            var account = deployment is null ? null : await ReserveGlobalAsync(db, accountId, day, limits.Account, ct);
+            int? workspace = 0;
+            int? member = 0;
+            if (tenantId is { } tenant)
+            {
+                workspace = account is null ? null : await ReserveWorkspaceAsync(db, tenant, Guid.Empty, day, limits.Workspace, ct);
+                member = workspace is null ? null : await ReserveWorkspaceAsync(db, tenant, accountId, day, limits.Member, ct);
+            }
+            if (account is not null && member is { } requests)
+            {
+                await transaction.ReleaseSavepointAsync(Savepoint, CancellationToken.None);
+                return new AssistantReservation(AssistantReservationOutcome.Reserved, day,
+                    deployment!.Value, account.Value, workspace!.Value, requests);
+            }
+
+            // The refused row is still locked here, so its day cannot change before it is classified.
+            var outcome = deployment is null
+                ? await RefusedGlobalAsync(db, Guid.Empty, day, AssistantReservationOutcome.DeploymentExhausted, ct)
+                : account is null
+                    ? await RefusedGlobalAsync(db, accountId, day, AssistantReservationOutcome.AccountExhausted, ct)
+                    : workspace is null
+                        ? await RefusedWorkspaceAsync(db, tenantId!.Value, Guid.Empty, day, AssistantReservationOutcome.WorkspaceExhausted, ct)
+                        : await RefusedWorkspaceAsync(db, tenantId!.Value, accountId, day, AssistantReservationOutcome.MemberExhausted, ct);
+            await transaction.RollbackToSavepointAsync(Savepoint, CancellationToken.None);
+            await transaction.ReleaseSavepointAsync(Savepoint, CancellationToken.None);
+            return new AssistantReservation(outcome, day, 0, 0, 0, 0);
+        }
+        catch
+        {
+            // Leave the caller's transaction usable. A broken connection fails here too and the original error wins.
             try
             {
-                var deployment = await ReserveGlobalAsync(db, Guid.Empty, day, limits.Deployment, ct);
-                var account = deployment is null ? null : await ReserveGlobalAsync(db, accountId, day, limits.Account, ct);
-                var workspace = account is null ? null : await ReserveWorkspaceAsync(db, tenantId, Guid.Empty, day, limits.Workspace, ct);
-                var member = workspace is null ? null : await ReserveWorkspaceAsync(db, tenantId, accountId, day, limits.Member, ct);
-                if (member is { } requests)
-                {
-                    await transaction.ReleaseSavepointAsync(Savepoint, CancellationToken.None);
-                    return new AssistantReservation(AssistantReservationOutcome.Reserved, day,
-                        deployment!.Value, account!.Value, workspace!.Value, requests);
-                }
-
-                // The refused row is still locked here, so its day cannot change before it is classified.
-                var outcome = deployment is null
-                    ? await RefusedGlobalAsync(db, Guid.Empty, day, AssistantReservationOutcome.DeploymentExhausted, ct)
-                    : account is null
-                        ? await RefusedGlobalAsync(db, accountId, day, AssistantReservationOutcome.AccountExhausted, ct)
-                        : workspace is null
-                            ? await RefusedWorkspaceAsync(db, tenantId, Guid.Empty, day, AssistantReservationOutcome.WorkspaceExhausted, ct)
-                            : await RefusedWorkspaceAsync(db, tenantId, accountId, day, AssistantReservationOutcome.MemberExhausted, ct);
                 await transaction.RollbackToSavepointAsync(Savepoint, CancellationToken.None);
                 await transaction.ReleaseSavepointAsync(Savepoint, CancellationToken.None);
-                return new AssistantReservation(outcome, day, 0, 0, 0, 0);
             }
-            catch
+            catch (Exception)
             {
-                // Leave the caller's transaction usable. A broken connection fails here too and the original error wins.
-                try
-                {
-                    await transaction.RollbackToSavepointAsync(Savepoint, CancellationToken.None);
-                    await transaction.ReleaseSavepointAsync(Savepoint, CancellationToken.None);
-                }
-                catch (Exception)
-                {
-                    // The original exception is rethrown below.
-                }
-                throw;
+                // The original exception is rethrown below.
             }
+            throw;
         }
     }
 

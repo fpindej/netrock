@@ -38,7 +38,8 @@ internal sealed partial class AssistantSettingsService(
     AssistantPersonalKeyService? personalKeys = null,
     IOptions<AssistantHistoryOptions>? historyOptions = null,
     IServiceProviderIsService? services = null,
-    WorkspaceAssistantAccess? workspace = null) : IAssistantSettingsService
+    WorkspaceAssistantAccess? workspace = null,
+    PlatformAssistantAccess? platform = null) : IAssistantSettingsService
 {
     private const int MaxWriteAttempts = 3;
 

@@ -56,6 +56,45 @@ public class AssistantServiceTests
 
     private void SwitchOn() => _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true);
 
+    public static TheoryData<string> NonPlatformScopes => ["single", "system", "tenant"];
+
+    [Theory]
+    [MemberData(nameof(NonPlatformScopes))]
+    public async Task TestConnection_OutsidePlatformRequest_NeverReservesOrCallsProvider(string scope)
+    {
+        SwitchOn();
+        var sut = CreateSut();
+        _tenantContext.Current.Returns(scope switch
+        {
+            "system" => TenantScope.System,
+            "tenant" => TenantScope.ForTenant(Guid.NewGuid()),
+            _ => TenantScope.SingleTenant
+        });
+
+        var result = await sut.TestConnectionAsync(CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        await _settings.DidNotReceive().ReserveConnectionTestAsync(Arg.Any<CancellationToken>());
+        await _settings.DidNotReceive().ReserveAsync(Arg.Any<CancellationToken>());
+        Assert.Empty(_provider.Prompts);
+    }
+
+    [Fact]
+    public async Task TestConnection_RefusedReservation_NeverCallsProvider()
+    {
+        SwitchOn();
+        var sut = CreateSut();
+        _tenantContext.Current.Returns(default(TenantScope));
+        _settings.ReserveConnectionTestAsync(Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden));
+
+        var result = await sut.TestConnectionAsync(CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Auth.InsufficientPermissions, result.Error);
+        Assert.Equal(ErrorType.Forbidden, result.ErrorType);
+        Assert.Empty(_provider.Prompts);
+    }
+
     [Fact]
     public async Task Stream_BurstWithinInterval_OnlyReadsSwitchAtStartAndFinish()
     {

@@ -582,6 +582,42 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.False((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
     }
 
+    public static TheoryData<string> NonPlatformScopes => ["single", "system", "tenant"];
+
+    [Theory]
+    [MemberData(nameof(NonPlatformScopes))]
+    public async Task ReserveConnectionTest_OutsidePlatformRequest_IsUnavailableAndReservesNothing(string scope)
+    {
+        var sut = CreateSut();
+        await sut.SetEnabledAsync(_callerId, true, CancellationToken.None);
+        _tenant.Current.Returns(scope switch
+        {
+            "system" => TenantScope.System,
+            "tenant" => TenantScope.ForTenant(Guid.NewGuid()),
+            _ => TenantScope.SingleTenant
+        });
+
+        var result = await sut.ReserveConnectionTestAsync(CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        Assert.Null(_connection.Settings);
+        Assert.False(await _dbContext.Set<AssistantUsage>().AnyAsync());
+    }
+
+    [Fact]
+    public async Task ReserveConnectionTest_PlatformRequestWithoutPlatformAccess_IsUnavailableAndReservesNothing()
+    {
+        var sut = CreateSut();
+        await sut.SetEnabledAsync(_callerId, true, CancellationToken.None);
+        _tenant.Current.Returns(default(TenantScope));
+
+        var result = await sut.ReserveConnectionTestAsync(CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        Assert.Null(_connection.Settings);
+        Assert.False(await _dbContext.Set<AssistantUsage>().AnyAsync());
+    }
+
     [Fact]
     public async Task Reserve_BothDailyBudgetsAndScope_AreEnforcedBeforeDispatch()
     {

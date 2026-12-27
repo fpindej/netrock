@@ -52,6 +52,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<AssistantConnection>();
             services.AddScoped<IAssistantWorkspacePolicyService, AssistantWorkspacePolicyService>();
             services.AddScoped<WorkspaceAssistantAccess>();
+            services.AddScoped<PlatformAssistantAccess>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
             services.AddScoped<IAssistantService, AssistantService>();
             return services;

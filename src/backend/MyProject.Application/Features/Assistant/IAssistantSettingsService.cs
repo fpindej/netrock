@@ -43,6 +43,15 @@ public interface IAssistantSettingsService
     /// <summary>Reserve an explicitly selected model and credential source.</summary>
     Task<Result> ReserveAsync(AssistantQuestionInput question, CancellationToken ct);
 
+    /// <summary>
+    /// Bind the saved shared connection for the platform connection test and reserve the deployment total and the
+    /// caller's deployment-wide counter in one transaction that rechecks the session and the caller's current
+    /// assistant settings permission from the database. Takes no input: never a caller's provider, model, personal
+    /// key, history, membership or workspace counter. Refused outside a platform request and while the server
+    /// configuration or the runtime switch is off or the saved connection has no credential.
+    /// </summary>
+    Task<Result> ReserveConnectionTestAsync(CancellationToken ct);
+
     /// <summary>Reads user availability without querying operator usage or exposing the catalog.</summary>
     Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct);
 }
