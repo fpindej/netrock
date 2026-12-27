@@ -144,7 +144,8 @@ BEGIN
         RAISE EXCEPTION 'operator recovery: the effective role must be the table owner.' USING ERRCODE = 'insufficient_privilege';
     END IF;
 
-    SELECT "EmailConfirmed", "InvitedAt", "PasswordHash" IS NOT NULL AS has_password INTO u FROM auth."Users" WHERE "Id" = target;
+    SELECT "EmailConfirmed", "InvitedAt", NULLIF("PasswordHash", '') IS NOT NULL AS has_password
+    INTO u FROM auth."Users" WHERE "Id" = target;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'operator recovery: no account %.', target USING ERRCODE = 'no_data_found';
     END IF;

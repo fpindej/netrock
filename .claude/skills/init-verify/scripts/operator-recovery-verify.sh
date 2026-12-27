@@ -224,6 +224,8 @@ fresh; setup "$DB" -c "UPDATE auth.\"Users\" SET \"InvitedAt\" = now() WHERE \"I
 rejects 'pending invitation' 'unconfirmed email or a pending invitation'
 fresh; setup "$DB" -c "UPDATE auth.\"Users\" SET \"PasswordHash\" = NULL WHERE \"Id\" = '$TARGET'"
 rejects 'no sign-in method' 'has no password or external login'
+fresh; setup "$DB" -c "UPDATE auth.\"Users\" SET \"PasswordHash\" = '' WHERE \"Id\" = '$TARGET'"
+rejects 'empty password hash without an external login' 'has no password or external login'
 
 step 'Rejected incidents'
 fresh

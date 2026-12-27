@@ -54,7 +54,7 @@ CREATE TEMP TABLE legacy_lock_input (line bigint GENERATED ALWAYS AS IDENTITY, u
 CREATE TEMP TABLE legacy_lock_plan (user_id uuid PRIMARY KEY, lockout_end timestamptz NOT NULL,
     decision text NOT NULL, outcome text NOT NULL, lock_id uuid) ON COMMIT DROP;
 
-CREATE FUNCTION pg_temp.legacy_lock_check_clients() RETURNS void LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION pg_temp.legacy_lock_check_clients() RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     existing int;
 BEGIN
