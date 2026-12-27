@@ -26,11 +26,11 @@ export interface DashboardResources {
 	recentAudit: WidgetResource<AuditEventPage>;
 	/** Every recurring job (`jobs.view`); the list is not paged. */
 	jobs: WidgetResource<Job[]>;
-	/** Newest users and server-side total (`users.view`). */
+	/** Newest users and server-side total (`platform.users.view`). */
 	users: WidgetResource<AdminUserPage>;
 	invitations: WidgetResource<AdminUserPage>;
 	sessions: WidgetResource<UserSessions>;
-	/** Every role (`roles.view`); the list is not paged. */
+	/** Every role (`platform.roles.view`); the list is not paged. */
 	roles: WidgetResource<AdminRole[]>;
 	/** Every OAuth provider configuration (`oauth_providers.view`); the list is not paged. */
 	oauthProviders: WidgetResource<OAuthProviderConfig[]>;

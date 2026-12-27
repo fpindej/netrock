@@ -95,7 +95,7 @@ function makeAssignment(overrides: Partial<UserRoleAssignment> = {}): UserRoleAs
 	};
 }
 
-/** The same user seen by a caller who holds only users.view. */
+/** The same user seen by a caller who holds only platform.users.view. */
 const VIEW_ONLY = makeAssignment({
 	canManage: false,
 	canAssignRoles: false,
@@ -337,7 +337,7 @@ describe('AssignRoleOptions', () => {
 		makeAssignable('Billing', 120, {
 			canAssign: false,
 			lockReason: 'PermissionsNotHeld',
-			missingPermissions: ['users.manage', 'roles.manage']
+			missingPermissions: ['platform.users.manage', 'platform.roles.manage']
 		}),
 		makeAssignable('Auditor', 50, { canAssign: false, lockReason: 'EmailNotVerified' })
 	];
@@ -364,7 +364,7 @@ describe('AssignRoleOptions', () => {
 
 		const billing = optionOf(body, 'Billing');
 		expect(billing).toContain('data-disabled');
-		expect(billing).toContain('users.manage');
+		expect(billing).toContain('platform.users.manage');
 		expect(billing).toContain('which you do not hold');
 		// The reason wraps rather than being cut off.
 		expect(billing).not.toMatch(/\btruncate">Grants/);
@@ -447,7 +447,7 @@ describe('RoleManagement', () => {
 		);
 	});
 
-	it('locks every role and hides the assign list for a users.view-only caller', () => {
+	it('locks every role and hides the assign list for a platform.users.view-only caller', () => {
 		const { body } = render(RoleManagement, {
 			props: { user: USER, assignment: VIEW_ONLY, cooldown: createCooldown() }
 		});
@@ -457,11 +457,11 @@ describe('RoleManagement', () => {
 		expect(body).toContain('Compliance Reviewer');
 		expect(textOf(body)).toContain('Locked');
 		// The banner's no-permissions notice explains it; no row or note repeats it.
-		expect(body).not.toContain('Changing roles requires users.assign_roles');
+		expect(body).not.toContain('Changing roles requires platform.users.assign_roles');
 	});
 
 	it('offers the assign list from the server flag alone, whatever the session holds', () => {
-		// A caller with users.assign_roles but without roles.view: the server still lists the
+		// A caller with platform.users.assign_roles but without platform.roles.view: the server still lists the
 		// roles, with no missing permission names, and the page needs nothing else.
 		const assignment = makeAssignment({
 			canManage: false,
@@ -499,7 +499,7 @@ describe('RoleManagement', () => {
 		});
 
 		expect(body).not.toContain('id="role-select"');
-		expect(body.match(/Changing roles requires users\.assign_roles/g)).toHaveLength(1);
+		expect(body.match(/Changing roles requires platform\.users\.assign_roles/g)).toHaveLength(1);
 		expect(body).not.toContain('basis-full');
 		// Stated before the rows, so the reason is read before a column of Locked pills.
 		expect(body.indexOf('Changing roles requires')).toBeLessThan(
@@ -512,7 +512,7 @@ describe('RoleManagement', () => {
 			props: { user: USER, assignment: makeAssignment(), cooldown: createCooldown() }
 		});
 
-		expect(body).not.toContain('Changing roles requires users.assign_roles');
+		expect(body).not.toContain('Changing roles requires platform.users.assign_roles');
 	});
 
 	it('lists the role names only, with no action, when the assignment failed to load', () => {
@@ -551,7 +551,7 @@ describe('UserDetailCards', () => {
 		email: 'caller@example.com',
 		hasAvatar: false,
 		roles: ['Admin'],
-		permissions: ['users.view', 'users.view_pii'],
+		permissions: ['platform.users.view', 'platform.users.view_pii'],
 		emailConfirmed: true,
 		twoFactorEnabled: false,
 		linkedProviders: [],

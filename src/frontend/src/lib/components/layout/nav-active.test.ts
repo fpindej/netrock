@@ -35,7 +35,7 @@ const ADMIN: User = {
 	emailConfirmed: true,
 	twoFactorEnabled: false,
 	roles: ['Admin'],
-	permissions: ['users.view', 'roles.view'],
+	permissions: ['platform.users.view', 'platform.roles.view'],
 	linkedProviders: [],
 	hasPassword: true
 };

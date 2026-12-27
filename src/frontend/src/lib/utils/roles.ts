@@ -11,7 +11,7 @@ export type AuditTrailRestriction = 'rank' | 'permission';
 /**
  * Names the cause of a 403 from the user audit trail endpoint by its error `code`. Only
  * `admin_hierarchy_insufficient` means the target ranks at or above the caller; any other 403,
- * such as a session that no longer holds `users.view`, is a missing permission.
+ * such as a session that no longer holds `platform.users.view`, is a missing permission.
  */
 export function getAuditTrailRestriction(errorCode: string | null): AuditTrailRestriction {
 	return errorCode === 'admin_hierarchy_insufficient' ? 'rank' : 'permission';
@@ -20,17 +20,17 @@ export function getAuditTrailRestriction(errorCode: string | null): AuditTrailRe
 /** Inputs for {@link getRoleEditorState}: the session gate plus the role detail response. */
 export interface RoleEditorInput {
 	/**
-	 * Whether the session holds `roles.manage`. The server flags already require it; this is a
+	 * Whether the session holds `platform.roles.manage`. The server flags already require it; this is a
 	 * defensive gate for a session that has gone stale against them.
 	 */
 	hasRolesManage: boolean;
 	/**
-	 * Server-authoritative: the caller holds `roles.manage`, ranks strictly above the role and
+	 * Server-authoritative: the caller holds `platform.roles.manage`, ranks strictly above the role and
 	 * holds every permission it grants.
 	 */
 	canManage: boolean;
 	/**
-	 * Server-authoritative: the caller holds `roles.manage` and either `canManage` is true or the
+	 * Server-authoritative: the caller holds `platform.roles.manage` and either `canManage` is true or the
 	 * caller holds the role themselves.
 	 */
 	canEditDescription: boolean;
@@ -75,7 +75,7 @@ export interface RoleEditorState {
 	permissionsNotice: RolePermissionsNotice | undefined;
 }
 
-/** The caller's authority over a role: the server flags gated on the session's `roles.manage`. */
+/** The caller's authority over a role: the server flags gated on the session's `platform.roles.manage`. */
 interface RoleEditorAuthority {
 	hasRolesManage: boolean;
 	canManage: boolean;

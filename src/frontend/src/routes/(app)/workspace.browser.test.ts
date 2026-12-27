@@ -19,8 +19,8 @@ vi.mock('#lib/api/client.ts', () => ({ browserClient: { GET: get, POST: post, PU
 
 const permissions = {
 	member: [],
-	admin: ['users.view', 'roles.view'],
-	operator: ['users.view', 'jobs.view', 'audit.view', 'oauth_providers.view']
+	admin: ['platform.users.view', 'platform.roles.view'],
+	operator: ['platform.users.view', 'jobs.view', 'audit.view', 'oauth_providers.view']
 };
 type Audience = keyof typeof permissions;
 function account(audience: Audience): User {
@@ -1006,7 +1006,7 @@ it.each([
 	root.classList.toggle('dark', width === 320);
 	route.url = new URL('http://localhost/admin/workspaces');
 	const user = account('operator');
-	user.permissions.push('workspaces.manage', 'users.view_pii');
+	user.permissions.push('workspaces.manage', 'platform.users.view_pii');
 	const catalog = {
 		multiple: true,
 		totalCount: 2,
@@ -1086,7 +1086,7 @@ it('workspace access keeps single mode closed to creation and binds reissue to t
 	await page.viewport(768, 900);
 	route.url = new URL('http://localhost/admin/workspaces');
 	const user = account('operator');
-	user.permissions.push('workspaces.manage', 'users.view_pii');
+	user.permissions.push('workspaces.manage', 'platform.users.view_pii');
 	const catalog = {
 		multiple: false,
 		totalCount: 1,

@@ -2,7 +2,7 @@
 	import * as Command from '#lib/components/ui/command';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { adminRoutes, getAdminSections, routes } from '#lib/config';
+	import { adminRoutes, getAdminSections, routes, type AdminGroup } from '#lib/config';
 	import {
 		shortcutsState,
 		ShortcutAction,
@@ -14,7 +14,7 @@
 	import { House, User, Settings, Sun, LogOut } from '@lucide/svelte';
 	import { adminPageNav } from './admin-nav';
 	import type { LucideIcon } from '@lucide/svelte';
-	import type { RoleScope, User as UserType } from '#lib/types';
+	import type { User as UserType } from '#lib/types';
 
 	interface Props {
 		user: UserType | null | undefined;
@@ -29,7 +29,7 @@
 		shortcut?: string;
 	};
 
-	type CommandSection = { scope: RoleScope; heading: () => string; items: CommandItem[] };
+	type CommandSection = { group: AdminGroup; heading: () => string; items: CommandItem[] };
 
 	function close() {
 		shortcutsState.isCommandPaletteOpen = false;
@@ -63,8 +63,8 @@
 		}
 	];
 
-	const sectionHeadings: Record<RoleScope, () => string> = {
-		Tenant: m.commandPalette_admin,
+	const sectionHeadings: Record<AdminGroup, () => string> = {
+		Accounts: m.commandPalette_admin,
 		Platform: m.commandPalette_platform
 	};
 
@@ -90,8 +90,8 @@
 
 	let adminSections = $derived(
 		getAdminSections(user).map((section): CommandSection => ({
-			scope: section.scope,
-			heading: sectionHeadings[section.scope],
+			group: section.group,
+			heading: sectionHeadings[section.group],
 			items: section.pages.map((key) => ({
 				label: adminPageNav[key].label,
 				icon: adminPageNav[key].icon,
@@ -126,7 +126,7 @@
 			{/each}
 		</Command.Group>
 
-		{#each adminSections as section (section.scope)}
+		{#each adminSections as section (section.group)}
 			<Command.Group heading={section.heading()}>
 				{#each section.items as item (item.label())}
 					<Command.Item onSelect={item.action}>

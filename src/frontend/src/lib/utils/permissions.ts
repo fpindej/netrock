@@ -7,15 +7,15 @@ import type { User } from '#lib/types';
 
 export const Permissions = {
 	Users: {
-		View: 'users.view',
-		ViewPii: 'users.view_pii',
-		Manage: 'users.manage',
-		AssignRoles: 'users.assign_roles',
-		ManageTwoFactor: 'users.manage_2fa'
+		View: 'platform.users.view',
+		ViewPii: 'platform.users.view_pii',
+		Manage: 'platform.users.manage',
+		AssignRoles: 'platform.users.assign_roles',
+		ManageTwoFactor: 'platform.users.manage_2fa'
 	},
 	Roles: {
-		View: 'roles.view',
-		Manage: 'roles.manage'
+		View: 'platform.roles.view',
+		Manage: 'platform.roles.manage'
 	},
 	Jobs: {
 		View: 'jobs.view',

@@ -28,7 +28,7 @@ const data = {
 	user: {
 		...MOCK_USER,
 		roles: [...MOCK_USER.roles],
-		permissions: ['roles.view', 'roles.manage']
+		permissions: ['platform.roles.view', 'platform.roles.manage']
 	},
 	roles: [],
 	authority: null,

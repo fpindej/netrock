@@ -46,7 +46,7 @@ function hasAnyAction(assignment: UserRoleAssignment): boolean {
 }
 
 /**
- * Whether the role list needs one visible note that changing roles takes `users.assign_roles`:
+ * Whether the role list needs one visible note that changing roles takes `platform.users.assign_roles`:
  * the caller outranks the user and may act on the account but not on its roles, so each role
  * shows Locked under a success banner. With no action at all, the banner's notice says it.
  */
@@ -156,7 +156,7 @@ const LOCK_REASON_LABELS: Record<RoleAssignmentLockReason, (missing: string[]) =
 	TargetNotOutranked: () => m.admin_userDetail_reasonTargetNotOutranked(),
 	RankAboveCaller: () => m.admin_roles_reasonRankAbove(),
 	RankEqualsCaller: () => m.admin_roles_reasonRankEqual(),
-	// An empty list with this reason means the caller lacks roles.view or the role grants all.
+	// An empty list with this reason means the caller lacks platform.roles.view or the role grants all.
 	PermissionsNotHeld: (missing) =>
 		missing.length > 0
 			? m.admin_roles_reasonPermissionsNotHeld({ permissions: formatMissingPermissions(missing) })

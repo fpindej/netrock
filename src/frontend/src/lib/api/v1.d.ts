@@ -883,7 +883,7 @@ export interface paths {
 		 * Searches the audit log across all users with optional filters.
 		 * @description Set filters combine with AND; `from` and `to` are inclusive. Events are ordered by most recent
 		 *     first, ties broken by event id, so pages are stable. The `metadata` of `AdminDisableTwoFactor`
-		 *     events (the reason an admin typed) is null unless the caller holds `users.view_pii`.
+		 *     events (the reason an admin typed) is null unless the caller holds `platform.users.view_pii`.
 		 */
 		get: operations['Audit_SearchAuditEvents'];
 		put?: never;
@@ -1285,7 +1285,7 @@ export interface paths {
 		 * @description Gets what the caller may do with a user's roles and account: how their ranks compare
 		 *     (`relation`), the roles the user holds with whether the caller may remove each
 		 *     (`currentRoles`), the roles the caller may assign with why not (`assignableRoles`, only
-		 *     for callers holding users.assign_roles) and the account flags (`canManage`,
+		 *     for callers holding platform.users.assign_roles) and the account flags (`canManage`,
 		 *     `canAssignRoles`, `canManageTwoFactor`, `canViewAuditTrail`). Computed by the same
 		 *     rules the user endpoints enforce. Roles are ordered by rank, highest first, then by name (ordinal).
 		 *     Not cached: it reflects role changes on the next request.
@@ -1398,7 +1398,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Unlocks a user account, allowing login.
-		 * @description The caller needs users.manage and must outrank the target user. Platform operators require separate recovery.
+		 * @description The caller needs platform.users.manage and must outrank the target user. Platform operators require separate recovery.
 		 */
 		post: operations['Admin_UnlockUser'];
 		delete?: never;
@@ -1504,7 +1504,7 @@ export interface paths {
 		/**
 		 * Gets the caller's own authority over roles.
 		 * @description Gets the caller's own authority over roles: their rank, the roles they hold at that rank, whether
-		 *     they hold roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
+		 *     they hold platform.roles.manage, the ranks they may give a new role and the tenant rank ceiling. Not cached:
 		 *     it reflects role changes on the next request.
 		 */
 		get: operations['Admin_GetRoleAuthority'];
@@ -1653,7 +1653,7 @@ export interface paths {
 		 * Gets a paginated audit trail for a specific user.
 		 * @description Callers may read their own trail; for other users the caller must have a strictly higher role rank
 		 *     than the target. In another user's trail, `metadata` of `AdminDisableTwoFactor` events (the reason
-		 *     an admin typed) is null unless the caller holds `users.view_pii`.
+		 *     an admin typed) is null unless the caller holds `platform.users.view_pii`.
 		 */
 		get: operations['Admin_GetUserAuditTrail'];
 		put?: never;
@@ -9254,7 +9254,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs users.view */
+			/** @description User created; the body carries the new user's ID and the Location header points at the GetUser endpoint, which needs platform.users.view */
 			201: {
 				headers: {
 					[name: string]: unknown;
@@ -10201,7 +10201,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs roles.view */
+			/** @description Role created; the body carries the new role's ID and the Location header points at the GetRole endpoint, which needs platform.roles.view */
 			201: {
 				headers: {
 					[name: string]: unknown;

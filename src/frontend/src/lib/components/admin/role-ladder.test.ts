@@ -44,18 +44,18 @@ const ADMIN = makeRole('Admin', 200, {
 	isSystem: true,
 	heldByCaller: true,
 	lockReason: 'RankEqualsCaller',
-	permissions: ['users.view', 'roles.view']
+	permissions: ['platform.users.view', 'platform.roles.view']
 });
 const SUPPORT = makeRole('Support', 150, {
 	canManage: true,
 	canEditDescription: true,
 	lockReason: null,
-	permissions: ['users.view']
+	permissions: ['platform.users.view']
 });
 const USER = makeRole('User', 100, { isSystem: true, lockReason: 'RolesManageNotHeld' });
 const ROLES = [SUPERUSER, ADMIN, SUPPORT, USER];
 
-/** The seeded Admin: rank 200, without roles.manage. */
+/** The seeded Admin: rank 200, without platform.roles.manage. */
 const VIEW_ONLY_ADMIN: CallerRoleAuthority = {
 	rank: 200,
 	highestRoles: [{ id: 'id-Admin', name: 'Admin' }],
@@ -81,7 +81,10 @@ const HELD_USER = makeRole('User', 100, {
 /** The ladder a RoleManager caller sees: Admin ranks above and is not held. */
 const ROLE_MANAGER_ROLES = [
 	SUPERUSER,
-	makeRole('Admin', 200, { isSystem: true, permissions: ['users.view', 'roles.view'] }),
+	makeRole('Admin', 200, {
+		isSystem: true,
+		permissions: ['platform.users.view', 'platform.roles.view']
+	}),
 	ROLE_MANAGER,
 	HELD_USER
 ];
@@ -148,11 +151,11 @@ describe('RoleLadderItem', () => {
 		expect(body).toContain('Platform');
 	});
 
-	it('shows View only for a caller without roles.manage', () => {
+	it('shows View only for a caller without platform.roles.manage', () => {
 		const { body } = render(RoleLadderItem, { props: { role: USER } });
 
 		expect(body).toContain('View only');
-		expect(body).toContain('Changing roles requires roles.manage');
+		expect(body).toContain('Changing roles requires platform.roles.manage');
 	});
 
 	it('badges a held role and summarizes its permissions by category', () => {
@@ -251,11 +254,11 @@ describe('RoleLadder', () => {
 		}
 	});
 
-	it('uses the view-only marker copy for a caller without roles.manage', () => {
+	it('uses the view-only marker copy for a caller without platform.roles.manage', () => {
 		const { body } = render(RoleLadder, { props: { roles: ROLES, authority: VIEW_ONLY_ADMIN } });
 
 		expect(body).toContain('You are here.');
-		expect(body).toContain('Changing them requires the roles.manage permission.');
+		expect(body).toContain('Changing them requires the platform.roles.manage permission.');
 	});
 
 	it('renders the ladder without a marker when the authority did not load', () => {

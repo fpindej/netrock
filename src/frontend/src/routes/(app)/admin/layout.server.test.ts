@@ -1,7 +1,7 @@
 /**
  * Tests for the admin layout server guard - the permission boundary for admin routes.
  *
- * The admin layout requires at least one of: users.view, roles.view, jobs.view, or oauth_providers.view.
+ * The admin layout requires at least one of: platform.users.view, platform.roles.view, jobs.view, or oauth_providers.view.
  * Users without any of these permissions are redirected to /dashboard.
  *
  * Follows the same pattern as the parent (app) layout test.
@@ -24,7 +24,12 @@ const MOCK_ADMIN_USER = {
 	firstName: 'Admin',
 	lastName: 'User',
 	roles: ['Admin'],
-	permissions: ['users.view', 'users.manage', 'users.assign_roles', 'roles.view'],
+	permissions: [
+		'platform.users.view',
+		'platform.users.manage',
+		'platform.users.assign_roles',
+		'platform.roles.view'
+	],
 	emailConfirmed: true
 };
 
@@ -52,13 +57,13 @@ const MOCK_SUPERUSER_USER = {
 	lastName: 'Admin',
 	roles: ['Superuser'],
 	permissions: [
-		'users.view',
-		'users.view_pii',
-		'users.manage',
-		'users.assign_roles',
-		'users.manage_2fa',
-		'roles.view',
-		'roles.manage',
+		'platform.users.view',
+		'platform.users.view_pii',
+		'platform.users.manage',
+		'platform.users.assign_roles',
+		'platform.users.manage_2fa',
+		'platform.roles.view',
+		'platform.roles.manage',
 		'oauth_providers.view',
 		'oauth_providers.manage',
 		'jobs.view',
@@ -132,14 +137,14 @@ describe('admin layout server load', () => {
 	});
 
 	// The gate reads permissions, not roles: each registry permission opens it on its own
-	it('user with only users.view - returns user data', async () => {
-		const user = { ...MOCK_REGULAR_USER, permissions: ['users.view'] };
+	it('user with only platform.users.view - returns user data', async () => {
+		const user = { ...MOCK_REGULAR_USER, permissions: ['platform.users.view'] };
 		const result = await load(mockLoadEvent(user));
 		expect(result).toEqual({ user });
 	});
 
-	it('user with only roles.view - returns user data', async () => {
-		const user = { ...MOCK_REGULAR_USER, permissions: ['roles.view'] };
+	it('user with only platform.roles.view - returns user data', async () => {
+		const user = { ...MOCK_REGULAR_USER, permissions: ['platform.roles.view'] };
 		const result = await load(mockLoadEvent(user));
 		expect(result).toEqual({ user });
 	});

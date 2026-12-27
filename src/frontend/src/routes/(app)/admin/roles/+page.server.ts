@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ fetch, url, parent }) => {
 
 	const client = createApiClient(fetch, url.origin);
 
-	// Both endpoints need roles.view, which the page guard above already requires.
+	// Both endpoints need platform.roles.view, which the page guard above already requires.
 	const [rolesResult, authorityResult] = await Promise.all([
 		client.GET('/api/v1/admin/roles'),
 		client.GET('/api/v1/admin/roles/authority').catch(() => null)

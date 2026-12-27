@@ -46,7 +46,7 @@ describe('AppSidebar', () => {
 	});
 
 	it('groups admin pages under their scope label', () => {
-		const body = renderSidebar(['users.view']);
+		const body = renderSidebar(['platform.users.view']);
 		expect(body).toContain('Administration');
 		expect(body).toMatch(/href="\/admin\/users"/);
 	});
@@ -66,7 +66,12 @@ describe('AppSidebar', () => {
 	});
 
 	it('lists Home and Profile first, then the scoped groups, with Settings in the footer', () => {
-		const body = renderSidebar(['users.view', 'jobs.view', 'audit.view', 'oauth_providers.view']);
+		const body = renderSidebar([
+			'platform.users.view',
+			'jobs.view',
+			'audit.view',
+			'oauth_providers.view'
+		]);
 		const order = [
 			'Home',
 			'Profile',

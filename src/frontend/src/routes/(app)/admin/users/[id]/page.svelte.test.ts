@@ -12,7 +12,7 @@ const RESTRICTED = 'You cannot view the audit trail of a user at or above your l
 /** Renders the user detail page with the given role assignment. */
 function renderPage(assignment: UserRoleAssignment | null): string {
 	const data = {
-		user: { ...MOCK_USER, roles: [...MOCK_USER.roles], permissions: ['users.view'] },
+		user: { ...MOCK_USER, roles: [...MOCK_USER.roles], permissions: ['platform.users.view'] },
 		adminUser: { id: 'target', username: 'target@example.com', roles: ['User'] },
 		assignment
 	};

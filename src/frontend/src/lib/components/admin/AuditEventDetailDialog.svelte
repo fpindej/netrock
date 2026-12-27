@@ -20,7 +20,7 @@
 		 * already about that user; the audit log across all users needs it.
 		 */
 		showActor?: boolean;
-		/** Links the actor and a user target to the user detail page (needs `users.view`). */
+		/** Links the actor and a user target to the user detail page (needs `platform.users.view`). */
 		linkUsers?: boolean;
 		returnFocus?: () => void;
 	}

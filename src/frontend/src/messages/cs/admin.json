@@ -167,7 +167,7 @@
 	"admin_userDetail_canAssign": "Lze přiřadit",
 	"admin_userDetail_assignmentUnavailable": "Nepodařilo se načíst, co můžete s tímto uživatelem dělat. Akce s rolemi a účtem jsou dočasně nedostupné.",
 	"admin_userDetail_needsVerifiedEmail": "Vyžaduje ověřený e-mail",
-	"admin_userDetail_reasonAssignRolesNotHeld": "Ke změně rolí je potřeba users.assign_roles",
+	"admin_userDetail_reasonAssignRolesNotHeld": "Ke změně rolí je potřeba platform.users.assign_roles",
 	"admin_userDetail_reasonSelf": "Vlastní role měnit nemůžete",
 	"admin_userDetail_reasonTargetNotOutranked": "Tento uživatel nemá nižší úroveň než vy",
 	"admin_userDetail_noAssignableRoles": "Žádné role, které můžete přiřadit",
@@ -237,7 +237,7 @@
 			}
 		}
 	],
-	"admin_roles_viewOnlyBanner": "Role můžete zobrazit, ale ne měnit: ke změnám je potřeba oprávnění roles.manage.",
+	"admin_roles_viewOnlyBanner": "Role můžete zobrazit, ale ne měnit: ke změnám je potřeba oprávnění platform.roles.manage.",
 	"admin_roles_legendYourLevel": "Vaše úroveň",
 	"admin_roles_platformScope": "Platformní rozsah",
 	"admin_roles_platformScopeHint": "Platformní role mají vždy vyšší úroveň než všechny role tenanta.",
@@ -256,7 +256,7 @@
 	"admin_roles_reasonHeld": "Vaše úroveň - jen popis",
 	"admin_roles_reasonPermissionsNotHeld": "Uděluje {permissions}, které nemáte",
 	"admin_roles_reasonPermissionsNotHeldGeneric": "Uděluje oprávnění, která nemáte",
-	"admin_roles_reasonRolesManageNotHeld": "Ke změně rolí je potřeba roles.manage",
+	"admin_roles_reasonRolesManageNotHeld": "Ke změně rolí je potřeba platform.roles.manage",
 	"admin_roles_reasonSystemPermissionsOnly": "Jen oprávnění - systémová role",
 	"admin_roles_moreCount": [
 		{
@@ -272,7 +272,7 @@
 	],
 	"admin_roles_youAreHere": "Jste zde.",
 	"admin_roles_youAreHereBody": "Vše nad touto čarou je pro vás uzamčeno. Pod ní můžete měnit role, které udělují jen oprávnění, jež máte, a uživatele, jejichž nejvyšší role je pod vaší úrovní.",
-	"admin_roles_youAreHereBodyViewOnly": "Role pod touto čarou jsou pod vaší úrovní. K jejich změně je potřeba oprávnění roles.manage.",
+	"admin_roles_youAreHereBodyViewOnly": "Role pod touto čarou jsou pod vaší úrovní. K jejich změně je potřeba oprávnění platform.roles.manage.",
 	"admin_roles_youAreHereBodyNoAuthority": "Jste na úrovni Bez pravomoci, proto jsou pro vás všechny role uzamčeny.",
 	"admin_roles_you": "Vy",
 	"admin_roles_sameLevel": "Stejná úroveň: žádná z rolí nemá přednost před druhou.",

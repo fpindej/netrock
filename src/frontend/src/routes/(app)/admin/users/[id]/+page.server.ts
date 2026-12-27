@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 
 	const client = createApiClient(fetch, url.origin);
 
-	// The role-assignment read model needs only users.view, like the user itself, and carries
+	// The role-assignment read model needs only platform.users.view, like the user itself, and carries
 	// every flag the page acts on, so the role and account actions follow the server's rules.
 	const [userResult, assignmentResult] = await Promise.all([
 		client.GET('/api/v1/admin/users/{id}', {

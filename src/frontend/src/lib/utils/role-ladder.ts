@@ -19,13 +19,13 @@ export interface PermissionsByCategory {
 }
 
 /**
- * Groups permission values by the part before the first dot (`users.view` goes to `users`),
+ * Groups permission values by the part before the last dot (`platform.users.view` goes to `platform.users`),
  * in the order they first appear. Underscores in an action read as spaces.
  */
 export function groupPermissions(permissions: string[]): PermissionsByCategory[] {
 	const groups = new Map<string, string[]>();
 	for (const permission of permissions) {
-		const dotIndex = permission.indexOf('.');
+		const dotIndex = permission.lastIndexOf('.');
 		const category = dotIndex > 0 ? permission.slice(0, dotIndex) : permission;
 		const action = dotIndex > 0 ? permission.slice(dotIndex + 1) : permission;
 		const actions = groups.get(category) ?? [];
@@ -40,7 +40,7 @@ export type RoleStatus = 'canManage' | 'viewOnly' | 'locked';
 
 /**
  * The status pill of a role: `canManage` from the server flag, `viewOnly` when the only thing
- * missing is the `roles.manage` permission, and `locked` for every other reason, including a
+ * missing is the `platform.roles.manage` permission, and `locked` for every other reason, including a
  * reason this client does not know yet (the lock reasons are an open set).
  */
 export function getRoleStatus(role: AdminRole): RoleStatus {
@@ -134,7 +134,7 @@ export interface RoleDetailStatus {
 }
 
 /**
- * The role detail status pill. A caller whose session lacks `roles.manage` only views, whatever
+ * The role detail status pill. A caller whose session lacks `platform.roles.manage` only views, whatever
  * the server flags say, and the reason says so; otherwise the pill and its reason are the ones
  * the roles page shows for the role.
  */

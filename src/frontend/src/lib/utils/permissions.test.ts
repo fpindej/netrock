@@ -76,8 +76,8 @@ describe('hasPermission', () => {
 	});
 
 	it('does not grant permissions from a different permission string', () => {
-		const user = makeUser({ permissions: ['users.view'] });
-		expect(hasPermission(user, 'users.view_pii')).toBe(false);
+		const user = makeUser({ permissions: ['platform.users.view'] });
+		expect(hasPermission(user, 'platform.users.view_pii')).toBe(false);
 	});
 });
 
@@ -130,15 +130,15 @@ describe('hasAnyPermission', () => {
 
 describe('Permissions constant', () => {
 	it('exposes Users permissions', () => {
-		expect(Permissions.Users.View).toBe('users.view');
-		expect(Permissions.Users.ViewPii).toBe('users.view_pii');
-		expect(Permissions.Users.Manage).toBe('users.manage');
-		expect(Permissions.Users.AssignRoles).toBe('users.assign_roles');
+		expect(Permissions.Users.View).toBe('platform.users.view');
+		expect(Permissions.Users.ViewPii).toBe('platform.users.view_pii');
+		expect(Permissions.Users.Manage).toBe('platform.users.manage');
+		expect(Permissions.Users.AssignRoles).toBe('platform.users.assign_roles');
 	});
 
 	it('exposes Roles permissions', () => {
-		expect(Permissions.Roles.View).toBe('roles.view');
-		expect(Permissions.Roles.Manage).toBe('roles.manage');
+		expect(Permissions.Roles.View).toBe('platform.roles.view');
+		expect(Permissions.Roles.Manage).toBe('platform.roles.manage');
 	});
 
 	it('exposes Jobs permissions', () => {

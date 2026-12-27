@@ -37,7 +37,11 @@ it.each([
 			currentUser: {
 				...account,
 				id: 'peer',
-				permissions: ['platform_operators.recover', 'users.view', 'users.view_pii'],
+				permissions: [
+					'platform_operators.recover',
+					'platform.users.view',
+					'platform.users.view_pii'
+				],
 				hasPassword: true,
 				linkedProviders: []
 			},

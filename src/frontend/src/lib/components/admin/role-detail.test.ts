@@ -13,7 +13,11 @@ import RoleDeleteSection from './RoleDeleteSection.svelte';
 // scroll at 375px) needs a real browser; these pin the markup.
 
 const GROUPS: PermissionGroup[] = [
-	{ category: 'Users', scope: 'Tenant', permissions: ['users.view', 'users.view_pii'] }
+	{
+		category: 'Users',
+		scope: 'Tenant',
+		permissions: ['platform.users.view', 'platform.users.view_pii']
+	}
 ];
 
 /** Whether the checkbox button of a rendered row carries the `disabled` attribute. */
@@ -33,29 +37,29 @@ describe('RolePermissionEditor', () => {
 			props: {
 				permissionGroups: GROUPS,
 				selected: [],
-				grantable: new Set(['users.view']),
+				grantable: new Set(['platform.users.view']),
 				onchange: () => {}
 			}
 		});
 
-		const held = rowOf(body, 'users.view');
-		const unheld = rowOf(body, 'users.view_pii');
+		const held = rowOf(body, 'platform.users.view');
+		const unheld = rowOf(body, 'platform.users.view_pii');
 		expect(isCheckboxDisabled(held)).toBe(false);
 		expect(held).not.toContain('You do not hold this');
 		expect(isCheckboxDisabled(unheld)).toBe(true);
-		expect(unheld).toContain('aria-describedby="perm-users.view_pii-reason"');
-		expect(unheld).toContain('id="perm-users.view_pii-reason"');
+		expect(unheld).toContain('aria-describedby="perm-platform.users.view_pii-reason"');
+		expect(unheld).toContain('id="perm-platform.users.view_pii-reason"');
 		expect(unheld).toContain('You do not hold this');
 		// The id alone names the checkbox, so the reason is read once, as its description.
-		expect(unheld).toContain('aria-labelledby="perm-users.view_pii-name"');
-		expect(unheld).toContain('id="perm-users.view_pii-name"');
+		expect(unheld).toContain('aria-labelledby="perm-platform.users.view_pii-name"');
+		expect(unheld).toContain('id="perm-platform.users.view_pii-name"');
 	});
 
 	it('marks no row when grantable is null, as for a read-only editor', () => {
 		const { body } = render(RolePermissionEditor, {
 			props: {
 				permissionGroups: GROUPS,
-				selected: ['users.view'],
+				selected: ['platform.users.view'],
 				disabled: true,
 				grantable: null,
 				onchange: () => {}
@@ -63,8 +67,8 @@ describe('RolePermissionEditor', () => {
 		});
 
 		expect(body).not.toContain('You do not hold this');
-		expect(isCheckboxDisabled(rowOf(body, 'users.view'))).toBe(true);
-		expect(isCheckboxDisabled(rowOf(body, 'users.view_pii'))).toBe(true);
+		expect(isCheckboxDisabled(rowOf(body, 'platform.users.view'))).toBe(true);
+		expect(isCheckboxDisabled(rowOf(body, 'platform.users.view_pii'))).toBe(true);
 	});
 
 	it('gives every row a 44px touch target and wraps long permission ids', () => {
@@ -72,7 +76,7 @@ describe('RolePermissionEditor', () => {
 			props: { permissionGroups: GROUPS, selected: [], grantable: null, onchange: () => {} }
 		});
 
-		for (const permission of ['users.view', 'users.view_pii']) {
+		for (const permission of ['platform.users.view', 'platform.users.view_pii']) {
 			const row = rowOf(body, permission);
 			expect(row).toContain('min-h-11');
 			// Ids break anywhere only when they must, not mid-word on every narrow line.
@@ -86,12 +90,12 @@ describe('RolePermissionEditor', () => {
 			props: {
 				permissionGroups: GROUPS,
 				selected: [],
-				grantable: new Set(['users.view']),
+				grantable: new Set(['platform.users.view']),
 				onchange: () => {}
 			}
 		});
 
-		const unheld = rowOf(body, 'users.view_pii');
+		const unheld = rowOf(body, 'platform.users.view_pii');
 		expect(unheld).toContain('You do not hold this');
 		expect(unheld).not.toMatch(/\bmd:flex-row\b/);
 		expect(unheld).not.toMatch(/\bsm:flex-row\b/);

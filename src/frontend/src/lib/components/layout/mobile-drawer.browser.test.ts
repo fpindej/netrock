@@ -16,7 +16,13 @@ const user: User = {
 	emailConfirmed: true,
 	twoFactorEnabled: false,
 	roles: ['Admin'],
-	permissions: ['users.view', 'roles.view', 'jobs.view', 'oauth_providers.view', 'audit.view'],
+	permissions: [
+		'platform.users.view',
+		'platform.roles.view',
+		'jobs.view',
+		'oauth_providers.view',
+		'audit.view'
+	],
 	linkedProviders: [],
 	hasPassword: true
 };

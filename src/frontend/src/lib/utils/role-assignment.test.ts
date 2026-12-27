@@ -350,7 +350,7 @@ describe('getAssignableRoleText', () => {
 		['RankAboveCaller', 'Above you'],
 		['RankEqualsCaller', 'Your level'],
 		['EmailNotVerified', 'Needs a verified email'],
-		['AssignRolesNotHeld', 'Changing roles requires users.assign_roles'],
+		['AssignRolesNotHeld', 'Changing roles requires platform.users.assign_roles'],
 		['SelfAssignment', 'You cannot change your own roles'],
 		['TargetNotOutranked', 'This user is not below your level']
 	])('explains %s', (lockReason, text) => {
@@ -363,11 +363,11 @@ describe('getAssignableRoleText', () => {
 		const role = makeAssignable('Auditor', 50, {
 			canAssign: false,
 			lockReason: 'PermissionsNotHeld',
-			missingPermissions: ['users.view_pii', 'jobs.manage', 'roles.manage']
+			missingPermissions: ['platform.users.view_pii', 'jobs.manage', 'platform.roles.manage']
 		});
 
 		expect(getAssignableRoleText(role)).toBe(
-			'Grants users.view_pii, jobs.manage +1 more, which you do not hold'
+			'Grants platform.users.view_pii, jobs.manage +1 more, which you do not hold'
 		);
 	});
 

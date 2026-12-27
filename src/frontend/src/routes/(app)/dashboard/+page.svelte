@@ -46,7 +46,7 @@
 		page !== 'assistant' && page !== 'workspaces';
 	let audience = $derived(
 		getAdminSections(user)
-			.map((section) => ({ scope: section.scope, pages: section.pages.filter(isHomePage) }))
+			.map((section) => ({ group: section.group, pages: section.pages.filter(isHomePage) }))
 			.filter((section) => section.pages.length > 0)
 			.at(-1)
 	);
@@ -337,7 +337,7 @@
 	{#snippet secondary()}
 		<Card.Root class="flex flex-col px-5 pt-5 pb-2 sm:px-6 sm:pt-6">
 			<h2 class="mb-3 font-semibold">
-				{audience?.scope === 'Platform'
+				{audience?.group === 'Platform'
 					? m.nav_platform()
 					: audience
 						? m.nav_admin()

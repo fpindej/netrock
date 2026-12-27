@@ -21,7 +21,7 @@ function setup(item: object = entry, permissions = ['workspaces.manage']) {
 }
 
 it('does not request the directory for a user administrator', async () => {
-	const { event, fetch } = setup(entry, ['users.view', 'users.manage']);
+	const { event, fetch } = setup(entry, ['platform.users.view', 'platform.users.manage']);
 	await expect(load(event)).rejects.toMatchObject({ status: 303, location: '/dashboard' });
 	expect(fetch).not.toHaveBeenCalled();
 });

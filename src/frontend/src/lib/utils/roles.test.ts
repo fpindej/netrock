@@ -53,7 +53,7 @@ describe('getRoleEditorState', () => {
 		});
 	});
 
-	it('makes everything read-only without roles.manage, even when the server flags allow it', () => {
+	it('makes everything read-only without platform.roles.manage, even when the server flags allow it', () => {
 		expect(getRoleEditorState({ ...manageable, hasRolesManage: false })).toEqual({
 			canEditName: false,
 			canEditDescription: false,
@@ -66,7 +66,7 @@ describe('getRoleEditorState', () => {
 		});
 	});
 
-	it('shows the generic read-only notice on a grants-all role without roles.manage', () => {
+	it('shows the generic read-only notice on a grants-all role without platform.roles.manage', () => {
 		expect(
 			getRoleEditorState({ ...manageable, hasRolesManage: false, grantsAllPermissions: true })
 		).toEqual({
@@ -233,21 +233,25 @@ describe('getRoleEditorState', () => {
 
 describe('getDisplayedRolePermissions', () => {
 	const groups: PermissionGroup[] = [
-		{ category: 'Users', scope: 'Tenant', permissions: ['users.view', 'users.manage'] },
-		{ category: 'Roles', scope: 'Tenant', permissions: ['roles.view'] },
+		{
+			category: 'Users',
+			scope: 'Tenant',
+			permissions: ['platform.users.view', 'platform.users.manage']
+		},
+		{ category: 'Roles', scope: 'Tenant', permissions: ['platform.roles.view'] },
 		{ category: 'Empty', scope: 'Tenant', permissions: [] }
 	];
 
 	it('shows the stored selection for a regular role', () => {
-		const selected = ['users.view'];
+		const selected = ['platform.users.view'];
 		expect(getDisplayedRolePermissions(selected, groups, false)).toBe(selected);
 	});
 
 	it('shows every listed permission for a grants-all role, which stores none', () => {
 		expect(getDisplayedRolePermissions([], groups, true)).toEqual([
-			'users.view',
-			'users.manage',
-			'roles.view'
+			'platform.users.view',
+			'platform.users.manage',
+			'platform.roles.view'
 		]);
 	});
 
@@ -258,8 +262,16 @@ describe('getDisplayedRolePermissions', () => {
 
 /** The permission groups as the server lists them: tenant categories, then platform ones. */
 const SCOPED_GROUPS: PermissionGroup[] = [
-	{ category: 'Users', scope: 'Tenant', permissions: ['users.view', 'users.manage'] },
-	{ category: 'Roles', scope: 'Tenant', permissions: ['roles.view', 'roles.manage'] },
+	{
+		category: 'Users',
+		scope: 'Tenant',
+		permissions: ['platform.users.view', 'platform.users.manage']
+	},
+	{
+		category: 'Roles',
+		scope: 'Tenant',
+		permissions: ['platform.roles.view', 'platform.roles.manage']
+	},
 	{
 		category: 'OAuthProviders',
 		scope: 'Platform',
@@ -294,10 +306,10 @@ describe('getAssignablePermissionGroups', () => {
 		const groups = getAssignablePermissionGroups(SCOPED_GROUPS, 'Platform');
 
 		expect(getDisplayedRolePermissions([], groups, true)).toEqual([
-			'users.view',
-			'users.manage',
-			'roles.view',
-			'roles.manage',
+			'platform.users.view',
+			'platform.users.manage',
+			'platform.roles.view',
+			'platform.roles.manage',
 			'oauth_providers.view',
 			'oauth_providers.manage',
 			'jobs.view',
@@ -308,28 +320,33 @@ describe('getAssignablePermissionGroups', () => {
 
 describe('getRolePermissionsToSave', () => {
 	it('never sends a platform permission for a tenant role', () => {
-		const selected = ['users.view', 'jobs.view', 'roles.manage', 'oauth_providers.manage'];
+		const selected = [
+			'platform.users.view',
+			'jobs.view',
+			'platform.roles.manage',
+			'oauth_providers.manage'
+		];
 
 		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Tenant')).toEqual([
-			'users.view',
-			'roles.manage'
+			'platform.users.view',
+			'platform.roles.manage'
 		]);
 	});
 
 	it('sends a tenant role selection without platform permissions unchanged', () => {
-		const selected = ['roles.view', 'users.manage'];
+		const selected = ['platform.roles.view', 'platform.users.manage'];
 
 		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Tenant')).toEqual(selected);
 	});
 
 	it('sends every selected permission for a platform role', () => {
-		const selected = ['users.view', 'jobs.manage', 'oauth_providers.view'];
+		const selected = ['platform.users.view', 'jobs.manage', 'oauth_providers.view'];
 
 		expect(getRolePermissionsToSave(selected, SCOPED_GROUPS, 'Platform')).toEqual(selected);
 	});
 
 	it('keeps the selection when the permission list failed to load, instead of emptying the role', () => {
-		const selected = ['users.view', 'roles.view'];
+		const selected = ['platform.users.view', 'platform.roles.view'];
 
 		expect(getRolePermissionsToSave(selected, [], 'Tenant')).toEqual(selected);
 	});
@@ -372,7 +389,7 @@ describe('buildUpdateRoleBody', () => {
 
 describe('getHiddenPlatformGroupNames', () => {
 	const groups: PermissionGroup[] = [
-		{ category: 'Users', scope: 'Tenant', permissions: ['users.view'] },
+		{ category: 'Users', scope: 'Tenant', permissions: ['platform.users.view'] },
 		{ category: 'Jobs', scope: 'Platform', permissions: ['jobs.view'] },
 		{ category: 'OAuth Providers', scope: 'Platform', permissions: ['oauth_providers.view'] }
 	];
@@ -388,11 +405,13 @@ describe('getHiddenPlatformGroupNames', () => {
 
 describe('getGrantablePermissions', () => {
 	it('is null when the permissions are not editable, whatever the server lists', () => {
-		expect(getGrantablePermissions(false, ['users.view'])).toBeNull();
+		expect(getGrantablePermissions(false, ['platform.users.view'])).toBeNull();
 	});
 
 	it('is the grantable set when the permissions are editable', () => {
-		expect(getGrantablePermissions(true, ['users.view'])).toEqual(new Set(['users.view']));
+		expect(getGrantablePermissions(true, ['platform.users.view'])).toEqual(
+			new Set(['platform.users.view'])
+		);
 	});
 
 	it('is null for a role the session cannot manage even when the server says it can', () => {
@@ -406,6 +425,6 @@ describe('getGrantablePermissions', () => {
 			positionChangeable: true
 		});
 
-		expect(getGrantablePermissions(editor.canEditPermissions, ['users.view'])).toBeNull();
+		expect(getGrantablePermissions(editor.canEditPermissions, ['platform.users.view'])).toBeNull();
 	});
 });

@@ -48,7 +48,7 @@ function mockApi(status: number, empty = false) {
 /** Runs the load and returns the HTTP error status it fails with. */
 async function failedStatus(): Promise<number | undefined> {
 	try {
-		await load(mockLoadEvent(['users.view']));
+		await load(mockLoadEvent(['platform.users.view']));
 		expect.fail('Expected an error to be thrown');
 	} catch (e) {
 		expect(isHttpError(e)).toBe(true);
@@ -61,7 +61,7 @@ describe('admin users page server load', () => {
 		mockGet.mockReset();
 	});
 
-	it('redirects a caller without users.view to the dashboard', async () => {
+	it('redirects a caller without platform.users.view to the dashboard', async () => {
 		mockApi(200);
 		try {
 			await load(mockLoadEvent([]));
@@ -74,7 +74,7 @@ describe('admin users page server load', () => {
 
 	it('loads the users page', async () => {
 		mockApi(200);
-		const result = await load(mockLoadEvent(['users.view']));
+		const result = await load(mockLoadEvent(['platform.users.view']));
 
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
 			params: { query: { pageNumber: 1, pageSize: 10, search: undefined } }
@@ -84,7 +84,9 @@ describe('admin users page server load', () => {
 
 	it('forwards the paging and search from the query', async () => {
 		mockApi(200);
-		const result = await load(mockLoadEvent(['users.view'], '?page=2&pageSize=25&search=foo'));
+		const result = await load(
+			mockLoadEvent(['platform.users.view'], '?page=2&pageSize=25&search=foo')
+		);
 
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
 			params: { query: { pageNumber: 2, pageSize: 25, search: 'foo' } }
@@ -94,7 +96,9 @@ describe('admin users page server load', () => {
 
 	it('keeps the pending filter when searching on a later page', async () => {
 		mockApi(200);
-		const result = await load(mockLoadEvent(['users.view'], '?pending=true&page=2&search=Ada'));
+		const result = await load(
+			mockLoadEvent(['platform.users.view'], '?pending=true&page=2&search=Ada')
+		);
 		expect(mockGet).toHaveBeenCalledWith('/api/v1/admin/users', {
 			params: {
 				query: { pageNumber: 2, pageSize: 10, search: 'Ada', pendingInvitationsOnly: true }

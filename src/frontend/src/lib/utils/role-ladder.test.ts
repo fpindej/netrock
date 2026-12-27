@@ -69,9 +69,15 @@ afterEach(() => {
 
 describe('groupPermissions', () => {
 	it('groups by category in first-seen order and reads underscores as spaces', () => {
-		expect(groupPermissions(['users.view', 'roles.view', 'users.assign_roles'])).toEqual([
-			{ category: 'users', actions: ['view', 'assign roles'] },
-			{ category: 'roles', actions: ['view'] }
+		expect(
+			groupPermissions([
+				'platform.users.view',
+				'platform.roles.view',
+				'platform.users.assign_roles'
+			])
+		).toEqual([
+			{ category: 'platform.users', actions: ['view', 'assign roles'] },
+			{ category: 'platform.roles', actions: ['view'] }
 		]);
 	});
 
@@ -89,7 +95,7 @@ describe('getRoleStatus', () => {
 		expect(getRoleStatus(SUPPORT)).toBe('canManage');
 	});
 
-	it('is view only when the caller only lacks roles.manage', () => {
+	it('is view only when the caller only lacks platform.roles.manage', () => {
 		expect(getRoleStatus(makeRole('User', 100, { lockReason: 'RolesManageNotHeld' }))).toBe(
 			'viewOnly'
 		);
@@ -148,24 +154,24 @@ describe('getRoleStatusLabel', () => {
 	it('names a single missing permission', () => {
 		const role = makeRole('Compliance', 120, {
 			lockReason: 'PermissionsNotHeld',
-			missingPermissions: ['users.view_pii']
+			missingPermissions: ['platform.users.view_pii']
 		});
-		expect(getRoleStatusLabel(role)).toBe('Grants users.view_pii, which you do not hold');
+		expect(getRoleStatusLabel(role)).toBe('Grants platform.users.view_pii, which you do not hold');
 	});
 
 	it('names two missing permissions as a list in the app language', () => {
 		const role = makeRole('Compliance', 120, {
 			lockReason: 'PermissionsNotHeld',
-			missingPermissions: ['users.view_pii', 'jobs.manage']
+			missingPermissions: ['platform.users.view_pii', 'jobs.manage']
 		});
 		expect(getRoleStatusLabel(role)).toBe(
-			'Grants users.view_pii and jobs.manage, which you do not hold'
+			'Grants platform.users.view_pii and jobs.manage, which you do not hold'
 		);
 
 		// Czech keeps the one-letter conjunction on the line with a no-break space.
 		overwriteGetLocale(() => 'cs');
 		expect(getRoleStatusLabel(role)?.replaceAll('\u00a0', ' ')).toBe(
-			'Uděluje users.view_pii a jobs.manage, které nemáte'
+			'Uděluje platform.users.view_pii a jobs.manage, které nemáte'
 		);
 	});
 
@@ -185,9 +191,9 @@ describe('getRoleStatusLabel', () => {
 		expect(getRoleStatusLabel(role)).toBe('Grants permissions you do not hold');
 	});
 
-	it('explains a missing roles.manage', () => {
+	it('explains a missing platform.roles.manage', () => {
 		const role = makeRole('User', 100, { lockReason: 'RolesManageNotHeld' });
-		expect(getRoleStatusLabel(role)).toBe('Changing roles requires roles.manage');
+		expect(getRoleStatusLabel(role)).toBe('Changing roles requires platform.roles.manage');
 	});
 
 	it('adds no line for an unknown or missing lock reason, as the Locked pill says it all', () => {
@@ -342,20 +348,20 @@ describe('showsFixedLevelHint', () => {
 });
 
 describe('getRoleDetailStatus', () => {
-	it('is view only without roles.manage in the session, whatever the server flags say', () => {
+	it('is view only without platform.roles.manage in the session, whatever the server flags say', () => {
 		expect(getRoleDetailStatus(USER, false)).toEqual({
 			status: 'viewOnly',
 			text: 'View only',
-			reason: 'Changing roles requires roles.manage'
+			reason: 'Changing roles requires platform.roles.manage'
 		});
 	});
 
-	it('is view only when the server says roles.manage is not held', () => {
+	it('is view only when the server says platform.roles.manage is not held', () => {
 		const role = makeRole('User', 100, { lockReason: 'RolesManageNotHeld' });
 		expect(getRoleDetailStatus(role, true)).toEqual({
 			status: 'viewOnly',
 			text: 'View only',
-			reason: 'Changing roles requires roles.manage'
+			reason: 'Changing roles requires platform.roles.manage'
 		});
 	});
 

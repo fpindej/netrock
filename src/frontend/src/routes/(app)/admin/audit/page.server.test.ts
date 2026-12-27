@@ -64,7 +64,7 @@ describe('admin audit page server load', () => {
 		mockGet.mockReset();
 	});
 
-	it.each([[[]], [['users.view', 'users.view_pii']]])(
+	it.each([[[]], [['platform.users.view', 'platform.users.view_pii']]])(
 		'redirects a caller without audit.view (%j) to the dashboard',
 		async (permissions) => {
 			mockApi(200);

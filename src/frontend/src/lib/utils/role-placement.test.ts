@@ -149,7 +149,7 @@ describe('getPlacementLockLabel', () => {
 	});
 
 	it.each<[RolePlacementLockReason, string]>([
-		['RolesManageNotHeld', 'Changing roles requires roles.manage'],
+		['RolesManageNotHeld', 'Changing roles requires platform.roles.manage'],
 		['SystemRoleFixed', 'System and platform roles keep a fixed level'],
 		['RankAtOrAboveCaller', 'This role is on your level or above'],
 		['PermissionsNotHeld', 'Grants permissions you do not hold'],

@@ -4,6 +4,6 @@ export {
 	routes,
 	adminRoutes,
 	getAdminSections,
-	getAdminSectionLanding,
+	type AdminGroup,
 	type AdminRouteKey
 } from './routes';
