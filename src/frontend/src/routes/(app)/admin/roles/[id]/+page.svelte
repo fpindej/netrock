@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { EntityId } from '#lib/components/common';
 	import { untrack } from 'svelte';
 	import { Badge } from '#lib/components/ui/badge';
-	import { PageHeader } from '#lib/components/common';
+	import { EntityId, PageHeader } from '#lib/components/common';
 	import {
 		RoleDetailsCard,
 		RolePermissionsSection,

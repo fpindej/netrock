@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { EntityId } from '#lib/components/common';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
 	import { adminRoutes } from '#lib/config';
-	import { PageHeader } from '#lib/components/common';
+	import { EntityId, PageHeader } from '#lib/components/common';
 	import { Pagination } from '#lib/components/admin';
 	import { Button, buttonVariants } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';

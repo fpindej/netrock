@@ -234,13 +234,14 @@
 						: edit.kind === 'delete'
 							? m.workspace_roles_remove({ role: edit.role.name, workspace: workspace.name })
 							: m.workspace_roles_target({ role: edit.role.name, workspace: workspace.name })}
+
+					{#if edit.kind === 'delete'}
+						<span class="mt-2 block text-xs">
+							{m.entity_id_role()}
+							<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{edit.role.id}</bdi>
+						</span>
+					{/if}
 				</Dialog.Description>
-				{#if edit.kind === 'delete'}
-					<p class="text-xs text-muted-foreground">
-						{m.entity_id_role()}
-						<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{edit.role.id}</bdi>
-					</p>
-				{/if}
 			</Dialog.Header>
 			<form onsubmit={save} class="space-y-5">
 				{#if naming}

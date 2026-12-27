@@ -1130,7 +1130,18 @@ it.each([
 			}
 		]
 	};
-	const screen = await render(Workspace, { user, catalog, destinations: sameName });
+	const restricted = {
+		...user,
+		permissions: user.permissions.filter((p) => p !== 'platform.users.view_pii')
+	};
+	const screen = await render(Workspace, { user: restricted, catalog, destinations: sameName });
+	expect(
+		screen.getByRole('button', { name: m.workspace_catalog_create() }).elements()
+	).toHaveLength(0);
+	expect(
+		screen.getByRole('button', { name: m.workspace_catalog_recover() }).elements()
+	).toHaveLength(0);
+	await screen.rerender({ user });
 	const openWorkspace = screen.getByRole('link', { name: m.workspace_catalog_open() });
 	await expect.element(openWorkspace).toHaveAttribute('href', '/t/' + first);
 	await expect.element(openWorkspace).toHaveAttribute('data-sveltekit-reload');
@@ -1979,6 +1990,20 @@ it.each([
 	expect(content().scrollWidth).toBe(content().clientWidth);
 	await checkAccessibility();
 	await capture('workspace-ids-' + width);
+	// A newer API may emit a target this frontend does not know yet.
+	await screen.rerender({
+		audit: {
+			...audit,
+			items: [{ ...event, targetType: 'FutureTarget' as typeof event.targetType }]
+		}
+	});
+	const fallback = content().querySelector('summary')!;
+	fallback.click();
+	await expect
+		.element(
+			screen.getByRole('button', { name: m.entity_id_copy({ label: m.audit_detail_targetId() }) })
+		)
+		.toBeVisible();
 	await screen.rerender({ workspace: { ...workspace, isOwner: false } });
 	expect(content().textContent).not.toContain(m.workspace_audit_workspace_member_suspended());
 });

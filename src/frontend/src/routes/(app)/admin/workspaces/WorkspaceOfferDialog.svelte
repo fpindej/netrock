@@ -163,7 +163,7 @@
 		{#if entry}
 			<div class="min-w-0 text-sm wrap-anywhere">
 				<p class="font-semibold">{entry.name}</p>
-				<p class="font-mono text-xs text-muted-foreground">{entry.id}</p>
+				<EntityId label={m.workspace_id()} value={entry.id} />
 			</div>
 		{:else}
 			<div class="space-y-2">

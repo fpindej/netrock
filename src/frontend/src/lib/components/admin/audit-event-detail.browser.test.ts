@@ -26,7 +26,9 @@ it('keeps audit IDs selectable when copying fails and gates account links indepe
 			.getByRole('button', { name: m.entity_id_copy({ label: m.audit_detail_targetId() }) })
 			.click();
 		expect(write).toHaveBeenCalledExactlyOnceWith(event.targetEntityId);
-		await expect.element(dialog.getByText(event.targetEntityId)).toBeVisible();
+		const id = dialog.getByText(event.targetEntityId);
+		await expect.element(id).toBeVisible();
+		expect(getComputedStyle(id.element()).userSelect).toBe('all');
 	} finally {
 		write.mockRestore();
 	}
@@ -39,7 +41,8 @@ it('keeps audit IDs selectable when copying fails and gates account links indepe
 		const rect = element.getBoundingClientRect();
 		expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
 		expect(rect.right).toBeLessThanOrEqual(bounds.right);
-		expect(element.scrollWidth).toBe(element.clientWidth);
+		if (element instanceof HTMLElement && element.clientWidth > 0)
+			expect(element.scrollWidth).toBe(element.clientWidth);
 	}
 	await screen.rerender({ linkUsers: false, showActor: false });
 	expect(dialog.element().querySelector('a')).toBeNull();

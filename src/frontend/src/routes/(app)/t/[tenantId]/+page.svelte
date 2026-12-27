@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { EntityId } from '#lib/components/common';
 	import { AssistantPersonalKeys, AssistantTrigger } from '#lib/components/assistant';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -14,7 +13,7 @@
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/components/ui/sonner';
 	import { onDestroy } from 'svelte';
-	import { PageHeader } from '#lib/components/common';
+	import { EntityId, PageHeader } from '#lib/components/common';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Label } from '#lib/components/ui/label';

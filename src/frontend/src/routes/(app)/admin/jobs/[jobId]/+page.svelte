@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { EntityId } from '#lib/components/common';
 	import { jobLabel } from '#lib/utils/jobs.ts';
-	import { PageHeader } from '#lib/components/common';
+	import { EntityId, PageHeader } from '#lib/components/common';
 	import { JobInfoCard, JobActionsCard, JobExecutionHistory } from '#lib/components/admin';
 	import { hasPermission, Permissions } from '#lib/utils';
 	import { setDynamicLabel, clearDynamicLabel } from '#lib/state/breadcrumb.svelte.ts';

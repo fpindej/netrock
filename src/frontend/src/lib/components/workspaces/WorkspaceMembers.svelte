@@ -349,13 +349,14 @@
 							member: recipient(change.previous.recipientMembershipId)
 						})}
 					{/if}
+
+					{#if change.kind === 'transfer' || removing}
+						<span class="mt-2 block text-xs">
+							{m.workspace_id()}
+							<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{workspace.tenantId}</bdi>
+						</span>
+					{/if}
 				</Dialog.Description>
-				{#if change.kind === 'transfer' || removing}
-					<p class="text-xs text-muted-foreground">
-						{m.workspace_id()}
-						<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{workspace.tenantId}</bdi>
-					</p>
-				{/if}
 			</Dialog.Header>
 			<form
 				onsubmit={(e) => {
