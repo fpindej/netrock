@@ -11,7 +11,7 @@ For each operation prove an allowed action, an absent object, and an existing bu
 | Boundary | Required evidence before enabling multiple workspaces |
 | --- | --- |
 | Authentication | Login, OAuth, 2FA, refresh and logout with zero, one and several memberships. Reuse an old token after removal, suspension, rank change, invitation acceptance and transfer. No stale authority. |
-| Deployment mode | Exercise implicit selection with explicit membership in singleton mode. Revoke the member. Cut over, reject legacy routes and old tokens, remove the second workspace and verify no fallback. Fail startup on conflicting replica configuration. |
+| Deployment mode | Require an explicit workspace route in both modes. Revoke a membership and verify that login cannot restore it. Activate multiple workspaces offline. Check session revocation, invitations and refusal of ambiguous selectors. |
 | Context | Omitted, duplicate, malformed and conflicting selections fail closed. No mutable fallback across SSR, API proxy, browser navigation or job scopes. Test simultaneous tabs, refresh races, back, deep links, replayed forms, cancelled navigation and late responses. |
 | Membership | Invite an existing and a new account without disclosing registration. Bind acceptance to the verified recipient, workspace and intended role. Test expiry, double redemption, revoked inviter, changed grant and wrong account. Removal preserves the other memberships and global sign-in. |
 | Administration | List, search, count, page and mutate only visible members and roles. Exercise PII permissions, repeated role names, cross-workspace role IDs and privilege changes between read, write and retry. Tenant actions cannot reset credentials or change global identity. |
@@ -42,7 +42,7 @@ The admission tests use the in-memory store by default. Set `TEST_POSTGRES_CONNE
 
 ### Installation mode
 
-[Startup tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryVerificationPostgresTests.cs) prove that only one installation record is possible, its default workspace must exist and cannot be deleted, and the runtime cannot change the mode. They reject table or column write grants, public access and row policies that could hide the selection. During staging, both recorded modes block builds that still expose legacy routes.
+[Startup tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryVerificationPostgresTests.cs) prove that only one installation record is possible, its default workspace must exist and cannot be deleted, and the runtime cannot change the mode. They reject table or column write grants, public access and row policies that could hide the selection. A missing installation blocks runtime startup. Both deployed modes require the same admission checks.
 
 ### Workspace writes and receipts
 

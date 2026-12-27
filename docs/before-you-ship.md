@@ -128,7 +128,7 @@ Intermediate builds also need the transfer constraints on `auth."WorkspaceOwnerO
 
 Include `auth."AssistantWorkspacePolicies"`, `auth."WorkspaceConversations"` and `auth."WorkspaceExchanges"` in the same migration. Include the single-column index on `WorkspaceConversations.UpdatedAt` for retention. Use the owner command to install their row policies. The hourly cleanup uses the database clock to delete dormant workspace conversations and their encrypted exchanges, even when chat history is disabled. It cannot read the chats. Verify that a saved chat is private to the original membership and that deleting a membership removes its saved chats.
 
-Leave these tables empty during staging. Owner preparation grants the runtime read-only access to the installation record. A build with legacy routes refuses to start once a workspace mode has been recorded. Never delete that record to restart an older binary. Restore the matching offline backup. If policy installation stops partway through preparation, keep the API offline, correct the reported problem and rerun preparation before restarting.
+Owner preparation grants the runtime read-only access to the installation record. An upgrade requires [offline cutover](workspace-cutover.md) before the new runtime will start. Never run earlier binaries on the upgraded schema. Restore the matching offline backup. If policy installation stops partway through preparation, keep the API offline, correct the reported problem and rerun preparation before restarting.
 
 </details>
 
@@ -275,7 +275,8 @@ Run one preparation job per deployment over a direct connection. Its session-lev
 2. Run `dotnet MyProject.WebApi.dll --prepare-database` from the published API directory with the owner connection in `ConnectionStrings__Database` and the restricted login name in `DatabasePreparation__RuntimeRole`. Substitute your initialized project name. Match the application's `JobScheduling__Enabled` setting. Leave `DatabasePreparation__DevelopmentPassword` unset. Preparation retries transient connection failures before taking the lock. The process has a ten-minute deadline. Set `Command Timeout` in the owner connection for long migrations within that deadline. Schema migrations run with `row_security = off` so PostgreSQL rejects queries that would silently filter rows for the owner. Plan workspace data changes as separate scoped maintenance with explicit row counts.
 3. Verify that only the restricted login can serve requests. Migration and scheduler version tables are read-only to this login. The audit log allows reads and inserts. Disabling scheduling leaves any previously installed job storage and its grants intact.
 4. On failure, keep traffic off. Inspect the migration history, ownership, job storage and [directory checks](tenant-isolation-tests.md#directory-policies-under-a-restricted-login) before retrying. A later failure can occur after a migration has already committed.
-5. Start the API with the restricted connection in `ConnectionStrings__Database`. Startup verifies storage before seeding and serving requests. Repeat preparation when deploying upgrades or enabling job scheduling.
+5. For a populated v2.6.3 upgrade, complete [legacy lock reconciliation](legacy-lock-reconciliation.md) and [workspace cutover](workspace-cutover.md) while offline. For a fresh install, preparation creates the pending workspace automatically.
+6. Start the API with the restricted connection in `ConnectionStrings__Database`. Startup verifies storage before seeding and serving requests. Follow [first owner setup](multitenancy.md#deployment-status). Repeat preparation when deploying upgrades or enabling job scheduling.
 
 ## First Deploy
 

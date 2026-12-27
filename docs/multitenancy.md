@@ -6,7 +6,11 @@ Issue numbers in this document (such as #590) refer to the NETrock template's is
 
 ## Deployment status
 
-The release branch includes workspace routes, an account switcher, verified invitations, member and role administration, ownership transfer and operator suspension and recovery. The legacy single-installation API still combines permissions. Startup refuses an activated workspace installation until the remaining [release gates](#roadmap) are satisfied. Keep this build out of production.
+Every installation starts with a single pending workspace and a platform operator. Sign in as the operator and invite a separate ordinary account under **Users**. Have that person finish setting up their password. Open **Platform → Workspaces**, choose **Nominate owner**, find the verified account and send the offer. The recipient has 72 hours to open **Home → Review offer → Accept ownership**. The operator stays outside the workspace.
+
+The owner opens **Workspace** from the sidebar to manage members, roles, assistant policy and activity. A new ordinary account in one-workspace mode joins without permissions. In [multiple-workspace mode](enable-multiple-workspaces.md) the owner must invite the account. Switching changes the workspace ID in the URL. Tabs can work in different workspaces at the same time.
+
+**Upgrading from v2.6.3** requires a coordinated [offline cutover](workspace-cutover.md). Review [API changes](tenant-boundaries.md#changes-clients-must-plan-for) before deploying any client or server.
 
 Classify [every HTTP action](#request-scopes). Every new permission class needs `[PermissionScope]` (usually `RoleScope.Tenant`) or the API does not start. See [permission scopes](security.md#role-and-permission-scope), [workspace boundaries](tenant-boundaries.md) and [isolation tests](tenant-isolation-tests.md).
 
@@ -18,7 +22,7 @@ For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an
 |---|---|
 | Isolation | One shared database. Workspace-owned records use explicit workspace keys and PostgreSQL row security. Bind scope inside a transaction with the restricted runtime login |
 | Identity | One global account per person, with a membership in each tenant it belongs to. Roles are assigned on the membership |
-| Platform operator | The seeded `Superuser` role grants platform authority only on scoped routes. Workspace access requires a separate membership. Audited elevation is tracked in #602 |
+| Platform operator | The seeded `Superuser` manages the installation. [Temporary diagnostics](tenant-boundaries.md#operator-diagnostics) expose counts and status for 15 minutes. Workspace content requires independent membership. |
 | Role ownership | Account data stays global. Each workspace has its own role copies and membership grants |
 
 ## Request scopes
@@ -30,7 +34,6 @@ For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an
 | `Public` | Login, refresh, registration, OAuth exchanges, health and non-production API docs | No authorization requirement. On a controller with plain `[Authorize]`, also declare `[AllowAnonymous]` on the public action. Credential exchanges still verify their inputs. |
 | `Account` | The caller's sessions, security settings, account deletion and exit from a support grant | Authentication and ownership checks. No role permission. |
 | `Platform` | Global account and role administration, jobs, platform audit, OAuth provider configuration, shared assistant settings and [operator diagnostics](tenant-boundaries.md#operator-diagnostics) | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
-| `Legacy` | Single-installation operations that still combine authority, including profile responses with grants, assistant chats and connection tests | Default authentication scheme plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
 | `Workspace` | Operations in one workspace, under `api/v1/t/{tenantId:workspaceId}` | Default authentication scheme, then plain `[Authorize]` for any active member or `[RequireWorkspacePermission]` with an allowlisted workspace grant. No roles, schemes, global permissions or other policies. Only this kind may use the prefix, a `tenantId` or `workspaceId` parameter or a workspace requirement. |
 
 A classification grants no permission. Authentication runs first. An unauthenticated request still reaches the normal authorization challenge so clients can refresh. The tenant context starts unresolved and stays that way on public, account and platform requests. Only the recurring job dispatcher can enter `System`. Middleware such as the development Hangfire dashboard runs outside MVC and keeps its own access checks.
@@ -57,7 +60,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 |---|---|---|
 | Workspace authority | `WorkspaceAuthorityReader` | Binds or checks the PostgreSQL workspace scope, then checks owner availability and loads the active membership and its roles in one query. |
 | Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. The authority endpoint is read-only. Provisioning and activation are still gated. |
-| Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Authenticated legacy requests run in `SingleTenant`, recurring jobs in `System` |
+| Platform authority by role ID | `IRoleAuthorityResolver` | Resolves only platform roles and grants for the account API, hierarchy checks and global administration. Tokens carry no authority |
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Deleting, demoting or administratively locking an operator must leave an operator with confirmed email, no pending invitation and no administrative lock. Temporary failed-login throttling does not affect eligibility. See [upgrade requirements](before-you-ship.md). |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |
 | Audited platform actions | `JobManagementService`, `ProviderConfigService` | Recurring job actions and OAuth provider changes are audited with the actor and `authorityScope: "platform"` |
@@ -68,7 +71,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 
 ## Roadmap
 
-The [workspace design](tenant-boundaries.md) supersedes the original refresh-token selector and shared role templates. These are coordinated release gates under #590. The application still runs in single-tenant mode.
+The [workspace design](tenant-boundaries.md) supersedes the original refresh-token selector and shared role templates. These are coordinated release gates under #590.
 
 | Area | Issues | Required outcome |
 |---|---|---|

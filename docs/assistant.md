@@ -4,7 +4,7 @@ The assistant, personal credentials and saved history are off by default. An ins
 
 ## Local development
 
-After init, sign in as the development superuser and open **Platform → Assistant settings**. In **Set up the assistant**, choose OpenAI or Anthropic to reveal the model and API key fields. Check the model, then enter the provider API key. Select **Save connection and key**, review daily limits, then turn on **Help assistant**. Saving does not enable chat or call the provider. **Test connection** makes one billable request. Grant `assistant.use` only to roles that need chat.
+After init, sign in as the development superuser and open **Platform → Assistant settings**. In **Set up the assistant**, choose OpenAI or Anthropic to reveal the model and API key fields. Check the model, then enter the provider API key. Select **Save connection and key**, review daily limits, then turn on **Help assistant**. Saving does not enable chat or call the provider. **Test connection** makes one billable request. A [workspace owner](multitenancy.md#deployment-status) grants chat access separately.
 
 The development catalog includes GPT-5.4 mini. GPT-5.4 and Claude Opus 4.6 additionally require `assistant.premium`. The UI flags those two models and Claude Sonnet 4.6 before use. These warnings use exact model IDs and do not estimate charges for custom deployments. Daily limits count requests, not money. Check [OpenAI pricing](https://developers.openai.com/api/docs/pricing/) or [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) for current rates.
 
@@ -50,10 +50,10 @@ The optional `Default` connection uses `Assistant__Model`, `Assistant__Protocol`
 ## Grant and test access
 
 - Grant `assistant_settings.manage` to platform operators who manage the deployment switch and credentials. This permission alone does not grant user chat access.
-- Grant `assistant.use` to the appropriate user roles. Each provider's `PremiumModels` and `RestrictedModels` lists contain exact IDs from its `Models` list. A model in either list additionally requires `assistant.premium` or `assistant.restricted`, respectively. The example's `advanced-model` requires all three permissions.
-- In **Platform → Assistant**, save the approved connection, enter the provider API key over HTTPS, set daily limits and turn on the runtime switch. **Test connection** sends a fixed question and counts toward the daily limits. Verify access with a limited user as well as an operator. Switching providers preserves the previous encrypted credential. The credentials card lists additional saved connections. Revoke a key there without changing the default. An endpoint or protocol change requires a matching credential.
-- To permit personal credentials, set `Assistant__AllowPersonalKeys=true` and grant `assistant.personal_keys`. Users still need the base and model permissions. In Settings, **Test connection** shows the first authorized model for that provider and requires confirmation. The test sends one fixed question using the saved personal key, consumes quota and discards the reply. Users can list and remove their own saved keys with only a signed-in session, even after losing every assistant permission or workspace membership.
-- Operators can turn personal keys off and on in **Platform → Assistant** without a restart. Server configuration always wins:
+- Grant `assistant.use` to the appropriate workspace roles and assign those roles to members. Each provider's `PremiumModels` and `RestrictedModels` lists contain exact IDs from its `Models` list. A model in either list additionally requires `assistant.premium` or `assistant.restricted`, respectively. The example's `advanced-model` requires all three permissions.
+- In **Platform → Assistant settings**, save the approved connection, enter the provider API key over HTTPS, set daily limits and turn on the runtime switch. **Test connection** sends a fixed question and counts toward the daily limits. Verify access with a limited user as well as an operator. Switching providers preserves the previous encrypted credential. The credentials card lists additional saved connections. Revoke a key there without changing the default. An endpoint or protocol change requires a matching credential.
+- To permit personal credentials, set `Assistant__AllowPersonalKeys=true` and allow personal keys in the workspace policy and grant `assistant.personal_keys` on a local role. Users still need the base and model permissions. In the workspace overview, **Test connection** shows the first authorized model for that provider and requires confirmation. The test sends one fixed question using the saved personal key, consumes quota and discards the reply. Users can list and remove their own saved keys with only a signed-in session, even after losing every assistant permission or workspace membership.
+- Operators can turn personal keys off and on in **Platform → Assistant settings** without a restart. Server configuration always wins:
 
   | `Assistant__AllowPersonalKeys` | Runtime default | Operator can turn on |
   |---|---|---|
@@ -62,7 +62,9 @@ The optional `Default` connection uses `Assistant__Model`, `Assistant__Protocol`
   | Unset | Off | Only with `Assistant__AllowPersonalKeyOptIn=true` |
 
   The development settings set `AllowPersonalKeyOptIn`. Production never allows the opt-in implicitly. An explicit off value saved through the API while the server blocks personal keys stays off if the server later permits them. Turning personal keys off stops answers in flight on every connection, hides personal models and blocks saving, testing and using personal keys. It never deletes saved keys. Owners can still remove them. Turning keys back on restores the saved keys without re-entry. When personal keys are on, the runtime switch can be turned on without a deployment key, for deployments where every user supplies their own.
-- To permit saved conversations, set `Assistant__History__Enabled=true` and grant `assistant.history`. Set `Assistant__History__RetentionDays` to 1–365 days. The default is 30. Review the retention period with users before enabling persistence.
+- To permit saved conversations, set `Assistant__History__Enabled=true`, allow history in the workspace and grant `assistant.history` locally. Set `Assistant__History__RetentionDays` to 1–365 days. The default is 30. Review the retention period with users before enabling persistence.
+
+Workspace owners can narrow deployment settings under **Workspace → Assistant**. Review [budget and payer rules](tenant-boundaries.md#assistant) before enabling multiple workspaces. In particular, shared credentials for tiered models need explicit operator opt-in in that mode.
 
 The environment switch overrides the runtime switch. Turning the assistant off stops access but does not revoke a credential with the upstream provider. Revoke compromised credentials at the provider immediately. Keep request headers, request bodies and provider payloads out of logs and tracing.
 
@@ -77,7 +79,7 @@ dotnet ef migrations add AssistantPlatform \
   --output-dir Persistence/Migrations
 ```
 
-Check the changes to assistant settings and usage, credential storage, conversations and exchanges. Existing installations may already have some of these tables.
+Check the changes to assistant settings and usage, credential storage, conversations and exchanges. Existing installations may already have some of these tables. For v2.6.3 installations, follow the [workspace cutover](workspace-cutover.md) to move eligible saved conversations before the first owner accepts.
 
 Upgrading from 2.6.2 or earlier adds one nullable boolean column, `AssistantSettings.PersonalKeysEnabled`, for the runtime personal key switch. Generate a migration as above, for example `AssistantPersonalKeySwitch`. Leave existing rows null. Projects initialized earlier also need `"AllowPersonalKeyOptIn": true` in the `Assistant` section of `appsettings.Development.json` to opt in locally. Published images exclude that file. Null follows server configuration, so an existing deployment keeps its behavior: `Assistant__AllowPersonalKeys=true` stays on until an operator turns it off, and `false` or unset stays off. Changing personal keys is audited under `AdminConfigureAssistant` with the change only, never a key.
 
@@ -91,8 +93,4 @@ Operator credentials, personal keys and conversation data use AES-256-GCM with s
 
 Type “Open Settings” or “Take me to Jobs” to open a page available to your account. The assistant matches these commands locally. Page context for questions is the visible page label, which you can remove before sending. The model cannot follow links or execute commands.
 
-To inspect scheduled jobs, enable scheduling and set `Assistant__AllowTools=true`. Grant `assistant.use`, `assistant.tools` and `jobs.view`. Open the clock button in the assistant or type “inspect jobs”. The assistant lists up to 100 recurring jobs. Selecting a job shows its schedule, state and up to ten recent runs. Job data stays outside the model request and chat history.
-
-For example, the panel calls `GET /api/v1/assistant/tools/jobs/expired-refresh-token-cleanup`. The job ID accepts 1–100 ASCII letters, digits, dots, hyphens or underscores. The typed `AssistantJobDetailResponse` contains a job and at most ten `recentRuns` entries. Each entry contains only a status, optional start time and optional duration in milliseconds. The panel renders returned fields as text and rejects a different job ID. After ten seconds it stops waiting and offers a manual reload.
-
-To allow pause and resume, also set `Assistant__AllowActions=true` and grant `assistant.actions` and `jobs.manage`. Both environment options default to off. Include the `AssistantActionApprovals` table in the upgrade migration. Review the job ID and effect before confirming. Cancelling leaves the schedule unchanged. Only the latest proposal for a user can be confirmed, once, within five minutes. The API checks the user, scope, connection revision, permissions and job state before execution. Audit events record the operation, job and outcome without the approval token.
+“Inspect jobs” opens the Jobs page for authorized accounts. Use the platform page to review schedules and perform permitted actions. The workspace assistant has no job tool or action approval endpoint.
