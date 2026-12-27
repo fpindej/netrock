@@ -3,6 +3,8 @@ import type { components } from '#lib/api/v1';
 
 /** Snapshot of the membership that opened this chat. No fallback on a failed workspace request. */
 export type ChatWorkspace = { tenantId: string; expectedMembershipId: string };
+type Question = Omit<components['schemas']['AskWorkspaceAssistantRequest'], 'expectedMembershipId'>;
+
 const history = '/api/v1/t/{tenantId}/assistant/history/{expectedMembershipId}';
 const turn = '/api/v1/t/{tenantId}/assistant/history/{expectedMembershipId}/{id}';
 
@@ -33,7 +35,7 @@ export function personalKeys(workspace: ChatWorkspace | undefined, signal: Abort
 
 export function savePersonalKey(
 	workspace: ChatWorkspace,
-	body: components['schemas']['SaveAssistantPersonalKeyRequest'],
+	body: Omit<components['schemas']['SaveWorkspacePersonalKeyRequest'], 'expectedMembershipId'>,
 	signal: AbortSignal
 ) {
 	return browserClient.PUT('/api/v1/t/{tenantId}/assistant/personal-keys', {
@@ -43,11 +45,7 @@ export function savePersonalKey(
 	});
 }
 
-function prompt(
-	workspace: ChatWorkspace,
-	body: components['schemas']['AskForHelpRequest'],
-	signal: AbortSignal
-) {
+function prompt(workspace: ChatWorkspace, body: Question, signal: AbortSignal) {
 	return {
 		params: { path: { tenantId: workspace.tenantId } },
 		body: { ...body, expectedMembershipId: workspace.expectedMembershipId },
@@ -55,19 +53,11 @@ function prompt(
 	};
 }
 
-export function testPersonalKey(
-	workspace: ChatWorkspace,
-	body: components['schemas']['AskForHelpRequest'],
-	signal: AbortSignal
-) {
+export function testPersonalKey(workspace: ChatWorkspace, body: Question, signal: AbortSignal) {
 	return browserClient.POST('/api/v1/t/{tenantId}/assistant/help', prompt(workspace, body, signal));
 }
 
-export function ask(
-	workspace: ChatWorkspace,
-	body: components['schemas']['AskForHelpRequest'],
-	signal: AbortSignal
-) {
+export function ask(workspace: ChatWorkspace, body: Question, signal: AbortSignal) {
 	return browserClient.POST('/api/v1/t/{tenantId}/assistant/help', {
 		...prompt(workspace, body, signal),
 		headers: { Accept: 'application/x-ndjson' },
