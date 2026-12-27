@@ -211,6 +211,10 @@ fresh
 setup "$DB" -c 'ALTER TABLE auth."OwnershipRevocations" ADD COLUMN "Note" text'
 rejects 'unexpected ownership revocation shape' "$D/valid.csv" 'does not have the expected shape'
 
+fresh
+setup "$DB" -c "INSERT INTO auth.\"OwnershipRevocations\" VALUES ('${U}204', '${U}701')"
+rejects 'preexisting ownership marker without a lock' "$D/valid.csv" 'unexpected ownership revocation before import'
+
 step 'Rejected decisions'
 fresh; grep -v "^${U}210," "$D/valid.csv" >"$D/missing.csv"
 rejects 'incomplete set' "$D/missing.csv" "no decision for locked logins ${U}210"

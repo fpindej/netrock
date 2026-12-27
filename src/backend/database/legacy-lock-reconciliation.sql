@@ -18,7 +18,7 @@
 -- Everything runs in one transaction that rolls back unless every check passes and apply is on. The checks: no other
 -- client is connected to the database; both incident tables have the expected shape; every row is complete, valid
 -- and unique; the decisions cover exactly the logins locked now, with the observed lockout end; administrative only
--- where lockout is enabled; no live refresh token, session or two-factor challenge exists; and at least one
+-- where lockout is enabled, temporary only where disabled; no live credentials remain; and at least one
 -- eligible platform operator remains outside the administrative set. The only accepted prior states are two
 -- empty incident tables with no receipt from this file (import), or exactly the administrative set with its
 -- matching receipts (clean repeat, changes nothing). Anything else is drift and stops the run.
@@ -172,6 +172,10 @@ BEGIN
             RAISE EXCEPTION 'legacy lock reconciliation: receipts from an earlier run exist but auth."AdministrativeLocks" is empty.'
                 USING ERRCODE = 'object_not_in_prerequisite_state';
         END IF;
+        IF EXISTS (SELECT 1 FROM auth."OwnershipRevocations") THEN
+            RAISE EXCEPTION 'legacy lock reconciliation: unexpected ownership revocation before import.'
+                USING ERRCODE = 'object_not_in_prerequisite_state';
+        END IF;
         UPDATE legacy_lock_plan SET outcome = CASE decision WHEN 'administrative' THEN 'import' ELSE 'none' END;
     ELSIF existing = admin_count AND matched = admin_count
           AND NOT EXISTS (SELECT 1 FROM audit."AuditEvents" e WHERE e."Metadata" ->> 'source' = marker
@@ -208,8 +212,7 @@ BEGIN
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
-    -- Offline cutover needs an operator who can sign in immediately. A temporary decision
-    -- cannot establish this while the account still has an effective Identity timeout.
+    -- Independently confirm that at least one operator can sign in at cutover.
     IF NOT EXISTS (
         SELECT 1 FROM auth."UserRoles" ur
         JOIN auth."Roles" r ON r."Id" = ur."RoleId" AND r."Scope" = 'Platform' AND r."GrantsAllPermissions"

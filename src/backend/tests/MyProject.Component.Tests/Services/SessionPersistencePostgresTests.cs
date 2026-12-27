@@ -267,6 +267,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     [InlineData("none")]
     [InlineData("older")]
     [InlineData("newer")]
+    [InlineData("unexpected")]
     public async Task GenerateTokens_ReplayFindsThePairWithOtherProof_DoesNotReturnCredentials(string committed)
     {
         await using var database = await CreateDatabaseAsync();
@@ -278,7 +279,8 @@ public sealed class SessionPersistencePostgresTests : IDisposable
             {
                 "none" => null,
                 "older" => verifiedAt.UtcDateTime.AddTicks(-TimeSpan.TicksPerMicrosecond),
-                _ => verifiedAt.UtcDateTime.AddTicks(TimeSpan.TicksPerMicrosecond)
+                "newer" => verifiedAt.UtcDateTime.AddTicks(TimeSpan.TicksPerMicrosecond),
+                _ => verifiedAt.UtcDateTime
             };
             await using var writer = database.CreateContext();
             await writer.Set<UserSession>().ExecuteUpdateAsync(s => s.SetProperty(x => x.VerifiedSignInAt, other));
@@ -287,7 +289,7 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         var user = await ReadUserAsync(context);
 
         await Assert.ThrowsAsync<DbUpdateException>(() =>
-            CreateSut(context).GenerateTokensAsync(user, false, false, verifiedAt));
+            CreateSut(context).GenerateTokensAsync(user, false, false, committed == "unexpected" ? null : verifiedAt));
 
         Assert.True(interceptor.Fired);
         Assert.False(context.ChangeTracker.HasChanges());

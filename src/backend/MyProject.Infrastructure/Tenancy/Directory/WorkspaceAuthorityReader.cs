@@ -15,7 +15,8 @@ internal static class WorkspaceAuthorityReader
     {
         /// <summary>
         /// Reads an active membership and its roles in one snapshot. A roleless member has
-        /// empty grants. Missing or suspended membership and inactive workspaces yield null.
+        /// empty grants. A missing, suspended or revoked membership, a locked account or an
+        /// inactive or frozen workspace yields null.
         /// Call again inside each protected write attempt after acquiring the required locks.
         /// </summary>
         /// <param name="userId">Account established by authentication.</param>
@@ -59,7 +60,7 @@ internal static class WorkspaceAuthorityReader
     /// Owners who can keep this workspace open. A failed-sign-in throttle is temporary and
     /// never changes ownership. Administrative revocation persists beyond account unlock.
     /// </summary>
-    internal static IQueryable<WorkspaceMembership> RecoverableOwners(MyProjectDbContext db, Guid tenantId) =>
+    private static IQueryable<WorkspaceMembership> RecoverableOwners(MyProjectDbContext db, Guid tenantId) =>
         from m in db.Set<WorkspaceMembership>()
         join u in db.Users on m.UserId equals u.Id
         where m.TenantId == tenantId && m.IsOwner && !m.IsSuspended

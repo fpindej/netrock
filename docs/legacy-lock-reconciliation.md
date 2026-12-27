@@ -21,7 +21,7 @@ In v2.6.3, automatic sign-in throttling and administrative locks share the same 
 
 2. Fill in the `decision` column of every row with exactly `administrative` or `temporary`. Look each account up by its ID. Leave `user_id` and `lockout_end` unchanged so the script can detect stale decisions.
     - Use `administrative` when an administrator locked this login. The script records the lock with a fresh receipt. Only valid while `LockoutEnabled` is true for the account.
-    - Use `temporary` only for an inactive timestamp on a login with lockout disabled after confirming no administrative lock is intended. If an automatic throttle is still effective, wait for expiry, export again and review the new file. Do not recategorize a throttle to get past the check.
+    - Use `temporary` only for an inactive timestamp on a login with lockout disabled after confirming no administrative lock is intended. If an automatic throttle is still effective, wait for expiry, export again and review the new file. Do not recategorize a throttle to get past the check. Review inactive timestamps before ever enabling lockout for those accounts. A future date would immediately block sign-in.
 
     The worklist lists every login whose lockout end is now or later, including accounts with lockout disabled. Stop if the cause is uncertain. Store `decisions.csv` with the restricted maintenance record and keep it out of version control.
 
@@ -37,7 +37,7 @@ In v2.6.3, automatic sign-in throttling and administrative locks share the same 
     psql -X -q -v ON_ERROR_STOP=1 -v revoke_sessions=on -v apply=on -f src/backend/database/legacy-lock-reconciliation.sql < decisions.csv
     ```
 
-5. Repeat the dry run without `revoke_sessions` and verify that each imported lock is now `present`. If a throttle expires during review, export a fresh worklist, verify the difference and repeat the dry run. Expiry alone requires no restore. Keep the application offline until all upgrade checks pass. If committed data differs from the approved plan, investigate and restore the maintenance backup before retrying.
+5. Repeat the dry run without `revoke_sessions` and verify that each imported lock is now `present`. If a listed timestamp passes during review, export a fresh worklist, verify the difference and repeat the dry run. Expiry alone requires no restore. Keep the application offline until all upgrade checks pass. If committed data differs from the approved plan, investigate and restore the maintenance backup before retrying.
 
 ## What the script rejects
 
@@ -59,7 +59,7 @@ If no eligible platform operator exists before the run, keep the application off
 
 ## Repeating it
 
-Running it again with the same file, after a successful apply and before anything else changes, reports every administrative login as `present` and changes nothing. Once the application has run, discard the old worklist. An unlock, a new lock or an expired throttle makes it stale.
+Running it again with the same file, after a successful apply and before anything else changes, reports every administrative login as `present` and changes nothing. Once the application has run, discard the old worklist. An unlock, a new lock or a timestamp passing makes it stale.
 
 ## What it writes
 
