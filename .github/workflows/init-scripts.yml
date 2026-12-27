@@ -55,10 +55,11 @@ jobs:
       init: ${{ steps.filter.outputs.init }}
       upgrade: ${{ steps.filter.outputs.upgrade }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          persist-credentials: false
-      - uses: dorny/paths-filter@v4
+          # On push paths-filter fetches the previous SHA, including in private repos.
+          persist-credentials: ${{ github.event_name == 'push' }}
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
           filters: |
@@ -80,10 +81,9 @@ jobs:
               - 'global.json'
             init:
               - 'src/backend/test-postgres.sh'
-              - 'src/backend/tests/MyProject.Component.Tests/Fixtures/*Postgres*.cs'
-              - 'src/backend/tests/Postgres/**'
+              # Linux smoke runs the full suite against the generated migration.
+              - 'src/backend/tests/**'
               - 'src/backend/database/**'
-              - 'src/backend/tests/MyProject.Component.Tests/Persistence/PostgresSchemaTests.cs'
               - 'init.ps1'
               - 'init.sh'
               - '.init/**'
@@ -122,22 +122,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           # The harness exports the release tag as well as the candidate.
           fetch-depth: 0
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
       - name: Enable pnpm
         run: |
           npm install -g corepack@0.37.0
           corepack enable
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
@@ -162,7 +162,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -213,7 +213,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
@@ -343,15 +343,15 @@ jobs:
       INIT_EMAIL: 'ci+MyProject.x_y-z@example.com'
       NETROCK_INIT_PASSWORD: 'P@ss$$w0rd$&$_&/x\y"z-MyProject!'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
 
@@ -362,7 +362,7 @@ jobs:
           npm install -g corepack@0.37.0
           corepack enable
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
@@ -382,7 +382,7 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.aspire
           key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
@@ -734,7 +734,11 @@ jobs:
         working-directory: ${{ env.SMOKE_DIR }}
         env:
           TEST_REQUIRE_MIGRATIONS: '1'
-        run: bash src/backend/test-postgres.sh --no-build --filter FullyQualifiedName~PostgresSchemaTests
+          # Run the entire initialized suite, including the export and migration checks.
+          OPENAPI_EXPORT_PATH: ${{ runner.temp }}/initialized-openapi.json
+        run: >-
+          bash src/backend/test-postgres.sh --no-build
+          -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
 
       # The frontend and API type steps of ci.yml, on the initialized tree
       # (.env.example, server config and the export script carry substituted values).
@@ -801,15 +805,15 @@ jobs:
     env:
       LEG: ${{ matrix.leg }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
 
@@ -818,7 +822,7 @@ jobs:
           npm install -g corepack@0.37.0
           corepack enable
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
@@ -836,7 +840,7 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.aspire
           key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
@@ -1133,7 +1137,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 

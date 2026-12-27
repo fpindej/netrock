@@ -10,20 +10,27 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+permissions:
+  contents: read
+
 jobs:
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       init: ${{ steps.filter.outputs.init }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # On push paths-filter fetches the previous SHA, including in private repos.
+          persist-credentials: ${{ github.event_name == 'push' }}
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
           filters: |
@@ -67,13 +74,15 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
@@ -93,7 +102,7 @@ jobs:
 
       # Aspire CLI bundle (dashboard, DCP) that the AppHost build provisions on first use.
       # Keyed on the Aspire version only; no restore-keys, so another version's bundle is never reused.
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.aspire
           key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
@@ -127,16 +136,21 @@ jobs:
         id: test
         continue-on-error: true
         env:
+          # Enable the export test too, so no test may silently skip in the full run.
+          OPENAPI_EXPORT_PATH: ${{ runner.temp }}/backend-test-openapi.json
+          # Only the uninitialized template can fall back to creating the schema from the model.
+          TEST_REQUIRE_MIGRATIONS: ${{ hashFiles('init.sh') == '' && '1' || '0' }}
           # The restricted-role tests require this marked disposable database on a local service.
           TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=test_disposable;Username=postgres;Password=postgres
         run: |
           : "${TEST_POSTGRES_CONNECTION_STRING:?The full backend suite requires disposable PostgreSQL}"
           dotnet test src/backend/MyProject.slnx --no-build -c Release \
-            --collect:"XPlat Code Coverage" --results-directory ./coverage
+            --collect:"XPlat Code Coverage" --results-directory ./coverage \
+            -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
 
       - name: Generate coverage report
         if: always() && steps.test.outcome != 'skipped'
-        uses: danielpalme/ReportGenerator-GitHub-Action@v5
+        uses: danielpalme/ReportGenerator-GitHub-Action@9535cb1281eb2ecd399e00e357c7edeaab0403a7 # v5
         with:
           reports: 'coverage/**/coverage.cobertura.xml'
           targetdir: coverage-report
@@ -160,13 +174,15 @@ jobs:
       run:
         working-directory: src/frontend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           package_json_file: src/frontend/package.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -187,7 +203,7 @@ jobs:
       - name: Type check
         run: pnpm run check
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('src/frontend/pnpm-lock.yaml') }}
@@ -213,26 +229,26 @@ jobs:
       run:
         working-directory: src/frontend
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
       # Restore only: this job needs a subset of the packages backend-build saves under this key.
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           package_json_file: src/frontend/package.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -265,26 +281,26 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: global.json
 
       # Restore only: this job needs a subset of the packages backend-build saves under this key.
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props') }}
           restore-keys: nuget-${{ runner.os }}-
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           package_json_file: src/frontend/package.json
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 26
           cache: pnpm
@@ -302,7 +318,7 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.aspire
           key: aspire-${{ runner.os }}-${{ steps.aspire.outputs.version }}
@@ -323,7 +339,7 @@ jobs:
         working-directory: src/frontend
         run: pnpm install --frozen-lockfile
 
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('src/frontend/pnpm-lock.yaml') }}
@@ -384,7 +400,7 @@ jobs:
 
       - name: Upload traces and the stack log
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-traces
           path: src/frontend/test-results
