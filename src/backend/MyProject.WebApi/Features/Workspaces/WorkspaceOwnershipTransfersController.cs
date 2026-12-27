@@ -51,7 +51,7 @@ public sealed class WorkspaceOwnershipTransfersController(IWorkspaceOwnershipTra
     /// <response code="201">Transfer recorded. The recipient must accept.</response>
     /// <response code="400">Invalid request or recipient (bad_request, validation_failed).</response>
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
-    /// <response code="403">Only an owner may transfer ownership (auth_insufficient_permissions).</response>
+    /// <response code="403">A recently signed-in owner is required (auth_insufficient_permissions, workspace_sign_in_required).</response>
     /// <response code="404">No active membership (not_found).</response>
     /// <response code="409">Offer changed or concurrent change (workspace_offer_changed, workspace_change_busy).</response>
     [HttpPost]
@@ -70,7 +70,7 @@ public sealed class WorkspaceOwnershipTransfersController(IWorkspaceOwnershipTra
         var result = await transfers.OfferAsync(tenantId, request.ExpectedMembershipId, request.RecipientMembershipId,
             expected, cancellationToken);
         return result.Outcome == OwnershipTransferOutcome.Success
-            ? StatusCode(StatusCodes.Status201Created, new OwnershipTransferReceiptResponse(result.OfferId!.Value))
+            ? StatusCode(StatusCodes.Status201Created, new OwnershipTransferReceiptResponse(result.OfferId ?? throw new InvalidOperationException("Missing transfer receipt.")))
             : Failure(result.Outcome);
     }
 
@@ -97,6 +97,7 @@ public sealed class WorkspaceOwnershipTransfersController(IWorkspaceOwnershipTra
     {
         OwnershipTransferOutcome.Missing => NotFound(),
         OwnershipTransferOutcome.Forbidden => ProblemFactory.Create(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden),
+        OwnershipTransferOutcome.ReauthenticationRequired => ProblemFactory.Create(ErrorMessages.Workspace.SignInRequired, ErrorType.Forbidden),
         OwnershipTransferOutcome.RecipientIneligible => BadRequest(),
         OwnershipTransferOutcome.Busy => ProblemFactory.Create(ErrorMessages.Workspace.ChangeBusy, ErrorType.Conflict),
         OwnershipTransferOutcome.Conflict => ProblemFactory.Create(ErrorMessages.Workspace.OfferChanged, ErrorType.Conflict),

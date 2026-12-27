@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Tenancy;
-using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
@@ -93,7 +92,8 @@ internal sealed class WorkspaceProvisioningService(
             var offset = (long)(pageNumber - 1) * pageSize;
             var page = workspaces.OrderBy(w => w.Name).ThenBy(w => w.Id).Skip((int)Math.Min(offset, total)).Take(pageSize);
             var items = await (from w in page
-                               join offer in db.Set<WorkspaceOwnerOffer>() on w.Id equals offer.TenantId into offers
+                               join offer in db.Set<WorkspaceOwnerOffer>().Where(o => o.Kind != OwnerOfferKind.Transfer)
+                                   on w.Id equals offer.TenantId into offers
                                from o in offers.DefaultIfEmpty()
                                orderby w.Name, w.Id
                                select new WorkspaceCatalogEntry(w.Id, w.Name, w.Status.ToString(),
@@ -408,12 +408,7 @@ internal sealed class WorkspaceProvisioningService(
             return OwnerOfferOutcome.Forbidden;
         }
 
-        // Refresh never moves the proof, and external sign-ins have none.
-        var verifiedAt = await db.Set<UserSession>().Where(s => s.Id == caller.SessionId)
-            .Select(s => s.VerifiedSignInAt).SingleOrDefaultAsync(ct);
-        var age = timeProvider.GetUtcNow().UtcDateTime - verifiedAt;
-        return age is { } verifiedAge && verifiedAge >= TimeSpan.Zero
-            && verifiedAge < PlatformOperatorRecoveryService.SignInFreshness
+        return await db.HasRecentSignInAsync(caller, timeProvider, ct)
             ? OwnerOfferOutcome.Success
             : OwnerOfferOutcome.ReauthenticationRequired;
     }

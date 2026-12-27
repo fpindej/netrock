@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using MyProject.Api.Tests.Fixtures;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.WebApi.Features.Workspaces.Dtos;
 
@@ -28,7 +29,8 @@ public sealed class WorkspaceOwnershipTransferApiTests(WorkspaceAdmissionFactory
             }
         });
 
-        using var admin = SignedIn(owner.Token);
+        using var stale = SignedIn(owner.Token);
+        using var admin = SignedIn((await factory.SignInAsync(owner.UserId, TimeSpan.FromMinutes(1))).Token);
         using var member = SignedIn(recipient.Token);
         using var peer = SignedIn(coOwner.Token);
         var path = $"/api/v1/t/{a.TenantId}/ownership-transfers";
@@ -40,6 +42,7 @@ public sealed class WorkspaceOwnershipTransferApiTests(WorkspaceAdmissionFactory
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path, request with { RecipientMembershipId = foreign })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await peer.PostAsJsonAsync(path, request)).StatusCode);
 
+        await ProblemDetailsAssert.HasCodeAsync(await stale.PostAsJsonAsync(path, request), 403, "workspace_sign_in_required");
         using var issued = await admin.PostAsJsonAsync(path, request);
         Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
         var receipt = (await issued.Content.ReadFromJsonAsync<OwnershipTransferReceiptResponse>())!;

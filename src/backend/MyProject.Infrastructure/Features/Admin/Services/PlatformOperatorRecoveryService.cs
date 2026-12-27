@@ -42,9 +42,6 @@ internal sealed class PlatformOperatorRecoveryService(
     TimeProvider timeProvider,
     ILogger<PlatformOperatorRecoveryService> logger) : IPlatformOperatorRecoveryService
 {
-    /// <summary>How recent the caller's verified sign-in must be. The age must be strictly less.</summary>
-    internal static readonly TimeSpan SignInFreshness = TimeSpan.FromMinutes(15);
-
     /// <inheritdoc />
     public async Task<Result<IReadOnlyList<LockedPlatformOperatorOutput>>> GetLockedOperatorsAsync(
         CancellationToken cancellationToken = default)
@@ -236,8 +233,7 @@ internal sealed class PlatformOperatorRecoveryService(
         }
 
         // Refresh never moves the proof, and external sign-ins have none.
-        var age = utcNow.UtcDateTime - session.VerifiedSignInAt;
-        return age is { } verifiedAge && verifiedAge >= TimeSpan.Zero && verifiedAge < SignInFreshness
+        return UserSession.IsRecentProof(session.VerifiedSignInAt, utcNow)
             ? Result.Success()
             : Result.Failure(ErrorMessages.OperatorRecovery.ReauthenticationRequired, ErrorType.Forbidden);
     }

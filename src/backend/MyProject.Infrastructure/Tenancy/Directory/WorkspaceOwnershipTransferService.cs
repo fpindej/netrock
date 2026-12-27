@@ -65,7 +65,8 @@ internal sealed class WorkspaceOwnershipTransferService(
             var offer = await db.Set<WorkspaceOwnerOffer>().AsNoTracking()
                 .SingleOrDefaultAsync(o => o.TenantId == tenantId && o.Kind == OwnerOfferKind.Transfer, ct);
             var pending = offer is null ? null : new PendingOwnershipTransfer(offer.Id,
-                offer.RecipientMembershipId!.Value, offer.ExpiresAt, offer.NominatingMembershipId == expectedMembershipId,
+                offer.RecipientMembershipId ?? throw new InvalidOperationException("A transfer must have a recipient."),
+                offer.ExpiresAt, offer.NominatingMembershipId == expectedMembershipId,
                 await CanReplaceAsync(offer, expectedMembershipId, timeProvider.GetUtcNow().UtcDateTime, ct));
             return new OwnershipTransferView(OwnershipTransferOutcome.Success, pending);
         }, cancellationToken);
@@ -267,6 +268,11 @@ internal sealed class WorkspaceOwnershipTransferService(
             if (!caller.IsOwner || caller.MembershipId != expectedMembershipId)
             {
                 return new OwnershipTransferResult(OwnershipTransferOutcome.Forbidden);
+            }
+
+            if (recipientMembershipId.HasValue && !await db.HasRecentSignInAsync(session, timeProvider, ct))
+            {
+                return new OwnershipTransferResult(OwnershipTransferOutcome.ReauthenticationRequired);
             }
 
             var recipient = recipientMembershipId is { } recipientMembership && recipientId is { } locked

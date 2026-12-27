@@ -4667,7 +4667,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Only an owner may transfer ownership (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			/** @description A recently signed-in owner is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
 				headers: {
 					[name: string]: unknown;

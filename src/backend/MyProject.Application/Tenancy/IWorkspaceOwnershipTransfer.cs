@@ -56,6 +56,9 @@ public enum OwnershipTransferOutcome
     /// </summary>
     Forbidden,
 
+    /// <summary>Issuing or replacing an offer requires a recent verified sign-in. Withdrawal is still allowed.</summary>
+    ReauthenticationRequired,
+
     /// <summary>
     /// The recipient membership is the caller's, unknown in this workspace, suspended, already an owner, or its account
     /// is unverified, invited or administratively locked. Never says which.

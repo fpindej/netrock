@@ -99,6 +99,22 @@ BEGIN
         EXCEPT
         SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
         WHERE k.conrelid = 'auth."WorkspaceOwnerOffers"'::regclass AND k.convalidated
+    ) OR EXISTS (
+        -- The foreign keys are nullable by design. Each kind must generate exactly one non-null receipt ID.
+        SELECT * FROM (VALUES
+            ('PlatformAuditId', $expr$CASE WHEN (("Kind")::text <> 'Transfer'::text) THEN "Id" ELSE NULL::uuid END$expr$),
+            ('WorkspaceAuditId', $expr$CASE WHEN (("Kind")::text = 'Transfer'::text) THEN "Id" ELSE NULL::uuid END$expr$)
+        ) required(col, expression)
+        EXCEPT
+        SELECT a.attname::text, btrim(regexp_replace(pg_get_expr(d.adbin, d.adrelid), '[[:space:]]+', ' ', 'g'))
+        FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attrelid = 'auth."WorkspaceOwnerOffers"'::regclass AND a.attgenerated = 's'
+    ) OR NOT EXISTS (
+        SELECT FROM pg_constraint k
+        WHERE k.conrelid = 'auth."WorkspaceOwnerOffers"'::regclass AND k.convalidated
+          AND k.conname = 'CK_WorkspaceOwnerOffer_Transfer'
+          AND pg_get_constraintdef(k.oid) =
+              $expr$CHECK ((((("Kind")::text = 'Transfer'::text) AND ("NominatingMembershipId" IS NOT NULL) AND ("RecipientMembershipId" IS NOT NULL) AND ("NominatingMembershipId" <> "RecipientMembershipId")) OR ((("Kind")::text <> 'Transfer'::text) AND ("NominatingMembershipId" IS NULL) AND ("RecipientMembershipId" IS NULL) AND ("NominatorRevocationId" IS NULL))))$expr$
     ) THEN
         RAISE EXCEPTION 'Missing role deletion or owner offer safeguards. Check workspace migrations.';
     END IF;

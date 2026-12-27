@@ -361,6 +361,20 @@ public sealed class WorkspaceOwnerTransferPostgresTests
     }
 
     [PostgresFact]
+    public async Task Offer_AtFifteenMinutes_CannotReplaceButCanStillWithdraw()
+    {
+        await using var database = await SeedAsync();
+        var id = await OfferIdAsync(database);
+        await using var db = Runtime(database);
+        var before = await SnapshotAsync(database);
+        _clock.Advance(TimeSpan.FromMinutes(14)); // Session was one minute old.
+        var result = await OfferAsync(db, _otherMembership, ExpectedOwnerOffer.Exactly(id));
+        Assert.Equal(OwnershipTransferOutcome.ReauthenticationRequired, result.Outcome);
+        Assert.Equal(before, await SnapshotAsync(database));
+        Assert.Equal(OwnershipTransferOutcome.Success, (await Owner(db).WithdrawAsync(_w, _ownerMembership, id)).Outcome);
+    }
+
+    [PostgresFact]
     public async Task Offer_OnePendingPerWorkspace_ReplacesOnlyTheCallersOwnOrADeadTransfer()
     {
         await using var database = await SeedAsync();
@@ -386,7 +400,10 @@ public sealed class WorkspaceOwnerTransferPostgresTests
 
         // Once expired, another owner may replace it.
         _clock.Advance(WorkspaceProvisioningService.OfferLifetime);
-        await ExecuteAsync(database, $"""UPDATE auth."Sessions" SET "ExpiresAt" = '{Now.AddDays(1):O}'""");
+        await ExecuteAsync(database, $"""
+            UPDATE auth."Sessions" SET "CreatedAt" = '{Now:O}', "VerifiedSignInAt" = '{Now:O}',
+                "ExpiresAt" = '{Now.AddDays(1):O}' WHERE "Id" = '{_coOwnerSession}'
+            """);
         var third = await CoOwner(db).OfferAsync(_w, _coOwnerMembership, _memberMembership,
             ExpectedOwnerOffer.Exactly(second.OfferId!.Value));
         Assert.Equal(OwnershipTransferOutcome.Success, third.Outcome);

@@ -31,6 +31,10 @@ internal sealed class UserSession
     /// </summary>
     public DateTime? VerifiedSignInAt { get; init; }
 
+    /// <summary>Operator recovery and ownership decisions require a local proof less than 15 minutes old.</summary>
+    internal static bool IsRecentProof(DateTime? verifiedAt, DateTimeOffset now) =>
+        verifiedAt is { } proof && proof <= now.UtcDateTime && now.UtcDateTime - proof < TimeSpan.FromMinutes(15);
+
     /// <summary>
     /// When an account-wide revocation first marked the session (UTC), or <c>null</c> when nothing has recorded one.
     /// Later revocations keep the first value.

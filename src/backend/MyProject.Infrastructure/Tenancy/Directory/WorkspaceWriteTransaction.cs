@@ -44,6 +44,15 @@ internal static class WorkspaceWriteTransaction
     /// <param name="db">A unit of work without an open transaction.</param>
     extension(MyProjectDbContext db)
     {
+        /// <summary>Check the original proof of the locked, revalidated session after all waits.</summary>
+        internal async Task<bool> HasRecentSignInAsync(ValidatedSession session, TimeProvider timeProvider, CancellationToken ct)
+        {
+            var verifiedAt = await db.Set<UserSession>()
+                .Where(s => s.Id == session.SessionId && s.UserId == session.UserId)
+                .Select(s => s.VerifiedSignInAt).SingleOrDefaultAsync(ct);
+            return UserSession.IsRecentProof(verifiedAt, timeProvider.GetUtcNow());
+        }
+
         /// <summary>
         /// Locks, revalidates the session and authority, applies <paramref name="write"/> and commits, on every attempt.
         /// </summary>
