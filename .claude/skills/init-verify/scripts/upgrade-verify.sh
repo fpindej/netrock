@@ -56,6 +56,7 @@ fi
 # --- Isolation and cleanup -------------------------------------------------------------------
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/upgrade-verify.XXXXXX")
+WORK=$(cd -P "$WORK" && pwd -P)
 chmod 700 "$WORK"
 CONTAINER=''
 RUN_ID=$(openssl rand -hex 16)
@@ -203,7 +204,7 @@ echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate
 for app in "$OLD" "$NEW"; do
     api="$app/src/backend/$NAME.WebApi"
     cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
-    (cd "$app" && run isolated dotnet publish "$api" -c Release -o "$app/probe" --no-self-contained)
+    (cd "$app" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore)
 done
 
 # --- Database --------------------------------------------------------------------------------
@@ -271,7 +272,7 @@ echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens witho
 check_seeder() {
     local app=$1 snapshot=$2
     PGPASSWORD=$pg_password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        -e PGPASSWORD -v "$app/probe:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+        -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
     grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
     grants upgraded | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
