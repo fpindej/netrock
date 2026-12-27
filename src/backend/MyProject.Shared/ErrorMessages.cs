@@ -29,6 +29,9 @@ public static class ErrorMessages
         /// <summary>Choose another verified account eligible for ownership.</summary>
         public static readonly Error NomineeIneligible = new("workspace_nominee_ineligible", "Choose another verified account eligible for ownership.");
 
+        /// <summary>One open diagnostic grant is allowed per operator.</summary>
+        public static readonly Error SupportConflict = new("workspace_support_conflict", "End your existing support access before starting another session.");
+
         /// <summary>The ownership offer or workspace has changed. Reload the directory.</summary>
         public static readonly Error OfferChanged = new("workspace_offer_changed", "The ownership offer or workspace has changed. Reload the directory.");
 

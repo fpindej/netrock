@@ -11,6 +11,7 @@
 	import { formatAuditDateFull, hasPermission, Permissions } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
+	import WorkspaceSupportDialog from './WorkspaceSupportDialog.svelte';
 	import WorkspaceStatusAction from './WorkspaceStatusAction.svelte';
 	import WorkspaceOfferDialog from './WorkspaceOfferDialog.svelte';
 	import type { WorkspaceEntry } from '#lib/types';
@@ -20,6 +21,10 @@
 		hasPermission(data.user, Permissions.Users.View) &&
 			hasPermission(data.user, Permissions.Users.ViewPii)
 	);
+	let support = $state<{ entry: WorkspaceEntry | null; trigger: HTMLElement } | null>(null);
+	function openSupport(event: MouseEvent, entry: WorkspaceEntry | null) {
+		support = { entry, trigger: event.currentTarget as HTMLElement };
+	}
 	let dialog = $state<{
 		entry: WorkspaceEntry | null;
 		withdraw: boolean;
@@ -40,6 +45,9 @@
 			: m.workspace_catalog_single()}
 	>
 		{#snippet actions()}
+			<Button variant="outline" onclick={(e) => openSupport(e, null)}>
+				{m.workspace_support_review()}
+			</Button>
 			{#if data.catalog.multiple && canChoose}
 				<Button onclick={(e) => open(e, null)}>
 					<Plus aria-hidden="true" />{m.workspace_catalog_create()}
@@ -84,6 +92,9 @@
 							aria-label={entry.name + ' · ' + entry.id}
 						>
 							{#if entry.status !== 'Pending'}
+								<Button variant="ghost" onclick={(e) => openSupport(e, entry)}>
+									{m.workspace_support_diagnostics()}
+								</Button>
 								{#key entry.status + entry.name}
 									<WorkspaceStatusAction {entry} />
 								{/key}
@@ -120,4 +131,13 @@
 </div>
 {#if dialog}
 	<WorkspaceOfferDialog {...dialog} actorId={data.user.id} onDismiss={() => (dialog = null)} />
+{/if}
+{#if support}
+	{#key data.user.id}
+		<WorkspaceSupportDialog
+			{...support}
+			actorId={data.user.id}
+			onDismiss={() => (support = null)}
+		/>
+	{/key}
 {/if}

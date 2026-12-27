@@ -1620,3 +1620,129 @@ it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width,
 		}
 	}
 );
+
+async function supportScreen() {
+	route.url = new URL('http://localhost/admin/workspaces');
+	const user = account('operator');
+	user.permissions.push('workspaces.manage');
+	return render(Workspace, {
+		user,
+		catalog: {
+			multiple: true,
+			totalCount: 1,
+			items: [
+				{ id: first, name: 'North Studio', status: 'Active', offerId: null, offerExpiresAt: null }
+			]
+		}
+	});
+}
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('workspace access diagnostics at %i in %s', async (width, locale) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = 'lagoon';
+	root.classList.toggle('dark', width === 320);
+	const screen = await supportScreen();
+	const dialog = page.getByRole('dialog');
+	const expiresAt = new Date(Date.now() + 900000).toISOString();
+	const receipt = { id: roleId, tenantId: first, expiresAt };
+	const summary = {
+		grantId: roleId,
+		tenantId: first,
+		expiresAt,
+		name: 'North Studio',
+		status: 'Active',
+		memberCount: 7,
+		suspendedMemberCount: 1,
+		ownerCount: 1,
+		suspendedOwnerCount: 1,
+		recoverableOwnerCount: 0
+	};
+	get.mockResolvedValueOnce({ data: [], response: new Response() });
+	const diagnostics = screen.getByRole('button', { name: m.workspace_support_diagnostics() });
+	await diagnostics.click();
+	const start = dialog.getByRole('button', { name: m.workspace_support_start() });
+	await expect.element(start).toBeDisabled();
+	await dialog.getByRole('radio', { name: m.workspace_support_recovery() }).click();
+	await capture('workspace-support-start-' + width);
+	post.mockResolvedValueOnce({ data: receipt, response: new Response(null, { status: 201 }) });
+	get.mockResolvedValueOnce({ data: summary, response: new Response() });
+	await start.click();
+	expect(post).toHaveBeenCalledWith(
+		'/api/v1/admin/workspaces/{id}/support',
+		expect.objectContaining({ params: { path: { id: first } }, body: { reason: 'OwnerRecovery' } })
+	);
+	await expect.element(dialog.getByText(m.workspace_support_frozen())).toBeVisible();
+	await expect
+		.element(dialog.getByText(m.workspace_support_frozen_label(), { exact: true }))
+		.toBeVisible();
+	expect(dialog.getByText(m.workspace_catalog_active(), { exact: true }).elements()).toHaveLength(
+		0
+	);
+	await settle();
+	const content = dialog.element();
+	const box = content.getBoundingClientRect();
+	for (const child of content.querySelectorAll('button,dt,dd,p,h3')) {
+		const bounds = child.getBoundingClientRect();
+		expect(bounds.left).toBeGreaterThanOrEqual(box.left);
+		expect(bounds.right).toBeLessThanOrEqual(box.right);
+	}
+	expect(content.scrollWidth - content.clientWidth).toBeLessThanOrEqual(1);
+	const { violations } = await axe.run(content);
+	expect(
+		violations.filter((v) => v.impact === 'critical' || v.impact === 'serious').map((v) => v.id)
+	).toEqual([]);
+	await capture('workspace-support-' + width);
+	// A response for another workspace must never replace the pinned summary.
+	get.mockResolvedValueOnce({
+		data: { ...summary, tenantId: second, name: 'South Studio' },
+		response: new Response()
+	});
+	await dialog.getByRole('button', { name: m.workspace_support_reload() }).click();
+	await expect.element(dialog.getByText(m.workspace_support_failed())).toBeVisible();
+	expect(content.textContent).not.toContain('South Studio');
+	expect(content.textContent).not.toContain(m.workspace_support_frozen());
+	post.mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+	await dialog.getByRole('button', { name: m.workspace_support_exit() }).click();
+	expect(post).toHaveBeenLastCalledWith(
+		'/api/v1/account/workspace-support/{grantId}/exit',
+		expect.objectContaining({ params: { path: { grantId: roleId } } })
+	);
+	await expect.element(diagnostics).toHaveFocus();
+});
+
+it('workspace access requires confirmation to revoke another operator’s grant and never offers their diagnostics', async () => {
+	const screen = await supportScreen();
+	const dialog = page.getByRole('dialog');
+	get.mockResolvedValueOnce({
+		data: [
+			{
+				id: roleId,
+				operatorUserId: memberId,
+				tenantId: first,
+				reason: 'SupportRequest',
+				expiresAt: new Date(Date.now() + 60000).toISOString()
+			}
+		],
+		response: new Response()
+	});
+	await screen.getByRole('button', { name: m.workspace_support_review() }).click();
+	const revoke = dialog.getByRole('button', { name: m.workspace_support_revoke() });
+	await revoke.click();
+	expect(post).not.toHaveBeenCalled();
+	await expect.element(dialog.getByText(m.workspace_support_confirm())).toBeVisible();
+	expect(dialog.getByRole('button', { name: m.workspace_support_view() }).elements()).toHaveLength(
+		0
+	);
+	post.mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+	get.mockResolvedValueOnce({ data: [], response: new Response() });
+	await revoke.click();
+	expect(post).toHaveBeenCalledWith(
+		'/api/v1/admin/workspace-support/{grantId}/revoke',
+		expect.objectContaining({ params: { path: { grantId: roleId } } })
+	);
+	await expect.element(dialog.getByText(m.workspace_support_none())).toBeVisible();
+});

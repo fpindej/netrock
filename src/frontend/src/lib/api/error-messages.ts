@@ -87,6 +87,7 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	workspace_sign_in_required: m.error_workspaceSignInRequired,
 	workspace_nominee_ineligible: m.error_workspaceNomineeIneligible,
 	workspace_offer_changed: m.error_workspaceOfferChanged,
+	workspace_support_conflict: m.workspace_support_busy,
 	workspace_change_busy: m.error_workspaceChangeBusy,
 	workspace_invitation_pending: m.error_workspaceInvitationPending,
 	workspace_member_changed: m.error_workspaceMemberChanged,

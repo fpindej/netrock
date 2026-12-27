@@ -80,6 +80,16 @@ The diagnostic query runs in a read-only transaction. It rechecks the operator, 
 
 Starting, exiting, revoking and reconciling an expired grant each commit with a permanent audit receipt. Exit remains available to the holder after loss of operator status. A different verified operator can revoke a grant following a recent sign-in. The runtime login may update only the three fields that close a grant. Row security prevents reopening or editing a closed grant. Expiration takes effect independently of cleanup and is recorded without an operator as actor, even if a subsequent operator action triggered reconciliation. Startup and the next grant request reconcile outstanding expiry receipts. The general activity feed omits support metadata.
 
+In **Platform → Workspaces**, choose **Diagnostics** beside a workspace and select a reason. **End access** closes the grant immediately. Closing the window leaves the grant open until its deadline. **Review support access** lists current grants and lets a peer revoke them.
+
+| Operation | Route under `/api/v1` | Access |
+| --- | --- | --- |
+| Review active grants | `GET admin/workspace-support` | Eligible operator |
+| Start diagnostics | `POST admin/workspaces/{id}/support` | Recent operator sign-in and fixed reason |
+| Read counts | `GET admin/workspace-support/{grantId}` | Starting session only |
+| Revoke | `POST admin/workspace-support/{grantId}/revoke` | Different operator with recent sign-in |
+| Exit | `POST account/workspace-support/{grantId}/exit` | Any current session of the holder, including after demotion |
+
 ## Recovering a locked account
 
 An administrative lock has a distinct ID matching its permanent audit event. [Upgraded installations](before-you-ship.md) must reconcile older lockouts before serving traffic. Locking, deleting or demoting an operator must leave another confirmed operator with no pending invitation or administrative lock.

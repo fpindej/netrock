@@ -79,3 +79,11 @@ internal record ListAuditEventsContract(List<AuditEventContract> Items, int Tota
 internal record AssistantStatusContract(bool IsAvailable, string? Model);
 internal record AssistantAnswerContract(string Answer, string Model);
 internal record AssistantSettingsContract(bool IsEnabled, string Availability, string? Model, DateTime? UpdatedAt);
+
+// Admin - Workspace support
+internal record WorkspaceSupportReceiptContract(Guid Id, Guid TenantId, DateTime ExpiresAt);
+internal record WorkspaceSupportGrantContract(Guid Id, Guid OperatorUserId, Guid TenantId, string Reason,
+    DateTime StartedAt, DateTime ExpiresAt);
+internal record WorkspaceSupportDiagnosticsContract(Guid GrantId, Guid TenantId, string Name, string Status,
+    DateTime ExpiresAt, int MemberCount, int SuspendedMemberCount, int OwnerCount, int SuspendedOwnerCount,
+    int RecoverableOwnerCount);

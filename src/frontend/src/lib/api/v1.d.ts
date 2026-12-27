@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+	'/api/v1/account/workspace-support/{grantId}/exit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Ends the signed-in account's own support grant.
+		 * @description Works from any current session of the holding account and needs no recent sign-in or operator authority.
+		 *     Another account's grant reads as missing. An already expired grant is recorded as expired.
+		 */
+		post: operations['AccountWorkspaceSupport_ExitWorkspaceSupport'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/authority': {
 		parameters: {
 			query?: never;
@@ -2031,6 +2052,90 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/workspace-support': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists every open support grant, the caller's own and its peers'.
+		 * @description Identifiers, the fixed reason and the deadlines only, never workspace data, earliest deadline first. The
+		 *     caller's own grant is the one whose `operatorUserId` is the caller's user ID.
+		 */
+		get: operations['WorkspaceSupport_ListSupportGrants'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/workspaces/{id}/support': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Starts read-only diagnostic access to one workspace for this session.
+		 * @description The grant is bound to the caller's current session and ends after a fixed lifetime with no extension. An
+		 *     operator holds one open grant at a time. The reason is one of the fixed values, matched case-sensitively.
+		 */
+		post: operations['WorkspaceSupport_StartWorkspaceSupport'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/workspace-support/{grantId}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Reads aggregate diagnostics under the caller's open support grant.
+		 * @description Only the session that started the grant can read it, and every read rechecks the session, operator authority,
+		 *     grant and installation mode. Counts only: no member, role, invitation or audit detail.
+		 */
+		get: operations['WorkspaceSupport_GetWorkspaceSupportDiagnostics'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/workspace-support/{grantId}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Ends another operator's open support grant.
+		 * @description For peer review. The caller's own grant conflicts: the holder uses the account exit endpoint instead. An
+		 *     already expired grant is recorded as expired.
+		 */
+		post: operations['WorkspaceSupport_RevokeWorkspaceSupport'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3568,6 +3673,14 @@ export interface components {
 			expected: components['schemas']['ExpectedWorkspaceRole'];
 			permissions: string[];
 		};
+		/** @description Why the operator needs diagnostic access to one workspace. No free text is accepted. */
+		StartWorkspaceSupportRequest: {
+			/**
+			 * @description Exactly one of `SupportRequest`, `OwnerRecovery`, `SecurityIncident` or `LifecycleReview`,
+			 *     matched case-sensitively.
+			 */
+			reason: string;
+		};
 		/** Format: binary */
 		Stream: string;
 		/** @description Request to disable two-factor authentication for the current user. */
@@ -3926,6 +4039,101 @@ export interface components {
 			roles: components['schemas']['WorkspaceRoleResponse'][];
 			grantablePermissions: string[];
 		};
+		/** @description Aggregate counts only. Never names, identifiers or details of members, roles or invitations. */
+		WorkspaceSupportDiagnosticsResponse: {
+			/**
+			 * Format: uuid
+			 * @description The grant this snapshot was read under.
+			 */
+			grantId: string;
+			/**
+			 * Format: uuid
+			 * @description The workspace.
+			 */
+			tenantId: string;
+			/** @description The workspace display name, as the operator catalog shows it. */
+			name: string;
+			/** @description Lifecycle status: Active or Suspended. */
+			status: string;
+			/**
+			 * Format: date-time
+			 * @description The grant's fixed deadline (UTC, exclusive).
+			 */
+			expiresAt: string;
+			/**
+			 * Format: int32
+			 * @description Every membership, suspended ones included.
+			 */
+			memberCount: number;
+			/**
+			 * Format: int32
+			 * @description Suspended memberships, owners included.
+			 */
+			suspendedMemberCount: number;
+			/**
+			 * Format: int32
+			 * @description Owner memberships, suspended ones included.
+			 */
+			ownerCount: number;
+			/**
+			 * Format: int32
+			 * @description Suspended owner memberships.
+			 */
+			suspendedOwnerCount: number;
+			/**
+			 * Format: int32
+			 * @description Owners who can keep the workspace open. Zero means it is frozen.
+			 */
+			recoverableOwnerCount: number;
+		};
+		/** @description An open grant, for peer review. Compare `operatorUserId` with the caller to find their own. */
+		WorkspaceSupportGrantResponse: {
+			/**
+			 * Format: uuid
+			 * @description The grant.
+			 */
+			id: string;
+			/**
+			 * Format: uuid
+			 * @description The holding operator.
+			 */
+			operatorUserId: string;
+			/**
+			 * Format: uuid
+			 * @description The workspace.
+			 */
+			tenantId: string;
+			/** @description The fixed reason, spelled as the start request accepts it. */
+			reason: string;
+			/**
+			 * Format: date-time
+			 * @description Start (UTC).
+			 */
+			startedAt: string;
+			/**
+			 * Format: date-time
+			 * @description Fixed deadline (UTC, exclusive).
+			 */
+			expiresAt: string;
+		};
+		/** @description Receipt for a started grant. It confers no membership, role or workspace authority. */
+		WorkspaceSupportReceiptResponse: {
+			/**
+			 * Format: uuid
+			 * @description The grant, used only by the support endpoints.
+			 */
+			id: string;
+			/**
+			 * Format: uuid
+			 * @description The workspace the grant reads.
+			 */
+			tenantId: string;
+			/**
+			 * Format: date-time
+			 * @description Fixed deadline (UTC, exclusive). Never extended.
+			 */
+			expiresAt: string;
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -3935,6 +4143,81 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	AccountWorkspaceSupport_ExitWorkspaceSupport: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The caller's grant. No workspace selector or body is accepted. */
+				grantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Grant ended. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unexpected body or workspace selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The session is missing or invalid (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No open grant of this account (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Another change is in progress (workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
 	WorkspaceAccess_GetWorkspaceAccess: {
 		parameters: {
 			query?: never;
@@ -11966,6 +12249,283 @@ export interface operations {
 				};
 			};
 			/** @description Workspace not suspended or concurrent change (workspace_offer_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceSupport_ListSupportGrants: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Open grants by deadline. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceSupportGrantResponse'][];
+				};
+			};
+			/** @description Unexpected workspace selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible platform operator is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceSupport_StartWorkspaceSupport: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StartWorkspaceSupportRequest'];
+			};
+		};
+		responses: {
+			/** @description Grant started. The receipt confers no workspace authority. */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceSupportReceiptResponse'];
+				};
+			};
+			/** @description Invalid reason, body or selector (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An open grant is already held or concurrent change (workspace_support_conflict, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceSupport_GetWorkspaceSupportDiagnostics: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				grantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Current aggregate state of the grant's workspace. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceSupportDiagnosticsResponse'];
+				};
+			};
+			/** @description Unexpected workspace selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible platform operator is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No open grant of this session, or workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceSupport_RevokeWorkspaceSupport: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				grantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Grant ended. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unexpected body or selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No open grant (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The caller's own grant or concurrent change (workspace_support_conflict, workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;

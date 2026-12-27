@@ -11,6 +11,9 @@ export type PendingWorkspaceInvitation =
 	components['schemas']['PendingWorkspaceInvitationResponse'];
 export type WorkspaceMembers = components['schemas']['WorkspaceMembersResponse'];
 export type WorkspaceCatalog = components['schemas']['WorkspaceCatalogResponse'];
+export type WorkspaceSupportGrant = components['schemas']['WorkspaceSupportGrantResponse'];
+export type WorkspaceDiagnosticSummary =
+	components['schemas']['WorkspaceSupportDiagnosticsResponse'];
 export type WorkspaceEntry = components['schemas']['WorkspaceEntryResponse'];
 export type WorkspaceMember = components['schemas']['WorkspaceMemberResponse'];
 export type WorkspaceAssistantPolicy = components['schemas']['AssistantWorkspacePolicyResponse'];

@@ -28,8 +28,8 @@ For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an
 | Kind | Use for | Required protection |
 | --- | --- | --- |
 | `Public` | Login, refresh, registration, OAuth exchanges, health and non-production API docs | No authorization requirement. On a controller with plain `[Authorize]`, also declare `[AllowAnonymous]` on the public action. Credential exchanges still verify their inputs. |
-| `Account` | The caller's sessions, security settings and account deletion | Authentication and ownership checks. No role permission. |
-| `Platform` | Jobs, audit, OAuth provider configuration and shared assistant settings | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
+| `Account` | The caller's sessions, security settings, account deletion and exit from a support grant | Authentication and ownership checks. No role permission. |
+| `Platform` | Jobs, audit, OAuth provider configuration, shared assistant settings and [operator diagnostics](tenant-boundaries.md#operator-diagnostics) | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
 | `Legacy` | Single-installation operations that still combine authority, including user and role administration, profile responses with grants, assistant chats and connection tests | Default authentication scheme plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
 | `Workspace` | Operations in one workspace, under `api/v1/t/{tenantId:workspaceId}` | Default authentication scheme, then plain `[Authorize]` for any active member or `[RequireWorkspacePermission]` with an allowlisted workspace grant. No roles, schemes, global permissions or other policies. Only this kind may use the prefix, a `tenantId` or `workspaceId` parameter or a workspace requirement. |
 
