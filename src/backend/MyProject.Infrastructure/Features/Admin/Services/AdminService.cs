@@ -298,6 +298,23 @@ internal class AdminService(
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
+            try
+            {
+                await AttemptRemovalAsync();
+            }
+            catch (Exception exception) when (!commitAttempted && PlatformOperatorGuard.IsLockTimeout(exception))
+            {
+                // Rolled back, so the request may be repeated. Once a commit was attempted, only the
+                // retry's check of the assignment may decide the outcome, so the strategy retries instead.
+                dbContext.ChangeTracker.Clear();
+                logger.LogWarning("Removing role '{RoleId}' from user '{TargetUserId}' timed out waiting for a lock",
+                    roleId, userId);
+                removalResult = Result.Failure(ErrorMessages.Admin.AccountChangeBusy, ErrorType.Conflict);
+            }
+        });
+
+        async Task AttemptRemovalAsync()
+        {
             if (isRetry)
             {
                 // A failed attempt leaves the change tracker dirty (Identity rotated the
@@ -382,7 +399,7 @@ internal class AdminService(
             // Not cancellable: a commit cancelled by a client disconnect can still be saved, which would
             // skip the audit event and everything after it
             await transaction.CommitAsync(CancellationToken.None);
-        });
+        }
 
         if (removalResult.IsFailure)
         {
@@ -436,6 +453,21 @@ internal class AdminService(
         try
         {
             lockResult = await strategy.ExecuteAsync(async () =>
+            {
+                try
+                {
+                    return await AttemptLockChangeAsync();
+                }
+                catch (Exception exception) when (changedUser is null && PlatformOperatorGuard.IsLockTimeout(exception))
+                {
+                    // Rolled back, so the request may be repeated. Once a commit was attempted, only the
+                    // retry's receipt check may decide the outcome, so the strategy retries instead.
+                    logger.LogWarning("Changing the lock of user '{TargetUserId}' timed out waiting for a lock", userId);
+                    return Result.Failure(ErrorMessages.Admin.AccountChangeBusy, ErrorType.Conflict);
+                }
+            });
+
+            async Task<Result> AttemptLockChangeAsync()
             {
                 dbContext.ChangeTracker.Clear();
                 var token = changedUser is null ? cancellationToken : CancellationToken.None;
@@ -530,7 +562,7 @@ internal class AdminService(
                 changedUser = user;
                 await transaction.CommitAsync(CancellationToken.None);
                 return Result.Success();
-            });
+            }
         }
         catch (Exception) when (changedUser is not null)
         {

@@ -91,6 +91,8 @@ public static class ErrorMessages
         public static readonly Error LastPlatformOperatorCannotDelete = new("user_last_superuser_cannot_delete", "Cannot delete your account while you are the last superuser.");
         /// <summary>Self-deletion was refused because the account owns a workspace; ownership must be transferred first.</summary>
         public static readonly Error WorkspaceOwnerCannotDelete = new("user_workspace_owner_cannot_delete", "Cannot delete your account while you own a workspace. Transfer ownership first.");
+        /// <summary>Self-deletion gave up waiting for another account change to finish. Nothing was changed; retrying is safe.</summary>
+        public static readonly Error DeleteBusy = new("user_delete_busy", "Another account change is in progress. Please try again.");
     }
 
     /// <summary>
@@ -124,6 +126,11 @@ public static class ErrorMessages
         public static readonly Error LastPlatformOperatorCannotDelete = new("admin_last_superuser_cannot_delete", "Cannot delete this user - they are the last superuser.");
         /// <summary>Locking the user would leave no eligible platform operator able to sign in.</summary>
         public static readonly Error LastPlatformOperatorCannotLock = new("admin_last_platform_operator_cannot_lock", "Locking this account would leave no eligible platform operator.");
+        /// <summary>
+        /// Deleting, locking or unlocking a user, or removing a role, gave up waiting for another account change to finish.
+        /// Nothing was changed; retrying is safe.
+        /// </summary>
+        public static readonly Error AccountChangeBusy = new("admin_account_change_busy", "Another account change is in progress. Please try again.");
         /// <summary>Deletion was refused because the user owns a workspace; ownership must be transferred first.</summary>
         public static readonly Error WorkspaceOwnerCannotDelete = new("admin_workspace_owner_cannot_delete", "Cannot delete this user while they own a workspace. Ownership must be transferred first.");
         public static readonly Error TwoFactorNotEnabled = new("admin_two_factor_not_enabled", "Two-factor authentication is not enabled for this user.");

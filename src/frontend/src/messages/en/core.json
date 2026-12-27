@@ -89,6 +89,7 @@
 	"error_validationFailed": "Some of the submitted information is not valid. Please check it and try again.",
 	"error_insufficientPermissions": "You do not have the required permissions for this action.",
 	"error_notFound": "The requested item was not found.",
+	"error_accountChangeBusy": "Another account change is in progress. Try again in a few seconds.",
 	"error_userNotFound": "User not found.",
 	"error_requestTooLarge": "The request is too large.",
 	"error_internal": "Something went wrong on our side. Please try again later.",

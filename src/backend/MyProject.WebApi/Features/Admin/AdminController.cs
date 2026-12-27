@@ -191,6 +191,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
+    /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
     [RequestScope(RequestScopeKind.Legacy)]
     [HttpDelete("users/{id:guid}/roles/{role:roleName}")]
     [RequirePermission(AppPermissions.Users.AssignRoles)]
@@ -200,6 +201,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> RemoveRole(Guid id, string role, CancellationToken cancellationToken)
     {
         var callerUserId = userContext.AuthenticatedUserId;
@@ -267,6 +269,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found) or no role has this ID (admin_role_not_found)</response>
+    /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
     [RequestScope(RequestScopeKind.Legacy)]
     [HttpDelete("users/{id:guid}/role-assignments/{roleId:guid}")]
     [RequirePermission(AppPermissions.Users.AssignRoles)]
@@ -276,6 +279,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> RemoveRoleById(Guid id, Guid roleId, CancellationToken cancellationToken)
     {
         var callerUserId = userContext.AuthenticatedUserId;
@@ -302,6 +306,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
+    /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
     [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("users/{id:guid}/lock")]
     [RequirePermission(AppPermissions.Users.Manage)]
@@ -311,6 +316,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> LockUser(Guid id, CancellationToken cancellationToken)
     {
         var callerUserId = userContext.AuthenticatedUserId;
@@ -337,6 +343,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
+    /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
     [RequestScope(RequestScopeKind.Legacy)]
     [HttpPost("users/{id:guid}/unlock")]
     [RequirePermission(AppPermissions.Users.Manage)]
@@ -346,6 +353,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> UnlockUser(Guid id, CancellationToken cancellationToken)
     {
         var callerUserId = userContext.AuthenticatedUserId;
@@ -373,6 +381,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
+    /// <response code="409">Another account change is in progress. Try again (admin_account_change_busy).</response>
     [RequestScope(RequestScopeKind.Legacy)]
     [HttpDelete("users/{id:guid}")]
     [RequirePermission(AppPermissions.Users.Manage)]
@@ -382,6 +391,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteUser(Guid id, CancellationToken cancellationToken)
     {
         var callerUserId = userContext.AuthenticatedUserId;

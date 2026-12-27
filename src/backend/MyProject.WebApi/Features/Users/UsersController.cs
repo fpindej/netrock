@@ -171,12 +171,14 @@ public class UsersController(IUserService userService, IAuditService auditServic
     /// <response code="204">Account successfully deleted</response>
     /// <response code="400">If validation fails (validation_failed), the account no longer exists (user_not_found), the password is wrong (user_delete_invalid_password), deleting the account would leave no platform operator (user_last_superuser_cannot_delete), the account owns a workspace and must transfer ownership first (user_workspace_owner_cannot_delete), or the deletion failed (user_delete_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated, or user_not_authenticated when the session carries no user ID)</response>
+    /// <response code="409">Another account change is in progress. Try again (user_delete_busy).</response>
     [RequestScope(RequestScopeKind.Account)]
     [HttpDelete("me")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult> DeleteAccount(
         [FromBody] DeleteAccountRequest request,
         CancellationToken cancellationToken)

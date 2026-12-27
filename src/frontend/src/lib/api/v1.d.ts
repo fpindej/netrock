@@ -2985,6 +2985,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description Another account change is in progress. Try again (user_delete_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -5754,6 +5763,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description Another account change is in progress. Try again (admin_account_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -5952,6 +5970,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description Another account change is in progress. Try again (admin_account_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -6088,6 +6115,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description Another account change is in progress. Try again (admin_account_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -6154,6 +6190,15 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
+			/** @description Another account change is in progress. Try again (admin_account_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
 			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
 			429: {
 				headers: {
@@ -6213,6 +6258,15 @@ export interface operations {
 			};
 			/** @description If no user has this ID (admin_user_not_found) */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Another account change is in progress. Try again (admin_account_change_busy). */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
