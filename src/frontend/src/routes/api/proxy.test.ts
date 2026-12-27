@@ -534,6 +534,25 @@ describe('API proxy - URL construction and cookie auth paths', () => {
 		expect(getProxiedRequest(event).url).toBe('http://backend:8080/api/users/123');
 	});
 
+	it('keeps decoded punctuation inside the route segment and forwards only the original query', async () => {
+		const event = mockProxyEvent({ path: 'example/%C4%8D%C3%A1st%3F%23100%25', search: '?page=1' });
+		await fallback({ ...event, params: { path: 'example/část?#100%' } });
+		const request = getProxiedRequest(event);
+		expect(request.url).toBe('http://backend:8080/api/example/%C4%8D%C3%A1st%3F%23100%25?page=1');
+		expect(request.redirect).toBe('error');
+	});
+
+	it.each(['.', '..', 'a/../b', 'a\\b', 'a%2Fb', 'a%5Cb'])(
+		'rejects ambiguous API segments before forwarding (case %#)',
+		async (path) => {
+			const event = mockProxyEvent({ path });
+			const response = await fallback(event);
+			expect(response.status).toBe(400);
+			expect(response.headers.get('content-type')).toBe('application/problem+json');
+			expect(event.fetch).not.toHaveBeenCalled();
+		}
+	);
+
 	it('forwards query parameters from original request', async () => {
 		const event = mockProxyEvent({ path: 'users', search: '?page=2&size=10' });
 
