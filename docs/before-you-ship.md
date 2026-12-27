@@ -81,11 +81,11 @@ Set `Email__Enabled=true` (it is `false` in `appsettings.json`) and configure a 
 
 Point the API at any S3-compatible provider (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2) with `FileStorage__Endpoint`, `FileStorage__AccessKey`, `FileStorage__SecretKey`, `FileStorage__BucketName`, `FileStorage__Region` (if needed) and `FileStorage__UseSSL=true`. Use the `/manage-file-storage` skill for provider-specific values (such as `Region=auto` on R2) or to remove file storage.
 
-Use an absolute HTTPS endpoint without embedded credentials. With `FileStorage__UseSSL=true` the API now refuses an HTTP endpoint at startup. The flag alone cannot upgrade the URL. Local Aspire runs use HTTP with the flag off.
+For all deployments, including standalone containers, supply an absolute HTTPS URL without embedded credentials. A hostname alone fails validation. With `FileStorage__UseSSL=true` the API rejects HTTP endpoints at startup. The flag alone cannot upgrade the URL. Local Aspire runs use HTTP with the flag off.
 
 #### Upgrading an Aspire deployment
 
-The published manifest now expects external storage. Before switching, preserve the current volume, copy any existing files to the target private bucket and verify avatar reads with the new credentials. Retain the old volume until rollback is no longer needed. Local runs still start RustFS and use the same named volume.
+The published manifest expects external storage. Before switching, preserve the current volume, copy any existing files to the target private bucket and verify avatar reads with the new credentials. Retain the old volume until rollback is no longer needed. Local runs still start RustFS and use the same named volume.
 
 | Manifest input | Where it goes |
 |---|---|
@@ -93,7 +93,9 @@ The published manifest now expects external storage. Before switching, preserve 
 | `storage-access-key`, `storage-secret-key` | API credentials supplied through your deployment secret store |
 | `api-url` | Frontend server's `API_URL`. Use the API's reachable origin without a trailing slash. |
 
-Set `FileStorage__Region` separately when your provider requires it. Configure [proxy trust](#proxy-trust) before cutover. The manifest now leaves [automatic header forwarding](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer#forward-the-scheme-for-linux-and-non-iis-reverse-proxies) off so the API processes forwarded headers only through its configured middleware. Keep `ASPNETCORE_FORWARDEDHEADERS_ENABLED` unset. Confirm the application sees the expected client address and scheme through the deployed proxy.
+If your provider requires a region, add `FileStorage__Region` to the API service environment in your deployment configuration or in the AppHost publish branch.
+
+Before cutover, [trust the frontend proxy](#proxy-trust) by address or dedicated network. Otherwise clients can share one rate limit because the API sees the proxy address. The manifest leaves [automatic header forwarding](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer#forward-the-scheme-for-linux-and-non-iis-reverse-proxies) off so the API processes forwarded headers only through its configured middleware. Keep `ASPNETCORE_FORWARDEDHEADERS_ENABLED` unset. Confirm the application sees the expected client address and scheme through the deployed proxy.
 
 <details>
 <summary>AWS S3 checksums</summary>
