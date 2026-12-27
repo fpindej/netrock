@@ -456,8 +456,13 @@ internal sealed class JobManagementService(
         var monitoringApi = jobStorage.GetMonitoringApi();
         var history = new List<JobExecutionOutput>();
 
+        // Every recurring definition shares a dispatcher. Only its argument identifies the schedule.
+        bool Matches(Job? execution) =>
+            job.Job is { } definition && execution is { Args: [string id] } &&
+            execution.Type == definition.Type && execution.Method == definition.Method && id == job.Id;
+
         var succeededJobs = monitoringApi.SucceededJobs(0, 20);
-        foreach (var succeeded in succeededJobs.Where(s => s.Value.Job?.Type == job.Job?.Type))
+        foreach (var succeeded in succeededJobs.Where(s => Matches(s.Value.Job)))
         {
             history.Add(new JobExecutionOutput(
                 JobId: succeeded.Key,
@@ -473,7 +478,7 @@ internal sealed class JobManagementService(
         }
 
         var failedJobs = monitoringApi.FailedJobs(0, 20);
-        foreach (var failed in failedJobs.Where(f => f.Value.Job?.Type == job.Job?.Type))
+        foreach (var failed in failedJobs.Where(f => Matches(f.Value.Job)))
         {
             history.Add(new JobExecutionOutput(
                 JobId: failed.Key,

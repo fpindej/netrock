@@ -36,6 +36,7 @@ public sealed class JobRunOutcomePostgresTests : IAsyncLifetime
     private readonly TestMeterFactory _meterFactory = new();
     private readonly MyProjectDbContext _dbContext = TestDbContextFactory.Create();
     private readonly SwitchableJob _job;
+    private readonly SwitchableJob _other = new($"other-{Guid.NewGuid():N}");
     private readonly ServiceProvider _provider;
     private PostgreSqlStorage? _storage;
 
@@ -48,7 +49,9 @@ public sealed class JobRunOutcomePostgresTests : IAsyncLifetime
             .AddSingleton<IMeterFactory>(_meterFactory)
             .AddSingleton<JobMetrics>()
             .AddScoped<IRecurringJobDefinition>(_ => _job)
+            .AddScoped<IRecurringJobDefinition>(_ => _other)
             .BuildServiceProvider();
+        Dispatchers[_other.JobId] = _provider;
         Dispatchers[_jobId] = _provider;
     }
 
@@ -59,6 +62,7 @@ public sealed class JobRunOutcomePostgresTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         Dispatchers.TryRemove(_jobId, out _);
+        Dispatchers.TryRemove(_other.JobId, out _);
         await _provider.DisposeAsync();
         await _dbContext.DisposeAsync();
         _meterFactory.Dispose();
@@ -135,6 +139,37 @@ public sealed class JobRunOutcomePostgresTests : IAsyncLifetime
         await AssertOutcomeAsync(JobRunOutcome.Failed, lastStatus: "Failed");
     }
 
+    [PostgresFact]
+    public async Task History_SharedDispatcher_ExcludesOtherJobsSuccessesAndFailures()
+    {
+        RegisterJob();
+        TriggerRun();
+        await WorkUntilAsync(SucceededState.StateName);
+        var expected = ReadJob().LastJobId;
+
+        var manager = new RecurringJobManager(Storage);
+        var otherId = _other.JobId;
+        manager.AddOrUpdate(otherId, () => DispatchAsync(otherId), JobManagementService.NeverCron);
+        manager.Trigger(otherId);
+        await WorkUntilAsync(SucceededState.StateName, otherId);
+
+        _other.Fails = true;
+        manager.Trigger(otherId);
+        using (var connection = Storage.GetConnection())
+        {
+            connection.SetJobParameter(ReadJob(otherId).LastJobId, "RetryCount",
+                AutomaticRetryAttribute.DefaultRetryAttempts.ToString(CultureInfo.InvariantCulture));
+        }
+
+        await WorkUntilAsync(FailedState.StateName, otherId);
+        var detail = await CreateService().GetRecurringJobDetailAsync(_jobId);
+        Assert.True(detail.IsSuccess);
+        Assert.Equal(expected, Assert.Single(detail.Value.ExecutionHistory).JobId);
+        var other = await CreateService().GetRecurringJobDetailAsync(otherId);
+        Assert.True(other.IsSuccess);
+        Assert.Equal(["Failed", "Succeeded"], other.Value.ExecutionHistory.Select(entry => entry.Status));
+    }
+
     /// <summary>
     /// Stands in for <see cref="ApplicationBuilderExtensions.ExecuteJobAsync"/>, whose service provider is set once per
     /// process at startup. Public and static because Hangfire stores and invokes the method by name.
@@ -161,31 +196,29 @@ public sealed class JobRunOutcomePostgresTests : IAsyncLifetime
 
     private void EnqueueRetry() => Assert.True(new BackgroundJobClient(Storage).Requeue(ReadJob().LastJobId));
 
-    private RecurringJobDto ReadJob()
+    private RecurringJobDto ReadJob(string? id = null)
     {
         using var connection = Storage.GetConnection();
-        return Assert.Single(connection.GetRecurringJobs());
+        return Assert.Single(connection.GetRecurringJobs(), job => job.Id == (id ?? _jobId));
     }
 
     /// <summary>
     /// Runs a Hangfire server only until the latest run reaches <paramref name="state"/>, so no retry starts while a
     /// test asserts (the default retry delay is at least 15 seconds).
     /// </summary>
-    private async Task WorkUntilAsync(string state)
+    private async Task WorkUntilAsync(string state, string? id = null)
     {
         using var server = new BackgroundJobServer(new BackgroundJobServerOptions { WorkerCount = 1 }, Storage);
         var waited = Stopwatch.StartNew();
-        while (ReadJob().LastJobState != state)
+        while (ReadJob(id).LastJobState != state)
         {
             Assert.True(waited.Elapsed < TimeSpan.FromSeconds(30), $"The run never reached '{state}'.");
             await Task.Delay(TimeSpan.FromMilliseconds(50));
         }
     }
 
-    /// <summary>Asserts that the list and the detail report the same outcome next to the unchanged status.</summary>
-    private async Task<RecurringJobOutput> AssertOutcomeAsync(JobRunOutcome expected, string? lastStatus)
-    {
-        var sut = new JobManagementService(
+    private JobManagementService CreateService() =>
+        new(
             NullLogger<JobManagementService>.Instance,
             _dbContext,
             new RecurringJobManager(Storage),
@@ -195,6 +228,10 @@ public sealed class JobRunOutcomePostgresTests : IAsyncLifetime
             new JobMutationLock(connectionString: null),
             TimeProvider.System);
 
+    /// <summary>Asserts that the list and the detail report the same outcome next to the unchanged status.</summary>
+    private async Task<RecurringJobOutput> AssertOutcomeAsync(JobRunOutcome expected, string? lastStatus)
+    {
+        var sut = CreateService();
         var listed = Assert.Single(await sut.GetRecurringJobsAsync());
         var detail = await sut.GetRecurringJobDetailAsync(_jobId);
 
