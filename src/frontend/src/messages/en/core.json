@@ -130,6 +130,7 @@
 	"error_validationFailed": "Some of the submitted information is not valid. Please check it and try again.",
 	"error_insufficientPermissions": "You do not have the required permissions for this action.",
 	"error_notFound": "The requested item was not found.",
+	"error_workspaceMemberChanged": "Membership changed. Reload the member list before editing.",
 	"error_workspaceRoleChanged": "This role has changed. Reload the roles before editing it again.",
 	"error_workspaceInvalidRole": "Check the role name and choose only available workspace permissions.",
 	"error_workspaceSignInRequired": "Sign in again with your password to change workspace ownership.",

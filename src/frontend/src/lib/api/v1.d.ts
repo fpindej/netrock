@@ -75,6 +75,74 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/members': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists members and their local role assignments. */
+		get: operations['WorkspaceMembers_ListWorkspaceMembers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/members/{membershipId}/roles': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Replaces one member's workspace roles. */
+		put: operations['WorkspaceMembers_SetMemberRoles'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/members/{membershipId}/suspension': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Suspends or restores access to this workspace only. */
+		put: operations['WorkspaceMembers_SetMemberSuspension'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/members/{membershipId}/remove': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Removes a membership without deleting the account. */
+		post: operations['WorkspaceMembers_RemoveWorkspaceMember'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/roles': {
 		parameters: {
 			query?: never;
@@ -2349,6 +2417,11 @@ export interface components {
 			/** @description Optional reason for disabling two-factor authentication. */
 			reason?: null | string;
 		};
+		/** @description Previously displayed target state, used to reject stale changes. */
+		ExpectedWorkspaceMember: {
+			roleIds: string[];
+			isSuspended: boolean;
+		};
 		/** @description Original role values used for optimistic concurrency. Neither field grants authority. */
 		ExpectedWorkspaceRole: {
 			name: string;
@@ -2756,6 +2829,12 @@ export interface components {
 			 */
 			id: string;
 		};
+		/** @description Remove an ordinary membership while preserving the account. */
+		RemoveWorkspaceMemberRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			expected: components['schemas']['ExpectedWorkspaceMember'];
+		};
 		/** @description A private conversation title. */
 		RenameConversationRequest: {
 			/** @description One to one hundred printable characters. */
@@ -2995,6 +3074,20 @@ export interface components {
 			 * @description The selected revision to replace. Pass an empty GUID for a new key.
 			 */
 			revision: string;
+		};
+		/** @description Replace all local roles. An empty list clears assignments. */
+		SetMemberRolesRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			expected: components['schemas']['ExpectedWorkspaceMember'];
+			roleIds: string[];
+		};
+		/** @description Set workspace access without locking or unlocking an account. */
+		SetMemberSuspensionRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			expected: components['schemas']['ExpectedWorkspaceMember'];
+			suspended: boolean;
 		};
 		/** @description Request to set an initial password on a passwordless OAuth-created account. */
 		SetPasswordRequest: {
@@ -3293,6 +3386,30 @@ export interface components {
 			/** Format: date-time */
 			offerExpiresAt: null | string;
 		};
+		/** @description Local membership details. Only a confirmed contact address can be shown. */
+		WorkspaceMemberResponse: {
+			/** Format: uuid */
+			membershipId: string;
+			email: null | string;
+			isOwner: boolean;
+			isSuspended: boolean;
+			roleIds: string[];
+			canManage: boolean;
+		};
+		/** @description Page bound to the workspace and the viewing owner's current membership. */
+		WorkspaceMembersResponse: {
+			/** Format: uuid */
+			tenantId: string;
+			/** Format: uuid */
+			membershipId: string;
+			/** Format: int32 */
+			totalCount: number;
+			/** Format: int32 */
+			pageNumber: number;
+			/** Format: int32 */
+			pageSize: number;
+			items: components['schemas']['WorkspaceMemberResponse'][];
+		};
 		/** @description Identifier of the role created in the routed workspace. */
 		WorkspaceRoleCreatedResponse: {
 			/** Format: uuid */
@@ -3517,6 +3634,315 @@ export interface operations {
 				};
 			};
 			/** @description Another change is in progress (workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceMembers_ListWorkspaceMembers: {
+		parameters: {
+			query?: {
+				/** @description The page number to retrieve (1-based). */
+				pageNumber?: number;
+				/** @description The number of items per page (maximum 100). */
+				pageSize?: number;
+			};
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description A stable page of memberships. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceMembersResponse'];
+				};
+			};
+			/** @description Invalid pagination or selector (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace ownership is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceMembers_SetMemberRoles: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				membershipId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetMemberRolesRequest'];
+			};
+		};
+		responses: {
+			/** @description The member has exactly the requested roles. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid roles or request (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only an owner can edit ordinary members (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or member unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Concurrent change (workspace_member_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceMembers_SetMemberSuspension: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				membershipId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SetMemberSuspensionRequest'];
+			};
+		};
+		responses: {
+			/** @description The requested suspension state is in effect. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid request (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only an owner can edit ordinary members (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or member unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Concurrent change (workspace_member_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceMembers_RemoveWorkspaceMember: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				membershipId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RemoveWorkspaceMemberRequest'];
+			};
+		};
+		responses: {
+			/** @description Membership and local assignments removed. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid request (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only an owner can remove ordinary members (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or member unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Concurrent change (workspace_member_changed, workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;

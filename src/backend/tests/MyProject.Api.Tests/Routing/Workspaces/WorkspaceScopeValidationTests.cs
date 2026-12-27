@@ -139,9 +139,13 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
         const string prefix = "api/v1/t/{tenantId:workspaceId}/";
         Assert.Equal([
             "GET " + prefix + "authority",
+            "GET " + prefix + "members",
             "GET " + prefix + "roles",
+            "POST " + prefix + "members/{membershipId:guid}/remove",
             "POST " + prefix + "roles",
             "POST " + prefix + "roles/{roleId:guid}/delete",
+            "PUT " + prefix + "members/{membershipId:guid}/roles",
+            "PUT " + prefix + "members/{membershipId:guid}/suspension",
             "PUT " + prefix + "name",
             "PUT " + prefix + "roles/{roleId:guid}/name",
             "PUT " + prefix + "roles/{roleId:guid}/permissions"
