@@ -37,6 +37,9 @@ export const Permissions = {
 		Tools: 'assistant.tools',
 		Actions: 'assistant.actions'
 	},
+	Workspaces: {
+		Manage: 'workspaces.manage'
+	},
 	PlatformOperators: {
 		Recover: 'platform_operators.recover'
 	},

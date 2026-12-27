@@ -484,8 +484,10 @@ new_catalog=$(git -C "$REPO" rev-parse "$TO_SHA:$PERMISSIONS")
 cp "$R/catalog-before.txt" "$WORK/expected"
 if [ "$old_catalog" != "$new_catalog" ]; then
     case "$old_catalog:$new_catalog" in
-        f465c22603316fd3c8ca72048252f8c5ed17eeed:272f143d5e17b6af013b12802c9149cba409993b)
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:0f9bdd76c37e2041fbfdd3e033b392d3df8515f3)
             echo 'permission Platform platform_operators.recover' >>"$WORK/expected"
+            echo 'permission Platform workspaces.manage' >>"$WORK/expected"
+            echo 'reviewed: platform wildcard gains operator directory management without membership (#827)'
             echo 'reviewed: platform wildcard gains peer recovery, subject to live operator checks (#600)'
             ;;
         *) fail 'unreviewed permission catalog change: audit effective access, including wildcard roles' ;;

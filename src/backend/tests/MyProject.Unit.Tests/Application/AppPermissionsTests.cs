@@ -119,6 +119,7 @@ public class AppPermissionsTests
     [InlineData("Audit", RoleScope.Platform)]
     [InlineData("Assistant", RoleScope.Tenant)]
     [InlineData("AssistantSettings", RoleScope.Platform)]
+    [InlineData("Workspaces", RoleScope.Platform)]
     [InlineData("PlatformOperators", RoleScope.Platform)]
     public void PermissionClass_ShouldDeclareExpectedScope(string category, RoleScope expected)
     {
@@ -139,7 +140,8 @@ public class AppPermissionsTests
                 AppPermissions.Audit.View,
                 AppPermissions.Jobs.Manage, AppPermissions.Jobs.View,
                 AppPermissions.OAuthProviders.Manage, AppPermissions.OAuthProviders.View,
-                AppPermissions.PlatformOperators.Recover
+                AppPermissions.PlatformOperators.Recover,
+                AppPermissions.Workspaces.Manage
             },
             AppPermissions.Platform.Order(StringComparer.Ordinal));
     }

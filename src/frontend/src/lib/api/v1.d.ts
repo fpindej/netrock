@@ -1637,6 +1637,58 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/workspaces': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists workspace names, states and outstanding offer IDs. */
+		get: operations['WorkspaceProvisioning_ListWorkspaces'];
+		put?: never;
+		/** Creates a pending workspace with an offer for a verified first owner. */
+		post: operations['WorkspaceProvisioning_CreateWorkspace'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/workspaces/{id}/owner-offers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Nominates a first or replacement owner. */
+		post: operations['WorkspaceProvisioning_IssueOwnerOffer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/workspaces/{id}/owner-offers/cancel': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Withdraws an exact offer without activating or deleting the workspace. */
+		post: operations['WorkspaceProvisioning_CancelOwnerOffer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2216,6 +2268,11 @@ export interface components {
 			/** @description The approval token from the proposal. */
 			approvalToken?: string;
 		};
+		/** @description Withdraw just the nomination the operator saw. */
+		CancelOwnerOfferRequest: {
+			/** Format: uuid */
+			expectedOfferId: string;
+		};
 		/** @description Represents a request to change the current user's password. */
 		ChangePasswordRequest: {
 			/** @description The user's current password for verification. */
@@ -2254,6 +2311,12 @@ export interface components {
 			firstName?: null | string;
 			/** @description An optional last name for the new user. */
 			lastName?: null | string;
+		};
+		/** @description Initial nomination of a verified account for a new workspace. */
+		CreateWorkspaceRequest: {
+			name: string;
+			/** Format: uuid */
+			nomineeUserId: string;
 		};
 		/** @description New workspace role with explicit grants and no assigned members. */
 		CreateWorkspaceRoleRequest: {
@@ -2347,6 +2410,13 @@ export interface components {
 		};
 		/** Format: binary */
 		IFormFile: string;
+		/** @description Explicitly supply null if no offer is outstanding, or the ID of the offer to replace. */
+		IssueOwnerOfferRequest: {
+			/** Format: uuid */
+			nomineeUserId: string;
+			/** Format: uuid */
+			expectedOfferId: null | string;
+		};
 		/** @description Represents a single job execution history entry. */
 		JobExecutionResponse: {
 			/** @description The background job identifier for this execution. */
@@ -2487,6 +2557,13 @@ export interface components {
 			 * @description The number of users whose only sign-in method is the provider.
 			 */
 			count: number;
+		};
+		/** @description Receipt for a pending nomination. Neither party has been given workspace access. */
+		OwnerOfferReceiptResponse: {
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			offerId: string;
 		};
 		/** @description A pending nomination. Accepting is a separate, authenticated operation. */
 		OwnershipOfferResponse: {
@@ -3188,6 +3265,13 @@ export interface components {
 			/** @description Sorted effective workspace grants. Excludes global permissions. */
 			permissions: string[];
 		};
+		/** @description Current mode and the requested slice of the directory. */
+		WorkspaceCatalogResponse: {
+			multiple: boolean;
+			/** Format: int32 */
+			totalCount: number;
+			items: components['schemas']['WorkspaceEntryResponse'][];
+		};
 		/** @description A destination in the signed-in account's workspace picker. */
 		WorkspaceDestinationResponse: {
 			/**
@@ -3197,6 +3281,17 @@ export interface components {
 			tenantId: string;
 			/** @description Display name. May be shared by multiple workspaces. */
 			name: string;
+		};
+		/** @description Operational metadata only. An expired offer still has an ID for safe replacement. */
+		WorkspaceEntryResponse: {
+			/** Format: uuid */
+			id: string;
+			name: string;
+			status: string;
+			/** Format: uuid */
+			offerId: null | string;
+			/** Format: date-time */
+			offerExpiresAt: null | string;
 		};
 		/** @description Identifier of the role created in the routed workspace. */
 		WorkspaceRoleCreatedResponse: {
@@ -9158,6 +9253,312 @@ export interface operations {
 				};
 			};
 			/** @description Another account change is in progress. Try again (admin_account_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceProvisioning_ListWorkspaces: {
+		parameters: {
+			query?: {
+				/** @description The page number to retrieve (1-based). */
+				pageNumber?: number;
+				/** @description The number of items per page (maximum 100). */
+				pageSize?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Operational metadata in stable name and ID order. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceCatalogResponse'];
+				};
+			};
+			/** @description Invalid pagination or conflicting selector (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible platform operator is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The directory is unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceProvisioning_CreateWorkspace: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreateWorkspaceRequest'];
+			};
+		};
+		responses: {
+			/** @description Awaiting the nominee's acceptance. */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OwnerOfferReceiptResponse'];
+				};
+			};
+			/** @description Invalid request or nominee (bad_request, validation_failed, workspace_nominee_ineligible). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Additional workspaces are disabled (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Concurrent change (workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceProvisioning_IssueOwnerOffer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['IssueOwnerOfferRequest'];
+			};
+		};
+		responses: {
+			/** @description A new offer is awaiting acceptance. */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OwnerOfferReceiptResponse'];
+				};
+			};
+			/** @description Invalid request or nominee (bad_request, validation_failed, workspace_nominee_ineligible). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Stale offer, existing owner or concurrent change (workspace_offer_changed, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceProvisioning_CancelOwnerOffer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CancelOwnerOfferRequest'];
+			};
+		};
+		responses: {
+			/** @description Offer withdrawn. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid request (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Stale offer or concurrent change (workspace_offer_changed, workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;

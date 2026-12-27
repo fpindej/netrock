@@ -23,6 +23,15 @@ public static class ErrorMessages
     /// <summary>Changes to the selected workspace.</summary>
     public static class Workspace
     {
+        /// <summary>Sign in again with your password to change workspace ownership.</summary>
+        public static readonly Error SignInRequired = new("workspace_sign_in_required", "Sign in again with your password to change workspace ownership.");
+
+        /// <summary>Choose another verified account eligible for ownership.</summary>
+        public static readonly Error NomineeIneligible = new("workspace_nominee_ineligible", "Choose another verified account eligible for ownership.");
+
+        /// <summary>The ownership offer or workspace has changed. Reload the directory.</summary>
+        public static readonly Error OfferChanged = new("workspace_offer_changed", "The ownership offer or workspace has changed. Reload the directory.");
+
         /// <summary>A bounded lock wait expired before the write could commit.</summary>
         public static readonly Error ChangeBusy = new("workspace_change_busy", "Another workspace change is in progress. Please try again.");
 

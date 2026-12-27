@@ -137,6 +137,14 @@ public static class AppPermissions
         public const string Actions = "assistant.actions";
     }
 
+    /// <summary>Platform provisioning and recovery, independent of workspace membership.</summary>
+    [PermissionScope(RoleScope.Platform)]
+    public static class Workspaces
+    {
+        /// <summary>Manage the directory as an eligible operator. Never grants workspace access.</summary>
+        public const string Manage = "workspaces.manage";
+    }
+
     /// <summary>
     /// Platform operator recovery permissions. Platform scope: recovery restores access to the whole platform.
     /// The permission only opens the route; the recovery service decides from the database.
