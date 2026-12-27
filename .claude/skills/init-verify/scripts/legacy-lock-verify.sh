@@ -222,6 +222,32 @@ rejects 'administrative where lockout is disabled' "$D/disabled.csv" "lockout is
 fresh
 rejects 'apply other than on or off' "$D/valid.csv" 'apply must be on or off' -v apply=true
 
+step 'Explicit session revocation is atomic with the imported locks'
+fresh
+setup "$DB" <<'SQL'
+UPDATE auth."RefreshTokens" SET "Invalidated" = false, "ExpiredAt" = now() + interval '1 day';
+UPDATE auth."TwoFactorChallenges" SET "Used" = false, "ExpiresAt" = now() + interval '1 hour';
+INSERT INTO auth."Sessions" ("Id", "UserId", "CreatedAt", "ExpiresAt", "Persistent")
+SELECT gen_random_uuid(), "Id", now(), now() + interval '1 day', false FROM auth."Users";
+SQL
+rejects 'invalid revoke option' "$D/valid.csv" 'revoke_sessions must be on or off' -v apply=on -v revoke_sessions=yes
+LIVE=$(fingerprint "$DB")
+reconcile "$DB" "$D/valid.csv" -v revoke_sessions=on
+[ "$RC" = 0 ] && grep -q 'dry run, rolled back' "$WORK/out" && [ "$(fingerprint "$DB")" = "$LIVE" ] ||
+    { cat "$WORK/out" >&2; fail 'revocation dry run'; }
+setup "$DB" -c 'ALTER TABLE auth."AdministrativeLocks" ADD CONSTRAINT reject_insert CHECK (false)'
+rejects 'import failure rolls back requested revocation' "$D/valid.csv" 'reject_insert' -v revoke_sessions=on -v apply=on
+setup "$DB" -c 'ALTER TABLE auth."AdministrativeLocks" DROP CONSTRAINT reject_insert'
+reconcile "$DB" "$D/valid.csv" -v revoke_sessions=on -v apply=on
+[ "$RC" = 0 ] || { cat "$WORK/out" >&2; fail 'revocation apply'; }
+[ "$(q "$DB" 'SELECT (SELECT count(*) FROM auth."RefreshTokens" WHERE NOT "Invalidated")
+    + (SELECT count(*) FROM auth."Sessions" WHERE "RevokedAt" IS NULL)
+    + (SELECT count(*) FROM auth."TwoFactorChallenges" WHERE NOT "Used")')" = 0 ] || fail 'live credential survived'
+REVOKED=$(fingerprint "$DB")
+reconcile "$DB" "$D/valid.csv" -v apply=on
+[ "$RC" = 0 ] && grep -q 'present' "$WORK/out" && [ "$(fingerprint "$DB")" = "$REVOKED" ] ||
+    { cat "$WORK/out" >&2; fail 'revocation replay'; }
+
 step 'Rejected preconditions'
 fresh; setup "$DB" -c "UPDATE auth.\"RefreshTokens\" SET \"Invalidated\" = FALSE WHERE \"Id\" = '${U}301'"
 rejects 'live refresh token' "$D/valid.csv" 'invalidate every session first'
@@ -258,9 +284,13 @@ setup "$DB" -c "UPDATE auth.\"Users\" SET \"LockoutEnd\" = '9999-12-31 23:59:59+
 { cat "$D/valid.csv"; echo "${U}201,9999-12-31 23:59:59+00,administrative"; } >"$D/operator.csv"
 rejects 'locking the last eligible operator' "$D/operator.csv" 'would leave no eligible platform operator'
 sed 's/^\(.*201,.*\),administrative$/\1,temporary/' "$D/operator.csv" >"$D/operator-temp.csv"
-reconcile "$DB" "$D/operator-temp.csv" -v apply=on
-[ "$RC" = 0 ] || { cat "$WORK/out" >&2; fail 'temporary decision for the operator'; }
-echo 'ok: the same operator classified temporary is accepted'
+rejects 'sole operator still throttled' "$D/operator-temp.csv" 'would leave no eligible platform operator' -v apply=on
+setup "$DB" -c "UPDATE auth.\"Users\" SET \"EmailConfirmed\" = TRUE, \"InvitedAt\" = now() WHERE \"Id\" = '${U}204'"
+rejects 'invited operator cannot replace last eligible operator' "$D/operator.csv" 'would leave no eligible platform operator'
+setup "$DB" -c "UPDATE auth.\"Users\" SET \"InvitedAt\" = NULL WHERE \"Id\" = '${U}204'" \
+    -c "DELETE FROM auth.\"UserRoles\" WHERE \"UserId\" = '${U}204' AND \"RoleId\" = '${U}101'" \
+    -c "UPDATE auth.\"Roles\" SET \"GrantsAllPermissions\" = TRUE WHERE \"Id\" = '${U}103'"
+rejects 'tenant wildcard cannot replace last eligible operator' "$D/operator.csv" 'would leave no eligible platform operator'
 fresh
 setup "$DB" -c "UPDATE auth.\"Users\" SET \"LockoutEnd\" = '9999-12-31 23:59:59+00' WHERE \"Id\" = '${U}201'" \
     -c "INSERT INTO auth.\"UserRoles\" VALUES ('${U}204', '${U}101')"

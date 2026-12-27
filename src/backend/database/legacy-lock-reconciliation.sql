@@ -3,7 +3,7 @@
 -- Before #600, auth."Users"."LockoutEnd" recorded both automatic sign-in throttling and administrator locks. This file
 -- turns an operator's explicit decision for each currently locked login into the explicit administrative lock state:
 -- an auth."AdministrativeLocks" row whose "LockId" is a new audit."AuditEvents" receipt. Run it once the schema is
--- upgraded, while the application is stopped and every session is invalidated, as the database owner, with the
+-- upgraded, while the application is stopped, as the database owner, with the
 -- decisions from legacy-lock-worklist.sql on standard input:
 --
 --     psql -X -q -v ON_ERROR_STOP=1 -f legacy-lock-reconciliation.sql < decisions.csv               (dry run)
@@ -11,8 +11,8 @@
 --
 -- Input: CSV with the header user_id,lockout_end,decision and one row for every login locked now. decision is
 -- exactly administrative or temporary; user_id and lockout_end must match the account as observed. administrative
--- imports a lock with a fresh receipt; temporary records nothing and leaves the throttle to expire. The file never
--- changes existing rows and never guesses from time or audit history.
+-- imports a lock with a fresh receipt; temporary records nothing and leaves the throttle to expire. Pass -v revoke_sessions=on
+-- to invalidate live credentials atomically with the import. Otherwise live credentials stop the run.
 --
 -- Everything runs in one transaction that rolls back unless every check passes and apply is on. The checks: no other
 -- client is connected to the database; auth."AdministrativeLocks" has the expected shape; every row is complete, valid
@@ -27,7 +27,12 @@
 \else
 \set apply off
 \endif
+\if :{?revoke_sessions}
+\else
+\set revoke_sessions off
+\endif
 BEGIN ISOLATION LEVEL SERIALIZABLE;
+SET LOCAL legacy_lock.revoke_sessions = :'revoke_sessions';
 -- Checked in the main block: apply must be exactly on or off.
 SET LOCAL legacy_lock.apply = :'apply';
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -62,6 +67,10 @@ DECLARE
 BEGIN
     IF current_setting('legacy_lock.apply') NOT IN ('on', 'off') THEN
         RAISE EXCEPTION 'legacy lock reconciliation: apply must be on or off.' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+
+    IF current_setting('legacy_lock.revoke_sessions') NOT IN ('on', 'off') THEN
+        RAISE EXCEPTION 'legacy lock reconciliation: revoke_sessions must be on or off.' USING ERRCODE = 'invalid_parameter_value';
     END IF;
 
     -- Offline: the application and every other client are disconnected. Without pg_read_all_stats, another role's
@@ -126,7 +135,7 @@ BEGIN
     WHERE u."Id" IS NULL OR u."LockoutEnd" IS DISTINCT FROM p.lockout_end OR u."LockoutEnd" < t;
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'legacy lock reconciliation: stale decisions (account missing, lockout end changed or expired) for %.', bad
-            USING ERRCODE = 'serialization_failure';
+            USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
     SELECT string_agg(u."Id"::text, ', ' ORDER BY u."Id") INTO bad
@@ -158,7 +167,7 @@ BEGIN
     IF existing = 0 THEN
         IF EXISTS (SELECT 1 FROM audit."AuditEvents" e WHERE e."Metadata" ->> 'source' = marker) THEN
             RAISE EXCEPTION 'legacy lock reconciliation: receipts from an earlier run exist but auth."AdministrativeLocks" is empty.'
-                USING ERRCODE = 'serialization_failure';
+                USING ERRCODE = 'object_not_in_prerequisite_state';
         END IF;
         UPDATE legacy_lock_plan SET outcome = CASE decision WHEN 'administrative' THEN 'import' ELSE 'none' END;
     ELSIF existing = admin_count AND matched = admin_count
@@ -168,7 +177,13 @@ BEGIN
             lock_id = (SELECT l."LockId" FROM auth."AdministrativeLocks" l WHERE l."UserId" = p.user_id);
     ELSE
         RAISE EXCEPTION 'legacy lock reconciliation: auth."AdministrativeLocks" holds % row(s), % matching this file''s receipts for % administrative decision(s).',
-            existing, matched, admin_count USING ERRCODE = 'serialization_failure';
+            existing, matched, admin_count USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+
+    IF current_setting('legacy_lock.revoke_sessions') = 'on' THEN
+        UPDATE auth."RefreshTokens" SET "Invalidated" = true WHERE NOT "Invalidated" AND "ExpiredAt" > t;
+        UPDATE auth."Sessions" SET "RevokedAt" = t WHERE "RevokedAt" IS NULL AND "ExpiresAt" > t;
+        UPDATE auth."TwoFactorChallenges" SET "Used" = true WHERE NOT "Used" AND "ExpiresAt" > t;
     END IF;
 
     -- Sessions: nothing can still authenticate by refresh, session record or pending two-factor challenge.
@@ -179,12 +194,13 @@ BEGIN
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
-    -- Require a usable peer even if the source database was already missing an eligible operator.
+    -- Offline cutover needs an operator who can sign in immediately. A temporary decision
+    -- cannot establish this while the account still has an effective Identity timeout.
     IF NOT EXISTS (
         SELECT 1 FROM auth."UserRoles" ur
         JOIN auth."Roles" r ON r."Id" = ur."RoleId" AND r."Scope" = 'Platform' AND r."GrantsAllPermissions"
         JOIN auth."Users" u ON u."Id" = ur."UserId" AND u."EmailConfirmed" AND u."InvitedAt" IS NULL
-        WHERE NOT EXISTS (SELECT 1 FROM legacy_lock_plan p WHERE p.user_id = u."Id" AND p.decision = 'administrative')
+        WHERE NOT u."LockoutEnabled" OR u."LockoutEnd" IS NULL OR u."LockoutEnd" < t
     ) THEN
         RAISE EXCEPTION 'legacy lock reconciliation: the administrative decisions would leave no eligible platform operator.'
             USING ERRCODE = 'check_violation';
