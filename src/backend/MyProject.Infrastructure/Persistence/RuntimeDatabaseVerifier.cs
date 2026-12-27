@@ -18,6 +18,7 @@ internal static class RuntimeDatabaseVerifier
     // Use the same versioned SQL as the operator's psql preflight, including its read-only transaction.
     private static readonly Lazy<string> DirectoryScript = new(() => ReadScript("verify-workspace-directory.sql"));
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
+    private static readonly Lazy<string> WorkspaceInvitationScript = new(() => ReadScript("verify-workspace-invitations.sql"));
 
     /// <summary>Verify the configured runtime connection before seeding, never as the migration owner.</summary>
     /// <param name="db">Application context supplied by the host.</param>
@@ -37,6 +38,7 @@ internal static class RuntimeDatabaseVerifier
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             await VerifyDirectoryAsync(connection, cancellationToken);
             await VerifyWorkspaceAuditAsync(connection, cancellationToken);
+            await VerifyWorkspaceInvitationsAsync(connection, cancellationToken);
             await VerifyInstallationAsync(connection, cancellationToken);
             if (jobsEnabled)
             {
@@ -73,6 +75,16 @@ internal static class RuntimeDatabaseVerifier
     internal static async Task VerifyWorkspaceAuditAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(WorkspaceAuditScript.Value, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Checks the forced policies that keep pending invitations out of ordinary workspace and account reads.</summary>
+    /// <param name="connection">Open runtime connection outside any transaction. Dispose it on failure.</param>
+    /// <param name="cancellationToken">Startup cancellation.</param>
+    internal static async Task VerifyWorkspaceInvitationsAsync(NpgsqlConnection connection,
+        CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(WorkspaceInvitationScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

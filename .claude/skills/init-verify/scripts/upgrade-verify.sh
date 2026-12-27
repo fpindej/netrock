@@ -356,9 +356,12 @@ POLICY=src/backend/database/workspace-directory-row-security.sql
 VERIFY=src/backend/database/verify-workspace-directory.sql
 AUDIT_POLICY=src/backend/database/workspace-audit-row-security.sql
 AUDIT_VERIFY=src/backend/database/verify-workspace-audit.sql
+INVITATION_POLICY=src/backend/database/workspace-invitation-row-security.sql
+INVITATION_VERIFY=src/backend/database/verify-workspace-invitations.sql
 has_owner_offers() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceOwnerOffer.cs" 2>/dev/null; }
 has_installation() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceInstallation.cs" 2>/dev/null; }
 has_audit() { git -C "$REPO" cat-file -e "$TO_SHA:$AUDIT_POLICY" 2>/dev/null; }
+has_invitations() { git -C "$REPO" cat-file -e "$TO_SHA:$INVITATION_POLICY" 2>/dev/null; }
 if git -C "$REPO" cat-file -e "$TO_SHA:$POLICY" 2>/dev/null; then
     step 'Apply the directory policies as a non-superuser owner after migrations'
     query postgres 'CREATE ROLE directory_owner NOLOGIN NOSUPERUSER NOBYPASSRLS'
@@ -402,6 +405,16 @@ SQL
                   AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
             [ "$audit_counts" = '1|2|2' ] || fail "$db expected one forced receipt table with two v1 policies, got $audit_counts"
         fi
+        if has_invitations; then
+            query "$db" 'ALTER TABLE auth."WorkspaceInvitations" OWNER TO directory_owner'
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$INVITATION_POLICY"
+            invitation_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
+                count(p.oid) FILTER (WHERE p.polpermissive AND obj_description(p.oid, 'pg_policy') = 'workspace-invitation-row-security v1')
+                FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
+                WHERE c.oid = 'auth.\"WorkspaceInvitations\"'::regclass AND c.relowner = 'directory_owner'::regrole
+                  AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
+            [ "$invitation_counts" = '1|5|5' ] || fail "$db expected one forced invitation table with five v1 policies, got $invitation_counts"
+        fi
         if git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
             psql_db "$db" <<'SQL'
 GRANT USAGE ON SCHEMA auth TO directory_runtime;
@@ -425,6 +438,10 @@ SQL
             docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$VERIFY"
             if has_audit; then
                 docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$AUDIT_VERIFY"
+            fi
+            if has_invitations; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE, DELETE ON auth."WorkspaceInvitations" TO directory_runtime'
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$INVITATION_VERIFY"
             fi
             echo "ok: verified directory ownership, grants and policies as the runtime login on $db"
         fi

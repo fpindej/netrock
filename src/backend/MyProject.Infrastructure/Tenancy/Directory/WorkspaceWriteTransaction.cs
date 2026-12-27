@@ -59,9 +59,20 @@ internal static class WorkspaceWriteTransaction
         /// <param name="cancellationToken">Cancels waits before the commit. The commit itself is not cancellable.</param>
         /// <returns>The outcome of the single committed or rejected attempt.</returns>
         /// <exception cref="WorkspaceWriteOutcomeUnknownException">The commit failed and may have succeeded.</exception>
-        public async Task<WorkspaceWriteOutcome> ExecuteWorkspaceWriteAsync(Guid tenantId, Guid membershipId,
+        public Task<WorkspaceWriteOutcome> ExecuteWorkspaceWriteAsync(Guid tenantId, Guid membershipId,
             ValidatedSession session, TimeProvider timeProvider, Func<WorkspaceAuthority, bool> isAllowed,
-            Func<CancellationToken, Task<bool>> write, CancellationToken cancellationToken)
+            Func<CancellationToken, Task<bool>> write, CancellationToken cancellationToken) =>
+            db.ExecuteWorkspaceWriteAsync(tenantId, membershipId, session, timeProvider, isAllowed,
+                null, (_, ct) => write(ct), cancellationToken);
+
+        /// <summary>
+        /// Lock referenced accounts in ID order with the actor before acquiring the session or workspace.
+        /// Resolve candidates on every attempt. The caller must recheck their eligibility under the locks.
+        /// </summary>
+        internal async Task<WorkspaceWriteOutcome> ExecuteWorkspaceWriteAsync(Guid tenantId, Guid membershipId,
+            ValidatedSession session, TimeProvider timeProvider, Func<WorkspaceAuthority, bool> isAllowed,
+            Func<CancellationToken, Task<List<Guid>>>? referencedAccounts,
+            Func<IReadOnlySet<Guid>, CancellationToken, Task<bool>> write, CancellationToken cancellationToken)
         {
             if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null)
             {
@@ -93,8 +104,14 @@ internal static class WorkspaceWriteTransaction
                 await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, ct);
                 await db.Database.ExecuteSqlRawAsync(LockTimeoutSql, ct);
 
+                var accounts = new HashSet<Guid> { session.UserId };
+                if (referencedAccounts is not null)
+                {
+                    accounts.UnionWith(await referencedAccounts(ct));
+                }
+                var ids = accounts.ToArray();
                 await db.Database.ExecuteSqlAsync(
-                    $"""SELECT 1 FROM auth."Users" WHERE "Id" = {session.UserId} FOR KEY SHARE""", ct);
+                    $"""SELECT 1 FROM auth."Users" WHERE "Id" = ANY({ids}) ORDER BY "Id" FOR KEY SHARE""", ct);
                 await db.Database.ExecuteSqlAsync(
                     $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {session.SessionId} FOR SHARE""", ct);
                 await db.Database.ExecuteSqlAsync(
@@ -120,7 +137,7 @@ internal static class WorkspaceWriteTransaction
                     return WorkspaceWriteOutcome.Forbidden;
                 }
 
-                if (!await write(ct))
+                if (!await write(accounts, ct))
                 {
                     return WorkspaceWriteOutcome.Missing;
                 }

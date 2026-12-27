@@ -9,7 +9,8 @@ namespace MyProject.Tests.Postgres;
 /// <summary>
 /// The application's EF schema with the owner-applied row security artifacts
 /// (<c>src/backend/database/workspace-directory-row-security.sql</c> on the workspace directory tables and
-/// <c>workspace-audit-row-security.sql</c> on the workspace receipts), shared by the component and API test projects.
+/// <c>workspace-audit-row-security.sql</c> on the workspace receipts and <c>workspace-invitation-row-security.sql</c> on
+/// pending invitations), shared by the component and API test projects.
 /// The owner preparation command embeds the same artifacts.
 /// </summary>
 internal static class WorkspaceDirectorySchema
@@ -19,6 +20,16 @@ internal static class WorkspaceDirectorySchema
 
     /// <summary>The exact workspace audit row security artifact, copied next to the test assembly.</summary>
     private static readonly Lazy<string> AuditRowSecuritySql = new(() => ReadArtifact("workspace-audit-row-security.sql"));
+
+    /// <summary>The exact workspace invitation row security artifact, copied next to the test assembly.</summary>
+    private static readonly Lazy<string> InvitationRowSecuritySql =
+        new(() => ReadArtifact("workspace-invitation-row-security.sql"));
+
+    /// <summary>The pending invitation table, quoted.</summary>
+    internal const string InvitationTable = """auth."WorkspaceInvitations" """;
+
+    /// <summary>Every managed invitation policy, in ordinal order.</summary>
+    internal const string InvitationPolicies = "account_read,owner_issue,tenant_lock,tenant_read,tenant_remove";
 
     /// <summary>The append-only workspace receipt table, quoted.</summary>
     internal const string AuditTable = """audit."WorkspaceAuditEvents" """;
@@ -44,7 +55,7 @@ internal static class WorkspaceDirectorySchema
         PostgresRestrictedRoleDatabase.CreateAsync(ApplicationSchema.Value.Sql, ApplicationSchema.Value.Schemas);
 
     /// <summary>
-    /// Create a restricted-role database holding the application schema and both applied row security artifacts, with
+    /// Create a restricted-role database holding the application schema and every applied row security artifact, with
     /// the receipts narrowed to the SELECT and INSERT grants owner preparation gives.
     /// </summary>
     internal static async Task<PostgresRestrictedRoleDatabase> CreateDatabaseAsync()
@@ -54,6 +65,7 @@ internal static class WorkspaceDirectorySchema
         {
             await ApplyRowSecurityAsync(database, database.OwnerRole);
             await ApplyAuditRowSecurityAsync(database, database.OwnerRole);
+            await ApplyInvitationRowSecurityAsync(database, database.OwnerRole);
             await using (var connection = new NpgsqlConnection(database.AdminConnectionString))
             {
                 await connection.OpenAsync();
@@ -88,6 +100,10 @@ internal static class WorkspaceDirectorySchema
     internal static Task ApplyAuditRowSecurityAsync(PostgresRestrictedRoleDatabase database, string? role) =>
         ApplyArtifactAsync(database, AuditRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
 
+    /// <summary>Run the workspace invitation artifact the same way as <see cref="ApplyRowSecurityAsync"/>.</summary>
+    internal static Task ApplyInvitationRowSecurityAsync(PostgresRestrictedRoleDatabase database, string? role) =>
+        ApplyArtifactAsync(database, InvitationRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
+
     private static async Task ApplyArtifactAsync(PostgresRestrictedRoleDatabase database, string artifact, string? role,
         string searchPath)
     {
@@ -115,6 +131,7 @@ internal static class WorkspaceDirectorySchema
 
         await RuntimeDatabaseVerifier.VerifyDirectoryAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceAuditAsync(connection, CancellationToken.None);
+        await RuntimeDatabaseVerifier.VerifyWorkspaceInvitationsAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None);
     }
 
@@ -155,6 +172,22 @@ internal static class WorkspaceDirectorySchema
         await using var reader = await command.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
         Assert.Equal((database.OwnerRole, true, "tenant_append,tenant_read"),
+            (reader.GetString(0), reader.GetBoolean(1), reader.GetString(2)));
+    }
+
+    /// <summary>Assert that the invitation table is owned by the owner role and forces exactly the managed policies.</summary>
+    internal static async Task AssertInvitationsForcedAsync(PostgresRestrictedRoleDatabase database)
+    {
+        await using var connection = new NpgsqlConnection(database.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"""
+            SELECT pg_get_userbyid(c.relowner)::text, c.relrowsecurity AND c.relforcerowsecurity,
+                (SELECT string_agg(p.polname, ',' ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid = c.oid)
+            FROM pg_class c WHERE c.oid = '{InvitationTable.Trim()}'::regclass
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal((database.OwnerRole, true, InvitationPolicies),
             (reader.GetString(0), reader.GetBoolean(1), reader.GetString(2)));
     }
 

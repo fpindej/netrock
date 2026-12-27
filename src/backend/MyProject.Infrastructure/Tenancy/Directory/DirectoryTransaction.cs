@@ -16,6 +16,8 @@ internal static class DirectoryTransaction
     private const string Workspace = "app.tenant_id";
     private const string OwnerOffer = "app.owner_offer";
     private const string Platform = "app.platform_directory";
+    private const string InvitationOwner = "app.invitation_owner";
+    private const string Invitation = "app.invitation";
     private const string Transaction = "app.directory_transaction";
 
     /// <summary>List the signed-in account's memberships without workspace authority.</summary>
@@ -62,6 +64,35 @@ internal static class DirectoryTransaction
         await db.Database.ExecuteSqlAsync($"SELECT set_config({OwnerOffer}, 'nominate', true)", ct);
     }
 
+    /// <summary>
+    /// Open pending invitations to the owner workflow of a transaction already bound to <paramref name="tenantId"/>.
+    /// Call only after the owner membership was rechecked under lock. The row policies also require that membership to
+    /// be an unsuspended owner of the workspace.
+    /// </summary>
+    internal static async Task BindInvitationOwnerAsync(MyProjectDbContext db, Guid tenantId, Guid ownerMembershipId,
+        CancellationToken ct)
+    {
+        if (ownerMembershipId == Guid.Empty || !await MatchesWorkspaceAsync(db, tenantId, ct))
+        {
+            throw new InvalidOperationException("Invitation management requires an owner and a bound workspace transaction.");
+        }
+
+        await BindInvitationSettingAsync(db, InvitationOwner, ownerMembershipId, ct);
+    }
+
+    /// <summary>Bind only the exact invitation already resolved from the signed-in recipient's inbox.</summary>
+    internal static async Task BindInvitationRedemptionAsync(MyProjectDbContext db, Guid tenantId, Guid invitationId,
+        CancellationToken ct)
+    {
+        if (invitationId == Guid.Empty)
+        {
+            throw new ArgumentException("A workspace invitation is required.", nameof(invitationId));
+        }
+
+        await BindAsync(db, Workspace, tenantId, ct);
+        await BindInvitationSettingAsync(db, Invitation, invitationId, ct);
+    }
+
     /// <summary>Check a caller-owned transaction without choosing or changing its scope.</summary>
     internal static Task<bool> MatchesWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct)
     {
@@ -97,11 +128,30 @@ internal static class DirectoryTransaction
               AND NULLIF(current_setting({Workspace}, true), '') IS NULL
               AND NULLIF(current_setting({Platform}, true), '') IS NULL
               AND NULLIF(current_setting({OwnerOffer}, true), '') IS NULL
+              AND NULLIF(current_setting({InvitationOwner}, true), '') IS NULL
+              AND NULLIF(current_setting({Invitation}, true), '') IS NULL
               AND NULLIF(current_setting({Transaction}, true), '') IS NULL
             """).SingleOrDefaultAsync(ct);
         if (!bound)
         {
             throw new InvalidOperationException("The database connection already has a directory scope.");
+        }
+    }
+
+    // Both invitation settings start empty in every bound transaction, so at most one of them is ever set.
+    private static async Task BindInvitationSettingAsync(MyProjectDbContext db, string setting, Guid id,
+        CancellationToken ct)
+    {
+        var value = id.ToString("D");
+        var bound = await db.Database.SqlQuery<bool>($"""
+            SELECT set_config({setting}, {value}, true) = {value} AS "Value"
+            WHERE NULLIF(current_setting({OwnerOffer}, true), '') IS NULL
+              AND NULLIF(current_setting({InvitationOwner}, true), '') IS NULL
+              AND NULLIF(current_setting({Invitation}, true), '') IS NULL
+            """).SingleOrDefaultAsync(ct);
+        if (!bound)
+        {
+            throw new InvalidOperationException("The transaction already has an invitation scope.");
         }
     }
 }

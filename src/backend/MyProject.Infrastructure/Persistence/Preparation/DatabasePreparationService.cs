@@ -15,8 +15,8 @@ namespace MyProject.Infrastructure.Persistence.Preparation;
 /// forbidden state only), before changing anything;</item>
 /// <item>applies the production EF migrations;</item>
 /// <item>when Hangfire is enabled, runs the pinned Hangfire.PostgreSql installer in its schema;</item>
-/// <item>installs the embedded <c>workspace-directory-row-security.sql</c> and <c>workspace-audit-row-security.sql</c>
-/// artifacts, each of which commits on its own;</item>
+/// <item>installs the embedded <c>workspace-directory-row-security.sql</c>, <c>workspace-audit-row-security.sql</c> and
+/// <c>workspace-invitation-row-security.sql</c> artifacts, each of which commits on its own;</item>
 /// <item>grants the runtime role data access on exactly the allowed objects and re-validates in the same transaction,
 /// committing the grants only when nothing is missing or forbidden.</item>
 /// </list>
@@ -36,6 +36,9 @@ internal sealed partial class DatabasePreparationService(
 
     /// <summary>The manifest name of the embedded workspace audit row security artifact.</summary>
     internal const string AuditRowSecurityResource = "DatabasePreparation.workspace-audit-row-security.sql";
+
+    /// <summary>The manifest name of the embedded workspace invitation row security artifact.</summary>
+    internal const string InvitationRowSecurityResource = "DatabasePreparation.workspace-invitation-row-security.sql";
 
     /// <summary>Session advisory lock key held for a whole run.</summary>
     internal const long AdvisoryLockKey = 0x4442_5052_4550_0001;
@@ -128,6 +131,10 @@ internal sealed partial class DatabasePreparationService(
         await ExecuteAsync(connection, await ReadResourceAsync(AuditRowSecurityResource, cancellationToken),
             cancellationToken);
         logger.LogInformation("Database preparation: workspace audit row security installed");
+
+        await ExecuteAsync(connection, await ReadResourceAsync(InvitationRowSecurityResource, cancellationToken),
+            cancellationToken);
+        logger.LogInformation("Database preparation: workspace invitation row security installed");
 
         await GrantAsync(connection, scope, cancellationToken);
         logger.LogInformation("Database preparation: runtime grants applied and verified");

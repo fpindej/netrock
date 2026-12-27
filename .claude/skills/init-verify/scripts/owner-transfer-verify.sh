@@ -448,6 +448,8 @@ for attempt in 1 2; do
     psql_as app_runtime app -f /work/verify.sql >/dev/null
     docker cp "$NEW/src/backend/database/verify-workspace-audit.sql" "$CONTAINER:/work/verify-audit.sql" >/dev/null
     psql_as app_runtime app -f /work/verify-audit.sql >/dev/null || fail 'runtime directory check'
+    docker cp "$NEW/src/backend/database/verify-workspace-invitations.sql" "$CONTAINER:/work/verify-invitations.sql" >/dev/null
+    psql_as app_runtime app -f /work/verify-invitations.sql >/dev/null || fail 'runtime invitation check'
     # The upgrade leaves the deployment mode unset: the runtime sees an empty table it can only read, as its startup
     # check (RuntimeDatabaseVerifier.VerifyInstallationAsync) requires.
     [ "$(psql_as app_runtime app -At -c 'SELECT count(*) FROM auth."WorkspaceInstallation"')" = 0 ] ||
@@ -458,7 +460,7 @@ for attempt in 1 2; do
         if psql_as app_runtime app -c "$statement" >"$LOG" 2>&1; then fail "runtime allowed: $statement"; fi
         grep -q 'permission denied' "$LOG" || { cat "$LOG" >&2; fail "unexpected failure: $statement"; }
     done
-    echo "ok: attempt $attempt migrated to $UPGRADE, installed jobs, granted the runtime and passed its directory, audit and read-only installation checks"
+    echo "ok: attempt $attempt migrated to $UPGRADE, installed jobs, granted the runtime and passed its directory, audit, invitation and read-only installation checks"
 done
 unrelated_moved && fail 'preparation moved an unrelated object'
 [ -z "$(q app "SELECT string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables WHERE schemaname IN ('auth', 'audit', 'hangfire') AND tableowner <> 'app_owner'")" ] ||

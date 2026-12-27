@@ -67,6 +67,7 @@ public sealed class DatabasePreparationPostgresTests
         await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
         await WorkspaceDirectorySchema.AssertForcedAsync(database);
         await WorkspaceDirectorySchema.AssertAuditForcedAsync(database);
+        await WorkspaceDirectorySchema.AssertInvitationsForcedAsync(database);
         AssertRecurringJobRoundTrip(database);
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains(owner.Password, StringComparison.Ordinal)
             || e.Values.Any(v => v.Value?.ToString()?.Contains(owner.Password, StringComparison.Ordinal) == true));
