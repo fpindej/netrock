@@ -175,6 +175,22 @@ docker exec "$CONTAINER" pg_restore -U postgres -d rollback --exit-on-error /tmp
 runtime_verify rollback
 echo 'ok: owner dump refused, full restore matches rows, policies, inventory and runtime checks'
 
+step 'An explicitly initialized installation is already enabled'
+fresh
+setup "$DB" <<'SQL'
+UPDATE auth."WorkspaceInstallation" SET "Multiple" = true;
+INSERT INTO audit."AuditEvents" ("Id", "Action", "CreatedAt", "Metadata")
+SELECT gen_random_uuid(), 'AdminEnableMultipleWorkspaces', CURRENT_TIMESTAMP,
+       jsonb_build_object('source', 'database-preparation v1', 'tenantId', "DefaultWorkspaceId",
+                          'authorityScope', 'platform', 'databaseLogin', 'app_owner')
+FROM auth."WorkspaceInstallation";
+SQL
+ORIGINAL=$(fingerprint "$DB")
+enable "$DB"
+{ [ "$RC" = 0 ] && grep -q 'outcome *| already_enabled' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'fresh opt-in receipt'; }
+[ "$(fingerprint "$DB")" = "$ORIGINAL" ] || fail 'fresh opt-in inventory changed data'
+fresh
+
 step 'Refusals'
 rejects 'apply without decisions' 'apply needs default_workspace' -v apply=on
 rejects 'apply without the reviewed inventory' 'apply needs default_workspace' "${DECIDE[@]}" -v apply=on
@@ -280,7 +296,7 @@ rejects 'a database before the cutover' 'no installation record' "${DECIDE[@]}"
 setup "$DB" -c "INSERT INTO auth.\"WorkspaceInstallation\" VALUES (true, '$TENANT', false)"
 
 setup "$DB" -c 'UPDATE auth."WorkspaceInstallation" SET "Multiple" = true'
-rejects 'multiple workspaces enabled without this receipt' "enabled without this file's receipt" "${DECIDE[@]}"
+rejects 'multiple workspaces enabled without a receipt' 'enabled without a matching' "${DECIDE[@]}"
 setup "$DB" -c 'UPDATE auth."WorkspaceInstallation" SET "Multiple" = false'
 
 # A failure in the write phase rolls back the revocations and the closed grant with everything else.

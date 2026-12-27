@@ -85,6 +85,14 @@ public sealed class DatabasePreparationPostgresTests
         await Service().PrepareAsync(optIn, CancellationToken.None);
         await Service().PrepareAsync(request, CancellationToken.None);
         Assert.Equal(first, await AdminScalarAsync<Guid>(database, query));
+        Assert.Equal(1L, await AdminScalarAsync<long>(database, """
+            SELECT count(*) FROM audit."AuditEvents" e CROSS JOIN auth."WorkspaceInstallation" i
+            WHERE e."Action" = 'AdminEnableMultipleWorkspaces' AND e."UserId" IS NULL
+              AND e."Metadata" ->> 'source' = 'database-preparation v1'
+              AND e."Metadata" ->> 'databaseLogin' = (SELECT tableowner FROM pg_tables
+                  WHERE schemaname = 'auth' AND tablename = 'WorkspaceInstallation')
+              AND e."Metadata" ->> 'tenantId' = i."DefaultWorkspaceId"::text
+            """));
         Assert.Equal(1L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."Workspaces" """));
         Assert.Equal(0L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."WorkspaceMemberships" """));
     }

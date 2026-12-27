@@ -4,13 +4,15 @@ Both modes require workspace membership on every workspace route. One workspace 
 
 ## Start a new database in multiple-workspace mode
 
-Set `DatabasePreparation__InitializeMultipleWorkspaces=true` for the first owner preparation process only. For local Aspire, run init with `--no-aspire` (PowerShell `-NoAspire`) and set the variable before starting the AppHost for the first time. Substitute the initialized project name.
+Set `DatabasePreparation__InitializeMultipleWorkspaces=true` for the first preparation run with the database owner login. For local Aspire, run init with `--no-aspire` (PowerShell `-NoAspire`) and set the variable before starting the AppHost for the first time. Substitute the initialized project name.
 
 ```bash
 DatabasePreparation__InitializeMultipleWorkspaces=true dotnet run --project src/backend/MyProject.AppHost
 ```
 
-Preparation still creates just one pending workspace. [Nominate its first owner](multitenancy.md#deployment-status) and accept on Home. Afterward the operator can create more workspaces. The choice persists when the variable is removed. Setting it on an existing single-workspace installation fails preparation and leaves the mode unchanged. It cannot replace a legacy cutover.
+Preparation still creates just one pending workspace. [Nominate its first owner](multitenancy.md#deployment-status) and accept on Home. Afterward the operator can create more workspaces. The choice persists when the variable is removed. Setting it on an existing single-workspace installation fails preparation and leaves the mode unchanged. Preparation can already have applied schema migrations before detecting a conflicting option. Keep the application offline, clear the option and rerun preparation before continuing. It cannot replace a legacy cutover.
+
+Fresh opt-in writes an `AdminEnableMultipleWorkspaces` receipt in the installation transaction with the default workspace ID, source `database-preparation v1`, database login and platform scope. An offline inventory recognizes this receipt and reports `already_enabled`.
 
 ## Change an existing installation
 
@@ -92,7 +94,7 @@ Any failure rolls back the transaction and exits with a nonzero status.
 | A `default_workspace` that differs from the stored default | The confirmation must match the installation |
 | An inventory that differs from the current one | The decisions no longer match the state |
 | No installation record | Run the workspace cutover first |
-| `Multiple = true` without this file's receipt | Unexpected state. Restore the pre-transition backup or investigate |
+| `Multiple = true` without a matching preparation or transition receipt | Unexpected state. Restore the pre-transition backup or investigate |
 | Rows for a workspace other than the default | Enabling would expose them. Investigate first |
 | A default workspace that is `Pending`, `Suspended` or missing | The first owner must accept, or an operator must resume it |
 | No recoverable owner who can sign in | Nobody could govern the default workspace |

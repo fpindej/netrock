@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.Logging;
+using MyProject.Application.Features.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 using Npgsql;
 
@@ -214,6 +215,16 @@ internal sealed partial class DatabasePreparationService(
         db.Add(new Workspace { Id = id, Name = "Workspace", Status = WorkspaceStatus.Pending });
         db.Add(new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = multiple });
         await db.SaveChangesAsync(ct);
+        if (multiple)
+        {
+            // Use the actual database login and clock. The offline verifier checks this receipt too.
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO audit."AuditEvents" ("Id", "Action", "CreatedAt", "Metadata")
+                VALUES (gen_random_uuid(), {AuditActions.AdminEnableMultipleWorkspaces}, CURRENT_TIMESTAMP,
+                    jsonb_build_object('source', 'database-preparation v1', 'tenantId', {id},
+                        'authorityScope', 'platform', 'databaseLogin', session_user))
+                """, ct);
+        }
         await transaction.CommitAsync(CancellationToken.None);
     }
 

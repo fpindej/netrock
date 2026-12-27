@@ -523,15 +523,18 @@ CREATE ROLE deployment_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
 CREATE DATABASE deployed OWNER deployment_owner;
 SQL
 docker exec "$CONTAINER" pg_restore -U postgres -d deployed --role=deployment_owner --exit-on-error --no-owner /tmp/before-upgrade.dump
-prepare_deployed() {
+run_preparation() {
     ConnectionStrings__Database="Host=127.0.0.1;Database=deployed;Username=deployment_owner;Password=$owner_password" \
         docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
         --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
         -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
+        -e DatabasePreparation__InitializeMultipleWorkspaces="${2:-false}" \
         -e JobScheduling__Enabled="$1" -e DOTNET_ENVIRONMENT=Production \
         -v "$WORK/owner:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
-        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1 ||
-        { tail -n 20 "$LOG" >&2; fail "owner preparation with jobs=$1"; }
+        dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1
+}
+prepare_deployed() {
+    run_preparation "$1" || { tail -n 20 "$LOG" >&2; fail "owner preparation with jobs=$1"; }
 }
 for attempt in 1 2; do
     echo "preparing deployment attempt $attempt"
@@ -543,6 +546,13 @@ done
 echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
 
 if has_cutover; then
+    step 'Refuse fresh opt-in on a migrated v2.6.3 installation awaiting cutover'
+    if run_preparation false true; then
+        fail 'legacy installation accepted a fresh multiple-workspace opt-in'
+    fi
+    grep -Fq 'InitializeMultipleWorkspaces cannot upgrade a legacy installation' "$LOG" ||
+        { tail -n 20 "$LOG" >&2; fail 'unexpected legacy opt-in failure'; }
+    fingerprint deployed | diff -u "$R/after.txt" - || fail 'refused opt-in changed application data'
     step 'Consume the offline offer with the real restricted application services'
     prepare_deployed true
     [ "$(query deployed "SELECT to_regclass('hangfire.job') IS NOT NULL")" = t ] || fail 'job storage missing'

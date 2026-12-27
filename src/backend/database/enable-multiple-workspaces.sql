@@ -276,17 +276,18 @@ BEGIN
         SELECT pg_catalog.format('support %s operator=%s tenant=%s ended=%s', g."Id", g."OperatorUserId", g."TenantId", g."EndReason")
         FROM auth."WorkspaceSupportGrants" g) s;
 
-    -- A repeat after a successful apply: only this file's own receipt is accepted, and then nothing changes.
+    -- Only the offline transition and an explicit fresh initialization can select this mode.
     IF installed."Multiple" THEN
         IF EXISTS (
             SELECT 1 FROM audit."AuditEvents" e
             WHERE e."Action" = 'AdminEnableMultipleWorkspaces' AND e."UserId" IS NULL
-              AND e."Metadata" ->> 'source' = marker AND e."Metadata" ->> 'tenantId' = installed."DefaultWorkspaceId"::text) THEN
+              AND e."Metadata" ->> 'source' IN (marker, 'database-preparation v1')
+              AND e."Metadata" ->> 'tenantId' = installed."DefaultWorkspaceId"::text) THEN
             INSERT INTO enable_state (outcome, fingerprint, tenant_id, row_security)
             VALUES ('already_enabled', fp, installed."DefaultWorkspaceId", security_before);
             RETURN;
         END IF;
-        RAISE EXCEPTION 'enable multiple workspaces: multiple workspaces are enabled without this file''s receipt; restore the pre-transition backup or investigate.'
+        RAISE EXCEPTION 'enable multiple workspaces: multiple workspaces are enabled without a matching preparation or transition receipt; investigate.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
@@ -500,7 +501,7 @@ $$;
 INSERT INTO enable_plan (kind, subject, detail)
 SELECT 'outcome', s.outcome, CASE s.outcome
     WHEN 'review' THEN 'inventory only; give default_workspace, incident, actor and this inventory to plan the transition'
-    WHEN 'already_enabled' THEN 'an earlier run of this file enabled multiple workspaces; nothing changes'
+    WHEN 'already_enabled' THEN 'multiple workspaces are already enabled; nothing changes'
     ELSE pg_catalog.format('default_workspace=%s multiple=true receipt=%s', s.tenant_id, s.receipt) END
 FROM enable_state s;
 INSERT INTO enable_plan (kind, subject, detail) SELECT 'inventory', fingerprint, 'source fingerprint' FROM enable_state;
