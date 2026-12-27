@@ -110,7 +110,8 @@ internal sealed class WorkspaceDirectoryConfiguration :
     {
         builder.ToTable("WorkspaceRoleAssignments", "auth");
         builder.HasKey(x => new { x.TenantId, x.MembershipId, x.RoleId });
-        builder.HasOne<WorkspaceMembership>().WithMany().HasForeignKey(x => new { x.TenantId, x.MembershipId });
+        builder.HasOne<WorkspaceMembership>().WithMany().HasForeignKey(x => new { x.TenantId, x.MembershipId })
+            .OnDelete(DeleteBehavior.Cascade);
         // Even an assignment hidden by row security must block deletion of its role.
         builder.HasOne<WorkspaceRole>().WithMany().HasForeignKey(x => new { x.TenantId, x.RoleId })
             .HasConstraintName(WorkspaceRoleAssignment.RoleConstraint).OnDelete(DeleteBehavior.Restrict);

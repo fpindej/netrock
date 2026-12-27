@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Identity.Constants;
@@ -41,19 +40,8 @@ internal sealed class WorkspaceRoleService(
             return new WorkspaceRoleList(admitted, [], []);
         }
 
-        if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null)
+        return await db.ReadWorkspaceSnapshotAsync(tenantId, session, timeProvider, async (authority, ct) =>
         {
-            throw new InvalidOperationException("A workspace role read needs a relational database and its own transaction.");
-        }
-
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
-        {
-            // One snapshot for the authority check and the roles, so the list never outlives the owner it was read for.
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
-            await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, ct);
-
-            var authority = await db.ReadBoundWorkspaceAuthorityAsync(session.UserId, tenantId, ct);
             var decision = Decide(authority, tenantId, session.UserId, expectedMembershipId, readOnly);
             if (decision != WorkspaceRoleOutcome.Success)
             {
@@ -61,7 +49,6 @@ internal sealed class WorkspaceRoleService(
             }
 
             var roles = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
-            await transaction.CommitAsync(ct);
             return new WorkspaceRoleList(WorkspaceRoleOutcome.Success, roles, readOnly ? [] : Grantable);
         }, cancellationToken);
     }

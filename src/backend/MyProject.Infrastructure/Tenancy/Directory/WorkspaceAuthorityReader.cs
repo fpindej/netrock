@@ -1,3 +1,4 @@
+using System.Data;
 using System.Collections.Frozen;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Tenancy;
@@ -51,6 +52,32 @@ internal static class WorkspaceAuthorityReader
                 await transaction.CommitAsync(ct);
                 return authority;
             }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Run a directory read in a fresh read-only snapshot on each attempt. Revalidate the session and
+        /// workspace together before the operation decides whether this membership may see the requested data.
+        /// </summary>
+        internal async Task<T> ReadWorkspaceSnapshotAsync<T>(Guid tenantId, ValidatedSession session,
+            TimeProvider timeProvider, Func<WorkspaceAuthority?, CancellationToken, Task<T>> read, CancellationToken ct)
+        {
+            if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null)
+            {
+                throw new InvalidOperationException("A workspace snapshot needs its own relational transaction.");
+            }
+
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, token);
+                await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", token);
+                await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, token);
+                var authority = await db.IsSessionCurrentAsync(session, timeProvider, token)
+                    ? await LoadAsync(db, session.UserId, tenantId, token)
+                    : null;
+                var result = await read(authority, token);
+                await transaction.CommitAsync(token);
+                return result;
+            }, ct);
         }
 
         /// <summary>
