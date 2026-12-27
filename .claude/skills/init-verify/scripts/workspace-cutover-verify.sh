@@ -112,7 +112,7 @@ echo 'ok: owner app_owner, twelve forced tables, runtime verification passes, le
 # cutover <db> [psql args...]: as $RUN_AS. Output in $WORK/out, exit code in $RC.
 cutover() {
     RC=0
-    docker exec -i "$CONTAINER" psql -X -q -U "$RUN_AS" -d "$1" "${@:2}" -f /work/cutover.sql </dev/null >"$WORK/out" 2>&1 || RC=$?
+    docker exec -i "$CONTAINER" psql -X -q -U "$RUN_AS" -d "$1" "${@:2}" -f "${CUTOVER_SCRIPT:-/work/cutover.sql}" </dev/null >"$WORK/out" 2>&1 || RC=$?
 }
 DECIDE=(-v workspace_name='Acme Operations' -v first_owner="$NOMINEE" -v incident=CHG-828 -v actor=dba.oncall)
 # inventory <db>: the fingerprint a decision-free run prints.
@@ -160,6 +160,11 @@ step 'Refusals'
 rejects 'apply without decisions' 'apply needs workspace_name' -v apply=on
 rejects 'apply without the reviewed inventory' 'apply needs workspace_name' "${DECIDE[@]}" -v apply=on
 rejects 'a stale inventory' 'the inventory changed since review' "${DECIDE[@]}" -v inventory="$(printf '0%.0s' {1..64})" -v apply=on
+# Simulate a dry run under a narrower grant catalog, with identical source rows and script version.
+sed "/allowlist CONSTANT/s/'assistant.premium', //" "$REPO/src/backend/database/workspace-cutover.sql" >"$WORK/narrow.sql"
+docker cp "$WORK/narrow.sql" "$CONTAINER:/work/narrow.sql" >/dev/null
+old_inventory=$(CUTOVER_SCRIPT=/work/narrow.sql inventory "$DB")
+rejects 'a changed grant allowlist' 'the inventory changed since review' "${DECIDE[@]}" -v inventory="$old_inventory" -v apply=on
 rejects 'a malformed inventory' 'inventory must be' "${DECIDE[@]}" -v inventory=abc
 rejects 'apply other than on or off' 'apply must be on or off' -v apply=yes
 rejects 'a platform operator as first owner' 'is a platform operator' "${DECIDE[@]}" -v first_owner="${U}201" -v inventory="$INV"
@@ -279,7 +284,7 @@ OFFER=$(q "$DB" "SELECT o.\"Id\" FROM auth.\"WorkspaceOwnerOffers\" o JOIN audit
     WHERE o.\"TenantId\" = '$TENANT' AND o.\"UserId\" = '$NOMINEE' AND o.\"Kind\" = 'FirstOwner' AND o.\"ExpectedRevocationId\" IS NULL
       AND o.\"WorkspaceName\" = 'Acme Operations' AND o.\"ExpiresAt\" = e.\"CreatedAt\" + interval '72 hours'
       AND e.\"Action\" = 'AdminCreateWorkspace' AND e.\"UserId\" IS NULL AND e.\"TargetEntityType\" = 'User' AND e.\"TargetEntityId\" = '$NOMINEE'
-      AND e.\"Metadata\" @> '{\"source\": \"workspace-cutover v1\", \"incident\": \"CHG-828\", \"actor\": \"dba.oncall\",
+      AND e.\"Metadata\" @> '{\"source\": \"workspace-cutover v2\", \"incident\": \"CHG-828\", \"actor\": \"dba.oncall\",
           \"databaseLogin\": \"app_owner\", \"databaseRole\": \"app_owner\", \"inventory\": \"$INV\", \"members\": 7,
           \"excludedUnverified\": 1, \"excludedOperators\": 1, \"roles\": 2, \"assignments\": 3, \"revokedCredentials\": 6, \"voidedEmailLinks\": 1,
           \"authorityScope\": \"platform\"}'::jsonb AND e.\"Metadata\" ->> 'tenantId' = '$TENANT'")

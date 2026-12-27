@@ -13,7 +13,7 @@
 --         -v incident=<ticket> -v actor=<handle> -v inventory=<fingerprint> -f workspace-cutover.sql     (dry run)
 --     ... -v apply=on -f workspace-cutover.sql                                                    (apply)
 --
--- The inventory fingerprint is a SHA-256 over every account's sign-in, invitation, lock and operator state, every
+-- The inventory fingerprint is a SHA-256 over the grant allowlist and every account's sign-in, invitation, lock and operator state, every
 -- role with its permission claims and every role assignment, read after the locks. Apply needs the exact value a dry
 -- run printed, so the decisions stay bound to the reviewed state. incident and actor are short references for the
 -- receipt (letters, digits and . _ : # / -, at most 64 characters); never an email, name or secret.
@@ -152,7 +152,7 @@ DECLARE
 BEGIN
     FOREACH t IN ARRAY pg_temp.cutover_secured() LOOP
         CONTINUE WHEN t IN ('auth."AssistantWorkspaceUsage"'::regclass, 'auth."AssistantWorkspacePolicies"'::regclass,
-        'auth."WorkspaceConversations"'::regclass, 'auth."WorkspaceExchanges"'::regclass);
+            'auth."WorkspaceConversations"'::regclass, 'auth."WorkspaceExchanges"'::regclass);
         EXECUTE pg_catalog.format('ALTER TABLE %s %s ROW LEVEL SECURITY', t, CASE WHEN forced THEN 'FORCE' ELSE 'NO FORCE' END);
     END LOOP;
 END
@@ -161,7 +161,7 @@ $$;
 -- Phase 1: checks and inventory. FORCE is lifted only inside this locked transaction so the owner can see every row.
 DO $$
 DECLARE
-    marker CONSTANT text := 'workspace-cutover v1';
+    marker CONSTANT text := 'workspace-cutover v2';
     reference CONSTANT text := '^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,63}$';
     -- The workspace allowlist, RolePermissionPolicy.WorkspaceGrants. The verify script fails when they differ.
     allowlist CONSTANT text[] := ARRAY['assistant.history', 'assistant.personal_keys', 'assistant.premium', 'assistant.restricted', 'assistant.use', 'roles.view'];
@@ -244,7 +244,8 @@ BEGIN
     END IF;
 
     -- The source inventory, bound by the fingerprint. Stamps and counters are excluded: they change on every sign-in.
-    SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(marker || E'\n' || coalesce(string_agg(x, E'\n' ORDER BY x), ''), 'UTF8')), 'hex')
+    SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(marker || E'\n' || array_to_string(allowlist, ',') || E'\n' ||
+        coalesce(string_agg(x, E'\n' ORDER BY x), ''), 'UTF8')), 'hex')
     INTO fp FROM (
         SELECT pg_catalog.format('user %s confirmed=%s invited=%s password=%s external=%s lockout=%s lock=%s revocation=%s',
             u."Id", u."EmailConfirmed", u."InvitedAt" IS NOT NULL, u."PasswordHash" IS NOT NULL,
@@ -380,7 +381,7 @@ SET LOCAL row_security = on;
 -- Phase 2: writes, all through the workspace policies bound to the new workspace.
 DO $$
 DECLARE
-    marker CONSTANT text := 'workspace-cutover v1';
+    marker CONSTANT text := 'workspace-cutover v2';
     t CONSTANT timestamptz := pg_catalog.transaction_timestamp();
     s record;
     tenant uuid := pg_catalog.gen_random_uuid();
