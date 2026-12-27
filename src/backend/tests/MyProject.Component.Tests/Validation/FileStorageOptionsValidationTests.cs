@@ -45,6 +45,28 @@ public class FileStorageOptionsValidationTests
         Assert.Contains(results, r => r.MemberNames.Contains(nameof(FileStorageOptions.Endpoint)));
     }
 
+    [Theory]
+    [InlineData("http://storage.example.test", true)]
+    [InlineData("https://user:example@storage.example.test", true)]
+    [InlineData("storage.example.test", false)]
+    [InlineData("file:///tmp/storage", false)]
+    public void InvalidEndpoint_RejectsConfigurationWithoutEchoingTheUrl(string endpoint, bool useSsl)
+    {
+        var options = new FileStorageOptions
+        {
+            Endpoint = endpoint,
+            AccessKey = "test-key",
+            SecretKey = "test-key",
+            BucketName = "test-files",
+            UseSSL = useSsl
+        };
+
+        var error = Assert.Single(Validate(options));
+
+        Assert.Contains(nameof(FileStorageOptions.Endpoint), error.MemberNames);
+        Assert.DoesNotContain(endpoint, error.ErrorMessage);
+    }
+
     [Fact]
     public void MissingAccessKey_ReturnsError()
     {

@@ -52,6 +52,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 | JWT secret | `Authentication__Jwt__Key` | API | 64+ random chars: `openssl rand -base64 64` |
 | OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars, generated separately with `openssl rand -base64 32`. Required even before configuring a provider |
 | CORS origins | `Cors__AllowedOrigins__0` (`__1`, ... for more) | API | Your production domain |
+| Internal API origin | `API_URL` | Frontend | The API base URL reachable from the frontend container. Set it explicitly and use a trusted destination. The server forwards session credentials here. |
 | Frontend origin | `ORIGIN=https://your-domain.com` | Frontend | Public origin for SvelteKit URLs and its CSRF check, read at runtime. One hostname per deployment: redirect others (for example `www`) to it, or use `PROTOCOL_HEADER`/`HOST_HEADER` behind a trusted proxy ([Troubleshooting](troubleshooting.md#sveltekit-csrf-errors-in-production-403-cross-site-post-form-submissions-are-forbidden)) |
 | Links in emails | `Email__FrontendBaseUrl` | API | Your domain, for verification and reset links |
 | Email delivery | `Email__Enabled=true`, `Email__Smtp__*` | API | Off by default outside Development ([Email](#email)) |
@@ -79,6 +80,22 @@ Set `Email__Enabled=true` (it is `false` in `appsettings.json`) and configure a 
 ### File Storage
 
 Point the API at any S3-compatible provider (AWS S3, Cloudflare R2, DigitalOcean Spaces, Backblaze B2) with `FileStorage__Endpoint`, `FileStorage__AccessKey`, `FileStorage__SecretKey`, `FileStorage__BucketName`, `FileStorage__Region` (if needed) and `FileStorage__UseSSL=true`. Use the `/manage-file-storage` skill for provider-specific values (such as `Region=auto` on R2) or to remove file storage.
+
+For all deployments, including standalone containers, supply an absolute HTTPS URL without embedded credentials. A hostname alone fails validation. With `FileStorage__UseSSL=true` the API rejects HTTP endpoints at startup. The flag alone cannot upgrade the URL. Local Aspire runs use HTTP with the flag off.
+
+#### Upgrading an Aspire deployment
+
+The published manifest expects external storage. Before switching, preserve the current volume, copy any existing files to the target private bucket and verify avatar reads with the new credentials. Retain the old volume until rollback is no longer needed. Local runs still start RustFS and use the same named volume.
+
+| Manifest input | Where it goes |
+|---|---|
+| `storage-endpoint`, `storage-bucket` | API storage endpoint and bucket |
+| `storage-access-key`, `storage-secret-key` | API credentials supplied through your deployment secret store |
+| `api-url` | Frontend server's `API_URL`. Use the API's reachable origin without a trailing slash. |
+
+If your provider requires a region, add `FileStorage__Region` to the API service environment in your deployment configuration or in the AppHost publish branch.
+
+Before cutover, [trust the frontend proxy](#proxy-trust) by address or dedicated network. Otherwise clients can share one rate limit because the API sees the proxy address. The manifest leaves [automatic header forwarding](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer#forward-the-scheme-for-linux-and-non-iis-reverse-proxies) off so the API processes forwarded headers only through its configured middleware. Keep `ASPNETCORE_FORWARDEDHEADERS_ENABLED` unset. Confirm the application sees the expected client address and scheme through the deployed proxy.
 
 <details>
 <summary>AWS S3 checksums</summary>
