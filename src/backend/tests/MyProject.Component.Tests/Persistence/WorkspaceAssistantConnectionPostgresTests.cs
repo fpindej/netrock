@@ -71,10 +71,11 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
     private static AssistantQuestionInput Question(string provider, string model) =>
         new("Help", "en", null) { Provider = provider, Model = model };
 
-    private sealed record Member(AssistantSettingsService Settings, AssistantConnection Connection);
+    private sealed record Member(AssistantSettingsService Settings, AssistantConnection Connection,
+        ITenantContext Tenant, WorkspaceAssistantAccess Access, WorkspaceAssistantHistoryService History);
 
     /// <summary>A member's reservation path, built the way the request pipeline admits it.</summary>
-    private async Task<Member> MemberAsync(MyProjectDbContext db, AssistantOptions options)
+    private async Task<Member> MemberAsync(MyProjectDbContext db, AssistantOptions options, bool history = false)
     {
         var tenant = Substitute.For<ITenantContext>();
         tenant.Current.Returns(TenantScope.ForTenant(_tenant));
@@ -88,12 +89,13 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
         var http = Substitute.For<IHttpContextAccessor>();
         http.HttpContext.Returns(context);
         var wrapped = MsOptions.Create(options);
-        var access = new WorkspaceAssistantAccess(db, tenant, admission, http, caller, _clock, wrapped,
-            MsOptions.Create(new AssistantHistoryOptions()));
+        var saved = MsOptions.Create(new AssistantHistoryOptions { Enabled = history });
+        var access = new WorkspaceAssistantAccess(db, tenant, admission, http, caller, _clock, wrapped, saved);
         var connection = new AssistantConnection();
         var keys = new AssistantPersonalKeyService(db, caller, tenant, http, wrapped, _encryption, _audit, access);
         return new(new AssistantSettingsService(db, wrapped, _audit, _clock, connection, _encryption, _cache, tenant,
-            NullLogger<AssistantSettingsService>.Instance, keys, access), connection);
+            NullLogger<AssistantSettingsService>.Instance, keys, access), connection, tenant, access,
+            new WorkspaceAssistantHistoryService(db, access, saved, wrapped, _encryption, _clock));
     }
 
     /// <summary>The operator's settings service outside any tenant scope, on the administrative connection.</summary>
@@ -380,7 +382,248 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
         Assert.False(await admin.Set<AssistantUsage>().AnyAsync());
     }
 
-    private async Task<PostgresRestrictedRoleDatabase> SeedAsync(string[]? grants = null, Guid? personalKey = null)
+    /// <summary>
+    /// The member's whole question path over the real router and SDK adapters. Only the network is replaced by
+    /// an in-process handler that receives the approved request and returns synthetic SSE.
+    /// </summary>
+    private AssistantService Ask(Member member, HttpMessageHandler network)
+    {
+        var anthropic = new AnthropicMessagesProvider(new HttpClient(new ProviderResponseLimitHandler { InnerHandler = network }),
+            member.Connection, _clock, NullLogger<AnthropicMessagesProvider>.Instance);
+        var openAi = new OpenAiChatProvider(new HttpClient(new ProviderResponseLimitHandler(rejectEof: true) { InnerHandler = network }),
+            member.Connection, _clock, NullLogger<OpenAiChatProvider>.Instance);
+        return new AssistantService(member.Settings, new AssistantProviderRouter(member.Connection, anthropic, openAi),
+            member.Tenant, _clock, NullLogger<AssistantService>.Instance, member.History, member.Access);
+    }
+
+    private static string AnthropicEvent(object data) =>
+        $"event: {JsonSerializer.SerializeToElement(data).GetProperty("type").GetString()}\ndata: {JsonSerializer.Serialize(data)}\n\n";
+
+    private static string OpenAiChunk(string? content, string? finish) =>
+        $"data: {JsonSerializer.Serialize(new { choices = new[] { new { index = 0, delta = new { content }, finish_reason = finish } } })}\n\n";
+
+    private static string SyntheticAnswer(string protocol, string first, string second) => protocol == "OpenAI"
+        ? OpenAiChunk(first, null) + OpenAiChunk(second, "stop") + "data: [DONE]\n\n"
+        : AnthropicEvent(new { type = "message_start", message = new { model = "standard", usage = new { input_tokens = 1 } } })
+            + AnthropicEvent(new { type = "content_block_start", index = 0, content_block = new { type = "text", text = "" } })
+            + AnthropicEvent(new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text = first } })
+            + AnthropicEvent(new { type = "content_block_delta", index = 0, delta = new { type = "text_delta", text = second } })
+            + AnthropicEvent(new { type = "content_block_stop", index = 0 })
+            + AnthropicEvent(new { type = "message_delta", delta = new { stop_reason = "end_turn" }, usage = new { output_tokens = 2 } })
+            + AnthropicEvent(new { type = "message_stop" });
+
+    /// <summary>
+    /// Synthetic provider endpoint. Records the destination and model it was sent, runs a change while the billed
+    /// request is in flight, then answers. Never forwards anything.
+    /// </summary>
+    private sealed class SyntheticProvider(string body, Func<HttpRequestMessage, Task> during) : HttpMessageHandler
+    {
+        private int _calls;
+
+        public int Calls => _calls;
+        public Uri? Destination { get; private set; }
+        public string? Model { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _calls);
+            Destination = request.RequestUri;
+            using (var sent = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)))
+            {
+                Model = sent.RootElement.GetProperty("model").GetString();
+            }
+            await during(request);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, System.Text.Encoding.UTF8, "text/event-stream")
+            };
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData("Anthropic", "none")]
+    [InlineData("OpenAI", "none")]
+    [InlineData("Anthropic", "revoke")]
+    [InlineData("OpenAI", "revoke")]
+    [InlineData("Anthropic", "scope")]
+    [InlineData("OpenAI", "scope")]
+    public async Task Ask_RealAdapter_ConsumesTheKey_AndStillRechecksRevocationScopeAndBilling(string protocol, string change)
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await using var db = Runtime(database);
+        var options = MultiProvider();
+        var (provider, key) = protocol == "OpenAI" ? ("Gateway", "gateway-secret") : ("Default", Environment);
+        if (protocol == "OpenAI")
+        {
+            await SelectAsync(admin, options, "Gateway", "standard", key);
+        }
+        var member = await MemberAsync(db, options);
+        var network = new SyntheticProvider(SyntheticAnswer(protocol, "Open ", "Settings."), async request =>
+        {
+            // The reserved secret reached the approved destination, and the scoped copy is already released.
+            Assert.True(request.Headers.Authorization?.Parameter == key
+                || (request.Headers.TryGetValues("x-api-key", out var sent) && sent.Single() == key));
+            Assert.Null(member.Connection.Settings);
+            if (change == "revoke")
+            {
+                await ConfigureAsync(admin, options, revision => new AssistantConfigurationInput { Revoke = true, Revision = revision });
+            }
+            else if (change == "scope")
+            {
+                await admin.Set<WorkspaceRolePermission>().Where(p => p.Permission == AppPermissions.Assistant.Use).ExecuteDeleteAsync();
+            }
+            // Past the recheck interval, so both the watcher and the delivery gate read the live grant again.
+            _clock.Advance(AssistantService.SwitchRecheckInterval * 2);
+        });
+        var delivered = new List<string>();
+
+        var result = await Ask(member, network).AskAsync(Question(provider, "standard"), CancellationToken.None,
+            (delta, _) =>
+            {
+                delivered.Add(delta);
+                return Task.CompletedTask;
+            });
+
+        Assert.Equal(1, network.Calls);
+        Assert.Equal(new Uri(protocol == "OpenAI" ? "https://gateway.test/v1/chat/completions"
+            : $"{new AssistantOptions().BaseUrl}/v1/messages"), network.Destination);
+        Assert.Equal("standard", network.Model);
+        Assert.Null(member.Connection.Settings);
+        Assert.Equal(1, await ChargedAsync(admin));
+        if (change == "none")
+        {
+            Assert.True(result.IsSuccess, result.Error?.ToString());
+            Assert.Equal("Open Settings.", result.Value.Answer);
+            Assert.Equal(provider, result.Value.Provider);
+            Assert.Equal("Open Settings.", string.Concat(delivered));
+        }
+        else
+        {
+            Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+            Assert.Empty(delivered);
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData("Anthropic", "none")]
+    [InlineData("OpenAI", "none")]
+    [InlineData("Anthropic", "rotate")]
+    [InlineData("OpenAI", "rotate")]
+    [InlineData("Anthropic", "remove")]
+    [InlineData("OpenAI", "remove")]
+    public async Task Ask_RealAdapter_PersonalKey_PaysOnlyWithThatRevision_AndStopsWhenItChanges(string protocol, string change)
+    {
+        var revision = Guid.NewGuid();
+        var url = protocol == "OpenAI" ? "https://personal.test" : new AssistantOptions().BaseUrl;
+        await using var database = await SeedAsync([AppPermissions.Assistant.PersonalKeys], revision, url, protocol);
+        await using var admin = Admin(database);
+        await using var db = Runtime(database);
+        // No shared credential at all: only the member's own key can pay.
+        var options = new AssistantOptions
+        {
+            Enabled = true,
+            AllowPersonalKeys = true,
+            Model = "standard",
+            Protocol = protocol,
+            BaseUrl = url
+        };
+        var member = await MemberAsync(db, options);
+        var network = new SyntheticProvider(SyntheticAnswer(protocol, "Open ", "Settings."), async request =>
+        {
+            Assert.True(request.Headers.Authorization?.Parameter == "private-key"
+                || (request.Headers.TryGetValues("x-api-key", out var sent) && sent.Single() == "private-key"));
+            Assert.Null(member.Connection.Settings);
+            var keys = admin.Set<AssistantPersonalKey>().Where(k => k.UserId == _user);
+            if (change == "rotate")
+            {
+                await keys.ExecuteUpdateAsync(k => k.SetProperty(x => x.Revision, Guid.NewGuid()));
+            }
+            else if (change == "remove")
+            {
+                await keys.ExecuteDeleteAsync();
+            }
+            _clock.Advance(AssistantService.SwitchRecheckInterval * 2);
+        });
+        var delivered = new List<string>();
+
+        var result = await Ask(member, network).AskAsync(
+            Question("Default", "standard") with { PersonalKeyRevision = revision }, CancellationToken.None,
+            (delta, _) =>
+            {
+                delivered.Add(delta);
+                return Task.CompletedTask;
+            });
+
+        Assert.Equal(1, network.Calls);
+        Assert.Equal(new Uri(url + (protocol == "OpenAI" ? "/v1/chat/completions" : "/v1/messages")), network.Destination);
+        Assert.Equal("standard", network.Model);
+        Assert.Null(member.Connection.Settings);
+        // Personal billing still counts toward the deployment and workspace request limits.
+        Assert.Equal(1, await ChargedAsync(admin));
+        Assert.Equal(1, await admin.Set<AssistantWorkspaceUsage>()
+            .Where(x => x.TenantId == _tenant && x.AccountId == _user).Select(x => x.Requests).SingleAsync());
+        if (change == "none")
+        {
+            Assert.True(result.IsSuccess, result.Error?.ToString());
+            Assert.Equal("Open Settings.", result.Value.Answer);
+            Assert.Equal("Open Settings.", string.Concat(delivered));
+        }
+        else
+        {
+            Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+            Assert.Empty(delivered);
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ask_RealAdapter_SavedConversation_AppendsOnlyWhileHistoryIsStillGranted(bool loseHistory)
+    {
+        await using var database = await SeedAsync([AppPermissions.Assistant.History]);
+        await using var admin = Admin(database);
+        await using var db = Runtime(database);
+        var options = MultiProvider();
+        var member = await MemberAsync(db, options, history: true);
+        var created = await member.History.CreateAsync(default);
+        Assert.True(created.IsSuccess, created.Error?.ToString());
+        var id = created.Value.Summary.Id;
+        var network = new SyntheticProvider(SyntheticAnswer("Anthropic", "Open ", "Settings."), async _ =>
+        {
+            if (loseHistory)
+            {
+                await admin.Set<WorkspaceRolePermission>()
+                    .Where(p => p.Permission == AppPermissions.Assistant.History).ExecuteDeleteAsync();
+            }
+            _clock.Advance(AssistantService.SwitchRecheckInterval * 2);
+        });
+
+        var result = await Ask(member, network).AskAsync(
+            Question("Default", "standard") with { ConversationId = id }, CancellationToken.None);
+
+        Assert.Equal(1, network.Calls);
+        Assert.Equal(new Uri($"{new AssistantOptions().BaseUrl}/v1/messages"), network.Destination);
+        Assert.Equal("standard", network.Model);
+        Assert.Equal(1, await ChargedAsync(admin));
+        var row = await admin.Set<WorkspaceConversation>().AsNoTracking().SingleAsync();
+        if (loseHistory)
+        {
+            Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+            Assert.Equal(0, row.TurnCount);
+            Assert.False(await admin.Set<WorkspaceExchange>().AnyAsync());
+        }
+        else
+        {
+            Assert.True(result.IsSuccess, result.Error?.ToString());
+            Assert.Equal(1, row.TurnCount);
+            var saved = await member.History.GetAsync(id, default);
+            Assert.Equal(("Help", "Open Settings."), (Assert.Single(saved.Value.Turns).Question, saved.Value.Turns[0].Answer));
+        }
+    }
+
+    private async Task<PostgresRestrictedRoleDatabase> SeedAsync(string[]? grants = null, Guid? personalKey = null,
+        string personalDestination = "https://api.anthropic.com", string personalProtocol = "Anthropic")
     {
         var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
         try
@@ -418,8 +661,8 @@ public sealed class WorkspaceAssistantConnectionPostgresTests : IDisposable
                         Owner = _user,
                         Revision = revision,
                         Provider = "Default",
-                        Destination = new AssistantOptions().BaseUrl,
-                        Protocol = "Anthropic",
+                        Destination = personalDestination,
+                        Protocol = personalProtocol,
                         Key = "private-key"
                     }))
                 });

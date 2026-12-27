@@ -20,5 +20,8 @@ internal sealed class AssistantConnection
     internal string? Provider { get; set; }
 }
 
-/// <summary>Nonsecret scope of a workspace reservation.</summary>
-internal sealed record WorkspaceConnection(Guid TenantId, Guid MembershipId, Guid PolicyRevision, bool UsesHistory);
+/// <summary>
+/// Nonsecret scope of a workspace reservation, including the approved model. It outlives the provider's
+/// consumption of <see cref="AssistantConnection.Settings"/>, so rechecks never need the key.
+/// </summary>
+internal sealed record WorkspaceConnection(Guid TenantId, Guid MembershipId, Guid PolicyRevision, bool UsesHistory, string Model);

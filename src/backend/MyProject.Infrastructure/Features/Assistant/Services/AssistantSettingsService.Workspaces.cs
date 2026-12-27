@@ -74,7 +74,7 @@ internal sealed partial class AssistantSettingsService
                     $"assistant.usage.{milestone}", timeProvider.GetUtcNow().UtcDateTime, token);
             }
 
-            binding = new WorkspaceConnection(grant.TenantId, grant.MembershipId, grant.PolicyRevision, usesHistory);
+            binding = new WorkspaceConnection(grant.TenantId, grant.MembershipId, grant.PolicyRevision, usesHistory, model);
             revision = grant.Deployment.ConnectionRevision;
             selected = settings;
             return true;
@@ -99,17 +99,19 @@ internal sealed partial class AssistantSettingsService
         if (!await IsWorkspaceConnectionCurrentAsync(ct))
         {
             connection.Settings = null;
+            connection.Workspace = null;
             return Unavailable();
         }
         return Result.Success();
     }
 
+    // Reads only the nonsecret binding: the provider adapter releases the key before it sends.
     private Task<bool> IsWorkspaceConnectionCurrentAsync(CancellationToken ct)
     {
-        if (workspace is null || connection.Workspace is not { } expected
-            || connection.Provider is not { } name || connection.Settings is not { } selected
+        if (workspace is null || connection.Workspace is not { Model: var model } expected
+            || connection.Provider is not { } name
             || !options.Value.Catalog().TryGetValue(name, out var destination)
-            || !destination.Models.Contains(selected.Model))
+            || !destination.Models.Contains(model))
         {
             return Task.FromResult(false);
         }
@@ -117,8 +119,8 @@ internal sealed partial class AssistantSettingsService
         return workspace.ReadAsync(false, async (grant, token) =>
             grant.TenantId == expected.TenantId && grant.MembershipId == expected.MembershipId
             && grant.Deployment.ConnectionRevision == connection.Revision && grant.PolicyRevision == expected.PolicyRevision
-            && (!expected.UsesHistory || grant.History) && destination.RequiredGrants(selected.Model).All(grant.Allows)
-            && (connection.PersonalKeyRevision is not Guid personal ? grant.AllowsShared(destination, selected.Model)
+            && (!expected.UsesHistory || grant.History) && destination.RequiredGrants(model).All(grant.Allows)
+            && (connection.PersonalKeyRevision is not Guid personal ? grant.AllowsShared(destination, model)
                 : (grant.PersonalKeys &&
                 await dbContext.Set<AssistantPersonalKey>().AnyAsync(k =>
                     k.UserId == grant.UserId && k.Provider == name && k.Revision == personal, token))), ct);

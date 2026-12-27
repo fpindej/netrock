@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity;
@@ -343,6 +344,90 @@ public sealed class AssistantServiceTests : IDisposable
         {
             release.SetResult(true);
         }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ask);
+        Assert.True(_provider.WasCancelled);
+    }
+
+    /// <summary>The reservation reads the switch once. Every later recheck fails like a lost database.</summary>
+    private void SwitchReadFailsAfterReservation() => _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(
+        _ => Task.FromResult(true),
+        _ => Task.FromException<bool>(new InvalidOperationException("synthetic read failure")));
+
+    [Fact]
+    public async Task Ask_WatcherReadFails_CancelsTheProviderAndFailsClosed()
+    {
+        SwitchReadFailsAfterReservation();
+        _provider.WaitForCancellation = true;
+
+        var ask = CreateSut().AskAsync(Input(), CancellationToken.None);
+        await _provider.Started;
+        _timeProvider.Advance(AssistantService.SwitchRecheckInterval);
+        var result = await ask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(_provider.WasCancelled);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        Assert.Equal(ErrorType.NotFound, result.ErrorType);
+    }
+
+    [Fact]
+    public async Task Stream_DeliveryReadFails_BlocksTheNextFragmentAndFailsClosed()
+    {
+        SwitchReadFailsAfterReservation();
+        _provider.Fragments = ["first", "blocked"];
+        var received = new List<string>();
+
+        var result = await CreateSut().AskAsync(Input(), CancellationToken.None, (delta, _) =>
+        {
+            _timeProvider.Advance(AssistantService.SwitchRecheckInterval);
+            received.Add(delta);
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(["first"], received);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+    }
+
+    [Fact]
+    public async Task Ask_FinalReadFails_DiscardsTheAnswer()
+    {
+        SwitchReadFailsAfterReservation();
+
+        var result = await CreateSut().AskAsync(Input(), CancellationToken.None);
+
+        Assert.Single(_provider.Prompts);
+        Assert.Equal(ErrorMessages.Assistant.NotAvailable, result.Error);
+        var failure = Assert.Single(_logger.Entries, e => e.Level == LogLevel.Error);
+        Assert.Contains(nameof(InvalidOperationException), failure.Message, StringComparison.Ordinal);
+        Assert.All(_logger.Entries, e =>
+        {
+            Assert.Null(e.Exception);
+            Assert.DoesNotContain("synthetic read failure", e.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("turned off", e.Message, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public async Task Ask_CallerCancelsWhileARecheckFails_EndsAsCancellation()
+    {
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(
+            _ => Task.FromResult(true),
+            _ =>
+            {
+                reading.TrySetResult();
+                return release.Task;
+            });
+        _provider.WaitForCancellation = true;
+        using var caller = new CancellationTokenSource();
+
+        var ask = CreateSut().AskAsync(Input(), caller.Token);
+        await _provider.Started;
+        _timeProvider.Advance(AssistantService.SwitchRecheckInterval);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await caller.CancelAsync();
+        release.SetException(new InvalidOperationException("synthetic read failure"));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ask);
         Assert.True(_provider.WasCancelled);

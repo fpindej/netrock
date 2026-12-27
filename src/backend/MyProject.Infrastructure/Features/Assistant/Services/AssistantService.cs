@@ -130,9 +130,10 @@ internal sealed class AssistantService(
     {
         var (completion, turnedOff) = await CompleteWhileOnAsync(prompt, cancellationToken, onText);
 
-        if (turnedOff || !inScope() || !await settingsService.IsTurnedOnAsync(cancellationToken))
+        if (turnedOff || !inScope() || !await IsStillOnAsync(cancellationToken))
         {
-            logger.LogInformation("Assistant was turned off while a question was in flight, answer stopped");
+            // Neutral on purpose: the switch, the connection, the member's grant or a failed recheck can stop it.
+            logger.LogInformation("Assistant answer withdrawn because a recheck did not confirm the request");
             return NotAvailable();
         }
 
@@ -184,7 +185,7 @@ internal sealed class AssistantService(
                     return;
                 }
 
-                if (await settingsService.IsTurnedOnAsync(token))
+                if (await IsStillOnAsync(token))
                 {
                     Volatile.Write(ref lastConfirmed, timeProvider.GetTimestamp());
                 }
@@ -258,6 +259,25 @@ internal sealed class AssistantService(
         }
 
         return (completion, blocked);
+    }
+
+    /// <summary>
+    /// Rereads the switch and the live grant. A failed read fails closed (off), so the answer stops instead of
+    /// streaming unwatched. A cancelled request still ends as cancellation, never as a read failure.
+    /// </summary>
+    private async Task<bool> IsStillOnAsync(CancellationToken token)
+    {
+        try
+        {
+            return await settingsService.IsTurnedOnAsync(token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+        {
+            token.ThrowIfCancellationRequested();
+            // Only the type: database and provider exception messages can carry request details.
+            logger.LogError("Assistant recheck failed ({ExceptionType}), answer withdrawn", ex.GetType().Name);
+            return false;
+        }
     }
 
     // Only an explicitly classified platform request may send the fixed prompt. The settings service authorizes the caller live before any reservation.

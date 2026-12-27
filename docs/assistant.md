@@ -68,6 +68,8 @@ Workspace owners can narrow deployment settings under **Workspace → Assistant*
 
 The environment switch overrides the runtime switch. Turning the assistant off stops access but does not revoke a credential with the upstream provider. Revoke compromised credentials at the provider immediately. Keep request headers, request bodies and provider payloads out of logs and tracing.
 
+A question counts toward the daily limits when it is reserved, before the provider is called. This includes questions paid with a personal key. While the provider answers, the API rechecks the switch, the connection, the member's grants and any personal key revision. It does this every two seconds, before streaming more text once two seconds have passed since the last check, and before returning the answer. A failed check, including a failed database read, cancels the provider request. The request then ends with `assistant_not_available` and the count is not refunded. No answer is returned and nothing is saved to history. Text streamed before the failed check may already have reached the client.
+
 ## Upgrade and rotate secrets
 
 For an existing installation, back up the database, turn off the runtime switch and generate a migration using your initialized project names. Review the SQL and apply the migration through your deployment process before enabling the feature.
