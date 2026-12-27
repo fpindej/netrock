@@ -48,6 +48,9 @@ internal sealed class AccountMembershipGuard(MyProjectDbContext dbContext)
             return await RemoveWithoutLocksAsync(userId, ownerError, cancellationToken);
         }
 
+        // Bind before the first membership read on every deletion attempt, including FK retries.
+        await DirectoryTransaction.BindDeletionAsync(dbContext, userId, cancellationToken);
+
         // A membership insert takes a key-share lock on the account row through its foreign key,
         // so this lock holds new memberships back until the deletion commits or rolls back.
         await dbContext.Database.ExecuteSqlAsync(

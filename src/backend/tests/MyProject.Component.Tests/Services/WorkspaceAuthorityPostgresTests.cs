@@ -45,7 +45,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         Assert.False(b.IsOwner);
         Assert.Equal(3, b.Rank);
         Assert.Equal(AppPermissions.Assistant.Use, Assert.Single(Grants(b)));
-        Assert.Equal(2, counter.Count);
+        Assert.Equal(4, counter.Count); // One binding and one grant query per workspace.
         Assert.Empty(db.ChangeTracker.Entries());
     }
 
@@ -88,7 +88,7 @@ public sealed class WorkspaceAuthorityPostgresTests
         Assert.NotNull(demoted);
         Assert.Equal(45, demoted.Rank);
         Assert.Equal(AppPermissions.Roles.View, Assert.Single(Grants(demoted)));
-        Assert.Equal(3, counter.Count);
+        Assert.Equal(6, counter.Count); // No per-role round trips.
     }
 
     [PostgresFact]

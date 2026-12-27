@@ -80,7 +80,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 
 | Capability | Where | What it does today |
 |---|---|---|
-| Workspace authority | `WorkspaceAuthorityReader` | Loads a single active membership and its local roles in one query. |
+| Workspace authority | `WorkspaceAuthorityReader` | Binds or checks the PostgreSQL workspace scope, then loads the active membership and its roles in one query. |
 | Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. No production workspace routes are enabled. |
 | Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Authenticated legacy requests run in `SingleTenant`, recurring jobs in `System` |
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Deleting an operator account or removing an operator role assignment must leave an operator with confirmed email and no pending invitation. Administratively locked operators still count (#600). |
