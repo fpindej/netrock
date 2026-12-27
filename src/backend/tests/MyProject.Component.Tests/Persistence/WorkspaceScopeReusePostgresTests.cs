@@ -52,26 +52,30 @@ public sealed class WorkspaceScopeReusePostgresTests
         });
         int? pid = null;
 
-        async Task InWorkspaceAsync(Guid tenant, Func<MyProjectDbContext, IDbContextTransaction, Task> body)
+        async Task InTransactionAsync(Guid? tenant, Func<MyProjectDbContext, IDbContextTransaction, Task> body)
         {
             await using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(runtime).Options);
             await using var transaction = await db.Database.BeginTransactionAsync();
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             pid ??= connection.ProcessID;
             Assert.Equal(pid, connection.ProcessID);
-            await DirectoryTransaction.BindWorkspaceAsync(db, tenant, CancellationToken.None);
-            await AssertScopeAsync(db, transaction, tenant);
+            if (tenant is { } workspace)
+            {
+                await DirectoryTransaction.BindWorkspaceAsync(db, workspace, CancellationToken.None);
+            }
+
+            await AssertScopeAsync(db, transaction, tenant is { } id ? [id] : []);
             await body(db, transaction);
         }
 
-        await InWorkspaceAsync(_a, (_, transaction) => transaction.CommitAsync());
+        await InTransactionAsync(_a, (_, transaction) => transaction.CommitAsync());
 
         // Cancelled while waiting on a lock the admin connection holds, so the server is mid-statement when it ends.
         await using (var holder = new NpgsqlConnection(database.AdminConnectionString))
         {
             await holder.OpenAsync();
             await ExecuteAsync(holder, null, $"SELECT pg_advisory_lock({AdvisoryKey})");
-            await InWorkspaceAsync(_b, async (db, transaction) =>
+            await InTransactionAsync(_b, async (db, transaction) =>
             {
                 await db.AppendWorkspaceAuditAsync(_b, Guid.NewGuid(), _membership, Renamed, OccurredAt, CancellationToken.None);
                 using var cancellation = new CancellationTokenSource();
@@ -84,7 +88,10 @@ public sealed class WorkspaceScopeReusePostgresTests
             });
         }
 
-        await InWorkspaceAsync(_a, async (db, transaction) =>
+        // The reused statements must deny all rows when no scope is bound after cancellation.
+        await InTransactionAsync(null, (_, transaction) => transaction.CommitAsync());
+
+        await InTransactionAsync(_a, async (db, transaction) =>
         {
             var denied = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlAsync($"""
                 INSERT INTO audit."WorkspaceAuditEvents" ("TenantId", "Id", "ActorMembershipId", "Action", "OccurredAt")
@@ -95,7 +102,7 @@ public sealed class WorkspaceScopeReusePostgresTests
         });
 
         var retried = Guid.NewGuid();
-        await InWorkspaceAsync(_b, async (db, transaction) =>
+        await InTransactionAsync(_b, async (db, transaction) =>
         {
             await db.AppendWorkspaceAuditAsync(_b, retried, _membership, Renamed, OccurredAt, CancellationToken.None);
             await transaction.CommitAsync();
@@ -108,11 +115,11 @@ public sealed class WorkspaceScopeReusePostgresTests
         Assert.Equal([(_a, _receipt)], committed.Where(r => r.Tenant == _a));
         Assert.Equal(new[] { retried, _receipt }.Order(), committed.Where(r => r.Tenant == _b).Select(r => r.Id).Order());
 
-        // Each probe was prepared once on the reused backend and never planned for a specific workspace.
+        // Count executions under forced generic planning on the reused backend. This does not exclude replanning.
         await using var reused = await runtime.OpenConnectionAsync();
         Assert.Equal(pid, reused.ProcessID);
         Assert.Equal(
-            [(1L, 4m, 0m), (1L, 4m, 0m)],
+            [(1L, 5m, 0m), (1L, 5m, 0m)],
             await ReadAsync(reused, null, """
                 SELECT count(*), sum(generic_plans), sum(custom_plans) FROM pg_prepared_statements
                 WHERE statement LIKE '%scope_reuse_membership%' UNION ALL
@@ -121,7 +128,7 @@ public sealed class WorkspaceScopeReusePostgresTests
                 """, r => (r.GetInt64(0), r.GetDecimal(1), r.GetDecimal(2))));
     }
 
-    private async Task AssertScopeAsync(MyProjectDbContext db, IDbContextTransaction transaction, Guid tenant)
+    private async Task AssertScopeAsync(MyProjectDbContext db, IDbContextTransaction transaction, Guid[] expected)
     {
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         foreach (var (sql, id) in new[] { (MembershipProbe, _membership), (ReceiptProbe, _receipt) })
@@ -130,7 +137,7 @@ public sealed class WorkspaceScopeReusePostgresTests
             command.Parameters.AddWithValue("ids", new[] { id });
             await command.PrepareAsync();
             Assert.True(command.IsPrepared);
-            Assert.Equal([tenant], await ReadAsync(command, r => r.GetGuid(0)));
+            Assert.Equal(expected, await ReadAsync(command, r => r.GetGuid(0)));
         }
     }
 
