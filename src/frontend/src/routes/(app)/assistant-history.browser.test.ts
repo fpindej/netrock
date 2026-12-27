@@ -342,6 +342,7 @@ it('keeps the answer and composer reachable in a short landscape workspace', asy
 			assistantAvailable: true,
 			assistantStatus: status,
 			sidebarOpen: true,
+			destinations: [],
 			backendError: null,
 			hadSession: false,
 			locale: getLocale(),

@@ -100,6 +100,7 @@ const root = document.documentElement;
 beforeEach(() => {
 	vi.setSystemTime(new Date(2026, 3, 14, 10));
 	route.url = new URL('http://localhost/dashboard');
+	route.params = {};
 	overwriteGetLocale(() => 'en');
 	get.mockReset().mockImplementation(fixture);
 });
@@ -506,5 +507,74 @@ it.each([
 		} finally {
 			await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
 		}
+	}
+);
+
+const first = '00000000-0000-0000-0000-00000000000a';
+const second = '00000000-0000-0000-0000-00000000000b';
+const memberId = '00000000-0000-0000-0000-00000000000c';
+const sameName = [
+	{ tenantId: first, name: 'North Studio' },
+	{ tenantId: second, name: 'North Studio' }
+];
+
+it.each([
+	[320, 'cs', 'lagoon', true, true],
+	[768, 'en', 'pine', false, false],
+	[1440, 'en', 'iris', true, false],
+	[2560, 'cs', 'pine', true, true]
+] as const)(
+	'workspace access %i %s %s owner=%s dark=%s',
+	async (width, locale, palette, isOwner, dark) => {
+		await page.viewport(width, 900);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = palette;
+		root.classList.toggle('dark', dark);
+		route.url = new URL('http://localhost/t/' + first);
+		route.params = { tenantId: first };
+		const workspace = {
+			tenantId: first,
+			name: 'North Studio',
+			membershipId: memberId,
+			isOwner,
+			permissions: []
+		};
+		const screen = await render(Workspace, {
+			user: account('operator'),
+			workspace,
+			destinations: sameName
+		});
+		await expect
+			.element(screen.getByRole('heading', { level: 1, name: workspace.name }))
+			.toBeVisible();
+		await settle();
+		expect(content().scrollWidth).toBe(content().clientWidth);
+		expect(root.scrollWidth).toBe(width);
+		const form = content().querySelector('form');
+		if (isOwner) {
+			expect(form).not.toBeNull();
+			const data = new FormData(form!);
+			expect(data.get('membership')).toBe(memberId);
+			expect(data.get('workspace')).toBe(first);
+		} else expect(form).toBeNull();
+		await checkAccessibility();
+		await capture('workspace-access-' + width);
+		if (width < 768)
+			await screen.getByRole('button', { name: m.shortcuts_toggleSidebar() }).click();
+		const trigger = page.getByRole('button', { name: /North Studio.*0000000a/ });
+		await trigger.click();
+		const menu = page.getByRole('menu');
+		await expect.element(menu).toBeVisible();
+		for (const destination of sameName) {
+			const link = menu.element().querySelector('a[href="/t/' + destination.tenantId + '"]');
+			expect(link?.textContent).toContain(destination.tenantId.slice(-8));
+			expect(link?.getAttribute('aria-current')).toBe(
+				destination.tenantId === first ? 'page' : null
+			);
+			expect(link?.hasAttribute('data-sveltekit-reload')).toBe(true);
+		}
+		await capture('workspace-picker-' + width);
+		await userEvent.keyboard('{Escape}');
+		await expect.element(trigger).toHaveFocus();
 	}
 );

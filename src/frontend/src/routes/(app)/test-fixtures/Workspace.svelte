@@ -1,6 +1,7 @@
 <script lang="ts">
-	import type { User, AdminUser } from '#lib/types';
+	import type { User, AdminUser, WorkspaceAccess, WorkspaceDestination } from '#lib/types';
 	import { getLocale } from '#lib/paraglide/runtime';
+	import WorkspaceDetails from '../t/[tenantId]/+page.svelte';
 	import Profile from '../profile/+page.svelte';
 	import Settings from '../settings/+page.svelte';
 	import { page } from '$app/state';
@@ -11,13 +12,16 @@
 	interface Props {
 		user: User;
 		rows?: AdminUser[];
+		workspace?: WorkspaceAccess;
+		destinations?: WorkspaceDestination[];
 		assistantAvailable?: boolean;
 	}
-	let { user, rows, assistantAvailable = false }: Props = $props();
+	let { user, rows, workspace, destinations = [], assistantAvailable = false }: Props = $props();
 
 	let data = $derived({
 		user,
 		sidebarOpen: true,
+		destinations,
 		assistantAvailable,
 		backendError: null,
 		hadSession: true,
@@ -38,7 +42,11 @@
 </script>
 
 <Layout {data}>
-	{#if page.url.pathname === '/profile'}<Profile
+	{#if workspace}<WorkspaceDetails
+			data={{ ...data, workspace }}
+			params={{ tenantId: workspace.tenantId }}
+			form={null}
+		/>{:else if page.url.pathname === '/profile'}<Profile
 			{data}
 		/>{:else if page.url.pathname === '/settings'}<Settings {data} />{:else if rows}
 		<Users {data} />

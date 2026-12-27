@@ -1,10 +1,18 @@
+import { getWorkspaceDestinations } from '#lib/server/workspaces.ts';
 import { getAssistantAvailability } from '#lib/components/assistant';
 import { error, redirect } from '@sveltejs/kit';
 import { routes } from '#lib/config';
 import * as m from '#lib/paraglide/messages';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ parent, cookies, fetch, url }) => {
+export const load: LayoutServerLoad = async ({
+	parent,
+	cookies,
+	fetch,
+	url,
+	params,
+	setHeaders
+}) => {
 	const { user, backendError, hadSession } = await parent();
 
 	if (backendError === 'backend_unavailable') {
@@ -33,9 +41,15 @@ export const load: LayoutServerLoad = async ({ parent, cookies, fetch, url }) =>
 	// The shadcn SidebarProvider persists state to this cookie on toggle.
 	const sidebarOpen = cookies.get('sidebar:state') !== 'false';
 
-	const assistantStatus = await getAssistantAvailability(fetch, url.origin, user);
+	setHeaders({ 'cache-control': 'private, no-store' });
+	// Never carry an account conversation into an explicitly scoped workspace.
+	const [destinations, assistantStatus] = await Promise.all([
+		getWorkspaceDestinations(fetch, url.origin),
+		params.tenantId ? undefined : getAssistantAvailability(fetch, url.origin, user)
+	]);
 	return {
 		user,
+		destinations,
 		sidebarOpen,
 		assistantAvailable: !!assistantStatus,
 		...(assistantStatus ? { assistantStatus } : {})

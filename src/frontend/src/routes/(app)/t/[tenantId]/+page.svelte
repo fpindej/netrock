@@ -1,0 +1,99 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { toast } from '#lib/components/ui/sonner';
+	import { onDestroy } from 'svelte';
+	import { PageHeader } from '#lib/components/common';
+	import { Button } from '#lib/components/ui/button';
+	import { Input } from '#lib/components/ui/input';
+	import { Label } from '#lib/components/ui/label';
+	import * as Card from '#lib/components/ui/card';
+	import * as m from '#lib/paraglide/messages';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	let workspace = $derived(data.workspace);
+	let pending = $state(false);
+	const lifetime = new AbortController();
+	onDestroy(() => lifetime.abort());
+</script>
+
+<svelte:head>
+	<title>{m.meta_titleTemplate({ title: workspace.name })}</title>
+</svelte:head>
+
+<div class="workspace-canvas">
+	<PageHeader title={workspace.name}>
+		{#snippet meta()}
+			<p class="text-sm text-muted-foreground">
+				{m.workspace_singular()} · {workspace.isOwner ? m.workspace_owner() : m.workspace_member()}
+			</p>
+		{/snippet}
+	</PageHeader>
+	<div
+		class="grid min-w-0 items-start gap-5 {workspace.isOwner
+			? '@min-[54rem]:grid-cols-2'
+			: 'max-w-3xl'}"
+	>
+		<Card.Root class="self-stretch">
+			<Card.Header><Card.Title>{m.workspace_access()}</Card.Title></Card.Header>
+			<Card.Content>
+				<dl class="space-y-4 text-sm">
+					<div>
+						<dt class="text-muted-foreground">{m.workspace_id()}</dt>
+						<dd class="mt-1 font-mono wrap-anywhere select-all">{workspace.tenantId}</dd>
+					</div>
+					<div>
+						<dt class="text-muted-foreground">{m.profile_personalInfo_email()}</dt>
+						<dd class="mt-1 wrap-anywhere">{data.user.email}</dd>
+					</div>
+				</dl>
+			</Card.Content>
+		</Card.Root>
+		{#if workspace.isOwner}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>{m.workspace_name()}</Card.Title>
+					<Card.Description>{m.workspace_description()}</Card.Description>
+				</Card.Header>
+				<Card.Content>
+					<form
+						method="POST"
+						use:enhance={({ cancel, controller }) => {
+							if (pending) return cancel();
+							pending = true;
+							const membership = workspace.membershipId;
+							const abort = () => controller.abort();
+							lifetime.signal.addEventListener('abort', abort, { once: true });
+							return async ({ result, update }) => {
+								lifetime.signal.removeEventListener('abort', abort);
+								if (lifetime.signal.aborted || membership !== workspace.membershipId) return;
+								pending = false;
+								if (result.type === 'redirect' && result.location === '/t/' + workspace.tenantId)
+									toast.success(m.workspace_saved());
+								await update();
+							};
+						}}
+						class="space-y-4"
+						autocomplete="off"
+					>
+						<input type="hidden" name="workspace" value={workspace.tenantId} />
+						<input type="hidden" name="membership" value={workspace.membershipId} />
+						<Label class="sr-only" for="workspace-name">{m.workspace_name()}</Label>
+						<Input
+							id="workspace-name"
+							name="name"
+							value={workspace.name}
+							maxlength={128}
+							required
+						/>
+						{#if form?.message}<p role="alert" class="text-sm text-destructive">{form.message}</p>
+						{/if}
+						<div class="flex justify-end">
+							<Button type="submit" disabled={pending}>{m.workspace_save()}</Button>
+						</div>
+					</form>
+				</Card.Content>
+			</Card.Root>
+		{/if}
+	</div>
+</div>

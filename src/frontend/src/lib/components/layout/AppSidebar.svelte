@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { WorkspacePicker } from '#lib/components/workspaces';
 	import { useAssistant } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { Button } from '#lib/components/ui/button';
@@ -13,20 +14,22 @@
 	import { adminPageNav } from './admin-nav';
 	import { isNavPathActive } from './nav-active';
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
-	import type { RoleScope, User as UserType } from '#lib/types';
-	import type { Path } from '$app/types';
+	import type { RoleScope, User as UserType, WorkspaceDestination } from '#lib/types';
+	type NavPath =
+		(typeof routes)[keyof typeof routes] | (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
 
 	interface Props {
 		user: UserType | null | undefined;
+		destinations?: WorkspaceDestination[] | null;
 	}
 
-	let { user }: Props = $props();
+	let { user, destinations = [] }: Props = $props();
 
 	const assistant = useAssistant();
 	const sidebar = Sidebar.useSidebar();
 
 	/** `exact` entries are active only on their own path, others also on the pages below it. */
-	type NavItem = { title: () => string; path: Path; icon: LucideIcon; exact?: boolean };
+	type NavItem = { title: () => string; path: NavPath; icon: LucideIcon; exact?: boolean };
 	type NavSection = { scope: RoleScope; label: () => string; items: NavItem[] };
 
 	const items: NavItem[] = [
@@ -129,6 +132,9 @@
 		<Sidebar.Group>
 			<Sidebar.GroupContent>
 				<Sidebar.Menu class="gap-0.5">
+					{#if destinations === null || destinations.length}
+						<WorkspacePicker {destinations} selected={page.params.tenantId} />
+					{/if}
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}

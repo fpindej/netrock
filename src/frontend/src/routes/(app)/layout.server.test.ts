@@ -54,7 +54,30 @@ describe('(app) layout server load', () => {
 
 	it('authenticated user - returns user data with sidebar state', async () => {
 		const result = await load(mockLoadEvent({ user: MOCK_USER }));
-		expect(result).toEqual({ user: MOCK_USER, sidebarOpen: true, assistantAvailable: false });
+		expect(result).toEqual({
+			user: MOCK_USER,
+			sidebarOpen: true,
+			assistantAvailable: false,
+			destinations: null
+		});
+	});
+
+	it('keeps the picker account-scoped and suppresses global assistant requests in a workspace', async () => {
+		const tenantId = '00000000-0000-0000-0000-00000000000a';
+		const entries = [{ tenantId, name: 'Studio' }];
+		const fetch = vi.fn(async (input: RequestInfo | URL) => {
+			expect(new Request(input).url).toBe('http://localhost/api/v1/account/workspaces');
+			return Response.json(entries);
+		});
+		const event = createMockLoadEvent({
+			fetch,
+			params: { tenantId },
+			parent: vi.fn().mockResolvedValue({ user: { ...MOCK_USER, permissions: ['assistant.use'] } })
+		});
+		const result = await load(event as LoadEvent);
+		expect(result).toMatchObject({ destinations: entries, assistantAvailable: false });
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(event.setHeaders).toHaveBeenCalledWith({ 'cache-control': 'private, no-store' });
 	});
 
 	// ── Backend unavailable ─────────────────────────────────────────

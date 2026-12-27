@@ -35,11 +35,11 @@ describe('assistant availability in the app layout', () => {
 		mockGet.mockReset();
 	});
 
-	it('makes no request and hides the assistant without assistant.use', async () => {
+	it('loads only the account directory and hides the assistant without assistant.use', async () => {
 		mockStatus(200, true);
 
 		expect(await load(mockLoadEvent([]))).toMatchObject({ assistantAvailable: false });
-		expect(mockGet).not.toHaveBeenCalled();
+		expect(mockGet.mock.calls).toEqual([['/api/v1/account/workspaces']]);
 	});
 
 	it('shows the assistant when the API reports it available', async () => {

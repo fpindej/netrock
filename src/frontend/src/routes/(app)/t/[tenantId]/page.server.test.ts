@@ -1,0 +1,124 @@
+import { expect, it, vi } from 'vitest';
+import { createMockLoadEvent } from '../../../../test-utils';
+import { actions, load } from './+page.server';
+
+const a = '00000000-0000-0000-0000-00000000000a';
+const b = '00000000-0000-0000-0000-00000000000b';
+const member = '00000000-0000-0000-0000-00000000000c';
+
+function event(tenantId: string, fetch: typeof globalThis.fetch, edit?: URLSearchParams) {
+	return createMockLoadEvent({
+		url: new URL('http://localhost/t/' + tenantId),
+		params: { tenantId },
+		fetch,
+		request: new Request('http://localhost/t/' + tenantId, edit && { method: 'POST', body: edit })
+	}) as unknown as Parameters<typeof actions.default>[0] & Parameters<typeof load>[0];
+}
+
+function form(workspace = a, name = '  Příprava  ') {
+	return new URLSearchParams({ workspace, membership: member, name });
+}
+
+it('keeps simultaneous tabs with identical labels bound to the URL', async () => {
+	const fetch = vi.fn(async (input: RequestInfo | URL) => {
+		const tenantId = new URL(new Request(input).url).pathname.split('/')[4];
+		return Response.json({
+			tenantId,
+			membershipId: member,
+			name: 'Team',
+			isOwner: tenantId === a,
+			permissions: []
+		});
+	});
+	const [first, second] = await Promise.all([load(event(a, fetch)), load(event(b, fetch))]);
+	expect(first).toMatchObject({ workspace: { tenantId: a, isOwner: true } });
+	expect(second).toMatchObject({ workspace: { tenantId: b, isOwner: false } });
+});
+
+it.each(['..', 'a/b', a.toUpperCase(), a + '\n', a.replace('a', '0')])(
+	'rejects a malformed route %j before calling the API',
+	async (id) => {
+		const fetch = vi.fn();
+		await expect(load(event(id, fetch))).rejects.toMatchObject({ status: 404 });
+		expect(fetch).not.toHaveBeenCalled();
+	}
+);
+
+it('refuses a response for another workspace and never follows a fallback destination', async () => {
+	const fetch = vi.fn(async () => Response.json({ tenantId: b, membershipId: member }));
+	await expect(load(event(a, fetch))).rejects.toMatchObject({ status: 502 });
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('sends only the trimmed name and membership precondition to the rendered address', async () => {
+	const fetch = vi.fn(async (input: RequestInfo | URL) => {
+		expect(input).toBeInstanceOf(Request);
+		return new Response(null, { status: 204 });
+	});
+	await expect(actions.default(event(a, fetch, form()))).rejects.toMatchObject({
+		status: 303,
+		location: '/t/' + a
+	});
+	const request = new Request(fetch.mock.calls[0]![0]);
+	expect(request.method).toBe('PUT');
+	expect(request.url).toBe('http://localhost/api/v1/t/' + a + '/name');
+	expect(await request.json()).toEqual({ expectedMembershipId: member, name: 'Příprava' });
+});
+
+it('rejects retargeted forms, duplicate inputs, and invalid names before any write', async () => {
+	const fetch = vi.fn();
+	const conflict = form();
+	conflict.append('tenantId', b);
+	const duplicate = form();
+	duplicate.append('membership', member);
+	for (const fields of [
+		form(b),
+		conflict,
+		duplicate,
+		form(a, '  '),
+		form(a, 'two\nlines'),
+		form(a, 'x'.repeat(129))
+	]) {
+		expect(await actions.default(event(a, fetch, fields))).toMatchObject({ status: 400 });
+	}
+	expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([401, 403, 404, 409, 502])(
+	'does not replay a rejected or uncertain save (%i)',
+	async (status) => {
+		const fetch = vi.fn(async () => {
+			if (status === 502) throw new Error('lost acknowledgment');
+			return Response.json({}, { status });
+		});
+		const result = actions.default(event(a, fetch, form()));
+		if (status < 409) await expect(result).rejects.toMatchObject({ status });
+		else expect(await result).toMatchObject({ status });
+		expect(fetch).toHaveBeenCalledTimes(1);
+	}
+);
+
+it('refuses competing query and header selectors without forwarding the request', async () => {
+	const fetch = vi.fn();
+	for (const selector of ['query', 'header']) {
+		const input = event(a, fetch, form());
+		if (selector === 'query') input.url.searchParams.set('WorkspaceId', b);
+		else input.request.headers.set('X-Tenant-Id', b);
+		await expect(load(input)).rejects.toMatchObject({ status: 400 });
+		expect(await actions.default(input)).toMatchObject({ status: 400 });
+	}
+	expect(fetch).not.toHaveBeenCalled();
+});
+
+it('does not render a malformed authority as an owner', async () => {
+	const fetch = vi.fn(async () =>
+		Response.json({
+			tenantId: a,
+			membershipId: member,
+			name: 'Team',
+			isOwner: 'false',
+			permissions: []
+		})
+	);
+	await expect(load(event(a, fetch))).rejects.toMatchObject({ status: 502 });
+});
