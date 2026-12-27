@@ -159,6 +159,7 @@ public sealed class LegacyAssistantHistoryConversionPostgresTests
         Assert.Equal(review.Fingerprint, (await RunAsync(database, new(Cutoff))).Fingerprint);
 
         var applied = await RunAsync(database, new(Cutoff, true, review.Fingerprint, review.Mappings));
+        Assert.Null(applied.Refusal);
         Assert.Equal(LegacyHistoryConversionOutcome.Applied, applied.Outcome);
         Assert.Equal((review.Fingerprint, review.Converted, review.ConvertedTurns, review.Expired),
             (applied.Fingerprint, applied.Converted, applied.ConvertedTurns, applied.Expired));
@@ -232,6 +233,7 @@ public sealed class LegacyAssistantHistoryConversionPostgresTests
         Assert.Equal([new LegacyHistoryMapping(_alice, _aliceMember)], second.Mappings);
         var applied = await RunAsync(database, new(longer, true, second.Fingerprint, second.Mappings));
 
+        Assert.Null(applied.Refusal);
         Assert.Equal(LegacyHistoryConversionOutcome.Applied, applied.Outcome);
         await using var admin = Admin(database);
         Assert.Equal(3, await admin.Set<WorkspaceConversation>().CountAsync(c => c.MembershipId == _aliceMember));
@@ -521,10 +523,12 @@ public sealed class LegacyAssistantHistoryConversionPostgresTests
         Assert.Equal(before, await StateAsync(database));
     }
 
-    [PostgresFact]
-    public async Task ConcurrentActivity_IsRefused()
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConcurrentActivity_IsRefused(bool canIdentifyBackends)
     {
-        await using var database = await SeedAsync();
+        await using var database = await SeedAsync(canIdentifyBackends);
         var before = await StateAsync(database);
 
         await using (var owner = await OwnerAsync(database))
@@ -729,12 +733,22 @@ public sealed class LegacyAssistantHistoryConversionPostgresTests
     }
 
     // The state workspace-cutover.sql leaves, plus single-tenant history sealed by the legacy service format.
-    private async Task<PostgresRestrictedRoleDatabase> SeedAsync()
+    private async Task<PostgresRestrictedRoleDatabase> SeedAsync(bool canIdentifyBackends = true)
     {
         var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
         try
         {
             await using var db = Admin(database);
+            // The offline command refuses even unidentified sessions. Allow the synthetic owner to
+            // distinguish autovacuum from clients in success cases. Keep the restricted login unchanged.
+            if (canIdentifyBackends)
+            {
+                await using var connection = new NpgsqlConnection(Unpooled(database.AdminConnectionString));
+                await connection.OpenAsync();
+                await using var grant = new NpgsqlCommand(
+                    $"GRANT pg_read_all_stats TO {database.OwnerRole} WITH INHERIT TRUE, SET FALSE", connection);
+                await grant.ExecuteNonQueryAsync();
+            }
             db.Roles.Add(new ApplicationRole
             {
                 Id = _platformRole,
