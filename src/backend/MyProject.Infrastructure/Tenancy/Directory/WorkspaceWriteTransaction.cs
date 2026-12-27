@@ -38,7 +38,8 @@ internal static class WorkspaceWriteTransaction
     /// <summary>How long any single lock wait of an attempt may last before it fails as <see cref="WorkspaceWriteOutcome.Busy"/>.</summary>
     internal const int LockTimeoutMilliseconds = 5000;
 
-    private static readonly string LockTimeoutSql = "SET LOCAL lock_timeout = " + LockTimeoutMilliseconds;
+    /// <summary>Bounds every lock wait of the current transaction to <see cref="LockTimeoutMilliseconds"/>.</summary>
+    internal static readonly string LockTimeoutSql = "SET LOCAL lock_timeout = " + LockTimeoutMilliseconds;
 
     /// <param name="db">A unit of work without an open transaction.</param>
     extension(MyProjectDbContext db)
@@ -103,7 +104,7 @@ internal static class WorkspaceWriteTransaction
                     FOR SHARE
                     """, ct);
 
-                if (!await IsSessionCurrentAsync(ct))
+                if (!await db.IsSessionCurrentAsync(session, timeProvider, ct))
                 {
                     return WorkspaceWriteOutcome.Missing;
                 }
@@ -136,23 +137,32 @@ internal static class WorkspaceWriteTransaction
 
                 return WorkspaceWriteOutcome.Success;
             }
+        }
 
-            // Mirrors request session validation. Projected scalars, so nothing tracked can mask a committed revocation.
-            async Task<bool> IsSessionCurrentAsync(CancellationToken ct)
-            {
-                var binding = await (
-                    from s in db.Set<UserSession>()
-                    join u in db.Users on s.UserId equals u.Id
-                    where s.Id == session.SessionId && s.UserId == session.UserId && s.RevokedAt == null
-                        && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)
-                    select new { s.ExpiresAt, u.SecurityStamp })
-                    .SingleOrDefaultAsync(ct);
+        /// <summary>
+        /// Mirrors request session validation inside a write attempt, after its locks: the session is the account's,
+        /// unrevoked and unexpired, the account is not administratively locked and its stamp still matches the token.
+        /// Reads projected scalars, so nothing tracked can mask a committed revocation.
+        /// </summary>
+        /// <param name="session">The current request's validated session.</param>
+        /// <param name="timeProvider">Clock for session expiry, read after every wait.</param>
+        /// <param name="cancellationToken">Cancels the read.</param>
+        /// <returns>Whether the session is still current.</returns>
+        internal async Task<bool> IsSessionCurrentAsync(ValidatedSession session, TimeProvider timeProvider,
+            CancellationToken cancellationToken)
+        {
+            var binding = await (
+                from s in db.Set<UserSession>()
+                join u in db.Users on s.UserId equals u.Id
+                where s.Id == session.SessionId && s.UserId == session.UserId && s.RevokedAt == null
+                    && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)
+                select new { s.ExpiresAt, u.SecurityStamp })
+                .SingleOrDefaultAsync(cancellationToken);
 
-                return binding is { SecurityStamp.Length: > 0 }
-                    && binding.ExpiresAt > timeProvider.GetUtcNow().UtcDateTime
-                    && string.Equals(session.SecurityStampHash, HashHelper.Sha256(binding.SecurityStamp),
-                        StringComparison.Ordinal);
-            }
+            return binding is { SecurityStamp.Length: > 0 }
+                && binding.ExpiresAt > timeProvider.GetUtcNow().UtcDateTime
+                && string.Equals(session.SecurityStampHash, HashHelper.Sha256(binding.SecurityStamp),
+                    StringComparison.Ordinal);
         }
     }
 }

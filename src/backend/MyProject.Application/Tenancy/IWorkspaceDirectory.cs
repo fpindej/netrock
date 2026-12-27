@@ -12,6 +12,12 @@ public interface IWorkspaceDirectory
     /// <param name="cancellationToken">Request cancellation.</param>
     /// <returns>Nomination snapshots only. Acceptance still requires a live decision under lock.</returns>
     Task<IReadOnlyList<OwnershipOffer>> ListOwnerOffersAsync(CancellationToken cancellationToken);
+
+    /// <summary>Accept an addressed nomination after rechecking the recipient and current ownership.</summary>
+    /// <param name="offerId">Exact nomination shown to the signed-in account.</param>
+    /// <param name="cancellationToken">Request cancellation.</param>
+    /// <returns>Missing for absent, expired, superseded or ineligible nominations.</returns>
+    Task<WorkspaceWriteOutcome> AcceptAsync(Guid offerId, CancellationToken cancellationToken);
 }
 
 /// <summary>Navigation metadata only. Display names can repeat.</summary>

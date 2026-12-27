@@ -134,8 +134,18 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
         var routes = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Where(endpoint => RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Workspace)
             .Cast<RouteEndpoint>()
-            .Select(endpoint => endpoint.RoutePattern.RawText).Order(StringComparer.Ordinal);
-        Assert.Equal(["api/v1/t/{tenantId:workspaceId}/authority", "api/v1/t/{tenantId:workspaceId}/name"], routes);
+            .Select(endpoint => endpoint.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods.Single()
+                + " " + endpoint.RoutePattern.RawText).Order(StringComparer.Ordinal);
+        const string prefix = "api/v1/t/{tenantId:workspaceId}/";
+        Assert.Equal([
+            "GET " + prefix + "authority",
+            "GET " + prefix + "roles",
+            "POST " + prefix + "roles",
+            "POST " + prefix + "roles/{roleId:guid}/delete",
+            "PUT " + prefix + "name",
+            "PUT " + prefix + "roles/{roleId:guid}/name",
+            "PUT " + prefix + "roles/{roleId:guid}/permissions"
+        ], routes);
     }
 
     [Theory]

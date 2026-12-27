@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+
 namespace MyProject.Infrastructure.Tenancy;
 
 /// <summary>
@@ -22,7 +24,12 @@ public static class WorkspaceRoute
     public static readonly IReadOnlyList<string> SelectorNames = [ParameterName, "workspaceId"];
 
     /// <summary>Headers that would compete with the route. Their presence is rejected.</summary>
-    internal static readonly string[] CompetingHeaders = ["X-Tenant-Id", "X-Workspace-Id"];
+    private static readonly string[] CompetingHeaders = ["X-Tenant-Id", "X-Workspace-Id"];
+
+    /// <summary>Reject extra workspace selectors on both routed and inbox operations.</summary>
+    /// <param name="request">Incoming request.</param>
+    public static bool HasCompetingSelector(HttpRequest request) =>
+        SelectorNames.Any(request.Query.ContainsKey) || CompetingHeaders.Any(request.Headers.ContainsKey);
 
     /// <summary>
     /// Accepts a nonempty UUID in lowercase hyphenated <c>D</c> format after URL decoding.

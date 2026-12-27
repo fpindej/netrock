@@ -35,7 +35,10 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         await ProblemDetailsAssert.HasCodeAsync(globalRole, 400, "workspace_invalid_role");
         using var unexpected = await client.PostAsJsonAsync(path, new
         {
-            expectedMembershipId = membership, name = "Hidden", permissions = Array.Empty<string>(), tenantId = b.TenantId
+            expectedMembershipId = membership,
+            name = "Hidden",
+            permissions = Array.Empty<string>(),
+            tenantId = b.TenantId
         });
         Assert.Equal(HttpStatusCode.BadRequest, unexpected.StatusCode);
         using var result = await client.PostAsJsonAsync(path, create);

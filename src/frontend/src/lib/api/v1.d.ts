@@ -58,6 +58,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/account/workspaces/owner-offers/{offerId}/accept': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Accepts one ownership nomination for the signed-in account. */
+		post: operations['WorkspaceDirectory_AcceptOwnerOffer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/roles': {
 		parameters: {
 			query?: never;
@@ -3330,6 +3347,81 @@ export interface operations {
 			};
 			/** @description The session is missing or invalid (auth_not_authenticated). */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceDirectory_AcceptOwnerOffer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The inbox offer ID. No workspace selector or body is accepted. */
+				offerId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Ownership accepted. An existing workspace suspension remains in force. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unexpected body or workspace selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The session is missing or invalid (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No eligible nomination (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Another change is in progress (workspace_change_busy). */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

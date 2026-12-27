@@ -54,8 +54,7 @@ public static class RequestScopeExtensions
     private static async Task<int?> AdmitWorkspaceAsync(HttpContext context)
     {
         var request = context.Request;
-        if (WorkspaceRoute.SelectorNames.Any(request.Query.ContainsKey)
-            || WorkspaceRoute.CompetingHeaders.Any(request.Headers.ContainsKey))
+        if (WorkspaceRoute.HasCompetingSelector(request))
         {
             return StatusCodes.Status400BadRequest;
         }

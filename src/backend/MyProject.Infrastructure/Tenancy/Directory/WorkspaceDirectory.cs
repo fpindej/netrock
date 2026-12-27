@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Identity;
 using MyProject.Application.Tenancy;
@@ -6,8 +7,9 @@ using MyProject.Infrastructure.Persistence;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
 
-/// <summary>Account-only navigation. Never reads other memberships or opens a workspace scope.</summary>
-internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext user, TimeProvider timeProvider) : IWorkspaceDirectory
+/// <summary>Account-only navigation and acceptance of addressed offers. Only acceptance enters a workspace transaction.</summary>
+internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext user, TimeProvider timeProvider,
+    IHttpContextAccessor http) : IWorkspaceDirectory
 {
     /// <inheritdoc />
     public Task<IReadOnlyList<WorkspaceDestination>> ListMineAsync(CancellationToken cancellationToken) =>
@@ -16,6 +18,25 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
     /// <inheritdoc />
     public Task<IReadOnlyList<OwnershipOffer>> ListOwnerOffersAsync(CancellationToken cancellationToken) =>
         ReadAsync<OwnershipOffer>(LoadOffersAsync, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<WorkspaceWriteOutcome> AcceptAsync(Guid offerId, CancellationToken cancellationToken)
+    {
+        if (offerId == Guid.Empty || http.HttpContext?.Features.Get<ValidatedSession>() is not { } session
+            || session.UserId != user.AuthenticatedUserId)
+        {
+            return WorkspaceWriteOutcome.Missing;
+        }
+
+        // Resolve the workspace only from the recipient's inbox. End that read-only account
+        // transaction before entering a workspace transaction and revalidating under lock.
+        var ids = await ReadAsync<Guid>((accountId, ct) => db.Set<WorkspaceOwnerOffer>()
+            .Where(o => o.UserId == accountId && o.Id == offerId)
+            .Select(o => o.TenantId).Take(2).ToListAsync(ct), cancellationToken);
+        return ids.Count == 1
+            ? await db.AcceptOwnerOfferAsync(ids[0], offerId, session, timeProvider, cancellationToken)
+            : WorkspaceWriteOutcome.Missing;
+    }
 
     private async Task<IReadOnlyList<T>> ReadAsync<T>(Func<Guid, CancellationToken, Task<List<T>>> load,
         CancellationToken cancellationToken)

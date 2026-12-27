@@ -77,6 +77,53 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     }
 
     [Fact]
+    public async Task AcceptOwnerOffer_UsesOnlyTheRecipientInbox_AndConsumesExactlyOnce()
+    {
+        var user = await _factory.CreateAccountAsync();
+        var other = await _factory.CreateAccountAsync(operatorRole: true);
+        var tenantId = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        var path = $"/api/v1/account/workspaces/owner-offers/{id}/accept";
+        await _factory.WriteAsync(db =>
+        {
+            db.Add(new Workspace { Id = tenantId, Name = "Studio", Status = WorkspaceStatus.Pending });
+            db.AuditEvents.Add(new AuditEvent { Id = id, Action = "OwnerNominated", CreatedAt = now });
+            db.Add(new WorkspaceOwnerOffer
+            {
+                TenantId = tenantId,
+                UserId = user.UserId,
+                Id = id,
+                ExpiresAt = now.AddHours(1),
+                ExpectedRevocationId = null,
+                WorkspaceName = "Studio",
+                Kind = OwnerOfferKind.FirstOwner
+            });
+        });
+
+        using var peer = Client(other.Token);
+        using var client = Client(user.Token);
+        using var denied = await peer.PostAsync(path, null);
+        await ProblemDetailsAssert.HasCodeAsync(denied, 404, "not_found");
+        using var conflicting = await client.PostAsync($"{path}?tenantId={tenantId}", null);
+        Assert.Equal(HttpStatusCode.BadRequest, conflicting.StatusCode);
+        using var unexpected = await client.PostAsJsonAsync(path, new { tenantId });
+        Assert.Equal(HttpStatusCode.BadRequest, unexpected.StatusCode);
+        await AssertNotFoundAsync(user.Token, tenantId);
+        using var accepted = await client.PostAsync(path, null);
+        Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        using var replay = await client.PostAsync(path, null);
+        await ProblemDetailsAssert.HasCodeAsync(replay, 404, "not_found");
+        await AssertNotFoundAsync(other.Token, tenantId);
+        var access = await client.GetFromJsonAsync<JsonElement>($"/api/v1/t/{tenantId}/authority");
+        Assert.True(access.GetProperty("isOwner").GetBoolean());
+        await using var verify = _factory.CreateAdminContext();
+        var receipt = verify.Set<WorkspaceAuditEvent>().Single(e => e.TenantId == tenantId);
+        Assert.Equal(id, receipt.Id);
+        Assert.Equal(access.GetProperty("membershipId").GetGuid(), receipt.ActorMembershipId);
+    }
+
+    [Fact]
     public async Task OwnerOffers_ShowOnlyLiveNominationsForTheVerifiedAccount_AndNeverGrantAccess()
     {
         const string path = "/api/v1/account/workspaces/owner-offers";
@@ -99,8 +146,13 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
                 db.AuditEvents.Add(new AuditEvent { Id = offer, Action = "OwnerNominated", CreatedAt = now.AddHours(-2) });
                 db.Add(new WorkspaceOwnerOffer
                 {
-                    TenantId = workspace, UserId = recipient, Id = offer, ExpiresAt = deadline,
-                    ExpectedRevocationId = null, WorkspaceName = "Studio", Kind = OwnerOfferKind.FirstOwner
+                    TenantId = workspace,
+                    UserId = recipient,
+                    Id = offer,
+                    ExpiresAt = deadline,
+                    ExpectedRevocationId = null,
+                    WorkspaceName = "Studio",
+                    Kind = OwnerOfferKind.FirstOwner
                 });
             }
         });
