@@ -68,6 +68,7 @@ jobs:
               - '.claude/skills/init-verify/scripts/legacy-lock-verify.sh'
               - '.claude/skills/init-verify/scripts/operator-recovery-verify.sh'
               - '.claude/skills/init-verify/scripts/owner-transfer-verify.sh'
+              - '.claude/skills/init-verify/scripts/workspace-cutover-verify.sh'
               - 'init.sh'
               - '.init/**'
               - 'src/backend/MyProject.*/**'
@@ -144,10 +145,11 @@ jobs:
         run: |
           scripts=.claude/skills/init-verify/scripts
           evidence="$RUNNER_TEMP/netrock-upgrade"
-          shellcheck -x -P "$scripts" "$scripts/upgrade-verify.sh" "$scripts/legacy-lock-verify.sh" "$scripts/operator-recovery-verify.sh" "$scripts/owner-transfer-verify.sh"
+          shellcheck -x -P "$scripts" "$scripts/upgrade-verify.sh" "$scripts/legacy-lock-verify.sh" "$scripts/operator-recovery-verify.sh" "$scripts/owner-transfer-verify.sh" "$scripts/workspace-cutover-verify.sh"
           "$scripts/upgrade-verify.sh" --evidence "$evidence"
           "$scripts/legacy-lock-verify.sh" --schema "$evidence/schema-upgraded.sql"
           "$scripts/operator-recovery-verify.sh" --schema "$evidence/schema-upgraded.sql"
+          "$scripts/workspace-cutover-verify.sh" --schema "$evidence/schema-upgraded.sql"
       - name: Rehearse offline ownership transfer from v2.6.3
         run: .claude/skills/init-verify/scripts/owner-transfer-verify.sh
 

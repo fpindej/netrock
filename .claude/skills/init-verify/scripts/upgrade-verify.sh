@@ -204,9 +204,17 @@ echo 'ok: only CreateTable/CreateIndex; generated snapshot matches the candidate
 (cd "$NEW" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore -o "$WORK/owner")
 
 # Only the two private exports are modified, after generating all migrations.
+CUTOVER=src/backend/database/workspace-cutover.sql
+has_cutover() { git -C "$REPO" cat-file -e "$TO_SHA:$CUTOVER" 2>/dev/null; }
 for app in "$OLD" "$NEW"; do
     api="$app/src/backend/$NAME.WebApi"
     cp "$HERE/upgrade-seeder.cs" "$api/Program.cs"
+    if [ "$app" = "$NEW" ] && has_cutover; then
+        cp "$HERE/upgrade-cutover.cs" "$app/src/backend/$NAME.Infrastructure/UpgradeCutover.cs"
+        sed '/^await app.InitializeDatabaseAsync();/i\
+if (Environment.GetEnvironmentVariable("CUTOVER_PROBE") == "1") { await UpgradeCheck.Infrastructure.UpgradeCutover.RunAsync(app.Services); return; }
+' "$HERE/upgrade-seeder.cs" >"$api/Program.cs"
+    fi
     (cd "$app" && run isolated dotnet build "src/backend/$NAME.WebApi" -c Release --no-restore)
 done
 
@@ -477,20 +485,67 @@ CREATE ROLE deployment_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
 CREATE DATABASE deployed OWNER deployment_owner;
 SQL
 docker exec "$CONTAINER" pg_restore -U postgres -d deployed --role=deployment_owner --exit-on-error --no-owner /tmp/before-upgrade.dump
-for attempt in 1 2; do
+prepare_deployed() {
     ConnectionStrings__Database="Host=127.0.0.1;Database=deployed;Username=deployment_owner;Password=$owner_password" \
         docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
         --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
         -e ConnectionStrings__Database -e DatabasePreparation__RuntimeRole=directory_runtime \
-        -e JobScheduling__Enabled=false -e DOTNET_ENVIRONMENT=Production \
+        -e JobScheduling__Enabled="$1" -e DOTNET_ENVIRONMENT=Production \
         -v "$WORK/owner:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" --prepare-database >"$LOG" 2>&1 ||
-        { tail -n 20 "$LOG" >&2; fail "owner preparation attempt $attempt"; }
+        { tail -n 20 "$LOG" >&2; fail "owner preparation with jobs=$1"; }
+}
+for attempt in 1 2; do
+    echo "preparing deployment attempt $attempt"
+    prepare_deployed false
     [ "$(history deployed)" = "$(history upgraded)" ] || fail 'owner migration history mismatch'
     schema deployed | diff -u "$R/protected-upgraded.sql" - || fail 'owner command and offline schemas differ'
     check_seeder "$NEW" after deployed
 done
 echo 'ok: owner migration, grants, forced policies and restricted startup match the offline upgrade on both attempts'
+
+if has_cutover; then
+    step 'Consume the offline offer with the real restricted application services'
+    prepare_deployed true
+    [ "$(query deployed "SELECT to_regclass('hangfire.job') IS NOT NULL")" = t ] || fail 'job storage missing'
+    # Match the reconciled lock in the refusal matrix and label this throwaway database.
+    psql_db deployed <<'SQL'
+CREATE SCHEMA test_disposable;
+INSERT INTO audit."AuditEvents" ("Id", "UserId", "Action", "TargetEntityType", "TargetEntityId", "Metadata", "CreatedAt")
+VALUES ('00000000-0000-4000-8000-000000000771', NULL, 'AdminLockUser', 'User', '00000000-0000-4000-8000-000000000207',
+    '{"source":"legacy-lock-reconciliation v1"}', '2026-12-01');
+INSERT INTO auth."AdministrativeLocks" VALUES ('00000000-0000-4000-8000-000000000207','00000000-0000-4000-8000-000000000771');
+INSERT INTO auth."OwnershipRevocations" SELECT * FROM auth."AdministrativeLocks";
+SQL
+    cutover() {
+        docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U deployment_owner -d deployed "$@" -f - <"$NEW/$CUTOVER"
+    }
+    inv=$(cutover | sed -n 's/^ *inventory *| *\([0-9a-f]\{64\}\) *|.*/\1/p')
+    [ -n "$inv" ] || fail 'cutover inventory missing'
+    decide=(-v workspace_name='Operations' -v first_owner=00000000-0000-4000-8000-000000000204 -v incident=CHG-828 -v actor=upgrade -v inventory="$inv")
+    fingerprint deployed >"$WORK/pre-cutover"
+    cutover "${decide[@]}" >"$LOG"
+    fingerprint deployed | diff "$WORK/pre-cutover" - || fail 'dry run changed data'
+    cutover "${decide[@]}" -v apply=on >"$LOG"
+    cutover_probe() {
+        PGDATABASE=deployed PGUSER=directory_runtime PGPASSWORD=$runtime_password CUTOVER_PROBE=$1 \
+            docker run --rm --ulimit core=0 --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+            --user "$(id -u):$(id -g)" -e PGDATABASE -e PGUSER -e PGPASSWORD -e CUTOVER_PROBE --cap-drop ALL --security-opt no-new-privileges \
+            -v "$NEW/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+            dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1
+    }
+    if cutover_probe 0 || ! grep -q 'requires an empty, read-only workspace installation table' "$LOG"; then
+        tail -n 15 "$LOG" >&2
+        fail 'legacy initializer must reject an installed workspace'
+    fi
+    if ! cutover_probe 1 || ! grep -Fxq 'Workspace offer accepted exactly once' "$LOG"; then
+        tail -n 20 "$LOG" >&2
+        fail 'application cutover probe'
+    fi
+    [ "$(query deployed "SELECT count(*) FROM audit.\"WorkspaceAuditEvents\" WHERE \"Action\"='workspace.owner_accepted'")" = 1 ] ||
+        fail 'expected one workspace owner receipt'
+    echo 'ok: real Hangfire and prepared database, legacy startup refused, operator excluded, owner accepted once'
+fi
 
 # Stored grants cannot prove unchanged semantics for a wildcard or a renamed permission.
 step "Role catalog guard ($FROM..$TO)"
