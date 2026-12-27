@@ -22,7 +22,7 @@ dotnet run --project src/backend/MyProject.AppHost
 Aspire starts PostgreSQL, RustFS and MailPit as containers, then the API and the frontend dev server. The dashboard sign-in link appears in the console.
 
 {INIT_IF_SINGLE}This project starts with a single workspace. To support separate memberships and invitations later, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
-{INIT_IF_MULTIPLE}Aspire starts in multiple-workspace mode with one pending workspace. The AppHost saves `DatabasePreparation:InitializeMultipleWorkspaces` in `src/backend/MyProject.AppHost/appsettings.json`, so a new shell needs no extra setup. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on the first preparation of an empty database. For existing single-workspace installations, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
+{INIT_IF_MULTIPLE}Aspire starts in multiple-workspace mode with one pending workspace. Init saves `DatabasePreparation:InitializeMultipleWorkspaces` in `src/backend/MyProject.AppHost/appsettings.json`, so a new shell needs no extra setup. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on the first preparation of an empty database. For existing single-workspace installations, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
 
 | Service | URL |
 |---|---|

@@ -729,6 +729,7 @@ jobs:
             (.api.env.FileStorage__UseSSL == "true") and
             (.api.env.ConnectionStrings__Database == "{runtime-database.connectionString}") and
             (.["prepare-database"].env.ConnectionStrings__Database == "{owner-database.connectionString}") and
+            (.["prepare-database"].env.DatabasePreparation__InitializeMultipleWorkspaces == null) and
             (. as $resources | all("storage-access-key", "storage-secret-key", "jwt-secret", "oauth-encryption-key";
               $resources[.].inputs.value.secret == true))
           ' "$output/aspire-manifest.json" >/dev/null
