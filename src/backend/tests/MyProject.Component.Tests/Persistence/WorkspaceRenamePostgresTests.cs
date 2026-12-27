@@ -51,6 +51,42 @@ public sealed class WorkspaceRenamePostgresTests
     }
 
     [PostgresFact]
+    public async Task PrivateWrites_ShareTheWorkspaceLock_ButExcludeGovernance()
+    {
+        await using var database = await SeedAsync();
+        await using var first = Runtime(database);
+        await using var second = Runtime(database);
+        await using var owner = Runtime(database);
+        var session = new ValidatedSession(_member, _sessionId, HashHelper.Sha256(Stamp));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = first.ExecuteMemberDataWriteAsync(_a, _membershipId, session, _clock,
+            _ => true, async (member, ct) =>
+            {
+                Assert.Equal(_membershipId, member.MembershipId);
+                entered.SetResult();
+                await release.Task.WaitAsync(Timeout, ct);
+                return true;
+            }, CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(Timeout);
+            Assert.Equal(WorkspaceWriteOutcome.Success, await second.ExecuteMemberDataWriteAsync(_a,
+                _membershipId, session, _clock, _ => true, (_, _) => Task.FromResult(true), CancellationToken.None));
+            var rename = RenameAsync(owner);
+            var waiting = await WaitUntilRuntimeBlocksAsync(database);
+            Assert.Contains("FOR NO KEY UPDATE", waiting, StringComparison.Ordinal);
+            release.SetResult();
+            Assert.Equal(WorkspaceWriteOutcome.Success, await rename.WaitAsync(Timeout));
+        }
+        finally
+        {
+            release.TrySetResult();
+            Assert.Equal(WorkspaceWriteOutcome.Success, await pending.WaitAsync(Timeout));
+        }
+    }
+
+    [PostgresFact]
     public async Task Rename_LiveOwner_RenamesOnlyTheRoutedWorkspaceAndClearsScope()
     {
         await using var database = await SeedAsync();

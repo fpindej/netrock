@@ -20,7 +20,7 @@ internal sealed class WorkspaceWriteOutcomeUnknownException(Exception innerExcep
 /// begins a fresh READ COMMITTED transaction, binds the workspace, bounds every lock wait and takes, in this order:
 /// the actor's account (<c>FOR KEY SHARE</c>, which conflicts only with the <c>FOR UPDATE</c> of an administrative
 /// lock or deletion), the actor's session (<c>FOR SHARE</c>, which holds off revocation), the workspace
-/// (<c>FOR NO KEY UPDATE</c>, which holds off status changes and other workspace writes) and the admitted membership
+/// (shared for member data, exclusive for governance changes) and the admitted membership
 /// (<c>FOR SHARE</c>, which holds off demotion, suspension and removal). There is no global gate.
 /// <para>
 /// The lock statements decide nothing. After the last wait, separate statements read the session and stamp
@@ -29,8 +29,8 @@ internal sealed class WorkspaceWriteOutcomeUnknownException(Exception innerExcep
 /// so such a change committed after that re-read and before the commit is ordered after this write.
 /// </para>
 /// <para>
-/// The workspace lock is exclusive, which suits writes to the workspace row itself. Add a shared mode only with the
-/// first write that needs one.
+/// Only private member data and quota reservations may share the workspace lock. They still conflict with
+/// suspension, deletion and governance changes. Never upgrade the shared lock to modify the directory.
 /// </para>
 /// </summary>
 internal static class WorkspaceWriteTransaction
@@ -78,10 +78,28 @@ internal static class WorkspaceWriteTransaction
         /// Lock referenced accounts in ID order with the actor before acquiring the session or workspace.
         /// Resolve candidates on every attempt. The caller must recheck their eligibility under the locks.
         /// </summary>
-        internal async Task<WorkspaceWriteOutcome> ExecuteWorkspaceWriteAsync(Guid tenantId, Guid membershipId,
+        internal Task<WorkspaceWriteOutcome> ExecuteWorkspaceWriteAsync(Guid tenantId, Guid membershipId,
             ValidatedSession session, TimeProvider timeProvider, Func<WorkspaceAuthority, bool> isAllowed,
             Func<CancellationToken, Task<List<Guid>>>? referencedAccounts,
-            Func<IReadOnlySet<Guid>, CancellationToken, Task<bool>> write, CancellationToken cancellationToken)
+            Func<IReadOnlySet<Guid>, CancellationToken, Task<bool>> write, CancellationToken cancellationToken) =>
+            db.ExecuteLockedAsync(tenantId, membershipId, session, timeProvider, isAllowed, referencedAccounts,
+                (_, accounts, ct) => write(accounts, ct), shared: false, cancellationToken);
+
+        /// <summary>
+        /// Serialize a private write with governance changes without serializing unrelated members.
+        /// The callback receives fresh grants on each attempt and may only change private data or usage counters.
+        /// </summary>
+        internal Task<WorkspaceWriteOutcome> ExecuteMemberDataWriteAsync(Guid tenantId, Guid membershipId,
+            ValidatedSession session, TimeProvider timeProvider, Func<WorkspaceAuthority, bool> isAllowed,
+            Func<WorkspaceAuthority, CancellationToken, Task<bool>> write, CancellationToken cancellationToken) =>
+            db.ExecuteLockedAsync(tenantId, membershipId, session, timeProvider, isAllowed, null,
+                (authority, _, ct) => write(authority, ct), shared: true, cancellationToken);
+
+        private async Task<WorkspaceWriteOutcome> ExecuteLockedAsync(Guid tenantId, Guid membershipId,
+            ValidatedSession session, TimeProvider timeProvider, Func<WorkspaceAuthority, bool> isAllowed,
+            Func<CancellationToken, Task<List<Guid>>>? referencedAccounts,
+            Func<WorkspaceAuthority, IReadOnlySet<Guid>, CancellationToken, Task<bool>> write,
+            bool shared, CancellationToken cancellationToken)
         {
             if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null)
             {
@@ -123,8 +141,16 @@ internal static class WorkspaceWriteTransaction
                     $"""SELECT 1 FROM auth."Users" WHERE "Id" = ANY({ids}) ORDER BY "Id" FOR KEY SHARE""", ct);
                 await db.Database.ExecuteSqlAsync(
                     $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {session.SessionId} FOR SHARE""", ct);
-                await db.Database.ExecuteSqlAsync(
-                    $"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""", ct);
+                if (shared)
+                {
+                    await db.Database.ExecuteSqlAsync(
+                        $"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR SHARE""", ct);
+                }
+                else
+                {
+                    await db.Database.ExecuteSqlAsync(
+                        $"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""", ct);
+                }
                 await db.Database.ExecuteSqlAsync($"""
                     SELECT 1 FROM auth."WorkspaceMemberships" WHERE "TenantId" = {tenantId} AND "Id" = {membershipId}
                     FOR SHARE
@@ -146,7 +172,7 @@ internal static class WorkspaceWriteTransaction
                     return WorkspaceWriteOutcome.Forbidden;
                 }
 
-                if (!await write(accounts, ct))
+                if (!await write(authority, accounts, ct))
                 {
                     return WorkspaceWriteOutcome.Missing;
                 }
