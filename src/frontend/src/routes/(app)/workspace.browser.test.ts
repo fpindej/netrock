@@ -738,11 +738,12 @@ it('workspace access drops a pending editor on ownership loss and ignores the la
 });
 
 it.each([
-	[320, 'cs', true],
-	[1440, 'en', false]
+	[320, 'cs', true, false],
+	[768, 'cs', false, true],
+	[1440, 'en', false, false]
 ] as const)(
 	'workspace access offers ownership only after confirmation at %i px',
-	async (width, locale, isRecovery) => {
+	async (width, locale, isRecovery, isTransfer) => {
 		await page.viewport(width, 900);
 		overwriteGetLocale(() => locale);
 		root.dataset.palette = 'iris';
@@ -752,7 +753,8 @@ it.each([
 			tenantId: first,
 			name: 'North Studio',
 			expiresAt: '2026-04-15T12:00:00Z',
-			isRecovery
+			isRecovery,
+			isTransfer
 		};
 		const screen = await render(Workspace, { user: account('member'), ownerOffers: [offer] });
 		await settle();
@@ -766,7 +768,11 @@ it.each([
 		await expect
 			.element(
 				dialog.getByText(
-					isRecovery ? m.workspace_offer_recovery_detail() : m.workspace_offer_first_detail(),
+					isTransfer
+						? m.workspace_offer_transfer_detail()
+						: isRecovery
+							? m.workspace_offer_recovery_detail()
+							: m.workspace_offer_first_detail(),
 					{ exact: false }
 				)
 			)
@@ -1095,3 +1101,56 @@ it('workspace access keeps single mode closed to creation and binds reissue to t
 	await expect.element(dialog).not.toBeInTheDocument();
 	expect(refreshAll).toHaveBeenCalledOnce();
 });
+
+it.each([
+	[320, 'cs', 'Active'],
+	[1440, 'en', 'Suspended']
+] as const)(
+	'workspace access confirms a lifecycle decision at %i in %s for %s',
+	async (width, locale, status) => {
+		await page.viewport(width, 900);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = 'pine';
+		root.classList.toggle('dark', width === 320);
+		route.url = new URL('http://localhost/admin/workspaces');
+		const user = account('operator');
+		user.permissions.push('workspaces.manage');
+		const name = 'North Studio';
+		const catalog = {
+			multiple: false,
+			totalCount: 1,
+			items: [{ id: first, name, status, offerId: null, offerExpiresAt: null }]
+		};
+		const screen = await render(Workspace, { user, catalog });
+		await settle();
+		const suspend = status === 'Active';
+		const label = suspend ? m.workspace_catalog_suspend() : m.workspace_catalog_resume();
+		const trigger = screen.getByRole('button', { name: label, exact: true });
+		await trigger.click();
+		const dialog = page.getByRole('alertdialog');
+		await expect.element(dialog.getByText(first)).toBeVisible();
+		await expect
+			.element(
+				dialog.getByText(
+					suspend
+						? m.workspace_catalog_suspend_title({ name })
+						: m.workspace_catalog_resume_title({ name })
+				)
+			)
+			.toBeVisible();
+		await capture('workspace-status-' + width);
+		await userEvent.keyboard('{Escape}');
+		await expect.element(trigger).toHaveFocus();
+		expect(post).not.toHaveBeenCalled();
+		vi.mocked(refreshAll).mockClear();
+		post.mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+		await trigger.click();
+		await dialog.getByRole('button', { name: label, exact: true }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(post).toHaveBeenCalledExactlyOnceWith(
+			suspend ? '/api/v1/admin/workspaces/{id}/suspend' : '/api/v1/admin/workspaces/{id}/resume',
+			expect.objectContaining({ params: { path: { id: first } } })
+		);
+		expect(refreshAll).toHaveBeenCalledOnce();
+	}
+);

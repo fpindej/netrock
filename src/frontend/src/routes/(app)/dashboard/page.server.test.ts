@@ -7,6 +7,7 @@ const offer = {
 	tenantId: '00000000-0000-0000-0000-000000000002',
 	name: 'North',
 	isRecovery: false,
+	isTransfer: false,
 	expiresAt: '2030-01-01T12:00:00Z'
 };
 
@@ -30,6 +31,7 @@ it('loads the signed-in inbox without taking a workspace selector', async () => 
 it('keeps Home available on an outage or ambiguous offer', async () => {
 	for (const data of [
 		[offer, offer],
+		[{ ...offer, isRecovery: true, isTransfer: true }],
 		[null],
 		[{ ...offer, id: '../wrong' }],
 		[{ ...offer, expiresAt: 'unknown' }],

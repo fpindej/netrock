@@ -10,7 +10,10 @@
 	import type { OwnerOffer } from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
 
-	let { offer }: { offer: OwnerOffer } = $props();
+	interface Props {
+		offer: OwnerOffer;
+	}
+	let { offer }: Props = $props();
 	let open = $state(false);
 	let pending = $state(false);
 	let consumed = $state(false);
@@ -56,9 +59,13 @@
 	<div class="min-w-0 space-y-1">
 		<h3 class="font-semibold wrap-anywhere">{offer.name}</h3>
 		<p class="text-sm text-muted-foreground">
-			{offer.isRecovery ? m.workspace_offer_recovery() : m.workspace_offer_first()} · {m.workspace_offer_expires(
-				{ date: formatAuditDateFull(offer.expiresAt, 'UTC') }
-			)}
+			{offer.isTransfer
+				? m.workspace_offer_transfer()
+				: offer.isRecovery
+					? m.workspace_offer_recovery()
+					: m.workspace_offer_first()} · {m.workspace_offer_expires({
+				date: formatAuditDateFull(offer.expiresAt, 'UTC')
+			})}
 		</p>
 		<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">{offer.tenantId}</p>
 	</div>
@@ -76,9 +83,11 @@
 					{m.workspace_offer_confirm({ name: offer.name })}
 				</AlertDialog.Title>
 				<AlertDialog.Description>
-					{offer.isRecovery
-						? m.workspace_offer_recovery_detail()
-						: m.workspace_offer_first_detail()}
+					{offer.isTransfer
+						? m.workspace_offer_transfer_detail()
+						: offer.isRecovery
+							? m.workspace_offer_recovery_detail()
+							: m.workspace_offer_first_detail()}
 					<span class="mt-3 block font-mono text-xs wrap-anywhere">{offer.tenantId}</span>
 				</AlertDialog.Description>
 			</AlertDialog.Header>

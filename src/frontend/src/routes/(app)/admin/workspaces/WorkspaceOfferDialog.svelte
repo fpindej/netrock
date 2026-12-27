@@ -11,19 +11,15 @@
 	import type { AdminUser, WorkspaceEntry } from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
 
-	let {
-		entry,
-		withdraw,
-		trigger,
-		actorId,
-		onDismiss
-	}: {
+	interface Props {
 		entry: WorkspaceEntry | null;
 		withdraw: boolean;
 		trigger: HTMLElement;
 		actorId: string;
 		onDismiss: () => void;
-	} = $props();
+	}
+
+	let { entry, withdraw, trigger, actorId, onDismiss }: Props = $props();
 	type Candidate = Pick<AdminUser, 'id' | 'email'>;
 	let name = $state('');
 	let query = $state('');
@@ -111,7 +107,8 @@
 				if (
 					response.status === 400 ||
 					response.status === 429 ||
-					getErrorCode(error) === 'workspace_change_busy'
+					getErrorCode(error) === 'workspace_change_busy' ||
+					getErrorCode(error) === 'workspace_sign_in_required'
 				)
 					return;
 			}

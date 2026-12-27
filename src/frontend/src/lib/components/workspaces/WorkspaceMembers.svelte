@@ -19,15 +19,13 @@
 	} from '#lib/types';
 	import * as m from '#lib/paraglide/messages';
 
-	let {
-		workspace,
-		members,
-		inventory
-	}: {
+	interface Props {
 		workspace: WorkspaceAccess;
 		members: WorkspaceMembers | null;
 		inventory: WorkspaceRoles | null;
-	} = $props();
+	}
+
+	let { workspace, members, inventory }: Props = $props();
 	type Change = { kind: 'roles' | 'suspension' | 'remove'; member: WorkspaceMember };
 	let change = $state<Change | null>(null);
 	let selected = $state<string[]>([]);

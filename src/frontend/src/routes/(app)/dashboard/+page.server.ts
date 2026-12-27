@@ -22,6 +22,8 @@ export const load: PageServerLoad = async ({ fetch, parent, url }) => {
 				typeof o.name === 'string' &&
 				o.name.trim() &&
 				typeof o.isRecovery === 'boolean' &&
+				typeof o.isTransfer === 'boolean' &&
+				!(o.isRecovery && o.isTransfer) &&
 				typeof o.expiresAt === 'string' &&
 				Number.isFinite(Date.parse(o.expiresAt))
 		) ||

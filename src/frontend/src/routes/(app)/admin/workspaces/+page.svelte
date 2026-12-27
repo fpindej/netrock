@@ -11,6 +11,7 @@
 	import { formatAuditDateFull, hasPermission, Permissions } from '#lib/utils';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
+	import WorkspaceStatusAction from './WorkspaceStatusAction.svelte';
 	import WorkspaceOfferDialog from './WorkspaceOfferDialog.svelte';
 	import type { WorkspaceEntry } from '#lib/types';
 
@@ -82,6 +83,11 @@
 							role="group"
 							aria-label={entry.name + ' · ' + entry.id}
 						>
+							{#if entry.status !== 'Pending'}
+								{#key entry.status + entry.name}
+									<WorkspaceStatusAction {entry} />
+								{/key}
+							{/if}
 							{#if canChoose}
 								<Button variant="outline" onclick={(e) => open(e, entry)}>
 									{entry.offerId
