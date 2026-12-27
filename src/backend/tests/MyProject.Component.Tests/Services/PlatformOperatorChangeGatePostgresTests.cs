@@ -450,7 +450,7 @@ public sealed class PlatformOperatorChangeGatePostgresTests
         caller.UserId.Returns(callerId);
         return new UserService(new ScriptedUserManager(context), caller, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context),
             new PlatformOperatorGuard(context), TimeProvider.System, Substitute.For<ILogger<UserService>>());
     }
 

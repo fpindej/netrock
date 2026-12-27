@@ -149,8 +149,6 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
                 "AssistantHistory" or "AssistantTools" => true,
                 "Assistant" => action.ActionName is "GetStatus" or "AskForHelp",
                 "AssistantPersonalKeys" => action.ActionName == "SavePersonalKey",
-                "Users" => action.ActionName is "GetCurrentUser" or "UpdateCurrentUser" or "UploadAvatar"
-                    or "RemoveAvatar" or "GetAvatar",
                 _ => false
             };
             Assert.Equal(legacy, RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Legacy);
@@ -213,7 +211,7 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
             client.DefaultRequestHeaders.Authorization = new("Bearer", token);
         }
 
-        await Check(HttpMethod.Get, "/api/users/me", TenantScopeKind.SingleTenant);
+        await Check(HttpMethod.Get, "/api/users/me", TenantScopeKind.Unresolved);
         await Check(HttpMethod.Get, "/api/users/me/sessions", TenantScopeKind.Unresolved);
         await Check(HttpMethod.Get, "/api/v1/admin/assistant", TenantScopeKind.Unresolved);
         await Check(HttpMethod.Post, "/api/v1/admin/assistant/test", TenantScopeKind.Unresolved);

@@ -1,12 +1,29 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MyProject.Api.Tests.Contracts;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Features.Audit.Dtos;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Features.FileStorage.Dtos;
+using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Identity.Dtos;
+using MyProject.Infrastructure.Caching.Services;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Features.Authentication.Services;
+using MyProject.Infrastructure.Identity.Services;
+using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 
 namespace MyProject.Api.Tests.Controllers;
@@ -380,6 +397,98 @@ public class UsersControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.NotNull(body);
         Assert.Single(body.Items);
         Assert.Equal(1, body.TotalCount);
+    }
+
+    #endregion
+
+    #region Account authority
+
+    [Fact]
+    public async Task GetMe_SignedOperatorWithTenantRole_ReturnsOnlyPlatformAuthorityAndNoClaims()
+    {
+        await using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.PostConfigure<AuthenticationOptions>(options =>
+            {
+                options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+            });
+            services.RemoveAll<IUserService>();
+            services.AddScoped<IUserService, UserService>();
+            services.RemoveAll<HybridCache>();
+            services.AddSingleton<HybridCache, NoOpHybridCache>();
+            services.Configure<MvcOptions>(options => options.Filters.Add(new AuthorityClaimProbe()));
+        }));
+        using var client = host.CreateClient();
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = "operator@example.com",
+            NormalizedUserName = "OPERATOR@EXAMPLE.COM",
+            Email = "operator@example.com",
+            SecurityStamp = "stamp"
+        };
+        var operatorRole = new ApplicationRole
+        {
+            Id = Guid.NewGuid(),
+            Name = "Operator",
+            Scope = RoleScope.Platform,
+            GrantsAllPermissions = true
+        };
+        var tenantRole = new ApplicationRole { Id = Guid.NewGuid(), Name = "Auditor", Scope = RoleScope.Tenant };
+        db.AddRange(user, operatorRole, tenantRole,
+            new IdentityUserRole<Guid> { UserId = user.Id, RoleId = operatorRole.Id },
+            new IdentityUserRole<Guid> { UserId = user.Id, RoleId = tenantRole.Id },
+            new IdentityRoleClaim<Guid>
+            {
+                RoleId = tenantRole.Id,
+                ClaimType = AppPermissions.ClaimType,
+                ClaimValue = AppPermissions.Users.View
+            });
+        var now = TimeProvider.System.GetUtcNow();
+        var sessionId = Guid.NewGuid();
+        db.Add(new UserSession
+        {
+            Id = sessionId,
+            UserId = user.Id,
+            CreatedAt = now.UtcDateTime,
+            ExpiresAt = now.AddDays(1).UtcDateTime,
+            IsPersistent = false
+        });
+        await db.SaveChangesAsync();
+        var window = Assert.IsType<AccessTokenWindow>(
+            AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), now.AddDays(1).UtcDateTime));
+        var token = await scope.ServiceProvider.GetRequiredService<ITokenProvider>()
+            .GenerateAccessToken(user, sessionId, window);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", token);
+
+        var response = await client.GetAsync("/api/users/me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("0", Assert.Single(response.Headers.GetValues(AuthorityClaimProbe.Header)));
+        var body = await response.Content.ReadFromJsonAsync<UserMeResponse>();
+        Assert.NotNull(body);
+        Assert.Equal(["Operator"], body.Roles);
+        Assert.Equal(AppPermissions.Platform.Order(StringComparer.Ordinal), body.Permissions.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(AppPermissions.Wildcard, body.Permissions);
+        Assert.DoesNotContain(AppPermissions.Users.View, body.Permissions);
+    }
+
+    // Reports how many role or permission claims the authorized principal carries on an account route.
+    private sealed class AuthorityClaimProbe : IResultFilter
+    {
+        public const string Header = "X-Test-Authority-Claims";
+
+        public void OnResultExecuting(ResultExecutingContext context)
+        {
+            var count = context.HttpContext.User.Claims.Count(claim =>
+                claim.Type is ClaimTypes.Role or AppPermissions.ClaimType);
+            context.HttpContext.Response.Headers[Header] = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        public void OnResultExecuted(ResultExecutedContext context) { }
     }
 
     #endregion

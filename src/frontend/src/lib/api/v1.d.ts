@@ -410,7 +410,11 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Gets the current authenticated user's information. */
+		/**
+		 * Gets the current authenticated user's information.
+		 * @description Roles and permissions are account-level: only platform-scope roles and the platform-scope permissions they
+		 *     grant, read fresh on every call. Workspace roles and grants are never included.
+		 */
 		get: operations['Users_GetCurrentUser'];
 		put?: never;
 		post?: never;
@@ -3870,9 +3874,12 @@ export interface components {
 			bio?: null | string;
 			/** @description Whether the user has an uploaded avatar image. */
 			hasAvatar: boolean;
-			/** @description The roles assigned to the user. */
+			/** @description The user's platform-scope roles. Tenant-scope roles and workspace roles are never included. */
 			roles: string[];
-			/** @description The atomic permissions granted to the user through their roles. */
+			/**
+			 * @description The platform-scope permissions the user's platform roles grant, listed by name. Never a wildcard,
+			 *     a tenant-scope permission or a workspace grant; workspace authority comes from the workspace routes.
+			 */
 			permissions: string[];
 			/** @description Whether the user's email address has been confirmed. */
 			emailConfirmed: boolean;

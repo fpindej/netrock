@@ -11,14 +11,16 @@ namespace MyProject.Application.Identity;
 public interface IUserService
 {
     /// <summary>
-    /// Gets the current authenticated user information.
+    /// Gets the current authenticated user information, with only the user's platform roles and platform
+    /// permissions, resolved from the database on every call and never cached.
     /// </summary>
     /// <param name="cancellationToken">A cancellation token.</param>
     /// <returns>A Result containing the user if authenticated, or failure if not.</returns>
     Task<Result<UserOutput>> GetCurrentUserAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Updates the current user's profile information.
+    /// Updates the current user's profile information. The returned user carries the same platform-only
+    /// authority as <see cref="GetCurrentUserAsync"/>.
     /// </summary>
     /// <param name="input">The profile update input.</param>
     /// <param name="cancellationToken">A cancellation token.</param>

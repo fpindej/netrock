@@ -48,12 +48,13 @@ public class UserResponse
     public bool HasAvatar { [UsedImplicitly] get; init; }
 
     /// <summary>
-    /// The roles assigned to the user.
+    /// The user's platform-scope roles. Tenant-scope roles and workspace roles are never included.
     /// </summary>
     public IEnumerable<string> Roles { [UsedImplicitly] get; init; } = [];
 
     /// <summary>
-    /// The atomic permissions granted to the user through their roles.
+    /// The platform-scope permissions the user's platform roles grant, listed by name. Never a wildcard,
+    /// a tenant-scope permission or a workspace grant; workspace authority comes from the workspace routes.
     /// </summary>
     public IReadOnlyList<string> Permissions { [UsedImplicitly] get; init; } = [];
 

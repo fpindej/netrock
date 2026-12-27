@@ -42,7 +42,7 @@ public class UserServicePostgresTests
             new DateTimeOffset(2026, 1, 1, 0, 0, 0, 500, TimeSpan.Zero));
         var sut = new UserService(manager, caller, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context),
             new PlatformOperatorGuard(context), clock, Substitute.For<ILogger<UserService>>());
         var now = clock.GetUtcNow().UtcDateTime;
         var nextSecond = now.AddMilliseconds(500);
@@ -151,7 +151,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context),
             new PlatformOperatorGuard(context), TimeProvider.System,
             Substitute.For<ILogger<UserService>>());
 
@@ -190,7 +190,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context),
             new PlatformOperatorGuard(context), TimeProvider.System,
             Substitute.For<ILogger<UserService>>());
         await using var writer = await UncommittedWrite.HoldAsync(database, """
@@ -227,7 +227,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, Substitute.For<HybridCache>(), context,
             Substitute.For<ICookieService>(), Substitute.For<IAuditService>(), Substitute.For<IFileStorageService>(),
-            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context), new SingleTenantContext(),
+            Substitute.For<IImageProcessingService>(), new RoleAuthorityResolver(context),
             new PlatformOperatorGuard(context), TimeProvider.System,
             Substitute.For<ILogger<UserService>>());
 
@@ -256,7 +256,7 @@ public class UserServicePostgresTests
         userContext.UserId.Returns(user.Id);
         var sut = new UserService(userManager, userContext, hybridCache, context, cookieService, Substitute.For<IAuditService>(),
             Substitute.For<IFileStorageService>(), Substitute.For<IImageProcessingService>(),
-            new RoleAuthorityResolver(context), new SingleTenantContext(), new PlatformOperatorGuard(context),
+            new RoleAuthorityResolver(context), new PlatformOperatorGuard(context),
             TimeProvider.System, Substitute.For<ILogger<UserService>>());
         interruption.Arm();
 
