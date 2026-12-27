@@ -92,9 +92,9 @@ runtime_verify() {
             fail "$f as the runtime login on $1"
     done
 }
-# The pre-activation verifier rejected any installation row. Keep that incompatibility visible.
-legacy_startup() {
-    docker exec -i "$CONTAINER" psql -X -q -At -U app_runtime -d "$1" -c 'SELECT NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")'
+# Match the runtime singleton check before and after the offline transition.
+installation_ready() {
+    docker exec -i "$CONTAINER" psql -X -q -At -U app_runtime -d "$1" -c 'SELECT count(*) = 1 AND bool_and("Singleton") FROM auth."WorkspaceInstallation"'
 }
 FORCED="SELECT count(*) FROM pg_class WHERE relrowsecurity AND relforcerowsecurity AND oid IN (
     'auth.\"WorkspaceSupportGrants\"'::regclass, 'auth.\"WorkspaceConversations\"'::regclass, 'auth.\"WorkspaceExchanges\"'::regclass,
@@ -106,8 +106,8 @@ POLICIES="SELECT md5(string_agg(format('%s %s %s %s %s', polrelid::regclass, pol
 runtime_verify base
 [ "$(q base "$FORCED")" = 13 ] || fail 'base: expected thirteen forced tables'
 BASE_POLICIES=$(q base "$POLICIES")
-[ "$(legacy_startup base)" = t ] || fail 'base: the legacy startup check must pass before the cutover'
-echo 'ok: owner app_owner, thirteen forced tables, runtime verification passes, legacy startup check passes'
+[ "$(installation_ready base)" = f ] || fail 'base: unexpected installation before cutover'
+echo 'ok: owner app_owner, thirteen forced tables, runtime verification passes, installation pending'
 
 # cutover <db> [psql args...]: as $RUN_AS. Output in $WORK/out, exit code in $RC.
 cutover() {
@@ -302,7 +302,7 @@ echo 'ok: one Pending workspace, single installation, 7 non-owner memberships (u
 
 step 'Runtime view after apply'
 runtime_verify "$DB"
-[ "$(legacy_startup "$DB")" = f ] || fail 'the legacy startup check must refuse a cut-over database'
+[ "$(installation_ready "$DB")" = t ] || fail 'expected a valid installation after cutover'
 RT=$(docker exec -i "$CONTAINER" psql -X -q -At -U app_runtime -d "$DB" <<SQL
 SELECT count(*) FROM auth."WorkspaceMemberships";
 BEGIN;
@@ -317,7 +317,7 @@ ROLLBACK;
 SQL
 )
 [ "$(echo "$RT" | grep -v -- '-' | paste -sd' ' -)" = '0 7 0 1' ] || fail "runtime visibility: $RT"
-echo 'ok: runtime verification passes, unscoped reads see nothing, the workspace scope sees 7 memberships but no offer, the nominee inbox sees the offer, the legacy startup check refuses'
+echo 'ok: runtime verification passes, unscoped reads see nothing, the workspace scope sees 7 memberships but no offer, the nominee inbox sees the offer, installation ready'
 
 step 'Clean repeat'
 cutover "$DB" "${DECIDE[@]}" -v inventory="$INV"

@@ -1,8 +1,8 @@
 # Workspace cutover
 
-**For disposable upgrade rehearsals only.** This branch refuses to start on an activated database. The [cutover script](../src/backend/database/workspace-cutover.sql) rejects apply outside the disposable fixture. Never add the fixture marker to a real installation. Keep production on its current release until a compatible runtime and upgrade procedure ship together.
+**Rehearse on an isolated restore first.** This is an offline, coordinated upgrade. The workspace runtime requires a valid installation record. Never point v2.6.3 binaries at an upgraded database. They cannot enforce the new access rules.
 
-This rehearsal upgrades a populated v2.6.3 installation to one pending workspace. The installation has `Multiple = false`. Verified accounts without pending invitations receive non-owner memberships and eligible local role assignments, except platform operators. An operator can join only through an independent invitation. Ownership starts when the designated first owner accepts the offer. Startup never applies the cutover.
+The [cutover script](../src/backend/database/workspace-cutover.sql) upgrades a populated v2.6.3 installation to one pending workspace. The installation has `Multiple = false`. Verified accounts without pending invitations receive non-owner memberships and eligible local role assignments, except platform operators. An operator can join only through an independent invitation. Ownership starts when the designated first owner accepts the offer. Startup never applies the cutover.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ This rehearsal upgrades a populated v2.6.3 installation to one pending workspace
 - Take a backup with `pg_dump -Fc` immediately before apply and verify that it restores. Keep the pre-upgrade backup too.
 - Connect directly (no pooler) as the owner of the application tables, as for preparation. Use the same login for every run. If the owner has `NOLOGIN`, connect as an authorized maintenance login and put `-c 'SET ROLE app_owner'` before `-f` in each command. Superusers and roles that bypass row security are refused, so the production policies check every write. PostgreSQL 18 is the verified target.
 
-## Rehearsal steps
+## Cutover steps
 
 1. Take the inventory. It prints how each account and role would be treated and the `inventory` fingerprint. Then it rolls back. The output includes account IDs, role names, permissions and assignments. Keep it with the restricted change record.
 
@@ -35,7 +35,9 @@ This rehearsal upgrades a populated v2.6.3 installation to one pending workspace
 
 4. Take the backup, then apply with the same arguments plus `-v apply=on`. If the source inventory or the workspace permission allowlist changed since review, apply refuses and prints the new fingerprint. Review the difference and start again from step 2.
 5. Repeat the dry run. It must report `already_cut_over`.
-6. Verify that legacy startup refuses the installation. Exercise acceptance with the restricted runtime probe. Only the nominated account can accept the offer, which expires after 72 hours. Reissue requires an eligible operator and the exact previous offer ID.
+6. If retaining eligible saved chats, [review and move them](tenant-boundaries.md#moving-saved-assistant-conversations) **before the first owner accepts**. Leave the service offline until the conversion decision and verification are complete.
+7. Start the new runtime with the restricted database login. Confirm the directory shows one pending workspace. Verify the operator has no inherited membership. The nominated account signs in and accepts the offer within 72 hours. Reissue requires an eligible operator and the exact previous offer ID.
+8. Verify the owner can open the workspace, a regular member has only the reviewed permissions and the operator cannot access workspace content. Keep one-workspace mode unless the operator deliberately [enables multiple workspaces](enable-multiple-workspaces.md).
 
 ## What it writes
 
@@ -83,7 +85,7 @@ After a successful apply, the same command reports `already_cut_over` and change
 ## Rollback
 
 - **The script fails.** Nothing was committed. Fix the cause and repeat from the inventory.
-- **After apply, before the workspace release serves traffic.** Restore the backup taken just before apply to a new database, verify it, then switch to it. Every API build of this release refuses to start on a cut-over database. Older builds such as v2.6.3 have no such check, so keep them stopped and their connection strings removed. Then nothing writes in between. Do not delete the cutover rows by hand. The offer, its audit receipt and the revocations form one record.
+- **After apply, before serving traffic.** Keep all writers stopped. To repeat the cutover, restore the immediate pre-apply backup into a clean database and verify it before retrying. To return to v2.6.3, restore the full pre-upgrade backup and matching protected keys and configuration. Never delete cutover rows manually or start an old API against the upgraded schema.
 - **After the workspace release has served traffic.** Keep the installation offline and follow the release recovery instructions. New writes must be reconciled before any restore. See the [upgrade and release gate](tenant-boundaries.md#upgrade-and-release-gate).
 
 ## Verification
@@ -95,7 +97,7 @@ While `.claude/skills/init-verify/` exists (template repository only), `.claude/
 - Every refusal above leaves data, row security flags and policies unchanged. This includes a failure injected in the write phase, after the revocations.
 - Apply changes exactly the expected tables.
 - After apply, the runtime verification files still pass, unscoped runtime reads see no rows and the nominee's account scope sees the offer.
-- After apply, the startup check of this release refuses the database.
+- The restricted runtime sees exactly one valid installation after apply and none before it.
 - A clean repeat changes nothing.
 - A nominee with an earlier lifted incident gets an offer bound to that receipt.
 
@@ -103,7 +105,7 @@ The refusal matrix has the following limits.
 
 - The base is built by hand (ownership transfer, grants, the row security files), not by `--prepare-database`.
 - The job table is a stub with only the `statename` column. The state names follow the Hangfire PostgreSQL store.
-- The startup refusal is checked as the predicate `RuntimeDatabaseVerifier` evaluates, not by starting an API.
+- The SQL matrix checks the installation row. The separate upgrade rehearsal exercises application startup.
 - It does not exercise `SET ROLE` from a maintenance login, the refusal of a table owned by another role, the commit-time client recheck, or a full HTTP sign-in.
 
-The separate [upgrade rehearsal](../.claude/skills/init-verify/scripts/upgrade-verify.sh) runs the real owner command on an isolated restore, enables Hangfire, applies the script, checks the legacy initializer refusal and exercises the operator directory and recipient services. The probe creates synthetic fresh sessions in that disposable database. It checks the operator has no implicit membership, the first offer can be accepted only once and a workspace receipt exists.
+The separate [upgrade rehearsal](../.claude/skills/init-verify/scripts/upgrade-verify.sh) runs the real owner command on an isolated restore, enables Hangfire, checks startup refusal before cutover, applies the script, checks repeated restricted startup and unchanged grants and exercises the operator directory and recipient services. The probe creates synthetic fresh sessions in that disposable database. It checks the operator has no implicit membership, the first offer can be accepted only once and a workspace receipt exists.

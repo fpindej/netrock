@@ -1,6 +1,6 @@
 # Workspace boundaries
 
-**Design for #590.** NETrock 2.6.3 serves one installation. This document describes the target and the [tests required for activation](tenant-isolation-tests.md). Building individual components does not enable workspace selection.
+**Workspace isolation in NETrock.** See the [isolation tests](tenant-isolation-tests.md) and [upgrade from v2.6.3](workspace-cutover.md).
 
 A workspace is a tenant. A person signs into one account and can belong to several workspaces. Treat workspace selection as part of the operation the person intended. Treat membership as a separate fact that the server verifies.
 
@@ -16,11 +16,11 @@ Use an immutable workspace ID in browser routes (`/t/{tenantId}/...`) and tenant
 
 ### One-workspace installations
 
-Use one schema and one authorization model. New installations will start with one configured workspace. Additional workspaces require explicit multi-workspace activation and a platform operator. Workspace owners cannot provision another workspace. Compatibility routes may select its ID only when persisted deployment mode permits them. Count-based fallback would silently change routing after a suspension or deletion. Every account still needs an active membership. Enabling multiple workspaces removes implicit selection. Old ambiguous routes must return a documented error.
+Fresh installations have one pending default workspace. In **Platform → Workspaces**, a platform operator nominates a verified first owner. The nominee signs in and accepts the offer. Use a separate ordinary account for the nominee. Seeding the operator alone never activates a workspace.
 
-While the legacy implementation exists, deny activation. Introduce the new contract as a coordinated upgrade with all clients and guards ready. Never silently interpret a missing membership as a legacy grant.
+Both modes use explicit `/api/v1/t/{tenantId}/…` routes and the same membership checks. Never infer scope from the number of accessible workspaces. Suspending one destination must not redirect a request into another.
 
-Persist the deployment mode and singleton workspace ID in a single installation record. Only a platform maintenance command may transition to explicit selection. Stop writers, drain queues, invalidate sessions and synchronize all replicas first. Fail startup if configuration disagrees with stored mode. No live downgrade by deleting workspaces. Reverting requires a tested offline recovery.
+The installation record stores the mode and default workspace ID. Startup requires exactly one record. [Enable multiple workspaces](enable-multiple-workspaces.md) offline after the first owner accepts. Only platform operators can provision additional workspaces. Returning to one workspace requires a restore.
 
 ### Account navigation
 
@@ -28,17 +28,17 @@ Persist the deployment mode and singleton workspace ID in a single installation 
 
 ## Changes clients must plan for
 
-These are breaking changes for the coordinated tenant release. Today the unversioned `GET /api/users/me` and JWT describe combined authority. At cutover, the account response will list platform roles and expanded platform permissions only. JWTs identify the account and session, without role, wildcard or permission grants. Clients must load workspace capabilities from `GET /api/v1/t/{tenantId}/authority`. Navigation and forms must use the matching response. Public API consumers need the new contract before deployment.
+In v2.6.3, the account API and JWT described combined authority. Now `GET /api/users/me` lists platform roles and expanded platform permissions only. JWTs identify the account and session without role, wildcard or permission grants. Load workspace capabilities from `GET /api/v1/t/{tenantId}/authority`. Upgrade API clients before deployment.
 
 `ValidateSessionAsync` checks the current database stamp and an unrevoked, unexpired session belonging to the account on every authenticated request. Pre-upgrade tokens without this binding require fresh authentication. At workspace cutover invalidate all earlier refresh families, rotate credentials and verify current platform and workspace grants separately. A revoked operator must never elevate from old claims.
 
 The following six account operations return HTTP 409 if any individual database lock wait reaches five seconds before the first commit attempt. Self-deletion returns `user_delete_busy`. Administrative deletion, lock, unlock and both forms of role removal return `admin_account_change_busy`. These conflicts roll back the attempt. Show the localized message and let the caller retry. A lost commit response requires separate verification and never qualifies for this conflict.
 
-Tenant `users.manage` and `users.manage_2fa` must cease authorizing global actions. Close the old routes before granting tenant administration. Never silently reinterpret a delete as removal.
+Legacy tenant grants such as `users.manage` and `users.manage_2fa` confer no platform authority. Global account deletion and local membership removal are separate actions.
 
 | Current admin operation | After cutover |
 | --- | --- |
-| Create account or invite | A workspace admin invites a verified recipient. Only the account flow creates global credentials. Existing accounts accept the same invitation without disclosing whether they are registered. |
+| Create account or invite | A workspace owner invites a recipient. Only the account flow creates global credentials. Existing accounts accept the same invitation without disclosing whether they are registered. |
 | Lock, unlock or delete account | Separate workspace suspension, reinstatement and membership removal. Global actions require independent platform authority or an applicable self-service flow. |
 | Verify email, send password reset, disable 2FA | Account recovery or a separately authorized platform process. No workspace equivalent. |
 | Read user audit history | Workspace events for the target membership only, subject to PII and rank checks. Exclude global and unrelated activity. |
@@ -54,13 +54,13 @@ Tenant `users.manage` and `users.manage_2fa` must cease authorizing global actio
 | Workspace and account | Daily request counts contain no chat content. Removing and rejoining with the same account preserves consumption. The empty account UUID identifies the workspace total, which survives account deletion. |
 | System | Data protection keys, delivery infrastructure, maintenance and migration state. System context never means unrestricted workspace queries. |
 
-Provisioning does not give the operator a membership. The first owner must be verified before activation. Bind invitations to a recipient, target, permitted role and expiry. Recheck the inviter's authority on redemption and consume each invitation once. Registration in a multi-workspace installation creates no implicit membership. In single-workspace mode, approved registration and its initial membership must commit together. Apply the same rule to first OAuth sign-in, seeds and admin provisioning.
+Provisioning does not give the operator a membership. The first owner must be verified before activation. Bind invitations to a recipient, target, permitted role and expiry. Recheck the inviter's authority on redemption and consume each invitation once. Registration in a multi-workspace installation creates no implicit membership. In single-workspace mode, approved registration and its initial membership must commit together. This includes administrative account creation and first external sign-in. Seeded operators are excluded. Signing in again never restores a removed membership.
 
 The operator directory at `/api/v1/admin/workspaces` requires `workspaces.manage` and an eligible platform operator. Reads recheck the session and operator in a single read-only snapshot before binding `app.platform_directory`. The catalog returns IDs, names, lifecycle status and outstanding nomination IDs and deadlines. It omits users, memberships and grants. Directory and workspace audit policies reject an account or workspace selector combined with the platform directory setting.
 
-An operator can suspend an active workspace or resume a suspended one. Both actions require a recent sign-in and create a platform audit record. Neither changes membership, grants or ownership. Resuming a frozen workspace leaves it frozen. Switching back to one workspace hides other workspaces from the catalog. Restoring multiple workspaces can make an unexpired offer usable again if its authority still holds.
+An operator can suspend an active workspace or resume a suspended one. Both actions require a recent sign-in and create a platform audit record. Neither changes membership, grants or ownership. Resuming a frozen workspace leaves it frozen.
 
-Operator-issued nominations require a verified sign-in less than 15 minutes old. Neither self-nomination nor nominating another platform operator is allowed. The recipient must still be a verified non-operator at acceptance. A nomination expires after 72 hours. Reissue names the previous offer, even when expired, or explicitly supplies null when none exists. Cancellation requires the exact ID. After a return to one workspace, a pending offer elsewhere cannot be redeemed or reissued. An operator can still withdraw it by ID. These decisions never add a membership for the operator. Nomination checks only global account eligibility. A suspended member or an existing owner cannot see or accept a replacement offer. The operator receives the same receipt and can withdraw the offer without learning that local status. Platform appointment alone does not change existing workspace memberships.
+Operator-issued nominations require a verified sign-in less than 15 minutes old. Neither self-nomination nor nominating another platform operator is allowed. The recipient must still be a verified non-operator at acceptance. A nomination expires after 72 hours. Reissue names the previous offer, even when expired, or explicitly supplies null when none exists. Cancellation requires the exact ID. These decisions never add a membership for the operator. Nomination checks only global account eligibility. A suspended member or an existing owner cannot see or accept a replacement offer. The operator receives the same receipt and can withdraw the offer without learning that local status. Platform appointment alone does not change existing workspace memberships.
 
 Acceptance locks the nominee and existing owners' accounts in ascending ID order before the session and workspace. If another owner appeared during the wait, restart from a fresh review. Check eligibility after all locks. Replacing an unconfirmed owner must serialize with email confirmation. A receipt records each replaced membership, and a replacement nomination to a different person also withdraws the previous recipient's offer in their activity.
 
@@ -116,7 +116,7 @@ Use a shared PostgreSQL database and one EF model and migration history. Separat
 
 1. Require non-null tenant IDs on owned records and tenant-leading lookup indexes. Use composite foreign keys, tenant-specific uniqueness and named query filters bound to the current context. Disable only the deletion filter on restore. Check joins, pagination, aggregate counts and direct IDs.
 2. Stamp inserts from trusted scope. Reject missing scope, mismatched IDs and reparenting. Include tenant identity in update and delete predicates, including detached writes. Validate bulk operations separately because save interceptors cannot guard them. Inventory SQL and forbid unscoped shortcuts.
-3. Before releasing multiple workspaces, prototype [PostgreSQL row security](https://www.postgresql.org/docs/18/ddl-rowsecurity.html) with a non-owner runtime role without bypass privileges, a separate migration role, default denial and transaction-local scope. Test missing scope, retries, pooled connections, direct SQL and maintenance. An owner-only test cannot establish runtime protection. Record the enforcement decision and evidence before cutover. Application checks remain required.
+3. Enforce [PostgreSQL row security](https://www.postgresql.org/docs/18/ddl-rowsecurity.html) with a non-owner runtime role without bypass privileges, a separate migration role, default denial and transaction-local scope. Test missing scope, retries, pooled connections, direct SQL and maintenance. Application checks remain required.
    The directory now uses `DirectoryTransaction` to set transaction-local scope. A standalone authority read opens its own transaction inside the execution strategy. For a workspace write, begin the transaction, call `BindWorkspaceAsync`, acquire locks, then recheck authority. Bind before any savepoint. Never switch scopes inside a transaction or rewrap it in another EF context. The EF transaction ID distinguishes this binding from a stale pooled setting. It does not authenticate a caller. Account deletion binds the target in its own serializable transaction. Production policies and runtime role separation are still required.
 4. For a workspace write, begin a read-committed transaction inside each retry. Acquire [row locks](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS) in this order, sorting IDs at each step. Lock the actor account and any account that a new foreign key will reference with `FOR KEY SHARE`. This conflicts with explicit `FOR UPDATE` on administrative lock and account deletion while allowing sign-in counters to change. Next take `FOR SHARE` on the actor session, then lock the workspace, memberships and roles. Use shared locks for ordinary access. Start with `FOR NO KEY UPDATE` on the workspace for lifecycle, ownership and role-wide permission changes, and on affected memberships for local changes. Read fresh authority, stamp, session expiry and membership identity in a separate statement after waits. Treat a replacement membership as a new principal. Bound waits and retry from fresh state only when the previous attempt is known to have rolled back or has a verifiable commit receipt.
    Administrative locks can freeze a workspace immediately after a valid owner change. Persist the exact receipt that was verified at acceptance. A newer incident must still invalidate it. Normal workspace traffic must not acquire the global platform operator gate. Otherwise a single unrelated account operation would stall writes across all workspaces.
@@ -131,7 +131,7 @@ The server and platform switches set upper bounds. Workspace policy may narrow a
 
 In multiple-workspace mode, tiered models require a personal credential unless the operator sets `Assistant:AllowSharedTieredModels` to true. Mark premium and restricted models explicitly in the provider catalog. Both billing paths still require the local model grants. Give every replica the same configuration. A workspace member can add or rotate an account key for an approved provider under the current workspace policy. Replacing an account key invalidates the old revision everywhere. Removal remains an account action.
 
-The legacy chat route still consumes only deployment and account budgets and must stay outside workspace traffic. Keep platform connection tests outside workspace budgets. Recheck policy during streams and before writing history. Account owners retain the ability to remove private keys without workspace access. Never copy secrets across workspaces.
+Unscoped chat and history routes have been removed. Platform connection tests use a fixed prompt and reserve only deployment and account budgets. Recheck policy during streams and before writing history. Account owners retain the ability to remove private keys without workspace access.
 
 ## Alternatives considered
 
