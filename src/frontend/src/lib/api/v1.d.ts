@@ -71,6 +71,29 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/audit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the workspace's audit receipts, newest first.
+		 * @description Only an approved owner, through the membership named by expectedMembershipId, can read. Receipts of this
+		 *     workspace only, never the platform audit log or account details. Ordered by occurredAt descending with a fixed
+		 *     tiebreak. membershipId narrows to receipts performed by that membership or recorded against it, including
+		 *     memberships that were since removed. Never cached.
+		 */
+		get: operations['WorkspaceAudit_ListWorkspaceAuditEvents'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/account/workspaces': {
 		parameters: {
 			query?: never;
@@ -3950,6 +3973,60 @@ export interface components {
 			/** @description Sorted effective workspace grants. Excludes global permissions. */
 			permissions: string[];
 		};
+		/** @description One immutable workspace receipt. Carries workspace-local identifiers only, never account details. */
+		WorkspaceAuditEventResponse: {
+			/** @description Dotted lowercase action code, such as workspace_member.suspended. */
+			action: string;
+			/**
+			 * Format: date-time
+			 * @description When the action happened, in UTC.
+			 */
+			occurredAt: string;
+			/**
+			 * Format: uuid
+			 * @description Membership that performed the action. It may since have been removed.
+			 */
+			actorMembershipId: string;
+			/** @description The kind of subject, or null when the receipt records none. */
+			targetType: null | components['schemas']['WorkspaceAuditTarget'];
+			/**
+			 * Format: uuid
+			 * @description The subject's workspace-local identifier, present exactly when targetType is.
+			 */
+			targetId: null | string;
+		};
+		/** @description Page bound to the workspace and the viewing owner's current membership. */
+		WorkspaceAuditResponse: {
+			/**
+			 * Format: uuid
+			 * @description The routed workspace.
+			 */
+			tenantId: string;
+			/**
+			 * Format: uuid
+			 * @description The viewing owner's membership.
+			 */
+			membershipId: string;
+			/**
+			 * Format: int32
+			 * @description Matching receipts.
+			 */
+			totalCount: number;
+			/**
+			 * Format: int32
+			 * @description The page that was requested.
+			 */
+			pageNumber: number;
+			/**
+			 * Format: int32
+			 * @description The page size that was requested.
+			 */
+			pageSize: number;
+			/** @description Newest first; receipts at the same instant in a fixed order. */
+			items: components['schemas']['WorkspaceAuditEventResponse'][];
+		};
+		/** @enum {string} */
+		WorkspaceAuditTarget: 'Membership' | 'Role' | 'Invitation' | 'OwnershipTransfer';
 		/** @description Current mode and the requested slice of the directory. */
 		WorkspaceCatalogResponse: {
 			multiple: boolean;
@@ -4406,6 +4483,82 @@ export interface operations {
 			};
 			/** @description Changed since read or concurrent write (assistant_configuration_conflict, workspace_change_busy). */
 			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceAudit_ListWorkspaceAuditEvents: {
+		parameters: {
+			query?: {
+				/** @description The owner membership the caller acts through, as returned by the workspace authority. */
+				expectedMembershipId?: string;
+				/** @description Only receipts performed by this membership or recorded against it. It may since have been removed. */
+				membershipId?: string;
+				/** @description The page number to retrieve (1-based). */
+				pageNumber?: number;
+				/** @description The number of items per page (maximum 100). */
+				pageSize?: number;
+			};
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description A stable page of receipts. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceAuditResponse'];
+				};
+			};
+			/** @description Invalid pagination or membership selector (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace ownership through the expected membership is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

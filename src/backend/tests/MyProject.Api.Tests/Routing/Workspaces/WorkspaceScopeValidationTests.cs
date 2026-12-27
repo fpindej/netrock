@@ -144,6 +144,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
             "GET " + prefix + "assistant/personal-keys",
             "GET " + prefix + "assistant/policy",
             "GET " + prefix + "assistant/status",
+            "GET " + prefix + "audit",
             "GET " + prefix + "authority",
             "GET " + prefix + "invitations",
             "GET " + prefix + "members",

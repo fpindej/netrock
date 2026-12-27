@@ -87,3 +87,9 @@ internal record WorkspaceSupportGrantContract(Guid Id, Guid OperatorUserId, Guid
 internal record WorkspaceSupportDiagnosticsContract(Guid GrantId, Guid TenantId, string Name, string Status,
     DateTime ExpiresAt, int MemberCount, int SuspendedMemberCount, int OwnerCount, int SuspendedOwnerCount,
     int RecoverableOwnerCount);
+
+// Workspace audit
+internal record WorkspaceAuditContract(Guid TenantId, Guid MembershipId, int TotalCount, int PageNumber, int PageSize,
+    List<WorkspaceAuditEventContract> Items);
+internal record WorkspaceAuditEventContract(string Action, DateTime OccurredAt, Guid ActorMembershipId, string? TargetType,
+    Guid? TargetId);

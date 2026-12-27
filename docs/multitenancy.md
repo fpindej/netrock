@@ -29,8 +29,8 @@ For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an
 | --- | --- | --- |
 | `Public` | Login, refresh, registration, OAuth exchanges, health and non-production API docs | No authorization requirement. On a controller with plain `[Authorize]`, also declare `[AllowAnonymous]` on the public action. Credential exchanges still verify their inputs. |
 | `Account` | The caller's sessions, security settings, account deletion and exit from a support grant | Authentication and ownership checks. No role permission. |
-| `Platform` | Jobs, audit, OAuth provider configuration, shared assistant settings and [operator diagnostics](tenant-boundaries.md#operator-diagnostics) | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
-| `Legacy` | Single-installation operations that still combine authority, including user and role administration, profile responses with grants, assistant chats and connection tests | Default authentication scheme plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
+| `Platform` | Global account and role administration, jobs, platform audit, OAuth provider configuration, shared assistant settings and [operator diagnostics](tenant-boundaries.md#operator-diagnostics) | Authentication and at least one platform permission. All required permissions must be platform-scoped. |
+| `Legacy` | Single-installation operations that still combine authority, including profile responses with grants, assistant chats and connection tests | Default authentication scheme plus the operation's permissions and service checks. This is the only HTTP path to `SingleTenant`. |
 | `Workspace` | Operations in one workspace, under `api/v1/t/{tenantId:workspaceId}` | Default authentication scheme, then plain `[Authorize]` for any active member or `[RequireWorkspacePermission]` with an allowlisted workspace grant. No roles, schemes, global permissions or other policies. Only this kind may use the prefix, a `tenantId` or `workspaceId` parameter or a workspace requirement. |
 
 A classification grants no permission. Authentication runs first. An unauthenticated request still reaches the normal authorization challenge so clients can refresh. The tenant context starts unresolved and stays that way on public, account and platform requests. Only the recurring job dispatcher can enter `System`. Middleware such as the development Hangfire dashboard runs outside MVC and keeps its own access checks.
@@ -45,7 +45,9 @@ After authentication, the request scope middleware passes anonymous requests to 
 
 `[RequireWorkspacePermission]` is satisfied only from that authority, for the routed workspace and the authenticated account. JWT permissions, the platform wildcard and role names never count. `[RequirePermission]` and `IUserContext.HasPermission` always deny in a workspace request. Admission checks only request entry. Every workspace write must read the authority again inside its transaction after taking the required locks, because a membership can change during the request.
 
-Token issuance still computes combined grants explicitly during the transition. Do not copy this shortcut into a new service. The [cutover](tenant-boundaries.md#changes-clients-must-plan-for) will retire these legacy operations and separate account, platform and workspace access.
+Access tokens identify the account and session. After validation, the server discards token authority claims and loads live permissions for the endpoint. Platform operations use named grants from platform roles only. Global account and role administration require `platform.users.*` and `platform.roles.*` permissions. Historical `users.*` and `roles.*` grants never transfer automatically.
+
+An approved workspace owner can read `GET /api/v1/t/{tenantId}/audit?expectedMembershipId={ownerMembershipId}`. Optional `membershipId` selects actions by or about one membership, including a removed membership. The server verifies the owner again and reads the count and rows inside the same workspace snapshot. The response includes local membership and subject IDs, action codes and UTC timestamps. It omits global accounts, receipt IDs, personal details, prompts and credentials. Platform audit access grants no access to this endpoint.
 
 ## What Is in Place
 

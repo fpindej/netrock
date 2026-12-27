@@ -61,6 +61,7 @@ public class TenancyTests
     [InlineData(ContextTypeName)]
     [InlineData("MyProject.Infrastructure.Tenancy.WorkspaceAdmission")]
     [InlineData("MyProject.Infrastructure.Tenancy.WorkspacePermissionAuthorizationHandler")]
+    [InlineData("MyProject.Infrastructure.Tenancy.Audit.WorkspaceAuditLogService")]
     public void TenancyImplementationTypes_AreNotPublic(string typeName)
     {
         var type = InfrastructureAssembly.GetType(typeName);
