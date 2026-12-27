@@ -255,6 +255,8 @@ The API image strips `appsettings.Development.json` and `appsettings.Testing.jso
 
 ### Database preparation
 
+For upgrades from v2.6.3, check which role owns the database and application objects. If they belong to `postgres`, follow the [offline owner transfer guide](owner-transfer.md) first. Rehearse on an isolated restore before the maintenance window. Keep the application offline until the [legacy lock reconciliation](legacy-lock-reconciliation.md) and all remaining upgrade checks are complete.
+
 Give the API and worker processes a dedicated PostgreSQL login. Provision it before deployment with `LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, a secret from your deployment system and no role memberships. It must own no application objects and have no schema creation privileges. Use a separate non-superuser owner for migrations. It must own the database, application schemas and their tables. Keep the owner connection out of the web and worker environments.
 
 Use PostgreSQL 18, the version tested against the stored directory policy expressions. Grant the runtime login `CONNECT` on this database. Review installed extensions and their public objects. Preparation permits the original read-only public grants on extension tables and views, such as those from `pg_stat_statements`. Changes to these grants require inspection before deploying.
