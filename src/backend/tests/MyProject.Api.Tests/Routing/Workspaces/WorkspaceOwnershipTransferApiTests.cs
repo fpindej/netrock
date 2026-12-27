@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using MyProject.Api.Tests.Fixtures;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.WebApi.Features.Workspaces.Dtos;
 

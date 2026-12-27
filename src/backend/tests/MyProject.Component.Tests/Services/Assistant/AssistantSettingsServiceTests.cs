@@ -760,6 +760,28 @@ public class AssistantSettingsServiceTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reserve_SlowerReplicaCannotResetAnAdvancedBudget(bool deployment)
+    {
+        var sut = CreateSut();
+        await sut.SetEnabledAsync(_callerId, true, default);
+        Assert.True((await sut.ReserveAsync(default)).IsSuccess);
+        var counters = await _dbContext.Set<AssistantUsage>().ToListAsync();
+        var tomorrow = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime).AddDays(1);
+        counters.Single(row => (row.Id == Guid.Empty) == deployment).Day = tomorrow;
+        await _dbContext.SaveChangesAsync();
+        var before = counters.Select(row => (row.Id, row.Day, row.Requests, row.Revision)).ToArray();
+
+        var result = await sut.ReserveAsync(default);
+
+        Assert.Equal(ErrorMessages.Assistant.ReservationConflict, result.Error);
+        Assert.Null(_connection.Settings);
+        Assert.Equal(before, counters.Select(row => (row.Id, row.Day, row.Requests, row.Revision)));
+        Assert.False(_dbContext.ChangeTracker.HasChanges());
+    }
+
     [Fact]
     public async Task PersistentReservationContention_ReturnsRetryableConflictWithoutCharging()
     {

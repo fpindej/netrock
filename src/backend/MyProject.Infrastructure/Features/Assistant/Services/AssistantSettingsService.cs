@@ -422,6 +422,11 @@ internal sealed class AssistantSettingsService(
             var day = Today;
             var rows = await dbContext.Set<AssistantUsage>().Where(x => x.Id == id || x.Id == Guid.Empty)
                 .ToListAsync(ct);
+            // A slower replica must not reset a budget already advanced by another server.
+            if (rows.Any(row => row.Day > day))
+            {
+                return Result.Failure(ErrorMessages.Assistant.ReservationConflict, ErrorType.Conflict);
+            }
             var total = Counter(rows, Guid.Empty, day);
             var personal = Counter(rows, id, day);
             if (total.Requests >= setting.DeploymentLimit || personal.Requests >= setting.UserLimit)
@@ -483,7 +488,7 @@ internal sealed class AssistantSettingsService(
     private static AssistantUsage Counter(List<AssistantUsage> rows, Guid id, DateOnly day)
     {
         var counter = rows.SingleOrDefault(x => x.Id == id) ?? new AssistantUsage { Id = id, UserId = id == Guid.Empty ? null : id };
-        if (counter.Day != day)
+        if (counter.Day < day)
         {
             counter.Day = day;
             counter.Requests = 0;
