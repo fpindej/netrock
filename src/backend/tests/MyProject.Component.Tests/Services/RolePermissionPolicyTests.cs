@@ -11,7 +11,11 @@ public class RolePermissionPolicyTests
         var grants = RolePermissionPolicy.EffectiveForWorkspace(
             [.. AppPermissions.All, AppPermissions.Wildcard, "ROLES.VIEW", "legacy.permission", null]);
 
-        Assert.True(grants.SetEquals([AppPermissions.Roles.View, AppPermissions.Assistant.Use]));
+        Assert.True(grants.SetEquals(
+        [
+            AppPermissions.Roles.View, AppPermissions.Assistant.Use, AppPermissions.Assistant.History,
+            AppPermissions.Assistant.PersonalKeys, AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted
+        ]));
     }
 
     [Fact]
