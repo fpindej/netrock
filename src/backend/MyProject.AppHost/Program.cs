@@ -14,27 +14,6 @@ var storageConsolePort = frontendPort + 6;
 var mailpitSmtpPort = frontendPort + 7;
 var mailpitHttpPort = frontendPort + 8;
 
-// ── Infrastructure ──────────────────────────────────────────────────────────
-// Container resources use session lifetime (default) - containers stop on
-// Ctrl+C and restart on next run. Named data volumes persist across restarts,
-// so database and file data survive. Explicit passwords ensure new containers
-// can mount existing volumes without credential mismatch.
-
-var storageUser = builder.AddParameter("storage-user");
-var storagePassword = builder.AddParameter("storage-password", secret: true);
-
-// RustFS (S3-compatible). The API creates the bucket itself on the first S3 health
-// check (/health, /health/ready) or the first upload, whichever comes first, so no
-// AddBucket here. The volume name differs from the old MinIO one on purpose: RustFS
-// runs as UID 10001 and may fail on a MinIO volume, blocking the stack via WaitFor.
-var storage = builder.AddRustFs("storage",
-        accessKey: storageUser,
-        secretKey: storagePassword,
-        port: storagePort,
-        consolePort: storageConsolePort)
-    .WithImageTag("1.0.7")
-    .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-rustfs-data");
-
 // ── API ─────────────────────────────────────────────────────────────────────
 // Only the short-lived preparation process receives the database owner's credentials.
 const string apiProject = "../MyProject.WebApi/MyProject.WebApi.csproj";
@@ -56,17 +35,33 @@ var api = builder.AddDotnetProject("api", apiProject)
         e.Port = apiPort;
         e.IsProxied = false;
     })
-    .WaitForCompletion(prepare)
-    .WaitFor(storage)
-    .WithEnvironment("FileStorage__Endpoint", storage.Resource.PrimaryEndpoint)
-    .WithEnvironment("FileStorage__AccessKey", storage.Resource.AccessKey)
-    .WithEnvironment("FileStorage__SecretKey", storage.Resource.SecretKey)
-    .WithEnvironment("FileStorage__BucketName", "{INIT_PROJECT_SLUG}-files")
-    .WithEnvironment("FileStorage__UseSSL", "false");
+    .WaitForCompletion(prepare);
 
-// Local development only. Production uses real SMTP and its own provider configuration.
+// Keep local storage, database and mail resources out of published deployments.
 if (builder.ExecutionContext.IsRunMode)
 {
+    var storageUser = builder.AddParameter("storage-user");
+    var storagePassword = builder.AddParameter("storage-password", secret: true);
+
+    // RustFS (S3-compatible). The API creates the bucket itself on the first S3 health
+    // check (/health, /health/ready) or the first upload, whichever comes first, so no
+    // AddBucket here. The volume name differs from the old MinIO one on purpose: RustFS
+    // runs as UID 10001 and may fail on a MinIO volume, blocking the stack via WaitFor.
+    var storage = builder.AddRustFs("storage",
+            accessKey: storageUser,
+            secretKey: storagePassword,
+            port: storagePort,
+            consolePort: storageConsolePort)
+        .WithImageTag("1.0.7")
+        .WithDataVolume("{INIT_PROJECT_SLUG}-{INIT_VOLUME_ID}-rustfs-data");
+
+    api.WaitFor(storage)
+        .WithEnvironment("FileStorage__Endpoint", storage.Resource.PrimaryEndpoint)
+        .WithEnvironment("FileStorage__AccessKey", storage.Resource.AccessKey)
+        .WithEnvironment("FileStorage__SecretKey", storage.Resource.SecretKey)
+        .WithEnvironment("FileStorage__BucketName", "{INIT_PROJECT_SLUG}-files")
+        .WithEnvironment("FileStorage__UseSSL", "false");
+
     // By default both local API instances read the same WebApi User Secrets.
     if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:jwt-secret"]))
     {
@@ -103,7 +98,14 @@ else
     // Published deployments supply an existing runtime login and a separate connection for it.
     prepare.WithReference(builder.AddConnectionString("owner-database"), "Database")
         .WithEnvironment("DatabasePreparation__RuntimeRole", builder.AddParameter("runtime-db-role"));
-    api.WithReference(builder.AddConnectionString("runtime-database"), "Database")
+    // The API applies its own trusted proxy list. Omit Aspire's automatic middleware.
+    api.DisableForwardedHeaders()
+        .WithReference(builder.AddConnectionString("runtime-database"), "Database")
+        .WithEnvironment("FileStorage__Endpoint", builder.AddParameter("storage-endpoint"))
+        .WithEnvironment("FileStorage__AccessKey", builder.AddParameter("storage-access-key", secret: true))
+        .WithEnvironment("FileStorage__SecretKey", builder.AddParameter("storage-secret-key", secret: true))
+        .WithEnvironment("FileStorage__BucketName", builder.AddParameter("storage-bucket"))
+        .WithEnvironment("FileStorage__UseSSL", "true")
         .WithEnvironment("Authentication__Jwt__Key", builder.AddParameter("jwt-secret", secret: true))
         .WithEnvironment("Authentication__ExternalProviders__EncryptionKey", builder.AddParameter("oauth-encryption-key", secret: true));
 }
@@ -117,7 +119,6 @@ var frontend = builder.AddViteApp("frontend", "../../../src/frontend")
         e.Port = frontendPort;
         e.IsProxied = false;
     })
-    .WithEnvironment("API_URL", "http://127.0.0.1:" + apiPort)
     .WaitFor(api);
 
 // Cloudflare's always-pass Turnstile test key, for local runs only, so a fresh clone
@@ -125,7 +126,12 @@ var frontend = builder.AddViteApp("frontend", "../../../src/frontend")
 // so using a real site key under Aspire requires changing it here.
 if (builder.ExecutionContext.IsRunMode)
 {
-    frontend.WithEnvironment("TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    frontend.WithEnvironment("API_URL", "http://127.0.0.1:" + apiPort)
+        .WithEnvironment("TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+}
+else
+{
+    frontend.WithEnvironment("API_URL", builder.AddParameter("api-url"));
 }
 
 builder.Build().Run();

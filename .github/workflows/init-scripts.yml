@@ -593,6 +593,8 @@ jobs:
           Check ($settings -and !$settings.Authentication.Jwt.Key -and !$settings.Authentication.ExternalProviders.EncryptionKey) 'base settings require external authentication keys'
           Check (!$parameters.'jwt-secret' -and !$parameters.'oauth-encryption-key') 'no AppHost authentication key defaults'
 
+          Check (!$parameters.'storage-access-key' -and !$parameters.'storage-secret-key') 'no published storage credential defaults'
+
           # Keep the secret out of the workflow output, including failure messages.
           $project = Get-Path "src/backend/$name.WebApi/$name.WebApi.csproj"
           $id = ([xml][IO.File]::ReadAllText($project)).Project.PropertyGroup.UserSecretsId
@@ -701,6 +703,31 @@ jobs:
           if ($IsWindows) { $testOptions += '-m:1' }
           dotnet test "src/backend/$env:INIT_NAME.slnx" -c Release --no-build @testOptions
           exit $LASTEXITCODE
+
+      - name: Verify published Aspire resources
+        if: matrix.leg == 'bash-linux'
+        working-directory: ${{ env.SMOKE_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/manifest"
+          dotnet dnx --yes "aspire.cli@${{ steps.aspire.outputs.version }}" -- do publish-manifest \
+            --non-interactive --apphost "src/backend/$INIT_NAME.AppHost/$INIT_NAME.AppHost.csproj" -o "$output"
+          jq -e '
+            .resources |
+            (.storage == null and .["storage-user"] == null and .["storage-password"] == null) and
+            (.frontend.env.API_URL == "{api-url.value}") and
+            (.api.env.ASPNETCORE_FORWARDEDHEADERS_ENABLED == null) and
+            (.api.env.FileStorage__Endpoint == "{storage-endpoint.value}") and
+            (.api.env.FileStorage__BucketName == "{storage-bucket.value}") and
+            (.api.env.FileStorage__AccessKey == "{storage-access-key.value}") and
+            (.api.env.FileStorage__SecretKey == "{storage-secret-key.value}") and
+            (.api.env.FileStorage__UseSSL == "true") and
+            (.api.env.ConnectionStrings__Database == "{runtime-database.connectionString}") and
+            (.["prepare-database"].env.ConnectionStrings__Database == "{owner-database.connectionString}") and
+            (. as $resources | all("storage-access-key", "storage-secret-key", "jwt-secret", "oauth-encryption-key";
+              $resources[.].inputs.value.secret == true))
+          ' "$output/aspire-manifest.json" >/dev/null
 
       - name: Verify the generated migration on disposable PostgreSQL
         if: matrix.leg == 'bash-linux'

@@ -6,7 +6,7 @@ argument-hint: "[swap|remove]"
 
 ## Swap provider
 
-No code change for most providers: `S3FileStorageService` speaks the standard S3 API. Set the `FileStorage__*` env vars on the API: `Endpoint`, `AccessKey`, `SecretKey`, `BucketName`, `UseSSL=true`, and `Region` (`auto` for R2, the region name for Spaces). Production credentials must never be the defaults. The checklist lives in `docs/before-you-ship.md` (File storage).
+No code change for most providers: `S3FileStorageService` speaks the standard S3 API. Set the `FileStorage__*` env vars on the API: `Endpoint`, `AccessKey`, `SecretKey`, `BucketName`, `UseSSL=true`, and `Region` (`auto` for R2, the region name for Spaces). Use an absolute HTTPS endpoint without embedded credentials. For an Aspire deployment supply `storage-endpoint`, `storage-bucket` and the secrets `storage-access-key` and `storage-secret-key`. The local RustFS parameters are for run mode only. The checklist lives in `docs/before-you-ship.md` (File storage).
 
 Traps in `src/backend/MyProject.Infrastructure/Features/FileStorage/Extensions/ServiceCollectionExtensions.cs`:
 

@@ -96,6 +96,8 @@ flowchart LR
     class pgadmin,mailpit optional
 ```
 
+The diagram describes local runs. The [published Aspire manifest](before-you-ship.md#upgrading-an-aspire-deployment) requires a reachable API origin and external storage.
+
 Aspire starts `prepare-database` after PostgreSQL is ready. This process exits after preparing storage. The API waits for successful preparation, RustFS and MailPit. A failed preparation keeps the API offline. Check its logs before restarting. The frontend waits for the API and gets its address through `API_URL`. pgAdmin and MailPit run only in local run mode.
 
 Init picks the base port (default 13000). Every service lives at an offset from it, so the stack uses base to base + 10. The three Aspire ports are set in `src/backend/MyProject.AppHost/Properties/launchSettings.json`; the rest derive from `Ports` in the AppHost `appsettings.json`. Init also writes the PostgreSQL, RustFS and MailPit SMTP ports into the WebApi `appsettings.Development.json` for [standalone runs](#running-a-second-api-instance):
