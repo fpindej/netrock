@@ -16,6 +16,7 @@
 	"workspace_name": "Název pracovního prostoru",
 	"workspace_description": "Tento název se zobrazuje všem členům. Po přejmenování budou stávající odkazy dál fungovat.",
 	"workspace_save": "Uložit název",
+	"workspace_changed": "Vaše oprávnění se změnila. Název pracovního prostoru se nezměnil.",
 	"workspace_saved": "Název pracovního prostoru byl změněn.",
 	"workspace_invalid": "Zadejte 1 až 128 znaků na jednom řádku.",
 	"workspace_unavailable": "Pracovní prostor není dostupný. Zkontrolujte svá oprávnění nebo vyberte jiný prostor.",

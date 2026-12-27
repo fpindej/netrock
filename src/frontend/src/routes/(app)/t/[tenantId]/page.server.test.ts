@@ -84,7 +84,11 @@ it('rejects retargeted forms, duplicate inputs, and invalid names before any wri
 	expect(fetch).not.toHaveBeenCalled();
 });
 
-it.each([401, 403, 404, 409, 502])(
+it.each([401, 403, 404])('preserves authority denial status %i', async (status) => {
+	const fetch = vi.fn(async () => Response.json({}, { status }));
+	await expect(load(event(a, fetch))).rejects.toMatchObject({ status });
+});
+it.each([400, 401, 403, 404, 409, 502])(
 	'does not replay a rejected or uncertain save (%i)',
 	async (status) => {
 		const fetch = vi.fn(async () => {
@@ -92,7 +96,9 @@ it.each([401, 403, 404, 409, 502])(
 			return Response.json({}, { status });
 		});
 		const result = actions.default(event(a, fetch, form()));
-		if (status < 409) await expect(result).rejects.toMatchObject({ status });
+		if (status === 403) expect(await result).toMatchObject({ status, data: { recheck: true } });
+		else if (status === 401 || status === 404)
+			await expect(result).rejects.toMatchObject({ status });
 		else expect(await result).toMatchObject({ status });
 		expect(fetch).toHaveBeenCalledTimes(1);
 	}

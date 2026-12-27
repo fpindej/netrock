@@ -13,7 +13,7 @@
 		user: User;
 		rows?: AdminUser[];
 		workspace?: WorkspaceAccess;
-		destinations?: WorkspaceDestination[];
+		destinations?: WorkspaceDestination[] | null;
 		assistantAvailable?: boolean;
 	}
 	let { user, rows, workspace, destinations = [], assistantAvailable = false }: Props = $props();

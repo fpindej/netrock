@@ -2,6 +2,7 @@ import axe from 'axe-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { refreshAll } from '$app/navigation';
 import { page as route } from '$app/state';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
@@ -578,3 +579,33 @@ it.each([
 		await expect.element(trigger).toHaveFocus();
 	}
 );
+
+it.each(['en', 'cs'] as const)(
+	'retries an unavailable workspace directory in %s',
+	async (locale) => {
+		await page.viewport(1440, 900);
+		overwriteGetLocale(() => locale);
+		const screen = await render(Workspace, { user: account('operator'), destinations: null });
+		vi.mocked(refreshAll).mockClear();
+		const reload = screen.getByRole('button', {
+			name: m.workspace_failed() + ' ' + m.workspace_reload()
+		});
+		await reload.click();
+		expect(refreshAll).toHaveBeenCalledOnce();
+	}
+);
+
+it('opens the selected workspace with keyboard navigation', async () => {
+	await page.viewport(1440, 900);
+	const screen = await render(Workspace, { user: account('operator'), destinations: sameName });
+	const trigger = screen.getByRole('button', { name: m.workspace_title() });
+	(trigger.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Enter}');
+	const menu = page.getByRole('menu');
+	await expect.element(menu).toBeVisible();
+	const link = menu.element().querySelector('a[href="/t/' + second + '"]')!;
+	const select = vi.fn((event: Event) => event.preventDefault());
+	link.addEventListener('click', select, { once: true });
+	await userEvent.keyboard('{End}{Enter}');
+	expect(select).toHaveBeenCalledOnce();
+});

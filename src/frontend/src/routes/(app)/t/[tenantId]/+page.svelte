@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { refreshAll } from '$app/navigation';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/components/ui/sonner';
 	import { onDestroy } from 'svelte';
@@ -29,6 +30,9 @@
 			</p>
 		{/snippet}
 	</PageHeader>
+	{#if form && 'recheck' in form}<p role="alert" class="text-sm text-destructive">
+			{form.message}
+		</p>{/if}
 	<div
 		class="grid min-w-0 items-start gap-5 {workspace.isOwner
 			? '@min-[54rem]:grid-cols-2'
@@ -56,42 +60,55 @@
 					<Card.Description>{m.workspace_description()}</Card.Description>
 				</Card.Header>
 				<Card.Content>
-					<form
-						method="POST"
-						use:enhance={({ cancel, controller }) => {
-							if (pending) return cancel();
-							pending = true;
-							const membership = workspace.membershipId;
-							const abort = () => controller.abort();
-							lifetime.signal.addEventListener('abort', abort, { once: true });
-							return async ({ result, update }) => {
-								lifetime.signal.removeEventListener('abort', abort);
-								if (lifetime.signal.aborted || membership !== workspace.membershipId) return;
-								pending = false;
-								if (result.type === 'redirect' && result.location === '/t/' + workspace.tenantId)
-									toast.success(m.workspace_saved());
-								await update();
-							};
-						}}
-						class="space-y-4"
-						autocomplete="off"
-					>
-						<input type="hidden" name="workspace" value={workspace.tenantId} />
-						<input type="hidden" name="membership" value={workspace.membershipId} />
-						<Label class="sr-only" for="workspace-name">{m.workspace_name()}</Label>
-						<Input
-							id="workspace-name"
-							name="name"
-							value={workspace.name}
-							maxlength={128}
-							required
-						/>
-						{#if form?.message}<p role="alert" class="text-sm text-destructive">{form.message}</p>
-						{/if}
-						<div class="flex justify-end">
-							<Button type="submit" disabled={pending}>{m.workspace_save()}</Button>
-						</div>
-					</form>
+					{#key workspace.membershipId}
+						<form
+							method="POST"
+							use:enhance={({ cancel, controller }) => {
+								if (pending) return cancel();
+								pending = true;
+								const membership = workspace.membershipId;
+								const abort = () => controller.abort();
+								lifetime.signal.addEventListener('abort', abort, { once: true });
+								return async ({ result, update }) => {
+									lifetime.signal.removeEventListener('abort', abort);
+									if (lifetime.signal.aborted) return;
+									pending = false;
+									if (membership !== workspace.membershipId) return;
+									if (result.type === 'failure' && result.status === 403) {
+										await update();
+										await refreshAll();
+										return;
+									}
+									if (result.type === 'redirect' && result.location === '/t/' + workspace.tenantId)
+										toast.success(m.workspace_saved());
+									await update();
+								};
+							}}
+							class="space-y-4"
+							autocomplete="off"
+						>
+							<input type="hidden" name="workspace" value={workspace.tenantId} />
+							<input type="hidden" name="membership" value={workspace.membershipId} />
+							<Label class="sr-only" for="workspace-name">{m.workspace_name()}</Label>
+							<Input
+								id="workspace-name"
+								name="name"
+								value={workspace.name}
+								maxlength={128}
+								required
+							/>
+							{#if form?.message && !('recheck' in form)}<p
+									role="alert"
+									class="text-sm text-destructive"
+								>
+									{form.message}
+								</p>
+							{/if}
+							<div class="flex justify-end">
+								<Button type="submit" disabled={pending}>{m.workspace_save()}</Button>
+							</div>
+						</form>
+					{/key}
 				</Card.Content>
 			</Card.Root>
 		{/if}

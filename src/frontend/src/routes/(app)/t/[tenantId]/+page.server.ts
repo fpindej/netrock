@@ -74,9 +74,11 @@ export const actions = {
 			return fail(502, { message: m.workspace_unknown() });
 		}
 		if (response.status === 204) redirect(303, '/t/' + tenantId);
+		if (response.status === 400) return fail(400, { message: m.workspace_invalid() });
+		if (response.status === 403)
+			return fail(403, { message: m.workspace_changed(), recheck: true });
 		if (response.status === 409) return fail(409, { message: m.error_workspaceChangeBusy() });
-		if ([401, 403, 404].includes(response.status))
-			error(response.status, m.workspace_unavailable());
+		if ([401, 404].includes(response.status)) error(response.status, m.workspace_unavailable());
 		return fail(502, { message: m.workspace_unknown() });
 	}
 } satisfies Actions;

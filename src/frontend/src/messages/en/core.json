@@ -16,6 +16,7 @@
 	"workspace_name": "Workspace name",
 	"workspace_description": "This name appears for every member. Renaming keeps existing links working.",
 	"workspace_save": "Save name",
+	"workspace_changed": "Your access changed. The workspace name was not updated.",
 	"workspace_saved": "Workspace name updated.",
 	"workspace_invalid": "Use a single line with 1 to 128 characters.",
 	"workspace_unavailable": "This workspace is unavailable. Check your access or choose another workspace.",
