@@ -126,6 +126,10 @@ export function getAuditActionLabel(action: string): string {
 			return m.audit_action_adminIssueWorkspaceOwnerOffer();
 		case 'AdminCancelWorkspaceOwnerOffer':
 			return m.audit_action_adminCancelWorkspaceOwnerOffer();
+		case 'AdminSuspendWorkspace':
+			return m.audit_action_adminSuspendWorkspace();
+		case 'AdminResumeWorkspace':
+			return m.audit_action_adminResumeWorkspace();
 		case 'AdminDeleteUser':
 			return m.audit_action_adminDeleteUser();
 		case 'AdminVerifyEmail':

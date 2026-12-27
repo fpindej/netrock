@@ -36,6 +36,28 @@ public class AuditServicePostgresTests
     }
 
     [PostgresFact]
+    public async Task WorkspaceLifecycle_KeepsTheWorkspaceIdInTheStoredReceiptOnly()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var sut = new AuditService(context, new FakeTimeProvider(Start), Substitute.For<ILogger<AuditService>>());
+        var actor = Guid.NewGuid();
+        foreach (var action in new[] { AuditActions.AdminSuspendWorkspace, AuditActions.AdminResumeWorkspace })
+        {
+            await sut.LogAsync(action, actor, metadata: """{"tenantId":"private"}""");
+        }
+
+        Assert.Equal(2, await context.AuditEvents.CountAsync(e => e.Metadata != null));
+        var personal = await sut.GetUserAuditEventsAsync(actor, 1, 10);
+        var platform = await sut.ListAuditEventsAsync(new AuditEventFilterInput { ActorUserId = actor });
+        foreach (var page in new[] { personal, platform })
+        {
+            Assert.Equal(2, page.Events.Count);
+            Assert.All(page.Events, e => Assert.Null(e.Metadata));
+        }
+    }
+
+    [PostgresFact]
     public async Task OfflineRecovery_StaffReferencesRemainOnlyInTheStoredReceipt()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();

@@ -18,8 +18,15 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// order: the caller's and the nominee's accounts sorted by ID (<c>FOR NO KEY UPDATE</c>, which holds off
 /// administrative locks, deletion, stamp rotation and role changes that touch the account row), the caller's session
 /// (<c>FOR SHARE</c>, which holds off revocation), then for an existing workspace the workspace
-/// (<c>FOR NO KEY UPDATE</c>), its offer (<c>FOR UPDATE</c>) and its owner and nominee memberships
+/// (<c>FOR NO KEY UPDATE</c>), its offer (<c>FOR UPDATE</c>) and its owner memberships
 /// (<c>FOR SHARE</c>). No account row is locked after the workspace.
+/// <para>
+/// A suspension or resumption binds only the workspace, never the nomination setting, and locks only the caller's
+/// account, session and the workspace row. That workspace lock is the one every member write, rename and owner
+/// acceptance takes, so a lifecycle change and a member write in the same workspace are ordered, and the later one
+/// decides from the committed status. Other workspaces are never locked. Owner rows and accounts are not locked:
+/// resumption only lifts the suspension and never decides ownership, and admission rechecks owners on every request.
+/// </para>
 /// <para>
 /// The locks decide nothing. After the last wait, separate statements read the session, the caller's operator
 /// authority, the installation, the nominee and the workspace, each from a snapshot that includes everything
@@ -108,7 +115,7 @@ internal sealed class WorkspaceProvisioningService(
         // Generated once, so every attempt writes the same identities.
         var tenantId = Guid.NewGuid();
         var offerId = Guid.NewGuid();
-        return RunAsync(tenantId, nomineeUserId, existing: false, async (caller, installation, ct) =>
+        return RunAsync(tenantId, nomineeUserId, Decision.Create, async (caller, installation, ct) =>
         {
             if (!installation.Multiple)
             {
@@ -138,7 +145,7 @@ internal sealed class WorkspaceProvisioningService(
         }
 
         var offerId = Guid.NewGuid();
-        return RunAsync(tenantId, nomineeUserId, existing: true, async (caller, _, ct) =>
+        return RunAsync(tenantId, nomineeUserId, Decision.Nominate, async (caller, _, ct) =>
         {
             var workspace = await db.Set<Workspace>().AsNoTracking().Where(w => w.Id == tenantId)
                 .Select(w => new { w.Name, w.Status }).SingleOrDefaultAsync(ct);
@@ -195,7 +202,7 @@ internal sealed class WorkspaceProvisioningService(
         }
 
         var eventId = Guid.NewGuid();
-        return RunAsync(tenantId, nomineeUserId: null, existing: true, async (caller, _, ct) =>
+        return RunAsync(tenantId, nomineeUserId: null, Decision.Withdraw, async (caller, _, ct) =>
         {
             if (!await db.Set<Workspace>().AnyAsync(w => w.Id == tenantId, ct))
             {
@@ -218,11 +225,67 @@ internal sealed class WorkspaceProvisioningService(
         }, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public Task<OwnerOfferResult> SuspendWorkspaceAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+        ChangeStatusAsync(tenantId, WorkspaceStatus.Active, WorkspaceStatus.Suspended, AuditActions.AdminSuspendWorkspace,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<OwnerOfferResult> ResumeWorkspaceAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+        ChangeStatusAsync(tenantId, WorkspaceStatus.Suspended, WorkspaceStatus.Active, AuditActions.AdminResumeWorkspace,
+            cancellationToken);
+
+    /// <summary>
+    /// Moves the locked workspace from exactly <paramref name="from"/> to <paramref name="to"/> and stages the
+    /// platform audit event in the same transaction, so the change never commits without it. Touches no membership,
+    /// owner approval, role or offer.
+    /// </summary>
+    private Task<OwnerOfferResult> ChangeStatusAsync(Guid tenantId, WorkspaceStatus from, WorkspaceStatus to,
+        string action, CancellationToken cancellationToken)
+    {
+        if (tenantId == Guid.Empty)
+        {
+            return Task.FromResult(new OwnerOfferResult(OwnerOfferOutcome.Missing));
+        }
+
+        // Generated once, so a retried attempt can never record a second event.
+        var eventId = Guid.NewGuid();
+        return RunAsync(tenantId, nomineeUserId: null, Decision.Lifecycle, async (caller, _, ct) =>
+        {
+            var changed = await db.Set<Workspace>()
+                .Where(w => w.Id == tenantId && w.Status == from)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(w => w.Status, to), ct);
+            if (changed != 1)
+            {
+                return new OwnerOfferResult(await db.Set<Workspace>().AnyAsync(w => w.Id == tenantId, ct)
+                    ? OwnerOfferOutcome.Conflict
+                    : OwnerOfferOutcome.Missing);
+            }
+
+            db.AuditEvents.Add(new AuditEvent
+            {
+                Id = eventId,
+                Action = action,
+                UserId = caller.UserId,
+                Metadata = JsonSerializer.Serialize(new Dictionary<string, object>
+                {
+                    ["tenantId"] = tenantId,
+                    ["previousStatus"] = from.ToString(),
+                    ["status"] = to.ToString(),
+                    ["authorityScope"] = AuditAuthorityScopes.Platform
+                }),
+                CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+            });
+            await db.SaveChangesAsync(ct);
+            return new OwnerOfferResult(OwnerOfferOutcome.Success, tenantId);
+        }, cancellationToken);
+    }
+
     /// <summary>
     /// Runs <paramref name="decide"/> in one locked, revalidated attempt per execution strategy attempt and commits
     /// only on success. The decision may stage tracked inserts and set-based deletes, and must save its own changes.
     /// </summary>
-    private async Task<OwnerOfferResult> RunAsync(Guid tenantId, Guid? nomineeUserId, bool existing,
+    private async Task<OwnerOfferResult> RunAsync(Guid tenantId, Guid? nomineeUserId, Decision decision,
         Func<ValidatedSession, WorkspaceInstallation, CancellationToken, Task<OwnerOfferResult>> decide,
         CancellationToken cancellationToken)
     {
@@ -267,17 +330,27 @@ internal sealed class WorkspaceProvisioningService(
         {
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            await DirectoryTransaction.BindNominationAsync(db, tenantId, ct);
+            if (decision == Decision.Lifecycle)
+            {
+                await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, ct);
+            }
+            else
+            {
+                await DirectoryTransaction.BindNominationAsync(db, tenantId, ct);
+            }
             await db.Database.ExecuteSqlRawAsync(WorkspaceWriteTransaction.LockTimeoutSql, ct);
 
             await db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM auth."Users" WHERE "Id" = ANY({accounts}) ORDER BY "Id" FOR NO KEY UPDATE""", ct);
             await db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {caller.SessionId} FOR SHARE""", ct);
-            if (existing)
+            if (decision != Decision.Create)
             {
                 await db.Database.ExecuteSqlAsync(
                     $"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""", ct);
+            }
+            if (decision is Decision.Nominate or Decision.Withdraw)
+            {
                 await db.Database.ExecuteSqlAsync(
                     $"""SELECT 1 FROM auth."WorkspaceOwnerOffers" WHERE "TenantId" = {tenantId} FOR UPDATE""", ct);
                 await db.Database.ExecuteSqlAsync($"""
@@ -294,8 +367,9 @@ internal sealed class WorkspaceProvisioningService(
             }
 
             var installation = await db.Set<WorkspaceInstallation>().AsNoTracking().SingleOrDefaultAsync(ct);
-            // Exact cancellation can only withdraw an offer, even after reverting to one workspace.
-            if (installation is null || (existing && nomineeUserId.HasValue && !installation.Multiple
+            // Exact cancellation can only withdraw an offer, even after reverting to one workspace. Any other decision
+            // about an existing workspace needs it to be served by the current mode.
+            if (installation is null || (decision is Decision.Nominate or Decision.Lifecycle && !installation.Multiple
                 && installation.DefaultWorkspaceId != tenantId))
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.Unavailable);
@@ -412,6 +486,22 @@ internal sealed class WorkspaceProvisioningService(
 
         values["authorityScope"] = AuditAuthorityScopes.Platform;
         return JsonSerializer.Serialize(values);
+    }
+
+    /// <summary>What a decision locks and which workspaces the installation mode lets it reach.</summary>
+    private enum Decision
+    {
+        /// <summary>A new pending workspace. Nothing in the directory exists to lock yet.</summary>
+        Create,
+
+        /// <summary>An owner offer for an existing workspace that the current mode serves.</summary>
+        Nominate,
+
+        /// <summary>Withdrawal of an exact offer, which stays possible after reverting to one workspace.</summary>
+        Withdraw,
+
+        /// <summary>A suspension or resumption of an existing workspace that the current mode serves.</summary>
+        Lifecycle
     }
 
     /// <summary>An eligible nominee.</summary>

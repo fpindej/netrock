@@ -174,7 +174,7 @@
 	"error_workspaceMemberChanged": "Členství se změnilo. Před úpravou obnovte seznam členů.",
 	"error_workspaceRoleChanged": "Role se změnila. Před další úpravou načtěte seznam rolí znovu.",
 	"error_workspaceInvalidRole": "Zkontrolujte název role a vyberte pouze dostupná oprávnění pracovního prostoru.",
-	"error_workspaceSignInRequired": "Pro změnu vlastnictví pracovního prostoru se znovu přihlaste heslem.",
+	"error_workspaceSignInRequired": "Pro správu tohoto pracovního prostoru se znovu přihlaste heslem.",
 	"error_workspaceNomineeIneligible": "Vyberte jiný ověřený účet, který může převzít vlastnictví.",
 	"error_workspaceOfferChanged": "Nabídka vlastnictví nebo pracovní prostor se změnily. Obnovte seznam.",
 	"error_workspaceChangeBusy": "Probíhá jiná změna pracovního prostoru. Zkuste to znovu za pár sekund.",

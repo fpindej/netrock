@@ -44,6 +44,8 @@
 	"audit_action_adminCreateWorkspace": "Pending workspace created",
 	"audit_action_adminIssueWorkspaceOwnerOffer": "Workspace ownership offered",
 	"audit_action_adminCancelWorkspaceOwnerOffer": "Workspace ownership offer cancelled",
+	"audit_action_adminSuspendWorkspace": "Workspace suspended",
+	"audit_action_adminResumeWorkspace": "Workspace resumed",
 	"audit_action_adminUnlockUser": "Account unlocked",
 	"audit_action_adminDeleteUser": "Account deleted by admin",
 	"audit_action_adminVerifyEmail": "Email verified by admin",

@@ -108,6 +108,59 @@ public sealed class WorkspaceProvisioningController(IWorkspaceProvisioning provi
         return result.Outcome == OwnerOfferOutcome.Success ? NoContent() : Failure(result.Outcome);
     }
 
+    /// <summary>Suspends an active workspace without changing its members or offers.</summary>
+    /// <remarks>
+    /// Closes the workspace to every member, including owners, until it is resumed. Memberships, roles, ownership and
+    /// owner offers stay unchanged, and the operator gains no access. Repeating the request conflicts.
+    /// </remarks>
+    /// <response code="204">Workspace suspended.</response>
+    /// <response code="400">Unexpected body or selector (bad_request).</response>
+    /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
+    /// <response code="403">An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).</response>
+    /// <response code="404">Workspace unavailable (not_found).</response>
+    /// <response code="409">Workspace not active or concurrent change (workspace_offer_changed, workspace_change_busy).</response>
+    [HttpPost("{id:workspaceId}/suspend")]
+    [RequestScope(RequestScopeKind.Platform)]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> SuspendWorkspace(Guid id, CancellationToken cancellationToken)
+    {
+        if (await WorkspaceRoute.HasUnexpectedInputAsync(Request, cancellationToken))
+        {
+            return BadRequest();
+        }
+        var result = await provisioning.SuspendWorkspaceAsync(id, cancellationToken);
+        return result.Outcome == OwnerOfferOutcome.Success ? NoContent() : Failure(result.Outcome);
+    }
+
+    /// <summary>Lifts the suspension of a workspace without changing its members or offers.</summary>
+    /// <remarks>
+    /// Only a suspended workspace can be resumed. A pending workspace stays pending, and a workspace without a
+    /// recoverable owner stays closed to every member until its ownership is recovered. Repeating the request
+    /// conflicts.
+    /// </remarks>
+    /// <response code="204">Workspace resumed.</response>
+    /// <response code="400">Unexpected body or selector (bad_request).</response>
+    /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
+    /// <response code="403">An eligible operator with a recent sign-in is required (auth_insufficient_permissions, workspace_sign_in_required).</response>
+    /// <response code="404">Workspace unavailable (not_found).</response>
+    /// <response code="409">Workspace not suspended or concurrent change (workspace_offer_changed, workspace_change_busy).</response>
+    [HttpPost("{id:workspaceId}/resume")]
+    [RequestScope(RequestScopeKind.Platform)]
+    [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ResumeWorkspace(Guid id, CancellationToken cancellationToken)
+    {
+        if (await WorkspaceRoute.HasUnexpectedInputAsync(Request, cancellationToken))
+        {
+            return BadRequest();
+        }
+        var result = await provisioning.ResumeWorkspaceAsync(id, cancellationToken);
+        return result.Outcome == OwnerOfferOutcome.Success ? NoContent() : Failure(result.Outcome);
+    }
+
     private IActionResult Receipt(OwnerOfferResult result) =>
         result is { Outcome: OwnerOfferOutcome.Success, TenantId: { } id, OfferId: { } offer }
             ? StatusCode(StatusCodes.Status201Created, new OwnerOfferReceiptResponse(id, offer))

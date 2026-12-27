@@ -22,7 +22,7 @@ namespace MyProject.Component.Tests.Persistence;
 /// Platform operator ownership decisions, run by the restricted runtime login against the forced row security
 /// artifact. Every refusal writes nothing, and no success confers membership or workspace authority on anyone.
 /// </summary>
-public sealed class WorkspaceProvisioningPostgresTests
+public sealed partial class WorkspaceProvisioningPostgresTests
 {
     private const string Stamp = "operator-stamp";
     private const string NewName = "New workspace";

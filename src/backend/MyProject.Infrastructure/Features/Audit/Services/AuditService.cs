@@ -29,10 +29,13 @@ internal class AuditService(
         e.TargetEntityId,
         // Keep the workspace and replacement IDs on the immutable receipt. A nominee can
         // read personal activity after cancellation, even without any workspace access.
+        // Lifecycle receipts keep the workspace ID in the stored receipt only, like nominations.
         (e.Action == AuditActions.AdminUnlockUser && e.UserId == null)
             || e.Action == AuditActions.AdminCreateWorkspace
             || e.Action == AuditActions.AdminIssueWorkspaceOwnerOffer
-            || e.Action == AuditActions.AdminCancelWorkspaceOwnerOffer ? null : e.Metadata,
+            || e.Action == AuditActions.AdminCancelWorkspaceOwnerOffer
+            || e.Action == AuditActions.AdminSuspendWorkspace
+            || e.Action == AuditActions.AdminResumeWorkspace ? null : e.Metadata,
         e.CreatedAt);
 
     /// <inheritdoc />

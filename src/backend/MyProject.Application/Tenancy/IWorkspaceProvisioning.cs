@@ -1,9 +1,9 @@
 namespace MyProject.Application.Tenancy;
 
 /// <summary>
-/// Platform operator decisions about workspace ownership offers. None of them confers membership, grants or data
-/// access on the operator or the nominee. Every call revalidates the caller's session, recent verified sign-in and
-/// platform operator authority under lock, at the moment of the write.
+/// Platform operator decisions about workspace ownership offers and workspace suspension. None of them confers
+/// membership, grants or data access on the operator or the nominee. Every call revalidates the caller's session,
+/// recent verified sign-in and platform operator authority under lock, at the moment of the write.
 /// </summary>
 public interface IWorkspaceProvisioning
 {
@@ -52,6 +52,25 @@ public interface IWorkspaceProvisioning
     /// <returns>The outcome, with the withdrawn offer identifier on success.</returns>
     Task<OwnerOfferResult> CancelOwnerOfferAsync(Guid tenantId, Guid offerId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Suspends an active workspace, which closes it to every member while its data, memberships, roles and offers
+    /// stay unchanged. Commits a permanent platform audit event with the change or nothing at all.
+    /// </summary>
+    /// <param name="tenantId">The workspace, chosen by the operator. It must be active now.</param>
+    /// <param name="cancellationToken">Cancels work before the commit. The commit itself is not cancellable.</param>
+    /// <returns>The outcome, with the workspace identifier on success.</returns>
+    Task<OwnerOfferResult> SuspendWorkspaceAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resumes a suspended workspace. Only the suspension is lifted: a pending workspace stays pending, and a workspace
+    /// without a recoverable owner stays closed to every member until its ownership is recovered. Memberships, roles
+    /// and offers stay unchanged. Commits a permanent platform audit event with the change or nothing at all.
+    /// </summary>
+    /// <param name="tenantId">The workspace, chosen by the operator. It must be suspended now.</param>
+    /// <param name="cancellationToken">Cancels work before the commit. The commit itself is not cancellable.</param>
+    /// <returns>The outcome, with the workspace identifier on success.</returns>
+    Task<OwnerOfferResult> ResumeWorkspaceAsync(Guid tenantId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -80,7 +99,10 @@ public sealed class ExpectedOwnerOffer
 /// <summary>What an operator ownership decision reports. Identifiers are set only on success.</summary>
 /// <param name="Outcome">The single committed or rejected attempt.</param>
 /// <param name="TenantId">The affected workspace.</param>
-/// <param name="OfferId">The issued or withdrawn offer, also its audit event identifier for an issued offer.</param>
+/// <param name="OfferId">
+/// The issued or withdrawn offer, also its audit event identifier for an issued offer. Never set for a suspension or
+/// resumption.
+/// </param>
 public sealed record OwnerOfferResult(OwnerOfferOutcome Outcome, Guid? TenantId = null, Guid? OfferId = null);
 
 /// <summary>Why an operator ownership decision did or did not commit. Nothing is written unless it succeeds.</summary>
@@ -114,8 +136,8 @@ public enum OwnerOfferOutcome
     NomineeIneligible,
 
     /// <summary>
-    /// The offer is not the expected one, or the workspace state does not permit an offer: it has a recoverable
-    /// owner.
+    /// The offer is not the expected one, or the workspace state does not permit the decision: an offer while it has a
+    /// recoverable owner, a suspension unless it is active, or a resumption unless it is suspended.
     /// </summary>
     Conflict,
 

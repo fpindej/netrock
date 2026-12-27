@@ -174,7 +174,7 @@
 	"error_workspaceMemberChanged": "Membership changed. Reload the member list before editing.",
 	"error_workspaceRoleChanged": "This role has changed. Reload the roles before editing it again.",
 	"error_workspaceInvalidRole": "Check the role name and choose only available workspace permissions.",
-	"error_workspaceSignInRequired": "Sign in again with your password to change workspace ownership.",
+	"error_workspaceSignInRequired": "Sign in again with your password to manage this workspace.",
 	"error_workspaceNomineeIneligible": "Choose another verified account eligible for ownership.",
 	"error_workspaceOfferChanged": "The ownership offer or workspace has changed. Reload the directory.",
 	"error_workspaceChangeBusy": "Another workspace change is in progress. Try again in a few seconds.",

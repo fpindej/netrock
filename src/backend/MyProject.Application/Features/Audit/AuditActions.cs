@@ -64,6 +64,12 @@ public static class AuditActions
     /// <summary>Workspace ownership offer cancelled by a platform operator.</summary>
     public const string AdminCancelWorkspaceOwnerOffer = "AdminCancelWorkspaceOwnerOffer";
 
+    /// <summary>Active workspace suspended by a platform operator. Members, roles and offers are unchanged.</summary>
+    public const string AdminSuspendWorkspace = "AdminSuspendWorkspace";
+
+    /// <summary>Suspended workspace resumed by a platform operator. Members, roles and offers are unchanged.</summary>
+    public const string AdminResumeWorkspace = "AdminResumeWorkspace";
+
     /// <summary>Admin deleted a user account.</summary>
     public const string AdminDeleteUser = "AdminDeleteUser";
 

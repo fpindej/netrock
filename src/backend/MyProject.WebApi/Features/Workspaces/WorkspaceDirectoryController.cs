@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using MyProject.Application.Tenancy;
@@ -63,9 +62,7 @@ public sealed class WorkspaceDirectoryController(IWorkspaceDirectory directory) 
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> AcceptOwnerOffer(Guid offerId, CancellationToken cancellationToken)
     {
-        if (WorkspaceRoute.HasCompetingSelector(Request)
-            || (HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true
-                && await Request.Body.ReadAsync(new byte[1], cancellationToken) != 0))
+        if (await WorkspaceRoute.HasUnexpectedInputAsync(Request, cancellationToken))
         {
             return BadRequest();
         }

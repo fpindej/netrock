@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace MyProject.Infrastructure.Tenancy;
 
@@ -30,6 +31,14 @@ public static class WorkspaceRoute
     /// <param name="request">Incoming request.</param>
     public static bool HasCompetingSelector(HttpRequest request) =>
         SelectorNames.Any(request.Query.ContainsKey) || CompetingHeaders.Any(request.Headers.ContainsKey);
+
+    /// <summary>Reject additional selectors or a body on actions whose route is the complete command.</summary>
+    /// <param name="request">Incoming request. Empty framed bodies are allowed.</param>
+    /// <param name="cancellationToken">Request cancellation.</param>
+    public static async ValueTask<bool> HasUnexpectedInputAsync(HttpRequest request, CancellationToken cancellationToken) =>
+        HasCompetingSelector(request)
+        || (request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true
+            && await request.Body.ReadAsync(new byte[1], cancellationToken) != 0);
 
     /// <summary>
     /// Accepts a nonempty UUID in lowercase hyphenated <c>D</c> format after URL decoding.

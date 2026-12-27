@@ -23,8 +23,8 @@ public static class ErrorMessages
     /// <summary>Changes to the selected workspace.</summary>
     public static class Workspace
     {
-        /// <summary>Sign in again with your password to change workspace ownership.</summary>
-        public static readonly Error SignInRequired = new("workspace_sign_in_required", "Sign in again with your password to change workspace ownership.");
+        /// <summary>Sign in again with your password to manage this workspace.</summary>
+        public static readonly Error SignInRequired = new("workspace_sign_in_required", "Sign in again with your password to manage this workspace.");
 
         /// <summary>Choose another verified account eligible for ownership.</summary>
         public static readonly Error NomineeIneligible = new("workspace_nominee_ineligible", "Choose another verified account eligible for ownership.");
