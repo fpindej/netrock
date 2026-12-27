@@ -334,7 +334,7 @@ public sealed class PlatformOperatorRecoveryPostgresTests : IDisposable
         await using (var setup = database.CreateContext())
         {
             await setup.UserRoles.Where(r => r.UserId == _actorId).ExecuteDeleteAsync();
-            TestRoles.SeedAssigned(setup, _actorId, "Support", AppPermissions.Users.Manage, AppPermissions.Users.View);
+            TestRoles.SeedPlatformAssigned(setup, _actorId, "Support", AppPermissions.PlatformUsers.Manage, AppPermissions.PlatformUsers.View);
         }
 
         await using var context = database.CreateContext();
@@ -693,7 +693,7 @@ public sealed class PlatformOperatorRecoveryPostgresTests : IDisposable
             context.UserRoles.AddRange(new IdentityUserRole<Guid> { UserId = _peerId, RoleId = _operatorRoleId },
                 new IdentityUserRole<Guid> { UserId = _targetId, RoleId = _operatorRoleId });
             await context.SaveChangesAsync();
-            TestRoles.SeedAssigned(context, _lockerId, AppRoles.Admin, AppPermissions.Users.Manage);
+            TestRoles.SeedPlatformAssigned(context, _lockerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
 
             Assert.True((await CreateLocker(context).LockUserAsync(_lockerId, _targetId)).IsSuccess);
             _lockId = (await context.Set<AdministrativeLock>().AsNoTracking().SingleAsync()).LockId;

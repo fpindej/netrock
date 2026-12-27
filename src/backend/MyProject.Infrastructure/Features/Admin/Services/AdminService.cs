@@ -16,7 +16,6 @@ using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Features.FileStorage;
 using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
-using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Admin.Extensions;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
@@ -56,7 +55,6 @@ internal class AdminService(
     EmailTokenService emailTokenService,
     IAuditService auditService,
     IRoleAuthorityResolver roleAuthorityResolver,
-    ITenantContext tenantContext,
     IPlatformOperatorGuard platformOperatorGuard,
     IFileStorageService fileStorageService,
     IOptions<AuthenticationOptions> authenticationOptions,
@@ -112,7 +110,7 @@ internal class AdminService(
         CancellationToken cancellationToken = default)
     {
         var role = await roleManager.FindByNameAsync(input.Role);
-        if (role is null)
+        if (role is not { Scope: RoleScope.Platform })
         {
             return Result.Failure(ErrorMessages.Admin.RoleNotFound);
         }
@@ -125,7 +123,7 @@ internal class AdminService(
         CancellationToken cancellationToken = default)
     {
         var role = await roleManager.FindByIdAsync(roleId.ToString());
-        if (role is null)
+        if (role is not { Scope: RoleScope.Platform })
         {
             return Result.Failure(ErrorMessages.Admin.RoleNotFound, ErrorType.NotFound);
         }
@@ -138,7 +136,7 @@ internal class AdminService(
         CancellationToken cancellationToken = default)
     {
         var roleEntity = await roleManager.FindByNameAsync(role);
-        if (roleEntity is null)
+        if (roleEntity is not { Scope: RoleScope.Platform })
         {
             return Result.Failure(ErrorMessages.Admin.RoleNotFound);
         }
@@ -151,7 +149,7 @@ internal class AdminService(
         CancellationToken cancellationToken = default)
     {
         var role = await roleManager.FindByIdAsync(roleId.ToString());
-        if (role is null)
+        if (role is not { Scope: RoleScope.Platform })
         {
             return Result.Failure(ErrorMessages.Admin.RoleNotFound, ErrorType.NotFound);
         }
@@ -664,7 +662,7 @@ internal class AdminService(
             return hierarchy;
         }
 
-        if (!PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.Users.Manage]))
+        if (!PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.PlatformUsers.Manage]))
         {
             return Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
         }
@@ -716,7 +714,7 @@ internal class AdminService(
                 return hierarchy;
             }
 
-            return PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.Users.Manage])
+            return PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.PlatformUsers.Manage])
                 ? Result.Success()
                 : Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
         }, cancellationToken);
@@ -752,7 +750,7 @@ internal class AdminService(
     public async Task<IReadOnlyList<AdminRoleOutput>> GetRolesAsync(Guid callerUserId,
         CancellationToken cancellationToken = default)
     {
-        var caller = await roleAuthorityResolver.ResolveAsync(callerUserId, tenantContext.Current, cancellationToken);
+        var caller = await roleAuthorityResolver.ResolvePlatformAsync(callerUserId, cancellationToken);
         var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
 
         // Reported like every other reader: only the permissions each role effectively grants. The
@@ -792,20 +790,17 @@ internal class AdminService(
             return Result<UserRoleAssignmentOutput>.Failure(ErrorMessages.Admin.UserNotFound, ErrorType.NotFound);
         }
 
-        // Both authorities come from the resolver in the current tenant scope, the same inputs the
-        // mutations read, so every flag below is what the matching mutation then decides. A scope the
-        // resolver does not resolve yields empty authorities: no roles shown, everything locked.
-        var scope = tenantContext.Current;
-        var caller = await roleAuthorityResolver.ResolveAsync(callerUserId, scope, cancellationToken);
-        var target = await roleAuthorityResolver.ResolveAsync(userId, scope, cancellationToken);
+        // Use the same platform-only ranks and grants as the mutations.
+        var caller = await roleAuthorityResolver.ResolvePlatformAsync(callerUserId, cancellationToken);
+        var target = await roleAuthorityResolver.ResolvePlatformAsync(userId, cancellationToken);
         var catalog = await RoleCatalogReader.LoadAsync(dbContext, cancellationToken);
 
         var isSelf = callerUserId == userId;
         var relation = UserAssignmentAuthority.Relate(isSelf, caller, target);
         var outranks = relation == UserHierarchyRelation.CallerOutranks;
-        var canAssignRoles = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.AssignRoles]);
-        // Missing permissions name the role's permissions, which only roles.view holders may list
-        var canViewRoles = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.View]);
+        var canAssignRoles = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformUsers.AssignRoles]);
+        // Missing permissions name the role's permissions, which only platform.roles.view holders may list
+        var canViewRoles = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformRoles.View]);
 
         // Matched by role id against the resolved authority, never by name, so a role that shares a
         // name with a held one is never reported as held
@@ -845,9 +840,9 @@ internal class AdminService(
             target.HierarchyRank,
             callerHighestRoles,
             targetHighestRoles,
-            outranks && PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.Manage]),
+            outranks && PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformUsers.Manage]),
             outranks && canAssignRoles,
-            outranks && PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Users.ManageTwoFactor]),
+            outranks && PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformUsers.ManageTwoFactor]),
             // The rule GetUserAuditTrailAsync applies
             isSelf || outranks,
             currentRoles,
@@ -1157,7 +1152,7 @@ internal class AdminService(
     /// <summary>
     /// Verifies that the caller has a strictly higher role rank than the target user
     /// (<see cref="UserAssignmentAuthority.EvaluateHierarchy"/>). Both authorities come from
-    /// <see cref="IRoleAuthorityResolver"/> in the current tenant scope, so roles are matched by id
+    /// <see cref="IRoleAuthorityResolver"/> for platform roles only, so roles are matched by id
     /// and never by name. On success the result carries the caller's authority so the rank and
     /// escalation gates at the call sites do not have to resolve it again.
     /// </summary>
@@ -1171,9 +1166,8 @@ internal class AdminService(
             return Result<UserAuthority>.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
         }
 
-        var scope = tenantContext.Current;
-        var callerAuthority = await roleAuthorityResolver.ResolveAsync(callerUserId, scope, cancellationToken);
-        var targetAuthority = await roleAuthorityResolver.ResolveAsync(targetUser.Id, scope, cancellationToken);
+        var callerAuthority = await roleAuthorityResolver.ResolvePlatformAsync(callerUserId, cancellationToken);
+        var targetAuthority = await roleAuthorityResolver.ResolvePlatformAsync(targetUser.Id, cancellationToken);
 
         if (UserAssignmentAuthority.EvaluateHierarchy(callerAuthority, targetAuthority) is not null)
         {
@@ -1297,7 +1291,7 @@ internal class AdminService(
             .ToHashSetAsync(cancellationToken);
         var assignments = await dbContext.UserRoles
             .Where(ur => userIds.Contains(ur.UserId))
-            .Join(dbContext.Roles, ur => ur.RoleId, r => r.Id,
+            .Join(dbContext.Roles.Where(r => r.Scope == RoleScope.Platform), ur => ur.RoleId, r => r.Id,
                 (ur, r) => new { ur.UserId, RoleName = r.Name ?? string.Empty, r.Scope, r.GrantsAllPermissions })
             .ToListAsync(cancellationToken);
         var userRolesMap = assignments.ToLookup(x => x.UserId, x => x.RoleName);

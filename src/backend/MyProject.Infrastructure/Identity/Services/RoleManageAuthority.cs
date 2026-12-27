@@ -111,7 +111,7 @@ internal static class RoleManageAuthority
     public static RoleManageDecision Evaluate(UserAuthority caller, ApplicationRole role,
         IReadOnlyCollection<string> roleEffectivePermissions)
     {
-        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.Roles.Manage]);
+        var holdsRolesManage = PermissionEvaluator.HoldsAll(caller.Permissions, [AppPermissions.PlatformRoles.Manage]);
         var heldByCaller = HoldsRole(caller, role);
 
         var lockReason = EvaluateAuthority(caller, role, roleEffectivePermissions) switch

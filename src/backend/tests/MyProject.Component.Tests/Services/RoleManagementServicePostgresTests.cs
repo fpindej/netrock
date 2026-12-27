@@ -129,7 +129,7 @@ public class RoleManagementServicePostgresTests
         var resolver = new RoleAuthorityResolver(context);
         var tenant = new SingleTenantContext();
         var service = new RoleManagementService(manager, context, cache ?? Substitute.For<HybridCache>(),
-            audit ?? Substitute.For<IAuditService>(), new PermissionEscalationGuard(resolver, tenant),
+            audit ?? Substitute.For<IAuditService>(), new PermissionEscalationGuard(resolver),
             resolver, tenant, NullLogger<RoleManagementService>.Instance);
         return await service.SetRolePermissionsAsync(roleId,
             new SetRolePermissionsInput([permission], ExpectedPermissions: []), callerId);

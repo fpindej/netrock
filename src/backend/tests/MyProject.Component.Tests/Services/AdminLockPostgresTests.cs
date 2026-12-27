@@ -240,7 +240,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var failure = new FailingCommandInterceptor("\"TwoFactorChallenges\"", transient: true, beforeThrow: async () =>
         {
             await using var other = database.CreateContext();
-            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage).ExecuteDeleteAsync();
+            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage).ExecuteDeleteAsync();
         });
 
         Result result;
@@ -264,6 +264,11 @@ public sealed class AdminLockPostgresTests : IDisposable
     public async Task LockUser_AuthorityLostDuringTokenInvalidation_RollsBack(bool targetPromoted)
     {
         await using var database = await SeedAsync();
+        await using (var setup = database.CreateContext())
+        {
+            await setup.Roles.Where(r => r.Id == database.UserRoleId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(r => r.Scope, RoleScope.Platform));
+        }
         var hold = new HeldCommand("UPDATE auth.\"RefreshTokens\"");
         await using var context = database.CreateContext(hold);
         var locking = CreateService(context).LockUserAsync(_callerId, _targetId);
@@ -279,7 +284,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             }
             else
             {
-                Assert.Equal(1, await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
+                Assert.Equal(1, await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage)
                     .ExecuteDeleteAsync());
             }
         }
@@ -375,7 +380,7 @@ public sealed class AdminLockPostgresTests : IDisposable
         var lostAcknowledgement = new FailFirstCommitAfterSuccessInterceptor(async () =>
         {
             await using var other = database.CreateContext();
-            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage).ExecuteDeleteAsync();
+            await other.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage).ExecuteDeleteAsync();
         });
 
         Result result;
@@ -713,7 +718,7 @@ public sealed class AdminLockPostgresTests : IDisposable
             ExpiresAt = utcNow.AddMinutes(5)
         });
         await context.SaveChangesAsync();
-        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin, AppPermissions.Users.Manage);
+        TestRoles.SeedPlatformAssigned(context, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
         return database;
     }
 

@@ -87,7 +87,7 @@ public class AdminServicePostgresTests
         var assigned = CreateStoredUser(Guid.NewGuid(), "assigned@example.com");
         var unassigned = CreateStoredUser(Guid.NewGuid(), "unassigned@example.com");
         context.Users.AddRange(assigned, unassigned);
-        var admin = TestRoles.Create(AppRoles.Admin);
+        var admin = TestRoles.CreatePlatform(AppRoles.Admin);
         context.Roles.Add(admin);
         context.UserRoles.AddRange(
             new IdentityUserRole<Guid> { UserId = assigned.Id, RoleId = admin.Id },
@@ -97,7 +97,7 @@ public class AdminServicePostgresTests
         var page = await sut.GetUsersAsync(1, 10, canViewPii: true);
 
         Assert.Equal(2, page.TotalCount);
-        Assert.Equal([AppRoles.Admin, AppRoles.User], page.Users.Single(u => u.Id == assigned.Id).Roles.Order(StringComparer.Ordinal));
+        Assert.Equal([AppRoles.Admin], page.Users.Single(u => u.Id == assigned.Id).Roles.Order(StringComparer.Ordinal));
         Assert.Empty(page.Users.Single(u => u.Id == unassigned.Id).Roles);
     }
 
@@ -139,7 +139,7 @@ public class AdminServicePostgresTests
         var lockedTenantGrantAll = CreateStoredUser(Guid.NewGuid(), "locked-tenant@example.com");
         var lockedUser = CreateStoredUser(Guid.NewGuid(), "locked-user@example.com");
         context.Users.AddRange(lockedOperator, throttledOperator, lockedTenantGrantAll, lockedUser);
-        var operatorRole = TestRoles.Create("Owner");
+        var operatorRole = TestRoles.CreatePlatform("Owner");
         operatorRole.Scope = RoleScope.Platform;
         operatorRole.GrantsAllPermissions = true;
         var tenantGrantAll = TestRoles.Create("Workspace owner");
@@ -593,7 +593,7 @@ public class AdminServicePostgresTests
         }
         else
         {
-            Assert.Equal(1, await editor.RoleClaims.Where(c => c.ClaimValue == AppPermissions.Users.Manage)
+            Assert.Equal(1, await editor.RoleClaims.Where(c => c.ClaimValue == AppPermissions.PlatformUsers.Manage)
                 .ExecuteDeleteAsync());
         }
         await writer.CommitAsync();
@@ -716,10 +716,12 @@ public class AdminServicePostgresTests
     {
         var target = CreateStoredUser(Guid.NewGuid(), "target@example.com");
         context.Users.AddRange(CreateStoredUser(_callerId, "caller@example.com"), target);
-        context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = target.Id, RoleId = database.UserRoleId });
+        var assignedRole = await context.Roles.SingleAsync(r => r.Id == database.UserRoleId);
+        assignedRole.Scope = RoleScope.Platform;
+        context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = target.Id, RoleId = assignedRole.Id });
         await context.SaveChangesAsync();
-        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin, AppPermissions.Users.Manage);
-        _roleManager.FindByNameAsync(AppRoles.User).Returns(TestRoles.Create(AppRoles.User, database.UserRoleId));
+        TestRoles.SeedPlatformAssigned(context, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
+        _roleManager.FindByNameAsync(AppRoles.User).Returns(TestRoles.CreatePlatform(AppRoles.User, database.UserRoleId));
         return target;
     }
 
@@ -758,7 +760,6 @@ public class AdminServicePostgresTests
             new EmailTokenService(context, _clock, authOptions),
             _auditService,
             new RoleAuthorityResolver(context),
-            new SingleTenantContext(),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(),
             authOptions,

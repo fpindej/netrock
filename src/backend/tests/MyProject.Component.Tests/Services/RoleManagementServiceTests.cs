@@ -60,7 +60,7 @@ public class RoleManagementServiceTests : IDisposable
     private RoleManagementService CreateService(IAuditService auditService, ITenantContext? tenantContext = null)
         => new(
             _roleManager, _dbContext, _hybridCache, auditService,
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new SingleTenantContext()),
+            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext)),
             new RoleAuthorityResolver(_dbContext), tenantContext ?? new SingleTenantContext(),
             _logger);
 

@@ -959,7 +959,7 @@ public class RoleAuthorityParityTests : IDisposable
     }
 
     private PermissionEscalationGuard CreateEscalationGuard() =>
-        new(new RoleAuthorityResolver(_dbContext), new SingleTenantContext());
+        new(new RoleAuthorityResolver(_dbContext));
 
     private UserService CreateUserService(IUserContext userContext) =>
         new(_userManager, userContext, Substitute.ForPartsOf<NoOpHybridCache>(), _dbContext,
@@ -998,7 +998,7 @@ public class RoleAuthorityParityTests : IDisposable
         new(_userManager, CreateRoleManager(), _dbContext,
             Substitute.For<HybridCache>(), _timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(_dbContext, _timeProvider, _authOptions), Substitute.For<IAuditService>(),
-            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
+            new RoleAuthorityResolver(_dbContext),
             new PlatformOperatorGuard(_dbContext), Substitute.For<IFileStorageService>(), _authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),
             Substitute.For<ILogger<AdminService>>());

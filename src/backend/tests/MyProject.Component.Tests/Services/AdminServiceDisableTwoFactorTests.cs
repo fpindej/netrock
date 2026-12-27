@@ -63,7 +63,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         _sut = new AdminService(
             _userManager, _roleManager, _dbContext, _hybridCache, _timeProvider,
             _templatedEmailSender, emailTokenService, _auditService,
-            new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
+            new RoleAuthorityResolver(_dbContext),
             new PlatformOperatorGuard(_dbContext),
             fileStorageService, authOptions, emailOptions, logger);
     }
@@ -76,7 +76,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
 
     private void SetupCallerAsAdmin()
     {
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.Admin);
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.Admin);
     }
 
     private ApplicationUser SetupTargetAsUser(bool twoFactorEnabled = true)
@@ -91,7 +91,7 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
         };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
         _userManager.GetTwoFactorEnabledAsync(target).Returns(twoFactorEnabled);
-        TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.User);
+        TestRoles.SeedPlatformAssigned(_dbContext, _targetId, AppRoles.User);
         return target;
     }
 
@@ -265,11 +265,11 @@ public class AdminServiceDisableTwoFactorTests : IDisposable
     public async Task DisableTwoFactor_InsufficientHierarchy_ReturnsFailure()
     {
         // Caller is User (rank 100), target is Admin (rank 200)
-        TestRoles.SeedAssigned(_dbContext, _callerId, AppRoles.User);
+        TestRoles.SeedPlatformAssigned(_dbContext, _callerId, AppRoles.User);
 
         var target = new ApplicationUser { Id = _targetId, UserName = "admin@test.com" };
         _userManager.FindByIdAsync(_targetId.ToString()).Returns(target);
-        TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.Admin);
+        TestRoles.SeedPlatformAssigned(_dbContext, _targetId, AppRoles.Admin);
 
         var result = await _sut.DisableTwoFactorAsync(_callerId, _targetId, null);
 

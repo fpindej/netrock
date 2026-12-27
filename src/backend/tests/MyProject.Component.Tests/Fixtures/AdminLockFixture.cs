@@ -33,7 +33,6 @@ internal static class AdminLockFixture
             new EmailTokenService(context, clock, authOptions),
             Substitute.For<IAuditService>(),
             new RoleAuthorityResolver(context),
-            new SingleTenantContext(),
             new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(),
             authOptions,

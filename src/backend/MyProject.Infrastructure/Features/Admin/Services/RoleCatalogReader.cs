@@ -35,15 +35,14 @@ internal sealed record RoleCatalogEntry(
 /// claims), whatever the number of roles; stored claims pass through <see cref="RolePermissionPolicy"/>
 /// here, so no consumer reads raw role claims.
 /// <para>
-/// Multitenancy seam: today every role is returned. Once roles are per tenant, this is the one place
-/// where the catalog is filtered to the active tenant's roles and the platform roles, so the read
-/// models and the role move built on it need no change.
+/// Historical tenant roles are kept for offline upgrades only. Neither their holders nor their grants
+/// belong in the platform catalog.
 /// </para>
 /// </summary>
 internal static class RoleCatalogReader
 {
     /// <summary>
-    /// Loads every role with its user count and effective permissions, ordered by rank, highest first,
+    /// Loads each platform role with its user count and effective permissions, ordered by rank, highest first,
     /// then by name (ordinal).
     /// </summary>
     /// <param name="dbContext">The database context to read from.</param>
@@ -53,16 +52,19 @@ internal static class RoleCatalogReader
         CancellationToken cancellationToken)
     {
         var roles = await dbContext.Roles
+            .Where(role => role.Scope == RoleScope.Platform)
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
+        var platformIds = dbContext.Roles.Where(r => r.Scope == RoleScope.Platform).Select(r => r.Id);
         var roleCounts = await dbContext.UserRoles
+            .Where(ur => platformIds.Contains(ur.RoleId))
             .GroupBy(ur => ur.RoleId)
             .Select(g => new { RoleId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.RoleId, x => x.Count, cancellationToken);
 
         var roleClaims = (await dbContext.RoleClaims
-                .Where(rc => rc.ClaimType == AppPermissions.ClaimType)
+                .Where(rc => rc.ClaimType == AppPermissions.ClaimType && platformIds.Contains(rc.RoleId))
                 .Select(rc => new { rc.RoleId, rc.ClaimValue })
                 .ToListAsync(cancellationToken))
             .ToLookup(rc => rc.RoleId, rc => rc.ClaimValue);

@@ -566,7 +566,7 @@ public class RolePlacementServiceTests : IDisposable
 
     private RoleManagementService CreateService() =>
         new(CreateRoleManager(_dbContext), _dbContext, Substitute.For<HybridCache>(), _auditService,
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new SingleTenantContext()),
+            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext)),
             new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
             Substitute.For<ILogger<RoleManagementService>>());
 
@@ -605,7 +605,7 @@ public class RolePlacementServiceTests : IDisposable
             CreateUserManager(context), roleManager ?? CreateRoleManager(context), context,
             Substitute.For<HybridCache>(), timeProvider, Substitute.For<ITemplatedEmailSender>(),
             new EmailTokenService(context, timeProvider, authOptions), Substitute.For<IAuditService>(),
-            new RoleAuthorityResolver(context), new SingleTenantContext(), new PlatformOperatorGuard(context),
+            new RoleAuthorityResolver(context), new PlatformOperatorGuard(context),
             Substitute.For<IFileStorageService>(), authOptions,
             Options.Create(new EmailOptions { FrontendBaseUrl = "https://example.com" }),
             Substitute.For<ILogger<AdminService>>());

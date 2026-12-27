@@ -64,7 +64,12 @@ internal static class RolePermissionPolicy
         => storedPermissions
             .OfType<string>()
             .Where(permission => Defined.Contains(permission)
-                                 && (scope == RoleScope.Platform || !PlatformScoped.Contains(permission)))
+                                 && scope switch
+                                 {
+                                     RoleScope.Platform => PlatformScoped.Contains(permission),
+                                     RoleScope.Tenant => !PlatformScoped.Contains(permission),
+                                     _ => false
+                                 })
             .ToList();
 
     /// <summary>

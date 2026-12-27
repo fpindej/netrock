@@ -333,7 +333,7 @@ public class RolePlacementParityTests : IDisposable
                 [new RoleValidator<ApplicationRole>()], new UpperInvariantLookupNormalizer(),
                 new IdentityErrorDescriber(), NullLogger<RoleManager<ApplicationRole>>.Instance),
             _dbContext, Substitute.For<HybridCache>(), Substitute.For<IAuditService>(),
-            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext), new SingleTenantContext()),
+            new PermissionEscalationGuard(new RoleAuthorityResolver(_dbContext)),
             new RoleAuthorityResolver(_dbContext), new SingleTenantContext(),
             Substitute.For<ILogger<RoleManagementService>>());
 }

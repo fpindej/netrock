@@ -1,5 +1,4 @@
 using MyProject.Application.Identity;
-using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Shared;
 
@@ -9,14 +8,9 @@ namespace MyProject.Infrastructure.Features.Admin.Services;
 /// Guard that prevents permission escalation when setting a role's permissions
 /// (<see cref="RoleManagementService"/>): a caller may only grant permissions they hold
 /// themselves. Role assignment applies the same rule through
-/// <see cref="UserAssignmentAuthority.EvaluateEscalation"/> instead. Held permissions are the caller's effective permission set in the
-/// current tenant scope, resolved by <see cref="IRoleAuthorityResolver"/>; a platform-operator
-/// role (<see cref="RoleAuthorityRules.IsPlatformOperatorRole"/>) yields the wildcard and
-/// therefore every permission. The decision is made by <see cref="PermissionEvaluator.HoldsAll"/>.
+/// <see cref="UserAssignmentAuthority.EvaluateEscalation"/>. Only the caller's live platform grants count.
 /// </summary>
-internal class PermissionEscalationGuard(
-    IRoleAuthorityResolver roleAuthorityResolver,
-    ITenantContext tenantContext)
+internal class PermissionEscalationGuard(IRoleAuthorityResolver roleAuthorityResolver)
 {
     /// <summary>
     /// Verifies that the caller holds every permission in <paramref name="requiredPermissions"/>.
@@ -36,8 +30,7 @@ internal class PermissionEscalationGuard(
             return Result.Success();
         }
 
-        var callerAuthority = await roleAuthorityResolver.ResolveAsync(callerUserId, tenantContext.Current,
-            cancellationToken);
+        var callerAuthority = await roleAuthorityResolver.ResolvePlatformAsync(callerUserId, cancellationToken);
 
         return PermissionEvaluator.HoldsAll(callerAuthority.Permissions, requiredPermissions)
             ? Result.Success()

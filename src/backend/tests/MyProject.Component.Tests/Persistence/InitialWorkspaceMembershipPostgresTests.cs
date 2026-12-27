@@ -619,7 +619,6 @@ public sealed class InitialWorkspaceMembershipPostgresTests
             new EmailTokenService(db, _clock, authOptions),
             Substitute.For<IAuditService>(),
             new RoleAuthorityResolver(db),
-            new SingleTenantContext(),
             new PlatformOperatorGuard(db),
             Substitute.For<IFileStorageService>(),
             authOptions,

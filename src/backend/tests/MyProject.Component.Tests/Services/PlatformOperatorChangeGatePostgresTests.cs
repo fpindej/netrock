@@ -420,7 +420,7 @@ public sealed class PlatformOperatorChangeGatePostgresTests
             SessionId = Guid.NewGuid()
         });
         await context.SaveChangesAsync();
-        TestRoles.SeedAssigned(context, _callerId, AppRoles.Admin, AppPermissions.Users.Manage);
+        TestRoles.SeedPlatformAssigned(context, _callerId, AppRoles.Admin, AppPermissions.PlatformUsers.Manage);
         return database;
     }
 

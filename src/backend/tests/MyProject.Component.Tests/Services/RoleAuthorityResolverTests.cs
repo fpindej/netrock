@@ -117,7 +117,7 @@ public class RoleAuthorityResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task PlatformClaimsOnPlatformRole_AreKept()
+    public async Task PlatformRole_ExcludesLegacyTenantGrants()
     {
         // A platform-scope role that does not grant everything contributes its platform claims
         var role = TestRoles.SeedAssigned(_dbContext, _userId, "PlatformSupport",
@@ -127,7 +127,7 @@ public class RoleAuthorityResolverTests : IDisposable
 
         var authority = await _sut.ResolveAsync(_userId, TenantScope.SingleTenant);
 
-        Assert.Equal(new[] { AppPermissions.Jobs.View, AppPermissions.Users.View },
+        Assert.Equal(new[] { AppPermissions.Jobs.View },
             authority.Permissions.Order(StringComparer.Ordinal));
     }
 
