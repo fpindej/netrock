@@ -44,7 +44,7 @@ public sealed class WorkspaceRolesController(IWorkspaceRoles roles, IWorkspaceAc
     }
 
     /// <summary>Creates an unassigned role in this workspace.</summary>
-    /// <response code="200">The new role ID.</response>
+    /// <response code="201">The new role ID.</response>
     /// <response code="400">Invalid role or request (workspace_invalid_role, bad_request, validation_failed).</response>
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
     /// <response code="403">Ownership is required (auth_insufficient_permissions).</response>
@@ -53,13 +53,13 @@ public sealed class WorkspaceRolesController(IWorkspaceRoles roles, IWorkspaceAc
     [HttpPost]
     [RequestScope(RequestScopeKind.Workspace)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
-    [ProducesResponseType(typeof(WorkspaceRoleCreatedResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(WorkspaceRoleCreatedResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateWorkspaceRole(Guid tenantId, [FromBody] CreateWorkspaceRoleRequest request,
         CancellationToken cancellationToken)
     {
         var result = await roles.CreateAsync(tenantId, request.ExpectedMembershipId, request.Name, request.Permissions, cancellationToken);
-        return result.RoleId is { } id ? Ok(new WorkspaceRoleCreatedResponse(id)) : FromOutcome(result.Outcome);
+        return result.RoleId is { } id ? Created((string?)null, new WorkspaceRoleCreatedResponse(id)) : FromOutcome(result.Outcome);
     }
 
     /// <summary>Renames the selected workspace role.</summary>
@@ -107,7 +107,8 @@ public sealed class WorkspaceRolesController(IWorkspaceRoles roles, IWorkspaceAc
     /// <response code="403">Ownership is required (auth_insufficient_permissions).</response>
     /// <response code="404">Workspace or role unavailable (not_found).</response>
     /// <response code="409">Change conflicts with current state (roles_role_has_users, workspace_role_changed, workspace_change_busy).</response>
-    [HttpDelete("{roleId:guid}")]
+    // Use a command route so intermediaries preserve the required concurrency precondition.
+    [HttpPost("{roleId:guid}/delete")]
     [RequestScope(RequestScopeKind.Workspace)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

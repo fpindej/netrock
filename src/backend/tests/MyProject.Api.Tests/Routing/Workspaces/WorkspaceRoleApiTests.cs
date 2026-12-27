@@ -27,6 +27,8 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         using var denied = await client.GetAsync(other);
         await ProblemDetailsAssert.HasCodeAsync(denied, 403, "auth_insufficient_permissions");
         var create = new CreateWorkspaceRoleRequest(membership, "Editors", [AppPermissions.Roles.View]);
+        using var missing = await client.PostAsJsonAsync(path, new { create.Name, create.Permissions });
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
         using var wrongMembership = await client.PostAsJsonAsync(path, create with { ExpectedMembershipId = ordinary });
         await ProblemDetailsAssert.HasCodeAsync(wrongMembership, 403, "auth_insufficient_permissions");
         using var globalRole = await client.PostAsJsonAsync(path, create with { Permissions = [AppPermissions.Users.Manage] });
@@ -37,7 +39,7 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         });
         Assert.Equal(HttpStatusCode.BadRequest, unexpected.StatusCode);
         using var result = await client.PostAsJsonAsync(path, create);
-        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, result.StatusCode);
         var id = (await result.Content.ReadFromJsonAsync<WorkspaceRoleCreatedResponse>())!.Id;
         using var duplicate = await client.PostAsJsonAsync(path, create with { Name = "editors" });
         await ProblemDetailsAssert.HasCodeAsync(duplicate, 409, "roles_role_name_taken");
@@ -67,18 +69,12 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
 
         await using var verify = factory.CreateAdminContext();
-        Assert.Equal(4, verify.Set<WorkspaceAuditEvent>().Count(e => e.TenantId == a.TenantId));
+        Assert.Equal(4, verify.Set<WorkspaceAuditEvent>().Count(e => e.TenantId == a.TenantId && e.TargetId == id));
         Assert.False(verify.Set<WorkspaceAuditEvent>().Any(e => e.TenantId == b.TenantId));
         Assert.False(verify.Set<WorkspaceRole>().Any(r => r.Id == id));
         Assert.Equal("Support", verify.Set<WorkspaceRole>().Single(r => r.Id == b.RoleId).Name);
 
-        async Task<HttpResponseMessage> DeleteAsync(Guid roleId, ExpectedWorkspaceRole state)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Delete, $"{path}/{roleId}")
-            {
-                Content = JsonContent.Create(new DeleteWorkspaceRoleRequest(membership, state))
-            };
-            return await client.SendAsync(request);
-        }
+        Task<HttpResponseMessage> DeleteAsync(Guid roleId, ExpectedWorkspaceRole state) =>
+            client.PostAsJsonAsync($"{path}/{roleId}/delete", new DeleteWorkspaceRoleRequest(membership, state));
     }
 }

@@ -144,10 +144,14 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     }
 
     [PostgresFact]
-    public async Task ExtraRestriction_AndDifferentSearchPath_Accepted_ButAmbientScopeRefused()
+    public Task HiddenOwners_Refused() =>
+        RejectAsync("""CREATE POLICY narrow ON auth."WorkspaceMemberships" AS RESTRICTIVE USING (NOT "Owner")""",
+            "unexpected or changed directory policies");
+
+    [PostgresFact]
+    public async Task DifferentSearchPath_Accepted_ButAmbientScopeRefused()
     {
         await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
-        await ModifyAsync(database, """CREATE POLICY narrow ON auth."Workspaces" AS RESTRICTIVE USING (false)""");
         await WorkspaceDirectorySchema.VerifyRuntimeAsync(database, "SET search_path = auth, public");
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             WorkspaceDirectorySchema.VerifyRuntimeAsync(database, "SET app.tenant_id = 'stale'"));

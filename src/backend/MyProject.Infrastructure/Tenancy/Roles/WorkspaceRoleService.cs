@@ -8,6 +8,7 @@ using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
+using Npgsql;
 
 namespace MyProject.Infrastructure.Tenancy.Roles;
 
@@ -74,7 +75,7 @@ internal sealed class WorkspaceRoleService(
         }
 
         var roleId = Guid.NewGuid();
-        var outcome = await WriteAsync(tenantId, expectedMembershipId, async (audit, ct) =>
+        var outcome = await WriteAsync(tenantId, expectedMembershipId, roleId, async (audit, ct) =>
         {
             if (await IsNameTakenAsync(tenantId, normalized, null, ct))
             {
@@ -88,9 +89,9 @@ internal sealed class WorkspaceRoleService(
                 """, ct);
             if (inserted != 1)
             {
-                return WorkspaceRoleOutcome.NotFound;
+                throw new InvalidOperationException("The workspace role was not stored.");
             }
-            await InsertGrantsAsync(tenantId, roleId, grants, ct);
+            await StoreGrantsAsync(tenantId, roleId, grants, ct);
             await audit("workspace_role.created", ct);
             return null;
         }, cancellationToken);
@@ -107,7 +108,7 @@ internal sealed class WorkspaceRoleService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, async (audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, roleId, async (audit, ct) =>
         {
             var current = await LockAndReadAsync(tenantId, roleId, forDelete: false, ct);
             if (current is null)
@@ -136,7 +137,7 @@ internal sealed class WorkspaceRoleService(
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Name, display).SetProperty(r => r.NormalizedName, normalized), ct);
             if (changed != 1)
             {
-                return WorkspaceRoleOutcome.NotFound;
+                throw new InvalidOperationException("The locked workspace role was not renamed.");
             }
             await audit("workspace_role.renamed", ct);
             return null;
@@ -152,7 +153,7 @@ internal sealed class WorkspaceRoleService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, async (audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, roleId, async (audit, ct) =>
         {
             var current = await LockAndReadAsync(tenantId, roleId, forDelete: false, ct);
             if (current is null)
@@ -170,17 +171,12 @@ internal sealed class WorkspaceRoleService(
                 return WorkspaceRoleOutcome.Stale;
             }
 
-            // Replacing every stored row also drops inert codes. Rank and assignments stay as they are.
+            // Keep requested grants in place and remove obsolete or inert rows.
             await db.Database.ExecuteSqlAsync($"""
                 DELETE FROM auth."WorkspaceRolePermissions" WHERE "TenantId" = {tenantId} AND "RoleId" = {roleId}
+                AND NOT ("Permission" = ANY({grants}::text[]))
                 """, ct);
-            await InsertGrantsAsync(tenantId, roleId, grants, ct);
-            // A restrictive DELETE policy must not silently retain a grant the owner removed.
-            var stored = (await WorkspaceRoleReader.LoadAsync(db, tenantId, roleId, ct)).Single();
-            if (!SameGrants(stored.Permissions, grants))
-            {
-                throw new InvalidOperationException("The workspace grants do not match the requested change.");
-            }
+            await StoreGrantsAsync(tenantId, roleId, grants, ct);
             await audit("workspace_role.permissions_changed", ct);
             return null;
         }, cancellationToken);
@@ -195,7 +191,7 @@ internal sealed class WorkspaceRoleService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, async (audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, roleId, async (audit, ct) =>
         {
             // FOR UPDATE conflicts with the key-share lock an assignment insert takes on the role, so no holder can
             // appear between the check and the delete.
@@ -215,15 +211,20 @@ internal sealed class WorkspaceRoleService(
                 return WorkspaceRoleOutcome.Assigned;
             }
 
-            await db.Database.ExecuteSqlAsync($"""
-                DELETE FROM auth."WorkspaceRolePermissions" WHERE "TenantId" = {tenantId} AND "RoleId" = {roleId}
-                """, ct);
-            // The assignment foreign key cascades, so the predicate itself refuses a held role.
-            var deleted = await db.Set<WorkspaceRole>()
-                .Where(r => r.TenantId == tenantId && r.Id == roleId)
-                .Where(r => !db.Set<WorkspaceRoleAssignment>().Any(a => a.TenantId == tenantId && a.RoleId == r.Id))
-                .ExecuteDeleteAsync(ct);
-            if (deleted != 1)
+            // The assignment FK also protects holders hidden by a restrictive SELECT policy.
+            // Permission rows cascade only after PostgreSQL accepts the role deletion.
+            try
+            {
+                var deleted = await db.Set<WorkspaceRole>()
+                    .Where(r => r.TenantId == tenantId && r.Id == roleId)
+                    .ExecuteDeleteAsync(ct);
+                if (deleted != 1)
+                {
+                    throw new InvalidOperationException("The locked workspace role was not deleted.");
+                }
+            }
+            catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.RestrictViolation or PostgresErrorCodes.ForeignKeyViolation
+                && ex.ConstraintName == WorkspaceRoleAssignment.RoleConstraint)
             {
                 return WorkspaceRoleOutcome.Assigned;
             }
@@ -238,7 +239,7 @@ internal sealed class WorkspaceRoleService(
     /// commit, or a rejection, which rolls back the attempt and is reported instead of the helper's missing outcome.
     /// The step records its change through the receipt callback, which reuses one receipt identifier on every attempt.
     /// </summary>
-    private async Task<WorkspaceRoleOutcome> WriteAsync(Guid tenantId, Guid expectedMembershipId,
+    private async Task<WorkspaceRoleOutcome> WriteAsync(Guid tenantId, Guid expectedMembershipId, Guid roleId,
         Func<Func<string, CancellationToken, Task>, CancellationToken, Task<WorkspaceRoleOutcome?>> step,
         CancellationToken cancellationToken)
     {
@@ -257,7 +258,7 @@ internal sealed class WorkspaceRoleService(
             async ct =>
             {
                 var result = await step((action, token) => db.AppendWorkspaceAuditAsync(tenantId, eventId, actor, action,
-                    timeProvider.GetUtcNow().UtcDateTime, token), ct);
+                    timeProvider.GetUtcNow().UtcDateTime, token, roleId), ct);
                 rejection = result;
                 return result is null;
             }, cancellationToken);
@@ -324,20 +325,22 @@ internal sealed class WorkspaceRoleService(
         db.Set<WorkspaceRole>().AnyAsync(r =>
             r.TenantId == tenantId && r.NormalizedName == normalized && (exceptRoleId == null || r.Id != exceptRoleId), ct);
 
-    private async Task InsertGrantsAsync(Guid tenantId, Guid roleId, string[] grants, CancellationToken ct)
+    private async Task StoreGrantsAsync(Guid tenantId, Guid roleId, string[] grants, CancellationToken ct)
     {
-        if (grants.Length == 0)
+        if (grants.Length > 0)
         {
-            return;
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO auth."WorkspaceRolePermissions" ("TenantId", "RoleId", "Permission")
+                SELECT {tenantId}, {roleId}, grant_code FROM unnest({grants}::text[]) AS grant_code
+                ON CONFLICT ("TenantId", "RoleId", "Permission") DO NOTHING
+                """, ct);
         }
 
-        var inserted = await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO auth."WorkspaceRolePermissions" ("TenantId", "RoleId", "Permission")
-            SELECT {tenantId}, {roleId}, grant_code FROM unnest({grants}::text[]) AS grant_code
-            """, ct);
-        if (inserted != grants.Length)
+        // Verify both creates and replacements before recording success.
+        var stored = (await WorkspaceRoleReader.LoadAsync(db, tenantId, roleId, ct)).Single();
+        if (!SameGrants(stored.Permissions, grants))
         {
-            throw new InvalidOperationException("The workspace role grants were not stored.");
+            throw new InvalidOperationException("The workspace grants do not match the requested change.");
         }
     }
 

@@ -110,7 +110,7 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/v1/t/{tenantId}/roles/{roleId}': {
+	'/api/v1/t/{tenantId}/roles/{roleId}/delete': {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -119,9 +119,9 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		post?: never;
 		/** Deletes an unchanged, unassigned role. */
-		delete: operations['WorkspaceRoles_DeleteWorkspaceRole'];
+		post: operations['WorkspaceRoles_DeleteWorkspaceRole'];
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -3431,7 +3431,7 @@ export interface operations {
 		};
 		responses: {
 			/** @description The new role ID. */
-			200: {
+			201: {
 				headers: {
 					[name: string]: unknown;
 				};

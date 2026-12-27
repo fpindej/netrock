@@ -122,7 +122,7 @@ Generate and review the additive migration in your initialized application, subs
 dotnet ef migrations add AddWorkspaceDirectory --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-The migration adds six directory tables for workspaces, memberships, roles, assignments, permissions and pending owner offers. It also adds `auth."WorkspaceInstallation"` for the deployment mode and `audit."WorkspaceAuditEvents"` for append-only workspace receipts. Projects with an earlier directory migration need an additional migration for any missing tables. Fresh installations include them in the initial migration.
+The migration adds six directory tables for workspaces, memberships, roles, assignments, permissions and pending owner offers. It also adds `auth."WorkspaceInstallation"` for the deployment mode and `audit."WorkspaceAuditEvents"` for append-only workspace receipts. Projects with an earlier directory migration need an additional migration for any missing tables. Fresh installations include them in the initial migration. For intermediate builds, also include the unique offer ID, the restricted assignment-to-role foreign key and the nullable workspace audit target ID. Remove existing assignments before deleting a role.
 
 Leave these tables empty during staging. Owner preparation grants the runtime read-only access to the installation record. A build with legacy routes refuses to start once a workspace mode has been recorded. Never delete that record to restart an older binary. Restore the matching offline backup. If policy installation stops partway through preparation, keep the API offline, correct the reported problem and rerun preparation before restarting.
 

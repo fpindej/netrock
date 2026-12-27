@@ -385,6 +385,36 @@ public sealed class WorkspaceRolesPostgresTests
     }
 
     [PostgresFact]
+    public async Task Delete_InvisibleAssignment_StillBlocksDeleteAndReceipt()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await admin.Database.ExecuteSqlRawAsync("""
+            CREATE POLICY hide_holders ON auth."WorkspaceRoleAssignments" AS RESTRICTIVE FOR SELECT USING (false)
+            """);
+        await using var db = Runtime(database);
+        Assert.Equal(WorkspaceRoleOutcome.Assigned, await Roles(db).DeleteAsync(_a, _ownerMembership, _held,
+            new WorkspaceRoleState("Held", [AppPermissions.Assistant.Use])));
+        Assert.True(await admin.Set<WorkspaceRoleAssignment>().AnyAsync(a => a.TenantId == _a && a.RoleId == _held));
+        Assert.Equal([AppPermissions.Assistant.Use], await GrantsAsync(admin, _a, _held));
+        Assert.Empty(await ReceiptsAsync(admin, _a));
+    }
+
+    [PostgresFact]
+    public async Task Delete_BlockedByPolicy_DoesNotClaimTheRoleHasMembers()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        await admin.Database.ExecuteSqlRawAsync("""
+            CREATE POLICY block_removal ON auth."WorkspaceRoles" AS RESTRICTIVE FOR DELETE USING (false)
+            """);
+        await using var db = Runtime(database);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Roles(db).DeleteAsync(_a, _ownerMembership, _support, SupportState));
+        Assert.Empty(await ReceiptsAsync(admin, _a));
+    }
+
+    [PostgresFact]
     public async Task Delete_AssignedStaleOrForeign_KeepsRoleAndAssignments()
     {
         await using var database = await SeedAsync();

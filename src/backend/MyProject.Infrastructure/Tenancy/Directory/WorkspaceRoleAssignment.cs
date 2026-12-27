@@ -3,6 +3,9 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// <summary>Both ends of an assignment must belong to the same workspace.</summary>
 internal sealed class WorkspaceRoleAssignment
 {
+    /// <summary>Identifies a held role independently of the caller's row visibility.</summary>
+    internal const string RoleConstraint = "FK_WorkspaceRoleAssignments_Role";
+
     /// <summary>Workspace that owns this record.</summary>
     public required Guid TenantId { get; init; }
 

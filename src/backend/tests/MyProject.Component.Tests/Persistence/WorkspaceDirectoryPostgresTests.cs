@@ -117,7 +117,7 @@ public sealed class WorkspaceDirectoryPostgresTests
     }
 
     [PostgresFact]
-    public async Task RemovingRole_CascadesOnlyInItsOwnWorkspace_EvenWithMatchingIds()
+    public async Task RemovingRole_RequiresUnassignmentAndCascadesOnlyItsOwnPermissions_EvenWithMatchingIds()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await SeedAsync(database);
@@ -137,6 +137,9 @@ public sealed class WorkspaceDirectoryPostgresTests
         await using (var context = database.CreateContext())
         {
             context.Remove(await context.Set<WorkspaceRole>().SingleAsync(r => r.TenantId == _a && r.Id == _roleA));
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            Assert.Equal(WorkspaceRoleAssignment.RoleConstraint, Assert.IsType<PostgresException>(error.InnerException).ConstraintName);
+            await context.Set<WorkspaceRoleAssignment>().Where(a => a.TenantId == _a && a.RoleId == _roleA).ExecuteDeleteAsync();
             await context.SaveChangesAsync();
         }
 

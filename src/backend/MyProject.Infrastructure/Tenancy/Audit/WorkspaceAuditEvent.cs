@@ -19,6 +19,9 @@ internal sealed class WorkspaceAuditEvent
     /// </summary>
     public required Guid ActorMembershipId { get; init; }
 
+    /// <summary>Workspace-local subject, when distinct from the workspace. Survives subject deletion.</summary>
+    public Guid? TargetId { get; init; }
+
     /// <summary>Dotted lowercase action code, such as <c>workspace.renamed</c>.</summary>
     public required string Action { get; init; }
 

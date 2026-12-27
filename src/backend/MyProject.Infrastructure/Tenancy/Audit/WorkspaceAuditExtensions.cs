@@ -25,10 +25,11 @@ internal static partial class WorkspaceAuditExtensions
         /// <param name="action">A dotted lowercase action code, such as <c>workspace.renamed</c>.</param>
         /// <param name="occurredAt">The time of the action, with <see cref="DateTimeKind.Utc"/>.</param>
         /// <param name="ct">Cancels the insert.</param>
+        /// <param name="targetId">Optional workspace-local subject identifier.</param>
         internal async Task AppendWorkspaceAuditAsync(Guid tenantId, Guid eventId, Guid actorMembershipId,
-            string action, DateTime occurredAt, CancellationToken ct)
+            string action, DateTime occurredAt, CancellationToken ct, Guid? targetId = null)
         {
-            if (eventId == Guid.Empty || actorMembershipId == Guid.Empty)
+            if (eventId == Guid.Empty || actorMembershipId == Guid.Empty || targetId == Guid.Empty)
             {
                 throw new ArgumentException("Workspace audit identifiers must be nonempty.");
             }
@@ -46,8 +47,8 @@ internal static partial class WorkspaceAuditExtensions
             }
 
             var inserted = await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO audit."WorkspaceAuditEvents" ("TenantId", "Id", "ActorMembershipId", "Action", "OccurredAt")
-                VALUES ({tenantId}, {eventId}, {actorMembershipId}, {action}, {occurredAt})
+                INSERT INTO audit."WorkspaceAuditEvents" ("TenantId", "Id", "ActorMembershipId", "Action", "OccurredAt", "TargetId")
+                VALUES ({tenantId}, {eventId}, {actorMembershipId}, {action}, {occurredAt}, {targetId}::uuid)
                 """, ct);
             if (inserted != 1)
             {

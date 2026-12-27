@@ -68,7 +68,7 @@ BEGIN
         RAISE EXCEPTION 'Unsafe directory ownership, grants or row security on %.', invalid;
     END IF;
 
-    -- Every permissive policy can widen visibility. Review additional restrictive policies and their dependencies separately.
+    -- Additional restrictive policies can hide existing owners from a recovery decision. Require the exact set.
     WITH tenant AS (
         SELECT name, format('(%I =%s%s)', CASE name WHEN 'Workspaces' THEN 'Id' ELSE 'TenantId' END,
             chr(10), tenant_key) AS predicate FROM unnest(tables) t(name)
@@ -83,13 +83,13 @@ BEGIN
     ), installed AS (
         SELECT c.relname::text AS rel, p.polname::text AS policy, p.polcmd::text AS cmd,
             pg_get_expr(p.polqual, c.oid) AS using_expr, pg_get_expr(p.polwithcheck, c.oid) AS check_expr,
-            p.polroles AS roles, obj_description(p.oid, 'pg_policy') AS marker
+            p.polpermissive, p.polroles AS roles, obj_description(p.oid, 'pg_policy') AS marker
         FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
-        WHERE c.relnamespace = 'auth'::regnamespace AND c.relname = ANY (tables) AND p.polpermissive
+        WHERE c.relnamespace = 'auth'::regnamespace AND c.relname = ANY (tables)
     )
     SELECT string_agg(rel || '.' || policy, ', ' ORDER BY rel, policy) INTO invalid
     FROM expected e FULL JOIN installed i USING (rel, policy)
-    WHERE e.cmd IS DISTINCT FROM i.cmd OR e.using_expr IS DISTINCT FROM i.using_expr
+    WHERE NOT i.polpermissive OR e.cmd IS DISTINCT FROM i.cmd OR e.using_expr IS DISTINCT FROM i.using_expr
        OR e.check_expr IS DISTINCT FROM i.check_expr OR i.roles IS DISTINCT FROM ARRAY[0::oid]
        OR i.marker IS DISTINCT FROM 'workspace-directory-row-security v1';
     IF invalid IS NOT NULL THEN
