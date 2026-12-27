@@ -461,7 +461,10 @@ public class AssistantHistoryServiceTests : IDisposable
         var job = new AssistantHistoryCleanupJob(db, _tenant, Options.Create(_history), _clock);
         await Assert.ThrowsAsync<InvalidOperationException>(job.ExecuteAsync);
         _tenant.Current.Returns(TenantScope.System);
-        await job.ExecuteAsync();
+        // The legacy purge commits first. This superuser connection bypasses row security, so the workspace purge,
+        // whose bare DELETE would empty every workspace's history, refuses to run.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(job.ExecuteAsync);
+        Assert.Contains("forced row security", refused.Message, StringComparison.Ordinal);
         Assert.Empty(await db.Set<AssistantExchange>().ToListAsync());
         Assert.Empty(await db.Set<AssistantConversation>().ToListAsync());
         _tenant.Current.Returns(TenantScope.SingleTenant);

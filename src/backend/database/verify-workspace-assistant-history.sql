@@ -1,4 +1,4 @@
--- Verify workspace assistant history policy v1 as the actual runtime login, on a fresh connection after migrations.
+-- Verify workspace assistant history policy v2 as the actual runtime login, on a fresh connection after migrations.
 -- Run with psql -X -v ON_ERROR_STOP=1 after verify-workspace-directory.sql, which checks the login itself.
 -- Never use SET ROLE to simulate this login. No data reads, grants or repairs.
 BEGIN READ ONLY;
@@ -18,6 +18,12 @@ DECLARE
 END$expr$;
     membership text := $expr$(("MembershipId")::text = NULLIF(current_setting('app.history_membership_id'::text, true), ''::text))$expr$;
     predicate text := '(("TenantId" =' || chr(10) || tenant_key || ') AND ' || membership || ')';
+    -- Dormant conversations of every workspace, for the system purge alone. Exact pg_get_expr output, as above.
+    purge text := $expr$("UpdatedAt" < (statement_timestamp() -
+CASE
+    WHEN ((NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.owner_offer'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.invitation_owner'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.invitation'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.history_membership_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.directory_transaction'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.support_grant'::text, true), ''::text) IS NULL) AND (current_setting('app.history_purge_days'::text, true) ~ '^([1-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9]|36[0-5])$'::text)) THEN ((((current_setting('app.history_purge_days'::text, true))::integer * 24))::double precision * '01:00:00'::interval)
+    ELSE NULL::interval
+END))$expr$;
     invalid text;
 BEGIN
     IF current_user <> session_user OR current_setting('row_security') <> 'on'
@@ -26,15 +32,16 @@ BEGIN
         RAISE EXCEPTION 'A direct, restricted workspace assistant history runtime login is required.'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
-    IF nullif(current_setting('app.history_membership_id', true), '') IS NOT NULL THEN
+    IF nullif(current_setting('app.history_membership_id', true), '') IS NOT NULL
+       OR nullif(current_setting('app.history_purge_days', true), '') IS NOT NULL THEN
         RAISE EXCEPTION 'Workspace assistant history verification requires an unscoped connection.';
     END IF;
 
     -- Keep schema changes from racing the catalog checks. DML can continue.
     LOCK TABLE auth."WorkspaceConversations", auth."WorkspaceExchanges" IN ACCESS SHARE MODE;
 
-    -- Conversations are created, renamed, advanced and deleted by their member. Exchanges are only appended and leave
-    -- with their conversation through the cascade.
+    -- Conversations are created, renamed, advanced and deleted by their member, and deleted after retention by the
+    -- purge. Exchanges are only appended and leave with their conversation through the cascade.
     WITH expected(oid, privileges) AS (
         VALUES (conversations, ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']), (exchanges, ARRAY['SELECT', 'INSERT'])
     )
@@ -83,6 +90,16 @@ BEGIN
     ) THEN
         invalid := 'unique ("TenantId", "MembershipId", "Slot")';
     END IF;
+    -- The retention purge scans "UpdatedAt" across every workspace.
+    IF invalid IS NULL AND NOT EXISTS (
+        SELECT FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_am am ON am.oid = ic.relam
+        WHERE i.indrelid = conversations AND i.indisvalid AND i.indisready AND i.indpred IS NULL
+          AND i.indexprs IS NULL AND i.indnkeyatts = 1 AND am.amname = 'btree'
+          AND (SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[0])
+              = 'UpdatedAt'
+    ) THEN
+        invalid := 'index ("UpdatedAt")';
+    END IF;
     IF invalid IS NOT NULL THEN
         RAISE EXCEPTION 'Missing workspace assistant history safeguards: %. Check workspace migrations.', invalid;
     END IF;
@@ -94,6 +111,7 @@ BEGIN
                (conversations, 'history_insert', 'a', NULL, predicate),
                (conversations, 'history_update', 'w', predicate, predicate),
                (conversations, 'history_delete', 'd', predicate, NULL),
+               (conversations, 'history_purge', 'd', purge, NULL),
                (exchanges, 'history_read', 'r', predicate, NULL),
                (exchanges, 'history_insert', 'a', NULL, predicate)
     ), installed AS (
@@ -107,11 +125,11 @@ BEGIN
     FROM expected e FULL JOIN installed i USING (oid, policy)
     WHERE NOT i.polpermissive OR e.cmd IS DISTINCT FROM i.cmd OR e.using_expr IS DISTINCT FROM i.using_expr
        OR e.check_expr IS DISTINCT FROM i.check_expr OR i.roles IS DISTINCT FROM ARRAY[0::oid]
-       OR i.marker IS DISTINCT FROM 'workspace-assistant-history-row-security v1';
+       OR i.marker IS DISTINCT FROM 'workspace-assistant-history-row-security v2';
     IF invalid IS NOT NULL THEN
         RAISE EXCEPTION 'Missing, unexpected or changed workspace assistant history policies: %.', invalid;
     END IF;
-    RAISE NOTICE 'Workspace assistant history verification v1 passed.';
+    RAISE NOTICE 'Workspace assistant history verification v2 passed.';
 END
 $verify$;
 

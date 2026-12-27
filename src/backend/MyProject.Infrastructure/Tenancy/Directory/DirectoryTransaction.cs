@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using MyProject.Infrastructure.Persistence;
@@ -19,6 +20,7 @@ internal static class DirectoryTransaction
     private const string InvitationOwner = "app.invitation_owner";
     private const string Invitation = "app.invitation";
     private const string HistoryMembership = "app.history_membership_id";
+    private const string HistoryPurge = "app.history_purge_days";
     private const string SupportGrant = "app.support_grant";
     private const string Transaction = "app.directory_transaction";
 
@@ -155,6 +157,52 @@ internal static class DirectoryTransaction
         }
     }
 
+    /// <summary>
+    /// Let a system transaction delete the conversations of every workspace that have been dormant for more than
+    /// <paramref name="retentionDays"/> 24-hour days by the database clock, whatever the membership's state. The only
+    /// useful statement is the literal <c>DELETE FROM auth."WorkspaceConversations"</c>: the purge never gains SELECT,
+    /// so a WHERE or RETURNING clause that reads a column matches nothing. Refuses any other scope on the connection, including a value left
+    /// on a pooled connection, and a connection that row security does not restrict, where that statement would delete
+    /// every conversation. Callers must still check that they run in the system scope.
+    /// </summary>
+    internal static async Task BindHistoryPurgeAsync(MyProjectDbContext db, int retentionDays, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The assistant history purge requires a transaction.");
+        }
+
+        // The row policy accepts the same range and matches nothing outside it.
+        ArgumentOutOfRangeException.ThrowIfLessThan(retentionDays, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(retentionDays, 365);
+
+        // Acquire the DELETE lock before checking row security. An ALTER TABLE between the check and
+        // the unqualified DELETE would otherwise be able to disable the only predicate protecting live chats.
+        await db.Database.ExecuteSqlRawAsync("""LOCK TABLE auth."WorkspaceConversations" IN ROW EXCLUSIVE MODE""", ct);
+        var value = retentionDays.ToString(CultureInfo.InvariantCulture);
+        var bound = await db.Database.SqlQuery<bool>($"""
+            SELECT set_config({HistoryPurge}, {value}, true) = {value} AS "Value"
+            WHERE pg_catalog.row_security_active('auth."WorkspaceConversations"'::pg_catalog.regclass)
+              AND EXISTS (SELECT FROM pg_catalog.pg_class WHERE oid = 'auth."WorkspaceConversations"'::pg_catalog.regclass
+                          AND relforcerowsecurity)
+              AND NULLIF(current_setting({Account}, true), '') IS NULL
+              AND NULLIF(current_setting({Workspace}, true), '') IS NULL
+              AND NULLIF(current_setting({Platform}, true), '') IS NULL
+              AND NULLIF(current_setting({OwnerOffer}, true), '') IS NULL
+              AND NULLIF(current_setting({InvitationOwner}, true), '') IS NULL
+              AND NULLIF(current_setting({Invitation}, true), '') IS NULL
+              AND NULLIF(current_setting({HistoryMembership}, true), '') IS NULL
+              AND NULLIF(current_setting({HistoryPurge}, true), '') IS NULL
+              AND NULLIF(current_setting({SupportGrant}, true), '') IS NULL
+              AND NULLIF(current_setting({Transaction}, true), '') IS NULL
+            """).SingleOrDefaultAsync(ct);
+        if (!bound)
+        {
+            throw new InvalidOperationException(
+                "The assistant history purge requires an unscoped connection under forced row security.");
+        }
+    }
+
     /// <summary>Check a caller-owned transaction without choosing or changing its scope.</summary>
     internal static Task<bool> MatchesWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct)
     {
@@ -169,6 +217,7 @@ internal static class DirectoryTransaction
                 AND current_setting({Transaction}, true) = {transaction.TransactionId.ToString("D")}
                 AND NULLIF(current_setting({Platform}, true), '') IS NULL
                 AND NULLIF(current_setting({Account}, true), '') IS NULL
+                AND NULLIF(current_setting({HistoryPurge}, true), '') IS NULL
                 AND NULLIF(current_setting({SupportGrant}, true), '') IS NULL, false) AS "Value"
             """).SingleAsync(ct);
     }
@@ -195,6 +244,7 @@ internal static class DirectoryTransaction
               AND NULLIF(current_setting({Invitation}, true), '') IS NULL
               AND NULLIF(current_setting({HistoryMembership}, true), '') IS NULL
               AND NULLIF(current_setting({SupportGrant}, true), '') IS NULL
+              AND NULLIF(current_setting({HistoryPurge}, true), '') IS NULL
               AND NULLIF(current_setting({Transaction}, true), '') IS NULL
             """).SingleOrDefaultAsync(ct);
         if (!bound)

@@ -33,6 +33,8 @@ internal sealed class WorkspaceConversationConfiguration :
         builder.HasAlternateKey(x => new { x.TenantId, x.MembershipId, x.Id });
         builder.HasIndex(x => new { x.TenantId, x.MembershipId, x.Slot }).IsUnique();
         builder.HasIndex(x => new { x.TenantId, x.MembershipId, x.UpdatedAt });
+        // The retention purge runs across every workspace.
+        builder.HasIndex(x => x.UpdatedAt);
         builder.HasOne<WorkspaceMembership>().WithMany().HasForeignKey(x => new { x.TenantId, x.MembershipId })
             .OnDelete(DeleteBehavior.Cascade);
     }

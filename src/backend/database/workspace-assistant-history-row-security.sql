@@ -1,4 +1,4 @@
--- Workspace assistant history row security, version 1.
+-- Workspace assistant history row security, version 2.
 --
 -- Forces row security on auth."WorkspaceConversations" and auth."WorkspaceExchanges". Run it as the role that owns
 -- both tables, after migrations and after workspace-directory-row-security.sql, in one session that stops at the first
@@ -13,7 +13,7 @@
 --
 -- The file runs in one transaction and changes nothing unless every check passes. It refuses to run when a table is
 -- missing, when the current role does not own it, or when any other policy, permissive or restrictive, remains on it.
--- Only policies marked with this version may be replaced. A restrictive policy could hide an occupied slot from the
+-- Only policies marked with this version or version 1 may be replaced. A restrictive policy could hide an occupied slot from the
 -- slot allocation or a conversation from its owner, so it must be dropped before this file runs.
 --
 -- Scope: history is private to one exact membership. A row is visible and writable only while a transaction sets
@@ -22,6 +22,19 @@
 -- Exchanges are immutable: they have no UPDATE or DELETE policy and leave only with their conversation, through the
 -- cascading foreign keys that PostgreSQL runs as the table owner outside row security. Removing a membership removes
 -- its history the same way.
+--
+-- Retention: a system transaction that sets only app.history_purge_days, a whole number of days from 1 to 365, with
+-- set_config(..., true) may delete conversations whose "UpdatedAt" is more than that many 24-hour days before the
+-- database statement time, in every workspace and whatever the membership's state. It never gains SELECT, so a DELETE
+-- that reads a column, in a WHERE or RETURNING clause, removes nothing: the purge is the literal statement
+--
+--     DELETE FROM auth."WorkspaceConversations"
+--
+-- and its exchanges follow through the cascade. Any directory or history selector beside it, a malformed value or a
+-- value out of range matches nothing without raising, so member deletes keep working. The runtime helper also refuses
+-- a value left on a pooled connection and a connection that row security does not restrict.
+--
+-- Version 2 adds history_purge. Rerunning it over version 1 replaces the managed policies in place.
 
 BEGIN;
 SET LOCAL search_path = pg_catalog, pg_temp;
@@ -62,9 +75,12 @@ BEGIN
             WHERE p.polrelid = target
             ORDER BY p.polname
         LOOP
-            IF installed.polname::text IN ('history_read', 'history_insert', 'history_update', 'history_delete') THEN
+            IF installed.polname::text IN ('history_read', 'history_insert', 'history_update', 'history_delete',
+                                           'history_purge') THEN
                 IF NOT installed.polpermissive
-                   OR installed.marker IS DISTINCT FROM 'workspace-assistant-history-row-security v1' THEN
+                   OR installed.marker IS NULL
+                   OR installed.marker NOT IN ('workspace-assistant-history-row-security v1',
+                                               'workspace-assistant-history-row-security v2') THEN
                     RAISE EXCEPTION 'Refusing to replace policy % on %.', installed.polname, target
                         USING ERRCODE = 'object_not_in_prerequisite_state';
                 END IF;
@@ -122,6 +138,24 @@ CREATE POLICY history_delete ON auth."WorkspaceConversations" FOR DELETE
            AND "MembershipId"::pg_catalog.text
                = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
 
+-- Retention purge. Days are matched textually before the cast, so only 1 to 365 reach it, and 24-hour days keep the
+-- cutoff independent of the session time zone. statement_timestamp() is the database clock, not a caller's value.
+CREATE POLICY history_purge ON auth."WorkspaceConversations" FOR DELETE
+    USING ("UpdatedAt" < pg_catalog.statement_timestamp()
+               - CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.owner_offer', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.invitation_owner', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.invitation', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.history_membership_id', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.directory_transaction', true), '') IS NULL
+                           AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
+                           AND pg_catalog.current_setting('app.history_purge_days', true)
+                               ~ '^([1-9]|[1-9][0-9]|[12][0-9][0-9]|3[0-5][0-9]|36[0-5])$'
+                      THEN pg_catalog.current_setting('app.history_purge_days', true)::pg_catalog.int4 * 24
+                           * '1 hour'::pg_catalog.interval END);
+
 ALTER TABLE auth."WorkspaceExchanges" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."WorkspaceExchanges" FORCE ROW LEVEL SECURITY;
 CREATE POLICY history_read ON auth."WorkspaceExchanges" FOR SELECT
@@ -140,11 +174,12 @@ CREATE POLICY history_insert ON auth."WorkspaceExchanges" FOR INSERT
                     = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
 
 -- Version marker for later drift checks.
-COMMENT ON POLICY history_read ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
-COMMENT ON POLICY history_insert ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
-COMMENT ON POLICY history_update ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
-COMMENT ON POLICY history_delete ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
-COMMENT ON POLICY history_read ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v1';
-COMMENT ON POLICY history_insert ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v1';
+COMMENT ON POLICY history_read ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
+COMMENT ON POLICY history_insert ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
+COMMENT ON POLICY history_update ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
+COMMENT ON POLICY history_delete ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
+COMMENT ON POLICY history_purge ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
+COMMENT ON POLICY history_read ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v2';
+COMMENT ON POLICY history_insert ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v2';
 
 COMMIT;

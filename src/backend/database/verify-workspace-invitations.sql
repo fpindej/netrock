@@ -32,7 +32,8 @@ BEGIN
         RAISE EXCEPTION 'A direct, restricted workspace invitation runtime login is required.'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
-    IF nullif(current_setting('app.invitation_owner', true), '') IS NOT NULL
+    IF nullif(current_setting('app.history_purge_days', true), '') IS NOT NULL
+       OR nullif(current_setting('app.invitation_owner', true), '') IS NOT NULL
        OR nullif(current_setting('app.invitation', true), '') IS NOT NULL THEN
         RAISE EXCEPTION 'Workspace invitation verification requires an unscoped connection.';
     END IF;

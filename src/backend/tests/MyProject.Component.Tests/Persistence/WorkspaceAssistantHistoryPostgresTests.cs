@@ -2,8 +2,12 @@ using System.Collections.Frozen;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Options;
+using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Assistant.Models;
+using MyProject.Infrastructure.Features.Assistant.Options;
+using MyProject.Infrastructure.Features.Jobs.RecurringJobs;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
@@ -458,8 +462,8 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
 
         Assert.Equal(before, await PoliciesAsync(database));
         Assert.Equal(
-            "WorkspaceConversations:history_delete:d,WorkspaceConversations:history_insert:a,WorkspaceConversations:history_read:r,"
-            + "WorkspaceConversations:history_update:w,WorkspaceExchanges:history_insert:a,WorkspaceExchanges:history_read:r",
+            "WorkspaceConversations:history_delete:d,WorkspaceConversations:history_insert:a,WorkspaceConversations:history_purge:d,"
+            + "WorkspaceConversations:history_read:r,WorkspaceConversations:history_update:w,WorkspaceExchanges:history_insert:a,WorkspaceExchanges:history_read:r",
             before);
         await WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(database);
     }
@@ -512,7 +516,7 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
                 USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                               AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
                                          THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END);
-            COMMENT ON POLICY history_read ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+            COMMENT ON POLICY history_read ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
             """);
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(database));
@@ -533,6 +537,7 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
     [InlineData("""GRANT SELECT ON auth."WorkspaceExchanges" TO PUBLIC""")]
     [InlineData("""ALTER TABLE auth."WorkspaceExchanges" NO FORCE ROW LEVEL SECURITY""")]
     [InlineData("""DROP INDEX auth."IX_WorkspaceConversations_TenantId_MembershipId_Slot" """)]
+    [InlineData("""DROP INDEX auth."IX_WorkspaceConversations_UpdatedAt" """)]
     public async Task Verify_GrantRowSecurityOrSafeguardDrift_Fails(string drift)
     {
         await using var database = await CreateSeededAsync();
@@ -542,15 +547,419 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
             (await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(database))).SqlState);
     }
 
-    [PostgresFact]
-    public async Task Verify_ConnectionCarryingAHistoryScope_Fails()
+    [PostgresTheory]
+    [InlineData("app.history_membership_id")]
+    [InlineData("app.history_purge_days")]
+    public async Task Verify_ConnectionCarryingAHistoryScope_Fails(string setting)
     {
         await using var database = await CreateSeededAsync();
+        var value = setting == PurgeSetting ? "30" : _memberA.ToString("D");
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(
-            database, $"SELECT set_config('app.history_membership_id', '{_memberA:D}', false)"));
+            database, $"SELECT set_config('{setting}', '{value}', false)"));
 
         Assert.Equal(PostgresErrorCodes.RaiseException, error.SqlState);
+    }
+
+    [PostgresFact]
+    public async Task Purge_DormantHistory_IsDeletedInEveryWorkspace_WithExchanges_WhateverTheMembershipState()
+    {
+        await using var database = await CreateSeededAsync();
+        // B is suspended with its member, so no member route could reach that history any more.
+        await AdminExecuteAsync(database, $"""
+            UPDATE auth."WorkspaceMemberships" SET "Suspended" = true WHERE "Id" = '{_memberB:D}';
+            UPDATE auth."Workspaces" SET "Status" = 'Suspended' WHERE "Id" = '{_b:D}';
+            """);
+        await DormantAsync(database, _conversationA, _conversationB);
+
+        int deleted;
+        await using (var db = Runtime(database))
+        {
+            await using var transaction = await BindPurgeAsync(db, 30);
+            deleted = await db.Database.ExecuteSqlRawAsync(PurgeStatement);
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(2, deleted);
+        var state = await StateAsync(database);
+        Assert.Equal([_otherConversationA], state.All.Select(c => c.Id).ToArray());
+        Assert.Empty(state.Exchanges);
+        Assert.True(state.LegacyPreserved);
+    }
+
+    [PostgresTheory]
+    [InlineData(1, 2)]
+    [InlineData(10, 1)]
+    [InlineData(365, 0)]
+    public async Task Purge_RetentionDays_AreMeasuredInWholeDaysAgainstTheDatabaseClock(int retentionDays, int expected)
+    {
+        await using var database = await CreateSeededAsync();
+        // Well clear of every cutoff: 2 hours, 5 days and 20 days old.
+        await AdminExecuteAsync(database, $"""
+            UPDATE auth."WorkspaceConversations" SET "UpdatedAt" = now() - interval '2 hours';
+            UPDATE auth."WorkspaceConversations" SET "UpdatedAt" = now() - interval '5 days' WHERE "Id" = '{_otherConversationA:D}';
+            UPDATE auth."WorkspaceConversations" SET "UpdatedAt" = now() - interval '20 days' WHERE "Id" = '{_conversationB:D}';
+            """);
+        await using var db = Runtime(database);
+        await using var transaction = await BindPurgeAsync(db, retentionDays);
+
+        Assert.Equal(expected, await db.Database.ExecuteSqlRawAsync(PurgeStatement));
+    }
+
+    [PostgresTheory]
+    [InlineData("""DELETE FROM auth."WorkspaceConversations" WHERE "TenantId" IS NOT NULL""")]
+    [InlineData("""DELETE FROM auth."WorkspaceConversations" WHERE "UpdatedAt" < now()""")]
+    [InlineData("""DELETE FROM auth."WorkspaceConversations" RETURNING "Id" """)]
+    public async Task Purge_DeleteReadingAColumn_DeletesNothing(string statement)
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _otherConversationA, _conversationB);
+        await using (var db = Runtime(database))
+        {
+            await using var transaction = await BindPurgeAsync(db, 30);
+
+            // Reading a column needs SELECT, and the purge has none, so no row can be singled out or returned.
+            Assert.Equal(0, await db.Database.ExecuteSqlRawAsync(statement));
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(3, (await StateAsync(database)).All.Count);
+    }
+
+    [PostgresFact]
+    public async Task Purge_ReturningOnlyAConstant_DeletesTheDormantRows_AndReturnsNoColumn()
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _conversationB);
+        await using var db = Runtime(database);
+        await using var transaction = await BindPurgeAsync(db, 30);
+
+        // Reading no column needs no SELECT: the caller learns the count it would learn from the bare statement.
+        Assert.Equal([1, 1], await db.Database.SqlQueryRaw<int>(
+            """DELETE FROM auth."WorkspaceConversations" RETURNING 1 AS "Value" """).ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Purge_ReadsUpdatesAndInsertsNothing()
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _otherConversationA, _conversationB);
+        await using var db = Runtime(database);
+        await using var transaction = await BindPurgeAsync(db, 30);
+
+        Assert.Empty(await db.Set<WorkspaceConversation>().ToListAsync());
+        Assert.Empty(await db.Set<WorkspaceExchange>().ToListAsync());
+        // No directory selector is bound, so no other workspace table opens either.
+        foreach (var table in WorkspaceDirectorySchema.Tables)
+        {
+            // A fixed table name from the schema list, not input.
+            var count = $"""SELECT count(*)::int AS "Value" FROM auth."{table}" """;
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>(count).SingleAsync());
+        }
+
+        Assert.Equal(0, await db.Database.ExecuteSqlRawAsync("""UPDATE auth."WorkspaceConversations" SET "TurnCount" = 9"""));
+        db.Add(Conversation(_a, _memberA, slot: 5));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, await SaveErrorAsync(db));
+    }
+
+    [PostgresTheory]
+    [InlineData("app.account_id")]
+    [InlineData("app.tenant_id")]
+    [InlineData("app.platform_directory")]
+    [InlineData("app.owner_offer")]
+    [InlineData("app.invitation_owner")]
+    [InlineData("app.invitation")]
+    [InlineData("app.history_membership_id")]
+    [InlineData("app.directory_transaction")]
+    [InlineData("app.support_grant")]
+    public async Task Purge_AnotherSelectorAlongside_DeletesNothing(string selector)
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _otherConversationA, _conversationB);
+        await using (var db = Runtime(database))
+        {
+            await using var transaction = await BindPurgeAsync(db, 30);
+            // A value matching no row keeps every member policy closed, so only the purge policy could match.
+            await db.Database.ExecuteSqlAsync($"SELECT set_config({selector}, {Guid.NewGuid().ToString("D")}, true)");
+
+            Assert.Equal(0, await db.Database.ExecuteSqlRawAsync(PurgeStatement));
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(3, (await StateAsync(database)).All.Count);
+    }
+
+    [PostgresTheory]
+    [InlineData("0")]
+    [InlineData("366")]
+    [InlineData("-1")]
+    [InlineData("030")]
+    [InlineData("30 ")]
+    [InlineData("1e2")]
+    [InlineData("x")]
+    [InlineData("")]
+    [InlineData("99999999999")]
+    public async Task Purge_MalformedOrOutOfRangeDays_DeleteNothing_WithoutError(string days)
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _otherConversationA, _conversationB);
+        await using var db = Runtime(database);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"SELECT set_config({PurgeSetting}, {days}, true)");
+
+        Assert.Equal(0, await db.Database.ExecuteSqlRawAsync(PurgeStatement));
+    }
+
+    [PostgresTheory]
+    [InlineData("30")]
+    [InlineData("x")]
+    public async Task Purge_ValueBesideABoundMembership_LeavesOnlyThatMembersOwnDelete(string days)
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _otherConversationA, _conversationB);
+        await using (var db = Runtime(database))
+        {
+            await using var transaction = await BindAsync(db, _a, _memberA);
+            await db.Database.ExecuteSqlAsync($"SELECT set_config({PurgeSetting}, {days}, true)");
+
+            // The member's own delete keeps working, and the purge value widens nothing.
+            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync(PurgeStatement));
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(new[] { _conversationB, _otherConversationA }.Order(),
+            (await StateAsync(database)).All.Select(c => c.Id).Order());
+    }
+
+    [PostgresFact]
+    public async Task Purge_ConversationRenewedWhileThePurgeWaits_IsKept()
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _conversationB);
+        await using var renewal = new NpgsqlConnection(database.AdminConnectionString);
+        await renewal.OpenAsync();
+        await using var renewing = await renewal.BeginTransactionAsync();
+        await using (var touch = new NpgsqlCommand(
+            $"""UPDATE auth."WorkspaceConversations" SET "UpdatedAt" = now() WHERE "Id" = '{_conversationA:D}'""",
+            renewal, renewing))
+        {
+            await touch.ExecuteNonQueryAsync();
+        }
+
+        await using var db = Runtime(database);
+        await using var transaction = await BindPurgeAsync(db, 30);
+        var purge = db.Database.ExecuteSqlRawAsync(PurgeStatement);
+        await WaitForLockWaitAsync(database);
+        await renewing.CommitAsync();
+
+        // READ COMMITTED rechecks the renewed row against the policy and keeps it.
+        Assert.Equal(1, await purge);
+        await transaction.CommitAsync();
+        Assert.Equal(new[] { _conversationA, _otherConversationA }.Order(),
+            (await StateAsync(database)).All.Select(c => c.Id).Order());
+    }
+
+    [PostgresFact]
+    public async Task BindPurge_RefusesMissingTransactionsOutOfRangeDaysAndAnyOtherScope()
+    {
+        await using var database = await CreateSeededAsync();
+        await using var db = Runtime(database);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None));
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                DirectoryTransaction.BindHistoryPurgeAsync(db, 0, CancellationToken.None));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                DirectoryTransaction.BindHistoryPurgeAsync(db, 366, CancellationToken.None));
+        }
+
+        // A workspace scope, an existing purge and a purge followed by a workspace are all refused.
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await DirectoryTransaction.BindWorkspaceAsync(db, _a, CancellationToken.None);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None));
+        }
+
+        await using (var transaction = await BindPurgeAsync(db, 30))
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindWorkspaceAsync(db, _a, CancellationToken.None));
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData("app.history_purge_days", "30")]
+    [InlineData("app.support_grant", "granted")]
+    public async Task BindPurge_SessionLevelValueOnTheConnection_IsRefused(string setting, string value)
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _otherConversationA, _conversationB);
+        await using var db = Runtime(database);
+        await db.Database.OpenConnectionAsync();
+        await db.Database.ExecuteSqlAsync($"SELECT set_config({setting}, {value}, false)");
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None));
+        if (setting == PurgeSetting)
+        {
+            // Every other scope refuses a leftover purge too.
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindWorkspaceAsync(db, _a, CancellationToken.None));
+        }
+    }
+
+    [PostgresFact]
+    public async Task BindPurge_ConnectionWithoutRowSecurity_IsRefused_SoTheBareDeleteNeverRuns()
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _otherConversationA, _conversationB);
+
+        // The superuser bypasses row security, where the purge statement would delete every conversation.
+        await using (var admin = Admin(database))
+        {
+            await using var transaction = await admin.Database.BeginTransactionAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindHistoryPurgeAsync(admin, 30, CancellationToken.None));
+        }
+
+        // A runtime login still has active row security after NO FORCE, but the schema is no longer trusted.
+        await AdminExecuteAsync(database, """ALTER TABLE auth."WorkspaceConversations" NO FORCE ROW LEVEL SECURITY""");
+        await using (var db = Runtime(database))
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None));
+        }
+
+        // A runtime login on tables that never received the row security artifact.
+        await using (var unsecured = await WorkspaceDirectorySchema.CreateUnsecuredDatabaseAsync())
+        await using (var db = Runtime(unsecured))
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None));
+        }
+
+        Assert.Equal(3, (await StateAsync(database)).All.Count);
+    }
+
+    [PostgresFact]
+    public async Task Job_PurgesDormantWorkspaceAndLegacyHistory_WhileHistoryIsDisabled()
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _conversationB);
+        await using (var admin = Admin(database))
+        {
+            await admin.Set<AssistantConversation>().Where(c => c.Id == _legacy)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.UpdatedAt, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+        }
+        var tenant = Substitute.For<ITenantContext>();
+        tenant.Current.Returns(TenantScope.System);
+
+        await using (var db = Runtime(database))
+        {
+            var job = new AssistantHistoryCleanupJob(db, tenant,
+                Options.Create(new AssistantHistoryOptions { Enabled = false, RetentionDays = 30 }),
+                TimeProvider.System);
+            await job.ExecuteAsync();
+        }
+
+        var state = await StateAsync(database);
+        Assert.Equal([_otherConversationA], state.All.Select(c => c.Id).ToArray());
+        Assert.Empty(state.Exchanges);
+        Assert.False(state.LegacyPreserved);
+    }
+
+    [PostgresFact]
+    public async Task Artifact_AppliedOverVersion1_AddsThePurgeAndVerifies()
+    {
+        await using var database = await CreateSeededAsync();
+        // The version 1 state: the same member policies under the old marker, without the purge.
+        await AdminExecuteAsync(database, $"""
+            SET ROLE {database.OwnerRole};
+            DROP POLICY history_purge ON auth."WorkspaceConversations";
+            COMMENT ON POLICY history_read ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+            COMMENT ON POLICY history_insert ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+            COMMENT ON POLICY history_update ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+            COMMENT ON POLICY history_delete ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+            COMMENT ON POLICY history_read ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v1';
+            COMMENT ON POLICY history_insert ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v1';
+            """);
+        Assert.Equal(PostgresErrorCodes.RaiseException,
+            (await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(database))).SqlState);
+
+        await WorkspaceDirectorySchema.ApplyHistoryRowSecurityAsync(database, database.OwnerRole);
+
+        await WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(database);
+        Assert.Contains("WorkspaceConversations:history_purge:d", await PoliciesAsync(database), StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
+    public async Task Artifact_ManagedPurgeWithChangedExpression_FailsVerification_AndIsRepaired()
+    {
+        await using var database = await CreateSeededAsync();
+        // A purge ignoring the other selectors and the age would delete any history on demand.
+        await AdminExecuteAsync(database, $"""
+            SET ROLE {database.OwnerRole};
+            DROP POLICY history_purge ON auth."WorkspaceConversations";
+            CREATE POLICY history_purge ON auth."WorkspaceConversations" FOR DELETE
+                USING (NULLIF(pg_catalog.current_setting('app.history_purge_days', true), '') IS NOT NULL);
+            COMMENT ON POLICY history_purge ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
+            """);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(database));
+        Assert.Contains("history_purge", error.MessageText, StringComparison.Ordinal);
+
+        await WorkspaceDirectorySchema.ApplyHistoryRowSecurityAsync(database, database.OwnerRole);
+        await WorkspaceDirectorySchema.VerifyHistoryRuntimeAsync(database);
+    }
+
+    private const string PurgeSetting = "app.history_purge_days";
+
+    // The only statement the purge policy serves: no WHERE and no RETURNING.
+    private const string PurgeStatement = """DELETE FROM auth."WorkspaceConversations" """;
+
+    private static async Task<IDbContextTransaction> BindPurgeAsync(MyProjectDbContext db, int retentionDays)
+    {
+        var transaction = await db.Database.BeginTransactionAsync();
+        await DirectoryTransaction.BindHistoryPurgeAsync(db, retentionDays, CancellationToken.None);
+        return transaction;
+    }
+
+    // Long past every retention; the other conversations stay at the seeded, recent time.
+    private static Task DormantAsync(PostgresRestrictedRoleDatabase database, params Guid[] ids) =>
+        AdminExecuteAsync(database, $"""
+            UPDATE auth."WorkspaceConversations" SET "UpdatedAt" = now();
+            UPDATE auth."WorkspaceConversations" SET "UpdatedAt" = '2000-01-01T00:00:00Z'
+            WHERE "Id" IN ({string.Join(", ", ids.Select(id => $"'{id:D}'"))});
+            """);
+
+    private static async Task WaitForLockWaitAsync(PostgresRestrictedRoleDatabase database)
+    {
+        await using var probe = new NpgsqlConnection(database.AdminConnectionString);
+        await probe.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND usename = @runtime AND wait_event_type = 'Lock'
+            """, probe);
+        command.Parameters.AddWithValue("runtime", database.RuntimeRole);
+        for (var attempt = 0; attempt < 400; attempt++)
+        {
+            if ((long)(await command.ExecuteScalarAsync() ?? 0L) >= 1)
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        Assert.Fail("Expected the purge to wait on the renewed row.");
     }
 
     /// <summary>
