@@ -95,13 +95,20 @@ BEGIN
     END LOOP;
 END $$;
 
--- The runtime can change only the three end fields. It may close an open grant exactly once.
+-- The runtime can change only the three end fields. It may close an open grant exactly once. A start or end instant
+-- must be database time of the writing transaction: no earlier than its start and no later than the writing statement,
+-- so an application clock can neither post-date a start (which would extend the deadline) nor back- or post-date an
+-- end. Together with CK_WorkspaceSupportGrant_End, an expiry can only be recorded once the deadline has passed.
 ALTER TABLE auth."WorkspaceSupportGrants" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth."WorkspaceSupportGrants" FORCE ROW LEVEL SECURITY;
 CREATE POLICY support_read ON auth."WorkspaceSupportGrants" FOR SELECT USING (true);
-CREATE POLICY support_start ON auth."WorkspaceSupportGrants" FOR INSERT WITH CHECK ("EndedAt" IS NULL);
+CREATE POLICY support_start ON auth."WorkspaceSupportGrants" FOR INSERT
+    WITH CHECK ("EndedAt" IS NULL
+        AND "StartedAt" >= pg_catalog.transaction_timestamp() AND "StartedAt" <= pg_catalog.statement_timestamp());
 CREATE POLICY support_end ON auth."WorkspaceSupportGrants" FOR UPDATE
-    USING ("EndedAt" IS NULL) WITH CHECK ("EndedAt" IS NOT NULL AND "EndReason" IS NOT NULL);
+    USING ("EndedAt" IS NULL)
+    WITH CHECK ("EndedAt" IS NOT NULL AND "EndReason" IS NOT NULL
+        AND "EndedAt" >= pg_catalog.transaction_timestamp() AND "EndedAt" <= pg_catalog.statement_timestamp());
 COMMENT ON POLICY support_read ON auth."WorkspaceSupportGrants" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY support_start ON auth."WorkspaceSupportGrants" IS 'workspace-directory-row-security v1';
 COMMENT ON POLICY support_end ON auth."WorkspaceSupportGrants" IS 'workspace-directory-row-security v1';

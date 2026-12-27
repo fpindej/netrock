@@ -16,6 +16,9 @@ internal sealed class WorkspaceSupportGrantConfiguration : IEntityTypeConfigurat
     /// <summary>The partial unique index that keeps one open grant per operator.</summary>
     internal const string OpenPerOperatorIndex = "IX_WorkspaceSupportGrants_OpenOperator";
 
+    /// <summary>The check that ties each end reason to its closer and to the deadline.</summary>
+    internal const string EndCheck = "CK_WorkspaceSupportGrant_End";
+
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<WorkspaceSupportGrant> builder)
     {
@@ -27,11 +30,15 @@ internal sealed class WorkspaceSupportGrantConfiguration : IEntityTypeConfigurat
             // A hard lifetime the application cannot extend or shorten.
             table.HasCheckConstraint("CK_WorkspaceSupportGrant_Lifetime",
                 """("ExpiresAt" = "StartedAt" + interval '15 minutes')""");
-            table.HasCheckConstraint("CK_WorkspaceSupportGrant_End", """
+            // An expiry names no closer and happens at or after the deadline. An exit or revocation names the account
+            // that ended the grant and happens before the deadline. Every comparand is non-null here, so no branch can
+            // pass the check by evaluating to null.
+            table.HasCheckConstraint(EndCheck, """
                 ("EndedAt" IS NULL AND "EndReason" IS NULL AND "EndedByUserId" IS NULL)
-                OR ("EndedAt" IS NOT NULL AND "EndedAt" >= "StartedAt"
-                    AND "EndReason" IN ('Exited', 'Revoked', 'Expired')
-                    AND ("EndReason" = 'Expired' OR "EndedByUserId" IS NOT NULL))
+                OR ("EndedAt" IS NOT NULL AND "EndReason" IS NOT NULL AND "EndedAt" >= "StartedAt"
+                    AND (("EndReason" = 'Expired' AND "EndedByUserId" IS NULL AND "EndedAt" >= "ExpiresAt")
+                        OR ("EndReason" IN ('Exited', 'Revoked') AND "EndedByUserId" IS NOT NULL
+                            AND "EndedAt" < "ExpiresAt")))
                 """);
         });
         builder.HasKey(x => x.Id);

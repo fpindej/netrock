@@ -78,7 +78,7 @@ public sealed class WorkspaceSupportApiTests(WorkspaceAdmissionFactory factory) 
             Assert.Equal(HttpStatusCode.Created, started.StatusCode);
             var receipt = (await started.Content.ReadFromJsonAsync<WorkspaceSupportReceiptContract>())!;
             var listed = Assert.Single((await ListAsync(admin))!, g => g.Id == receipt.Id);
-            Assert.Equal(reason, listed.Reason);
+            Assert.Equal((reason, true), (listed.Reason, listed.CanInspect));
             using var exited = await admin.PostAsync($"{Exits}/{receipt.Id}/exit", null);
             Assert.Equal(HttpStatusCode.NoContent, exited.StatusCode);
         }
@@ -159,15 +159,26 @@ public sealed class WorkspaceSupportApiTests(WorkspaceAdmissionFactory factory) 
             Assert.DoesNotContain("\"Workspace\"", text, StringComparison.Ordinal);
             using var json = JsonDocument.Parse(text);
             Assert.All(json.RootElement.EnumerateArray(), e => Assert.Equal(
-                ["expiresAt", "id", "operatorUserId", "reason", "startedAt", "tenantId"],
+                ["canInspect", "expiresAt", "id", "operatorUserId", "reason", "startedAt", "tenantId"],
                 e.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)));
             var grants = JsonSerializer.Deserialize<WorkspaceSupportGrantContract[]>(text, JsonSerializerOptions.Web)!;
             var entryA = Assert.Single(grants, g => g.Id == grantA.Id);
             Assert.Equal(new WorkspaceSupportGrantContract(grantA.Id, operatorA, target.TenantId, "SupportRequest",
-                entryA.StartedAt, grantA.ExpiresAt), entryA);
+                entryA.StartedAt, grantA.ExpiresAt, CanInspect: false), entryA);
             Assert.Equal(WorkspaceSupportGrantLimits.Lifetime, entryA.ExpiresAt - entryA.StartedAt);
-            Assert.Equal(operatorB, Assert.Single(grants, g => g.Id == grantB.Id).OperatorUserId);
+            var entryB = Assert.Single(grants, g => g.Id == grantB.Id);
+            Assert.Equal((operatorB, true), (entryB.OperatorUserId, entryB.CanInspect));
+            // No session identifier is ever disclosed, the caller's own included.
+            Assert.DoesNotContain("session", text, StringComparison.OrdinalIgnoreCase);
         }
+
+        // Only the session that started a grant may inspect it: not the holder's other session, not a peer.
+        var fromA = (await ListAsync(adminA))!;
+        Assert.Equal((true, false), (Assert.Single(fromA, g => g.Id == grantA.Id).CanInspect,
+            Assert.Single(fromA, g => g.Id == grantB.Id).CanInspect));
+        var fromAElsewhere = (await ListAsync(adminAElsewhere))!;
+        Assert.Equal((false, false), (Assert.Single(fromAElsewhere, g => g.Id == grantA.Id).CanInspect,
+            Assert.Single(fromAElsewhere, g => g.Id == grantB.Id).CanInspect));
         Assert.Equal(HttpStatusCode.BadRequest, (await adminA.GetAsync($"{Grants}?workspaceId={target.TenantId}")).StatusCode);
 
         // Diagnostics: counts only, and only from the session that started the grant.

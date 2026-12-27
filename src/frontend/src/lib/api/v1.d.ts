@@ -2089,7 +2089,8 @@ export interface paths {
 		/**
 		 * Lists every open support grant, the caller's own and its peers'.
 		 * @description Identifiers, the fixed reason and the deadlines only, never workspace data, earliest deadline first. The
-		 *     caller's own grant is the one whose `operatorUserId` is the caller's user ID.
+		 *     caller's own grant is the one whose `operatorUserId` is the caller's user ID. `canInspect` is true
+		 *     only for the grant this exact session started and can read; session identifiers are never returned.
 		 */
 		get: operations['WorkspaceSupport_ListSupportGrants'];
 		put?: never;
@@ -4170,7 +4171,10 @@ export interface components {
 			 */
 			recoverableOwnerCount: number;
 		};
-		/** @description An open grant, for peer review. Compare `operatorUserId` with the caller to find their own. */
+		/**
+		 * @description An open grant, for peer review. Compare `operatorUserId` with the caller to find their own grant from any
+		 *     session; `canInspect` says whether this session can read its diagnostics.
+		 */
 		WorkspaceSupportGrantResponse: {
 			/**
 			 * Format: uuid
@@ -4199,6 +4203,11 @@ export interface components {
 			 * @description Fixed deadline (UTC, exclusive).
 			 */
 			expiresAt: string;
+			/**
+			 * @description Whether this exact session can read the grant's diagnostics: only the holder's session that started it, while the
+			 *     installation serves the workspace. Another session of the same account sees `false`. Rechecked on every read.
+			 */
+			canInspect: boolean;
 		};
 		/** @description Receipt for a started grant. It confers no membership, role or workspace authority. */
 		WorkspaceSupportReceiptResponse: {

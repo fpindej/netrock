@@ -239,22 +239,27 @@
 						<p>
 							{m.workspace_support_expires({ date: formatAuditDateFull(grant.expiresAt, 'UTC') })}
 						</p>
+						{#if own && !grant.canInspect}
+							<p class="text-muted-foreground">{m.workspace_support_other_session()}</p>
+						{/if}
 						{#if revokeId === grant.id}
 							<p role="alert" class="font-medium">{m.workspace_support_confirm()}</p>
 						{/if}
 						<div class="flex flex-wrap gap-2">
 							{#if own}
-								<Button
-									disabled={pending}
-									onclick={() =>
-										(selected = {
-											grantId: grant.id,
-											tenantId: grant.tenantId,
-											expiresAt: grant.expiresAt
-										})}
-								>
-									{m.workspace_support_view()}
-								</Button>
+								{#if grant.canInspect}
+									<Button
+										disabled={pending}
+										onclick={() =>
+											(selected = {
+												grantId: grant.id,
+												tenantId: grant.tenantId,
+												expiresAt: grant.expiresAt
+											})}
+									>
+										{m.workspace_support_view()}
+									</Button>
+								{/if}
 								<Button
 									variant="outline"
 									disabled={pending || cooldown.active}

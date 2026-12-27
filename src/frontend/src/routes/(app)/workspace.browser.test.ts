@@ -1747,6 +1747,42 @@ it.each([
 	await expect.element(diagnostics).toHaveFocus();
 });
 
+it.each([false, true])(
+	'workspace access limits diagnostic viewing to the originating session (canInspect=%s)',
+	async (canInspect) => {
+		const screen = await supportScreen();
+		get.mockResolvedValueOnce({
+			data: [
+				{
+					id: roleId,
+					operatorUserId: account('operator').id,
+					tenantId: first,
+					reason: 'SupportRequest',
+					expiresAt: new Date(Date.now() + 60000).toISOString(),
+					canInspect
+				}
+			],
+			response: new Response()
+		});
+		await screen.getByRole('button', { name: m.workspace_support_review() }).click();
+		const dialog = page.getByRole('dialog');
+		const end = dialog.getByRole('button', { name: m.workspace_support_exit() });
+		await expect.element(end).toBeVisible();
+		expect(
+			dialog.getByRole('button', { name: m.workspace_support_view() }).elements()
+		).toHaveLength(canInspect ? 1 : 0);
+		if (!canInspect)
+			await expect.element(dialog.getByText(m.workspace_support_other_session())).toBeVisible();
+		post.mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+		get.mockResolvedValueOnce({ data: [], response: new Response() });
+		await end.click();
+		expect(post).toHaveBeenCalledWith(
+			'/api/v1/account/workspace-support/{grantId}/exit',
+			expect.objectContaining({ params: { path: { grantId: roleId } } })
+		);
+	}
+);
+
 it('workspace access requires confirmation to revoke another operator’s grant and never offers their diagnostics', async () => {
 	const screen = await supportScreen();
 	const dialog = page.getByRole('dialog');

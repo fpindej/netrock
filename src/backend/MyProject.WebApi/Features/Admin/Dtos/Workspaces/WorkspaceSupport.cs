@@ -24,15 +24,22 @@ public sealed record StartWorkspaceSupportRequest([property: JsonRequired] strin
 /// <param name="ExpiresAt">Fixed deadline (UTC, exclusive). Never extended.</param>
 public sealed record WorkspaceSupportReceiptResponse(Guid Id, Guid TenantId, DateTime ExpiresAt);
 
-/// <summary>An open grant, for peer review. Compare <c>operatorUserId</c> with the caller to find their own.</summary>
+/// <summary>
+/// An open grant, for peer review. Compare <c>operatorUserId</c> with the caller to find their own grant from any
+/// session; <c>canInspect</c> says whether this session can read its diagnostics.
+/// </summary>
 /// <param name="Id">The grant.</param>
 /// <param name="OperatorUserId">The holding operator.</param>
 /// <param name="TenantId">The workspace.</param>
 /// <param name="Reason">The fixed reason, spelled as the start request accepts it.</param>
 /// <param name="StartedAt">Start (UTC).</param>
 /// <param name="ExpiresAt">Fixed deadline (UTC, exclusive).</param>
+/// <param name="CanInspect">
+/// Whether this exact session can read the grant's diagnostics: only the holder's session that started it, while the
+/// installation serves the workspace. Another session of the same account sees <c>false</c>. Rechecked on every read.
+/// </param>
 public sealed record WorkspaceSupportGrantResponse(Guid Id, Guid OperatorUserId, Guid TenantId, string Reason,
-    DateTime StartedAt, DateTime ExpiresAt);
+    DateTime StartedAt, DateTime ExpiresAt, bool CanInspect);
 
 /// <summary>Aggregate counts only. Never names, identifiers or details of members, roles or invitations.</summary>
 /// <param name="GrantId">The grant this snapshot was read under.</param>

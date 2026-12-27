@@ -25,6 +25,13 @@ namespace MyProject.Infrastructure.Tenancy.Support;
 /// everything committed while the attempt waited. The clock is read after the last wait too.
 /// </para>
 /// <para>
+/// Every grant instant (start, deadline, end, expiry classification and the grant's audit time) comes from
+/// PostgreSQL's <c>statement_timestamp()</c>, never the application host, so a host clock that runs ahead or behind
+/// cannot move a deadline. The row policies accept a start or end only between the transaction's start and the
+/// writing statement, and the end check ties each end reason to the deadline. Values read from the database are
+/// already at its microsecond precision, so they compare and store exactly.
+/// </para>
+/// <para>
 /// A start binds the workspace like a lifecycle decision, only to lock and read its status. Diagnostics never bind
 /// <c>app.tenant_id</c>: they bind <c>app.support_grant</c>, whose row policies expose only the grant's workspace row
 /// and its memberships, in a read-only snapshot, and the service projects aggregate counts only. Grants and platform
@@ -141,11 +148,20 @@ internal sealed class WorkspaceSupportGrantService(
                 return (SupportGrantOutcome.Forbidden, null);
             }
 
-            var now = timeProvider.GetUtcNow().UtcDateTime;
+            var now = await DatabaseNowAsync(ct);
+            // Mirrors the diagnostics checks: the holder's starting session, and a workspace the installation serves.
+            // The session identifier is compared in the database and never leaves it.
+            var installation = await db.Set<WorkspaceInstallation>().AsNoTracking().SingleOrDefaultAsync(ct);
+            var anyWorkspace = installation is { Multiple: true };
+            Guid? onlyWorkspace = installation is { Multiple: false } ? installation.DefaultWorkspaceId : null;
+            var userId = caller.UserId;
+            var sessionId = caller.SessionId;
             var grants = await db.Set<WorkspaceSupportGrant>().AsNoTracking()
                 .Where(g => g.EndedAt == null && g.ExpiresAt > now)
                 .OrderBy(g => g.ExpiresAt).ThenBy(g => g.Id)
-                .Select(g => new SupportGrantEntry(g.Id, g.OperatorUserId, g.TenantId, g.Reason, g.StartedAt, g.ExpiresAt))
+                .Select(g => new SupportGrantEntry(g.Id, g.OperatorUserId, g.TenantId, g.Reason, g.StartedAt, g.ExpiresAt,
+                    g.OperatorUserId == userId && g.SessionId == sessionId
+                    && (anyWorkspace || g.TenantId == onlyWorkspace)))
                 .ToListAsync(ct);
             await transaction.CommitAsync(ct);
             return (SupportGrantOutcome.Success, grants);
@@ -188,7 +204,7 @@ internal sealed class WorkspaceSupportGrantService(
                 return (SupportGrantOutcome.Forbidden, null);
             }
 
-            var now = timeProvider.GetUtcNow().UtcDateTime;
+            var now = await DatabaseNowAsync(ct);
             var grant = await db.Set<WorkspaceSupportGrant>().AsNoTracking()
                 .Where(g => g.Id == grantId && g.OperatorUserId == caller.UserId && g.SessionId == caller.SessionId
                     && g.EndedAt == null && g.ExpiresAt > now)
@@ -246,7 +262,7 @@ internal sealed class WorkspaceSupportGrantService(
                 db.ChangeTracker.Clear();
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
                 await db.Database.ExecuteSqlRawAsync(WorkspaceWriteTransaction.LockTimeoutSql, ct);
-                var now = timeProvider.GetUtcNow().UtcDateTime;
+                var now = await DatabaseNowAsync(ct);
                 await db.Database.ExecuteSqlAsync($"""
                     SELECT 1 FROM auth."WorkspaceSupportGrants"
                     WHERE "EndedAt" IS NULL AND "ExpiresAt" <= {now}
@@ -396,7 +412,7 @@ internal sealed class WorkspaceSupportGrantService(
                 return new SupportGrantResult(outcome);
             }
 
-            var result = await decide(caller, Now(), ct);
+            var result = await decide(caller, await DatabaseNowAsync(ct), ct);
             if (result.Outcome != SupportGrantOutcome.Success)
             {
                 return result;
@@ -500,12 +516,12 @@ internal sealed class WorkspaceSupportGrantService(
             ? caller
             : null;
 
-    /// <summary>The clock at PostgreSQL's microsecond precision, so the stored lifetime is exact.</summary>
-    private DateTime Now()
-    {
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-    }
+    /// <summary>
+    /// The database clock in UTC, read by its own statement inside the current transaction and after every lock wait
+    /// that precedes it. The row policies accept exactly this value as a start or end.
+    /// </summary>
+    private Task<DateTime> DatabaseNowAsync(CancellationToken ct) =>
+        db.Database.SqlQuery<DateTime>($"""SELECT pg_catalog.statement_timestamp() AS "Value" """).SingleAsync(ct);
 
     /// <summary>What a change locks and how it is authorized.</summary>
     private enum Decision

@@ -97,6 +97,7 @@
 	"workspace_support_busy": "Přístup podpory je už aktivní. Před zahájením další diagnostiky ho ukončete.",
 	"workspace_support_checking": "Ověřujeme přístup podpory…",
 	"workspace_support_reload": "Zkontrolovat znovu",
+	"workspace_support_other_session": "V této relaci není diagnostika dostupná. Přístup zde můžete i tak ukončit.",
 	"workspace_support_view": "Zobrazit diagnostiku",
 	"workspace_catalog_hint": "Správa prostoru na této stránce vám nezpřístupní jeho obsah.",
 	"workspace_catalog_active": "Povoleno",

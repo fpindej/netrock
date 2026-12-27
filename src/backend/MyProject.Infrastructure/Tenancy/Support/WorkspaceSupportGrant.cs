@@ -24,13 +24,16 @@ internal sealed class WorkspaceSupportGrant
     /// <summary>The fixed reason chosen at start.</summary>
     public required SupportGrantReason Reason { get; init; }
 
-    /// <summary>Start in UTC.</summary>
+    /// <summary>Start in UTC, read from the database clock of the starting transaction.</summary>
     public required DateTime StartedAt { get; init; }
 
     /// <summary>Exclusive deadline in UTC, exactly the fixed lifetime after the start.</summary>
     public required DateTime ExpiresAt { get; init; }
 
-    /// <summary>When the grant ended, or <c>null</c> while it is open.</summary>
+    /// <summary>
+    /// When the grant ended, from the database clock of the ending transaction, or <c>null</c> while it is open.
+    /// Before the deadline for an exit or revocation, at or after it for an expiry.
+    /// </summary>
     public DateTime? EndedAt { get; init; }
 
     /// <summary>How the grant ended, or <c>null</c> while it is open.</summary>

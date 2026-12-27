@@ -83,7 +83,7 @@ internal record AssistantSettingsContract(bool IsEnabled, string Availability, s
 // Admin - Workspace support
 internal record WorkspaceSupportReceiptContract(Guid Id, Guid TenantId, DateTime ExpiresAt);
 internal record WorkspaceSupportGrantContract(Guid Id, Guid OperatorUserId, Guid TenantId, string Reason,
-    DateTime StartedAt, DateTime ExpiresAt);
+    DateTime StartedAt, DateTime ExpiresAt, bool CanInspect);
 internal record WorkspaceSupportDiagnosticsContract(Guid GrantId, Guid TenantId, string Name, string Status,
     DateTime ExpiresAt, int MemberCount, int SuspendedMemberCount, int OwnerCount, int SuspendedOwnerCount,
     int RecoverableOwnerCount);

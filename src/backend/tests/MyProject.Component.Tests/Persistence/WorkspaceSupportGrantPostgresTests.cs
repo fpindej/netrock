@@ -71,22 +71,26 @@ public sealed class WorkspaceSupportGrantPostgresTests
     {
         await using var database = await SeedAsync();
         await using var db = Runtime(database, reuseScope: true);
+        var before = await DatabaseNowAsync(database);
 
         var result = await Service(db).StartAsync(_default, SupportGrantReason.OwnerRecovery);
 
+        var after = await DatabaseNowAsync(database);
         Assert.Equal(SupportGrantOutcome.Success, result.Outcome);
         var grantId = Assert.NotNull(result.GrantId);
-        var now = _clock.GetUtcNow().UtcDateTime;
-        Assert.Equal((_default, now.AddMinutes(15)), (result.TenantId, result.ExpiresAt));
         // The pooled connection kept no scope.
         Assert.Equal(0, await db.Set<Workspace>().CountAsync());
 
         await using var admin = Admin(database);
         var grant = await admin.Set<WorkspaceSupportGrant>().SingleAsync();
-        Assert.Equal((grantId, _operator, _sessionId, _default, SupportGrantReason.OwnerRecovery, now, now.AddMinutes(15)),
-            (grant.Id, grant.OperatorUserId, grant.SessionId, grant.TenantId, grant.Reason, grant.StartedAt, grant.ExpiresAt));
+        Assert.Equal((grantId, _operator, _sessionId, _default, SupportGrantReason.OwnerRecovery),
+            (grant.Id, grant.OperatorUserId, grant.SessionId, grant.TenantId, grant.Reason));
+        Assert.InRange(grant.StartedAt, before, after);
+        Assert.Equal((_default, grant.StartedAt.AddMinutes(15)), (result.TenantId, result.ExpiresAt));
+        Assert.Equal(grant.StartedAt.AddMinutes(15), grant.ExpiresAt);
         Assert.Null(grant.EndedAt);
         var audit = await admin.AuditEvents.SingleAsync(e => e.Id == grantId);
+        Assert.Equal(grant.StartedAt, audit.CreatedAt);
         Assert.Equal((AuditActions.AdminStartWorkspaceSupport, (Guid?)_operator, AuditTargetTypes.User, (Guid?)_operator),
             (audit.Action, audit.UserId, audit.TargetEntityType, audit.TargetEntityId));
         Assert.Equal(Json(new { tenantId = _default, reason = "OwnerRecovery", authorityScope = AuditAuthorityScopes.Platform }),
@@ -166,15 +170,17 @@ public sealed class WorkspaceSupportGrantPostgresTests
         Assert.Equal(before, await SnapshotAsync(database));
 
         // No extension: the deadline is exclusive, and the next start closes the expired grant with its own event.
-        _clock.Advance(TimeSpan.FromMinutes(15));
-        await RefreshProofAsync(database, _otherSessionId);
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(15));
         var second = await Service(db, session: _otherSessionId).StartAsync(_second, SupportGrantReason.LifecycleReview);
 
         Assert.Equal(SupportGrantOutcome.Success, second.Outcome);
         await using var admin = Admin(database);
         var expired = await admin.Set<WorkspaceSupportGrant>().SingleAsync(g => g.Id == first.GrantId);
-        Assert.Equal((SupportGrantEndReason.Expired, (Guid?)null, _clock.GetUtcNow().UtcDateTime),
+        var started = await admin.Set<WorkspaceSupportGrant>().SingleAsync(g => g.Id == second.GrantId);
+        // One database instant decides the expiry, ends the old grant and starts the new one.
+        Assert.Equal((SupportGrantEndReason.Expired, (Guid?)null, started.StartedAt),
             (expired.EndReason, expired.EndedByUserId, expired.EndedAt!.Value));
+        Assert.True(expired.EndedAt >= expired.ExpiresAt);
         var expiry = await admin.AuditEvents.SingleAsync(e => e.Action == AuditActions.ExpireWorkspaceSupport);
         Assert.Null(expiry.UserId);
         Assert.Equal(Json(new { tenantId = _default, grantId = first.GrantId, authorityScope = AuditAuthorityScopes.Platform }),
@@ -240,8 +246,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
         }
         if (change is Change.StartAfterExpiry or Change.CloseExpired)
         {
-            _clock.Advance(TimeSpan.FromMinutes(15));
-            await RefreshProofAsync(database, _sessionId);
+            await AgeGrantsAsync(database, TimeSpan.FromMinutes(15));
         }
         await using var admin = Admin(database);
         var grantId = (await admin.Set<WorkspaceSupportGrant>().SingleAsync()).Id;
@@ -388,7 +393,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
         admin.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _operator, RoleId = role.RoleId });
         await admin.SaveChangesAsync();
 
-        _clock.Advance(TimeSpan.FromMinutes(15));
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(15));
         Assert.Equal(SupportGrantOutcome.Missing, (await Service(db).ReadDiagnosticsAsync(grantId)).Outcome);
 
         await ExecuteAsync(database, $"""
@@ -417,18 +422,118 @@ public sealed class WorkspaceSupportGrantPostgresTests
         Assert.Equal(SupportGrantOutcome.Missing, (await Service(db).ReadDiagnosticsAsync(grantId)).Outcome);
     }
 
-    [PostgresFact]
-    public async Task SupportScope_DatabaseDeadlineHidesExpiredRowsBeforeCleanup()
+    [PostgresTheory]
+    [InlineData(10)]
+    [InlineData(-16)]
+    public async Task Grant_SkewedApplicationClock_FollowsTheDatabaseClockOnly(int skewMinutes)
     {
-        // Start on a slow application clock. The database clock must independently reject the read.
-        _clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(-16));
+        // An application host whose clock runs ahead could otherwise post-date the start and extend the deadline, and
+        // one that runs behind could keep an expired grant open.
+        _clock = new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(
+            DateTimeOffset.UtcNow.AddMinutes(skewMinutes).ToUnixTimeSeconds()));
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
-        var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
+        var before = await DatabaseNowAsync(database);
+        var start = await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest);
+        var after = await DatabaseNowAsync(database);
+        var grantId = start.GrantId!.Value;
 
+        Assert.InRange(start.ExpiresAt!.Value, before.AddMinutes(15), after.AddMinutes(15));
+        Assert.Equal(SupportGrantOutcome.Success, (await Service(db).ReadDiagnosticsAsync(grantId)).Outcome);
+        Assert.True(Assert.Single((await Service(db).ListOpenAsync()).Grants!).CanInspect);
+
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(15));
         await using var runtime = database.CreateRuntimeDataSource();
         Assert.All((await CountAsync(runtime, readOnly: true,
             $"SELECT set_config('app.support_grant', '{grantId}', true)")).Values, count => Assert.Equal(0, count));
+        Assert.Equal(SupportGrantOutcome.Missing, (await Service(db).ReadDiagnosticsAsync(grantId)).Outcome);
+        Assert.Empty((await Service(db).ListOpenAsync()).Grants!);
+        Assert.Equal(SupportGrantOutcome.Success, (await Service(db).ExitAsync(grantId)).Outcome);
+
+        await using var admin = Admin(database);
+        var ended = await admin.Set<WorkspaceSupportGrant>().SingleAsync();
+        Assert.Equal((SupportGrantEndReason.Expired, (Guid?)null), (ended.EndReason, ended.EndedByUserId));
+        Assert.True(ended.EndedAt >= ended.ExpiresAt);
+    }
+
+    [PostgresFact]
+    public async Task Runtime_DirectStart_AcceptsOnlyDatabaseTimeOfTheWritingTransaction()
+    {
+        await using var database = await SeedAsync();
+        await using var runtime = database.CreateRuntimeDataSource();
+
+        // The same row is accepted at the database clock, so the refusals below are the policy's alone.
+        Assert.Null(await TryRuntimeAsync(runtime, StartSql("pg_catalog.statement_timestamp()"), commit: false));
+        foreach (var startedAt in new[]
+                 {
+                     "pg_catalog.statement_timestamp() + interval '1 millisecond'",
+                     "pg_catalog.statement_timestamp() + interval '10 minutes'",
+                     "pg_catalog.transaction_timestamp() - interval '1 millisecond'"
+                 })
+        {
+            var error = await TryRuntimeAsync(runtime, StartSql(startedAt), commit: false);
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error?.SqlState);
+            Assert.Contains("row-level security", error!.MessageText, StringComparison.Ordinal);
+        }
+
+        await using var admin = Admin(database);
+        Assert.False(await admin.Set<WorkspaceSupportGrant>().AnyAsync());
+
+        string StartSql(string startedAt)
+        {
+            var id = Guid.NewGuid();
+            return $"""
+                INSERT INTO audit."AuditEvents" ("Id", "Action", "UserId", "CreatedAt")
+                VALUES ('{id}', 'AdminStartWorkspaceSupport', '{_operator}', pg_catalog.statement_timestamp());
+                INSERT INTO auth."WorkspaceSupportGrants"
+                    ("Id", "OperatorUserId", "SessionId", "TenantId", "Reason", "StartedAt", "ExpiresAt")
+                SELECT '{id}', '{_operator}', '{_sessionId}', '{_default}', 'SupportRequest', t, t + interval '15 minutes'
+                FROM (SELECT {startedAt} AS t) s;
+                """;
+        }
+    }
+
+    [PostgresFact]
+    public async Task Runtime_DirectEnd_TiesTheReasonToTheCloserTheDeadlineAndTheDatabaseClock()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
+        await using var runtime = database.CreateRuntimeDataSource();
+        string End(string reason, string? closer, string endedAt = "pg_catalog.statement_timestamp()") => $"""
+            UPDATE auth."WorkspaceSupportGrants"
+            SET "EndedAt" = {endedAt}, "EndReason" = '{reason}', "EndedByUserId" = {(closer is null ? "NULL" : $"'{closer}'")}
+            WHERE "Id" = '{grantId}'
+            """;
+
+        // Before the deadline: no expiry, no anonymous or self-unnamed exit, and no instant off the database clock.
+        var early = await TryRuntimeAsync(runtime, End("Expired", null), false);
+        Assert.Equal((PostgresErrorCodes.CheckViolation, WorkspaceSupportGrantConfiguration.EndCheck),
+            (early?.SqlState, early?.ConstraintName));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, (await TryRuntimeAsync(runtime, End("Exited", null), false))?.SqlState);
+        Assert.Equal(PostgresErrorCodes.CheckViolation, (await TryRuntimeAsync(runtime, End("Revoked", null), false))?.SqlState);
+        Assert.Equal(PostgresErrorCodes.CheckViolation,
+            (await TryRuntimeAsync(runtime, End("Expired", _peer.ToString()), false))?.SqlState);
+        // Post-dating an end past the deadline would let the runtime record an expiry that has not happened.
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, (await TryRuntimeAsync(runtime,
+            End("Expired", null, "pg_catalog.statement_timestamp() + interval '16 minutes'"), false))?.SqlState);
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, (await TryRuntimeAsync(runtime,
+            End("Exited", _operator.ToString(), "pg_catalog.transaction_timestamp() - interval '1 millisecond'"), false))?.SqlState);
+        Assert.Null(await TryRuntimeAsync(runtime, End("Exited", _operator.ToString()), false));
+
+        // After the deadline: only an expiry with no closer.
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(15));
+        Assert.Equal(PostgresErrorCodes.CheckViolation,
+            (await TryRuntimeAsync(runtime, End("Exited", _operator.ToString()), false))?.SqlState);
+        Assert.Equal(PostgresErrorCodes.CheckViolation,
+            (await TryRuntimeAsync(runtime, End("Revoked", _peer.ToString()), false))?.SqlState);
+        Assert.Equal(PostgresErrorCodes.CheckViolation,
+            (await TryRuntimeAsync(runtime, End("Expired", _operator.ToString()), false))?.SqlState);
+        Assert.Null(await TryRuntimeAsync(runtime, End("Expired", null), true));
+
+        await using var admin = Admin(database);
+        var ended = await admin.Set<WorkspaceSupportGrant>().SingleAsync();
+        Assert.Equal((SupportGrantEndReason.Expired, (Guid?)null), (ended.EndReason, ended.EndedByUserId));
     }
 
     [PostgresFact]
@@ -515,12 +620,43 @@ public sealed class WorkspaceSupportGrantPostgresTests
         });
     }
 
+    [PostgresTheory]
+    [InlineData("Exited", true, "\"ExpiresAt\"", false)]
+    [InlineData("Revoked", true, "\"ExpiresAt\"", false)]
+    [InlineData("Expired", false, "\"ExpiresAt\" - interval '1 microsecond'", false)]
+    [InlineData("Exited", true, "\"ExpiresAt\" - interval '1 microsecond'", true)]
+    [InlineData("Expired", false, "\"ExpiresAt\"", true)]
+    public async Task EndCheck_DeadlineIsExclusiveForExitAndInclusiveForExpiry(string reason, bool closer, string endedAt,
+        bool accepted)
+    {
+        // The owner bypasses the clock window, so only the check decides the exact boundary.
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
+        var update = ExecuteAsync(database, $"""
+            UPDATE auth."WorkspaceSupportGrants"
+            SET "EndedAt" = {endedAt}, "EndReason" = '{reason}', "EndedByUserId" = {(closer ? $"'{_peer}'" : "NULL")}
+            WHERE "Id" = '{grantId}'
+            """);
+
+        if (accepted)
+        {
+            await update;
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => update);
+        Assert.Equal((PostgresErrorCodes.CheckViolation, WorkspaceSupportGrantConfiguration.EndCheck),
+            (error.SqlState, error.ConstraintName));
+    }
+
     [PostgresFact]
     public async Task Exit_FromAnyCurrentSessionOfTheHolder_EndsWithAudit()
     {
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
-        var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
+        var start = await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest);
+        var grantId = start.GrantId!.Value;
         var before = await SnapshotAsync(database);
 
         Assert.Equal(SupportGrantOutcome.Missing, (await PeerService(db).ExitAsync(grantId)).Outcome);
@@ -531,11 +667,11 @@ public sealed class WorkspaceSupportGrantPostgresTests
         await ExecuteAsync(database, """UPDATE auth."Sessions" SET "VerifiedSignInAt" = NULL""");
         var result = await Service(db, session: _otherSessionId).ExitAsync(grantId);
 
-        Assert.Equal(new SupportGrantResult(SupportGrantOutcome.Success, grantId, _default,
-            _clock.GetUtcNow().UtcDateTime.AddMinutes(15)), result);
+        Assert.Equal(new SupportGrantResult(SupportGrantOutcome.Success, grantId, _default, start.ExpiresAt), result);
         await using var admin = Admin(database);
         var grant = await admin.Set<WorkspaceSupportGrant>().SingleAsync();
         Assert.Equal((SupportGrantEndReason.Exited, (Guid?)_operator), (grant.EndReason, grant.EndedByUserId));
+        Assert.InRange(grant.EndedAt!.Value, grant.StartedAt, grant.ExpiresAt.AddTicks(-1));
         var audit = await admin.AuditEvents.SingleAsync(e => e.Action == AuditActions.AdminExitWorkspaceSupport);
         Assert.Equal(((Guid?)_operator, (Guid?)_operator), (audit.UserId, audit.TargetEntityId));
         Assert.Equal(SupportGrantOutcome.Missing, (await Service(db).ExitAsync(grantId)).Outcome);
@@ -573,8 +709,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
         var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
-        _clock.Advance(TimeSpan.FromMinutes(20));
-        await RefreshProofAsync(database, _peerSessionId);
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(20));
 
         Assert.Equal(SupportGrantOutcome.Success, (await PeerService(db).RevokeAsync(grantId)).Outcome);
 
@@ -582,6 +717,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
         var expired = await admin.Set<WorkspaceSupportGrant>().SingleAsync();
         Assert.Equal(SupportGrantEndReason.Expired, expired.EndReason);
         Assert.Null(expired.EndedByUserId);
+        Assert.True(expired.EndedAt >= expired.ExpiresAt);
         Assert.Null((await admin.AuditEvents.SingleAsync(e => e.Action == AuditActions.ExpireWorkspaceSupport)).UserId);
     }
 
@@ -595,11 +731,24 @@ public sealed class WorkspaceSupportGrantPostgresTests
         var (outcome, grants) = await PeerService(db).ListOpenAsync();
 
         Assert.Equal(SupportGrantOutcome.Success, outcome);
-        var now = _clock.GetUtcNow().UtcDateTime;
+        var expiresAt = grant.ExpiresAt!.Value;
         Assert.Equal(new SupportGrantEntry(grant.GrantId!.Value, _operator, _default, SupportGrantReason.SupportRequest,
-            now, now.AddMinutes(15)), Assert.Single(grants!));
+            expiresAt.AddMinutes(-15), expiresAt, CanInspect: false), Assert.Single(grants!));
 
-        _clock.Advance(TimeSpan.FromMinutes(15));
+        // Only the holder's starting session can inspect, exactly as diagnostics decide.
+        Assert.True(Assert.Single((await Service(db).ListOpenAsync()).Grants!).CanInspect);
+        Assert.False(Assert.Single((await Service(db, session: _otherSessionId).ListOpenAsync()).Grants!).CanInspect);
+        Assert.Equal(SupportGrantOutcome.Missing,
+            (await Service(db, session: _otherSessionId).ReadDiagnosticsAsync(grant.GrantId.Value)).Outcome);
+        await ExecuteAsync(database, $"""
+            UPDATE auth."WorkspaceInstallation" SET "Multiple" = false, "DefaultWorkspaceId" = '{_second}'
+            """);
+        Assert.False(Assert.Single((await Service(db).ListOpenAsync()).Grants!).CanInspect);
+        Assert.Equal(SupportGrantOutcome.Unavailable, (await Service(db).ReadDiagnosticsAsync(grant.GrantId.Value)).Outcome);
+        await ExecuteAsync(database, $"""UPDATE auth."WorkspaceInstallation" SET "DefaultWorkspaceId" = '{_default}'""");
+        Assert.True(Assert.Single((await Service(db).ListOpenAsync()).Grants!).CanInspect);
+
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(15));
         Assert.Empty((await PeerService(db).ListOpenAsync()).Grants!);
 
         await ExecuteAsync(database, $"""DELETE FROM auth."UserRoles" WHERE "UserId" = '{_peer}'""");
@@ -613,10 +762,9 @@ public sealed class WorkspaceSupportGrantPostgresTests
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
         var first = await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest);
-        _clock.Advance(TimeSpan.FromMinutes(10));
-        await RefreshProofAsync(database, _peerSessionId);
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(10));
         var second = await PeerService(db).StartAsync(_default, SupportGrantReason.SupportRequest);
-        _clock.Advance(TimeSpan.FromMinutes(5));
+        await AgeGrantsAsync(database, TimeSpan.FromMinutes(5));
 
         Assert.Equal(1, await Service(db).CloseExpiredAsync());
         Assert.Equal(0, await Service(db).CloseExpiredAsync());
@@ -624,6 +772,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
         await using var admin = Admin(database);
         var closed = await admin.Set<WorkspaceSupportGrant>().SingleAsync(g => g.Id == first.GrantId);
         Assert.Equal((SupportGrantEndReason.Expired, (Guid?)null), (closed.EndReason, closed.EndedByUserId));
+        Assert.True(closed.EndedAt >= closed.ExpiresAt);
         Assert.Null((await admin.Set<WorkspaceSupportGrant>().SingleAsync(g => g.Id == second.GrantId)).EndedAt);
         var audit = await admin.AuditEvents.SingleAsync(e => e.Action == AuditActions.ExpireWorkspaceSupport);
         Assert.Equal(((Guid?)null, (Guid?)_operator), (audit.UserId, audit.TargetEntityId));
@@ -654,12 +803,45 @@ public sealed class WorkspaceSupportGrantPostgresTests
     [InlineData("""ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "CK_WorkspaceSupportGrant_Lifetime" """)]
     [InlineData("""ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "FK_WorkspaceSupportGrants_AuditEvents_Id" """)]
     [InlineData("""ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "FK_WorkspaceSupportGrants_Workspaces_TenantId" """)]
+    [InlineData("""ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "CK_WorkspaceSupportGrant_End" """)]
+    [InlineData("""
+        ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "CK_WorkspaceSupportGrant_End";
+        ALTER TABLE auth."WorkspaceSupportGrants" ADD CONSTRAINT "CK_WorkspaceSupportGrant_End" CHECK (
+            ("EndedAt" IS NULL AND "EndReason" IS NULL AND "EndedByUserId" IS NULL)
+            OR ("EndedAt" IS NOT NULL AND "EndedAt" >= "StartedAt"
+                AND "EndReason" IN ('Exited', 'Revoked', 'Expired')
+                AND ("EndReason" = 'Expired' OR "EndedByUserId" IS NOT NULL)))
+        """)]
     public async Task Verifier_SupportGrantSafeguardMissing_Fails(string drift)
     {
         await using var database = await SeedAsync();
         await ExecuteAsync(database, drift);
         var exception = await Assert.ThrowsAsync<PostgresException>(() => VerifyDirectoryAsync(database));
         Assert.Contains("support grant safeguards", exception.MessageText, StringComparison.Ordinal);
+    }
+
+    [PostgresTheory]
+    [InlineData("support_start", """
+        CREATE POLICY support_start ON auth."WorkspaceSupportGrants" FOR INSERT WITH CHECK ("EndedAt" IS NULL)
+        """)]
+    [InlineData("support_end", """
+        CREATE POLICY support_end ON auth."WorkspaceSupportGrants" FOR UPDATE
+            USING ("EndedAt" IS NULL) WITH CHECK ("EndedAt" IS NOT NULL AND "EndReason" IS NOT NULL)
+        """)]
+    public async Task Verifier_SupportGrantPolicyWithoutDatabaseClock_Fails(string policy, string create)
+    {
+        await using var database = await SeedAsync();
+        await ExecuteAsync(database, $"""
+            DROP POLICY {policy} ON auth."WorkspaceSupportGrants";
+            {create};
+            COMMENT ON POLICY {policy} ON auth."WorkspaceSupportGrants" IS 'workspace-directory-row-security v1';
+            """);
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => VerifyDirectoryAsync(database));
+        Assert.Contains($"WorkspaceSupportGrants.{policy}", exception.MessageText, StringComparison.Ordinal);
+
+        // The installer replaces the older version of its own policy.
+        await WorkspaceDirectorySchema.ApplyRowSecurityAsync(database, database.OwnerRole);
+        await VerifyDirectoryAsync(database);
     }
 
     [PostgresFact]
@@ -696,6 +878,51 @@ public sealed class WorkspaceSupportGrantPostgresTests
         http.Features.Set(new ValidatedSession(userId, sessionId, HashHelper.Sha256(stamp)));
         return new WorkspaceSupportGrantService(db, new PlatformOperatorGuard(db), _clock,
             new HttpContextAccessor { HttpContext = http });
+    }
+
+    /// <summary>The database clock, the only clock that grant instants follow.</summary>
+    private static async Task<DateTime> DatabaseNowAsync(PostgresRestrictedRoleDatabase database)
+    {
+        await using var admin = Admin(database);
+        return await admin.Database.SqlQuery<DateTime>($"""SELECT statement_timestamp() AS "Value" """).SingleAsync();
+    }
+
+    /// <summary>
+    /// Moves every open grant, with its fixed lifetime, <paramref name="by"/> into the past: the passage of time for
+    /// deadlines that follow the database clock.
+    /// </summary>
+    private static Task AgeGrantsAsync(PostgresRestrictedRoleDatabase database, TimeSpan by) =>
+        ExecuteAsync(database, $"""
+            UPDATE auth."WorkspaceSupportGrants"
+            SET "StartedAt" = "StartedAt" - interval '{(int)by.TotalSeconds} seconds',
+                "ExpiresAt" = "ExpiresAt" - interval '{(int)by.TotalSeconds} seconds'
+            WHERE "EndedAt" IS NULL
+            """);
+
+    /// <summary>
+    /// Runs <paramref name="sql"/> as the restricted runtime login in its own transaction and returns the database
+    /// error, or <c>null</c> when it succeeded. Commits only when asked, so a refused or probing write leaves nothing.
+    /// </summary>
+    private static async Task<PostgresException?> TryRuntimeAsync(NpgsqlDataSource runtime, string sql, bool commit)
+    {
+        await using var connection = await runtime.OpenConnectionAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        try
+        {
+            await using var command = new NpgsqlCommand(sql, connection, transaction);
+            await command.ExecuteNonQueryAsync();
+        }
+        catch (PostgresException exception)
+        {
+            return exception;
+        }
+
+        if (commit)
+        {
+            await transaction.CommitAsync();
+        }
+
+        return null;
     }
 
     /// <summary>Moves a session's original sign-in to now: a new session after a fresh sign-in in production.</summary>

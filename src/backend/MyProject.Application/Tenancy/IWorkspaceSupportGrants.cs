@@ -44,7 +44,8 @@ public interface IWorkspaceSupportGrants
 
     /// <summary>
     /// Lists every unexpired, unended grant for peer review. Requires a current eligible platform operator. Returns
-    /// identifiers, the reason and the deadline only, never workspace data.
+    /// identifiers, the reason, the deadline and whether the caller's own session can read each grant's diagnostics,
+    /// never workspace data or session identifiers.
     /// </summary>
     /// <param name="cancellationToken">Request cancellation.</param>
     /// <returns>The access outcome and, only on success, the open grants by deadline.</returns>
@@ -153,8 +154,13 @@ public enum SupportGrantOutcome
 /// <param name="Reason">The fixed reason.</param>
 /// <param name="StartedAt">Start (UTC).</param>
 /// <param name="ExpiresAt">Fixed deadline (UTC, exclusive).</param>
+/// <param name="CanInspect">
+/// <c>true</c> only when the caller is the holder, calls from the session that started the grant, and the
+/// installation serves its workspace: exactly when <see cref="IWorkspaceSupportGrants.ReadDiagnosticsAsync"/> would
+/// succeed in the same snapshot. Another session of the same account sees <c>false</c>.
+/// </param>
 public sealed record SupportGrantEntry(Guid Id, Guid OperatorUserId, Guid TenantId, SupportGrantReason Reason,
-    DateTime StartedAt, DateTime ExpiresAt);
+    DateTime StartedAt, DateTime ExpiresAt, bool CanInspect);
 
 /// <summary>
 /// Aggregate state of one workspace. Never names, identifiers or details of members, roles, invitations, contacts,

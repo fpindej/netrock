@@ -128,8 +128,9 @@ BEGIN
         RAISE EXCEPTION 'Missing role deletion or owner offer safeguards. Check workspace migrations.';
     END IF;
 
-    -- Support grants are a platform table read by the support policies. The lifetime, one open grant per operator
-    -- and the permanent audit receipt must hold in the schema, not only in the application.
+    -- Support grants are a platform table read by the support policies. The lifetime, the end reasons tied to the
+    -- closer and the deadline, one open grant per operator and the permanent audit receipt must hold in the schema,
+    -- not only in the application.
     IF NOT EXISTS (
         SELECT FROM pg_class c
         WHERE c.oid = 'auth."WorkspaceSupportGrants"'::regclass AND c.relkind = 'r' AND c.relowner <> runtime
@@ -151,7 +152,8 @@ BEGIN
         SELECT required.definition FROM (VALUES
             ('FOREIGN KEY ("Id") REFERENCES audit."AuditEvents"("Id") ON DELETE RESTRICT'),
             ('FOREIGN KEY ("TenantId") REFERENCES auth."Workspaces"("Id") ON DELETE RESTRICT'),
-            ($expr$CHECK (("ExpiresAt" = ("StartedAt" + '00:15:00'::interval)))$expr$)
+            ($expr$CHECK (("ExpiresAt" = ("StartedAt" + '00:15:00'::interval)))$expr$),
+            ($expr$CHECK (((("EndedAt" IS NULL) AND ("EndReason" IS NULL) AND ("EndedByUserId" IS NULL)) OR (("EndedAt" IS NOT NULL) AND ("EndReason" IS NOT NULL) AND ("EndedAt" >= "StartedAt") AND (((("EndReason")::text = 'Expired'::text) AND ("EndedByUserId" IS NULL) AND ("EndedAt" >= "ExpiresAt")) OR ((("EndReason")::text = ANY ((ARRAY['Exited'::character varying, 'Revoked'::character varying])::text[])) AND ("EndedByUserId" IS NOT NULL) AND ("EndedAt" < "ExpiresAt"))))))$expr$)
         ) required(definition)
         EXCEPT
         SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
@@ -178,9 +180,10 @@ BEGIN
         FROM tenant WHERE name = 'WorkspaceOwnerOffers'
         UNION ALL VALUES
             ('WorkspaceSupportGrants', 'support_read', 'r', 'true', NULL),
-            ('WorkspaceSupportGrants', 'support_start', 'a', NULL, '("EndedAt" IS NULL)'),
+            ('WorkspaceSupportGrants', 'support_start', 'a', NULL,
+                '(("EndedAt" IS NULL) AND ("StartedAt" >= transaction_timestamp()) AND ("StartedAt" <= statement_timestamp()))'),
             ('WorkspaceSupportGrants', 'support_end', 'w', '("EndedAt" IS NULL)',
-                '(("EndedAt" IS NOT NULL) AND ("EndReason" IS NOT NULL))'),
+                '(("EndedAt" IS NOT NULL) AND ("EndReason" IS NOT NULL) AND ("EndedAt" >= transaction_timestamp()) AND ("EndedAt" <= statement_timestamp()))'),
             ('Workspaces', 'platform_catalog', 'r', catalog_read, NULL),
             ('WorkspaceOwnerOffers', 'platform_catalog', 'r',
                 left(catalog_read, -1) || ' AND (("Kind")::text <> ''Transfer''::text))', NULL),

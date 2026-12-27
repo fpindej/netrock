@@ -25,7 +25,8 @@ public sealed class WorkspaceSupportController(IWorkspaceSupportGrants support) 
     /// <summary>Lists every open support grant, the caller's own and its peers'.</summary>
     /// <remarks>
     /// Identifiers, the fixed reason and the deadlines only, never workspace data, earliest deadline first. The
-    /// caller's own grant is the one whose <c>operatorUserId</c> is the caller's user ID.
+    /// caller's own grant is the one whose <c>operatorUserId</c> is the caller's user ID. <c>canInspect</c> is true
+    /// only for the grant this exact session started and can read; session identifiers are never returned.
     /// </remarks>
     /// <response code="200">Open grants by deadline.</response>
     /// <response code="400">Unexpected workspace selector (bad_request).</response>
@@ -46,7 +47,7 @@ public sealed class WorkspaceSupportController(IWorkspaceSupportGrants support) 
         return grants is null
             ? Failure(outcome)
             : Ok(grants.Select(g => new WorkspaceSupportGrantResponse(g.Id, g.OperatorUserId, g.TenantId,
-                g.Reason.ToString(), g.StartedAt, g.ExpiresAt)).ToArray());
+                g.Reason.ToString(), g.StartedAt, g.ExpiresAt, g.CanInspect)).ToArray());
     }
 
     /// <summary>Starts read-only diagnostic access to one workspace for this session.</summary>

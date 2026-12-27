@@ -97,6 +97,7 @@
 	"workspace_support_busy": "You already have support access. End it before starting another session.",
 	"workspace_support_checking": "Checking support access…",
 	"workspace_support_reload": "Check again",
+	"workspace_support_other_session": "Diagnostics are unavailable in this session. You can still end access here.",
 	"workspace_support_view": "View diagnostics",
 	"workspace_catalog_hint": "Managing a workspace here gives you no access to its contents.",
 	"workspace_catalog_active": "Enabled",
