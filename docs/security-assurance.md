@@ -23,7 +23,7 @@ Severity below describes potential impact if a control is missing. Exposure depe
 | Priority and owner | When it matters | Required evidence |
 | --- | --- | --- |
 | P0 · Identity operator | High impact for projects initialized before the changes or using shared sample secrets | Supply unique external JWT and OAuth encryption secrets before startup. Check repository history, CI artifacts and backups for previous copies. Rotate any exposed values. Prove an independent sign-in path first, plan fresh sign-ins and replace encrypted OAuth credentials. Verify the assistant uses a separate secret. |
-| P0 · Access administrator | High impact for privileged sessions | Record TOTP enrollment and a successful two-factor sign-in for every operator. Recheck after recovery and role changes. Have each operator check Connected Accounts before granting access. Verify MFA and recovery policies on every enabled provider. NETrock does not enforce operator enrollment. See [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html). |
+| P0 · Access administrator | High impact for privileged sessions | Record TOTP enrollment and a successful two-factor sign-in for every platform role holder, including delegated roles, and each workspace owner. Require a review of Connected Accounts before granting access. Recheck after recovery, an administrative 2FA reset or a role change. Verify MFA and recovery policies on every enabled provider. NETrock does not enforce enrollment. Without local 2FA or a platform role, an owner can still be linked by verified email. See [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html). |
 | P0 · Database operator | High impact for every installation | Rehearse preparation and restore on an isolated copy with synthetic records. Use a distinct offline owner, restricted application login and protected backup identity. Verify forced policies under the runtime login, separate workspaces, full row counts after restore and erasure replay. Verify database and backup access restrictions, including the Data Protection key ring. |
 | P0 · Deployment operator | High impact when the proxy, application or object store is reachable across a trust boundary | Supply an explicit API base, configure trusted proxy addresses, restrict direct access and require TLS across boundaries. Test forwarded client identity, rejected origins, callback addresses, object privacy and per-client throttling. Verify old avatar objects before changing buckets. |
 | P0 · Application owner | High impact on ported or custom functionality | Deploy the API before the web client. Confirm cookie clients no longer read token fields. In staging rehearse transfer, lock, removal, stale tabs, same-name local roles, refused reads and writes, and recovery with a second verified operator. Verify that every custom route declares its scope and denies missing authority. |
@@ -51,7 +51,7 @@ flowchart TB
     checks --> platform["Platform role"]
     checks --> member["Workspace membership"]
     checks --> self["Own account"]
-    platform --> ops["Provisioning and<br/>limited diagnostics"]
+    platform --> ops["Accounts and roles, providers,<br/>jobs, audit and assistant settings,<br/>provisioning and limited diagnostics"]
     member --> local["Local permissions<br/>and ownership"]
     self --> account["Profile and credentials"]
     ops --> db[("PostgreSQL")]
@@ -95,10 +95,10 @@ References use [OWASP ASVS 5.0.0](https://asvs.owasp.org/). They identify relate
 ### How to interpret access changes
 
 - **One identity, two workspaces.** A person can own A and have a basic role in B. Removing their A membership after a transfer invalidates access to A, including its conversations. The account and B membership survive. A later invitation creates a different membership. A stale browser must refresh, and must never retry the A operation against B.
-- **New user.** Create the account through registration or the platform account invitation. Verify it first. In multiple-workspace mode the owner then invites that verified account from Members. An earlier unbound offer must be revoked and reissued. A single-workspace installation can already give the new account its initial membership. Check the roster before inviting. Keeping account creation separate prevents a workspace owner from administering another person's credentials.
+- **New user.** Wait for the person to verify their registration or complete the platform account invitation. An invited account can already be marked email-confirmed while setup is pending. Invited platform role holders must use the set-password link first. In multiple-workspace mode the owner then invites the person from Members. An earlier unbound invitation cannot be redeemed. Revoke and reissue it. A single-workspace installation can already give the new account its initial membership. Check the roster before inviting. Keeping account creation separate prevents a workspace owner from administering another person's credentials.
 - **Incident.** Locking the last recoverable owner freezes ordinary workspace admission. Another eligible operator can recover the account, but ownership needs a separate resolution. The operator is a trusted recovery authority. A support grant supplies counts only and never grants membership or access to conversation text.
 - **External identity.** An existing link can sign the person in. Automatic linking requires a verified address on both sides. Local 2FA and platform roles each require linking while signed in. Workspace authority alone does not. A link created before promotion remains trusted. Only the account holder can review or remove it in Settings. External sign-in does not prompt for the local second factor or qualify as a recent interactive local sign-in. Review previously linked providers as part of each privilege change.
-- **Recent local sign-in.** A password alone qualifies when local two-factor authentication is off. When enabled, complete the second step with an authenticator or recovery code. A proof less than 15 minutes old is required for peer operator recovery, opening diagnostics, workspace provisioning, suspension, resumption and offering an ownership transfer. A refresh never renews the proof. An external-only owner must first set a local password to make a transfer offer.
+- **Recent local sign-in.** A password alone qualifies when local two-factor authentication is off. When enabled, complete the second step with an authenticator or recovery code. A proof less than 15 minutes old is required for peer operator recovery, opening or revoking diagnostics, workspace provisioning, issuing or withdrawing a first-owner offer, suspension, resumption and offering an ownership transfer. The holder can end their own diagnostic access with a current session. A refresh never renews the proof. An external-only owner must first set a local password to make a transfer offer.
 
 ### Browser, storage and logs
 
@@ -126,9 +126,9 @@ sequenceDiagram
         else Reservation committed
             API->>AI: Limited context and selected key
             loop During streaming
-                API->>DB: Recheck access
+                API->>DB: Check every 2 seconds and before<br/>delivery if the last check is stale
                 alt Access still valid
-                    AI-->>API: Answer fragment
+                    AI-->>API: Answer fragments
                     API-->>App: Text
                 else Revocation or failed check
                     API->>AI: Request cancellation
@@ -189,6 +189,15 @@ Local data deletion cannot retract a previous disclosure to a configured externa
 - The local object store, mail sink, provider doubles and captured application output do not establish the access policy on production files, notification services, telemetry, retention or backups. The deployment owner must verify these independently.
 
 ## Release evidence
+
+The combined candidate for [#884](https://github.com/fpindej/netrock/pull/884), [#885](https://github.com/fpindej/netrock/pull/885) and [#887](https://github.com/fpindej/netrock/pull/887) ran locally in isolated environments. These counts describe the supplied fixtures, not distinct security guarantees.
+
+| Run | Result |
+| --- | --- |
+| Template and fresh Bash initialization with a generated migration | Each passed 4,706 tests with zero skips using the strict PostgreSQL runner. Each run included 171 unit, 3,607 component, 35 architecture and 893 API tests. |
+| Web client | 1,924 tests passed. Type checking, lint, formatting, production build and regeneration of the committed client types passed. |
+| Fresh multiple-workspace app | All ten Chromium tests passed. A second process recovered the original workspace and selected mode. Direct API checks covered both cookie and token sign-in and renewal. |
+| Publish and dependencies | The initialized Aspire manifest separated owner and runtime connections and marked both, storage credentials and both authentication keys as secrets. The scans covered 12 NuGet projects and the frontend dependency graph. |
 
 - **First run and restart ([#884](https://github.com/fpindej/netrock/pull/884)).** On macOS, Bash and PowerShell each prepared fresh single and multiple installations. Each of the four disposable stacks retained the selected mode and workspace ID on a second launch without an environment override. Each started with one pending workspace and no memberships. All ten Chromium tests passed once per combination. The single-mode test checks that creation is unavailable after onboarding. Multiple mode also exercises a second workspace and revocation. These runs cover behavior, not flakiness or performance.
 - **Connection reuse ([#885](https://github.com/fpindej/netrock/pull/885)).** `WorkspaceScopeReusePostgresTests` uses production row policies with matching identifiers in two workspaces. Two prepared queries on one PostgreSQL 18 connection each returned the selected workspace, then no rows without a binding after cancellation. A write to the other workspace failed. A retry in its own scope succeeded with the same restricted role. Both reset settings passed. Forced generic planning is a test condition. The cancellation applies to a blocked statement in the transaction, not to the queries themselves.

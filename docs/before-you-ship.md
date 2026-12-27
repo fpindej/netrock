@@ -217,11 +217,11 @@ Check the effective configuration of the running API before upgrading. Projects 
 
 ### OAuth Providers
 
-Before granting any platform role, have the account holder review **Settings → Connected Accounts** and remove unneeded links. Require a successful local two-factor sign-in for operators. Verify enrollment again after recovery. NETrock does not enforce that deployment policy.
+Before granting a platform role or workspace ownership, have the account holder review **Settings → Connected Accounts** and remove unneeded links. Require a successful local two-factor sign-in for each of these accounts. Verify enrollment again after recovery, an administrative 2FA reset or a role change. NETrock does not enforce that deployment policy.
 
 - An account with local 2FA or any platform role must sign in before connecting a new provider. Invited operators need their set-password link first. For other accounts, including workspace owners without those protections, verified email on both sides can create a link.
 - Existing links survive promotion and 2FA enrollment. Provider sign-in skips the local second factor. Verify email, MFA and recovery policies at each provider before enabling it. Leave it disabled if you cannot enforce the required assurance.
-- Keep a tested local sign-in for peer recovery, diagnostics, provisioning, suspension, resumption and ownership transfer offers. These operations require a local sign-in less than 15 minutes old. Test a second operator’s recovery path.
+- Keep a tested local sign-in for peer recovery, opening or revoking diagnostics, provisioning, first-owner nominations and withdrawals, suspension, resumption and ownership transfer offers. These operations require a local sign-in less than 15 minutes old. Test a second operator’s recovery path.
 
 After the first deploy, sign in as the Superuser and configure OAuth providers in the admin UI's Platform section, using a client ID and secret from each provider's developer console. Enable, disable, test and update them without redeploying. Before disabling a provider, the UI says how many users have no other sign-in method; they can still set a password through the reset link.
 
