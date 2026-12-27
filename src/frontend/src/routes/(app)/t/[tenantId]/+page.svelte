@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
-	import { WorkspaceRoles } from '#lib/components/workspaces';
+	import { resolve } from '$app/paths';
+	import { WorkspaceMembers, WorkspaceRoles } from '#lib/components/workspaces';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/components/ui/sonner';
 	import { onDestroy } from 'svelte';
@@ -31,93 +32,115 @@
 			</p>
 		{/snippet}
 	</PageHeader>
-	{#if form && 'recheck' in form}<p role="alert" class="text-sm text-destructive">
-			{form.message}
-		</p>{/if}
-	<div
-		class="grid min-w-0 items-start gap-5 {workspace.isOwner
-			? '@min-[54rem]:grid-cols-2'
-			: 'max-w-3xl'}"
-	>
-		<Card.Root class="self-stretch">
-			<Card.Header><Card.Title>{m.workspace_access()}</Card.Title></Card.Header>
-			<Card.Content>
-				<dl class="space-y-4 text-sm">
-					<div>
-						<dt class="text-muted-foreground">{m.workspace_id()}</dt>
-						<dd class="mt-1 font-mono wrap-anywhere select-all">{workspace.tenantId}</dd>
-					</div>
-					<div>
-						<dt class="text-muted-foreground">{m.profile_personalInfo_email()}</dt>
-						<dd class="mt-1 wrap-anywhere">{data.user.email}</dd>
-					</div>
-				</dl>
-			</Card.Content>
-		</Card.Root>
-		{#if workspace.isOwner}
-			<Card.Root>
-				<Card.Header>
-					<Card.Title>{m.workspace_name()}</Card.Title>
-					<Card.Description>{m.workspace_description()}</Card.Description>
-				</Card.Header>
+	{#if workspace.isOwner}
+		<nav class="flex flex-wrap gap-1 border-b pb-2" aria-label={m.workspace_singular()}>
+			{#each [false, true] as members (members)}
+				<Button
+					variant={data.memberView === members ? 'secondary' : 'ghost'}
+					aria-current={data.memberView === members ? 'page' : undefined}
+					href={resolve(`t/${workspace.tenantId}${members ? '?view=members' : ''}`)}
+				>
+					{members ? m.workspace_members() : m.workspace_overview()}
+				</Button>
+			{/each}
+		</nav>
+	{/if}
+	{#if data.memberView && workspace.isOwner}
+		{#key workspace.tenantId + workspace.membershipId + data.members?.pageNumber}
+			<WorkspaceMembers {workspace} members={data.members} inventory={data.roles} />
+		{/key}
+	{:else}
+		{#if form && 'recheck' in form}<p role="alert" class="text-sm text-destructive">
+				{form.message}
+			</p>{/if}
+		<div
+			class="grid min-w-0 items-start gap-5 {workspace.isOwner
+				? '@min-[54rem]:grid-cols-2'
+				: 'max-w-3xl'}"
+		>
+			<Card.Root class="self-stretch">
+				<Card.Header><Card.Title>{m.workspace_access()}</Card.Title></Card.Header>
 				<Card.Content>
-					{#key workspace.membershipId}
-						<form
-							method="POST"
-							use:enhance={({ cancel, controller, formElement }) => {
-								if (pending) return cancel();
-								pending = true;
-								const membership = workspace.membershipId;
-								const abort = () => controller.abort();
-								lifetime.signal.addEventListener('abort', abort, { once: true });
-								return async ({ result, update }) => {
-									lifetime.signal.removeEventListener('abort', abort);
-									if (lifetime.signal.aborted) return;
-									pending = false;
-									if (membership !== workspace.membershipId) return;
-									if (result.type === 'failure' && result.status === 403) {
-										formElement.reset();
-										await update();
-										await refreshAll();
-										return;
-									}
-									if (result.type === 'redirect' && result.location === '/t/' + workspace.tenantId)
-										toast.success(m.workspace_saved());
-									await update();
-								};
-							}}
-							class="space-y-4"
-							autocomplete="off"
-						>
-							<input type="hidden" name="workspace" value={workspace.tenantId} />
-							<input type="hidden" name="membership" value={workspace.membershipId} />
-							<Label class="sr-only" for="workspace-name">{m.workspace_name()}</Label>
-							<Input
-								id="workspace-name"
-								name="name"
-								value={workspace.name}
-								maxlength={128}
-								required
-							/>
-							{#if form?.message && !('recheck' in form)}<p
-									role="alert"
-									class="text-sm text-destructive"
-								>
-									{form.message}
-								</p>
-							{/if}
-							<div class="flex justify-end">
-								<Button type="submit" disabled={pending}>{m.workspace_save()}</Button>
-							</div>
-						</form>
-					{/key}
+					<dl class="space-y-4 text-sm">
+						<div>
+							<dt class="text-muted-foreground">{m.workspace_id()}</dt>
+							<dd class="mt-1 font-mono wrap-anywhere select-all">{workspace.tenantId}</dd>
+						</div>
+						<div>
+							<dt class="text-muted-foreground">{m.profile_personalInfo_email()}</dt>
+							<dd class="mt-1 wrap-anywhere">{data.user.email}</dd>
+						</div>
+					</dl>
 				</Card.Content>
 			</Card.Root>
+			{#if workspace.isOwner}
+				<Card.Root>
+					<Card.Header>
+						<Card.Title>{m.workspace_name()}</Card.Title>
+						<Card.Description>{m.workspace_description()}</Card.Description>
+					</Card.Header>
+					<Card.Content>
+						{#key workspace.membershipId}
+							<form
+								method="POST"
+								use:enhance={({ cancel, controller, formElement }) => {
+									if (pending) return cancel();
+									pending = true;
+									const membership = workspace.membershipId;
+									const abort = () => controller.abort();
+									lifetime.signal.addEventListener('abort', abort, { once: true });
+									return async ({ result, update }) => {
+										lifetime.signal.removeEventListener('abort', abort);
+										if (lifetime.signal.aborted) return;
+										pending = false;
+										if (membership !== workspace.membershipId) return;
+										if (result.type === 'failure' && result.status === 403) {
+											formElement.reset();
+											await update();
+											await refreshAll();
+											return;
+										}
+										if (
+											result.type === 'redirect' &&
+											result.location === '/t/' + workspace.tenantId
+										)
+											toast.success(m.workspace_saved());
+										await update();
+									};
+								}}
+								class="space-y-4"
+								autocomplete="off"
+							>
+								<input type="hidden" name="workspace" value={workspace.tenantId} />
+								<input type="hidden" name="membership" value={workspace.membershipId} />
+								<Label class="sr-only" for="workspace-name">{m.workspace_name()}</Label>
+								<Input
+									id="workspace-name"
+									name="name"
+									value={workspace.name}
+									maxlength={128}
+									required
+								/>
+								{#if form?.message && !('recheck' in form)}<p
+										role="alert"
+										class="text-sm text-destructive"
+									>
+										{form.message}
+									</p>
+								{/if}
+								<div class="flex justify-end">
+									<Button type="submit" disabled={pending}>{m.workspace_save()}</Button>
+								</div>
+							</form>
+						{/key}
+					</Card.Content>
+				</Card.Root>
+			{/if}
+		</div>
+		{#if workspace.isOwner || workspace.permissions.includes('roles.view')}
+			{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner)}
+				<WorkspaceRoles {workspace} inventory={data.roles} />
+			{/key}
 		{/if}
-	</div>
-	{#if workspace.isOwner || workspace.permissions.includes('roles.view')}
-		{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner)}
-			<WorkspaceRoles {workspace} inventory={data.roles} />
-		{/key}
 	{/if}
 </div>

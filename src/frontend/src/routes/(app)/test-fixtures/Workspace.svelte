@@ -5,6 +5,7 @@
 		WorkspaceAccess,
 		WorkspaceDestination,
 		WorkspaceRoles,
+		WorkspaceMembers,
 		OwnerOffer
 	} from '#lib/types';
 	import { getLocale } from '#lib/paraglide/runtime';
@@ -21,6 +22,7 @@
 		rows?: AdminUser[];
 		workspace?: WorkspaceAccess;
 		roles?: WorkspaceRoles | null;
+		members?: WorkspaceMembers | null;
 		ownerOffers?: OwnerOffer[] | null;
 		destinations?: WorkspaceDestination[] | null;
 		assistantAvailable?: boolean;
@@ -30,6 +32,7 @@
 		rows,
 		workspace,
 		roles = null,
+		members,
 		ownerOffers = [],
 		destinations = [],
 		assistantAvailable = false
@@ -61,7 +64,13 @@
 
 <Layout {data}>
 	{#if workspace}<WorkspaceDetails
-			data={{ ...data, workspace, roles }}
+			data={{
+				...data,
+				workspace,
+				roles,
+				memberView: members !== undefined,
+				members: members ?? null
+			}}
 			params={{ tenantId: workspace.tenantId }}
 			form={null}
 		/>{:else if page.url.pathname === '/profile'}<Profile

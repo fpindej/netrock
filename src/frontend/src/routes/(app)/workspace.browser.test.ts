@@ -836,3 +836,125 @@ it('workspace access keeps a pending save open across Escape so a validation err
 	await rename.click();
 	await expect.element(dialog.getByRole('textbox')).toHaveValue('Support');
 });
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('workspace access manages only ordinary members at %i in %s', async (width, locale) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = 'pine';
+	root.classList.toggle('dark', width === 320);
+	route.url = new URL('http://localhost/t/' + first + '?view=members');
+	route.params = { tenantId: first };
+	const workspace = {
+		tenantId: first,
+		name: 'North Studio',
+		membershipId: memberId,
+		isOwner: true,
+		permissions: []
+	};
+	const target = {
+		membershipId: '00000000-0000-0000-0000-000000000022',
+		email: 'robin@example.com',
+		isOwner: false,
+		isSuspended: false,
+		roleIds: [roleId],
+		canManage: true
+	};
+	const paused = {
+		...target,
+		membershipId: '00000000-0000-0000-0000-000000000023',
+		email: 'alex@example.com',
+		isSuspended: true,
+		roleIds: []
+	};
+	const members = {
+		tenantId: first,
+		membershipId: memberId,
+		totalCount: 3,
+		pageNumber: 1,
+		pageSize: 10,
+		items: [
+			{
+				...target,
+				membershipId: memberId,
+				email: 'ada@example.com',
+				isOwner: true,
+				roleIds: [],
+				canManage: false
+			},
+			target,
+			paused
+		]
+	};
+	const screen = await render(Workspace, {
+		user: account('member'),
+		workspace,
+		roles: inventory,
+		members,
+		destinations: sameName
+	});
+	const group = screen.getByRole('group', { name: target.email });
+	const dialog = page.getByRole('dialog');
+	const remove = group.getByRole('button', { name: m.workspace_members_remove() });
+	await settle();
+	expect(root.scrollWidth).toBe(width);
+	expect(content().scrollWidth).toBe(content().clientWidth);
+	expect(screen.getByRole('group', { name: 'ada@example.com' }).elements()).toHaveLength(0);
+	await checkAccessibility();
+	await capture('workspace-members-' + width);
+	await remove.click();
+	await expect
+		.element(
+			dialog.getByText(
+				m.workspace_members_remove_hint({ member: target.email, workspace: workspace.name })
+			)
+		)
+		.toBeVisible();
+	await capture('workspace-remove-' + width);
+	await userEvent.keyboard('{Escape}');
+	await expect.element(remove).toHaveFocus();
+	expect(post).not.toHaveBeenCalled();
+	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	post.mockResolvedValue({ response: new Response(null, { status: 204 }) });
+	const params = { path: { tenantId: first, membershipId: target.membershipId } };
+	const body = {
+		expectedMembershipId: memberId,
+		expected: { roleIds: [roleId], isSuspended: false }
+	};
+	await group.getByRole('button', { name: m.workspace_members_roles() }).click();
+	await expect
+		.element(dialog.getByRole('button', { name: m.workspace_members_save() }))
+		.toBeDisabled();
+	await dialog.getByRole('checkbox', { name: 'Support' }).click();
+	await dialog.getByRole('button', { name: m.workspace_members_save() }).click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/members/{membershipId}/roles',
+		expect.objectContaining({ params, body: { ...body, roleIds: [] } })
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	await group.getByRole('button', { name: m.workspace_members_suspend() }).click();
+	await dialog.getByRole('button', { name: m.workspace_members_suspend() }).click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/members/{membershipId}/suspension',
+		expect.objectContaining({ params, body: { ...body, suspended: true } })
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	await screen.getByRole('button', { name: m.workspace_members_resume() }).click();
+	await dialog.getByRole('button', { name: m.workspace_members_resume() }).click();
+	expect(put).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/members/{membershipId}/suspension',
+		expect.objectContaining({
+			params: { path: { tenantId: first, membershipId: paused.membershipId } },
+			body: { ...body, expected: { roleIds: [], isSuspended: true }, suspended: false }
+		})
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	await remove.click();
+	await dialog.getByRole('button', { name: m.workspace_members_remove() }).click();
+	expect(post).toHaveBeenCalledWith(
+		'/api/v1/t/{tenantId}/members/{membershipId}/remove',
+		expect.objectContaining({ params, body })
+	);
+});

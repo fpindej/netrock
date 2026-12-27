@@ -208,3 +208,78 @@ it.each([403, 200])('rechecks lost ownership and clears the inventory after %i',
 	expect(await load(event(a, fetch))).toMatchObject({ workspace: { isOwner: false }, roles: null });
 	expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+function memberPage(overrides = {}, status = 200, owner = true) {
+	const access = {
+		tenantId: a,
+		membershipId: member,
+		name: 'Team',
+		isOwner: owner,
+		permissions: ['roles.view']
+	};
+	const members = {
+		tenantId: a,
+		membershipId: member,
+		totalCount: 11,
+		pageNumber: 2,
+		pageSize: 10,
+		items: [
+			{
+				membershipId: b,
+				email: 'member@example.com',
+				isSuspended: false,
+				isOwner: false,
+				roleIds: [],
+				canManage: true
+			}
+		],
+		...overrides
+	};
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json(access))
+		.mockResolvedValueOnce(
+			Response.json({ membershipId: member, roles: [], canManage: owner, grantablePermissions: [] })
+		)
+		.mockResolvedValueOnce(Response.json(members, { status }))
+		.mockResolvedValueOnce(Response.json({ ...access, isOwner: false }));
+	const input = event(a, fetch);
+	input.url.search = '?view=members&page=2';
+	return { input, fetch, members };
+}
+
+it('loads the requested member page for the current owner only', async () => {
+	const { input, fetch, members } = memberPage();
+	expect(await load(input)).toMatchObject({ members, memberView: true });
+	expect(new Request(fetch.mock.calls[2]![0]).url).toBe(
+		'http://localhost/api/v1/t/' + a + '/members?pageNumber=2&pageSize=10'
+	);
+	const reader = memberPage({}, 200, false);
+	expect(await load(reader.input)).toMatchObject({ members: null, memberView: false });
+	expect(reader.fetch).toHaveBeenCalledTimes(2);
+});
+it.each([
+	{ tenantId: b },
+	{ membershipId: b },
+	{ pageNumber: 3 },
+	{ pageSize: 50 },
+	{ items: [{}] }
+])('rejects a mismatched member response %o', async (bad) => {
+	await expect(load(memberPage(bad).input)).rejects.toMatchObject({ status: 502 });
+});
+it('discards local roles and members if ownership changed between reads', async () => {
+	const { input, fetch } = memberPage({}, 403);
+	expect(await load(input)).toMatchObject({
+		workspace: { isOwner: false },
+		roles: null,
+		members: null,
+		memberView: false
+	});
+	expect(fetch).toHaveBeenCalledTimes(4);
+});
+it('returns to the first page after the last member on a later page leaves', async () => {
+	await expect(load(memberPage({ items: [], totalCount: 10 }).input)).rejects.toMatchObject({
+		status: 303,
+		location: '/t/' + a + '?view=members'
+	});
+});

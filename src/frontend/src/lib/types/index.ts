@@ -5,6 +5,8 @@ import type { components } from '#lib/api/v1';
  * Centralizes type definitions to avoid repetition across components.
  */
 export type OwnerOffer = components['schemas']['OwnershipOfferResponse'];
+export type WorkspaceMembers = components['schemas']['WorkspaceMembersResponse'];
+export type WorkspaceMember = components['schemas']['WorkspaceMemberResponse'];
 export type WorkspaceRoles = components['schemas']['WorkspaceRolesResponse'];
 export type WorkspaceRole = components['schemas']['WorkspaceRoleResponse'];
 export type WorkspaceAccess = components['schemas']['WorkspaceAccessResponse'];

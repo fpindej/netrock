@@ -1,4 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import type { WorkspaceAccess, WorkspaceMembers, WorkspaceRoles } from '#lib/types';
 import { createApiClient } from '#lib/api';
 import { isWorkspaceId } from '#lib/server/workspaces.ts';
 import * as m from '#lib/paraglide/messages';
@@ -13,7 +14,20 @@ function hasCompetingSelector(request: Request, url: URL) {
 	);
 }
 
-export const load: PageServerLoad = async ({ fetch, params, parent, url, request }) => {
+interface WorkspacePage {
+	workspace: WorkspaceAccess;
+	roles: WorkspaceRoles | null;
+	memberView: boolean;
+	members: WorkspaceMembers | null;
+}
+
+export const load: PageServerLoad = async ({
+	fetch,
+	params,
+	parent,
+	url,
+	request
+}): Promise<WorkspacePage> => {
 	await parent();
 	if (hasCompetingSelector(request, url)) error(400, m.workspace_unavailable());
 	const { tenantId } = params;
@@ -41,18 +55,36 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 		return data;
 	}
 	const data = await readAccess();
-	if (!data.isOwner && !data.permissions.includes('roles.view'))
-		return { workspace: data, roles: null };
-	const result = await api
-		.GET('/api/v1/t/{tenantId}/roles', { params: { path: { tenantId } } })
-		.catch(() => null);
-	if (!result || result.response.status >= 500 || result.response.status === 429)
-		return { workspace: data, roles: null };
-	// An owner may have become a reader, or a reader may have lost the grant,
-	// between admission and the inventory read. Discard both snapshots and recheck once.
-	if (result.response.status === 403) return { workspace: await readAccess(), roles: null };
-	if ([401, 404].includes(result.response.status))
-		error(result.response.status, m.workspace_unavailable());
+	const memberView = data.isOwner && url.searchParams.get('view') === 'members';
+	const empty = { workspace: data, roles: null, members: null, memberView };
+	if (!data.isOwner && !data.permissions.includes('roles.view')) return empty;
+	const pageNumber = memberView ? Number(url.searchParams.get('page') ?? '1') : 1;
+	const pageSize = 10;
+	if (
+		!Number.isSafeInteger(pageNumber) ||
+		pageNumber < 1 ||
+		(pageNumber - 1) * pageSize > 2147483647
+	)
+		error(400, m.workspace_unavailable());
+
+	const [result, list] = await Promise.all([
+		api.GET('/api/v1/t/{tenantId}/roles', { params: { path: { tenantId } } }).catch(() => null),
+		memberView
+			? api
+					.GET('/api/v1/t/{tenantId}/members', {
+						params: { path: { tenantId }, query: { pageNumber, pageSize } }
+					})
+					.catch(() => null)
+			: null
+	]);
+	// A lost session or membership takes precedence even if another read timed out.
+	for (const read of [result, list]) {
+		if (read && [401, 404].includes(read.response.status))
+			error(read.response.status, m.workspace_unavailable());
+	}
+	if (result?.response.status === 403 || list?.response.status === 403)
+		return { ...empty, workspace: await readAccess(), memberView: false };
+	if (!result || result.response.status >= 500 || result.response.status === 429) return empty;
 	if (
 		!result.response.ok ||
 		result.data?.membershipId !== data.membershipId ||
@@ -60,8 +92,36 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 		!Array.isArray(result.data.grantablePermissions)
 	)
 		error(502, m.workspace_unavailable());
-	if (data.isOwner !== result.data.canManage) return { workspace: await readAccess(), roles: null };
-	return { workspace: data, roles: result.data };
+	if (data.isOwner !== result.data.canManage)
+		return { ...empty, workspace: await readAccess(), memberView: false };
+	if (!list || list.response.status >= 500 || list.response.status === 429)
+		return { ...empty, roles: result.data };
+
+	const members = list.data;
+	if (
+		!list.response.ok ||
+		!members ||
+		members.tenantId !== tenantId ||
+		members.membershipId !== data.membershipId ||
+		members.pageNumber !== pageNumber ||
+		members.pageSize !== pageSize ||
+		!Number.isSafeInteger(members.totalCount) ||
+		members.totalCount < 0 ||
+		!Array.isArray(members.items) ||
+		members.items.length > pageSize ||
+		!members.items.every(
+			(row) =>
+				isWorkspaceId(row.membershipId) &&
+				Array.isArray(row.roleIds) &&
+				row.roleIds.every(isWorkspaceId) &&
+				typeof row.isOwner === 'boolean' &&
+				typeof row.isSuspended === 'boolean' &&
+				typeof row.canManage === 'boolean'
+		)
+	)
+		error(502, m.workspace_unavailable());
+	if (pageNumber > 1 && !members.items.length) redirect(303, '/t/' + tenantId + '?view=members');
+	return { ...empty, roles: result.data, members };
 };
 
 export const actions = {
