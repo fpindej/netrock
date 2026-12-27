@@ -877,6 +877,99 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
     }
 
     [PostgresFact]
+    public async Task Job_ChangedPurgePolicy_IsRefusedBeforeDeleting_AndCleansUpOnceRepaired()
+    {
+        await using var database = await CreateSeededAsync();
+        await DormantAsync(database, _conversationA, _conversationB);
+        await using (var admin = Admin(database))
+        {
+            await admin.Set<AssistantConversation>().Where(c => c.Id == _legacy)
+                .ExecuteUpdateAsync(c => c.SetProperty(x => x.UpdatedAt, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)));
+        }
+
+        // A managed-looking purge that ignores the age and every other selector: under row security alone, the bare
+        // DELETE would also remove the recent conversation of the second account.
+        await AdminExecuteAsync(database, $"""
+            SET ROLE {database.OwnerRole};
+            DROP POLICY history_purge ON auth."WorkspaceConversations";
+            CREATE POLICY history_purge ON auth."WorkspaceConversations" FOR DELETE
+                USING (NULLIF(pg_catalog.current_setting('app.history_purge_days', true), '') IS NOT NULL);
+            COMMENT ON POLICY history_purge ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v2';
+            """);
+        var tenant = Substitute.For<ITenantContext>();
+        tenant.Current.Returns(TenantScope.System);
+        var options = Options.Create(new AssistantHistoryOptions { Enabled = true, RetentionDays = 30 });
+
+        await using (var db = Runtime(database))
+        {
+            // The caller's transaction survives the refusal, with nothing bound.
+            await using (var transaction = await db.Database.BeginTransactionAsync())
+            {
+                var bind = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None));
+                Assert.Contains("history_purge", Assert.IsType<PostgresException>(bind.InnerException).MessageText,
+                    StringComparison.Ordinal);
+                Assert.Equal("", await db.Database.SqlQuery<string>(
+                    $"""SELECT coalesce(current_setting({PurgeSetting}, true), '') AS "Value" """).SingleAsync());
+            }
+
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(
+                new AssistantHistoryCleanupJob(db, tenant, options, TimeProvider.System).ExecuteAsync);
+            Assert.Contains("history_purge", Assert.IsType<PostgresException>(refused.InnerException).MessageText,
+                StringComparison.Ordinal);
+        }
+
+        var state = await StateAsync(database);
+        Assert.Equal(3, state.All.Count);
+        Assert.Equal(2, state.Exchanges.Count);
+        // Legacy history does not depend on the workspace policies: its retention ran and committed before the refusal.
+        Assert.False(state.LegacyPreserved);
+
+        await WorkspaceDirectorySchema.ApplyHistoryRowSecurityAsync(database, database.OwnerRole);
+        await using (var db = Runtime(database))
+        {
+            await new AssistantHistoryCleanupJob(db, tenant, options, TimeProvider.System).ExecuteAsync();
+        }
+
+        state = await StateAsync(database);
+        Assert.Equal([_otherConversationA], state.All.Select(c => c.Id).ToArray());
+        Assert.Empty(state.Exchanges);
+    }
+
+    [PostgresFact]
+    public async Task BindPurge_VerifiesUnderTheHeldLock_AndLeavesTheCallersSettingsAndWriteMode()
+    {
+        await using var database = await CreateSeededAsync();
+        await using var db = Runtime(database);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        var before = await SessionSettingsAsync(db);
+
+        await DirectoryTransaction.BindHistoryPurgeAsync(db, 30, CancellationToken.None);
+
+        // The checks' read-only mode, search path and lock timeout ended with their savepoint.
+        Assert.Equal(before, await SessionSettingsAsync(db));
+        Assert.EndsWith("|off", before, StringComparison.Ordinal);
+        Assert.Equal(0, await db.Database.ExecuteSqlRawAsync(PurgeStatement));
+
+        // The verified policies cannot change until the purge commits.
+        await using var owner = new NpgsqlConnection(database.AdminConnectionString);
+        await owner.OpenAsync();
+        await using var drift = new NpgsqlCommand($"""
+            SET lock_timeout = '200ms';
+            SET ROLE {database.OwnerRole};
+            DROP POLICY history_purge ON auth."WorkspaceConversations";
+            """, owner);
+        var blocked = await Assert.ThrowsAsync<PostgresException>(() => drift.ExecuteNonQueryAsync());
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, blocked.SqlState);
+    }
+
+    private static Task<string> SessionSettingsAsync(MyProjectDbContext db) =>
+        db.Database.SqlQuery<string>($"""
+            SELECT current_setting('search_path') || '|' || current_setting('lock_timeout') || '|'
+                || current_setting('transaction_read_only') AS "Value"
+            """).SingleAsync();
+
+    [PostgresFact]
     public async Task Artifact_AppliedOverVersion1_AddsThePurgeAndVerifies()
     {
         await using var database = await CreateSeededAsync();

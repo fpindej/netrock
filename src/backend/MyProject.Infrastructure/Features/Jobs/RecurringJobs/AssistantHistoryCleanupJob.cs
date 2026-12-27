@@ -30,9 +30,12 @@ internal sealed class AssistantHistoryCleanupJob(
 
         var retentionDays = options.Value.RetentionDays;
         var cutoff = clock.GetUtcNow().UtcDateTime.AddDays(-retentionDays);
+        // Legacy history commits on its own first: drift in the workspace history policies says nothing about this
+        // table, so its retention still holds when the workspace purge below refuses and the run fails.
         await db.Set<AssistantConversation>().Where(x => x.UpdatedAt <= cutoff).ExecuteDeleteAsync();
 
-        // The workspace policy measures dormancy against the database clock. Deleting is idempotent, so a retry may
+        // The workspace policy measures dormancy against the database clock. Binding verifies the deployed policies
+        // under the table lock on every run, and a refusal deletes nothing. Deleting is idempotent, so a retry may
         // simply run again. READ COMMITTED rechecks a row renewed by a concurrent turn and keeps it.
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {

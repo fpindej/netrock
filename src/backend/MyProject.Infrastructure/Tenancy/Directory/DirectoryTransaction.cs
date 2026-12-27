@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using MyProject.Infrastructure.Persistence;
+using Npgsql;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
 
@@ -163,7 +164,8 @@ internal static class DirectoryTransaction
     /// useful statement is the literal <c>DELETE FROM auth."WorkspaceConversations"</c>: the purge never gains SELECT,
     /// so a WHERE or RETURNING clause that reads a column matches nothing. Refuses any other scope on the connection, including a value left
     /// on a pooled connection, and a connection that row security does not restrict, where that statement would delete
-    /// every conversation. Callers must still check that they run in the system scope.
+    /// every conversation. Also refuses unless the deployed history policies, grants and login pass the runtime
+    /// verification in this transaction. Callers must still check that they run in the system scope.
     /// </summary>
     internal static async Task BindHistoryPurgeAsync(MyProjectDbContext db, int retentionDays, CancellationToken ct)
     {
@@ -179,6 +181,20 @@ internal static class DirectoryTransaction
         // Acquire the DELETE lock before checking row security. An ALTER TABLE between the check and
         // the unqualified DELETE would otherwise be able to disable the only predicate protecting live chats.
         await db.Database.ExecuteSqlRawAsync("""LOCK TABLE auth."WorkspaceConversations" IN ROW EXCLUSIVE MODE""", ct);
+        // Row security alone is not enough: the unqualified DELETE is only as narrow as the purge policy. Verify the
+        // exact deployed policies, grants and login with the startup checks while holding this lock, which keeps
+        // policy and row security changes on this table out until the purge commits. Grants and role attributes are
+        // checked as of this moment, as at startup.
+        try
+        {
+            await RuntimeDatabaseVerifier.VerifyWorkspaceHistoryInTransactionAsync(db, ct);
+        }
+        catch (PostgresException ex) when (!ex.IsTransient)
+        {
+            throw new InvalidOperationException(
+                "The assistant history purge requires the verified workspace history row security.", ex);
+        }
+
         var value = retentionDays.ToString(CultureInfo.InvariantCulture);
         var bound = await db.Database.SqlQuery<bool>($"""
             SELECT set_config({HistoryPurge}, {value}, true) = {value} AS "Value"

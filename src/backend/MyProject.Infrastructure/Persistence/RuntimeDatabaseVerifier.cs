@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace MyProject.Infrastructure.Persistence;
@@ -20,6 +21,7 @@ internal static class RuntimeDatabaseVerifier
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
     private static readonly Lazy<string> WorkspacePolicyScript = new(() => ReadScript("verify-assistant-workspace-policy.sql"));
     private static readonly Lazy<string> WorkspaceHistoryScript = new(() => ReadScript("verify-workspace-assistant-history.sql"));
+    private static readonly Lazy<string> WorkspaceHistoryChecks = new(() => HistoryTransactionBody(WorkspaceHistoryScript.Value));
     private static readonly Lazy<string> WorkspaceUsageScript = new(() => ReadScript("verify-assistant-workspace-usage.sql"));
     private static readonly Lazy<string> WorkspaceInvitationScript = new(() => ReadScript("verify-workspace-invitations.sql"));
 
@@ -112,8 +114,61 @@ internal static class RuntimeDatabaseVerifier
     /// <summary>Checks membership-private conversations and append-only encrypted exchanges.</summary>
     internal static async Task VerifyWorkspaceHistoryAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
+        // The retention purge reuses the checks inside its own transaction: refuse a script it could not reuse here.
+        _ = WorkspaceHistoryChecks.Value;
         await using var command = new NpgsqlCommand(WorkspaceHistoryScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Run the same history checks inside the caller's open transaction, under the locks it already holds, so the
+    /// verified policies are the ones its next statement runs under. The checks run read-only in a savepoint that is
+    /// always rolled back: their <c>SET LOCAL</c> settings and the read-only mode end there, the caller's earlier
+    /// locks and settings stay, and the caller's transaction remains usable after a refusal.
+    /// </summary>
+    /// <param name="db">Context whose current transaction runs the checks. Nothing in it may be bound yet.</param>
+    /// <param name="cancellationToken">Cancels the checks. The savepoint is rolled back regardless.</param>
+    internal static async Task VerifyWorkspaceHistoryInTransactionAsync(MyProjectDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction?.GetDbTransaction() is not NpgsqlTransaction transaction)
+        {
+            throw new InvalidOperationException("The workspace assistant history checks require an open transaction.");
+        }
+
+        const string savepoint = "workspace_history_checks";
+        var checks = "SET TRANSACTION READ ONLY;\n" + WorkspaceHistoryChecks.Value;
+        await transaction.SaveAsync(savepoint, cancellationToken);
+        try
+        {
+            await using var command = new NpgsqlCommand(checks, transaction.Connection, transaction);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            await transaction.RollbackAsync(savepoint, CancellationToken.None);
+            await transaction.ReleaseAsync(savepoint, CancellationToken.None);
+        }
+    }
+
+    /// <summary>Remove only the trusted history script's standalone transaction wrapper.</summary>
+    internal static string HistoryTransactionBody(string script)
+    {
+        const string begin = "BEGIN READ ONLY;\n";
+        const string settings = "SET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL lock_timeout = '5s';\n\n";
+        const string end = "\n\nCOMMIT;";
+        var lines = script.ReplaceLineEndings("\n").Split('\n');
+        var sql = string.Join('\n', lines.SkipWhile(line => line.StartsWith("--", StringComparison.Ordinal))).TrimEnd();
+
+        // Pin the envelope of the single embedded DO block. Never run another statement in the caller's transaction.
+        if (!sql.StartsWith(begin + settings + "DO $verify$\n", StringComparison.Ordinal)
+            || !sql.EndsWith("\n$verify$;" + end, StringComparison.Ordinal)
+            || sql.AsSpan().Count("$verify$") != 2)
+        {
+            throw new InvalidOperationException("Unexpected workspace history verification script boundaries.");
+        }
+
+        return sql[begin.Length..^end.Length];
     }
 
     /// <summary>Require a fresh installation or reviewed cutover before serving requests or running jobs.</summary>

@@ -53,9 +53,9 @@ public class LegacyAssistantHistoryRetentionTests
         Assert.Single(await db.Set<AssistantConversation>().ToListAsync());
         _tenant.Current.Returns(TenantScope.System);
         // The legacy purge commits first. This superuser connection bypasses row security, so the workspace purge,
-        // whose bare DELETE would empty every workspace's history, refuses to run.
+        // whose bare DELETE would empty every workspace's history, fails its verification and refuses to run.
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(job.ExecuteAsync);
-        Assert.Contains("forced row security", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("verified workspace history row security", refused.Message, StringComparison.Ordinal);
         Assert.Empty(await db.Set<AssistantExchange>().ToListAsync());
         Assert.Empty(await db.Set<AssistantConversation>().ToListAsync());
 

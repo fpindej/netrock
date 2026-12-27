@@ -1,3 +1,4 @@
 *.sh text eol=lf
 Dockerfile* text eol=lf
 *.cs text eol=lf
+src/backend/database/*.sql text eol=lf
