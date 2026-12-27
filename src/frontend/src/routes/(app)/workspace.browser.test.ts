@@ -1034,6 +1034,10 @@ it.each([
 	const create = dialog.getByRole('button', { name: m.workspace_catalog_create() });
 	await expect.element(create).toBeDisabled();
 	get.mockResolvedValueOnce({
+		data: { items: [user], pageNumber: 1, totalPages: 2 },
+		response: new Response()
+	});
+	get.mockResolvedValueOnce({
 		data: {
 			items: [
 				user,
@@ -1045,6 +1049,12 @@ it.each([
 	});
 	await dialog.getByRole('searchbox').fill('robin');
 	await dialog.getByRole('button', { name: m.workspace_catalog_find() }).click();
+	await expect.element(dialog.getByText(m.workspace_catalog_filtered())).toBeVisible();
+	await dialog.getByRole('button', { name: m.admin_pagination_nextPage() }).click();
+	expect(get).toHaveBeenLastCalledWith(
+		'/api/v1/admin/users',
+		expect.objectContaining({ params: { query: { search: 'robin', pageNumber: 2, pageSize: 10 } } })
+	);
 	await dialog.getByRole('button', { name: 'robin@example.com' }).click();
 	await expect.element(create).toBeEnabled();
 	expect(post).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
 	import { createCooldown } from '#lib/state';
+	import { Pagination } from '#lib/components/admin';
 	import { Button } from '#lib/components/ui/button';
 	import * as Dialog from '#lib/components/ui/dialog';
 	import { Input } from '#lib/components/ui/input';
@@ -26,6 +27,8 @@
 	let results = $state<Candidate[] | null>(null);
 	let nominee = $state<Candidate | null>(null);
 	let searching = $state(false);
+	let pageNumber = $state(1);
+	let totalPages = $state(1);
 	let pending = $state(false);
 	let open = $state(true);
 	const lifetime = new AbortController();
@@ -43,14 +46,13 @@
 						: m.workspace_catalog_recover()
 	);
 
-	async function search(event: SubmitEvent) {
-		event.preventDefault();
+	async function search(page = 1) {
 		if (searching || !query.trim() || cooldown.active) return;
 		searching = true;
 		results = null;
 		try {
 			const { data, response, error } = await browserClient.GET('/api/v1/admin/users', {
-				params: { query: { search: query.trim(), pageNumber: 1, pageSize: 10 } },
+				params: { query: { search: query.trim(), pageNumber: page, pageSize: 10 } },
 				signal: lifetime.signal
 			});
 			if (!open || lifetime.signal.aborted) return;
@@ -61,6 +63,8 @@
 				});
 				return;
 			}
+			pageNumber = page;
+			totalPages = data.totalPages;
 			results = data.items
 				.filter((u) => u.id !== actorId && u.emailConfirmed && !u.isLockedOut)
 				.map(({ id, email }) => ({ id, email }));
@@ -192,7 +196,14 @@
 					</Button>
 				</div>
 			{:else}
-				<form onsubmit={search} class="min-w-0 space-y-2" autocomplete="off">
+				<form
+					onsubmit={(e) => {
+						e.preventDefault();
+						void search();
+					}}
+					class="min-w-0 space-y-2"
+					autocomplete="off"
+				>
 					<Label for="workspace-nominee">{m.workspace_catalog_recipient()}</Label>
 					<div class="flex flex-wrap gap-2">
 						<Input
@@ -230,9 +241,12 @@
 										</Button>
 									</li>
 								{:else}
-									<li class="py-2 text-sm text-muted-foreground">{m.workspace_catalog_none()}</li>
+									<li class="py-2 text-sm text-muted-foreground">
+										{totalPages > 1 ? m.workspace_catalog_filtered() : m.workspace_catalog_none()}
+									</li>
 								{/each}
 							</ul>
+							<Pagination {pageNumber} {totalPages} onPageChange={(n) => void search(n)} />
 						{/if}
 					</div>
 				</form>

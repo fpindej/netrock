@@ -93,6 +93,7 @@
 	"workspace_catalog_change": "Change recipient",
 	"workspace_catalog_recipient": "Proposed owner",
 	"workspace_catalog_find": "Find",
+	"workspace_catalog_filtered": "No eligible recipients on this page. Try another page or search by email.",
 	"workspace_catalog_none": "No verified account found. Try the full email address.",
 	"workspace_title": "Workspaces",
 	"workspace_singular": "Workspace",
