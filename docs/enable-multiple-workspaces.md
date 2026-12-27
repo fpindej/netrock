@@ -4,13 +4,15 @@ Both modes require workspace membership on every workspace route. One workspace 
 
 ## Start a new database in multiple-workspace mode
 
-Set `DatabasePreparation__InitializeMultipleWorkspaces=true` for the first preparation run with the database owner login. For local Aspire, run init with `--no-aspire` (PowerShell `-NoAspire`) and set the variable before starting the AppHost for the first time. Substitute the initialized project name.
+For local Aspire, choose **Multiple workspaces** when init asks, or pass `--multitenancy` (PowerShell `-Multitenancy`). Init writes the setting to the AppHost settings of the generated project, so a later normal launch from any shell uses it, including after `--no-aspire`:
 
-```bash
-DatabasePreparation__InitializeMultipleWorkspaces=true dotnet run --project src/backend/MyProject.AppHost
+```json
+"DatabasePreparation": { "InitializeMultipleWorkspaces": true }
 ```
 
-Preparation still creates just one pending workspace. [Nominate its first owner](multitenancy.md#deployment-status) and accept on Home. Afterward the operator can create more workspaces. The choice persists when the variable is removed. Setting it on an existing single-workspace installation fails preparation and leaves the mode unchanged. Preparation can already have applied schema migrations before detecting a conflicting option. Keep the application offline, clear the option and rerun preparation before continuing. It cannot replace a legacy cutover.
+The AppHost passes it to database preparation on every launch. In a project initialized with a single workspace, add the same line to `src/backend/MyProject.AppHost/appsettings.json` before the first launch on a new, empty database. Substitute the initialized project name. If init already launched Aspire and prepared a single workspace, use the [offline transition](#change-an-existing-installation) instead. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` for the first preparation run with the database owner login. An environment variable also overrides the AppHost settings.
+
+Preparation still creates just one pending workspace. [Nominate its first owner](multitenancy.md#deployment-status) and accept on Home. Afterward the operator can create more workspaces. The choice persists when the variable is removed. Setting it on an existing single-workspace installation fails preparation and leaves the mode unchanged. Preparation can already have applied schema migrations before detecting a conflicting option. Keep the application offline, clear the option (the environment variable or the AppHost setting) and rerun preparation before continuing. It cannot replace a legacy cutover.
 
 Fresh opt-in writes an `AdminEnableMultipleWorkspaces` receipt in the installation transaction with the default workspace ID, source `database-preparation v1`, database login and platform scope. An offline inventory recognizes this receipt and reports `already_enabled`.
 

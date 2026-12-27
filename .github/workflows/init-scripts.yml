@@ -638,6 +638,10 @@ jobs:
           Check ([IO.Directory]::Exists($migrations) -and @([IO.Directory]::GetFiles($migrations, '*_Initial.cs')).Count -eq 1) 'initial migration created'
 
           Check ((Read-Text 'README.md').StartsWith("# $name", [StringComparison]::Ordinal)) 'README.md replaced by the overlay'
+          # Without the opt-in, the AppHost passes no workspace setting and the README describes one workspace.
+          $appHostSettings = Read-Json "src/backend/$name.AppHost/appsettings.json"
+          Check ($appHostSettings -and $null -eq $appHostSettings.PSObject.Properties['DatabasePreparation']) 'default keeps the AppHost free of a workspace setting'
+          Check ((Read-Text 'README.md').Contains('This project starts with a single workspace.') -and -not (Read-Text 'README.md').Contains('multiple-workspace mode')) 'README describes the single-workspace default'
 
           $removed = @(
             'init.sh', 'init.ps1', '.init', 'docs/initialization.md', 'docs/sessions/assets',
@@ -725,6 +729,7 @@ jobs:
             (.api.env.FileStorage__UseSSL == "true") and
             (.api.env.ConnectionStrings__Database == "{runtime-database.connectionString}") and
             (.["prepare-database"].env.ConnectionStrings__Database == "{owner-database.connectionString}") and
+            (.["prepare-database"].env.DatabasePreparation__InitializeMultipleWorkspaces == null) and
             (. as $resources | all("storage-access-key", "storage-secret-key", "jwt-secret", "oauth-encryption-key";
               $resources[.].inputs.value.secret == true))
           ' "$output/aspire-manifest.json" >/dev/null
@@ -1020,7 +1025,14 @@ jobs:
           Check ($r.Output.Contains('Dry run complete. Nothing was changed.')) 'dry run says nothing was changed'
           Check ($r.Output.Contains('Ports 14000-14010 are free')) 'dry run checks base to base + 10'
           Check ((Get-LogCount) -eq $logs) 'dry run writes no log file'
+          Check ($r.Output -cmatch '(?m)^  Workspaces  single \(default\)\r?$') 'dry run shows the single-workspace default'
           Assert-Unchanged $dir $head 'dry run'
+
+          $r = Invoke-Init $dir @('--name', 'MyProjectApi', '--port', '14000', '--multitenancy', '--dry-run') @('-Name', 'MyProjectApi', '-Port', '14000', '-Multitenancy', '-DryRun')
+          Check ($r.Code -eq 0) "opt-in dry run exits 0 (got $($r.Code))"
+          Check ($r.Output.Contains('  Workspaces  multiple (stored in src/backend/MyProjectApi.AppHost/appsettings.json)')) 'dry run shows the multiple-workspace opt-in'
+          Check ((Get-LogCount) -eq $logs) 'opt-in dry run writes no log file'
+          Assert-Unchanged $dir $head 'opt-in dry run'
 
           $dirty = [IO.Path]::Combine($dir, 'dirty.txt')
           [IO.File]::WriteAllText($dirty, 'uncommitted')
@@ -1062,10 +1074,12 @@ jobs:
           $buildBash = @('--name', 'MyProjectApi', '--port', '14000', '--yes', '--no-migration', '--no-aspire')
           $buildPs = @('-Name', 'MyProjectApi', '-Port', '14000', '-Yes', '-NoMigration', '-NoAspire')
 
-          $r = Invoke-Init $dir $buildBash $buildPs 20
+          # The opt-in edits the AppHost settings and the README in step 4; the rollback must undo both.
+          $r = Invoke-Init $dir ($buildBash + '--multitenancy') ($buildPs + '-Multitenancy') 20
           Check ($r.Code -eq 7) "build failure exits 7 (got $($r.Code))"
           Check ($r.Output.Contains('init-ci-forced-failure')) 'the failure tail shows the compile error'
           Check ($r.Output.Contains('Rolled back: the project is exactly as it was before init')) 'rollback is reported'
+          Check ($r.Output -cmatch '(?m)^  (\./init\.sh|\.\\init\.ps1) .*(--multitenancy|-Multitenancy)( |\r?$)') 'the retry command keeps the workspace opt-in'
           Assert-Unchanged $dir $head 'automatic rollback'
 
           $r = Invoke-Init $dir ($buildBash + '--keep-on-failure') ($buildPs + '-KeepOnFailure') 20
@@ -1126,6 +1140,30 @@ jobs:
           Check ($subjects[1] -ceq 'chore: import NETrock template') 'baseline commit first'
           Check ($subjects[0] -ceq 'chore: initialize MyProjectApi from the NETrock template') 'init commit second'
           Check ((Get-Status $dir).Count -eq 0) 'working tree clean'
+          Complete-Checks
+
+      # The opt-in persists in the generated AppHost settings (read on every launch, so no
+      # environment variable is needed) and selects the multiple-workspace README.
+      - name: Multiple workspaces opt-in
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          . ([IO.Path]::Combine($env:RUNNER_TEMP, 'init-edge.ps1'))
+          $dir = New-Clone 'multiple'
+          $head = Invoke-Git $dir @('rev-parse', 'HEAD')
+          $r = Invoke-Init $dir ($Fast.Bash + '--multitenancy') ($Fast.Ps + '-Multitenancy')
+          Check ($r.Code -eq 0) "opt-in exits 0 (got $($r.Code))"
+          Check ($r.Output -cmatch '(?m)^  Workspaces  multiple \(stored in src/backend/MyProjectApi\.AppHost/appsettings\.json\)\r?$') 'plan and summary show the opt-in'
+          Check ((Invoke-Git $dir @('rev-parse', 'HEAD^')) -eq $head) 'opt-in adds one commit'
+          Check ((Get-Status $dir).Count -eq 0) 'working tree clean'
+          $settingsPath = [IO.Path]::Combine($dir, 'src/backend/MyProjectApi.AppHost/appsettings.json')
+          $settings = [IO.File]::ReadAllText($settingsPath) | ConvertFrom-Json
+          Check ($settings.DatabasePreparation.InitializeMultipleWorkspaces -eq $true) 'AppHost settings store the first-preparation opt-in'
+          Check ($settings.Ports.Frontend -eq 14000 -and $settings.Parameters.'runtime-db-password' -cmatch '^[A-Za-z0-9]{64}\z') 'the other AppHost settings are unchanged'
+          $readme = [IO.File]::ReadAllText([IO.Path]::Combine($dir, 'README.md'))
+          Check ($readme.Contains('Aspire starts in multiple-workspace mode with one pending workspace.')) 'README describes multiple workspaces'
+          Check ($readme.Contains('**Create workspace**') -and $readme.Contains('An account invitation under **Users** never grants a membership.')) 'README explains additional workspaces and invitations'
+          Check (-not $readme.Contains('starts with a single workspace') -and -not $readme.Contains('{INIT_')) 'README has no single-workspace lines or tokens'
           Complete-Checks
 
   # Always runs: a link added to a surviving doc breaks init no matter which paths

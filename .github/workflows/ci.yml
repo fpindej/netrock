@@ -25,11 +25,20 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       init: ${{ steps.filter.outputs.init }}
+      workspace_modes: ${{ steps.modes.outputs.workspace_modes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # On push paths-filter fetches the previous SHA, including in private repos.
           persist-credentials: ${{ github.event_name == 'push' }}
+      - name: Choose smoke installations
+        id: modes
+        run: |
+          if [[ -f init.sh ]]; then
+            echo 'workspace_modes=["single","multiple"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'workspace_modes=["configured"]' >> "$GITHUB_OUTPUT"
+          fi
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
@@ -271,8 +280,12 @@ jobs:
   # The credentials are generated for this run and the stack is gone after it, so neither the log nor
   # an uploaded trace can hold a real secret. Keep it that way: never pass a repository secret here.
   e2e:
-    name: E2E smoke
+    name: E2E smoke (${{ matrix.mode }})
     needs: changes
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(needs.changes.outputs.workspace_modes) }}
     if: >-
       needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true'
       || needs.changes.outputs.init == 'true'
@@ -329,11 +342,12 @@ jobs:
       # The uninitialized template has no migrations and no valid settings, so it cannot start.
       # An initialized project has no init script and skips this step.
       - name: Initialize the template
-        if: hashFiles('init.sh') != ''
+        if: matrix.mode != 'configured'
         run: |
-          ./init.sh --name SmokeApp --yes --no-commit --no-build --no-aspire
+          args=()
+          if [[ "${{ matrix.mode }}" == multiple ]]; then args+=(--multitenancy); fi
+          ./init.sh --name SmokeApp "${args[@]}" --yes --no-commit --no-build --no-aspire
           echo "E2E_DISPOSABLE_WORKSPACE=1" >> "$GITHUB_ENV"
-          echo "DatabasePreparation__InitializeMultipleWorkspaces=true" >> "$GITHUB_ENV"
 
       - name: Install frontend dependencies
         working-directory: src/frontend
@@ -388,6 +402,9 @@ jobs:
 
       - name: Test
         working-directory: src/frontend
+        # Select the assertions only here. Aspire must get the mode from the initialized AppHost.
+        env:
+          DatabasePreparation__InitializeMultipleWorkspaces: ${{ matrix.mode == 'multiple' && 'true' || 'false' }}
         run: pnpm run test:e2e
 
       - name: Collect the stack log
@@ -402,7 +419,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: e2e-traces
+          name: e2e-traces-${{ matrix.mode }}
           path: src/frontend/test-results
           if-no-files-found: ignore
           retention-days: 7

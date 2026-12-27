@@ -94,12 +94,13 @@ Sign in as the Superuser, the platform operator, using the credentials you gave 
 
 Open **Users** and invite a separate account. Finish the invitation using MailPit. In **Platform → Workspaces**, nominate that verified account as the first owner. Sign in as the nominee and accept the offer on **Home**. The operator gets no automatic access to workspace content. See [first owner setup](docs/multitenancy.md#deployment-status).
 
-For multiple workspaces from day one, [opt in before the first AppHost launch](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode). Upgrading a populated v2.6.3 app requires an [offline cutover](docs/workspace-cutover.md).
+Init asks whether to start with a single workspace (the default) or multiple workspaces, which support separate memberships and invitations. Unattended runs keep a single workspace unless you pass `--multitenancy` (`-Multitenancy`). Init stores the choice in the AppHost settings, so later launches need no extra setup. See [multiple workspaces](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode). Upgrading a populated v2.6.3 app requires an [offline cutover](docs/workspace-cutover.md).
 
 <details>
 <summary><b>Init options and ports</b></summary>
 
 - **Non-interactive:** both scripts take the same options (`--help` / `-Help` lists them), for example `./init.sh --name Acme --port 14000 --yes` or `.\init.ps1 -Name Acme -Port 14000 -Yes`.
+- **Workspaces:** `--multitenancy` (`-Multitenancy`) starts with multiple workspaces, for example `./init.sh --name Acme --port 14000 --multitenancy --yes`.
 - **Preview:** `--dry-run` (`-DryRun`) prints the plan and changes nothing.
 - **Everything else:** all options, exit codes, rollback and fixes for common problems (execution policy, ZIP downloads, ports, name rules) are in [docs/initialization.md](docs/initialization.md).
 

@@ -15,13 +15,14 @@ A .NET 10 API (Clean Architecture) with a SvelteKit (Svelte 5) frontend, created
 
 ### Run
 
-For multiple workspaces from day one, [enable them before the first launch](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode).
-
 ```bash
 dotnet run --project src/backend/MyProject.AppHost
 ```
 
 Aspire starts PostgreSQL, RustFS and MailPit as containers, then the API and the frontend dev server. The dashboard sign-in link appears in the console.
+
+{INIT_IF_SINGLE}This project starts with a single workspace. To support separate memberships and invitations later, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
+{INIT_IF_MULTIPLE}Aspire starts in multiple-workspace mode with one pending workspace. Init saves `DatabasePreparation:InitializeMultipleWorkspaces` in `src/backend/MyProject.AppHost/appsettings.json`, so a new shell needs no extra setup. Outside Aspire, set `DatabasePreparation__InitializeMultipleWorkspaces=true` on the first preparation of an empty database. For existing single-workspace installations, use the [offline transition](docs/enable-multiple-workspaces.md#change-an-existing-installation).
 
 | Service | URL |
 |---|---|
@@ -37,7 +38,19 @@ A superuser is seeded for local development from `src/backend/MyProject.WebApi/a
 
 ### First workspace
 
-As the platform operator, invite a separate account under **Users**. Complete password setup using MailPit. In **Platform → Workspaces**, nominate that verified account as owner. Sign in as the nominee and accept on **Home**. The owner manages members and local roles. See [where to manage access](docs/multitenancy.md#where-to-manage-access).
+The first start creates one pending workspace without members. The platform operator (the development login) sets up its owner:
+
+1. Under **Users**, invite a separate account. This account invitation sets up a sign-in, not workspace ownership.
+2. Open MailPit, follow the invitation link and set the password. This verifies the email.
+3. In **Platform → Workspaces**, choose **Nominate owner** and select the verified account.
+4. Sign in as that account and accept the offer on **Home**.
+
+The owner then manages members and local roles under **Workspace**. See [where to manage access](docs/multitenancy.md#where-to-manage-access).
+
+{INIT_IF_SINGLE}A new ordinary account joins the workspace without permissions. The owner assigns local roles under **Workspace → Members**.
+{INIT_IF_MULTIPLE}A new ordinary account joins no workspace. The owner admits each verified account with a workspace invitation under **Workspace → Members**, and the recipient accepts on **Home**. An account invitation under **Users** never grants a membership.
+{INIT_IF_MULTIPLE}
+{INIT_IF_MULTIPLE}To add a workspace, the operator chooses **Create workspace** in **Platform → Workspaces**, enters a name and nominates a verified account as its first owner. That account accepts on **Home**. Creating a workspace does not give the operator a membership.
 
 ### Optional assistant
 
