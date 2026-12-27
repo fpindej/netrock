@@ -41,6 +41,7 @@
 	"audit_action_adminCreateUser": "User created by admin",
 	"audit_action_adminLockUser": "Account locked",
 	"audit_action_adminRecoverPlatformOperator": "Platform operator access restored",
+	"audit_action_adminEnableMultipleWorkspaces": "Multiple workspaces enabled",
 	"audit_action_adminCreateWorkspace": "Pending workspace created",
 	"audit_action_adminIssueWorkspaceOwnerOffer": "Workspace ownership offered",
 	"audit_action_adminCancelWorkspaceOwnerOffer": "Workspace ownership offer cancelled",

@@ -1,6 +1,7 @@
 // Replaces Program.cs only in the initialized, disposable UpgradeCheck exports.
 // Run the production database initializer without starting HTTP, jobs or outbound integrations.
 using System.Security.Cryptography;
+using UpgradeCheck.Application.Features.Audit;
 using UpgradeCheck.Application.Identity.Constants;
 using UpgradeCheck.Infrastructure.Features.Jobs.Options;
 using UpgradeCheck.Infrastructure.Identity.Extensions;
@@ -50,4 +51,9 @@ catch (Exception ex)
 foreach (var code in AppPermissions.All.Order(StringComparer.Ordinal))
 {
     Console.WriteLine($"permission {AppPermissions.GetScope(code)} {code}");
+}
+
+foreach (var action in AuditActions.All.Order(StringComparer.Ordinal))
+{
+    Console.WriteLine($"audit {action}");
 }

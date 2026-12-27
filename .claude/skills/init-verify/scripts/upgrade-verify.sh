@@ -298,6 +298,9 @@ check_seeder() {
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
     grep -Fxq "$expected" "$LOG" || fail "expected $expected"
     grep '^permission ' "$LOG" >"$WORK/catalog" || fail 'empty effective permission catalog'
+    if [ "$snapshot" = after ]; then
+        grep '^audit ' "$LOG" >"$WORK/actions" || fail 'empty audit action catalog'
+    fi
     if [ -f "$R/catalog-$snapshot.txt" ]; then
         diff -u "$R/catalog-$snapshot.txt" "$WORK/catalog" || fail 'permission catalog changed after restart'
     else
@@ -628,6 +631,26 @@ LC_ALL=C sort "$WORK/expected" >"$WORK/expected-sorted"
 LC_ALL=C sort "$R/catalog-after.txt" >"$WORK/actual-sorted"
 diff -u "$WORK/expected-sorted" "$WORK/actual-sorted" || fail 'unexpected permission code or scope change'
 echo 'ok: role definitions and ranks unchanged, compiled permission catalog matches reviewed scope changes'
+
+if has_cutover; then
+    # Pin the list of previously inert claims against the actual compiled grant delta.
+    awk 'NR == FNR { seen[$0] = 1; next } $2 == "Platform" && !($0 in seen) { print $3 }' \
+        "$R/catalog-before.txt" "$R/catalog-after.txt" | LC_ALL=C sort >"$WORK/new-grants"
+    awk -F"'" '/c\."ClaimValue" IN \(/,/\);/ { for (i = 2; i <= NF; i += 2) print $i }' \
+        "$NEW/$CUTOVER" | LC_ALL=C sort >"$WORK/blocked-grants"
+    diff -u "$WORK/new-grants" "$WORK/blocked-grants" || fail 'cutover must reject every newly recognized platform grant'
+
+    # Offline receipts use a literal action immediately following the two ID columns.
+    awk -F"'" '/INSERT INTO audit\."AuditEvents"/ {
+        if (getline <= 0 || $1 !~ /, NULL, *$/ || !$2) exit 1
+        print $2
+    }' "$NEW"/src/backend/database/*.sql >"$WORK/receipts" || fail 'review offline audit receipt format'
+    [ -s "$WORK/receipts" ] || fail 'no offline receipts found'
+    while IFS= read -r action; do
+        grep -Fxq "audit $action" "$WORK/actions" || fail "offline action missing from audit filters: $action"
+    done <"$WORK/receipts"
+    echo 'ok: cutover checks all newly recognized platform grants and offline receipts are filterable'
+fi
 
 if [ -n "$EVIDENCE" ]; then
     cp "$R"/* "$UPGRADE_CS" "$SQL/upgrade.sql" "$EVIDENCE/"

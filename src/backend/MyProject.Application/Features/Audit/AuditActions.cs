@@ -58,6 +58,9 @@ public static class AuditActions
     /// <summary>Pending workspace created by a platform operator.</summary>
     public const string AdminCreateWorkspace = "AdminCreateWorkspace";
 
+    /// <summary>Offline transition to multiple workspaces. Staff details stay on the stored receipt.</summary>
+    public const string AdminEnableMultipleWorkspaces = "AdminEnableMultipleWorkspaces";
+
     /// <summary>Workspace ownership offered by a platform operator.</summary>
     public const string AdminIssueWorkspaceOwnerOffer = "AdminIssueWorkspaceOwnerOffer";
 

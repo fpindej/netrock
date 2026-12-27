@@ -41,6 +41,7 @@
 	"audit_action_adminCreateUser": "Uživatel vytvořen adminem",
 	"audit_action_adminLockUser": "Účet uzamčen",
 	"audit_action_adminRecoverPlatformOperator": "Přístup správce platformy obnoven",
+	"audit_action_adminEnableMultipleWorkspaces": "Povoleno více pracovních prostorů",
 	"audit_action_adminCreateWorkspace": "Vytvořen pracovní prostor čekající na přijetí",
 	"audit_action_adminIssueWorkspaceOwnerOffer": "Nabídnuto vlastnictví pracovního prostoru",
 	"audit_action_adminCancelWorkspaceOwnerOffer": "Nabídka vlastnictví pracovního prostoru zrušena",

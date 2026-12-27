@@ -95,6 +95,18 @@ public class AuditControllerTests : IClassFixture<CustomWebApplicationFactory>, 
     }
 
     [Fact]
+    public async Task SearchAuditEvents_AcceptsOfflineWorkspaceTransition()
+    {
+        ReturnsEvents();
+        var response = await _client.SendAsync(Get($"{Url}?action=AdminEnableMultipleWorkspaces", TestAuth.Superuser()));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await _factory.AuditService.Received(1).ListAuditEventsAsync(
+            Arg.Is<AuditEventFilterInput>(i => i.Action == AuditActions.AdminEnableMultipleWorkspaces),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task SearchAuditEvents_NoFilters_PassesNulls()
     {
         ReturnsEvents();

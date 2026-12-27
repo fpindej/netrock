@@ -64,6 +64,23 @@ public class AuditServicePostgresTests
     }
 
     [PostgresFact]
+    public async Task OfflineTransition_CanBeFilteredWithoutExposingTheOperator()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var sut = new AuditService(context, new FakeTimeProvider(Start), Substitute.For<ILogger<AuditService>>());
+        const string action = AuditActions.AdminEnableMultipleWorkspaces;
+        await sut.LogAsync(action, metadata: """{"actor":"oncall","incident":"CHG-827","databaseLogin":"maintenance"}""");
+        await sut.LogAsync(AuditActions.LoginSuccess, Guid.NewGuid());
+
+        var page = await sut.ListAuditEventsAsync(new AuditEventFilterInput { Action = action });
+        var receipt = Assert.Single(page.Events);
+        Assert.Equal(action, receipt.Action);
+        Assert.Null(receipt.Metadata);
+        Assert.NotNull((await context.AuditEvents.SingleAsync(e => e.Action == action)).Metadata);
+    }
+
+    [PostgresFact]
     public async Task OfflineRecovery_StaffReferencesRemainOnlyInTheStoredReceipt()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();

@@ -31,6 +31,7 @@ internal class AuditService(
         // read personal activity after cancellation, even without any workspace access.
         // Lifecycle receipts keep the workspace ID in the stored receipt only, like nominations.
         (e.Action == AuditActions.AdminUnlockUser && e.UserId == null)
+            || e.Action == AuditActions.AdminEnableMultipleWorkspaces
             || e.Action == AuditActions.AdminCreateWorkspace
             || e.Action == AuditActions.AdminIssueWorkspaceOwnerOffer
             || e.Action == AuditActions.AdminCancelWorkspaceOwnerOffer
