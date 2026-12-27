@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Tenancy.Directory;
 
 namespace MyProject.Infrastructure.Tenancy.Extensions;
 
@@ -21,6 +22,7 @@ public static class ServiceCollectionExtensions
         public IServiceCollection AddTenantContext()
         {
             services.AddScoped<ITenantContext, TenantContext>();
+            services.AddScoped<IWorkspaceDirectory, WorkspaceDirectory>();
             services.AddScoped<WorkspaceAdmission>();
             services.AddScoped<IWorkspaceAccess>(sp => sp.GetRequiredService<WorkspaceAdmission>());
             services.AddScoped<IAuthorizationHandler, WorkspacePermissionAuthorizationHandler>();

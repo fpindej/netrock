@@ -24,6 +24,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/account/workspaces': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists this account's workspace destinations. */
+		get: operations['WorkspaceDirectory_ListMyWorkspaces'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/users/me': {
 		parameters: {
 			query?: never;
@@ -2988,6 +3005,16 @@ export interface components {
 			/** @description Sorted effective workspace grants. Excludes global permissions. */
 			permissions: string[];
 		};
+		/** @description A destination in the signed-in account's workspace picker. */
+		WorkspaceDestinationResponse: {
+			/**
+			 * Format: uuid
+			 * @description Unique workspace identifier.
+			 */
+			tenantId: string;
+			/** @description Display name. May be shared by multiple workspaces. */
+			name: string;
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -3038,6 +3065,44 @@ export interface operations {
 			};
 			/** @description No active membership is available at this address (not_found). */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceDirectory_ListMyWorkspaces: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Current destinations for this account. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceDestinationResponse'][];
+				};
+			};
+			/** @description The session is missing or invalid (auth_not_authenticated). */
+			401: {
 				headers: {
 					[name: string]: unknown;
 				};

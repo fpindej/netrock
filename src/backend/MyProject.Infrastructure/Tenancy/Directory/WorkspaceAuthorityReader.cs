@@ -60,10 +60,10 @@ internal static class WorkspaceAuthorityReader
     /// Owners who can keep this workspace open. A failed-sign-in throttle is temporary and
     /// never changes ownership. Administrative revocation persists beyond account unlock.
     /// </summary>
-    private static IQueryable<WorkspaceMembership> RecoverableOwners(MyProjectDbContext db, Guid tenantId) =>
+    internal static IQueryable<WorkspaceMembership> RecoverableOwners(MyProjectDbContext db) =>
         from m in db.Set<WorkspaceMembership>()
         join u in db.Users on m.UserId equals u.Id
-        where m.TenantId == tenantId && m.IsOwner && !m.IsSuspended
+        where m.IsOwner && !m.IsSuspended
             && u.EmailConfirmed && u.InvitedAt == null
             && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)
             && m.OwnerApprovedAfterLockId == db.Set<OwnershipRevocation>()
@@ -75,7 +75,7 @@ internal static class WorkspaceAuthorityReader
     {
         // Evaluate owner availability and the caller's own approval in the same snapshot as grants.
         // Another eligible owner keeps the workspace available, never the compromised membership.
-        var owners = RecoverableOwners(db, tenantId);
+        var owners = RecoverableOwners(db).Where(m => m.TenantId == tenantId);
         var member = await db.Set<WorkspaceMembership>()
             .AsSingleQuery()
             .Where(m => m.TenantId == tenantId && m.UserId == userId && !m.IsSuspended)

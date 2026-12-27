@@ -22,6 +22,10 @@ While the legacy implementation exists, deny activation. Introduce the new contr
 
 Persist the deployment mode and singleton workspace ID in a single installation record. Only a platform maintenance command may transition to explicit selection. Stop writers, drain queues, invalidate sessions and synchronize all replicas first. Fail startup if configuration disagrees with stored mode. No live downgrade by deleting workspaces. Reverting requires a tested offline recovery.
 
+### Account navigation
+
+`GET /api/v1/account/workspaces` reads only the signed-in account's memberships in a read-only transaction. It returns IDs and names. Duplicate names are valid. Suspended memberships, inactive workspaces and the account's own revoked ownerships do not appear. A non-owner can still see their own membership destination during an ownership freeze. The directory cannot inspect other accounts' ownership, and it grants no access. Check `GET /api/v1/t/{tenantId}/authority` on every selection and direct visit. Clear prior workspace data before loading. A failed admission must lead to the account shell with an unavailable destination, never another workspace selected automatically.
+
 ## Changes clients must plan for
 
 These are breaking changes for the coordinated tenant release. Today the unversioned `GET /api/users/me` and JWT describe combined authority. At cutover, the account response will list platform roles and expanded platform permissions only. JWTs identify the account and session, without role, wildcard or permission grants. Clients must load workspace capabilities from `GET /api/v1/t/{tenantId}/authority`. Navigation and forms must use the matching response. Public API consumers need the new contract before deployment.

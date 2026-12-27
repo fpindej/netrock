@@ -16,6 +16,13 @@ internal static class DirectoryTransaction
     private const string Workspace = "app.tenant_id";
     private const string Transaction = "app.directory_transaction";
 
+    /// <summary>List the signed-in account's memberships without workspace authority.</summary>
+    internal static async Task BindAccountReadAsync(MyProjectDbContext db, Guid accountId, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+        await BindAsync(db, Account, accountId, ct);
+    }
+
     /// <summary>Bind the target of an authorized account deletion in its serializable transaction.</summary>
     internal static Task BindDeletionAsync(MyProjectDbContext db, Guid accountId, CancellationToken ct)
     {

@@ -33,6 +33,59 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     }
 
     [Fact]
+    public async Task Directory_ShowsOnlyOwnDestinations_EvenForOperators_AndNeverReturnsGrants()
+    {
+        const string path = "/api/v1/account/workspaces";
+        var account = await _factory.CreateAccountAsync(operatorRole: true);
+        var other = await _factory.CreateAccountAsync();
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var unrelated = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var pending = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Pending);
+        var suspended = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Suspended);
+        await _factory.JoinAsync(unrelated.TenantId, other.UserId);
+        await _factory.JoinAsync(pending.TenantId, account.UserId);
+        await _factory.JoinAsync(suspended.TenantId, account.UserId);
+        var ma = await _factory.JoinAsync(a.TenantId, account.UserId, a.RoleId);
+        var mb = await _factory.JoinAsync(b.TenantId, account.UserId);
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == mb).IsOwner = true);
+
+        using var client = Client(account.Token);
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var entries = await response.Content.ReadFromJsonAsync<JsonElement[]>();
+        Assert.NotNull(entries);
+        Assert.Equal(new[] { a.TenantId, b.TenantId }.Order(), entries.Select(e => e.GetProperty("tenantId").GetGuid()));
+        Assert.All(entries, e =>
+        {
+            Assert.Equal(2, e.EnumerateObject().Count());
+            Assert.Equal("Workspace", e.GetProperty("name").GetString());
+        });
+
+        await _factory.WriteAsync(db =>
+        {
+            db.Set<WorkspaceMembership>().Single(m => m.Id == ma).IsSuspended = true;
+            var incident = Guid.NewGuid();
+            db.AuditEvents.Add(new AuditEvent
+            {
+                Id = incident,
+                Action = AuditActions.AdminLockUser,
+                TargetEntityId = account.UserId,
+                CreatedAt = TimeProvider.System.GetUtcNow().UtcDateTime
+            });
+            db.Add(new OwnershipRevocation { UserId = account.UserId, LockId = incident });
+        });
+        Assert.Empty((await client.GetFromJsonAsync<WorkspaceDestination[]>(path))!);
+        using var second = Client(other.Token);
+        Assert.Equal(unrelated.TenantId, Assert.Single((await second.GetFromJsonAsync<WorkspaceDestination[]>(path))!).TenantId);
+        await _factory.WriteAsync(db => db.Set<UserSession>().Single(s => s.Id == account.SessionId).RevokedAt =
+            TimeProvider.System.GetUtcNow().UtcDateTime);
+        using var denied = await client.GetAsync(path);
+        await ProblemDetailsAssert.HasCodeAsync(denied, 401, "auth_not_authenticated");
+    }
+
+    [Fact]
     public async Task Authority_SameSessionAndDuplicateNames_ReturnOnlyTheSelectedMembership()
     {
         var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View,
