@@ -12,6 +12,7 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// changes only. Preserving the last active owner also requires an exclusive workspace lock.
 /// </summary>
 internal sealed class WorkspaceDirectoryConfiguration :
+    IEntityTypeConfiguration<WorkspaceInstallation>,
     IEntityTypeConfiguration<Workspace>,
     IEntityTypeConfiguration<WorkspaceMembership>,
     IEntityTypeConfiguration<WorkspaceRole>,
@@ -19,6 +20,16 @@ internal sealed class WorkspaceDirectoryConfiguration :
     IEntityTypeConfiguration<WorkspaceRolePermission>
 {
     private const string NonEmptyId = """("Id" <> '00000000-0000-0000-0000-000000000000')""";
+
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<WorkspaceInstallation> builder)
+    {
+        builder.ToTable("WorkspaceInstallation", "auth", table =>
+            table.HasCheckConstraint("CK_WorkspaceInstallation_Singleton", "\"Singleton\""));
+        builder.HasKey(x => x.Singleton);
+        builder.Property(x => x.Singleton).ValueGeneratedNever();
+        builder.HasOne<Workspace>().WithMany().HasForeignKey(x => x.DefaultWorkspaceId).OnDelete(DeleteBehavior.Restrict);
+    }
 
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<Workspace> builder)

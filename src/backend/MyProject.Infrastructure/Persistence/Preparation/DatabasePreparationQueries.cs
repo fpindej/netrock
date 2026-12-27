@@ -11,7 +11,7 @@ internal static class DatabasePreparationQueries
 
     /// <summary>
     /// The runtime uses mapped tables and the pinned job store when installed. Job storage survives
-    /// disabling scheduling. Schema histories are read-only and both audit logs are append-only.
+    /// disabling scheduling. Schema histories and installation mode are read-only. Both audit logs are append-only.
     /// </summary>
     private const string AllowedObjects = $"""
         WITH
@@ -19,8 +19,13 @@ internal static class DatabasePreparationQueries
             SELECT c.oid FROM unnest(@schemas::text[], @tables::text[]) m(nsp, rel)
             JOIN pg_namespace n ON n.nspname = m.nsp
             JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = m.rel AND c.relkind IN ('r', 'p')),
+        read_only_tables AS (
+            SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE c.relkind = 'r' AND ((n.nspname = 'public' AND c.relname = '__EFMigrationsHistory')
+                OR (n.nspname = 'auth' AND c.relname = 'WorkspaceInstallation' AND c.oid IN (SELECT oid FROM mapped))
+                OR (n.nspname = '{HangfireSchema}' AND c.relname = 'schema'))),
         allowed_tables AS (
-            SELECT oid FROM mapped
+            SELECT oid FROM mapped WHERE oid NOT IN (SELECT oid FROM read_only_tables)
             UNION
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = '{HangfireSchema}' AND c.relkind = 'r'
@@ -29,10 +34,6 @@ internal static class DatabasePreparationQueries
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'audit' AND c.relname IN ('AuditEvents', 'WorkspaceAuditEvents')
               AND c.oid IN (SELECT oid FROM mapped)),
-        histories AS (
-            SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE c.relkind = 'r' AND ((n.nspname = 'public' AND c.relname = '__EFMigrationsHistory')
-                OR (n.nspname = '{HangfireSchema}' AND c.relname = 'schema'))),
         allowed_sequences AS (
             SELECT DISTINCT d.objid AS oid FROM pg_depend d
             JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
@@ -54,7 +55,7 @@ internal static class DatabasePreparationQueries
         WHERE c.oid IN (SELECT oid FROM append_only)
         UNION ALL
         SELECT 'r', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.oid IN (SELECT oid FROM histories)
+        WHERE c.oid IN (SELECT oid FROM read_only_tables)
         UNION ALL
         SELECT 's', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.oid IN (SELECT oid FROM allowed_sequences)
@@ -80,11 +81,11 @@ internal static class DatabasePreparationQueries
             SELECT c.oid, c.relkind, c.relowner, format('%I.%I', n.nspname, c.relname) AS name,
                    c.oid IN (SELECT oid FROM allowed_tables) AS table_allowed,
                    c.oid IN (SELECT oid FROM append_only) AS append_only,
-                   c.oid IN (SELECT oid FROM histories) AS read_only,
+                   c.oid IN (SELECT oid FROM read_only_tables) AS read_only,
                    c.oid IN (SELECT oid FROM allowed_sequences) AS sequence_allowed,
                    -- Permit only an extension's original public read grant. Never exempt application
                    -- tables, user-created views, column grants, or direct grants to the runtime login.
-                   c.oid NOT IN (SELECT oid FROM allowed_tables UNION SELECT oid FROM histories)
+                   c.oid NOT IN (SELECT oid FROM allowed_tables UNION SELECT oid FROM read_only_tables)
                      AND c.relkind IN ('r', 'v') AND EXISTS (
                          SELECT FROM pg_init_privs i CROSS JOIN LATERAL aclexplode(i.initprivs) a
                          WHERE i.classoid = 'pg_class'::regclass AND i.objoid = c.oid AND i.objsubid = 0

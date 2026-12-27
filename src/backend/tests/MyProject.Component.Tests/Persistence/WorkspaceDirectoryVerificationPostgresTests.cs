@@ -36,6 +36,52 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     }
 
     [PostgresTheory]
+    [InlineData("""GRANT UPDATE ON auth."WorkspaceInstallation" TO {runtime}""")]
+    [InlineData("""GRANT UPDATE ("Multiple") ON auth."WorkspaceInstallation" TO {runtime}""")]
+    [InlineData("""GRANT SELECT ON auth."WorkspaceInstallation" TO PUBLIC""")]
+    [InlineData("""ALTER TABLE auth."WorkspaceInstallation" ENABLE ROW LEVEL SECURITY""")]
+    public async Task Startup_RefusesUnsafeInstallationGrantsOrHiddenMode(string drift)
+    {
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        await ModifyAsync(database, drift.Replace("{runtime}", database.RuntimeRole, StringComparison.Ordinal));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
+        Assert.Contains("workspace installation", error.Message);
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Installation_SingleOwnerManagedSelection_RequiresNewApplicationAtCutover(bool multiple)
+    {
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        var id = Guid.NewGuid();
+        var insert = $"""
+            INSERT INTO auth."WorkspaceInstallation" ("Singleton", "DefaultWorkspaceId", "Multiple")
+            VALUES (true, '{id}', {multiple})
+            """;
+        var missing = await Assert.ThrowsAsync<PostgresException>(() => ModifyAsync(database, insert));
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, missing.SqlState);
+        await ModifyAsync(database, $"""
+            INSERT INTO auth."Workspaces" ("Id", "Name", "Status") VALUES ('{id}', 'Example', 'Pending')
+            """);
+        await ModifyAsync(database, insert);
+        var duplicate = await Assert.ThrowsAsync<PostgresException>(() => ModifyAsync(database, insert));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicate.SqlState);
+        var second = await Assert.ThrowsAsync<PostgresException>(() =>
+            ModifyAsync(database, insert.Replace("(true,", "(false,", StringComparison.Ordinal)));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, second.SqlState);
+        var deleted = await Assert.ThrowsAsync<PostgresException>(() =>
+            ModifyAsync(database, $"""DELETE FROM auth."Workspaces" WHERE "Id" = '{id}'"""));
+        Assert.Equal(PostgresErrorCodes.RestrictViolation, deleted.SqlState);
+
+        await using var connection = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        await using var command = new NpgsqlCommand("""UPDATE auth."WorkspaceInstallation" SET "Multiple" = true""", connection);
+        var denied = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync());
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
+    }
+
+    [PostgresTheory]
     [InlineData("""ALTER TABLE auth."Workspaces" NO FORCE ROW LEVEL SECURITY""")]
     [InlineData("""ALTER TABLE auth."WorkspaceRoles" DISABLE ROW LEVEL SECURITY""")]
     [InlineData("""REVOKE DELETE ON auth."WorkspaceRoles" FROM {runtime}""")]

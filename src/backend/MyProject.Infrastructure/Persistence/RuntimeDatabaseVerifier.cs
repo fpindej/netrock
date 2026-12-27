@@ -37,6 +37,7 @@ internal static class RuntimeDatabaseVerifier
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             await VerifyDirectoryAsync(connection, cancellationToken);
             await VerifyWorkspaceAuditAsync(connection, cancellationToken);
+            await VerifyInstallationAsync(connection, cancellationToken);
             if (jobsEnabled)
             {
                 await VerifyHangfireAsync(connection, cancellationToken);
@@ -73,6 +74,30 @@ internal static class RuntimeDatabaseVerifier
     {
         await using var command = new NpgsqlCommand(WorkspaceAuditScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Legacy routes cannot serve a database that has already cut over to workspace access.</summary>
+    internal static async Task VerifyInstallationAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        const string query = """
+            SELECT c.relkind = 'r' AND NOT c.relrowsecurity AND NOT c.relhassubclass
+                AND c.relowner <> current_user::regrole AND has_table_privilege(c.oid, 'SELECT')
+                AND NOT EXISTS (
+                    SELECT FROM pg_catalog.aclexplode(c.relacl) a
+                    WHERE a.grantee = 0 OR (a.grantee = current_user::regrole AND
+                        (a.privilege_type <> 'SELECT' OR a.is_grantable)))
+                AND NOT EXISTS (
+                    SELECT FROM pg_catalog.pg_attribute attr, pg_catalog.aclexplode(attr.attacl) a
+                    WHERE attr.attrelid = c.oid AND a.grantee IN (0, current_user::regrole))
+                AND NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")
+            FROM pg_catalog.pg_class c WHERE c.oid = 'auth."WorkspaceInstallation"'::regclass
+            """;
+        await using var verify = new NpgsqlCommand(query, connection);
+        if (await verify.ExecuteScalarAsync(cancellationToken) is not true)
+        {
+            throw new InvalidOperationException(
+                "This build requires an empty, read-only workspace installation table. Check grants and the cutover version.");
+        }
     }
 
     /// <summary>Refuses missing, older and newer job stores before Hangfire starts any workers.</summary>

@@ -54,6 +54,7 @@ public sealed class DatabasePreparationPostgresTests
             .ToDictionary(name => name, _ => Dml);
         expected["audit.\"AuditEvents\""] = "INSERT,SELECT";
         expected["audit.\"WorkspaceAuditEvents\""] = "INSERT,SELECT";
+        expected["auth.\"WorkspaceInstallation\""] = "SELECT";
         expected["hangfire.schema"] = "SELECT";
         if (HasMigrations()) expected["public.\"__EFMigrationsHistory\""] = "SELECT";
         Assert.Equal(expected.OrderBy(p => p.Key, StringComparer.Ordinal),

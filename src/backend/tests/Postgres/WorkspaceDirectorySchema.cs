@@ -58,7 +58,10 @@ internal static class WorkspaceDirectorySchema
             {
                 await connection.OpenAsync();
                 await using var revoke = new NpgsqlCommand(
-                    $"REVOKE UPDATE, DELETE ON {AuditTable} FROM {database.RuntimeRole}", connection);
+                    $"""
+                    REVOKE UPDATE, DELETE ON {AuditTable} FROM {database.RuntimeRole};
+                    REVOKE INSERT, UPDATE, DELETE ON auth."WorkspaceInstallation" FROM {database.RuntimeRole};
+                    """, connection);
                 await revoke.ExecuteNonQueryAsync();
             }
             await VerifyRuntimeAsync(database);
@@ -112,6 +115,7 @@ internal static class WorkspaceDirectorySchema
 
         await RuntimeDatabaseVerifier.VerifyDirectoryAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceAuditAsync(connection, CancellationToken.None);
+        await RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None);
     }
 
     /// <summary>Assert that every directory table exists, is owned by the owner role and forces row security.</summary>
