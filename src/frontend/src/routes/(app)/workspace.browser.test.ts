@@ -522,7 +522,14 @@ const roleId = '00000000-0000-0000-0000-00000000000d';
 const inventory = {
 	canManage: true,
 	membershipId: memberId,
-	grantablePermissions: ['assistant.use', 'roles.view'],
+	grantablePermissions: [
+		'assistant.history',
+		'assistant.personal_keys',
+		'assistant.premium',
+		'assistant.restricted',
+		'assistant.use',
+		'roles.view'
+	],
 	roles: [
 		{ id: roleId, name: 'Support', rank: 0, permissions: ['roles.view'], holderCount: 0 },
 		{
@@ -685,13 +692,27 @@ it('workspace access keeps role edits bound to the reviewed snapshot', async () 
 	const permissionsButton = group.getByRole('button', { name: m.admin_roles_permissionsTitle() });
 	await permissionsButton.click();
 	await dialog.getByRole('checkbox', { name: m.workspace_roles_assistant() }).click();
+	await dialog.getByRole('checkbox', { name: m.workspace_roles_premium() }).click();
+	await expect
+		.element(dialog.getByRole('checkbox', { name: m.workspace_roles_restricted() }))
+		.not.toBeChecked();
+	await expect
+		.element(dialog.getByRole('checkbox', { name: m.workspace_roles_personal_keys() }))
+		.not.toBeChecked();
+	await expect
+		.element(dialog.getByRole('checkbox', { name: m.workspace_roles_history() }))
+		.not.toBeChecked();
 	await capture('workspace-role-editor');
 	await dialog.getByRole('button', { name: m.admin_roles_savePermissions() }).click();
 	expect(put).toHaveBeenCalledWith(
 		'/api/v1/t/{tenantId}/roles/{roleId}/permissions',
 		expect.objectContaining({
 			params,
-			body: { expectedMembershipId, expected, permissions: ['roles.view', 'assistant.use'] }
+			body: {
+				expectedMembershipId,
+				expected,
+				permissions: ['roles.view', 'assistant.use', 'assistant.premium']
+			}
 		})
 	);
 	await expect.element(dialog).not.toBeInTheDocument();

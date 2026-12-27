@@ -56,8 +56,12 @@ public sealed class WorkspaceRolesPostgresTests
         var list = await Roles(db).ListAsync(_a, _ownerMembership);
 
         Assert.Equal(WorkspaceRoleOutcome.Success, list.Outcome);
-        Assert.Equal(new[] { AppPermissions.Assistant.Use, AppPermissions.Roles.View }.Order(StringComparer.Ordinal),
-            list.GrantablePermissions);
+        Assert.Equal(new[]
+        {
+            AppPermissions.Assistant.History, AppPermissions.Assistant.PersonalKeys,
+            AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted,
+            AppPermissions.Assistant.Use, AppPermissions.Roles.View
+        }, list.GrantablePermissions);
         Assert.Collection(list.Roles,
             held =>
             {

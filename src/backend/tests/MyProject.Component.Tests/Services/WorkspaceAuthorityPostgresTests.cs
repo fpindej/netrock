@@ -19,6 +19,37 @@ public sealed class WorkspaceAuthorityPostgresTests
     private readonly Guid _b = Guid.NewGuid();
 
     [PostgresFact]
+    public async Task AssistantCapabilities_NeverCrossMembershipsOrGrantToolAccess()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await SeedAsync(database);
+        await using var writer = database.CreateContext();
+        await using var reader = database.CreateContext();
+        string[] local =
+        [
+            AppPermissions.Assistant.History, AppPermissions.Assistant.PersonalKeys,
+            AppPermissions.Assistant.Premium, AppPermissions.Assistant.Restricted
+        ];
+        foreach (var permission in local.Append(AppPermissions.Assistant.Tools).Append(AppPermissions.Assistant.Actions))
+        {
+            writer.Add(new WorkspaceRolePermission { TenantId = _b, RoleId = _role, Permission = permission });
+        }
+        await writer.SaveChangesAsync();
+
+        var a = await reader.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_a));
+        var b = await reader.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_b));
+        Assert.NotNull(a);
+        Assert.NotNull(b);
+        Assert.Equal(AppPermissions.Roles.View, Assert.Single(Grants(a)));
+        Assert.True(Grants(b).SetEquals(local.Append(AppPermissions.Assistant.Use)));
+        await writer.Set<WorkspaceRolePermission>().Where(p => p.TenantId == _b && p.Permission == AppPermissions.Assistant.Premium)
+            .ExecuteDeleteAsync();
+        var changed = await reader.ReadWorkspaceAuthorityAsync(_user, TenantScope.ForTenant(_b));
+        Assert.NotNull(changed);
+        Assert.DoesNotContain(AppPermissions.Assistant.Premium, Grants(changed));
+    }
+
+    [PostgresFact]
     public async Task WorkspaceGrants_UseBothKeysAndIgnoreGlobalAuthority()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();

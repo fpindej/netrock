@@ -35,7 +35,8 @@
 -- before COMMIT. It revokes every live refresh token, session and two-factor challenge and rotates the security stamp
 -- of every account that can sign in, so no credential issued before the cutover validates; that also voids those
 -- accounts' pending reset and verification links. It refuses when no eligible platform operator would remain to reissue
--- an expired offer. It never deletes or rewrites existing data, leaves assistant content and credentials intact, never touches files or jobs, and never creates roles or grants database privileges. Running it again
+-- an expired offer. It expires pending assistant action approvals and preserves conversations, provider credentials,
+-- files and jobs. It never creates database roles or grants database privileges. Running it again
 -- after a successful apply reports already_cut_over and changes nothing. Rollback is a restore of the backup taken
 -- just before apply: no build of this release starts on a database with an installation record.
 
@@ -159,7 +160,7 @@ DECLARE
     marker CONSTANT text := 'workspace-cutover v1';
     reference CONSTANT text := '^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,63}$';
     -- The workspace allowlist, RolePermissionPolicy.WorkspaceGrants. The verify script fails when they differ.
-    allowlist CONSTANT text[] := ARRAY['assistant.use', 'roles.view'];
+    allowlist CONSTANT text[] := ARRAY['assistant.history', 'assistant.personal_keys', 'assistant.premium', 'assistant.restricted', 'assistant.use', 'roles.view'];
     t CONSTANT timestamptz := pg_catalog.transaction_timestamp();
     apply_value CONSTANT text := pg_catalog.current_setting('workspace_cutover.apply');
     name_value CONSTANT text := pg_catalog.current_setting('workspace_cutover.workspace_name');
@@ -501,7 +502,7 @@ BEGIN
                           WHERE m."TenantId" = s.tenant_id AND m."UserId" = s.nominee AND NOT m."Suspended")
            OR (SELECT count(*) FROM auth."WorkspaceRoleAssignments" x WHERE x."TenantId" = s.tenant_id) <> expected_assignments
            OR EXISTS (SELECT 1 FROM auth."WorkspaceRolePermissions" p
-                      WHERE p."TenantId" = s.tenant_id AND NOT p."Permission" = ANY (ARRAY['assistant.use', 'roles.view']))
+                      WHERE p."TenantId" = s.tenant_id AND NOT p."Permission" = ANY (ARRAY['assistant.history', 'assistant.personal_keys', 'assistant.premium', 'assistant.restricted', 'assistant.use', 'roles.view']))
            OR (SELECT count(*) FROM auth."WorkspaceOwnerOffers" o
                WHERE o."TenantId" = s.tenant_id AND o."Id" = s.offer_id AND o."UserId" = s.nominee AND o."Kind" = 'FirstOwner'
                  AND o."ExpectedRevocationId" IS NOT DISTINCT FROM s.revocation AND o."ExpiresAt" = s.expires_at
