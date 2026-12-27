@@ -8,6 +8,16 @@ namespace MyProject.Application.Tenancy;
 public interface IWorkspaceProvisioning
 {
     /// <summary>
+    /// Read a page of operational metadata. Requires live operator authority. No members or grants are returned.
+    /// </summary>
+    /// <param name="pageNumber">One-based page number.</param>
+    /// <param name="pageSize">Entries per page, up to 100.</param>
+    /// <param name="cancellationToken">Request cancellation.</param>
+    /// <returns>Access outcome and, only on success, the requested page.</returns>
+    Task<(OwnerOfferOutcome Outcome, WorkspaceCatalog? Page)> ListAsync(int pageNumber, int pageSize,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Creates another workspace in the pending state, with a time-limited first owner offer to a verified account.
     /// Requires explicitly enabled multiple workspaces. The server generates the workspace and offer identifiers.
     /// </summary>
@@ -108,3 +118,9 @@ public enum OwnerOfferOutcome
     /// <summary>A lock wait reached the limit before any commit was attempted. Nothing changed.</summary>
     Busy
 }
+
+/// <summary>Operational metadata for one page in the platform directory.</summary>
+public sealed record WorkspaceCatalog(bool Multiple, int TotalCount, IReadOnlyList<WorkspaceCatalogEntry> Items);
+
+/// <summary>A workspace and its pending decision, including expired offers which a replacement must name.</summary>
+public sealed record WorkspaceCatalogEntry(Guid Id, string Name, string Status, Guid? OfferId, DateTime? OfferExpiresAt);

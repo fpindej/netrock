@@ -70,6 +70,44 @@ public sealed class WorkspaceProvisioningPostgresTests
     }
 
     [PostgresFact]
+    public async Task Directory_OnlyTheVerifiedOperatorSeesPendingDecisions_WithoutJoining()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        var service = Service(db);
+        var created = await service.CreatePendingWorkspaceAsync("Default", _nominee);
+        var first = await service.ListAsync(1, 1);
+        var second = await service.ListAsync(2, 1);
+        Assert.Equal(OwnerOfferOutcome.Success, first.Outcome);
+        Assert.True(first.Page!.Multiple);
+        Assert.Equal(2, first.Page.TotalCount);
+        var rows = new[] { Assert.Single(first.Page.Items), Assert.Single(second.Page!.Items) };
+        Assert.Equal(rows.OrderBy(r => r.Id), rows);
+        var pending = Assert.Single(rows, r => r.Id == created.TenantId);
+        Assert.Equal("Pending", pending.Status);
+        Assert.Equal(created.OfferId, pending.OfferId);
+        Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddHours(72), pending.OfferExpiresAt);
+        Assert.Null(Assert.Single(rows, r => r.Id == _default).OfferId);
+        Assert.Empty((await service.ListAsync(int.MaxValue, 100)).Page!.Items);
+        Assert.Empty(await db.Set<Workspace>().ToListAsync());
+        Assert.Empty(await db.Set<WorkspaceOwnerOffer>().ToListAsync());
+
+        await ExecuteAsync(database, """UPDATE auth."WorkspaceInstallation" SET "Multiple" = false""");
+        var single = await service.ListAsync(1, 10);
+        Assert.False(single.Page!.Multiple);
+        Assert.Equal(1, single.Page.TotalCount);
+        Assert.Equal(_default, Assert.Single(single.Page.Items).Id);
+
+        await using var admin = Admin(database);
+        await admin.UserRoles.Where(r => r.UserId == _operator).ExecuteDeleteAsync();
+        var demoted = await service.ListAsync(1, 10);
+        Assert.Equal(OwnerOfferOutcome.Forbidden, demoted.Outcome);
+        Assert.Null(demoted.Page);
+        await admin.Set<UserSession>().ExecuteUpdateAsync(setters => setters.SetProperty(s => s.RevokedAt, _clock.GetUtcNow().UtcDateTime));
+        Assert.Equal(OwnerOfferOutcome.Unauthenticated, (await service.ListAsync(1, 10)).Outcome);
+    }
+
+    [PostgresFact]
     public async Task Create_EligibleOperator_CreatesPendingWorkspaceAndOfferWithoutAnyAccess()
     {
         await using var database = await SeedAsync();

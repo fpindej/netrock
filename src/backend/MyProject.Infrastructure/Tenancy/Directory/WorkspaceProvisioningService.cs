@@ -44,6 +44,59 @@ internal sealed class WorkspaceProvisioningService(
     internal static readonly TimeSpan OfferLifetime = TimeSpan.FromHours(72);
 
     /// <inheritdoc />
+    public async Task<(OwnerOfferOutcome Outcome, WorkspaceCatalog? Page)> ListAsync(int pageNumber, int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageNumber, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(pageSize, 100);
+        if (http.HttpContext?.Features.Get<ValidatedSession>() is not { } caller)
+        {
+            return (OwnerOfferOutcome.Unauthenticated, null);
+        }
+
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(ReadAsync, cancellationToken);
+
+        async Task<(OwnerOfferOutcome, WorkspaceCatalog?)> ReadAsync(CancellationToken ct)
+        {
+            // Validate authority and read metadata in one snapshot. Bind no directory at all for denied requests.
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+            await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", ct);
+            if (!await db.IsSessionCurrentAsync(caller, timeProvider, ct))
+            {
+                return (OwnerOfferOutcome.Unauthenticated, null);
+            }
+            if (!await operators.IsEligibleOperatorAsync(caller.UserId, ct))
+            {
+                return (OwnerOfferOutcome.Forbidden, null);
+            }
+            var installation = await db.Set<WorkspaceInstallation>().AsNoTracking().SingleOrDefaultAsync(ct);
+            if (installation is null)
+            {
+                return (OwnerOfferOutcome.Unavailable, null);
+            }
+
+            await DirectoryTransaction.BindPlatformReadAsync(db, caller.UserId, ct);
+            var workspaces = db.Set<Workspace>().AsNoTracking();
+            if (!installation.Multiple)
+            {
+                workspaces = workspaces.Where(w => w.Id == installation.DefaultWorkspaceId);
+            }
+            var total = await workspaces.CountAsync(ct);
+            var offset = (long)(pageNumber - 1) * pageSize;
+            var page = workspaces.OrderBy(w => w.Name).ThenBy(w => w.Id).Skip((int)Math.Min(offset, total)).Take(pageSize);
+            var items = await (from w in page
+                               join offer in db.Set<WorkspaceOwnerOffer>() on w.Id equals offer.TenantId into offers
+                               from o in offers.DefaultIfEmpty()
+                               orderby w.Name, w.Id
+                               select new WorkspaceCatalogEntry(w.Id, w.Name, w.Status.ToString(),
+                                   (Guid?)o.Id, (DateTime?)o.ExpiresAt)).ToListAsync(ct);
+            await transaction.CommitAsync(ct);
+            return (OwnerOfferOutcome.Success, new WorkspaceCatalog(installation.Multiple, total, items));
+        }
+    }
+
+    /// <inheritdoc />
     public Task<OwnerOfferResult> CreatePendingWorkspaceAsync(string name, Guid nomineeUserId,
         CancellationToken cancellationToken = default)
     {
