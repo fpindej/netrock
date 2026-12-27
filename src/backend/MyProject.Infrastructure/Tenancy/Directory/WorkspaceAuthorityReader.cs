@@ -40,9 +40,7 @@ internal static class WorkspaceAuthorityReader
             // Account visibility alone can expose an owner flag without any of the workspace grants.
             if (db.Database.CurrentTransaction is not null)
             {
-                return await DirectoryTransaction.MatchesWorkspaceAsync(db, tenantId, cancellationToken)
-                    ? await LoadAsync(db, userId, tenantId, cancellationToken)
-                    : null;
+                return await db.ReadBoundWorkspaceAuthorityAsync(userId, tenantId, cancellationToken);
             }
 
             return await db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
@@ -53,6 +51,22 @@ internal static class WorkspaceAuthorityReader
                 await transaction.CommitAsync(ct);
                 return authority;
             }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Reads the same authority inside a write transaction that the caller has already bound to
+        /// <paramref name="tenantId"/>, after acquiring its locks. Any other transaction state yields null.
+        /// </summary>
+        /// <param name="userId">Account established by authentication.</param>
+        /// <param name="tenantId">The workspace the caller's transaction is bound to.</param>
+        /// <param name="cancellationToken">Cancellation for the database read.</param>
+        /// <returns>Current workspace authority, or null when access is denied.</returns>
+        internal async Task<WorkspaceAuthority?> ReadBoundWorkspaceAuthorityAsync(Guid userId, Guid tenantId,
+            CancellationToken cancellationToken)
+        {
+            return userId != Guid.Empty && await DirectoryTransaction.MatchesWorkspaceAsync(db, tenantId, cancellationToken)
+                ? await LoadAsync(db, userId, tenantId, cancellationToken)
+                : null;
         }
     }
 

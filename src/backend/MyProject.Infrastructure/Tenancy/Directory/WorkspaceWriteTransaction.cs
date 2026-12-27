@@ -1,0 +1,158 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Cryptography;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
+using MyProject.Infrastructure.Persistence;
+
+namespace MyProject.Infrastructure.Tenancy.Directory;
+
+/// <summary>
+/// The commit of a workspace write failed with an unknown outcome. It may have committed, so the write is never
+/// repeated: the caller must report a server error and let the person check the result.
+/// </summary>
+internal sealed class WorkspaceWriteOutcomeUnknownException(Exception innerException)
+    : Exception("The workspace write may or may not have committed.", innerException);
+
+/// <summary>
+/// Runs one member write in its own workspace-scoped transaction. Each attempt of the retrying execution strategy
+/// begins a fresh READ COMMITTED transaction, binds the workspace, bounds every lock wait and takes, in this order:
+/// the actor's account (<c>FOR KEY SHARE</c>, which conflicts only with the <c>FOR UPDATE</c> of an administrative
+/// lock or deletion), the actor's session (<c>FOR SHARE</c>, which holds off revocation), the workspace
+/// (<c>FOR NO KEY UPDATE</c>, which holds off status changes and other workspace writes) and the admitted membership
+/// (<c>FOR SHARE</c>, which holds off demotion, suspension and removal). There is no global gate.
+/// <para>
+/// The lock statements decide nothing. After the last wait, separate statements read the session and stamp
+/// and then the workspace authority, each from a snapshot that includes everything committed while the attempt waited.
+/// A stamp change or email change on the account is a non-key update that the key-share lock does not block,
+/// so such a change committed after that re-read and before the commit is ordered after this write.
+/// </para>
+/// <para>
+/// The workspace lock is exclusive, which suits writes to the workspace row itself. Add a shared mode only with the
+/// first write that needs one.
+/// </para>
+/// </summary>
+internal static class WorkspaceWriteTransaction
+{
+    /// <summary>How long any single lock wait of an attempt may last before it fails as <see cref="WorkspaceWriteOutcome.Busy"/>.</summary>
+    internal const int LockTimeoutMilliseconds = 5000;
+
+    private static readonly string LockTimeoutSql = "SET LOCAL lock_timeout = " + LockTimeoutMilliseconds;
+
+    /// <param name="db">A unit of work without an open transaction.</param>
+    extension(MyProjectDbContext db)
+    {
+        /// <summary>
+        /// Locks, revalidates the session and authority, applies <paramref name="write"/> and commits, on every attempt.
+        /// </summary>
+        /// <param name="tenantId">The routed workspace, never a value from a request body.</param>
+        /// <param name="membershipId">The membership admitted for this request. A rejoined membership never matches.</param>
+        /// <param name="session">The current request's validated session.</param>
+        /// <param name="timeProvider">Clock for session expiry, read after every wait.</param>
+        /// <param name="isAllowed">The operation's rule, applied to the current authority of the exact membership.</param>
+        /// <param name="write">
+        /// Applies the change with set-based statements that the attempt's transaction covers. Returns <c>false</c> when
+        /// the target no longer exists. Must not call <c>SaveChanges</c> or start a transaction.
+        /// </param>
+        /// <param name="cancellationToken">Cancels waits before the commit. The commit itself is not cancellable.</param>
+        /// <returns>The outcome of the single committed or rejected attempt.</returns>
+        /// <exception cref="WorkspaceWriteOutcomeUnknownException">The commit failed and may have succeeded.</exception>
+        public async Task<WorkspaceWriteOutcome> ExecuteWorkspaceWriteAsync(Guid tenantId, Guid membershipId,
+            ValidatedSession session, TimeProvider timeProvider, Func<WorkspaceAuthority, bool> isAllowed,
+            Func<CancellationToken, Task<bool>> write, CancellationToken cancellationToken)
+        {
+            if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null)
+            {
+                throw new InvalidOperationException("A workspace write needs a relational database and its own transaction.");
+            }
+
+            if (tenantId == Guid.Empty || membershipId == Guid.Empty || session.UserId == Guid.Empty
+                || session.SessionId == Guid.Empty)
+            {
+                return WorkspaceWriteOutcome.Missing;
+            }
+
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+            {
+                try
+                {
+                    return await AttemptAsync(ct);
+                }
+                catch (Exception exception) when (PlatformOperatorGuard.IsLockTimeout(exception))
+                {
+                    // The attempt rolled back before any commit, so the caller may repeat the request.
+                    return WorkspaceWriteOutcome.Busy;
+                }
+            }, cancellationToken);
+
+            async Task<WorkspaceWriteOutcome> AttemptAsync(CancellationToken ct)
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, ct);
+                await db.Database.ExecuteSqlRawAsync(LockTimeoutSql, ct);
+
+                await db.Database.ExecuteSqlAsync(
+                    $"""SELECT 1 FROM auth."Users" WHERE "Id" = {session.UserId} FOR KEY SHARE""", ct);
+                await db.Database.ExecuteSqlAsync(
+                    $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {session.SessionId} FOR SHARE""", ct);
+                await db.Database.ExecuteSqlAsync(
+                    $"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""", ct);
+                await db.Database.ExecuteSqlAsync($"""
+                    SELECT 1 FROM auth."WorkspaceMemberships" WHERE "TenantId" = {tenantId} AND "Id" = {membershipId}
+                    FOR SHARE
+                    """, ct);
+
+                if (!await IsSessionCurrentAsync(ct))
+                {
+                    return WorkspaceWriteOutcome.Missing;
+                }
+
+                var authority = await db.ReadBoundWorkspaceAuthorityAsync(session.UserId, tenantId, ct);
+                if (authority is null || authority.TenantId != tenantId || authority.UserId != session.UserId)
+                {
+                    return WorkspaceWriteOutcome.Missing;
+                }
+
+                if (authority.MembershipId != membershipId || !isAllowed(authority))
+                {
+                    return WorkspaceWriteOutcome.Forbidden;
+                }
+
+                if (!await write(ct))
+                {
+                    return WorkspaceWriteOutcome.Missing;
+                }
+
+                try
+                {
+                    await transaction.CommitAsync(CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    // Not transient by type, so the execution strategy never repeats a write that may have committed.
+                    throw new WorkspaceWriteOutcomeUnknownException(exception);
+                }
+
+                return WorkspaceWriteOutcome.Success;
+            }
+
+            // Mirrors request session validation. Projected scalars, so nothing tracked can mask a committed revocation.
+            async Task<bool> IsSessionCurrentAsync(CancellationToken ct)
+            {
+                var binding = await (
+                    from s in db.Set<UserSession>()
+                    join u in db.Users on s.UserId equals u.Id
+                    where s.Id == session.SessionId && s.UserId == session.UserId && s.RevokedAt == null
+                        && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)
+                    select new { s.ExpiresAt, u.SecurityStamp })
+                    .SingleOrDefaultAsync(ct);
+
+                return binding is { SecurityStamp.Length: > 0 }
+                    && binding.ExpiresAt > timeProvider.GetUtcNow().UtcDateTime
+                    && string.Equals(session.SecurityStampHash, HashHelper.Sha256(binding.SecurityStamp),
+                        StringComparison.Ordinal);
+            }
+        }
+    }
+}

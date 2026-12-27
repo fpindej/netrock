@@ -1,5 +1,6 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
@@ -30,7 +31,7 @@ internal sealed class WorkspaceDirectoryConfiguration :
         });
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
-        builder.Property(x => x.Name).HasMaxLength(128);
+        builder.Property(x => x.Name).HasMaxLength(WorkspaceName.MaxLength);
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(16)
             .HasComment("Workspace lifecycle: Pending, Active or Suspended.").IsConcurrencyToken();
     }
