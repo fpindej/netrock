@@ -18,6 +18,7 @@ using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
@@ -40,7 +41,8 @@ internal class ExternalAuthService(
     IEnumerable<IExternalAuthProvider> providers,
     IProviderConfigService providerConfigService,
     ILogger<ExternalAuthService> logger,
-    MyProjectDbContext dbContext) : IExternalAuthService
+    MyProjectDbContext dbContext,
+    IRoleAuthorityResolver roleAuthorityResolver) : IExternalAuthService
 {
     private readonly ExternalAuthOptions _externalOptions = externalAuthOptions.Value;
 
@@ -472,6 +474,20 @@ internal class ExternalAuthService(
                     ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation);
             }
 
+            // A matching email must not become a sign-in method for an account protected by local two-factor
+            // authentication or holding platform authority: its owner links the provider in Settings while signed
+            // in. Checked before the lockout, so the answer is the same generic one whether or not the account is
+            // locked, and it matches the unverified-email answer, so it does not reveal why the link was refused.
+            if (await RequiresSignedInLinkAsync(existingUser, cancellationToken))
+            {
+                await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: existingUser.Id,
+                    metadata: JsonSerializer.Serialize(new { provider, reason = SignedInLinkRequiredReason }),
+                    ct: CancellationToken.None);
+
+                return Result<ExternalCallbackOutput>.Failure(
+                    ErrorMessages.ExternalAuth.EmailNotVerified, ErrorType.Validation);
+            }
+
             if (await dbContext.IsSignInBlockedAsync(userManager, existingUser))
             {
                 await auditService.LogAsync(AuditActions.ExternalLoginFailure, userId: existingUser.Id,
@@ -519,6 +535,37 @@ internal class ExternalAuthService(
 
         // Create new user
         return await CreateUserFromExternalAsync(provider, externalUser, useCookies, cancellationToken);
+    }
+
+    /// <summary>
+    /// Audit reason for an external sign-in refused because the account matched by email may only gain a provider
+    /// link from Settings while signed in.
+    /// </summary>
+    internal const string SignedInLinkRequiredReason = "signed_in_link_required";
+
+    /// <summary>
+    /// Whether an existing account may only gain a provider link from Settings while signed in, never by an
+    /// email match: it has local two-factor authentication enabled or holds any platform-scope role, the
+    /// operator role and delegated platform roles alike (<see cref="IRoleAuthorityResolver.ResolvePlatformAsync"/>).
+    /// Any platform-scope role counts, even one without permissions today, because a later grant to that role
+    /// would reach the account through the link.
+    /// </summary>
+    /// <remarks>
+    /// Read after the account itself. The link is saved by <see cref="UserManager{TUser}.AddLoginAsync"/>, which
+    /// updates the account row keyed on the concurrency stamp loaded with it. Enabling two-factor authentication,
+    /// assigning a role and changing a held role's permissions all rotate that stamp, so a change committed after
+    /// the account was read fails the link instead of slipping past this check. A change that commits after the
+    /// link behaves like one made to an account that was already linked.
+    /// </remarks>
+    private async Task<bool> RequiresSignedInLinkAsync(ApplicationUser user, CancellationToken cancellationToken)
+    {
+        if (user.TwoFactorEnabled)
+        {
+            return true;
+        }
+
+        var authority = await roleAuthorityResolver.ResolvePlatformAsync(user.Id, cancellationToken);
+        return authority.RoleIds.Count > 0;
     }
 
     private async Task<Result<ExternalCallbackOutput>> CreateUserFromExternalAsync(

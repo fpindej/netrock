@@ -695,7 +695,8 @@ public sealed class InitialWorkspaceMembershipPostgresTests
             [provider],
             providerConfig,
             Substitute.For<ILogger<ExternalAuthService>>(),
-            db);
+            db,
+            new RoleAuthorityResolver(db));
         return await service.HandleCallbackAsync(new ExternalCallbackInput("code", plainToken), useCookies: false,
             CancellationToken.None);
     }
