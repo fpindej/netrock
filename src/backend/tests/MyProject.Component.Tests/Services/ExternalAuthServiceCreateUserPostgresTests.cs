@@ -15,6 +15,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 
@@ -187,7 +188,8 @@ public class ExternalAuthServiceCreateUserPostgresTests
             [provider],
             providerConfigService,
             Substitute.For<ILogger<ExternalAuthService>>(),
-            context);
+            context,
+            new RoleAuthorityResolver(context));
     }
 
     private async Task AssertNothingCreatedAsync(IdentityPostgresDatabase database)

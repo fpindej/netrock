@@ -33,6 +33,9 @@ public interface IExternalAuthService
     /// The caller must be exactly who created the state: a link request can only be completed while authenticated
     /// as the user who started it, and a sign-in only while unauthenticated. The state cookie does not replace
     /// authentication, so cookie clients should refresh an expired session before the callback.
+    /// An anonymous state never auto-links by email to an account with two-factor authentication enabled or holding
+    /// a platform-scope role; that owner links the provider while signed in. A login that is already linked keeps
+    /// signing in by its provider key.
     /// </remarks>
     /// <param name="input">The callback input containing the authorization code and state token.</param>
     /// <param name="useCookies">Whether to require the state cookie set by the challenge and set authentication cookies.</param>

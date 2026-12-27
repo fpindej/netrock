@@ -141,7 +141,7 @@ sequenceDiagram
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.
 - Admins with `users.manage_2fa` can disable 2FA for a locked-out user; this revokes the user's sessions and emails them.
-- OAuth logins skip 2FA: the provider already authenticated the user.
+- OAuth logins skip 2FA: the provider already authenticated the user. A new provider link to a 2FA account requires its owner to be signed in, never an email match. Once a provider is linked, its sign-ins rely on the provider account's own MFA (see [OAuth flow](#oauth-flow), existing links).
 
 ## External Login (OAuth)
 
@@ -332,11 +332,13 @@ sequenceDiagram
         A-->>F: linked (no new tokens)
     else provider email unverified
         A-->>F: rejected (before any email lookup)
+    else email matches, unverified locally
+        A-->>F: rejected
+    else email matches, account has 2FA or a platform role
+        A-->>F: rejected (link in Settings while signed in)
     else email matches, verified locally
         A->>DB: auto-link provider
         A-->>F: tokens (sign in, unless locked)
-    else email matches, unverified locally
-        A-->>F: rejected
     else no user with that email
         A->>DB: create user (email confirmed), link provider
         A-->>F: tokens (sign in)
@@ -349,6 +351,8 @@ sequenceDiagram
 - **API clients.** Cookie clients pass `useCookies=true` to both the challenge and the callback, and refresh an expired session before the callback. Clients that do not use cookies send the bearer token on the callback to link, and must verify themselves that the returned state is the one they started.
 - **Unverified provider email** is rejected with `external_auth_email_not_verified` before the account lookup, so the answer is the same whether or not an account exists, and it never creates an account (nobody can claim an email they have not proven). An already linked login signs in by its provider key alone and never looks at the email, so it keeps working when the provider reports the email unverified.
 - **Auto-link** also requires a verified local email; otherwise the sign-in is rejected and no duplicate account is created.
+- **Protected accounts never auto-link.** An account with two-factor authentication enabled, or holding any platform-scope role (the operator role or a delegated platform role, with or without permissions), is never linked or signed in by an email match. The callback answers `external_auth_email_not_verified`, the same answer as an unverified email and given whether or not the account is locked, so it does not reveal why. Nothing is linked, no invitation is accepted and no tokens are issued; the attempt is audited as `ExternalLoginFailure` with reason `signed_in_link_required`. The owner signs in another way and links the provider in Settings. An administrator-invited account given a platform role before it was activated uses its set-password link instead. The check reads the account first, and the link save is keyed on the account's concurrency stamp, which enabling 2FA, assigning a role and changing a held role's permissions all rotate, so a change that commits in between fails the link.
+- **Existing links stay trusted.** A provider login that is already linked keeps signing in by its provider key, even after the account later enables 2FA or gains a platform role, and including links made by auto-link before this rule existed. Such a sign-in does not ask for the local second factor, so the provider account's own MFA is what protects it. Review a privileged user's connected accounts and unlink any that should not sign in this way. Workspace roles and tenant-scope roles do not block auto-link.
 - **Provider-verified** means a per-response signal from the provider, such as an `email_verified` claim. Microsoft counts only when the ID token carries the optional claims `email` and `xms_edov` (email domain owner verified) and `xms_edov` is true, because any Entra tenant admin can set a user's mail to someone else's address (the "nOAuth" pattern); add both claims under Token configuration in the app registration. Microsoft may not issue `xms_edov` for personal Microsoft accounts, so those may never auto-link or create an account. Facebook gives no such signal, so it never auto-links or creates an account: link it in Settings while signed in, then it signs in by provider key. A new account is created only from a provider-verified email and starts confirmed.
 - **Linking while signed in.** The provider is linked to your account and no new tokens are issued. If that provider login is already linked to a different user, it is rejected.
 - **Credentials** are encrypted with AES-256-GCM using a configurable key and cached decrypted in memory for 5 minutes per provider. Only the enabled flag, client ID and secret are editable; scopes and endpoints are fixed in code.

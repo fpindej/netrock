@@ -13,6 +13,7 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Component.Tests.Services.ExternalProviders;
 using MyProject.Infrastructure.Cryptography;
@@ -20,6 +21,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Features.Authentication.Services.ExternalProviders;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 
@@ -90,7 +92,8 @@ public class ExternalAuthServiceTests : IDisposable
         [provider],
         _providerConfigService,
         Substitute.For<ILogger<ExternalAuthService>>(),
-        dbContext ?? _dbContext);
+        dbContext ?? _dbContext,
+        new RoleAuthorityResolver(dbContext ?? _dbContext));
 
     public void Dispose()
     {
@@ -244,9 +247,11 @@ public class ExternalAuthServiceTests : IDisposable
     [InlineData("provider_email_not_verified")]
     [InlineData("email_not_verified")]
     [InlineData("account_locked")]
+    [InlineData(ExternalAuthService.SignedInLinkRequiredReason)]
     public async Task Callback_Rejected_AuditsWithoutTheRequestToken(string reason)
     {
         var user = CreateTestUser(emailConfirmed: reason != "email_not_verified");
+        user.TwoFactorEnabled = reason == ExternalAuthService.SignedInLinkRequiredReason;
         _userManager.FindByEmailAsync(user.Email!).Returns(user);
         _userManager.IsLockedOutAsync(user).Returns(reason == "account_locked");
         using var request = new CancellationTokenSource();
@@ -834,6 +839,130 @@ public class ExternalAuthServiceTests : IDisposable
         await _sut.HandleCallbackAsync(input, false, CancellationToken.None);
 
         await _hybridCache.Received(1).RemoveAsync(CacheKeys.User(user.Id), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
+    // ────────── HandleCallbackAsync - Accounts That Require a Signed-In Link ──────────
+
+    #region SignedInLinkRequired
+
+    public enum ProtectedAccount
+    {
+        TwoFactor,
+        Operator,
+        DelegatedPlatformRole,
+        PlatformRoleWithoutPermissions
+    }
+
+    private ApplicationUser CreateProtectedUser(ProtectedAccount protection)
+    {
+        var user = CreateTestUser(email: "protected@example.com", emailConfirmed: true);
+        switch (protection)
+        {
+            case ProtectedAccount.TwoFactor:
+                user.TwoFactorEnabled = true;
+                break;
+            case ProtectedAccount.Operator:
+                TestRoles.SeedAssigned(_dbContext, user.Id, AppRoles.Superuser);
+                break;
+            case ProtectedAccount.DelegatedPlatformRole:
+                TestRoles.SeedPlatformAssigned(_dbContext, user.Id, "Support", AppPermissions.PlatformUsers.View);
+                break;
+            case ProtectedAccount.PlatformRoleWithoutPermissions:
+                TestRoles.SeedPlatformAssigned(_dbContext, user.Id, "Empty");
+                break;
+        }
+
+        return user;
+    }
+
+    [Theory]
+    [InlineData(ProtectedAccount.TwoFactor, false)]
+    [InlineData(ProtectedAccount.Operator, false)]
+    [InlineData(ProtectedAccount.DelegatedPlatformRole, false)]
+    [InlineData(ProtectedAccount.PlatformRoleWithoutPermissions, false)]
+    [InlineData(ProtectedAccount.TwoFactor, true)]
+    [InlineData(ProtectedAccount.Operator, true)]
+    public async Task HandleCallback_Unauthenticated_ProtectedAccountMatchedByEmail_IsNotLinkedOrSignedIn(
+        ProtectedAccount protection, bool locked)
+    {
+        var user = CreateProtectedUser(protection);
+        var invitedAt = DateTime.UnixEpoch;
+        user.InvitedAt = invitedAt;
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.IsLockedOutAsync(user).Returns(locked);
+        _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>())
+            .Returns(IdentityResult.Success);
+
+        var result = await RunCallbackAsync(user.Email!, CancellationToken.None);
+
+        // The same generic answer as an unverified email, whether or not the account is locked
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorMessages.ExternalAuth.EmailNotVerified, result.Error);
+        Assert.Equal(ErrorType.Validation, result.ErrorType);
+        Assert.Equal(invitedAt, user.InvitedAt);
+        Assert.Empty(_dbContext.Set<IdentityUserLogin<Guid>>());
+        await _userManager.DidNotReceive().AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>());
+        await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>());
+        await _tokenSessionService.DidNotReceive().GenerateTokensAsync(
+            Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>());
+        await _hybridCache.DidNotReceive().RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _auditService.Received(1).LogAsync(AuditActions.ExternalLoginFailure, user.Id, Arg.Any<string?>(),
+            Arg.Any<Guid?>(), Arg.Is<string?>(m => m!.Contains(ExternalAuthService.SignedInLinkRequiredReason)),
+            CancellationToken.None);
+        await _auditService.DidNotReceive().LogAsync(AuditActions.ExternalAccountLinked, Arg.Any<Guid?>(),
+            Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleCallback_Unauthenticated_TenantRoleHolderMatchedByEmail_StillAutoLinks()
+    {
+        var user = CreateTestUser(emailConfirmed: true);
+        TestRoles.SeedAssigned(_dbContext, user.Id, AppRoles.Admin, AppPermissions.Users.Manage);
+        _userManager.FindByEmailAsync(user.Email!).Returns(user);
+        _userManager.AddLoginAsync(user, Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
+
+        var result = await RunCallbackAsync(user.Email!, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value.Tokens);
+        await _userManager.Received(1).AddLoginAsync(user, Arg.Any<UserLoginInfo>());
+    }
+
+    [Theory]
+    [InlineData(ProtectedAccount.TwoFactor)]
+    [InlineData(ProtectedAccount.Operator)]
+    [InlineData(ProtectedAccount.DelegatedPlatformRole)]
+    public async Task HandleCallback_ExistingLink_ProtectedAccount_SignsInByProviderKey(ProtectedAccount protection)
+    {
+        var user = CreateProtectedUser(protection);
+        SeedUserLogin(user, "Google", "google-key");
+
+        var result = await RunCallbackAsync(user.Email!, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Value.IsLinkOnly);
+        await AssertTokensIssued(user);
+        await _userManager.DidNotReceive().FindByEmailAsync(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData(ProtectedAccount.TwoFactor)]
+    [InlineData(ProtectedAccount.Operator)]
+    [InlineData(ProtectedAccount.DelegatedPlatformRole)]
+    public async Task HandleCallback_Authenticated_ProtectedAccount_LinksFromSettings(ProtectedAccount protection)
+    {
+        var user = CreateProtectedUser(protection);
+        _userManager.FindByIdAsync(user.Id.ToString()).Returns(user);
+        _userManager.AddLoginAsync(user, Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
+
+        var result = await RunCallbackAsync(user.Email!, CancellationToken.None, signedInUserId: user.Id);
+
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value.IsLinkOnly);
+        Assert.Null(result.Value.Tokens);
+        await _userManager.Received(1).AddLoginAsync(user, Arg.Any<UserLoginInfo>());
     }
 
     #endregion
