@@ -32,6 +32,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<WorkspaceAdmission>();
             services.AddScoped<IWorkspaceSettings, WorkspaceRenameService>();
             services.AddScoped<IWorkspaceProvisioning, WorkspaceProvisioningService>();
+            services.AddScoped<IWorkspaceOwnershipTransfer, WorkspaceOwnershipTransferService>();
             services.AddScoped<IWorkspaceInvitations, WorkspaceInvitationService>();
             services.AddScoped<IWorkspaceMembers, WorkspaceMemberService>();
             services.AddScoped<IWorkspaceRoles, WorkspaceRoleService>();

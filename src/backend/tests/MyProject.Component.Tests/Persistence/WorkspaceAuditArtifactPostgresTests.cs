@@ -89,9 +89,11 @@ public sealed class WorkspaceAuditArtifactPostgresTests
         await ExecuteAsync(database, $"CREATE POLICY narrow ON {Table} AS RESTRICTIVE USING (false)");
         await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
 
-        await ExecuteAsync(database, $"DROP TABLE {Table}");
+        // CASCADE drops only the owner transfer foreign key that references the receipts.
+        await ExecuteAsync(database, $"DROP TABLE {Table} CASCADE");
         var error = await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
-        Assert.Equal(PostgresErrorCodes.UndefinedTable, error.SqlState);
+        Assert.Equal(PostgresErrorCodes.RaiseException, error.SqlState);
+        Assert.Contains("owner offer safeguards", error.MessageText);
     }
 
     [PostgresFact]

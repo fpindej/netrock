@@ -31,7 +31,8 @@ public interface IWorkspaceProvisioning
     /// <summary>
     /// Issues or reissues the single owner offer of an existing workspace. A pending workspace gets a first owner
     /// offer. An active or suspended workspace gets a recovery offer, and only while it has no recoverable owner.
-    /// The workspace status is never changed.
+    /// The workspace status is never changed. An owner's pending transfer is never shown to or named by the operator: it
+    /// counts as no offer and is replaced only by a recovery offer, because no owner can accept or withdraw it then.
     /// </summary>
     /// <param name="tenantId">The workspace, chosen by the operator.</param>
     /// <param name="nomineeUserId">The verified account that must accept. Never the caller.</param>
@@ -41,7 +42,10 @@ public interface IWorkspaceProvisioning
     Task<OwnerOfferResult> IssueOwnerOfferAsync(Guid tenantId, Guid nomineeUserId, ExpectedOwnerOffer expected,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Withdraws the exact owner offer the operator last saw, expired or not.</summary>
+    /// <summary>
+    /// Withdraws the exact owner offer the operator last saw, expired or not. Never an owner's transfer, which is a
+    /// conflict.
+    /// </summary>
     /// <param name="tenantId">The workspace, chosen by the operator.</param>
     /// <param name="offerId">The offer to withdraw. A replaced or accepted offer is a conflict.</param>
     /// <param name="cancellationToken">Cancels work before the commit. The commit itself is not cancellable.</param>

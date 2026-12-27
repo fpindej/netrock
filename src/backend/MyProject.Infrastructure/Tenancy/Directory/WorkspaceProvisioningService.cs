@@ -147,15 +147,17 @@ internal sealed class WorkspaceProvisioningService(
                 return new OwnerOfferResult(OwnerOfferOutcome.Missing);
             }
 
-            var offer = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().Where(o => o.TenantId == tenantId)
-                .Select(o => new { o.Id, o.UserId }).SingleOrDefaultAsync(ct);
-            var current = offer?.Id;
-            if (current != expected.OfferId)
+            if (await WorkspaceAuthorityReader.RecoverableOwners(db).AnyAsync(m => m.TenantId == tenantId, ct))
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
             }
 
-            if (await WorkspaceAuthorityReader.RecoverableOwners(db).AnyAsync(m => m.TenantId == tenantId, ct))
+            // Now frozen, so an owner's pending transfer can never be accepted. Recovery replaces it without the
+            // operator naming or recording a workspace decision the platform directory does not show.
+            var offer = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().Where(o => o.TenantId == tenantId)
+                .Select(o => new { o.Id, o.UserId, o.Kind }).SingleOrDefaultAsync(ct);
+            var current = offer is { Kind: OwnerOfferKind.Transfer } ? null : offer?.Id;
+            if (current != expected.OfferId)
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
             }
@@ -167,12 +169,12 @@ internal sealed class WorkspaceProvisioningService(
                 return new OwnerOfferResult(OwnerOfferOutcome.NomineeIneligible);
             }
 
-            if (current is { } replaced && await RemoveOfferAsync(tenantId, replaced, ct) is false)
+            if (offer is { } replaced && await RemoveOfferAsync(tenantId, replaced.Id, ct) is false)
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
             }
 
-            if (offer is not null && offer.UserId != nomineeUserId)
+            if (offer is { Kind: not OwnerOfferKind.Transfer } && offer.UserId != nomineeUserId)
             {
                 db.AuditEvents.Add(Audit(Guid.NewGuid(), AuditActions.AdminCancelWorkspaceOwnerOffer, caller.UserId,
                     offer.UserId, Metadata(tenantId, "offerId", offer.Id)));
@@ -200,9 +202,11 @@ internal sealed class WorkspaceProvisioningService(
                 return new OwnerOfferResult(OwnerOfferOutcome.Missing);
             }
 
+            // An owner's transfer is a workspace decision. Only its owner withdraws it, and only recovery replaces it.
             var offer = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().Where(o => o.TenantId == tenantId)
-                .Select(o => new { o.Id, o.UserId }).SingleOrDefaultAsync(ct);
-            if (offer is null || offer.Id != offerId || !await RemoveOfferAsync(tenantId, offerId, ct))
+                .Select(o => new { o.Id, o.UserId, o.Kind }).SingleOrDefaultAsync(ct);
+            if (offer is null || offer.Id != offerId || offer.Kind == OwnerOfferKind.Transfer
+                || !await RemoveOfferAsync(tenantId, offerId, ct))
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
             }

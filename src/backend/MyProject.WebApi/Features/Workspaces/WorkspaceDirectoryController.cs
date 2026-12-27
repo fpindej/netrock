@@ -42,7 +42,7 @@ public sealed class WorkspaceDirectoryController(IWorkspaceDirectory directory) 
     public async Task<ActionResult<OwnershipOfferResponse[]>> ListMyOwnerOffers(CancellationToken cancellationToken)
     {
         var results = await directory.ListOwnerOffersAsync(cancellationToken);
-        return Ok(results.Select(o => new OwnershipOfferResponse(o.Id, o.TenantId, o.Name, o.IsRecovery, o.ExpiresAt)).ToArray());
+        return Ok(results.Select(o => new OwnershipOfferResponse(o.Id, o.TenantId, o.Name, o.IsRecovery, o.ExpiresAt, o.IsTransfer)).ToArray());
     }
 
     /// <summary>Accepts one ownership nomination for the signed-in account.</summary>

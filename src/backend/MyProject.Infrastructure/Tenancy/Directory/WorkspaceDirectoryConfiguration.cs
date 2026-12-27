@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Audit.Models;
+using MyProject.Infrastructure.Tenancy.Audit;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
 
@@ -22,6 +23,8 @@ internal sealed class WorkspaceDirectoryConfiguration :
     IEntityTypeConfiguration<WorkspaceRolePermission>
 {
     private const string NonEmptyId = """("Id" <> '00000000-0000-0000-0000-000000000000')""";
+    private const string PlatformAuditId = "PlatformAuditId";
+    private const string WorkspaceAuditId = "WorkspaceAuditId";
 
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<WorkspaceInstallation> builder)
@@ -55,8 +58,15 @@ internal sealed class WorkspaceDirectoryConfiguration :
         builder.ToTable("WorkspaceOwnerOffers", "auth", table =>
         {
             table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Id", NonEmptyId);
-            table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Kind", """("Kind" IN ('FirstOwner', 'Recovery'))""");
+            table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Kind", """("Kind" IN ('FirstOwner', 'Recovery', 'Transfer'))""");
             table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Name", """btrim("WorkspaceName") <> ''""");
+            // A transfer names two distinct memberships. A platform nomination names none.
+            table.HasCheckConstraint("CK_WorkspaceOwnerOffer_Transfer", """
+                ("Kind" = 'Transfer' AND "NominatingMembershipId" IS NOT NULL AND "RecipientMembershipId" IS NOT NULL
+                    AND "NominatingMembershipId" <> "RecipientMembershipId")
+                OR ("Kind" <> 'Transfer' AND "NominatingMembershipId" IS NULL AND "RecipientMembershipId" IS NULL
+                    AND "NominatorRevocationId" IS NULL)
+                """);
         });
         builder.HasKey(x => new { x.TenantId, x.Id });
         builder.HasIndex(x => x.TenantId).IsUnique();
@@ -66,7 +76,21 @@ internal sealed class WorkspaceDirectoryConfiguration :
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16);
         builder.HasOne<Workspace>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
-        builder.HasOne<AuditEvent>().WithMany().HasForeignKey(x => x.Id).OnDelete(DeleteBehavior.Restrict);
+        // Each offer shares its identifier with its permanent decision record: a platform nomination with a global
+        // audit event, an owner transfer with a workspace receipt, so no workspace decision enters the platform log.
+        // Stored generated columns select the one key that applies, and a null key is never checked.
+        builder.Property<Guid?>(PlatformAuditId)
+            .HasComputedColumnSql("""CASE WHEN "Kind" <> 'Transfer' THEN "Id" END""", stored: true);
+        builder.Property<Guid?>(WorkspaceAuditId)
+            .HasComputedColumnSql("""CASE WHEN "Kind" = 'Transfer' THEN "Id" END""", stored: true);
+        builder.HasOne<AuditEvent>().WithMany().HasForeignKey(PlatformAuditId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<WorkspaceAuditEvent>().WithMany()
+            .HasForeignKey(nameof(WorkspaceOwnerOffer.TenantId), WorkspaceAuditId).OnDelete(DeleteBehavior.Restrict);
+        // Removing either membership of a transfer removes the offer with it, including under row security.
+        builder.HasOne<WorkspaceMembership>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.NominatingMembershipId }).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<WorkspaceMembership>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.RecipientMembershipId }).OnDelete(DeleteBehavior.Cascade);
     }
 
     /// <inheritdoc />

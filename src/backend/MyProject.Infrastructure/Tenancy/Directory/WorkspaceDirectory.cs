@@ -31,12 +31,14 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
 
         // Resolve the workspace only from the recipient's inbox. End that read-only account
         // transaction before entering a workspace transaction and revalidating under lock.
-        var ids = await ReadAsync<Guid>((accountId, ct) => db.Set<WorkspaceOwnerOffer>()
+        // The kind only selects the redemption. Each one locks and checks the kind again.
+        var offers = await ReadAsync((accountId, ct) => db.Set<WorkspaceOwnerOffer>()
             .Where(o => o.UserId == accountId && o.Id == offerId)
-            .Select(o => o.TenantId).Take(2).ToListAsync(ct), cancellationToken);
-        return ids.Count == 1
-            ? await db.AcceptOwnerOfferAsync(ids[0], offerId, session, timeProvider, cancellationToken)
-            : WorkspaceWriteOutcome.Missing;
+            .Select(o => new { o.TenantId, o.Kind }).Take(2).ToListAsync(ct), cancellationToken);
+        return offers.Count != 1 ? WorkspaceWriteOutcome.Missing
+            : offers[0].Kind == OwnerOfferKind.Transfer
+                ? await db.AcceptOwnerTransferAsync(offers[0].TenantId, offerId, session, timeProvider, cancellationToken)
+                : await db.AcceptOwnerOfferAsync(offers[0].TenantId, offerId, session, timeProvider, cancellationToken);
     }
 
     private async Task<IReadOnlyList<T>> ReadAsync<T>(Func<Guid, CancellationToken, Task<List<T>>> load,
@@ -67,14 +69,18 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
                       && !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != offer.TenantId)
                       && !db.Set<WorkspaceMembership>().Any(m => m.TenantId == offer.TenantId
                           && m.UserId == accountId && (m.IsSuspended || m.IsOwner))
-                      && !PlatformOperatorGuard.OperatorAssignments(db).Any(r => r.UserId == accountId)
+                      && (offer.Kind == OwnerOfferKind.Transfer
+                          || !PlatformOperatorGuard.OperatorAssignments(db).Any(r => r.UserId == accountId))
+                      && (offer.Kind != OwnerOfferKind.Transfer
+                          || db.Set<Workspace>().Any(w => w.Id == offer.TenantId && w.Status == WorkspaceStatus.Active))
                       && account.EmailConfirmed && account.InvitedAt == null
                       && !db.Set<AdministrativeLock>().Any(l => l.UserId == accountId)
                       && offer.ExpectedRevocationId == db.Set<OwnershipRevocation>()
                           .Where(r => r.UserId == accountId).Select(r => (Guid?)r.LockId).FirstOrDefault()
                 orderby offer.ExpiresAt, offer.Id
                 select new OwnershipOffer(offer.Id, offer.TenantId, offer.WorkspaceName,
-                    offer.Kind == OwnerOfferKind.Recovery, offer.ExpiresAt)).ToListAsync(ct);
+                    offer.Kind == OwnerOfferKind.Recovery, offer.ExpiresAt, offer.Kind == OwnerOfferKind.Transfer))
+            .ToListAsync(ct);
     }
 
     private Task<List<WorkspaceDestination>> LoadAsync(Guid accountId, CancellationToken ct)

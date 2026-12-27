@@ -194,7 +194,8 @@ CREATE POLICY platform_catalog ON auth."WorkspaceOwnerOffers" FOR SELECT
        AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '')::pg_catalog.uuid IS NOT NULL
        AND NULLIF(pg_catalog.current_setting('app.tenant_id', true), '') IS NULL
        AND NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
-       AND NULLIF(pg_catalog.current_setting('app.owner_offer', true), '') IS NULL);
+       AND NULLIF(pg_catalog.current_setting('app.owner_offer', true), '') IS NULL
+       AND "Kind" <> 'Transfer');
 COMMENT ON POLICY platform_catalog ON auth."WorkspaceOwnerOffers" IS 'workspace-directory-row-security v1';
 
 COMMENT ON POLICY tenant_scope ON auth."Workspaces" IS 'workspace-directory-row-security v1';

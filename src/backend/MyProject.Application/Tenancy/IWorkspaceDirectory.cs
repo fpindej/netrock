@@ -13,7 +13,10 @@ public interface IWorkspaceDirectory
     /// <returns>Nomination snapshots only. Acceptance still requires a live decision under lock.</returns>
     Task<IReadOnlyList<OwnershipOffer>> ListOwnerOffersAsync(CancellationToken cancellationToken);
 
-    /// <summary>Accept an addressed nomination after rechecking the recipient and current ownership.</summary>
+    /// <summary>
+    /// Accept an addressed nomination or owner transfer after rechecking the recipient, the offering owner and current
+    /// ownership.
+    /// </summary>
     /// <param name="offerId">Exact nomination shown to the signed-in account.</param>
     /// <param name="cancellationToken">Request cancellation.</param>
     /// <returns>Missing for absent, expired, superseded or ineligible nominations.</returns>
@@ -31,4 +34,9 @@ public sealed record WorkspaceDestination(Guid TenantId, string Name);
 /// <param name="Name">Display name recorded at nomination.</param>
 /// <param name="IsRecovery">Whether the recipient will replace unavailable owners.</param>
 /// <param name="ExpiresAt">Exclusive deadline in UTC.</param>
-public sealed record OwnershipOffer(Guid Id, Guid TenantId, string Name, bool IsRecovery, DateTime ExpiresAt);
+/// <param name="IsTransfer">
+/// Whether an owner of the workspace offered their own ownership to the recipient's existing membership. Accepting
+/// demotes that owner only.
+/// </param>
+public sealed record OwnershipOffer(Guid Id, Guid TenantId, string Name, bool IsRecovery, DateTime ExpiresAt,
+    bool IsTransfer);

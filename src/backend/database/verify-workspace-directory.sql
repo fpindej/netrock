@@ -88,6 +88,16 @@ BEGIN
         SELECT FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
         WHERE i.indrelid = 'auth."WorkspaceOwnerOffers"'::regclass AND a.attname = 'Id'
           AND i.indisvalid AND i.indisunique AND i.indimmediate AND i.indnkeyatts = 1 AND i.indpred IS NULL
+    ) OR EXISTS (
+        SELECT required.definition FROM (VALUES
+            ('FOREIGN KEY ("PlatformAuditId") REFERENCES audit."AuditEvents"("Id") ON DELETE RESTRICT'),
+            ('FOREIGN KEY ("TenantId", "WorkspaceAuditId") REFERENCES audit."WorkspaceAuditEvents"("TenantId", "Id") ON DELETE RESTRICT'),
+            ('FOREIGN KEY ("TenantId", "NominatingMembershipId") REFERENCES auth."WorkspaceMemberships"("TenantId", "Id") ON DELETE CASCADE'),
+            ('FOREIGN KEY ("TenantId", "RecipientMembershipId") REFERENCES auth."WorkspaceMemberships"("TenantId", "Id") ON DELETE CASCADE')
+        ) required(definition)
+        EXCEPT
+        SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
+        WHERE k.conrelid = 'auth."WorkspaceOwnerOffers"'::regclass AND k.convalidated
     ) THEN
         RAISE EXCEPTION 'Missing role deletion or owner offer safeguards. Check workspace migrations.';
     END IF;
@@ -105,7 +115,8 @@ BEGIN
         FROM tenant WHERE name = 'WorkspaceOwnerOffers'
         UNION ALL VALUES
             ('Workspaces', 'platform_catalog', 'r', catalog_read, NULL),
-            ('WorkspaceOwnerOffers', 'platform_catalog', 'r', catalog_read, NULL),
+            ('WorkspaceOwnerOffers', 'platform_catalog', 'r',
+                left(catalog_read, -1) || ' AND (("Kind")::text <> ''Transfer''::text))', NULL),
             ('Workspaces', 'account_member', 'r', account_workspaces, NULL),
             ('WorkspaceOwnerOffers', 'account_read', 'r', member_read, NULL),
             ('WorkspaceMemberships', 'account_read', 'r', member_read, NULL),

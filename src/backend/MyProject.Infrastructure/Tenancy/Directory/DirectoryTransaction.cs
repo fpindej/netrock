@@ -46,7 +46,10 @@ internal static class DirectoryTransaction
     internal static Task BindWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct) =>
         BindAsync(db, Workspace, workspaceId, ct);
 
-    /// <summary>Bind only the exact nomination already resolved from the signed-in recipient's inbox.</summary>
+    /// <summary>
+    /// Bind only the exact nomination already resolved from the signed-in recipient's inbox, or the exact transfer an
+    /// owner withdraws.
+    /// </summary>
     internal static async Task BindAcceptanceAsync(MyProjectDbContext db, Guid tenantId, Guid offerId, CancellationToken ct)
     {
         if (offerId == Guid.Empty)
@@ -57,7 +60,10 @@ internal static class DirectoryTransaction
         await db.Database.ExecuteSqlAsync($"SELECT set_config({OwnerOffer}, {offerId.ToString("D")}, true)", ct);
     }
 
-    /// <summary>Authorize nomination statements only in the operator workflow, never during member writes.</summary>
+    /// <summary>
+    /// Authorize nomination statements only in the operator workflow and an owner's transfer offer, never during other
+    /// member writes.
+    /// </summary>
     internal static async Task BindNominationAsync(MyProjectDbContext db, Guid tenantId, CancellationToken ct)
     {
         await BindAsync(db, Workspace, tenantId, ct);

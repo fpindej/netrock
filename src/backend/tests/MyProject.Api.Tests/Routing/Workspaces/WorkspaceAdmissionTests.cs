@@ -161,7 +161,8 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         using var response = await client.GetAsync(path);
         Assert.True(response.Headers.CacheControl?.NoStore);
         var entry = Assert.Single((await response.Content.ReadFromJsonAsync<JsonElement[]>())!);
-        Assert.Equal(5, entry.EnumerateObject().Count());
+        Assert.Equal(6, entry.EnumerateObject().Count());
+        Assert.False(entry.GetProperty("isTransfer").GetBoolean());
         Assert.Equal(id, entry.GetProperty("id").GetGuid());
         Assert.Equal(pending.TenantId, entry.GetProperty("tenantId").GetGuid());
         Assert.Equal("Studio", entry.GetProperty("name").GetString());
