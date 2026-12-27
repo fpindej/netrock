@@ -590,12 +590,8 @@ jobs:
           Check ($dev.Email.Smtp.Port -eq $base + 7) 'standalone API uses MailPit SMTP at base + 7'
 
           $settings = Read-Json "src/backend/$name.WebApi/appsettings.json"
-          $jwt = if ($settings) { [string]$settings.Authentication.Jwt.Key } else { '' }
-          $enc = if ($settings) { [string]$settings.Authentication.ExternalProviders.EncryptionKey } else { '' }
-          Check ($jwt -cmatch '^[A-Za-z0-9]{64}\z') 'JWT key is 64 alphanumeric characters'
-          Check ($enc -cmatch '^[A-Za-z0-9]{64}\z') 'encryption key is 64 alphanumeric characters'
-          Check ($runtime -cne $jwt -and $runtime -cne $enc) 'local runtime password is independent'
-          Check ($jwt -and $jwt -cne $enc) 'JWT key and encryption key differ'
+          Check ($settings -and !$settings.Authentication.Jwt.Key -and !$settings.Authentication.ExternalProviders.EncryptionKey) 'base settings require external authentication keys'
+          Check (!$parameters.'jwt-secret' -and !$parameters.'oauth-encryption-key') 'no AppHost authentication key defaults'
 
           # Keep the secret out of the workflow output, including failure messages.
           $project = Get-Path "src/backend/$name.WebApi/$name.WebApi.csproj"
@@ -603,9 +599,18 @@ jobs:
           Check ($id -cmatch '^netrock-[A-Za-z0-9]{64}\z') 'dedicated development user secrets ID'
           $json = dotnet user-secrets list --id $id --json | Where-Object { $_ -notmatch '^//' }
           $local = ($json -join "`n") | ConvertFrom-Json
+          $jwt = $local.'Authentication:Jwt:Key'
+          $enc = $local.'Authentication:ExternalProviders:EncryptionKey'
+          Check ($jwt -cmatch '^[A-Za-z0-9]{64}\z') 'development JWT key is 64 alphanumeric characters'
+          Check ($enc -cmatch '^[A-Za-z0-9]{64}\z') 'development OAuth key is 64 alphanumeric characters'
+          Check ($runtime -cne $jwt -and $runtime -cne $enc -and $jwt -cne $enc) 'independent development keys'
           $key = $local.'Assistant:EncryptionKey'
           Check ($local.'Assistant:Enabled' -eq 'true' -and $key -cmatch '^[A-Za-z0-9]{64}\z') 'development supports assistant setup'
           Check ($key -and $key -cne $jwt -and $key -cne $enc) 'assistant key is independent'
+          $exposed = Find-Files $files { param($t)
+            $t.Contains([string]$jwt) -or $t.Contains([string]$enc) -or $t.Contains([string]$key)
+          }
+          Check ($exposed.Count -eq 0) 'generated authentication and assistant keys stay outside the project'
           Check ($settings.Assistant.Enabled -eq $false -and !$settings.Assistant.EncryptionKey -and !$dev.Assistant.EncryptionKey) 'no committed assistant key or production opt-in'
           Check ($dev.Assistant.Providers.OpenAI.Models.Count -gt 0 -and $dev.Assistant.Providers.Anthropic.Models.Count -gt 0) 'development has approved models for both protocols'
 

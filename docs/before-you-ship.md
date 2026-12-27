@@ -4,7 +4,7 @@
 
 **TL;DR**
 - Production config is environment variables on two containers: the API and the frontend. Set them however your platform supports it (env files, UI, secrets manager).
-- Init generated a random JWT key and OAuth encryption key and wrote them into `appsettings.json` (and committed it to git). Replace both with secrets from your secret store.
+- Supply the JWT signing key and OAuth encryption key from your deployment secret store. New projects leave both values empty in the base API configuration. The API validates both before database initialization.
 - Run [database preparation](#database-preparation) as the schema owner before deployment. The API uses a separate restricted login.
 - Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
 - The API refuses to start with `AllowAllOrigins=true` outside Development.
@@ -50,7 +50,7 @@ Some behaviour depends on `ASPNETCORE_ENVIRONMENT`:
 | Instance count | One API replica, no autoscaling | API | [Running More Than One API Instance](#running-more-than-one-api-instance) |
 | Database | `ConnectionStrings__Database` | API | Restricted PostgreSQL login |
 | JWT secret | `Authentication__Jwt__Key` | API | 64+ random chars: `openssl rand -base64 64` |
-| OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars: `openssl rand -base64 32`. Otherwise OAuth secrets stay under the committed init key |
+| OAuth encryption key | `Authentication__ExternalProviders__EncryptionKey` | API | 32+ chars, generated separately with `openssl rand -base64 32`. Required even before configuring a provider |
 | CORS origins | `Cors__AllowedOrigins__0` (`__1`, ... for more) | API | Your production domain |
 | Frontend origin | `ORIGIN=https://your-domain.com` | Frontend | Public origin for SvelteKit URLs and its CSRF check, read at runtime. One hostname per deployment: redirect others (for example `www`) to it, or use `PROTOCOL_HEADER`/`HOST_HEADER` behind a trusted proxy ([Troubleshooting](troubleshooting.md#sveltekit-csrf-errors-in-production-403-cross-site-post-form-submissions-are-forbidden)) |
 | Links in emails | `Email__FrontendBaseUrl` | API | Your domain, for verification and reset links |
@@ -188,6 +188,15 @@ Seed__Users__0__Role=Superuser
 ```
 
 Seeding is the only way to create or restore an operator; the API never assigns Superuser. Remove the vars once the operators exist: while set, every startup re-grants the role to a confirmed account with that email (unconfirmed accounts are skipped with a warning), undoing demotions. Create Admins through the UI.
+
+### Authentication keys on upgrade
+
+Check the effective configuration of the running API before upgrading. Projects initialized through v3.0.0 may have both keys in the API's tracked `appsettings.json`. New template defaults do not change an existing checkout or its Git history. Remove tracked values after provisioning replacements. Never deploy with the Development or Testing environment to obtain their sample keys.
+
+- If you already supply private keys externally, keep those values across this upgrade. Configure every runtime instance consistently. The database preparation job needs neither key.
+- Treat a JWT signing key that was committed or shared as exposed. Rotate it across all instances during a coordinated rollout, revoke affected sessions and plan for users to sign in again.
+- Changing the OAuth encryption key makes previously encrypted provider secrets unreadable. Secure an independent operator sign-in first. Arrange replacement client credentials at the upstream providers, switch the encryption key during maintenance, save fresh credentials for each provider, then verify sign-in before reopening access. Protect backups and any retained old keys separately.
+- Published Aspire configurations take `jwt-secret` and `oauth-encryption-key` as secret parameters. Review all other deployment settings, including storage, HTTPS and the frontend API address, before publishing.
 
 ### OAuth Providers
 

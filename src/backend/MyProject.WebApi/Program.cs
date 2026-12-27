@@ -2,12 +2,14 @@ using System.Text.Json.Serialization;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 using MyProject.Infrastructure.Caching.Extensions;
 using MyProject.Infrastructure.Cookies.Extensions;
 using MyProject.Infrastructure.Features.Admin.Extensions;
 using MyProject.Infrastructure.Features.Assistant.Conversion;
 using MyProject.Infrastructure.Features.Assistant.Extensions;
 using MyProject.Infrastructure.Features.Audit.Extensions;
+using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Avatar.Extensions;
 using MyProject.Infrastructure.Features.Captcha.Extensions;
 using MyProject.Infrastructure.Features.FileStorage.Extensions;
@@ -186,6 +188,10 @@ try
     // logger and the OpenTelemetry exporter, so the events written before a failure are not lost. The second
     // dispose after RunAsync does nothing.
     await using var app = builder.Build();
+
+    // Validate the API keys before database initialization can change any data.
+    _ = app.Services.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
+    _ = app.Services.GetRequiredService<IOptions<ExternalAuthOptions>>().Value;
 
     Log.Debug("Setting hosting middleware (forwarded headers, HTTPS)");
     app.UseHostingMiddleware();

@@ -22,7 +22,6 @@ var mailpitHttpPort = frontendPort + 8;
 
 var storageUser = builder.AddParameter("storage-user");
 var storagePassword = builder.AddParameter("storage-password", secret: true);
-var jwtSecret = builder.AddParameter("jwt-secret", secret: true);
 
 // RustFS (S3-compatible). The API creates the bucket itself on the first S3 health
 // check (/health, /health/ready) or the first upload, whichever comes first, so no
@@ -59,7 +58,6 @@ var api = builder.AddDotnetProject("api", apiProject)
     })
     .WaitForCompletion(prepare)
     .WaitFor(storage)
-    .WithEnvironment("Authentication__Jwt__Key", jwtSecret)
     .WithEnvironment("FileStorage__Endpoint", storage.Resource.PrimaryEndpoint)
     .WithEnvironment("FileStorage__AccessKey", storage.Resource.AccessKey)
     .WithEnvironment("FileStorage__SecretKey", storage.Resource.SecretKey)
@@ -69,6 +67,12 @@ var api = builder.AddDotnetProject("api", apiProject)
 // Local development only. Production uses real SMTP and its own provider configuration.
 if (builder.ExecutionContext.IsRunMode)
 {
+    // By default both local API instances read the same WebApi User Secrets.
+    if (!string.IsNullOrWhiteSpace(builder.Configuration["Parameters:jwt-secret"]))
+    {
+        api.WithEnvironment("Authentication__Jwt__Key", builder.AddParameter("jwt-secret", secret: true));
+    }
+
     var pgPassword = builder.AddParameter("postgres-password", secret: true);
     var postgres = builder.AddPostgres("db", password: pgPassword)
         .WithEndpoint("tcp", e => e.Port = postgresPort)
@@ -99,7 +103,9 @@ else
     // Published deployments supply an existing runtime login and a separate connection for it.
     prepare.WithReference(builder.AddConnectionString("owner-database"), "Database")
         .WithEnvironment("DatabasePreparation__RuntimeRole", builder.AddParameter("runtime-db-role"));
-    api.WithReference(builder.AddConnectionString("runtime-database"), "Database");
+    api.WithReference(builder.AddConnectionString("runtime-database"), "Database")
+        .WithEnvironment("Authentication__Jwt__Key", builder.AddParameter("jwt-secret", secret: true))
+        .WithEnvironment("Authentication__ExternalProviders__EncryptionKey", builder.AddParameter("oauth-encryption-key", secret: true));
 }
 
 // ── Frontend (SvelteKit) ────────────────────────────────────────────────────
