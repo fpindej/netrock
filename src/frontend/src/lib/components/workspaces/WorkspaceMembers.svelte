@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { onDestroy } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -206,12 +207,12 @@
 					{@const name = memberLabel(member)}
 					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
 						<div class="min-w-0 space-y-1 text-sm">
-							<h3 class="font-semibold wrap-anywhere">{member.email || member.membershipId}</h3>
-							{#if member.email}
-								<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">
-									{member.membershipId}
-								</p>
-							{/if}
+							<div class="flex flex-wrap items-center gap-x-3">
+								<h3 class="font-semibold wrap-anywhere">
+									<bdi>{member.email || m.workspace_member_unavailable()}</bdi>
+								</h3>
+								<EntityId compact label={m.entity_id_membership()} value={member.membershipId} />
+							</div>
 							<p class="wrap-anywhere text-muted-foreground">
 								{#if member.isSuspended}<span class="font-semibold text-foreground">
 										{m.workspace_members_suspended()}
@@ -349,6 +350,12 @@
 						})}
 					{/if}
 				</Dialog.Description>
+				{#if change.kind === 'transfer' || removing}
+					<p class="text-xs text-muted-foreground">
+						{m.workspace_id()}
+						<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{workspace.tenantId}</bdi>
+					</p>
+				{/if}
 			</Dialog.Header>
 			<form
 				onsubmit={(e) => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { jobLabel } from '#lib/utils/jobs.ts';
 	import { PageHeader } from '#lib/components/common';
 	import { JobInfoCard, JobActionsCard, JobExecutionHistory } from '#lib/components/admin';
@@ -26,9 +27,7 @@
 <div class="workspace-canvas">
 	<PageHeader {title}>
 		{#snippet meta()}
-			{#if title !== data.job.id}<p class="font-mono text-xs wrap-anywhere text-muted-foreground">
-					{data.job.id}
-				</p>{/if}
+			<EntityId compact={title === data.job.id} label={m.entity_id_job()} value={data.job.id} />
 		{/snippet}
 	</PageHeader>
 

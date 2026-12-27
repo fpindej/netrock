@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import * as Card from '#lib/components/ui/card';
 	import { Badge } from '#lib/components/ui/badge';
 	import { User as UserIcon, Shield } from '@lucide/svelte';
@@ -21,7 +22,7 @@
 	<Card.Content class="divide-y">
 		<div class="pb-5"><ProfileHeader {user} /></div>
 		<InfoItem icon={UserIcon} label={m.profile_account_userId()}>
-			{user?.id}
+			{#if user?.id}<EntityId value={user.id} label={m.profile_account_userId()} />{/if}
 		</InfoItem>
 
 		<InfoItem icon={Shield} label={m.profile_account_roles()}>

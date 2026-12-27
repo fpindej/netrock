@@ -104,6 +104,19 @@ Use the same centered 100rem workspace for these routes and Home. Choose columns
 
 [Job detail](preview/job-detail.png) reserves a rail for operators who can act. Hide that rail for viewers. [Phone rows](preview/jobs-phone.png) retain the schedule, last run, next run and status. [Audit](preview/audit.png) opens filters for a filtered URL. [Providers](preview/providers.png) keeps saved status visible while credentials are collapsed. Opening a row must never change its configuration.
 
+## Identifying people, workspaces and roles
+
+Lead with the name or address the viewer may see. For an unavailable address, show a generic member label and the local membership reference. Never resolve a masked address through the platform directory. The account ID identifies the person across the platform. A membership ID identifies one enrollment in one workspace.
+
+Use `EntityId` for technical references. In lists, the disclosure shows the type and final eight characters. Opening it reveals the full, selectable value and a copy button. On the workspace overview, keep both IDs visible so a member can compare their membership with the owner. The picker adds suffixes only for equivalent names and uses complete IDs if those suffixes collide. Never use a suffix, role label or name as a request target.
+
+Keep exact references visible in ownership and removal confirmations. Preserve immutable audit references even after a rename or removal. Show related account links only with permission to view accounts. Job names may fall back to their stable keys. Assistant settings use provider and model names directly. Never add a copy control for saved credentials.
+
+| Synthetic example | Before | After |
+|---|---|---|
+| Two members with the same masked address | [Full IDs on every row](preview/polish/members-before.png) | [Labeled membership references](preview/polish/members-after.png) |
+| Czech workspace activity at 320px | [Short labels](preview/polish/activity-before.png) | [Expanded actor and target IDs](preview/polish/activity-after.png) |
+
 ## Home regression examples
 
 Chromium renders these [workspace fixtures](../../src/frontend/README.md) with a fixed local clock, synthetic accounts and stubbed responses. Compare the [member](preview/home-member-1440.png), [limited administrator](preview/home-admin-1440.png), [operator with a failed job](preview/home-operator-1440.png) and [320px operator with an unknown outcome](preview/home-operator-320.png). The invitation count opens the pending subset of Users. Account guidance stays visible even when the count is zero.

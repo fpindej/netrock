@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Pagination } from '#lib/components/admin';
@@ -40,6 +41,12 @@
 		['assistant.usage.half', m.workspace_audit_assistant_usage_half],
 		['assistant.usage.exhausted', m.workspace_audit_assistant_usage_exhausted]
 	]);
+	const targetLabels = {
+		Membership: m.workspace_audit_target_id,
+		Role: m.entity_id_role,
+		Invitation: m.workspace_audit_invitation_id,
+		OwnershipTransfer: m.workspace_audit_transfer_id
+	};
 	function link(member: string | null, page = 1) {
 		return resolve(
 			`t/${workspace.tenantId}?view=audit${member ? '&member=' + member : ''}${page === 1 ? '' : '&page=' + page}`
@@ -106,6 +113,24 @@
 										</span>
 									{/if}
 								{/if}
+								<details class="min-w-0 text-xs text-muted-foreground open:basis-full">
+									<summary
+										class="w-fit cursor-pointer rounded-sm py-1.5 hover:text-foreground pointer-coarse:py-3.5"
+									>
+										{m.workspace_audit_ids()}
+									</summary>
+									<div class="flex flex-wrap items-center gap-x-2">
+										{m.workspace_audit_actor_id()}
+										<EntityId label={m.workspace_audit_actor_id()} value={row.actorMembershipId} />
+									</div>
+									{#if row.targetId && row.targetType && row.targetId !== row.actorMembershipId}
+										{@const label = targetLabels[row.targetType]()}
+										<div class="flex flex-wrap items-center gap-x-2">
+											{label}
+											<EntityId {label} value={row.targetId} />
+										</div>
+									{/if}
+								</details>
 							</div>
 						</div>
 						<time datetime={row.occurredAt} class="text-xs text-muted-foreground tabular-nums">

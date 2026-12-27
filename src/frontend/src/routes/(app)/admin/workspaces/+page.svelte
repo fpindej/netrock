@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { Plus } from '@lucide/svelte';
@@ -76,9 +77,7 @@
 											: m.workspace_catalog_suspended()}
 								</Badge>
 							</div>
-							<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">
-								{entry.id}
-							</p>
+							<EntityId compact label={m.workspace_id()} value={entry.id} />
 							{#if entry.offerExpiresAt}
 								<p class="text-muted-foreground">
 									{m.workspace_catalog_deadline({

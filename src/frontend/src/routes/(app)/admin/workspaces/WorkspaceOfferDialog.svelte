@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
@@ -182,7 +183,10 @@
 				<div
 					class="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
 				>
-					<p class="min-w-0 wrap-anywhere">{nominee.email}</p>
+					<div class="min-w-0 wrap-anywhere">
+						<p><bdi>{nominee.email}</bdi></p>
+						<EntityId label={m.admin_userDetail_userId()} value={nominee.id} />
+					</div>
 					<Button
 						variant="link"
 						disabled={pending}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { AssistantPersonalKeys, AssistantTrigger } from '#lib/components/assistant';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -110,7 +111,7 @@
 				</Card.Header>
 				<Card.Content>
 					<dl
-						class="space-y-3 text-sm @min-[29rem]:[&_dd]:mt-0 @min-[29rem]:[&>div]:grid @min-[29rem]:[&>div]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @min-[29rem]:[&>div]:gap-3"
+						class="space-y-3 text-sm @min-[29rem]:[&_dd]:mt-0 @min-[29rem]:[&>div]:grid @min-[29rem]:[&>div]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @min-[29rem]:[&>div]:items-center @min-[29rem]:[&>div]:gap-3"
 					>
 						<div>
 							<dt class="text-muted-foreground">{m.workspace_access_grants()}</dt>
@@ -121,14 +122,12 @@
 						</div>
 						<div>
 							<dt class="text-muted-foreground">{m.workspace_id()}</dt>
-							<dd class="mt-1 font-mono text-xs leading-5 wrap-anywhere select-all">
-								{workspace.tenantId}
-							</dd>
+							<dd class="mt-1"><EntityId label={m.workspace_id()} value={workspace.tenantId} /></dd>
 						</div>
 						<div>
 							<dt class="text-muted-foreground">{m.workspace_membership_id()}</dt>
-							<dd class="mt-1 font-mono text-xs leading-5 wrap-anywhere select-all">
-								{workspace.membershipId}
+							<dd class="mt-1">
+								<EntityId label={m.workspace_membership_id()} value={workspace.membershipId} />
 							</dd>
 						</div>
 						<div>

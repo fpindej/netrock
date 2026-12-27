@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { EntityId } from '#lib/components/common';
 	import { workspacePermissionLabel } from './permission-label';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
@@ -132,7 +133,10 @@
 				{#each inventory.roles as role (role.id)}
 					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
 						<div class="min-w-0 space-y-1 text-sm">
-							<h3 class="font-semibold wrap-anywhere">{role.name}</h3>
+							<div class="flex flex-wrap items-center gap-x-3">
+								<h3 class="font-semibold wrap-anywhere"><bdi>{role.name}</bdi></h3>
+								<EntityId compact label={m.entity_id_role()} value={role.id} />
+							</div>
 							<p class="wrap-anywhere text-muted-foreground">
 								{m.workspace_roles_members({ count: role.holderCount })} · {role.permissions
 									.map(workspacePermissionLabel)
@@ -231,6 +235,12 @@
 							? m.workspace_roles_remove({ role: edit.role.name, workspace: workspace.name })
 							: m.workspace_roles_target({ role: edit.role.name, workspace: workspace.name })}
 				</Dialog.Description>
+				{#if edit.kind === 'delete'}
+					<p class="text-xs text-muted-foreground">
+						{m.entity_id_role()}
+						<bdi dir="ltr" class="font-mono wrap-anywhere select-all">{edit.role.id}</bdi>
+					</p>
+				{/if}
 			</Dialog.Header>
 			<form onsubmit={save} class="space-y-5">
 				{#if naming}
