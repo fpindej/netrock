@@ -30,14 +30,14 @@ public static class UpgradeCutover
         var (_, page) = await catalog.ListAsync(1, 10);
         if (page is not { Multiple: false, Items: [{ Status: "Pending", OfferId: { } offerId } entry] })
             throw new InvalidOperationException("The migrated workspace or offer is missing from the catalog.");
-        if ((await operatorScope.ServiceProvider.GetRequiredService<IWorkspaceDirectory>().ListMineAsync()).Count != 0)
+        if ((await operatorScope.ServiceProvider.GetRequiredService<IWorkspaceDirectory>().ListMineAsync(CancellationToken.None)).Count != 0)
             throw new InvalidOperationException("The operator inherited a membership.");
 
         http.HttpContext = recipient;
-        if ((await user.ListOwnerOffersAsync()).Single().Id != offerId ||
-            await user.AcceptAsync(offerId) != WorkspaceWriteOutcome.Success ||
-            await user.AcceptAsync(offerId) != WorkspaceWriteOutcome.Missing ||
-            (await user.ListMineAsync()).Single().TenantId != entry.Id)
+        if ((await user.ListOwnerOffersAsync(CancellationToken.None)).Single().Id != offerId ||
+            await user.AcceptAsync(offerId, CancellationToken.None) != WorkspaceWriteOutcome.Success ||
+            await user.AcceptAsync(offerId, CancellationToken.None) != WorkspaceWriteOutcome.Missing ||
+            (await user.ListMineAsync(CancellationToken.None)).Single().TenantId != entry.Id)
             throw new InvalidOperationException("Acceptance did not activate exactly one membership.");
 
         http.HttpContext = operatorSession;
