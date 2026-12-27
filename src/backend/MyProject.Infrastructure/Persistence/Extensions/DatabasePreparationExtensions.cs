@@ -29,7 +29,8 @@ public static class DatabasePreparationExtensions
         var jobs = config.GetSection(JobSchedulingOptions.SectionName).Get<JobSchedulingOptions>() ?? new();
         using var factory = LoggerFactory.Create(logging => logging.AddSimpleConsole());
         var service = new DatabasePreparationService(factory.CreateLogger<DatabasePreparationService>());
-        await service.PrepareAsync(new DatabasePreparationRequest(owner, role, jobs.Enabled),
+        var multiple = config.GetValue<bool>("DatabasePreparation:InitializeMultipleWorkspaces");
+        await service.PrepareAsync(new DatabasePreparationRequest(owner, role, jobs.Enabled, multiple),
             cancellationToken, developmentPassword);
     }
 }

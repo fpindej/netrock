@@ -1,8 +1,22 @@
 # Enable multiple workspaces
 
-Use the [offline transition](../src/backend/database/enable-multiple-workspaces.sql) when the installation needs more than one workspace. Stop all replicas and verify a restorable backup before applying it.
+Both modes require workspace membership on every workspace route. One workspace is the default.
 
-Fresh setup and the [workspace cutover](workspace-cutover.md) both select one default workspace (`Multiple = false`). The API checks workspace membership on every workspace route in either mode. This transition sets `Multiple = true`.
+## Start a new database in multiple-workspace mode
+
+Set `DatabasePreparation__InitializeMultipleWorkspaces=true` for the first owner preparation process only. For local Aspire, run init with `--no-aspire` (PowerShell `-NoAspire`) and set the variable before starting the AppHost for the first time. Substitute the initialized project name.
+
+```bash
+DatabasePreparation__InitializeMultipleWorkspaces=true dotnet run --project src/backend/MyProject.AppHost
+```
+
+Preparation still creates just one pending workspace. [Nominate its first owner](multitenancy.md#deployment-status) and accept on Home. Afterward the operator can create more workspaces. The choice persists when the variable is removed. Setting it on an existing single-workspace installation fails preparation and leaves the mode unchanged. It cannot replace a legacy cutover.
+
+## Change an existing installation
+
+Use the [offline transition](../src/backend/database/enable-multiple-workspaces.sql) when the installation needs more than one workspace. Stop all replicas and verify a restorable backup before applying it. The [workspace cutover](workspace-cutover.md) from v2.6.3 always selects one workspace first.
+
+Use a dedicated owner login. The PostgreSQL administrator used by local Aspire cannot run this transition. To try the feature locally, use a separate fresh project with its own volumes and the option above. Keep existing databases intact.
 
 - New accounts no longer receive an automatic membership. Owners invite them.
 - Platform operators can create further workspaces and nominate their first owners in the application.
@@ -57,9 +71,9 @@ The default ceiling per workspace changes from the deployment total to half that
 Everything commits in one serializable transaction.
 
 - **Installation.** `Multiple` becomes `true`. `DefaultWorkspaceId` stays the same.
-- **Credentials.** Every live refresh token, session and two-factor challenge is revoked, and every pending assistant action approval expires. Clients signed in under implicit workspace selection must sign in again and select a workspace explicitly. Access tokens fail at once, because every request checks its session. Security stamps are not rotated, so pending password reset and email verification links stay valid.
+- **Credentials.** Every live refresh token, session and two-factor challenge is revoked, and every pending assistant action approval expires. Existing clients must sign in again and select a workspace explicitly. Access tokens fail at once, because every request checks its session. Security stamps are not rotated, so pending password reset and email verification links stay valid.
 - **Support grants.** An open grant past its deadline is closed as `Expired` without an actor, with the `ExpireWorkspaceSupport` receipt the application writes (`tenantId`, `grantId`, `authorityScope`). An unexpired grant is refused, because no offline actor can end it.
-- **Receipt.** One platform audit event, `AdminEnableMultipleWorkspaces`, with no actor account and no target. Its metadata holds `tenantId` (the default workspace), `source` (`enable-multiple-workspaces v1`), `incident`, `actor`, `databaseLogin`, `databaseRole`, the `inventory` fingerprint, `closedSupportGrants`, `revokedCredentials`, `expiredActionApprovals` and `authorityScope` (`platform`).
+- **Receipt.** One platform audit event, `AdminEnableMultipleWorkspaces`, with no actor account and no target. The public audit log shows only the event. The stored receipt holds `tenantId` (the default workspace), `source` (`enable-multiple-workspaces v1`), `incident`, `actor`, `databaseLogin`, `databaseRole`, the `inventory` fingerprint, `closedSupportGrants`, `revokedCredentials`, `expiredActionApprovals` and `authorityScope` (`platform`).
 
 Nothing else changes. Accounts, passwords, security stamps, two-factor settings, external logins, global roles, administrative locks, ownership revocations, the default workspace with its memberships, roles, assignments, offers, invitations and workspace audit, assistant conversations, keys and usage, files and jobs are retained unchanged. The script writes no workspace directory table, and the inventory fingerprint binds the whole directory to the reviewed state.
 

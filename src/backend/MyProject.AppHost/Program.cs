@@ -46,6 +46,11 @@ var prepare = builder.AddDotnetProject("prepare-database", apiProject, options =
     })
     .WithArgs("--prepare-database");
 
+if (builder.Configuration["DatabasePreparation:InitializeMultipleWorkspaces"] is { } initialMode)
+{
+    prepare.WithEnvironment("DatabasePreparation__InitializeMultipleWorkspaces", initialMode);
+}
+
 var api = builder.AddDotnetProject("api", apiProject)
     .WithEndpoint("http", e =>
     {

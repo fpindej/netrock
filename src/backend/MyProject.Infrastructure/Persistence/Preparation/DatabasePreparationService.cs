@@ -121,7 +121,7 @@ internal sealed partial class DatabasePreparationService(
         // This PostgreSQL setting cannot grant a role permission to bypass those policies.
         await ExecuteAsync(connection, "SET row_security = off", cancellationToken);
         await applySchema(context, cancellationToken);
-        await InitializeWorkspaceAsync(context, cancellationToken);
+        await InitializeWorkspaceAsync(context, request.InitializeMultipleWorkspaces, cancellationToken);
         await ExecuteAsync(connection, "RESET row_security", cancellationToken);
         logger.LogInformation("Database preparation: schema is current");
 
@@ -171,10 +171,16 @@ internal sealed partial class DatabasePreparationService(
     /// Run before installing policies, with row_security off so filtered rows abort the check. A retry
     /// after a partial initial migration can finish this step. No other preparation step grants membership.
     /// </summary>
-    private static async Task InitializeWorkspaceAsync(MyProjectDbContext db, CancellationToken ct)
+    private static async Task InitializeWorkspaceAsync(MyProjectDbContext db, bool multiple, CancellationToken ct)
     {
-        if (await db.Set<WorkspaceInstallation>().AnyAsync(ct))
+        var existing = await db.Set<WorkspaceInstallation>().AsNoTracking().SingleOrDefaultAsync(ct);
+        if (existing is not null)
         {
+            if (multiple && !existing.Multiple)
+            {
+                throw new DatabasePreparationException(
+                    ["InitializeMultipleWorkspaces cannot change an existing installation. Use the offline transition."]);
+            }
             return;
         }
 
@@ -187,6 +193,11 @@ internal sealed partial class DatabasePreparationService(
             if (!initial.UpOperations.OfType<CreateTableOperation>()
                     .Any(t => t is { Schema: "auth", Name: "WorkspaceInstallation" }))
             {
+                if (multiple)
+                {
+                    throw new DatabasePreparationException(
+                        ["InitializeMultipleWorkspaces cannot upgrade a legacy installation. Use the offline cutover."]);
+                }
                 return;
             }
         }
@@ -201,7 +212,7 @@ internal sealed partial class DatabasePreparationService(
 
         var id = Guid.NewGuid();
         db.Add(new Workspace { Id = id, Name = "Workspace", Status = WorkspaceStatus.Pending });
-        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = false });
+        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = multiple });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(CancellationToken.None);
     }

@@ -94,7 +94,7 @@ Sign in as the Superuser, the platform operator, using the credentials you gave 
 
 Open **Users** and invite a separate account. Finish the invitation using MailPit. In **Platform → Workspaces**, nominate that verified account as the first owner. Sign in as the nominee and accept the offer on **Home**. The operator gets no automatic access to workspace content. See [first owner setup](docs/multitenancy.md#deployment-status).
 
-Upgrading a populated v2.6.3 app requires an [offline cutover](docs/workspace-cutover.md).
+For multiple workspaces from day one, [opt in before the first AppHost launch](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode). Upgrading a populated v2.6.3 app requires an [offline cutover](docs/workspace-cutover.md).
 
 <details>
 <summary><b>Init options and ports</b></summary>

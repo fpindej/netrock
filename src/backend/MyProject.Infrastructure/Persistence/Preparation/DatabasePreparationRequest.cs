@@ -10,4 +10,6 @@ namespace MyProject.Infrastructure.Persistence.Preparation;
 /// password; it only grants data access on the application's objects.
 /// </param>
 /// <param name="HangfireEnabled">Whether to install the Hangfire schema and grant the runtime role access to it.</param>
-internal sealed record DatabasePreparationRequest(string OwnerConnectionString, string RuntimeRole, bool HangfireEnabled);
+/// <param name="InitializeMultipleWorkspaces">Opt in only when creating an empty, workspace-native installation.</param>
+internal sealed record DatabasePreparationRequest(string OwnerConnectionString, string RuntimeRole, bool HangfireEnabled,
+    bool InitializeMultipleWorkspaces = false);

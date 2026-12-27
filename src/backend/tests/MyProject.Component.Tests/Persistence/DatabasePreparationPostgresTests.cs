@@ -58,9 +58,35 @@ public sealed class DatabasePreparationPostgresTests
         Assert.NotEqual(Guid.Empty, first);
         await Service().PrepareAsync(request, CancellationToken.None);
         Assert.Equal(first, await AdminScalarAsync<Guid>(database, query));
+        var refused = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            Service().PrepareAsync(request with { InitializeMultipleWorkspaces = true }, CancellationToken.None));
+        Assert.Contains("offline transition", Assert.Single(refused.Problems));
+        Assert.Equal(first, await AdminScalarAsync<Guid>(database, query));
         Assert.Equal(1L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."Workspaces" """));
         Assert.Equal(0L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."WorkspaceMemberships" """));
         Assert.Equal(0L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."WorkspaceOwnerOffers" """));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_ExplicitFreshOptIn_PersistsModeWithoutCreatingAnyMembership()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        var request = Request(database, owner, hangfire: false);
+        var optIn = request with { InitializeMultipleWorkspaces = true };
+        await Service().PrepareAsync(optIn, CancellationToken.None);
+        const string query = """
+            SELECT w."Id" FROM auth."WorkspaceInstallation" i
+            JOIN auth."Workspaces" w ON w."Id" = i."DefaultWorkspaceId"
+            WHERE i."Singleton" AND i."Multiple" AND w."Status" = 'Pending'
+            """;
+        var first = await AdminScalarAsync<Guid>(database, query);
+        Assert.NotEqual(Guid.Empty, first);
+        await Service().PrepareAsync(optIn, CancellationToken.None);
+        await Service().PrepareAsync(request, CancellationToken.None);
+        Assert.Equal(first, await AdminScalarAsync<Guid>(database, query));
+        Assert.Equal(1L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."Workspaces" """));
+        Assert.Equal(0L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."WorkspaceMemberships" """));
     }
 
     [PostgresFact]

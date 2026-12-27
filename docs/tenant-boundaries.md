@@ -20,7 +20,7 @@ Fresh installations have one pending default workspace. In **Platform → Worksp
 
 Both modes use explicit `/api/v1/t/{tenantId}/…` routes and the same membership checks. Never infer scope from the number of accessible workspaces. Suspending one destination must not redirect a request into another.
 
-The installation record stores the mode and default workspace ID. Startup requires exactly one record. [Enable multiple workspaces](enable-multiple-workspaces.md) offline after the first owner accepts. Only platform operators can provision additional workspaces. Returning to one workspace requires a restore.
+The installation record stores the mode and default workspace ID. Startup requires exactly one record. [Enable multiple workspaces](enable-multiple-workspaces.md) at first preparation of a fresh database or offline after the first owner accepts. Only platform operators can provision additional workspaces. Returning to one workspace requires a restore.
 
 ### Account navigation
 
