@@ -2139,23 +2139,25 @@ generate_secret() {
     [[ $SECRET =~ ^[A-Za-z0-9]{64}$ ]]
 }
 
+# Pipe the development keys to the SDK, keeping them out of argv and the step log.
+configure_development_secrets() {
+    local jwt oauth
+    generate_secret || return 1
+    jwt=$SECRET
+    generate_secret || return 1
+    oauth=$SECRET
+    generate_secret || return 1
+    printf '{"Authentication:Jwt:Key":"%s","Authentication:ExternalProviders:EncryptionKey":"%s","Assistant:Enabled":"true","Assistant:EncryptionKey":"%s"}' "$jwt" "$oauth" "$SECRET" |
+        dotnet user-secrets set --id "netrock-$USER_SECRETS_ID" >/dev/null 2>&1
+}
+
 step_configure() {
-    local f jwt key runtime_password script volume_id
+    local f runtime_password script volume_id
     step_begin 4
     if ! priv_dir_create; then
         problem 'could not create a private temp directory'
         fail_script_step
     fi
-    if ! generate_secret; then
-        problem 'could not generate a secret'
-        fail_script_step
-    fi
-    jwt=$SECRET
-    if ! generate_secret; then
-        problem 'could not generate a secret'
-        fail_script_step
-    fi
-    key=$SECRET
     if ! generate_secret; then
         problem 'could not generate a local database password'
         fail_script_step
@@ -2181,14 +2183,10 @@ step_configure() {
         "s/[{]INIT_PROJECT_SLUG[}]/$SLUG/g" \
         "s/[{]INIT_VOLUME_ID[}]/$volume_id/g" \
         "s/[{]INIT_USER_SECRETS_ID[}]/$USER_SECRETS_ID/g" \
-        "s/[{]INIT_RUNTIME_DB_PASSWORD[}]/$runtime_password/g" \
-        "s/[{]INIT_JWT_SECRET[}]/$jwt/g" \
-        "s/[{]INIT_ENCRYPTION_KEY[}]/$key/g" >"$script") 2>/dev/null; then
+        "s/[{]INIT_RUNTIME_DB_PASSWORD[}]/$runtime_password/g" >"$script") 2>/dev/null; then
         problem 'could not write the private sed script'
         fail_script_step
     fi
-    jwt=''
-    key=''
     runtime_password=''
     if ! scan_files 0 '{INIT_'; then
         problem 'searching the files failed (see the log)'
@@ -2610,12 +2608,10 @@ main() {
     fi
     confirm_plan
     execute
-    # Only after successful initialization. Never pass the key in argv or through the step log.
-    if generate_secret && printf '{"Assistant:Enabled":"true","Assistant:EncryptionKey":"%s"}' "$SECRET" |
-        dotnet user-secrets set --id "netrock-$USER_SECRETS_ID" >/dev/null 2>&1; then
+    if configure_development_secrets; then
         out 'Development assistant ready for setup in Platform > Assistant. Chat is off.'
     else
-        out 'Development assistant remains disabled. See docs/assistant.md to set up User Secrets.'
+        out 'Could not save development User Secrets. Local authentication uses development defaults and the assistant stays off. See docs/development.md.'
     fi
     SECRET=''
     print_summary

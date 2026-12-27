@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 using MyProject.Infrastructure.Caching.Extensions;
 using MyProject.Infrastructure.Cookies.Extensions;
 using MyProject.Infrastructure.Features.Admin.Extensions;
@@ -212,6 +213,8 @@ try
     app.MapHealthCheckEndpoints();
 
     app.ValidateRequestScopes();
+    // Host startup normally validates options in RunAsync, after the database seeder has run.
+    app.Services.GetRequiredService<IStartupValidator>().Validate();
 
     Log.Debug("Initializing database");
     await app.InitializeDatabaseAsync();

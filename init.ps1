@@ -2215,11 +2215,9 @@ function Get-RandomSecret {
 }
 
 function Invoke-ConfigureStep {
-    $jwt = Get-RandomSecret
-    $enc = Get-RandomSecret
     $runtimePassword = Get-RandomSecret
     $script:UserSecretsId = Get-RandomSecret
-    if (-not ($runtimePassword -cmatch '^[A-Za-z0-9]{64}\z') -or -not ($jwt -cmatch '^[A-Za-z0-9]{64}\z') -or -not ($enc -cmatch '^[A-Za-z0-9]{64}\z')) {
+    if ($runtimePassword -cnotmatch '^[A-Za-z0-9]{64}\z' -or $script:UserSecretsId -cnotmatch '^[A-Za-z0-9]{64}\z') {
         $script:StepFailure = Get-ProblemFailure @('secrets: could not generate a secret')
         return
     }
@@ -2235,9 +2233,7 @@ function Invoke-ConfigureStep {
         @('{INIT_PROJECT_SLUG}', $script:Slug),
         @('{INIT_VOLUME_ID}', $script:UserSecretsId.Substring(0, 12).ToLowerInvariant()),
         @('{INIT_USER_SECRETS_ID}', $script:UserSecretsId),
-        @('{INIT_RUNTIME_DB_PASSWORD}', $runtimePassword),
-        @('{INIT_JWT_SECRET}', $jwt),
-        @('{INIT_ENCRYPTION_KEY}', $enc)
+        @('{INIT_RUNTIME_DB_PASSWORD}', $runtimePassword)
     )
     $files = Find-TokenFile -Tokens @('{INIT_')
     if ($script:ScanFailed) { $script:StepFailure = Get-ProblemFailure @('searching the files failed (see the log)'); return }
@@ -2718,11 +2714,18 @@ function Invoke-Preflight {
     return @{ Tree = $tree; Plan = $plan }
 }
 
-function Initialize-AssistantSecrets {
+function Initialize-DevelopmentSecrets {
     $id = "netrock-$script:UserSecretsId"
-    $key = Get-RandomSecret
-    if ($key -cnotmatch '^[A-Za-z0-9]{64}\z') { return $false }
-    $json = '{"Assistant:Enabled":"true","Assistant:EncryptionKey":"' + $key + '"}'
+    $secrets = @{
+        'Authentication:Jwt:Key' = Get-RandomSecret
+        'Authentication:ExternalProviders:EncryptionKey' = Get-RandomSecret
+        'Assistant:EncryptionKey' = Get-RandomSecret
+    }
+    foreach ($value in $secrets.Values) {
+        if ($value -cnotmatch '^[A-Za-z0-9]{64}\z') { return $false }
+    }
+    $secrets['Assistant:Enabled'] = 'true'
+    $json = ConvertTo-Json -InputObject $secrets -Compress
     if (-not $script:OnWindows) {
         $json | dotnet user-secrets set --id $id *> $null
         return ($LASTEXITCODE -eq 0)
@@ -2805,13 +2808,13 @@ function Invoke-Main {
     Write-InitLog ''
     Write-InitLog 'result: success'
     # Only after successful initialization. Keep the key out of argv and the step log.
-    try { $configured = Initialize-AssistantSecrets }
+    try { $configured = Initialize-DevelopmentSecrets }
     catch { $configured = $false }
     if ($configured) {
         Write-Host 'Development assistant ready for setup in Platform > Assistant. Chat is off.'
     }
     else {
-        Write-Host 'Development assistant remains disabled. See docs/assistant.md to set up User Secrets.'
+        Write-Host 'Could not save development User Secrets. Local authentication uses development defaults and the assistant stays off. See docs/development.md.'
     }
     Write-Summary
     Invoke-AspireOffer
