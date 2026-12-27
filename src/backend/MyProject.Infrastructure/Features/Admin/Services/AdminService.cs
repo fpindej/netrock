@@ -1281,14 +1281,21 @@ internal class AdminService(
         var assignments = await dbContext.UserRoles
             .Where(ur => userIds.Contains(ur.UserId))
             .Join(dbContext.Roles, ur => ur.RoleId, r => r.Id,
-                (ur, r) => new { ur.UserId, RoleName = r.Name ?? string.Empty })
+                (ur, r) => new { ur.UserId, RoleName = r.Name ?? string.Empty, r.Scope, r.GrantsAllPermissions })
             .ToListAsync(cancellationToken);
         var userRolesMap = assignments.ToLookup(x => x.UserId, x => x.RoleName);
+        // Same operator test as peer recovery discovery, without its evidence checks: a locked operator whose
+        // incident evidence is incomplete still must not be offered an ordinary unlock.
+        var operators = assignments
+            .Where(x => RoleAuthorityRules.IsPlatformOperatorRole(x.Scope, x.GrantsAllPermissions))
+            .Select(x => x.UserId)
+            .ToHashSet();
 
         return users.Select(user =>
         {
             var roles = userRolesMap[user.Id].ToList();
-            var isLockedOut = locked.Contains(user.Id) || user.LockoutEnd > now;
+            var administrativelyLocked = locked.Contains(user.Id);
+            var isLockedOut = administrativelyLocked || user.LockoutEnd > now;
 
             return new AdminUserOutput(
                 Id: user.Id,
@@ -1305,6 +1312,7 @@ internal class AdminService(
                 AccessFailedCount: user.AccessFailedCount,
                 IsLockedOut: isLockedOut,
                 IsTwoFactorEnabled: user.TwoFactorEnabled,
+                RequiresOperatorRecovery: administrativelyLocked && operators.Contains(user.Id),
                 CreatedAt: user.CreatedAt);
         }).ToList();
     }

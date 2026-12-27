@@ -47,17 +47,17 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 	let recovery: OperatorRecovery | undefined;
 	if (
 		assignment &&
-		target.isLockedOut &&
+		target.requiresOperatorRecovery &&
 		user.id !== target.id &&
 		hasPermission(user, Permissions.PlatformOperators.Recover)
 	) {
 		// Never serialize the other operators' incidents into the page.
 		const locks = await client.GET('/api/v1/admin/platform-operators/locks').catch(() => null);
 		if (locks?.response.ok && locks.data) {
-			recovery = locks.data.find((entry) => entry.userId === target.id);
+			recovery = locks.data.find((entry) => entry.userId === target.id) ?? 'unavailable';
 		} else if (getErrorCode(locks?.error) === 'operator_recovery_reauthentication_required') {
-			if (!assignment.canManage) recovery = 'signIn';
-		} else if (locks?.response.status !== 403 && !assignment.canManage) {
+			recovery = 'signIn';
+		} else if (locks?.response.status !== 403) {
 			recovery = 'unavailable';
 		}
 	}

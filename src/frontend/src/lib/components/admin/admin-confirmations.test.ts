@@ -50,6 +50,7 @@ const USER: AdminUser = {
 	lockoutEnabled: false,
 	accessFailedCount: 0,
 	isLockedOut: false,
+	requiresOperatorRecovery: false,
 	twoFactorEnabled: false,
 	roles: ['User']
 };

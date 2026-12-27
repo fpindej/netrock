@@ -45,6 +45,7 @@ it.each([
 				...account,
 				id: 'target',
 				isLockedOut: true,
+				requiresOperatorRecovery: true,
 				lockoutEnabled: true,
 				accessFailedCount: 0
 			},
@@ -81,5 +82,10 @@ it.each([
 		await screen.rerender({ recovery: 'signIn' });
 		await expect.element(trigger).not.toBeInTheDocument();
 		await expect.element(screen.getByText(/15 minut/)).toBeVisible();
+		await screen.rerender({ recovery: 'unavailable' });
+		await expect.element(trigger).not.toBeInTheDocument();
+		await expect.element(screen.getByText(/Reload|Načtěte/)).toBeVisible();
+		await screen.rerender({ recovery: undefined });
+		await expect.element(trigger).not.toBeInTheDocument();
 	}
 );

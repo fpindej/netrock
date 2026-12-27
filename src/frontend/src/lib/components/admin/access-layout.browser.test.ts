@@ -49,6 +49,7 @@ it.each([
 				emailConfirmed: true,
 				hasAvatar: false,
 				isLockedOut: false,
+				requiresOperatorRecovery: false,
 				lockoutEnabled: false,
 				accessFailedCount: 0,
 				twoFactorEnabled: false
@@ -157,6 +158,7 @@ it('keeps long role names inside the ladder and the user row on phones', async (
 				emailConfirmed: true,
 				hasAvatar: false,
 				isLockedOut: false,
+				requiresOperatorRecovery: false,
 				lockoutEnabled: false,
 				accessFailedCount: 0,
 				twoFactorEnabled: false

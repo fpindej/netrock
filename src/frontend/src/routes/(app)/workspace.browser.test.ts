@@ -388,6 +388,7 @@ it.each([375, 1440])('keeps a large read-only Users result usable at %i px', asy
 		username: 'masked@example.com',
 		email: 'masked@example.com',
 		isLockedOut: i === 0,
+		requiresOperatorRecovery: false,
 		lockoutEnabled: true,
 		accessFailedCount: 0
 	}));

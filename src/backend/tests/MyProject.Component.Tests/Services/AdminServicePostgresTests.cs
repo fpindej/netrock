@@ -13,6 +13,7 @@ using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Authentication.Services;
@@ -120,6 +121,56 @@ public class AdminServicePostgresTests
         var after = await sut.GetUsersAsync(1, 10, canViewPii: true);
         Assert.Equal(2, after.Users.Count);
         Assert.All(after.Users, u => Assert.False(u.IsLockedOut));
+    }
+
+    [PostgresFact]
+    public async Task GetUsers_OperatorRecoveryFlag_OnlyForAdministrativelyLockedOperators()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        using var manager = new ScriptedUserManager(context);
+        var sut = CreateService(manager, context);
+        // Unconfirmed and without ownership revocation: incomplete recovery evidence still needs operator recovery.
+        var lockedOperator = CreateStoredUser(Guid.NewGuid(), "locked-operator@example.com");
+        lockedOperator.EmailConfirmed = false;
+        var throttledOperator = CreateStoredUser(Guid.NewGuid(), "throttled-operator@example.com");
+        throttledOperator.LockoutEnabled = true;
+        throttledOperator.LockoutEnd = _clock.GetUtcNow().AddMinutes(5);
+        var lockedTenantGrantAll = CreateStoredUser(Guid.NewGuid(), "locked-tenant@example.com");
+        var lockedUser = CreateStoredUser(Guid.NewGuid(), "locked-user@example.com");
+        context.Users.AddRange(lockedOperator, throttledOperator, lockedTenantGrantAll, lockedUser);
+        var operatorRole = TestRoles.Create("Owner");
+        operatorRole.Scope = RoleScope.Platform;
+        operatorRole.GrantsAllPermissions = true;
+        var tenantGrantAll = TestRoles.Create("Workspace owner");
+        tenantGrantAll.GrantsAllPermissions = true;
+        context.Roles.AddRange(operatorRole, tenantGrantAll);
+        context.UserRoles.AddRange(
+            new IdentityUserRole<Guid> { UserId = lockedOperator.Id, RoleId = operatorRole.Id },
+            new IdentityUserRole<Guid> { UserId = lockedOperator.Id, RoleId = database.UserRoleId },
+            new IdentityUserRole<Guid> { UserId = throttledOperator.Id, RoleId = operatorRole.Id },
+            new IdentityUserRole<Guid> { UserId = lockedTenantGrantAll.Id, RoleId = tenantGrantAll.Id },
+            new IdentityUserRole<Guid> { UserId = lockedUser.Id, RoleId = database.UserRoleId });
+        foreach (var userId in new[] { lockedOperator.Id, lockedTenantGrantAll.Id, lockedUser.Id })
+        {
+            var lockId = Guid.NewGuid();
+            context.AuditEvents.Add(new AuditEvent
+            {
+                Id = lockId,
+                Action = AuditActions.AdminLockUser,
+                TargetEntityId = userId,
+                CreatedAt = _clock.GetUtcNow().UtcDateTime
+            });
+            context.Add(new AdministrativeLock { UserId = userId, LockId = lockId });
+        }
+
+        await context.SaveChangesAsync();
+
+        var page = await sut.GetUsersAsync(1, 10, canViewPii: true);
+
+        Assert.Equal(4, page.Users.Count);
+        Assert.All(page.Users, u => Assert.True(u.IsLockedOut));
+        Assert.Equal(lockedOperator.Id, Assert.Single(page.Users, u => u.RequiresOperatorRecovery).Id);
     }
 
     [PostgresFact]

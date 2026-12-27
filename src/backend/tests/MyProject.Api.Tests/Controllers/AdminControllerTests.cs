@@ -104,7 +104,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
             .Returns(new AdminUserListOutput(
             [
                 new AdminUserOutput(Guid.NewGuid(), "other@test.com", null, null, null, null, false,
-                    [], false, true, null, 0, false, false, created)
+                    [], false, true, null, 0, false, false, false, created)
             ], 7, 1, 1));
         var response = await _client.SendAsync(
             Get("/api/v1/admin/users?pageSize=1&sort=Newest&pendingInvitationsOnly=true",
@@ -168,7 +168,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(userId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 userId, "user@test.com", "John", "Doe", null, null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.Users.View, AppPermissions.Users.ViewPii)));
@@ -179,6 +179,26 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         Assert.Equal(userId, body.Id);
         Assert.Equal("user@test.com", body.Username);
         Assert.Contains("User", body.Roles);
+    }
+
+    [Fact]
+    public async Task GetUser_RequiresOperatorRecovery_SurvivesPiiMasking()
+    {
+        var userId = Guid.NewGuid();
+        _factory.AdminService.GetUserByIdAsync(userId, Arg.Any<CancellationToken>())
+            .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
+                userId, "user@test.com", "John", "Doe", null, null, false,
+                ["Superuser"], true, true, null, 0, true, false, true)));
+
+        var response = await _client.SendAsync(
+            Get($"/api/v1/admin/users/{userId}", TestAuth.WithPermissions(AppPermissions.Users.View)));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AdminUserResponse>();
+        Assert.NotNull(body);
+        Assert.NotEqual("user@test.com", body.Email);
+        Assert.True(body.IsLockedOut);
+        Assert.True(body.RequiresOperatorRecovery);
     }
 
     [Fact]
@@ -216,8 +236,8 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUsersAsync(1, 10, false, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
-                new AdminUserOutput(callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false, ["User"], true, true, null, 0, false, false),
-                new AdminUserOutput(otherId, "other@test.com", "Bob", "B", "+420999888777", null, false, ["User"], true, true, null, 0, false, false)
+                new AdminUserOutput(callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false, ["User"], true, true, null, 0, false, false, false),
+                new AdminUserOutput(otherId, "other@test.com", "Bob", "B", "+420999888777", null, false, ["User"], true, true, null, 0, false, false, false)
             ], 2, 1, 10));
 
         var response = await _client.SendAsync(
@@ -245,7 +265,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(otherId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 otherId, "other@test.com", "Bob", "B", "+420999888777", null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{otherId}", TestAuth.WithPermissions(AppPermissions.Users.View)));
@@ -269,7 +289,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(callerId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 callerId, "caller@test.com", "Alice", "A", "+420111222333", null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{callerId}", TestAuth.WithPermissions(AppPermissions.Users.View)));
@@ -289,7 +309,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUsersAsync(1, 10, true, null, null, false, Arg.Any<CancellationToken>())
             .Returns(new AdminUserListOutput(
             [
-                new AdminUserOutput(userId, "user@test.com", "John", "D", "+420123456789", null, false, ["User"], true, true, null, 0, false, false)
+                new AdminUserOutput(userId, "user@test.com", "John", "D", "+420123456789", null, false, ["User"], true, true, null, 0, false, false, false)
             ], 1, 1, 10));
 
         var response = await _client.SendAsync(
@@ -319,7 +339,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
                     .OrderedForAdminList(canViewPii)
                     .AsEnumerable()
                     .Select(u => new AdminUserOutput(u.Id, u.UserName ?? string.Empty, u.FirstName, u.LastName,
-                        null, null, false, ["User"], true, true, null, 0, false, false))
+                        null, null, false, ["User"], true, true, null, 0, false, false, false))
                     .ToList();
                 return new AdminUserListOutput(matched, matched.Count, 1, 10);
             });
@@ -429,7 +449,7 @@ public class AdminControllerTests : IClassFixture<CustomWebApplicationFactory>, 
         _factory.AdminService.GetUserByIdAsync(userId, Arg.Any<CancellationToken>())
             .Returns(Result<AdminUserOutput>.Success(new AdminUserOutput(
                 userId, "user@test.com", "John", "D", "+420123456789", null, false,
-                ["User"], true, true, null, 0, false, false)));
+                ["User"], true, true, null, 0, false, false, false)));
 
         var response = await _client.SendAsync(
             Get($"/api/v1/admin/users/{userId}", TestAuth.Superuser()));

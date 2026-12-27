@@ -151,11 +151,33 @@ describe('admin user detail page server load', () => {
 describe('operator recovery', () => {
 	const permissions = ['users.view', 'platform_operators.recover'];
 	const incident = { userId: 'target', lockId: 'lock', lockedAt: '2026-10-10T12:00:00Z' };
-	function lockedAccount() {
+	beforeEach(() => {
+		mockGet.mockReset();
+	});
+
+	function lockedAccount(requiresOperatorRecovery = true, canManage = false) {
 		mockGet
-			.mockResolvedValueOnce({ response: { ok: true }, data: { ...ADMIN_USER, isLockedOut: true } })
-			.mockResolvedValueOnce({ response: { ok: true }, data: ASSIGNMENT });
+			.mockResolvedValueOnce({
+				response: { ok: true },
+				data: { ...ADMIN_USER, isLockedOut: true, requiresOperatorRecovery }
+			})
+			.mockResolvedValueOnce({ response: { ok: true }, data: { ...ASSIGNMENT, canManage } });
 	}
+
+	it('does not request recovery for a temporary sign-in throttle or an ordinary lock', async () => {
+		lockedAccount(false);
+		expect(await load(mockLoadEvent(permissions))).toMatchObject({ recovery: undefined });
+		expect(mockGet).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([{ response: { ok: true }, data: [] }, { response: { ok: false, status: 500 } }])(
+		'does not offer an ordinary unlock when evidence is unavailable ($response.ok)',
+		async (result) => {
+			lockedAccount(true, true);
+			mockGet.mockResolvedValueOnce(result);
+			expect(await load(mockLoadEvent(permissions))).toMatchObject({ recovery: 'unavailable' });
+		}
+	);
 
 	it('sends only this operator’s incident to the browser', async () => {
 		lockedAccount();

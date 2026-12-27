@@ -2450,6 +2450,42 @@ public class AdminServiceTests : IDisposable
         Assert.Equal("John", result.Value.FirstName);
     }
 
+    [Theory]
+    [InlineData(true, RoleScope.Platform, true, false, true)]
+    [InlineData(true, RoleScope.Platform, false, false, false)]
+    [InlineData(true, RoleScope.Tenant, true, false, false)]
+    [InlineData(false, RoleScope.Platform, true, true, false)]
+    [InlineData(false, RoleScope.Platform, true, false, false)]
+    public async Task GetUserById_OperatorRecoveryFlag_RequiresAdministrativeLockAndOperatorRole(
+        bool administrativelyLocked, RoleScope scope, bool grantsAll, bool throttled, bool expected)
+    {
+        // Unconfirmed, with no lock receipt or ownership revocation: incomplete evidence does not clear the flag.
+        var user = new ApplicationUser { Id = _targetId, UserName = "user@test.com", EmailConfirmed = false };
+        if (throttled)
+        {
+            user.LockoutEnabled = true;
+            user.LockoutEnd = _timeProvider.GetUtcNow().AddMinutes(5);
+        }
+
+        var role = TestRoles.SeedAssigned(_dbContext, _targetId, "Owner");
+        role.Scope = scope;
+        role.GrantsAllPermissions = grantsAll;
+        TestRoles.SeedAssigned(_dbContext, _targetId, AppRoles.User);
+        if (administrativelyLocked)
+        {
+            _dbContext.Add(new AdministrativeLock { UserId = _targetId, LockId = Guid.NewGuid() });
+        }
+
+        await _dbContext.SaveChangesAsync();
+        _userManager.FindByIdAsync(_targetId.ToString()).Returns(user);
+
+        var result = await _sut.GetUserByIdAsync(_targetId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(administrativelyLocked || throttled, result.Value.IsLockedOut);
+        Assert.Equal(expected, result.Value.RequiresOperatorRecovery);
+    }
+
     [Fact]
     public async Task GetUserById_NotFound_ReturnsNotFound()
     {

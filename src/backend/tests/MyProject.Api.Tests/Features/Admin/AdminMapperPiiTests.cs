@@ -21,7 +21,8 @@ public class AdminMapperPiiTests
         LockoutEnabled = false,
         LockoutEnd = null,
         AccessFailedCount = 0,
-        IsLockedOut = false
+        IsLockedOut = true,
+        RequiresOperatorRecovery = true
     };
 
     [Fact]
@@ -53,7 +54,8 @@ public class AdminMapperPiiTests
         Assert.False(masked.LockoutEnabled);
         Assert.Null(masked.LockoutEnd);
         Assert.Equal(0, masked.AccessFailedCount);
-        Assert.False(masked.IsLockedOut);
+        Assert.True(masked.IsLockedOut);
+        Assert.True(masked.RequiresOperatorRecovery);
     }
 
     [Fact]

@@ -1610,6 +1610,12 @@ export interface components {
 			/** @description Whether the user has two-factor authentication enabled. */
 			twoFactorEnabled: boolean;
 			/**
+			 * @description Whether the user holds an explicit administrative lock and a platform-operator role, so the lock can be
+			 *     released only through platform operator recovery, never an ordinary unlock. False for sign-in throttling,
+			 *     ordinary administrative locks and unlocked users.
+			 */
+			requiresOperatorRecovery: boolean;
+			/**
 			 * Format: date-time
 			 * @description When the account was created (UTC), or null if it is unknown because the account is older than this field.
 			 */

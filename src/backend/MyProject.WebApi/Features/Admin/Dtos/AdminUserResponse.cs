@@ -83,6 +83,13 @@ public class AdminUserResponse
     public bool TwoFactorEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
+    /// Whether the user holds an explicit administrative lock and a platform-operator role, so the lock can be
+    /// released only through platform operator recovery, never an ordinary unlock. False for sign-in throttling,
+    /// ordinary administrative locks and unlocked users.
+    /// </summary>
+    public bool RequiresOperatorRecovery { [UsedImplicitly] get; [UsedImplicitly] init; }
+
+    /// <summary>
     /// When the account was created (UTC), or null if it is unknown because the account is older than this field.
     /// </summary>
     public DateTime? CreatedAt { [UsedImplicitly] get; [UsedImplicitly] init; }

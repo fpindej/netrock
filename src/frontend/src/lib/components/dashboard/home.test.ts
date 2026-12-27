@@ -65,6 +65,7 @@ describe('Home', () => {
 			lockoutEnabled: true,
 			accessFailedCount: 0,
 			isLockedOut: false,
+			requiresOperatorRecovery: false,
 			twoFactorEnabled: false
 		};
 		const users = ready({

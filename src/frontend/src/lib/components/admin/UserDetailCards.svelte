@@ -41,7 +41,11 @@
 	{/if}
 {/snippet}
 
-<WorkspaceGrid belowSecondary={assignment?.canManage || recovery ? actions : undefined}>
+<WorkspaceGrid
+	belowSecondary={(assignment?.canManage && !user.requiresOperatorRecovery) || recovery
+		? actions
+		: undefined}
+>
 	{#snippet header()}{@render heading?.()}{/snippet}
 	{#snippet primary()}
 		<AccountInfoCard
