@@ -76,5 +76,7 @@ public sealed record AssistantWorkspacePolicyValues(bool IsEnabled, bool Persona
 /// <param name="Outcome">Why the policy may be absent.</param>
 /// <param name="Revision">Current revision, <see cref="Guid.Empty"/> while the defaults are inherited.</param>
 /// <param name="Values">Current policy on success, otherwise null.</param>
+/// <param name="WorkspaceCeiling">Maximum daily workspace budget under the current installation policy.</param>
+/// <param name="MemberCeiling">Maximum daily per-account budget under the current installation policy.</param>
 public sealed record AssistantWorkspacePolicyRead(AssistantWorkspacePolicyOutcome Outcome, Guid Revision,
-    AssistantWorkspacePolicyValues? Values);
+    AssistantWorkspacePolicyValues? Values, int WorkspaceCeiling, int MemberCeiling);

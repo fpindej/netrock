@@ -349,6 +349,8 @@ const policy = {
 	isEnabled: true,
 	personalKeysEnabled: false,
 	historyEnabled: true,
+	workspaceCeiling: 250,
+	memberCeiling: 20,
 	workspaceLimit: null,
 	memberLimit: 0
 };
@@ -383,6 +385,8 @@ it.each([
 	{ revision: 'bad' },
 	{ memberLimit: -1 },
 	{ workspaceLimit: undefined },
+	{ workspaceCeiling: null },
+	{ memberCeiling: -1 },
 	{ isEnabled: null }
 ])('rejects a stale or malformed workspace policy %o', async (bad) => {
 	await expect(load(policyPage(Response.json({ ...policy, ...bad })).input)).rejects.toMatchObject({

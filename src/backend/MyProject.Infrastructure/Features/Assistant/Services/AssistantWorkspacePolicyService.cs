@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Assistant;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Assistant.Extensions;
 using MyProject.Infrastructure.Features.Assistant.Models;
+using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Audit;
@@ -22,7 +24,8 @@ internal sealed class AssistantWorkspacePolicyService(
     MyProjectDbContext db,
     TimeProvider timeProvider,
     WorkspaceAdmission admission,
-    IHttpContextAccessor http) : IAssistantWorkspacePolicyService
+    IHttpContextAccessor http,
+    IOptions<AssistantOptions> options) : IAssistantWorkspacePolicyService
 {
     /// <summary>The workspace receipt of a committed policy change.</summary>
     internal const string ChangedAction = "assistant_policy.changed";
@@ -46,8 +49,9 @@ internal sealed class AssistantWorkspacePolicyService(
             }
 
             var policy = await db.ReadAssistantWorkspacePolicyAsync(tenantId, ct);
+            var ceilings = await CeilingsAsync(authority!.Multiple, ct);
             return new AssistantWorkspacePolicyRead(AssistantWorkspacePolicyOutcome.Success, policy.Revision,
-                policy.ToValues());
+                policy.ToValues(), ceilings.Workspace, ceilings.Member);
         }, cancellationToken);
     }
 
@@ -73,11 +77,13 @@ internal sealed class AssistantWorkspacePolicyService(
         var eventId = Guid.NewGuid();
 
         // Each attempt sets both as its last action before returning, so a retry never inherits them.
+        (int Workspace, int Member) ceilings = default;
         var stale = false;
         var current = Guid.Empty;
         var outcome = await db.ExecuteWorkspaceWriteAsync(tenantId, member.MembershipId, session, timeProvider,
             authority => authority.IsOwner, async ct =>
             {
+                ceilings = await CeilingsAsync(member.Multiple, ct);
                 var stored = await db.ReadAssistantWorkspacePolicyAsync(tenantId, ct);
 
                 // A repeated request after a lost response finds its own result and records nothing new.
@@ -123,12 +129,20 @@ internal sealed class AssistantWorkspacePolicyService(
         return outcome switch
         {
             WorkspaceWriteOutcome.Success => new AssistantWorkspacePolicyRead(AssistantWorkspacePolicyOutcome.Success,
-                current, values),
+                current, values, ceilings.Workspace, ceilings.Member),
             WorkspaceWriteOutcome.Missing => Failed(stale ? AssistantWorkspacePolicyOutcome.Stale : AssistantWorkspacePolicyOutcome.Missing),
             WorkspaceWriteOutcome.Forbidden => Failed(AssistantWorkspacePolicyOutcome.Forbidden),
             WorkspaceWriteOutcome.Busy => Failed(AssistantWorkspacePolicyOutcome.Busy),
             _ => throw new InvalidOperationException("Unknown workspace write outcome.")
         };
+    }
+
+    private async Task<(int Workspace, int Member)> CeilingsAsync(bool multiple, CancellationToken ct)
+    {
+        // Select only the two budgets. A missing settings row means the deployment is off.
+        var limits = await db.Set<AssistantSetting>().Where(s => s.Id == AssistantSetting.SingletonId)
+            .Select(s => new { s.DeploymentLimit, s.UserLimit }).SingleOrDefaultAsync(ct);
+        return (options.Value.WorkspaceCeiling(limits?.DeploymentLimit ?? 0, multiple), limits?.UserLimit ?? 0);
     }
 
     /// <summary>The request-entry check shared by every operation. Revalidated later inside the transaction.</summary>
@@ -156,5 +170,5 @@ internal sealed class AssistantWorkspacePolicyService(
     }
 
     private static AssistantWorkspacePolicyRead Failed(AssistantWorkspacePolicyOutcome outcome) =>
-        new(outcome, Guid.Empty, null);
+        new(outcome, Guid.Empty, null, 0, 0);
 }

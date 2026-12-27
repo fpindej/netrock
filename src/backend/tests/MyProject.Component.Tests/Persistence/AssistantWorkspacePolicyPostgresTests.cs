@@ -7,6 +7,7 @@ using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Assistant.Extensions;
 using MyProject.Infrastructure.Features.Assistant.Models;
+using MyProject.Infrastructure.Features.Assistant.Options;
 using MyProject.Infrastructure.Features.Assistant.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
@@ -48,7 +49,32 @@ public sealed class AssistantWorkspacePolicyPostgresTests
         var read = await Owner(db).GetAsync(_a, _ownerMembership);
 
         Assert.Equal(new AssistantWorkspacePolicyRead(AssistantWorkspacePolicyOutcome.Success, Guid.Empty,
-            AssistantWorkspacePolicyValues.Default), read);
+            AssistantWorkspacePolicyValues.Default, 0, 0), read);
+    }
+
+    [PostgresFact]
+    public async Task Owner_SeesPlatformCeilingsEvenWhenStoredBudgetIsHigher()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        await using var admin = Admin(database);
+        admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
+        admin.Add(new AssistantSetting
+        {
+            Id = AssistantSetting.SingletonId,
+            DeploymentLimit = 51,
+            UserLimit = 4,
+            IsEnabled = true,
+            Revision = Guid.NewGuid(),
+            ConnectionRevision = Guid.NewGuid(),
+            UpdatedAt = _clock.GetUtcNow().UtcDateTime
+        });
+        await admin.SaveChangesAsync();
+
+        var saved = await Owner(db).UpdateAsync(_a, _ownerMembership, Guid.Empty, Restricted);
+        Assert.Equal(Restricted, saved.Values);
+        Assert.Equal((26, 4), (saved.WorkspaceCeiling, saved.MemberCeiling));
+        Assert.Equal(saved, await Owner(db).GetAsync(_a, _ownerMembership));
     }
 
     [PostgresFact]
@@ -293,9 +319,9 @@ public sealed class AssistantWorkspacePolicyPostgresTests
         http.Features.Set(new ValidatedSession(userId, sessionId, HashHelper.Sha256(Stamp)));
         var admission = new WorkspaceAdmission();
         admission.Bind(new WorkspaceAuthority(tenantId, "A", userId, membershipId, isOwner, 0,
-            FrozenSet<Guid>.Empty, FrozenSet<string>.Empty));
+            FrozenSet<Guid>.Empty, FrozenSet<string>.Empty) { Multiple = true });
         return new AssistantWorkspacePolicyService(db, _clock, admission,
-            new HttpContextAccessor { HttpContext = http });
+            new HttpContextAccessor { HttpContext = http }, Microsoft.Extensions.Options.Options.Create(new AssistantOptions()));
     }
 
     /// <summary>A: owned by the owner, with a plain member. B: owned by the plain member only.</summary>
@@ -363,11 +389,12 @@ public sealed class AssistantWorkspacePolicyPostgresTests
 
     // The superuser connection bypasses row security, for seeding and for reading committed state.
     private static MyProjectDbContext Admin(PostgresRestrictedRoleDatabase database) =>
-        new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(database.AdminConnectionString).Options);
+        new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(new NpgsqlConnectionStringBuilder(database.AdminConnectionString)
+        { SearchPath = PostgresRestrictedRoleDatabase.Schema }.ConnectionString).Options);
 
     private static MyProjectDbContext Runtime(PostgresRestrictedRoleDatabase database, bool retry = true) =>
         new(new DbContextOptionsBuilder<MyProjectDbContext>()
-            .UseNpgsql(database.CreateRuntimeDataSource(), npgsql =>
+            .UseNpgsql(database.CreateRuntimeDataSource(builder => builder.SearchPath = PostgresRestrictedRoleDatabase.Schema), npgsql =>
             {
                 if (retry)
                 {

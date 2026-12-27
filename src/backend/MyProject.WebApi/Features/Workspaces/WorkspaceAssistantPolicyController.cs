@@ -69,7 +69,7 @@ public sealed class WorkspaceAssistantPolicyController(IAssistantWorkspacePolicy
     {
         { Outcome: AssistantWorkspacePolicyOutcome.Success, Values: { } values } => Ok(new AssistantWorkspacePolicyResponse(
             membershipId, result.Revision, values.IsEnabled, values.PersonalKeysEnabled, values.HistoryEnabled,
-            values.WorkspaceLimit, values.MemberLimit)),
+            values.WorkspaceLimit, values.MemberLimit, result.WorkspaceCeiling, result.MemberCeiling)),
         { Outcome: AssistantWorkspacePolicyOutcome.Missing } => NotFound(),
         { Outcome: AssistantWorkspacePolicyOutcome.Forbidden } =>
             ProblemFactory.Create(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden),

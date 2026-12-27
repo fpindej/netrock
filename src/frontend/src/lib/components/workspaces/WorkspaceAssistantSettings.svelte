@@ -31,6 +31,12 @@
 	}
 	let workspaceLimit = $derived(limit(workspace));
 	let memberLimit = $derived(limit(member));
+	let total = $derived(
+		Math.min(policy.workspaceCeiling, workspaceLimit ?? policy.workspaceCeiling)
+	);
+	let perMember = $derived(
+		Math.min(policy.memberCeiling, memberLimit ?? policy.memberCeiling, total)
+	);
 	let changed = $derived(
 		enabled !== original.isEnabled ||
 			personal !== original.personalKeysEnabled ||
@@ -131,7 +137,9 @@
 							bind:value={workspace}
 							disabled={pending}
 							aria-invalid={workspaceLimit === undefined}
-							aria-describedby={workspaceLimit === undefined ? 'policy-invalid' : undefined}
+							aria-describedby={workspaceLimit === undefined
+								? 'policy-invalid'
+								: 'policy-effective'}
 						/>
 					</div>
 					<div class="space-y-2">
@@ -143,13 +151,17 @@
 							bind:value={member}
 							disabled={pending}
 							aria-invalid={memberLimit === undefined}
-							aria-describedby={memberLimit === undefined ? 'policy-invalid' : undefined}
+							aria-describedby={memberLimit === undefined ? 'policy-invalid' : 'policy-effective'}
 						/>
 					</div>
 				</div>
 				{#if workspaceLimit === undefined || memberLimit === undefined}
 					<p id="policy-invalid" class="text-sm text-destructive" role="alert">
 						{m.workspace_policy_invalid()}
+					</p>
+				{:else}
+					<p class="text-sm font-medium" id="policy-effective" aria-live="polite">
+						{m.workspace_policy_effective({ total, member: perMember })}
 					</p>
 				{/if}
 				<p class="text-sm text-muted-foreground">{m.workspace_policy_reset()}</p>

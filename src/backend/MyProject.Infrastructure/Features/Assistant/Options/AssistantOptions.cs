@@ -55,11 +55,15 @@ public sealed class AssistantOptions : IValidatableObject
     internal bool PersonalKeysOn(bool? stored) => CanEnablePersonalKeys && (stored ?? AllowPersonalKeys == true);
 
     /// <summary>
-    /// Maximum daily requests per workspace, including personal requests. Unset reserves half the deployment
+    /// Maximum daily requests per workspace, including personal requests. Unset limits each workspace to half the deployment
     /// budget (rounded up) for any one workspace in multi-workspace mode. Single workspace inherits the total.
     /// </summary>
     [Range(0, 1_000_000)]
     public int? WorkspaceDailyLimit { get; init; }
+
+    /// <summary>The platform ceiling shared by the owner controls and live reservation checks.</summary>
+    internal int WorkspaceCeiling(int deploymentLimit, bool multiple) =>
+        Math.Min(deploymentLimit, WorkspaceDailyLimit ?? (multiple ? (deploymentLimit + 1) / 2 : deploymentLimit));
 
     /// <summary>Permit shared billing for tiered models in multi-workspace mode. Member grants still apply.</summary>
     public bool AllowSharedTieredModels { get; init; }

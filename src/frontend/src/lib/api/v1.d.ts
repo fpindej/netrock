@@ -2587,6 +2587,16 @@ export interface components {
 			 * @description UTC daily request budget per member, or null when the deployment limit applies.
 			 */
 			memberLimit: null | number;
+			/**
+			 * Format: int32
+			 * @description Maximum daily workspace budget after platform restrictions.
+			 */
+			workspaceCeiling: number;
+			/**
+			 * Format: int32
+			 * @description Maximum daily per-account budget after platform restrictions.
+			 */
+			memberCeiling: number;
 		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {

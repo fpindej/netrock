@@ -96,6 +96,9 @@ export const load: PageServerLoad = async ({
 			![policy.isEnabled, policy.historyEnabled, policy.personalKeysEnabled].every(
 				(flag) => typeof flag === 'boolean'
 			) ||
+			![policy.workspaceCeiling, policy.memberCeiling].every(
+				(n) => Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000
+			) ||
 			![policy.workspaceLimit, policy.memberLimit].every(
 				(n) => n === null || (Number.isSafeInteger(n) && n >= 0 && n <= 1_000_000)
 			)

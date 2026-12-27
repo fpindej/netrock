@@ -1436,6 +1436,8 @@ it.each([
 		isEnabled: true,
 		personalKeysEnabled: false,
 		historyEnabled: true,
+		workspaceCeiling: 250,
+		memberCeiling: 20,
 		workspaceLimit: null,
 		memberLimit: 20
 	};
@@ -1454,6 +1456,10 @@ it.each([
 	await expect.element(save).toBeDisabled();
 	await screen.getByRole('switch', { name: m.workspace_policy_personal() }).click();
 	const limit = screen.getByLabelText(m.workspace_policy_workspace());
+	await limit.fill('400');
+	await expect
+		.element(screen.getByText(m.workspace_policy_effective({ total: 250, member: 20 })))
+		.toBeVisible();
 	await limit.fill('1000001');
 	await expect.element(save).toBeDisabled();
 	await expect.element(limit).toHaveAttribute('aria-invalid', 'true');

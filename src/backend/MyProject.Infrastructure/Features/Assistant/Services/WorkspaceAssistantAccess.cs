@@ -30,8 +30,8 @@ internal sealed class WorkspaceAssistantGrant(
     /// <summary>Revision invalidating an in-flight reservation.</summary>
     internal Guid PolicyRevision => policy.Revision;
     /// <summary>A workspace owner may lower the operator ceiling but cannot raise it.</summary>
-    internal int WorkspaceLimit => Math.Min(Math.Min(policy.WorkspaceLimit, deployment.DeploymentLimit),
-        options.WorkspaceDailyLimit ?? (authority.Multiple ? (deployment.DeploymentLimit + 1) / 2 : deployment.DeploymentLimit));
+    internal int WorkspaceLimit => Math.Min(policy.WorkspaceLimit,
+        options.WorkspaceCeiling(deployment.DeploymentLimit, authority.Multiple));
 
     /// <summary>Per-account daily ceiling here.</summary>
     internal int MemberLimit => Math.Min(policy.MemberLimit, deployment.UserLimit);

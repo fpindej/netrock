@@ -35,5 +35,8 @@ public sealed record UpdateAssistantWorkspacePolicyRequest(
 /// <param name="HistoryEnabled">Whether conversations may be kept here, when the deployment keeps them.</param>
 /// <param name="WorkspaceLimit">UTC daily request budget for the workspace, or null when the deployment limit applies.</param>
 /// <param name="MemberLimit">UTC daily request budget per member, or null when the deployment limit applies.</param>
+/// <param name="WorkspaceCeiling">Maximum daily workspace budget after platform restrictions.</param>
+/// <param name="MemberCeiling">Maximum daily per-account budget after platform restrictions.</param>
 public sealed record AssistantWorkspacePolicyResponse(Guid MembershipId, Guid Revision, bool IsEnabled,
-    bool PersonalKeysEnabled, bool HistoryEnabled, int? WorkspaceLimit, int? MemberLimit);
+    bool PersonalKeysEnabled, bool HistoryEnabled, int? WorkspaceLimit, int? MemberLimit,
+    int WorkspaceCeiling, int MemberCeiling);

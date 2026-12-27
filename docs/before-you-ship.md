@@ -126,6 +126,8 @@ The migration adds six directory tables for workspaces, memberships, roles, assi
 
 Intermediate builds also need the transfer constraints on `auth."WorkspaceOwnerOffers"`, including both membership references with cascading deletion and the generated platform and workspace receipt IDs. Include `auth."AssistantWorkspaceUsage"` for workspace request budgets. The runtime login needs only SELECT, INSERT and UPDATE on that table. Run the owner command `--prepare-database` again after migration to install and verify the policies and grants. Keep activation disabled while legacy routes share account and workspace privileges.
 
+Include `auth."AssistantWorkspacePolicies"`, `auth."WorkspaceConversations"` and `auth."WorkspaceExchanges"` in the same migration. Use the owner command to install their row policies. Verify that a saved chat is private to the original membership and that deleting a membership removes its saved chats.
+
 Leave these tables empty during staging. Owner preparation grants the runtime read-only access to the installation record. A build with legacy routes refuses to start once a workspace mode has been recorded. Never delete that record to restart an older binary. Restore the matching offline backup. If policy installation stops partway through preparation, keep the API offline, correct the reported problem and rerun preparation before restarting.
 
 </details>
@@ -216,6 +218,8 @@ The assistant, saved conversations and personal provider credentials default to 
 <summary>Project initialized before the help assistant switch</summary>
 
 Follow the [assistant migration instructions](assistant.md#upgrade-and-rotate-secrets). Projects predating the switch also need `AssistantSettings` and `AssistantUsage`. Preserve any existing switch state and initialize the user and deployment limits to 20 and 500 respectively. Backfill `AssistantUsage.UserId` from each nonzero counter ID that still has an account, remove orphan counters and keep the deployment owner null before applying the cascading foreign key.
+
+Before enabling multiple workspaces, review daily budgets. The default ceiling per workspace changes from the deployment total to half that total rounded up. Existing usage still counts until midnight UTC. A switch during the day can exhaust the new allowance immediately. Set `Assistant__WorkspaceDailyLimit` explicitly to choose a different maximum. Workspaces still share the deployment budget, so a ceiling does not guarantee capacity. In multiple-workspace mode, shared billing for tiered models also requires `Assistant__AllowSharedTieredModels=true`. Keep both settings consistent across replicas.
 
 Projects initialized before 2.6.3 also need the nullable `AssistantSettings.PersonalKeysEnabled` column. Leave existing rows null to keep current personal key behavior.
 
