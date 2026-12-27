@@ -18,6 +18,7 @@ internal static class DirectoryTransaction
     private const string Platform = "app.platform_directory";
     private const string InvitationOwner = "app.invitation_owner";
     private const string Invitation = "app.invitation";
+    private const string HistoryMembership = "app.history_membership_id";
     private const string Transaction = "app.directory_transaction";
 
     /// <summary>List the signed-in account's memberships without workspace authority.</summary>
@@ -110,6 +111,30 @@ internal static class DirectoryTransaction
         await BindDetailAsync(db, Invitation, invitationId.ToString("D"), ct);
     }
 
+    /// <summary>
+    /// Open the private assistant history of exactly one membership to a transaction already bound to
+    /// <paramref name="tenantId"/>. Call only after the membership was resolved for the signed-in account and rechecked
+    /// in the same transaction. The row policies hide every other membership's history.
+    /// </summary>
+    internal static async Task BindHistoryMembershipAsync(MyProjectDbContext db, Guid tenantId, Guid membershipId,
+        CancellationToken ct)
+    {
+        if (membershipId == Guid.Empty || !await MatchesWorkspaceAsync(db, tenantId, ct))
+        {
+            throw new InvalidOperationException("Assistant history requires a membership and a bound workspace transaction.");
+        }
+
+        var value = membershipId.ToString("D");
+        var bound = await db.Database.SqlQuery<bool>($"""
+            SELECT set_config({HistoryMembership}, {value}, true) = {value} AS "Value"
+            WHERE NULLIF(current_setting({HistoryMembership}, true), '') IS NULL
+            """).SingleOrDefaultAsync(ct);
+        if (!bound)
+        {
+            throw new InvalidOperationException("The transaction already has an assistant history scope.");
+        }
+    }
+
     /// <summary>Check a caller-owned transaction without choosing or changing its scope.</summary>
     internal static Task<bool> MatchesWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct)
     {
@@ -147,6 +172,7 @@ internal static class DirectoryTransaction
               AND NULLIF(current_setting({OwnerOffer}, true), '') IS NULL
               AND NULLIF(current_setting({InvitationOwner}, true), '') IS NULL
               AND NULLIF(current_setting({Invitation}, true), '') IS NULL
+              AND NULLIF(current_setting({HistoryMembership}, true), '') IS NULL
               AND NULLIF(current_setting({Transaction}, true), '') IS NULL
             """).SingleOrDefaultAsync(ct);
         if (!bound)

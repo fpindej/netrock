@@ -369,6 +369,9 @@ INVITATION_VERIFY=src/backend/database/verify-workspace-invitations.sql
 USAGE_POLICY=src/backend/database/assistant-workspace-usage-row-security.sql
 USAGE_VERIFY=src/backend/database/verify-assistant-workspace-usage.sql
 has_usage() { git -C "$REPO" cat-file -e "$TO_SHA:$USAGE_POLICY" 2>/dev/null; }
+HISTORY_POLICY=src/backend/database/workspace-assistant-history-row-security.sql
+HISTORY_VERIFY=src/backend/database/verify-workspace-assistant-history.sql
+has_history() { git -C "$REPO" cat-file -e "$TO_SHA:$HISTORY_POLICY" 2>/dev/null; }
 CHAT_POLICY=src/backend/database/assistant-workspace-policy-row-security.sql
 CHAT_VERIFY=src/backend/database/verify-assistant-workspace-policy.sql
 has_chat_policy() { git -C "$REPO" cat-file -e "$TO_SHA:$CHAT_POLICY" 2>/dev/null; }
@@ -423,6 +426,10 @@ SQL
             query "$db" 'ALTER TABLE auth."AssistantWorkspaceUsage" OWNER TO directory_owner'
             psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$USAGE_POLICY"
         fi
+        if has_history; then
+            query "$db" 'ALTER TABLE auth."WorkspaceConversations" OWNER TO directory_owner; ALTER TABLE auth."WorkspaceExchanges" OWNER TO directory_owner'
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$HISTORY_POLICY"
+        fi
         if has_chat_policy; then
             query "$db" 'ALTER TABLE auth."AssistantWorkspacePolicies" OWNER TO directory_owner'
             psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$CHAT_POLICY"
@@ -464,6 +471,10 @@ SQL
             if has_usage; then
                 query "$db" 'GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage" TO directory_runtime'
                 docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$USAGE_VERIFY"
+            fi
+            if has_history; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE, DELETE ON auth."WorkspaceConversations" TO directory_runtime; GRANT SELECT, INSERT ON auth."WorkspaceExchanges" TO directory_runtime'
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$HISTORY_VERIFY"
             fi
             if has_chat_policy; then
                 query "$db" 'GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspacePolicies" TO directory_runtime'

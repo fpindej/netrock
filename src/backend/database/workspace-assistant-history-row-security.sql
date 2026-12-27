@@ -1,0 +1,143 @@
+-- Workspace assistant history row security, version 1.
+--
+-- Forces row security on auth."WorkspaceConversations" and auth."WorkspaceExchanges". Run it as the role that owns
+-- both tables, after migrations and after workspace-directory-row-security.sql, in one session that stops at the first
+-- error (for a NOLOGIN owner, SET ROLE to it first):
+--
+--     psql -X -v ON_ERROR_STOP=1 -f workspace-assistant-history-row-security.sql
+--
+-- Owner preparation should then grant the runtime login SELECT, INSERT, UPDATE and DELETE on conversations and SELECT
+-- and INSERT only on exchanges. The SQL itself does not create roles, grant privileges or verify the runtime login.
+-- A superuser or BYPASSRLS login ignores these policies, and an owner can drop them, so the runtime login must not own
+-- the tables.
+--
+-- The file runs in one transaction and changes nothing unless every check passes. It refuses to run when a table is
+-- missing, when the current role does not own it, or when any other policy, permissive or restrictive, remains on it.
+-- Only policies marked with this version may be replaced. A restrictive policy could hide an occupied slot from the
+-- slot allocation or a conversation from its owner, so it must be dropped before this file runs.
+--
+-- Scope: history is private to one exact membership. A row is visible and writable only while a transaction sets
+-- app.tenant_id, never app.account_id or app.platform_directory, and also binds app.history_membership_id to the row's
+-- membership, both with set_config(..., true). The binding helper refuses a value left on a pooled connection.
+-- Exchanges are immutable: they have no UPDATE or DELETE policy and leave only with their conversation, through the
+-- cascading foreign keys that PostgreSQL runs as the table owner outside row security. Removing a membership removes
+-- its history the same way.
+
+BEGIN;
+SET LOCAL search_path = pg_catalog, pg_temp;
+SET LOCAL lock_timeout = '10s';
+
+-- Resolve and lock both tables before checking ownership or replacing a policy. A missing table aborts here.
+LOCK TABLE auth."WorkspaceConversations", auth."WorkspaceExchanges" IN ACCESS EXCLUSIVE MODE;
+
+DO $$
+DECLARE
+    target pg_catalog.regclass;
+    installed record;
+BEGIN
+    FOREACH target IN ARRAY ARRAY['auth."WorkspaceConversations"'::pg_catalog.regclass,
+                                  'auth."WorkspaceExchanges"'::pg_catalog.regclass]
+    LOOP
+        IF (SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid = target)
+           <> (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user) THEN
+            RAISE EXCEPTION 'Run this file as the owner of %, not %.', target, current_user
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+
+        IF EXISTS (
+            SELECT 1 FROM pg_catalog.pg_class c
+            WHERE c.oid = target
+              AND (c.relkind <> 'r' OR EXISTS (
+                  SELECT 1 FROM pg_catalog.pg_inherits i WHERE c.oid IN (i.inhparent, i.inhrelid)))
+        ) THEN
+            RAISE EXCEPTION 'Workspace assistant history policies require ordinary tables without inheritance.'
+                USING ERRCODE = 'object_not_in_prerequisite_state';
+        END IF;
+
+        -- A restrictive policy or a policy from another version must never be silently replaced, and no unmanaged
+        -- policy, permissive or restrictive, may stay next to the managed set.
+        FOR installed IN
+            SELECT p.polname, p.polpermissive, pg_catalog.obj_description(p.oid, 'pg_policy') AS marker
+            FROM pg_catalog.pg_policy p
+            WHERE p.polrelid = target
+            ORDER BY p.polname
+        LOOP
+            IF installed.polname::text IN ('history_read', 'history_insert', 'history_update', 'history_delete') THEN
+                IF NOT installed.polpermissive
+                   OR installed.marker IS DISTINCT FROM 'workspace-assistant-history-row-security v1' THEN
+                    RAISE EXCEPTION 'Refusing to replace policy % on %.', installed.polname, target
+                        USING ERRCODE = 'object_not_in_prerequisite_state';
+                END IF;
+                EXECUTE pg_catalog.format('DROP POLICY %I ON %s', installed.polname, target);
+            ELSIF installed.polpermissive THEN
+                RAISE EXCEPTION 'Unexpected permissive policy % on % would widen workspace assistant history access.',
+                    pg_catalog.quote_ident(installed.polname), target
+                    USING ERRCODE = 'object_not_in_prerequisite_state';
+            ELSE
+                RAISE EXCEPTION 'Unexpected restrictive policy % on % could hide workspace assistant history.',
+                    pg_catalog.quote_ident(installed.polname), target
+                    USING ERRCODE = 'object_not_in_prerequisite_state';
+            END IF;
+        END LOOP;
+    END LOOP;
+END $$;
+
+-- The tenant key matches the workspace directory: null, and so no rows, unless app.tenant_id is the only directory
+-- selector set. The membership comparison is textual, so a malformed setting matches nothing instead of raising a cast
+-- error, and an empty setting matches nothing. The check constraints keep the empty GUID out of every key.
+ALTER TABLE auth."WorkspaceConversations" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth."WorkspaceConversations" FORCE ROW LEVEL SECURITY;
+CREATE POLICY history_read ON auth."WorkspaceConversations" FOR SELECT
+    USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+           AND "MembershipId"::pg_catalog.text
+               = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
+CREATE POLICY history_insert ON auth."WorkspaceConversations" FOR INSERT
+    WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                  THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+                AND "MembershipId"::pg_catalog.text
+                    = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
+CREATE POLICY history_update ON auth."WorkspaceConversations" FOR UPDATE
+    USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+           AND "MembershipId"::pg_catalog.text
+               = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''))
+    WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                  THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+                AND "MembershipId"::pg_catalog.text
+                    = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
+CREATE POLICY history_delete ON auth."WorkspaceConversations" FOR DELETE
+    USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+           AND "MembershipId"::pg_catalog.text
+               = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
+
+ALTER TABLE auth."WorkspaceExchanges" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth."WorkspaceExchanges" FORCE ROW LEVEL SECURITY;
+CREATE POLICY history_read ON auth."WorkspaceExchanges" FOR SELECT
+    USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                             THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+           AND "MembershipId"::pg_catalog.text
+               = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
+CREATE POLICY history_insert ON auth."WorkspaceExchanges" FOR INSERT
+    WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                  THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
+                AND "MembershipId"::pg_catalog.text
+                    = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
+
+-- Version marker for later drift checks.
+COMMENT ON POLICY history_read ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+COMMENT ON POLICY history_insert ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+COMMENT ON POLICY history_update ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+COMMENT ON POLICY history_delete ON auth."WorkspaceConversations" IS 'workspace-assistant-history-row-security v1';
+COMMENT ON POLICY history_read ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v1';
+COMMENT ON POLICY history_insert ON auth."WorkspaceExchanges" IS 'workspace-assistant-history-row-security v1';
+
+COMMIT;

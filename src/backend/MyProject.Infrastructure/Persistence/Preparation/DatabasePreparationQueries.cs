@@ -32,7 +32,8 @@ internal static class DatabasePreparationQueries
               AND c.relname = ANY (@jobs::text[])),
         append_only AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'audit' AND c.relname IN ('AuditEvents', 'WorkspaceAuditEvents')
+            WHERE ((n.nspname = 'audit' AND c.relname IN ('AuditEvents', 'WorkspaceAuditEvents'))
+                   OR (n.nspname = 'auth' AND c.relname = 'WorkspaceExchanges'))
               AND c.oid IN (SELECT oid FROM mapped)),
         no_delete AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

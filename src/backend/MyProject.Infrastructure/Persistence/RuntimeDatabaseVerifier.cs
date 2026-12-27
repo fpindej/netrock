@@ -19,6 +19,7 @@ internal static class RuntimeDatabaseVerifier
     private static readonly Lazy<string> DirectoryScript = new(() => ReadScript("verify-workspace-directory.sql"));
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
     private static readonly Lazy<string> WorkspacePolicyScript = new(() => ReadScript("verify-assistant-workspace-policy.sql"));
+    private static readonly Lazy<string> WorkspaceHistoryScript = new(() => ReadScript("verify-workspace-assistant-history.sql"));
     private static readonly Lazy<string> WorkspaceUsageScript = new(() => ReadScript("verify-assistant-workspace-usage.sql"));
     private static readonly Lazy<string> WorkspaceInvitationScript = new(() => ReadScript("verify-workspace-invitations.sql"));
 
@@ -43,6 +44,7 @@ internal static class RuntimeDatabaseVerifier
             await VerifyWorkspaceInvitationsAsync(connection, cancellationToken);
             await VerifyWorkspaceUsageAsync(connection, cancellationToken);
             await VerifyWorkspacePolicyAsync(connection, cancellationToken);
+            await VerifyWorkspaceHistoryAsync(connection, cancellationToken);
             await VerifyInstallationAsync(connection, cancellationToken);
             if (jobsEnabled)
             {
@@ -103,6 +105,13 @@ internal static class RuntimeDatabaseVerifier
     internal static async Task VerifyWorkspacePolicyAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(WorkspacePolicyScript.Value, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Checks membership-private conversations and append-only encrypted exchanges.</summary>
+    internal static async Task VerifyWorkspaceHistoryAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(WorkspaceHistoryScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

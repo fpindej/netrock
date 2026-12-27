@@ -38,7 +38,8 @@ internal sealed partial class DatabasePreparationService(
         "workspace-audit-row-security.sql",
         "workspace-invitation-row-security.sql",
         "assistant-workspace-usage-row-security.sql",
-        "assistant-workspace-policy-row-security.sql"
+        "assistant-workspace-policy-row-security.sql",
+        "workspace-assistant-history-row-security.sql"
     ];
 
     /// <summary>Session advisory lock key held for a whole run.</summary>

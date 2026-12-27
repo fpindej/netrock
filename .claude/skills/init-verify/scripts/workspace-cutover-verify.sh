@@ -18,8 +18,8 @@ HERE=$(cd -P "$(dirname "$0")" && pwd -P)
 # shellcheck source=upgrade-rehearsal.sh
 source "$HERE/upgrade-rehearsal.sh"
 docker cp "$REPO/src/backend/database/workspace-cutover.sql" "$CONTAINER:/work/cutover.sql" >/dev/null
-for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql \
-    verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql; do
+for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql workspace-assistant-history-row-security.sql \
+    verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-workspace-assistant-history.sql; do
     docker cp "$REPO/src/backend/database/$f" "$CONTAINER:/work/$f" >/dev/null
 done
 U=00000000-0000-4000-8000-000000000
@@ -71,7 +71,7 @@ BEGIN
 END \$\$;
 GRANT USAGE ON SCHEMA auth, audit, hangfire TO app_owner;
 SQL
-for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql; do
+for f in workspace-directory-row-security.sql workspace-audit-row-security.sql workspace-invitation-row-security.sql assistant-workspace-usage-row-security.sql assistant-workspace-policy-row-security.sql workspace-assistant-history-row-security.sql; do
     setup base -c 'SET ROLE app_owner' -f "/work/$f" >/dev/null
 done
 setup base <<'SQL'
@@ -80,14 +80,14 @@ GRANT SELECT ON public."__EFMigrationsHistory" TO app_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleClaims", auth."UserRoles" TO app_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
-    auth."WorkspaceInvitations" TO app_runtime;
+    auth."WorkspaceInvitations", auth."WorkspaceConversations" TO app_runtime;
 GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies" TO app_runtime;
 GRANT SELECT ON auth."WorkspaceInstallation" TO app_runtime;
-GRANT SELECT, INSERT ON audit."WorkspaceAuditEvents" TO app_runtime;
+GRANT SELECT, INSERT ON audit."WorkspaceAuditEvents", auth."WorkspaceExchanges" TO app_runtime;
 SQL
 runtime_verify() {
     local f
-    for f in verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql; do
+    for f in verify-workspace-directory.sql verify-workspace-audit.sql verify-workspace-invitations.sql verify-assistant-workspace-usage.sql verify-assistant-workspace-policy.sql verify-workspace-assistant-history.sql; do
         docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U app_runtime -d "$1" -f "/work/$f" >/dev/null ||
             fail "$f as the runtime login on $1"
     done
@@ -97,16 +97,17 @@ legacy_startup() {
     docker exec -i "$CONTAINER" psql -X -q -At -U app_runtime -d "$1" -c 'SELECT NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")'
 }
 FORCED="SELECT count(*) FROM pg_class WHERE relrowsecurity AND relforcerowsecurity AND oid IN (
+    'auth.\"WorkspaceConversations\"'::regclass, 'auth.\"WorkspaceExchanges\"'::regclass,
     'auth.\"AssistantWorkspacePolicies\"'::regclass, 'auth.\"AssistantWorkspaceUsage\"'::regclass, 'auth.\"Workspaces\"'::regclass, 'auth.\"WorkspaceMemberships\"'::regclass, 'auth.\"WorkspaceRoles\"'::regclass,
     'auth.\"WorkspaceRoleAssignments\"'::regclass, 'auth.\"WorkspaceRolePermissions\"'::regclass,
     'auth.\"WorkspaceOwnerOffers\"'::regclass, 'auth.\"WorkspaceInvitations\"'::regclass, 'audit.\"WorkspaceAuditEvents\"'::regclass)"
 POLICIES="SELECT md5(string_agg(format('%s %s %s %s %s', polrelid::regclass, polname, polcmd,
     pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)), E'\\n' ORDER BY polrelid::regclass::text, polname)) FROM pg_policy"
 runtime_verify base
-[ "$(q base "$FORCED")" = 10 ] || fail 'base: expected ten forced tables'
+[ "$(q base "$FORCED")" = 12 ] || fail 'base: expected twelve forced tables'
 BASE_POLICIES=$(q base "$POLICIES")
 [ "$(legacy_startup base)" = t ] || fail 'base: the legacy startup check must pass before the cutover'
-echo 'ok: owner app_owner, ten forced tables, runtime verification passes, legacy startup check passes'
+echo 'ok: owner app_owner, twelve forced tables, runtime verification passes, legacy startup check passes'
 
 # cutover <db> [psql args...]: as $RUN_AS. Output in $WORK/out, exit code in $RC.
 cutover() {
@@ -128,7 +129,7 @@ rejects() {
     [ "$RC" != 0 ] || { cat "$WORK/out" >&2; fail "$label: accepted"; }
     grep -qF -- "$expect" "$WORK/out" || { cat "$WORK/out" >&2; fail "$label: expected '$expect'"; }
     [ "$(fingerprint "$DB")" = "$before" ] || fail "$label: database changed"
-    [ "$(q "$DB" "$FORCED")" = 10 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail "$label: row security changed"
+    [ "$(q "$DB" "$FORCED")" = 12 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail "$label: row security changed"
     echo "ok: rejects $label (exit $RC, unchanged, still forced)"
 }
 changed() { { diff <(echo "$1") <(echo "$2") || true; } | sed -n 's/^> //p' | cut -d' ' -f1 | paste -sd' ' -; }
@@ -152,7 +153,7 @@ for line in "account *| ${U}201 *| operator" "account *| ${U}206 *| excluded_unv
     grep -q -- "$line" "$WORK/plan" || { cat "$WORK/plan" >&2; fail "plan lacks: $line"; }
 done
 [ "$(fingerprint "$DB")" = "$BEFORE" ] || fail 'dry run changed the database'
-[ "$(q "$DB" "$FORCED")" = 10 ] || fail 'dry run left row security unforced'
+[ "$(q "$DB" "$FORCED")" = 12 ] || fail 'dry run left row security unforced'
 echo 'ok: inventory and full dry run plan the cutover, list treatments, copied and dropped grants, change nothing'
 
 step 'Refusals'
@@ -285,7 +286,7 @@ OFFER=$(q "$DB" "SELECT o.\"Id\" FROM auth.\"WorkspaceOwnerOffers\" o JOIN audit
 [ -n "$OFFER" ] || fail 'FirstOwner offer with its matching platform receipt'
 [ "$(q "$DB" "SELECT count(*) FROM auth.\"Sessions\" WHERE \"RevokedAt\" IS NULL AND \"ExpiresAt\" > now()")$(q "$DB" "SELECT count(*) FROM auth.\"RefreshTokens\" WHERE NOT \"Invalidated\" AND \"ExpiredAt\" > now()")$(q "$DB" "SELECT count(*) FROM auth.\"TwoFactorChallenges\" WHERE NOT \"Used\" AND \"ExpiresAt\" > now()")$(q "$DB" "SELECT string_agg(\"Id\"::text, ',') FROM auth.\"Users\" WHERE \"SecurityStamp\" LIKE 'SECSTAMP%'")" = "000${U}206" ] ||
     fail 'live credentials remain, or a stamp other than that of the invited account without credentials was kept'
-[ "$(q "$DB" "$FORCED")" = 10 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail 'row security changed by apply'
+[ "$(q "$DB" "$FORCED")" = 12 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail 'row security changed by apply'
 echo 'ok: one Pending workspace, single installation, 7 non-owner memberships (unverified account and operator excluded), 2 roles at rank 0 with allowlisted grants, 3 assignments, offer and receipt, credentials revoked, the credential-less invited account keeps its stamp and link, data retained'
 
 step 'Runtime view after apply'
@@ -313,7 +314,7 @@ cutover "$DB" "${DECIDE[@]}" -v inventory="$INV"
 cutover "$DB" "${DECIDE[@]}" -v inventory="$INV" -v apply=on
 { [ "$RC" = 0 ] && grep -q 'outcome *| already_cut_over' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'repeat apply'; }
 [ "$(fingerprint "$DB")" = "$AFTER" ] || fail 'clean repeat changed the database'
-[ "$(q "$DB" "$FORCED")" = 10 ] || fail 'clean repeat left row security unforced'
+[ "$(q "$DB" "$FORCED")" = 12 ] || fail 'clean repeat left row security unforced'
 echo 'ok: clean repeat reports already_cut_over and changes nothing'
 
 step 'A nominee with an earlier, lifted incident is bound to that receipt'

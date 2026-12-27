@@ -53,6 +53,7 @@ public sealed class DatabasePreparationPostgresTests
         var expected = MappedTables().Concat(HangfireTables.Select(t => $"hangfire.{t}")).Distinct()
             .ToDictionary(name => name, _ => Dml);
         expected["audit.\"AuditEvents\""] = "INSERT,SELECT";
+        expected["auth.\"WorkspaceExchanges\""] = "INSERT,SELECT";
         expected["audit.\"WorkspaceAuditEvents\""] = "INSERT,SELECT";
         expected["auth.\"WorkspaceInstallation\""] = "SELECT";
         expected["auth.\"AssistantWorkspaceUsage\""] = "INSERT,SELECT,UPDATE";

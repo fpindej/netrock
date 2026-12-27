@@ -26,6 +26,10 @@ internal static class WorkspaceDirectorySchema
     private static readonly Lazy<string> InvitationRowSecuritySql =
         new(() => ReadArtifact("workspace-invitation-row-security.sql"));
 
+    /// <summary>The exact workspace assistant history row security artifact, copied next to the test assembly.</summary>
+    private static readonly Lazy<string> HistoryRowSecuritySql =
+        new(() => ReadArtifact("workspace-assistant-history-row-security.sql"));
+
     /// <summary>The pending invitation table, quoted.</summary>
     internal const string InvitationTable = """auth."WorkspaceInvitations" """;
 
@@ -69,13 +73,14 @@ internal static class WorkspaceDirectorySchema
             await ApplyInvitationRowSecurityAsync(database, database.OwnerRole);
             await ApplyUsageRowSecurityAsync(database, database.OwnerRole);
             await ApplyPolicyRowSecurityAsync(database, database.OwnerRole);
+            await ApplyHistoryRowSecurityAsync(database, database.OwnerRole);
             await using (var connection = new NpgsqlConnection(database.AdminConnectionString))
             {
                 await connection.OpenAsync();
                 await using var revoke = new NpgsqlCommand(
                     $"""
                     REVOKE DELETE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies" FROM {database.RuntimeRole};
-                    REVOKE UPDATE, DELETE ON {AuditTable} FROM {database.RuntimeRole};
+                    REVOKE UPDATE, DELETE ON {AuditTable}, auth."WorkspaceExchanges" FROM {database.RuntimeRole};
                     REVOKE INSERT, UPDATE, DELETE ON auth."WorkspaceInstallation" FROM {database.RuntimeRole};
                     """, connection);
                 await revoke.ExecuteNonQueryAsync();
@@ -116,6 +121,26 @@ internal static class WorkspaceDirectorySchema
     internal static Task ApplyPolicyRowSecurityAsync(PostgresRestrictedRoleDatabase database, string role) =>
         ApplyArtifactAsync(database, PolicyRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
 
+    /// <summary>Run the workspace assistant history artifact the same way as <see cref="ApplyRowSecurityAsync"/>.</summary>
+    internal static Task ApplyHistoryRowSecurityAsync(PostgresRestrictedRoleDatabase database, string? role) =>
+        ApplyArtifactAsync(database, HistoryRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
+
+    /// <summary>
+    /// Run <c>verify-workspace-assistant-history.sql</c> as one command on a fresh runtime-login connection, the way a
+    /// deployment runs it with psql, after <paramref name="settings"/> if given.
+    /// </summary>
+    internal static async Task VerifyHistoryRuntimeAsync(PostgresRestrictedRoleDatabase database, string? settings = null)
+    {
+        await using var connection = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        if (settings is not null)
+        {
+            await using var setup = new NpgsqlCommand(settings, connection);
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        await RuntimeDatabaseVerifier.VerifyWorkspaceHistoryAsync(connection, CancellationToken.None);
+    }
+
     private static async Task ApplyArtifactAsync(PostgresRestrictedRoleDatabase database, string artifact, string? role,
         string searchPath)
     {
@@ -146,6 +171,7 @@ internal static class WorkspaceDirectorySchema
         await RuntimeDatabaseVerifier.VerifyWorkspaceInvitationsAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceUsageAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspacePolicyAsync(connection, CancellationToken.None);
+        await RuntimeDatabaseVerifier.VerifyWorkspaceHistoryAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None);
     }
 
