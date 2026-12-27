@@ -20,6 +20,13 @@ namespace MyProject.Shared;
 /// </summary>
 public static class ErrorMessages
 {
+    /// <summary>Changes to the selected workspace.</summary>
+    public static class Workspace
+    {
+        /// <summary>A bounded lock wait expired before the write could commit.</summary>
+        public static readonly Error ChangeBusy = new("workspace_change_busy", "Another workspace change is in progress. Please try again.");
+    }
+
     /// <summary>
     /// Authentication error messages.
     /// </summary>

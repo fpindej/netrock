@@ -1,7 +1,7 @@
-using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
+using System.Net;
 using System.Text.Json.Serialization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MyProject.Api.Tests.Fixtures;
@@ -30,6 +30,43 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     {
         _factory = factory;
         _factory.ResetMocks();
+    }
+
+    [PostgresFact]
+    public async Task Rename_RequiresTheOriginalOwnerMembership_EvenForOperators()
+    {
+        var account = await _factory.CreateAccountAsync(operatorRole: true);
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var unrelated = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
+        var owner = await _factory.JoinAsync(a.TenantId, account.UserId);
+        var ordinary = await _factory.JoinAsync(b.TenantId, account.UserId);
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == owner).IsOwner = true);
+
+        using var client = Client(account.Token);
+        const string name = "Příliš žluťoučký kůň";
+        var path = $"/api/v1/t/{a.TenantId}/name";
+        using var stale = await client.PutAsJsonAsync(path, new { expectedMembershipId = ordinary, name });
+        await ProblemDetailsAssert.HasCodeAsync(stale, 403, "auth_insufficient_permissions");
+        using var nonOwner = await client.PutAsJsonAsync($"/api/v1/t/{b.TenantId}/name", new { expectedMembershipId = ordinary, name });
+        await ProblemDetailsAssert.HasCodeAsync(nonOwner, 403, "auth_insufficient_permissions");
+        using var missing = await client.PutAsJsonAsync($"/api/v1/t/{unrelated.TenantId}/name", new { expectedMembershipId = owner, name });
+        await ProblemDetailsAssert.HasCodeAsync(missing, 404, "not_found");
+        using var ambiguous = await client.PutAsJsonAsync(path, new { expectedMembershipId = owner, tenantId = b.TenantId, name });
+        Assert.Equal(HttpStatusCode.BadRequest, ambiguous.StatusCode);
+        foreach (var invalid in new[] { " ", "name\nline", new string('x', 129) })
+        {
+            using var rejected = await client.PutAsJsonAsync(path, new { expectedMembershipId = owner, name = invalid });
+            await ProblemDetailsAssert.HasCodeAsync(rejected, 400, "validation_failed");
+        }
+
+        await using var verify = _factory.CreateAdminContext();
+        Assert.Equal("Workspace", verify.Set<Workspace>().Where(w => w.Id == a.TenantId).Select(w => w.Name).Single());
+        using var saved = await client.PutAsJsonAsync(path, new { expectedMembershipId = owner, name });
+        Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+        Assert.Equal(name, verify.Set<Workspace>().Single(w => w.Id == a.TenantId).Name);
+        Assert.Equal("Workspace", verify.Set<Workspace>().Single(w => w.Id == b.TenantId).Name);
+        Assert.Equal("Workspace", verify.Set<Workspace>().Single(w => w.Id == unrelated.TenantId).Name);
     }
 
     [Fact]

@@ -41,6 +41,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/name': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Renames the current workspace. */
+		put: operations['WorkspaceSettings_RenameWorkspace'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/users/me': {
 		parameters: {
 			query?: never;
@@ -2525,6 +2542,16 @@ export interface components {
 			/** @description One to one hundred printable characters. */
 			title?: string;
 		};
+		/** @description New display name and the membership that opened the form. */
+		RenameWorkspaceRequest: {
+			/**
+			 * Format: uuid
+			 * @description Must match the current membership returned by the authority endpoint.
+			 */
+			expectedMembershipId: string;
+			/** @description Single-line workspace display name. */
+			name: string;
+		};
 		/** @description Represents a request to reset a password using an opaque email token. */
 		ResetPasswordRequest: {
 			/** @description The opaque token received via the password reset email. */
@@ -3103,6 +3130,86 @@ export interface operations {
 			};
 			/** @description The session is missing or invalid (auth_not_authenticated). */
 			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceSettings_RenameWorkspace: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Canonical lowercase workspace UUID from the route. */
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		/** @description Request cancellation. */
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RenameWorkspaceRequest'];
+			};
+		};
+		responses: {
+			/** @description The workspace was renamed. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid input or conflicting selector (validation_failed, bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The session is missing or invalid (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The original owner membership is required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership at this address (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Another change is in progress. Try again (workspace_change_busy). */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

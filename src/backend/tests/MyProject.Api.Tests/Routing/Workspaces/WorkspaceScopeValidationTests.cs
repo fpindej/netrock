@@ -1,12 +1,12 @@
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Identity.Constants;
@@ -134,8 +134,8 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
         var routes = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
             .Where(endpoint => RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Workspace)
             .Cast<RouteEndpoint>()
-            .Select(endpoint => endpoint.RoutePattern.RawText);
-        Assert.Equal(["api/v1/t/{tenantId:workspaceId}/authority"], routes);
+            .Select(endpoint => endpoint.RoutePattern.RawText).Order(StringComparer.Ordinal);
+        Assert.Equal(["api/v1/t/{tenantId:workspaceId}/authority", "api/v1/t/{tenantId:workspaceId}/name"], routes);
     }
 
     [Theory]

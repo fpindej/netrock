@@ -24,6 +24,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<ITenantContext, TenantContext>();
             services.AddScoped<IWorkspaceDirectory, WorkspaceDirectory>();
             services.AddScoped<WorkspaceAdmission>();
+            services.AddScoped<IWorkspaceSettings, WorkspaceRenameService>();
             services.AddScoped<IWorkspaceAccess>(sp => sp.GetRequiredService<WorkspaceAdmission>());
             services.AddScoped<IAuthorizationHandler, WorkspacePermissionAuthorizationHandler>();
             return services;
