@@ -107,10 +107,7 @@ internal sealed partial class DatabasePreparationService(
         // The model, not the catalog, decides which tables the runtime role may use.
         await using var context = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
             .UseNpgsql(connection).Options);
-        var tables = context.Model.GetRelationalModel().Tables
-            .Select(table => (Schema: table.Schema ?? "public", table.Name))
-            .Distinct().OrderBy(table => table.Schema, StringComparer.Ordinal)
-            .ThenBy(table => table.Name, StringComparer.Ordinal).ToArray();
+        var tables = TableOwnership.Review(context);
         var scope = new Scope(request.RuntimeRole, tables.Select(t => t.Schema).ToArray(),
             tables.Select(t => t.Name).ToArray(), request.HangfireEnabled, developmentPassword is not null);
 
@@ -140,6 +137,7 @@ internal sealed partial class DatabasePreparationService(
             logger.LogInformation("Database preparation: installed {RowSecurityScript}", script);
         }
 
+        await TableOwnership.VerifyAsync(connection, tables, cancellationToken);
         await GrantAsync(connection, scope, cancellationToken);
         logger.LogInformation("Database preparation: runtime grants applied and verified");
     }

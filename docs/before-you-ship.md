@@ -116,6 +116,8 @@ Its first deploy starts a new key ring, so earlier links stop working and users 
 <details>
 <summary>Project initialized before the workspace directory was added</summary>
 
+For v2.6.3, use the [combined migration](multitenancy.md#upgrading-an-existing-project). The examples below identify changes for earlier or intermediate snapshots. Generate only the delta your application needs.
+
 Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deployment.
 
 ```bash
@@ -266,6 +268,8 @@ For upgrades from v2.6.3, check which role owns the database and application obj
 Give the API and worker processes a dedicated PostgreSQL login. Provision it before deployment with `LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, a secret from your deployment system and no role memberships. It must own no application objects and have no schema creation privileges. Use a separate non-superuser owner for migrations. It must own the database, application schemas and their tables. Keep the owner connection out of the web and worker environments.
 
 Use a dedicated owner without CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS or membership in other roles. Revoke temporary maintenance grants before preparation. Preparation refuses members of the owner role with one exception for managed clusters. PostgreSQL may [automatically grant administration](https://www.postgresql.org/docs/18/role-attributes.html) to the role creator. Preparation accepts a single bootstrap grant to a trusted CREATEROLE administrator with ADMIN enabled and both SET and INHERIT disabled. Review this administrator as fully trusted because it can grant itself access. Include every principal that can administer it or assume its role. Check indirect grants and SET privileges separately from the transfer report of inherited access. The offline superuser transfer requires removal of even that grant.
+
+Review [each custom EF table](tenant-boundaries.md#adding-a-mapped-table) before migration. Preparation and startup reject unclassified tables.
 
 Preparation rejects third-party grants on mapped tables, job tables, their columns and associated sequences, even for reporting or backups. Remove owner defaults that would share future tables or sequences globally or in these schemas. Review cluster-wide authority separately, including superusers, administrators and membership in `pg_read_all_data` or `pg_write_all_data`. Object grants alone cannot identify all privileged access. Keep those credentials outside the application. Only trusted processes may connect with a role that can access workspace tables because the application sets the session context used by row policies.
 

@@ -41,6 +41,41 @@ public sealed class DatabasePreparationPostgresTests
         Assert.Contains("lowercase PostgreSQL identifier", Assert.Single(error.Problems));
     }
 
+    [Theory]
+    [InlineData("public", "Orders")]
+    [InlineData("public", "Users")]
+    [InlineData("auth", "users")]
+    [InlineData("auth", "WorkspaceNotes")]
+    public void UnreviewedMapping_FailsClosedEvenWithAFamiliarName(string schema, string name)
+    {
+        var refused = Assert.Throws<InvalidOperationException>(() => TableOwnership.RequiresWorkspacePolicy(schema, name));
+        Assert.Contains($"{schema}.{name}", refused.Message);
+    }
+
+    [PostgresFact]
+    public async Task WorkspaceExtension_RequiresATableWithForcedPoliciesEvenOnAnExistingDatabase()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await Service().PrepareAsync(Request(database, owner, hangfire: false), CancellationToken.None);
+        await using var connection = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        Task Verify() => TableOwnership.VerifyAsync(connection,
+            [("auth", "Users", false), ("public", "orders", true)], CancellationToken.None);
+
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(Verify);
+        Assert.Contains("public.orders", missing.Message);
+        await AdminExecuteAsync(database, """
+            CREATE TABLE public.orders (workspace_id uuid NOT NULL);
+            ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE public.orders FORCE ROW LEVEL SECURITY;
+            """);
+        await Assert.ThrowsAsync<InvalidOperationException>(Verify);
+        await AdminExecuteAsync(database, "CREATE POLICY deny ON public.orders USING (false)");
+        await Verify();
+        await AdminExecuteAsync(database, "ALTER TABLE public.orders NO FORCE ROW LEVEL SECURITY");
+        await Assert.ThrowsAsync<InvalidOperationException>(Verify);
+    }
+
     [PostgresFact]
     public async Task Prepare_FreshAndRepeated_CreatesOnePendingWorkspaceWithoutMembershipOrOwner()
     {

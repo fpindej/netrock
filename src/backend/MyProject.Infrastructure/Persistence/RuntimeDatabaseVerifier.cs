@@ -45,6 +45,7 @@ internal static class RuntimeDatabaseVerifier
             await VerifyWorkspaceUsageAsync(connection, cancellationToken);
             await VerifyWorkspacePolicyAsync(connection, cancellationToken);
             await VerifyWorkspaceHistoryAsync(connection, cancellationToken);
+            await TableOwnership.VerifyAsync(connection, TableOwnership.Review(db), cancellationToken);
             await VerifyInstallationAsync(connection, cancellationToken);
             if (jobsEnabled)
             {

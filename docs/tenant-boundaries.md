@@ -116,6 +116,17 @@ The platform permission `platform_operators.recover` opens the recovery routes. 
 
 Recover workspace ownership separately. Verify a replacement and record their acceptance before reopening a frozen workspace. Remove the compromised owner's authority and preserve any independent suspension. Account recovery grants neither operator any new workspace access.
 
+## Adding a mapped table
+
+Database preparation and runtime startup reject an EF table until its exact schema and name appear in [TableOwnership](../src/backend/MyProject.Infrastructure/Persistence/TableOwnership.cs). This applies even to a table with no column called `TenantId`. For an existing application, classify every custom mapping **before** the upgrade. A table shared across the installation needs its own account or platform authorization and an explicit review of runtime grants.
+
+For example, to add workspace orders:
+
+1. Map `sales.Orders` with a required workspace ID. Key each row by `(TenantId, Id)`, scope unique order numbers to `(TenantId, Number)` and reference orders with both keys. A membership-specific resource also needs its membership ID. Review deletes, restores and audit retention.
+2. Add the exact mapping to the workspace branch in `TableOwnership`. Add a migration in the initialized project. Run the owner policy installer after migrations and before grants. Use the [workspace policy installer](../src/backend/database/assistant-workspace-policy-row-security.sql) as an example of transaction-local selection and separate read and write policies. Give the login only the operations the feature needs.
+3. Embed an exact verifier, like [the workspace policy check](../src/backend/database/verify-assistant-workspace-policy.sql), and run it from `RuntimeDatabaseVerifier` on each replica. The table inventory checks that forced row security and a policy exist. Only the exact verifier checks that the policy is the right one.
+4. Test as the restricted login on both empty and populated schemas. Prove that missing context denies access, that the same order number works in two workspaces and that a guessed order ID cannot cross a boundary. Drop or widen a policy on a disposable copy and require startup to refuse it. Include the table in cutover, backup and restore checks and document its owner.
+
 ## Storage and concurrent change
 
 Use a shared PostgreSQL database and one EF model and migration history. Separate tenant and account access in code. Two contexts would complicate atomic checks and downstream migrations. Limit global queries to narrow services and verify access boundaries in architecture tests.
@@ -146,7 +157,7 @@ Unscoped chat and history routes have been removed. Platform connection tests us
 - Combined ranks and a propagated wildcard bypass elevation. Keep the two authorities disjoint.
 - Shared roles permit cross-workspace changes. Per-workspace copies allow local constraints and controlled upgrades.
 - Two EF contexts require coordinated transactions and migration tooling. Keep one history and separate permitted operations.
-- A tenant-wide exclusive lock for every change stalls unrelated writes. Lock only affected memberships for local changes.
+- Workspace mutations serialize on the workspace row and lock affected memberships. This keeps changes in unrelated workspaces independent. Measure contention before narrowing the lock.
 
 ## Upgrade and release gate
 

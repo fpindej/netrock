@@ -84,7 +84,20 @@ The [workspace design](tenant-boundaries.md) supersedes the original refresh-tok
 
 ## Upgrading an Existing Project
 
-Deep reference for projects created from v1.3.0, or a later commit before these changes. Newer projects need none of it: their initial migration already has the new column. Projects older than the data-driven role model (`RoleDefinition` entries in `AppRoles.Definitions`, `Rank`, `IsSystem` and `GrantsAllPermissions` metadata) must adopt that model first.
+**From v2.6.3 to v3.0.0.** Keep the application’s existing migrations and snapshot. [Classify custom tables](tenant-boundaries.md#adding-a-mapped-table), then generate one migration for the full model delta. Use your initialized project name.
+
+```bash
+dotnet ef migrations add AddWorkspaces \
+  --project src/backend/MyProject.Infrastructure \
+  --startup-project src/backend/MyProject.WebApi \
+  --output-dir Persistence/Migrations
+```
+
+Review the generated SQL, including session and incident records, membership constraints, audit retention and assistant tables. Follow [owner preparation](before-you-ship.md#database-preparation) and [offline cutover](workspace-cutover.md) on an isolated restore before scheduling downtime. Applying EF migrations alone leaves an upgraded installation unavailable. Never run the v2.6.3 application on the upgraded schema.
+
+### Historical upgrades from v1.3.0
+
+This reference describes the earlier role-scope migration. It does not replace the v3.0.0 cutover. Projects older than the data-driven role model (`RoleDefinition` entries in `AppRoles.Definitions`, `Rank`, `IsSystem` and `GrantsAllPermissions` metadata) must adopt that model first.
 
 Scope, guard, admin navigation and actor log changes shipped in v1.4.0 (#572 to #579); gapped built-in ranks and custom role ranks in v1.5.0 (#580); single-copy console logging ([Operations](#operations), #629) after v1.5.0. The NETrock template's release notes cover the rest.
 
