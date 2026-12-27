@@ -192,7 +192,7 @@ It listens on `http://localhost:5142` (launch profile `Development - http`) and 
 | WebApi .NET User Secrets | Per-installation development JWT signing, OAuth encryption and assistant keys for the user who ran init |
 | Database (admin UI) | OAuth providers and their credentials |
 
-Both Aspire and a standalone API use the same local WebApi keys by default. An explicit AppHost `Parameters:jwt-secret` still overrides the signing key for the Aspire instance. Keep the two instances aligned when testing shared sessions.
+Both Aspire and a standalone API use the same local WebApi keys by default. An explicit `Parameters:jwt-secret` in the AppHost User Secrets still overrides the signing key for the Aspire instance. Keep the two instances aligned when testing shared sessions.
 
 [User Secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) are local plaintext. They are outside the project and do not follow a clone. Without them Development uses sample authentication keys and the assistant stays off. Use disposable data only. To set up another machine, open **Manage User Secrets** for the WebApi project and set `Authentication:Jwt:Key` and `Authentication:ExternalProviders:EncryptionKey` to separate random values of at least 64 characters each. Use the same OAuth key for any existing local provider credentials or configure the providers again. See [assistant setup](assistant.md) and [production key management](before-you-ship.md#authentication-keys-on-upgrade).
 

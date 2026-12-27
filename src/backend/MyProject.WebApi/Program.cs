@@ -9,7 +9,6 @@ using MyProject.Infrastructure.Features.Admin.Extensions;
 using MyProject.Infrastructure.Features.Assistant.Conversion;
 using MyProject.Infrastructure.Features.Assistant.Extensions;
 using MyProject.Infrastructure.Features.Audit.Extensions;
-using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Features.Avatar.Extensions;
 using MyProject.Infrastructure.Features.Captcha.Extensions;
 using MyProject.Infrastructure.Features.FileStorage.Extensions;
@@ -189,10 +188,6 @@ try
     // dispose after RunAsync does nothing.
     await using var app = builder.Build();
 
-    // Validate the API keys before database initialization can change any data.
-    _ = app.Services.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
-    _ = app.Services.GetRequiredService<IOptions<ExternalAuthOptions>>().Value;
-
     Log.Debug("Setting hosting middleware (forwarded headers, HTTPS)");
     app.UseHostingMiddleware();
 
@@ -218,6 +213,8 @@ try
     app.MapHealthCheckEndpoints();
 
     app.ValidateRequestScopes();
+    // Host startup normally validates options in RunAsync, after the database seeder has run.
+    app.Services.GetRequiredService<IStartupValidator>().Validate();
 
     Log.Debug("Initializing database");
     await app.InitializeDatabaseAsync();
