@@ -8,6 +8,7 @@
 	let data = $derived({
 		user,
 		sidebarOpen: true,
+		ownerOffers: [],
 		destinations: [],
 		assistantAvailable: status.isAvailable,
 		assistantStatus: status,

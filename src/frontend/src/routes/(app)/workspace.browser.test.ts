@@ -735,3 +735,55 @@ it('workspace access drops a pending editor on ownership loss and ignores the la
 	await settle();
 	expect(refreshAll).not.toHaveBeenCalled();
 });
+
+it.each([
+	[320, 'cs', true],
+	[1440, 'en', false]
+] as const)(
+	'workspace access offers ownership only after confirmation at %i px',
+	async (width, locale, isRecovery) => {
+		await page.viewport(width, 900);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = 'iris';
+		root.classList.toggle('dark', isRecovery);
+		const offer = {
+			id: roleId,
+			tenantId: first,
+			name: 'North Studio',
+			expiresAt: '2026-04-15T12:00:00Z',
+			isRecovery
+		};
+		const screen = await render(Workspace, { user: account('member'), ownerOffers: [offer] });
+		await settle();
+		expect(root.scrollWidth).toBe(width);
+		await checkAccessibility();
+		await capture('owner-inbox-' + width);
+		const review = screen.getByRole('button', { name: m.workspace_offer_review() });
+		await review.click();
+		const dialog = page.getByRole('alertdialog');
+		await expect.element(dialog.getByText(first)).toBeVisible();
+		await expect
+			.element(
+				dialog.getByText(
+					isRecovery ? m.workspace_offer_recovery_detail() : m.workspace_offer_first_detail(),
+					{ exact: false }
+				)
+			)
+			.toBeVisible();
+		await capture('owner-confirm-' + width);
+		await userEvent.keyboard('{Escape}');
+		await expect.element(review).toHaveFocus();
+		expect(post).not.toHaveBeenCalled();
+		vi.mocked(refreshAll).mockClear();
+		post.mockResolvedValue({ response: new Response(null, { status: isRecovery ? 404 : 204 }) });
+		await review.click();
+		await dialog.getByRole('button', { name: m.workspace_offer_accept() }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(post).toHaveBeenCalledExactlyOnceWith(
+			'/api/v1/account/workspaces/owner-offers/{offerId}/accept',
+			expect.objectContaining({ params: { path: { offerId: roleId } } })
+		);
+		expect(refreshAll).toHaveBeenCalledOnce();
+		await expect.element(review).toBeDisabled();
+	}
+);

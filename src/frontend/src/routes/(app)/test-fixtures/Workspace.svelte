@@ -4,7 +4,8 @@
 		AdminUser,
 		WorkspaceAccess,
 		WorkspaceDestination,
-		WorkspaceRoles
+		WorkspaceRoles,
+		OwnerOffer
 	} from '#lib/types';
 	import { getLocale } from '#lib/paraglide/runtime';
 	import WorkspaceDetails from '../t/[tenantId]/+page.svelte';
@@ -20,6 +21,7 @@
 		rows?: AdminUser[];
 		workspace?: WorkspaceAccess;
 		roles?: WorkspaceRoles | null;
+		ownerOffers?: OwnerOffer[] | null;
 		destinations?: WorkspaceDestination[] | null;
 		assistantAvailable?: boolean;
 	}
@@ -28,6 +30,7 @@
 		rows,
 		workspace,
 		roles = null,
+		ownerOffers = [],
 		destinations = [],
 		assistantAvailable = false
 	}: Props = $props();
@@ -35,6 +38,7 @@
 	let data = $derived({
 		user,
 		sidebarOpen: true,
+		ownerOffers,
 		destinations,
 		assistantAvailable,
 		backendError: null,

@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { OwnershipOffer } from '#lib/components/workspaces';
+	import { Button } from '#lib/components/ui/button';
+	import { refreshAll } from '$app/navigation';
 	import { CreateUserDialog } from '#lib/components/admin';
 	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
 	import { AssistantTrigger } from '#lib/components/assistant';
@@ -219,6 +222,23 @@
 				</button><AssistantTrigger />
 			</div>
 		</header>
+		{#if data.ownerOffers === null}
+			<p role="alert" class="text-sm">
+				{m.workspace_offer_failed()}
+				<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
+			</p>
+		{:else if data.ownerOffers.length}
+			<Card.Root>
+				<Card.Header><Card.Title>{m.workspace_offer_title()}</Card.Title></Card.Header>
+				<Card.Content>
+					<ul class="divide-y">
+						{#each data.ownerOffers as offer (offer.id)}
+							<OwnershipOffer {offer} />
+						{/each}
+					</ul>
+				</Card.Content>
+			</Card.Root>
+		{/if}
 		<dl class="grid auto-cols-fr grid-flow-col grid-rows-[auto_auto] gap-x-2 sm:gap-x-5">
 			{#if audience}
 				{#each audience.pages as page (page)}

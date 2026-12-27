@@ -4,6 +4,7 @@ import type { components } from '#lib/api/v1';
  * Shared type aliases for commonly used API types.
  * Centralizes type definitions to avoid repetition across components.
  */
+export type OwnerOffer = components['schemas']['OwnershipOfferResponse'];
 export type WorkspaceRoles = components['schemas']['WorkspaceRolesResponse'];
 export type WorkspaceRole = components['schemas']['WorkspaceRoleResponse'];
 export type WorkspaceAccess = components['schemas']['WorkspaceAccessResponse'];
