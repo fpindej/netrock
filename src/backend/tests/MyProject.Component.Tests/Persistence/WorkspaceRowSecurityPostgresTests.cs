@@ -7,7 +7,8 @@ namespace MyProject.Component.Tests.Persistence;
 /// Prototype evidence for PostgreSQL row security with transaction-local workspace scope. A representative
 /// tenant table with a composite key and a composite self reference is forced under row security and read and
 /// written by a genuine non-owner, non-superuser, non-bypass login through real Npgsql pooling. Committed state
-/// is inspected through a separate superuser connection. No production code uses this schema yet.
+/// is inspected through a separate superuser connection. For the deployed policies, see
+/// <see cref="WorkspaceScopeReusePostgresTests"/>.
 /// </summary>
 public sealed class WorkspaceRowSecurityPostgresTests
 {
