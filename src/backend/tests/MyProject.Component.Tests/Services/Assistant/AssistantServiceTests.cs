@@ -56,7 +56,7 @@ public class AssistantServiceTests
 
     private void SwitchOn() => _settings.IsTurnedOnAsync(Arg.Any<CancellationToken>()).Returns(true);
 
-    public static TheoryData<string> NonPlatformScopes => ["single", "system", "tenant"];
+    public static TheoryData<string> NonPlatformScopes => ["single", "system", "tenant", "unresolved", "account"];
 
     [Theory]
     [MemberData(nameof(NonPlatformScopes))]
@@ -68,6 +68,8 @@ public class AssistantServiceTests
         {
             "system" => TenantScope.System,
             "tenant" => TenantScope.ForTenant(Guid.NewGuid()),
+            "account" => TenantScope.Account,
+            "unresolved" => default,
             _ => TenantScope.SingleTenant
         });
 
@@ -84,7 +86,7 @@ public class AssistantServiceTests
     {
         SwitchOn();
         var sut = CreateSut();
-        _tenantContext.Current.Returns(default(TenantScope));
+        _tenantContext.Current.Returns(TenantScope.Platform);
         _settings.ReserveConnectionTestAsync(Arg.Any<CancellationToken>())
             .Returns(Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden));
 

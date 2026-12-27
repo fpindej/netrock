@@ -78,7 +78,7 @@ public sealed class AssistantConnectionTestApiTests(WorkspaceAdmissionFactory fa
         Assert.Contains("\"requests\": 1", milestone.Metadata, StringComparison.Ordinal);
         Assert.Contains("\"authorityScope\": \"platform\"", milestone.Metadata, StringComparison.Ordinal);
 
-        // The platform operator role holds the permission through the wildcard.
+        // An operator gets the platform permission by name.
         using var operatorClient = Client(host, superuser.Token);
         Assert.Equal(HttpStatusCode.NoContent, (await operatorClient.PostAsync(Path, null)).StatusCode);
         Assert.Equal(2, provider.ReceivedCalls().Count());
@@ -103,7 +103,7 @@ public sealed class AssistantConnectionTestApiTests(WorkspaceAdmissionFactory fa
             await ProblemDetailsAssert.HasCodeAsync(await client.PostAsync(Path, null), 403, "auth_insufficient_permissions");
         }
 
-        // The token still carries the permission and its stamp is unchanged, but the role no longer grants it.
+        // The token and stamp are unchanged, but the role no longer grants the permission.
         var revoked = await CreateManagerAsync();
         using (var stale = Client(host, revoked.Token))
         {
@@ -124,7 +124,7 @@ public sealed class AssistantConnectionTestApiTests(WorkspaceAdmissionFactory fa
         using (var stale = Client(host, signedOut.Token))
         {
             await factory.WriteAsync(db => db.Set<UserSession>().Where(s => s.Id == signedOut.SessionId)
-                .ExecuteUpdate(s => s.SetProperty(x => x.RevokedAt, DateTime.UtcNow)));
+                .ExecuteUpdate(s => s.SetProperty(x => x.RevokedAt, TimeProvider.System.GetUtcNow().UtcDateTime)));
             Assert.Equal(HttpStatusCode.Unauthorized, (await stale.PostAsync(Path, null)).StatusCode);
         }
 
@@ -132,6 +132,38 @@ public sealed class AssistantConnectionTestApiTests(WorkspaceAdmissionFactory fa
         await using var verify = factory.CreateAdminContext();
         Assert.Empty(await CountersAsync(verify));
         Assert.Empty(await UsageEventsAsync(verify));
+    }
+
+    [PostgresFact]
+    public async Task TestConnection_ClaimRevokedDuringAuthorization_NeverChargesOrDispatches()
+    {
+        await ResetAsync(userLimit: 5, deploymentLimit: 10);
+        var manager = await CreateManagerAsync();
+        var (provider, host) = Host();
+        await using var lifetime = host;
+        using var client = Client(host, manager.Token);
+        await using var admin = factory.CreateAdminContext();
+        await using var revocation = await admin.Database.BeginTransactionAsync();
+        Assert.Equal(1, await admin.RoleClaims.Where(c => c.RoleId == manager.RoleId).ExecuteDeleteAsync());
+
+        // The signed request sees the old committed grant at admission. Wait for the reservation to
+        // contend on this transaction before committing, without relying on a delay to order the race.
+        var request = client.PostAsync(Path, null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!await admin.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks
+                           WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS "Value"
+            """).SingleAsync(timeout.Token))
+        {
+            Assert.False(request.IsCompleted, "The reservation did not wait for the pending role change.");
+            await Task.Delay(10, timeout.Token);
+        }
+        await revocation.CommitAsync();
+
+        await ProblemDetailsAssert.HasCodeAsync(await request, 403, "auth_insufficient_permissions");
+        Assert.Empty(provider.ReceivedCalls());
+        Assert.Empty(await CountersAsync(admin));
+        Assert.Empty(await UsageEventsAsync(admin));
     }
 
     [PostgresFact]

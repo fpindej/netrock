@@ -262,8 +262,8 @@ internal sealed class AssistantService(
         return (completion, blocked);
     }
 
-    // Platform requests enter no tenant scope. The settings service authorizes the caller live before any reservation.
-    private bool IsPlatformScope() => tenantContext.Current.Kind == TenantScopeKind.Unresolved;
+    // Only an explicitly classified platform request may send the fixed prompt. The settings service authorizes the caller live before any reservation.
+    private bool IsPlatformScope() => tenantContext.Current.Kind == TenantScopeKind.Platform;
 
     private bool IsSupportedScope() => tenantContext.Current.Kind == TenantScopeKind.SingleTenant
         || (tenantContext.Current.Kind == TenantScopeKind.Tenant && workspace?.IsAdmitted == true);

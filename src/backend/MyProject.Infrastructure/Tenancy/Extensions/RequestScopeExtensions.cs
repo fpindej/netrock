@@ -29,7 +29,15 @@ public static class RequestScopeExtensions
                     : null;
                 if (context.User.Identity?.IsAuthenticated == true)
                 {
-                    if (kind == RequestScopeKind.Legacy)
+                    if (kind == RequestScopeKind.Platform)
+                    {
+                        ScopeSetter(context).SetScope(TenantScope.Platform);
+                    }
+                    else if (kind == RequestScopeKind.Account)
+                    {
+                        ScopeSetter(context).SetScope(TenantScope.Account);
+                    }
+                    else if (kind == RequestScopeKind.Legacy)
                     {
                         ScopeSetter(context).SetScope(TenantScope.SingleTenant);
                     }

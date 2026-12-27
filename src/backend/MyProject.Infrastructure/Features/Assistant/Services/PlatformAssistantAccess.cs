@@ -32,8 +32,8 @@ internal enum PlatformAssistantOutcome
 /// <summary>
 /// Runs one short platform assistant write in its own transaction and authorizes it from the database, never from the
 /// permission claims of the access token. Each attempt of the retrying execution strategy begins a fresh READ COMMITTED
-/// transaction, bounds every lock wait and takes, in this order: the caller's account (<c>FOR KEY SHARE</c>, which holds
-/// off administrative locks and deletion), the caller's session (<c>FOR SHARE</c>, which holds off revocation) and the
+/// transaction, bounds every lock wait and takes, in this order: the caller's account and session, the current
+/// assignments, roles and permission claims, then the
 /// assistant settings row (<c>FOR SHARE</c>, which holds off switch and configuration changes until the commit).
 /// <para>
 /// The locks decide nothing. After the last wait, separate statements read the session and stamp, then the caller's
@@ -90,9 +90,17 @@ internal sealed class PlatformAssistantAccess(
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             await db.Database.ExecuteSqlRawAsync(WorkspaceWriteTransaction.LockTimeoutSql, ct);
             await db.Database.ExecuteSqlAsync(
-                $"""SELECT 1 FROM auth."Users" WHERE "Id" = {caller.UserId} FOR KEY SHARE""", ct);
+                $"""SELECT 1 FROM auth."Users" WHERE "Id" = {caller.UserId} FOR SHARE""", ct);
             await db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {caller.SessionId} FOR SHARE""", ct);
+            // Serialize the decision with removal of a role or replacement of its claims. Re-read the
+            // actual authority separately below so a wait cannot preserve a stale permission.
+            await db.Database.ExecuteSqlAsync($"""
+                SELECT 1 FROM auth."UserRoles" ur JOIN auth."Roles" r ON r."Id" = ur."RoleId"
+                WHERE ur."UserId" = {caller.UserId} ORDER BY r."Id" FOR SHARE OF ur, r;
+                SELECT 1 FROM auth."RoleClaims" c JOIN auth."UserRoles" ur ON ur."RoleId" = c."RoleId"
+                WHERE ur."UserId" = {caller.UserId} ORDER BY c."Id" FOR SHARE OF c
+                """, ct);
             await db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM "AssistantSettings" WHERE "Id" = {AssistantSetting.SingletonId} FOR SHARE""", ct);
 

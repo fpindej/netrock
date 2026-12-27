@@ -26,5 +26,11 @@ public enum TenantScopeKind
     /// The operation acts in one workspace. Entered only after the request scope middleware has
     /// verified an active membership in the routed workspace.
     /// </summary>
-    Tenant = 3
+    Tenant = 3,
+
+    /// <summary>A request for the caller's own account.</summary>
+    Account = 4,
+
+    /// <summary>A platform operation requiring explicit platform authorization.</summary>
+    Platform = 5
 }

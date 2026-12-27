@@ -53,7 +53,7 @@ internal sealed class AssistantPersonalKeyService(
 
     // Listing and removal need only the account whose session the JWT validation accepted for this request.
     // No permission, membership or selector contributes, and a workspace or system scope never qualifies.
-    private Guid? AccountOwner => tenant.Current.Kind == TenantScopeKind.Unresolved
+    private Guid? AccountOwner => tenant.Current.Kind == TenantScopeKind.Account
         && http.HttpContext?.Features.Get<ValidatedSession>() is { } session
         && session.UserId != Guid.Empty && session.SessionId != Guid.Empty
         && user.UserId == session.UserId ? session.UserId : null;

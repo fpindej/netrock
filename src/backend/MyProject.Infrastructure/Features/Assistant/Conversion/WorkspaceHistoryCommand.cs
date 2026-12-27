@@ -27,7 +27,7 @@ public static class WorkspaceHistoryCommand
     {
         if (args is not ["--workspace-history", "review" or "apply", var file] || string.IsNullOrWhiteSpace(file))
         {
-            throw new InvalidOperationException("Run --workspace-history review|apply <private-file>.");
+            throw new InvalidOperationException("Run --workspace-history review|apply <private-file>. Supply database settings through configuration.");
         }
 
         var owner = config.GetConnectionString("Database")
@@ -44,7 +44,7 @@ public static class WorkspaceHistoryCommand
             throw new InvalidOperationException("Assistant:History:RetentionDays must be between 1 and 365.");
         }
 
-        var cutoff = DateTime.UtcNow.AddDays(-retention.RetentionDays);
+        var cutoff = TimeProvider.System.GetUtcNow().UtcDateTime.AddDays(-retention.RetentionDays);
         var apply = args[1] == "apply";
         var request = apply ? await ReadReviewAsync(file, cutoff, ct) : new LegacyHistoryConversionRequest(cutoff);
         var services = new ServiceCollection();

@@ -19,8 +19,8 @@ internal sealed partial class AssistantSettingsService
         connection.Workspace = null;
         connection.Provider = null;
         connection.Revision = null;
-        // Platform requests enter no tenant scope. A workspace or legacy scope can never reach the operator test.
-        if (tenant.Current.Kind != TenantScopeKind.Unresolved || platform is null)
+        // An unresolved scope is never sufficient for an operator test.
+        if (tenant.Current.Kind != TenantScopeKind.Platform || platform is null)
         {
             return Unavailable();
         }

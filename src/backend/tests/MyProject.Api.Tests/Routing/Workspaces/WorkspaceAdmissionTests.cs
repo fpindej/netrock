@@ -467,7 +467,7 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
 
         // Control: an account action outside the workspace carries no global authority either, operator or not.
         using var client = Client(op.Token);
-        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Unresolved, null, false, false),
+        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Account, null, false, false),
             await client.GetFromJsonAsync<WorkspaceProbe>(WorkspaceProbeController.ControlPath, Json));
 
         Assert.Equal(new WorkspaceProbe(TenantScopeKind.Tenant, a.TenantId, false, false), await ProbeAsync(op.Token, a.TenantId));

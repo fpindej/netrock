@@ -408,7 +408,7 @@ public class AssistantPersonalKeyServiceTests : IDisposable
         _tenant.Current.Returns(TenantScope.SingleTenant);
 
         // The validated session must name the same account as the principal.
-        _tenant.Current.Returns(default(TenantScope));
+        _tenant.Current.Returns(TenantScope.Account);
         _account.Accessor.HttpContext!.Features.Set(new ValidatedSession(Guid.NewGuid(), Guid.NewGuid(), "stamp"));
         Assert.Equal(ErrorType.NotFound, (await sut.ListAsync(CancellationToken.None)).ErrorType);
         Assert.Equal(ErrorType.NotFound, (await sut.RevokeAsync(revision, CancellationToken.None)).ErrorType);

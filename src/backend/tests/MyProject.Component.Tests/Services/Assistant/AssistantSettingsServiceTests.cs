@@ -582,7 +582,7 @@ public class AssistantSettingsServiceTests : IDisposable
         Assert.False((await sut.ReserveAsync(CancellationToken.None)).IsSuccess);
     }
 
-    public static TheoryData<string> NonPlatformScopes => ["single", "system", "tenant"];
+    public static TheoryData<string> NonPlatformScopes => ["single", "system", "tenant", "unresolved", "account"];
 
     [Theory]
     [MemberData(nameof(NonPlatformScopes))]
@@ -594,6 +594,8 @@ public class AssistantSettingsServiceTests : IDisposable
         {
             "system" => TenantScope.System,
             "tenant" => TenantScope.ForTenant(Guid.NewGuid()),
+            "account" => TenantScope.Account,
+            "unresolved" => default,
             _ => TenantScope.SingleTenant
         });
 
@@ -609,7 +611,7 @@ public class AssistantSettingsServiceTests : IDisposable
     {
         var sut = CreateSut();
         await sut.SetEnabledAsync(_callerId, true, CancellationToken.None);
-        _tenant.Current.Returns(default(TenantScope));
+        _tenant.Current.Returns(TenantScope.Platform);
 
         var result = await sut.ReserveConnectionTestAsync(CancellationToken.None);
 

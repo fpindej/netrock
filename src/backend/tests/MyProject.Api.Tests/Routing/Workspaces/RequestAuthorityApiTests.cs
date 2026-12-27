@@ -67,7 +67,7 @@ public sealed class RequestAuthorityApiTests : IClassFixture<WorkspaceAdmissionF
         Assert.Equal(TenantScopeKind.SingleTenant, legacy.Scope);
         Assert.Empty(legacy.Roles);
         Assert.Empty(legacy.Permissions);
-        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Unresolved, null, false, false),
+        Assert.Equal(new WorkspaceProbe(TenantScopeKind.Account, null, false, false),
             await client.GetFromJsonAsync<WorkspaceProbe>(WorkspaceProbeController.ControlPath, Json));
         await AssertForbiddenAsync(client, WorkspaceProbeController.PlatformPath);
         await AssertForbiddenAsync(client, "/api/v1/admin/jobs");
@@ -86,7 +86,7 @@ public sealed class RequestAuthorityApiTests : IClassFixture<WorkspaceAdmissionF
 
         var platform = await client.GetFromJsonAsync<AuthorityProbe>(WorkspaceProbeController.PlatformPath, Json);
         Assert.NotNull(platform);
-        Assert.Equal(TenantScopeKind.Unresolved, platform.Scope);
+        Assert.Equal(TenantScopeKind.Platform, platform.Scope);
         Assert.Single(platform.Roles, role => role.StartsWith("Operator-", StringComparison.Ordinal));
         Assert.Equal(AppPermissions.Platform.Order(StringComparer.Ordinal), platform.Permissions);
 

@@ -12,11 +12,17 @@ namespace MyProject.Application.Tenancy;
 /// <para>
 /// Legacy HTTP operations run in <see cref="SingleTenant"/> after authentication.
 /// Recurring jobs run in <see cref="System"/>. An admitted workspace request runs in
-/// <see cref="ForTenant"/>. Account, platform and public requests and enqueued email have no tenant scope.
+/// <see cref="ForTenant"/>. Account and platform routes set distinct markers without a tenant id.
 /// </para>
 /// </summary>
 public readonly record struct TenantScope
 {
+    /// <summary>An authenticated request for the caller's own account.</summary>
+    public static TenantScope Account { get; } = new(TenantScopeKind.Account, null);
+
+    /// <summary>A platform request. The operation must separately require a live platform permission.</summary>
+    public static TenantScope Platform { get; } = new(TenantScopeKind.Platform, null);
+
     private TenantScope(TenantScopeKind kind, Guid? tenantId)
     {
         Kind = kind;

@@ -6,7 +6,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 namespace MyProject.Component.Tests.Fixtures;
 
 /// <summary>
-/// Simulates account-scoped requests on substituted contexts: the scope stays unresolved and the JWT session
+/// Simulates account-scoped requests on substituted contexts: the scope is explicit and the JWT session
 /// validation has accepted a session for the caller's current user ID. Other work keeps the configured scope.
 /// </summary>
 internal sealed class AccountRequest
@@ -32,7 +32,7 @@ internal sealed class AccountRequest
     public async Task<T> RunAsync<T>(Func<Task<T>> call)
     {
         var previous = _tenant.Current;
-        _tenant.Current.Returns(default(TenantScope));
+        _tenant.Current.Returns(TenantScope.Account);
         _context.Features.Set(new ValidatedSession(_user.UserId ?? Guid.Empty, Guid.NewGuid(), "stamp"));
         try
         {

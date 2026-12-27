@@ -211,13 +211,13 @@ public sealed class RequestScopeTests : IClassFixture<CustomWebApplicationFactor
             client.DefaultRequestHeaders.Authorization = new("Bearer", token);
         }
 
-        await Check(HttpMethod.Get, "/api/users/me", TenantScopeKind.Unresolved);
-        await Check(HttpMethod.Get, "/api/users/me/sessions", TenantScopeKind.Unresolved);
-        await Check(HttpMethod.Get, "/api/v1/admin/assistant", TenantScopeKind.Unresolved);
-        await Check(HttpMethod.Post, "/api/v1/admin/assistant/test", TenantScopeKind.Unresolved);
+        await Check(HttpMethod.Get, "/api/users/me", TenantScopeKind.Account);
+        await Check(HttpMethod.Get, "/api/users/me/sessions", TenantScopeKind.Account);
+        await Check(HttpMethod.Get, "/api/v1/admin/assistant", TenantScopeKind.Platform);
+        await Check(HttpMethod.Post, "/api/v1/admin/assistant/test", TenantScopeKind.Platform);
         await Check(HttpMethod.Put, "/api/v1/assistant/personal-keys", TenantScopeKind.SingleTenant);
-        await Check(HttpMethod.Get, "/api/v1/assistant/personal-keys", TenantScopeKind.Unresolved);
-        await Check(HttpMethod.Delete, $"/api/v1/assistant/personal-keys/{Guid.NewGuid()}", TenantScopeKind.Unresolved);
+        await Check(HttpMethod.Get, "/api/v1/assistant/personal-keys", TenantScopeKind.Account);
+        await Check(HttpMethod.Delete, $"/api/v1/assistant/personal-keys/{Guid.NewGuid()}", TenantScopeKind.Account);
         await Check(HttpMethod.Get, "/api/auth/external/providers", TenantScopeKind.Unresolved);
 
         user.SecurityStamp = "rotated";
