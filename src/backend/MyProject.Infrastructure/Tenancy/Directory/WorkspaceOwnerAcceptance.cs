@@ -106,6 +106,19 @@ internal static class WorkspaceOwnerAcceptance
                     ORDER BY "Id" FOR UPDATE
                     """, ct);
 
+                // Recovery is the one decision that relies on the absence of another eligible
+                // owner. Fail closed if policy drift since startup could hide that membership.
+                // The lock statement above holds the table against concurrent policy DDL.
+                if (await db.Database.SqlQueryRaw<bool>("""
+                    SELECT EXISTS (
+                        SELECT FROM pg_catalog.pg_policy
+                        WHERE polrelid = 'auth."WorkspaceMemberships"'::regclass AND NOT polpermissive
+                    ) AS "Value"
+                    """).SingleAsync(ct))
+                {
+                    throw new InvalidOperationException("Verify workspace membership policies before changing ownership.");
+                }
+
                 if (!await db.IsSessionCurrentAsync(session, timeProvider, ct))
                 {
                     return WorkspaceWriteOutcome.Missing;
@@ -165,12 +178,19 @@ internal static class WorkspaceOwnerAcceptance
 
                 // No other owner is recoverable here. The approval check constraint requires the approval to go with
                 // ownership, and suspension keeps a demoted owner out until someone in the workspace decides otherwise.
-                await db.Set<WorkspaceMembership>()
-                    .Where(m => m.TenantId == tenantId && m.IsOwner && m.Id != membershipId)
-                    .ExecuteUpdateAsync(setters => setters
-                        .SetProperty(m => m.IsOwner, false)
-                        .SetProperty(m => m.OwnerApprovedAfterLockId, (Guid?)null)
-                        .SetProperty(m => m.IsSuspended, true), ct);
+                var now = timeProvider.GetUtcNow().UtcDateTime;
+                await db.Database.ExecuteSqlAsync($"""
+                    WITH replaced AS (
+                        UPDATE auth."WorkspaceMemberships"
+                        SET "Owner" = false, "OwnerApprovedAfterLockId" = NULL, "Suspended" = true
+                        WHERE "TenantId" = {tenantId} AND "Owner" AND "Id" <> {membershipId}
+                        RETURNING "Id"
+                    )
+                    INSERT INTO audit."WorkspaceAuditEvents"
+                        ("TenantId", "Id", "ActorMembershipId", "Action", "TargetId", "OccurredAt")
+                    SELECT {tenantId}, pg_catalog.gen_random_uuid(), {membershipId}, 'workspace.owner_replaced', "Id", {now}
+                    FROM replaced
+                    """, ct);
 
                 if (existing is null)
                 {
@@ -215,8 +235,7 @@ internal static class WorkspaceOwnerAcceptance
                     throw new InvalidOperationException("The locked owner offer was not removed.");
                 }
 
-                await db.AppendWorkspaceAuditAsync(tenantId, offerId, membershipId, AcceptedAction,
-                    timeProvider.GetUtcNow().UtcDateTime, ct);
+                await db.AppendWorkspaceAuditAsync(tenantId, offerId, membershipId, AcceptedAction, now, ct);
 
                 try
                 {

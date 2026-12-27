@@ -118,8 +118,28 @@ public sealed class WorkspaceOwnerAcceptancePostgresTests
             await MembershipsAsync(verify, _recovery));
         Assert.Equal(WorkspaceStatus.Active, (await verify.Set<Workspace>().SingleAsync(w => w.Id == _recovery)).Status);
         Assert.Equal(new[] { nomineeMembership }, await RecoverableOwnersAsync(verify, _recovery));
-        var receipt = await verify.Set<WorkspaceAuditEvent>().SingleAsync();
+        var removed = await verify.Set<WorkspaceAuditEvent>().SingleAsync(e => e.Action == "workspace.owner_replaced");
+        Assert.Equal(_oldOwnerMembership, removed.TargetId);
+        Assert.Equal(nomineeMembership, removed.ActorMembershipId);
+        var receipt = await verify.Set<WorkspaceAuditEvent>().SingleAsync(e => e.Action == WorkspaceOwnerAcceptance.AcceptedAction);
         Assert.Equal((_recovery, offerId, nomineeMembership), (receipt.TenantId, receipt.Id, receipt.ActorMembershipId));
+    }
+
+    [PostgresFact]
+    public async Task Accept_PolicyDriftHidesRecoverableOwner_RefusesBeforeConsumption()
+    {
+        await using var database = await SeedAsync();
+        var offerId = await OfferAsync(database, _recovery, _nominee, OwnerOfferKind.Recovery);
+        await ExecuteAdminAsync(database, $"""
+            DELETE FROM auth."OwnershipRevocations" WHERE "UserId" = '{_oldOwner}';
+            CREATE POLICY hidden_owner ON auth."WorkspaceMemberships" AS RESTRICTIVE USING (NOT "Owner");
+            """);
+        await using var db = Runtime(database);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AcceptAsync(db, _recovery, offerId));
+        await using var verify = Admin(database);
+        Assert.True(await verify.Set<WorkspaceOwnerOffer>().AnyAsync(o => o.Id == offerId));
+        Assert.Equal(new[] { _oldOwnerMembership }, await RecoverableOwnersAsync(verify, _recovery));
+        Assert.False(await verify.Set<WorkspaceAuditEvent>().AnyAsync());
     }
 
     [PostgresFact]
@@ -296,7 +316,8 @@ public sealed class WorkspaceOwnerAcceptancePostgresTests
 
         Assert.Equal(new[] { WorkspaceWriteOutcome.Success, WorkspaceWriteOutcome.Missing }.Order(), outcomes.Order());
         await using var verify = Admin(database);
-        Assert.Equal(1, await verify.Set<WorkspaceAuditEvent>().CountAsync());
+        Assert.Equal(1, await verify.Set<WorkspaceAuditEvent>().CountAsync(e => e.Action == WorkspaceOwnerAcceptance.AcceptedAction));
+        Assert.Equal(1, await verify.Set<WorkspaceAuditEvent>().CountAsync(e => e.TargetId == _oldOwnerMembership));
         Assert.Single(await RecoverableOwnersAsync(verify, _recovery));
         Assert.Equal(1, await verify.Set<WorkspaceMembership>()
             .CountAsync(m => m.TenantId == _recovery && m.UserId == _nominee));

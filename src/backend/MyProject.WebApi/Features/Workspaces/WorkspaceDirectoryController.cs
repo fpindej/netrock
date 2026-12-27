@@ -64,7 +64,8 @@ public sealed class WorkspaceDirectoryController(IWorkspaceDirectory directory) 
     public async Task<IActionResult> AcceptOwnerOffer(Guid offerId, CancellationToken cancellationToken)
     {
         if (WorkspaceRoute.HasCompetingSelector(Request)
-            || HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+            || (HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true
+                && await Request.Body.ReadAsync(new byte[1], cancellationToken) != 0))
         {
             return BadRequest();
         }
