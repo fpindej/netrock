@@ -15,6 +15,7 @@ using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services;
@@ -47,6 +48,30 @@ public sealed class AdminLockPostgresTests : IDisposable
     private readonly TestMeterFactory _meterFactory = new();
 
     public void Dispose() => _meterFactory.Dispose();
+
+    [PostgresFact]
+    public async Task Refresh_ActiveIncidentWithUnchangedStampAndLiveSession_RefusesRotation()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        var id = Guid.NewGuid();
+        setup.AuditEvents.Add(new AuditEvent
+        {
+            Id = id,
+            Action = AuditActions.AdminLockUser,
+            TargetEntityId = _targetId,
+            CreatedAt = _clock.GetUtcNow().UtcDateTime
+        });
+        setup.Add(new AdministrativeLock { UserId = _targetId, LockId = id });
+        await setup.SaveChangesAsync();
+
+        await using var context = database.CreateContext();
+        var result = await CreateTokenSessionService(context)
+            .RefreshTokenAsync(RefreshTokenValue, useCookies: false, CancellationToken.None);
+
+        Assert.Equal(ErrorMessages.Auth.TokenInvalidated, result.Error);
+        Assert.Single(await context.RefreshTokens.ToListAsync());
+    }
 
     [PostgresFact]
     public async Task UnlockUser_AuditFails_LeavesTheLockAndSessionRevocationIntact()

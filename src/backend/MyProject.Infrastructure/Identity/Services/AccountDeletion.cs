@@ -94,6 +94,11 @@ internal sealed class AccountDeletion(MyProjectDbContext db, UserManager<Applica
             }
 
             retry = true;
+            if (self && await db.Set<AdministrativeLock>().AnyAsync(l => l.UserId == actorId, ct))
+            {
+                return Result.Failure(ErrorMessages.User.NotAuthenticated, ErrorType.Unauthorized);
+            }
+
             var authorization = await authorize(user);
             if (authorization.IsFailure)
             {

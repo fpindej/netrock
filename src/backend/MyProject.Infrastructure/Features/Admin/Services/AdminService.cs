@@ -604,7 +604,7 @@ internal class AdminService(
 
         if (callerUserId == user.Id)
         {
-            return Result.Failure(ErrorMessages.Admin.LockSelfAction);
+            return Result.Failure(locking ? ErrorMessages.Admin.LockSelfAction : ErrorMessages.Admin.HierarchyInsufficient);
         }
 
         var hierarchy = await EnforceHierarchyAsync(callerUserId, user, cancellationToken);
@@ -613,8 +613,7 @@ internal class AdminService(
             return hierarchy;
         }
 
-        if (!PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.Users.Manage])
-            || await dbContext.Set<AdministrativeLock>().AnyAsync(l => l.UserId == callerUserId, cancellationToken))
+        if (!PermissionEvaluator.HoldsAll(hierarchy.Value.Permissions, [AppPermissions.Users.Manage]))
         {
             return Result.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
         }
@@ -623,7 +622,7 @@ internal class AdminService(
         {
             // Recovering an administratively locked operator requires a separate, audited peer action.
             return await platformOperatorGuard.IsOperatorAsync(user.Id, cancellationToken)
-                ? Result.Failure(ErrorMessages.Admin.UnlockFailed)
+                ? Result.Failure(ErrorMessages.Admin.OperatorUnlockRequiresRecovery)
                 : Result.Success();
         }
 
@@ -1103,6 +1102,13 @@ internal class AdminService(
     private async Task<Result<UserAuthority>> EnforceHierarchyAsync(Guid callerUserId, ApplicationUser targetUser,
         CancellationToken cancellationToken)
     {
+        // The caller may have been locked after session validation while waiting for the gate.
+        // Keep the target's full authority for the rank check, even when the target is locked.
+        if (await dbContext.Set<AdministrativeLock>().AnyAsync(l => l.UserId == callerUserId, cancellationToken))
+        {
+            return Result<UserAuthority>.Failure(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden);
+        }
+
         var scope = tenantContext.Current;
         var callerAuthority = await roleAuthorityResolver.ResolveAsync(callerUserId, scope, cancellationToken);
         var targetAuthority = await roleAuthorityResolver.ResolveAsync(targetUser.Id, scope, cancellationToken);

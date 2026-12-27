@@ -298,7 +298,7 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">User locked successfully</response>
-    /// <response code="400">If the user is the caller (admin_lock_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), the user is the last superuser (admin_last_platform_operator_cannot_lock), or the lock failed (admin_lock_failed)</response>
+    /// <response code="400">If the user is the caller (admin_lock_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), no eligible platform operator would remain (admin_last_platform_operator_cannot_lock), or the lock failed (admin_lock_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>
@@ -328,12 +328,12 @@ public class AdminController(IAdminService adminService, IRoleManagementService 
     /// Unlocks a user account, allowing login.
     /// </summary>
     /// <remarks>
-    /// The caller must outrank the target user.
+    /// The caller needs users.manage and must outrank the target user. Platform operators require separate recovery.
     /// </remarks>
     /// <param name="id">The user ID</param>
     /// <returns>No content on success</returns>
     /// <response code="204">User unlocked successfully</response>
-    /// <response code="400">If the caller does not outrank the user (admin_hierarchy_insufficient), or the unlock failed (admin_unlock_failed)</response>
+    /// <response code="400">If the caller does not outrank the user (admin_hierarchy_insufficient), the target is a platform operator (admin_operator_unlock_requires_recovery), or the unlock failed (admin_unlock_failed)</response>
     /// <response code="401">If the user is not authenticated (auth_not_authenticated)</response>
     /// <response code="403">If the user does not have the required permission (auth_insufficient_permissions)</response>
     /// <response code="404">If no user has this ID (admin_user_not_found)</response>

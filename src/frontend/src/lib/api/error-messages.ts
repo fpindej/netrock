@@ -77,6 +77,7 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	admin_role_remove_failed: m.admin_userDetail_roleRemoveError,
 	admin_lock_failed: m.admin_userDetail_lockError,
 	admin_last_platform_operator_cannot_lock: m.admin_userDetail_lockLastSuperuser,
+	admin_operator_unlock_requires_recovery: m.admin_userDetail_operatorRecovery,
 	admin_unlock_failed: m.admin_userDetail_unlockError,
 	admin_delete_failed: m.admin_userDetail_deleteError,
 	admin_email_verification_failed: m.admin_userDetail_verifyEmailError,

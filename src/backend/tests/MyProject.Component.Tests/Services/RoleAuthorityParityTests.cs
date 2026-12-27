@@ -315,7 +315,7 @@ public class RoleAuthorityParityTests : IDisposable
         }
         else if (allowed && targetSet == "PlatformOperator")
         {
-            Assert.Equal(ErrorMessages.Admin.UnlockFailed, result.Error);
+            Assert.Equal(ErrorMessages.Admin.OperatorUnlockRequiresRecovery, result.Error);
         }
         else if (allowed)
         {

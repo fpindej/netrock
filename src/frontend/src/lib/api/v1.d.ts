@@ -921,7 +921,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Unlocks a user account, allowing login.
-		 * @description The caller must outrank the target user.
+		 * @description The caller needs users.manage and must outrank the target user. Platform operators require separate recovery.
 		 */
 		post: operations['Admin_UnlockUser'];
 		delete?: never;
@@ -6118,7 +6118,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the user is the caller (admin_lock_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), the user is the last superuser (admin_last_platform_operator_cannot_lock), or the lock failed (admin_lock_failed) */
+			/** @description If the user is the caller (admin_lock_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), no eligible platform operator would remain (admin_last_platform_operator_cannot_lock), or the lock failed (admin_lock_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
@@ -6184,7 +6184,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the caller does not outrank the user (admin_hierarchy_insufficient), or the unlock failed (admin_unlock_failed) */
+			/** @description If the caller does not outrank the user (admin_hierarchy_insufficient), the target is a platform operator (admin_operator_unlock_requires_recovery), or the unlock failed (admin_unlock_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;
