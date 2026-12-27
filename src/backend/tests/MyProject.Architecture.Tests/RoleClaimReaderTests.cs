@@ -29,7 +29,8 @@ public class RoleClaimReaderTests
 
     private static readonly string[] WorkspaceReaders =
     [
-        "MyProject.Infrastructure.Tenancy.Directory.WorkspaceAuthorityReader.LoadAsync"
+        "MyProject.Infrastructure.Tenancy.Directory.WorkspaceAuthorityReader.LoadAsync",
+        "MyProject.Infrastructure.Tenancy.Roles.WorkspaceRoleReader.LoadAsync"
     ];
 
     /// <summary>
