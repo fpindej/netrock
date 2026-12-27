@@ -112,17 +112,27 @@ jobs:
       - name: Verify formatting
         run: dotnet format src/backend/MyProject.slnx --verify-no-changes --no-restore
 
+      # Exercise the application checks without database policies, including the stored wildcard
+      # that PostgreSQL rejects. The full suite below repeats these requests under row security.
+      - name: Verify workspace admission in memory
+        id: admission
+        continue-on-error: true
+        run: >-
+          env -u TEST_POSTGRES_CONNECTION_STRING
+          dotnet test src/backend/tests/MyProject.Api.Tests
+          --no-build -c Release --filter FullyQualifiedName~WorkspaceAdmissionTests
+          -- RunConfiguration.TreatNoTestsAsError=true
+
       - name: Test
         id: test
         continue-on-error: true
         env:
           # The restricted-role tests require this marked disposable database on a local service.
           TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=test_disposable;Username=postgres;Password=postgres
-        run: >-
-          dotnet test src/backend/MyProject.slnx
-          --no-build -c Release
-          --collect:"XPlat Code Coverage"
-          --results-directory ./coverage
+        run: |
+          : "${TEST_POSTGRES_CONNECTION_STRING:?The full backend suite requires disposable PostgreSQL}"
+          dotnet test src/backend/MyProject.slnx --no-build -c Release \
+            --collect:"XPlat Code Coverage" --results-directory ./coverage
 
       - name: Generate coverage report
         if: always() && steps.test.outcome != 'skipped'
@@ -137,7 +147,7 @@ jobs:
         run: cat coverage-report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Fail if tests failed
-        if: steps.test.outcome == 'failure'
+        if: steps.admission.outcome == 'failure' || steps.test.outcome == 'failure'
         run: exit 1
 
   frontend-checks:

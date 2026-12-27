@@ -26,8 +26,9 @@ namespace MyProject.Api.Tests.Routing.Workspaces;
 /// <remarks>
 /// When <see cref="PostgresFactAttribute.ConnectionString"/> is set, the app runs on a disposable
 /// <see cref="PostgresRestrictedRoleDatabase"/> with forced directory row security instead of the in-memory store.
-/// Requests, token issue and account seeding use the restricted runtime login. Only <see cref="WriteAsync"/> uses
-/// the superuser connection, standing in for another writer. Setup fails instead of falling back to memory.
+/// Requests, token issue and account seeding use the restricted runtime login. Setup verifies committed rows
+/// through the administrative connection and <see cref="WriteAsync"/> uses it to simulate another writer.
+/// A failed setup stops the tests.
 /// </remarks>
 public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAsyncLifetime
 {
