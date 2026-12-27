@@ -9,6 +9,8 @@ We checked the platform and workspace access rules against the running template,
 
 ## Changes Made
 
+These changes span the full [assurance initiative](https://github.com/fpindej/netrock/issues/863).
+
 | File | Change | Reason |
 | --- | --- | --- |
 | [Authentication controller](../../src/backend/MyProject.WebApi/Features/Authentication/AuthController.cs) | Separate browser cookies from direct token responses | Keep reusable browser credentials out of JSON |
@@ -16,6 +18,8 @@ We checked the platform and workspace access rules against the running template,
 | [Membership](../../src/backend/MyProject.Infrastructure/Tenancy/Members/WorkspaceMemberService.cs) | Check eligibility when adding grants | Keep identity verification separate from role selection |
 | [Assistant](../../src/backend/MyProject.Infrastructure/Features/Assistant/Services/AssistantService.cs) | Preserve authorization checks during delivery | Stop further delivery after a failed check |
 | [PostgreSQL regression](../../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceScopeReusePostgresTests.cs) | Reuse a restricted connection across workspaces, cancellation and rollback | Verify both denied and permitted operations with the deployed policies |
+| [Assurance report](../security-assurance.md) | Map trust boundaries to tests, deployment gates and known limitations | Separate engineering evidence from deployment assurance |
+| [Generated client](../../src/frontend/src/lib/api/v1.d.ts) | Correct the platform role and permission descriptions from the API | Keep workspace roles out of platform access decisions |
 | [Deployment checklist](../before-you-ship.md) | Specify credentials, trusted proxies, identity and retention checks | Make deployment responsibilities explicit |
 
 ## Decisions & Reasoning
