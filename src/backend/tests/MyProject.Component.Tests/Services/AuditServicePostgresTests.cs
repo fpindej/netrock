@@ -17,6 +17,25 @@ public class AuditServicePostgresTests
     private static readonly DateTimeOffset Start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     [PostgresFact]
+    public async Task OwnerOffers_DoNotExposeWorkspaceOrOtherNominationIdsInActivity()
+    {
+        await using var database = await IdentityPostgresDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var sut = new AuditService(context, new FakeTimeProvider(Start), Substitute.For<ILogger<AuditService>>());
+        var target = Guid.NewGuid();
+        foreach (var action in new[] { AuditActions.AdminCreateWorkspace, AuditActions.AdminIssueWorkspaceOwnerOffer,
+                     AuditActions.AdminCancelWorkspaceOwnerOffer })
+        {
+            await sut.LogAsync(action, Guid.NewGuid(), AuditTargetTypes.User, target, """{"tenantId":"private"}""");
+        }
+
+        Assert.Equal(3, await context.AuditEvents.CountAsync(e => e.Metadata != null));
+        var personal = await sut.GetUserAuditEventsAsync(target, 1, 10);
+        Assert.Equal(3, personal.Events.Count);
+        Assert.All(personal.Events, e => Assert.Null(e.Metadata));
+    }
+
+    [PostgresFact]
     public async Task OfflineRecovery_StaffReferencesRemainOnlyInTheStoredReceipt()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();

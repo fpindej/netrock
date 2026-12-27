@@ -55,6 +55,15 @@ public static class AuditActions
     /// </summary>
     public const string AdminRecoverPlatformOperator = "AdminRecoverPlatformOperator";
 
+    /// <summary>Pending workspace created by a platform operator.</summary>
+    public const string AdminCreateWorkspace = "AdminCreateWorkspace";
+
+    /// <summary>Workspace ownership offered by a platform operator.</summary>
+    public const string AdminIssueWorkspaceOwnerOffer = "AdminIssueWorkspaceOwnerOffer";
+
+    /// <summary>Workspace ownership offer cancelled by a platform operator.</summary>
+    public const string AdminCancelWorkspaceOwnerOffer = "AdminCancelWorkspaceOwnerOffer";
+
     /// <summary>Admin deleted a user account.</summary>
     public const string AdminDeleteUser = "AdminDeleteUser";
 

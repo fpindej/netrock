@@ -29,6 +29,9 @@ export const AUDIT_ACTIONS: readonly string[] = [
 	'AdminLockUser',
 	'AdminUnlockUser',
 	'AdminRecoverPlatformOperator',
+	'AdminCreateWorkspace',
+	'AdminIssueWorkspaceOwnerOffer',
+	'AdminCancelWorkspaceOwnerOffer',
 	'AdminDeleteUser',
 	'AdminVerifyEmail',
 	'AdminSendPasswordReset',
@@ -117,6 +120,12 @@ export function getAuditActionLabel(action: string): string {
 			return m.audit_action_adminUnlockUser();
 		case 'AdminRecoverPlatformOperator':
 			return m.audit_action_adminRecoverPlatformOperator();
+		case 'AdminCreateWorkspace':
+			return m.audit_action_adminCreateWorkspace();
+		case 'AdminIssueWorkspaceOwnerOffer':
+			return m.audit_action_adminIssueWorkspaceOwnerOffer();
+		case 'AdminCancelWorkspaceOwnerOffer':
+			return m.audit_action_adminCancelWorkspaceOwnerOffer();
 		case 'AdminDeleteUser':
 			return m.audit_action_adminDeleteUser();
 		case 'AdminVerifyEmail':

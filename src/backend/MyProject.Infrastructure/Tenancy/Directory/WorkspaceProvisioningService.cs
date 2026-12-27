@@ -1,0 +1,361 @@
+using System.Data;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Features.Audit;
+using MyProject.Application.Tenancy;
+using MyProject.Infrastructure.Features.Admin.Services;
+using MyProject.Infrastructure.Features.Audit.Models;
+using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
+using MyProject.Infrastructure.Persistence;
+
+namespace MyProject.Infrastructure.Tenancy.Directory;
+
+/// <summary>
+/// Database-backed <see cref="IWorkspaceProvisioning"/>. Each attempt of the retrying execution strategy begins a
+/// fresh READ COMMITTED transaction bound to the one affected workspace, bounds every lock wait and takes, in this
+/// order: the caller's and the nominee's accounts sorted by ID (<c>FOR NO KEY UPDATE</c>, which holds off
+/// administrative locks, deletion, stamp rotation and role changes that touch the account row), the caller's session
+/// (<c>FOR SHARE</c>, which holds off revocation), then for an existing workspace the workspace
+/// (<c>FOR NO KEY UPDATE</c>), its offer (<c>FOR UPDATE</c>) and its owner and nominee memberships
+/// (<c>FOR SHARE</c>). No account row is locked after the workspace.
+/// <para>
+/// The locks decide nothing. After the last wait, separate statements read the session, the caller's operator
+/// authority, the installation, the nominee and the workspace, each from a snapshot that includes everything
+/// committed while the attempt waited. The clock is read after the last wait too.
+/// </para>
+/// <para>
+/// The installation table is read-only to the runtime login and changes only offline, so it is read, never locked.
+/// Without an installation record (legacy routes) every decision is refused.
+/// </para>
+/// <para>
+/// A recovery offer records that no owner was recoverable when it was issued. An owner can become recoverable
+/// without the workspace lock, for example by confirming an email address, so acceptance must check again.
+/// </para>
+/// </summary>
+internal sealed class WorkspaceProvisioningService(
+    MyProjectDbContext db,
+    IPlatformOperatorGuard operators,
+    TimeProvider timeProvider,
+    IHttpContextAccessor http) : IWorkspaceProvisioning
+{
+    /// <summary>How long an issued offer can be accepted. The deadline is exclusive.</summary>
+    internal static readonly TimeSpan OfferLifetime = TimeSpan.FromHours(72);
+
+    /// <inheritdoc />
+    public Task<OwnerOfferResult> CreatePendingWorkspaceAsync(string name, Guid nomineeUserId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!WorkspaceName.IsValid(name))
+        {
+            throw new ArgumentException("Invalid workspace display name.", nameof(name));
+        }
+
+        // Generated once, so every attempt writes the same identities.
+        var tenantId = Guid.NewGuid();
+        var offerId = Guid.NewGuid();
+        return RunAsync(tenantId, nomineeUserId, existing: false, async (caller, installation, ct) =>
+        {
+            if (!installation.Multiple)
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Unavailable);
+            }
+
+            if (await ReadNomineeAsync(nomineeUserId, tenantId, ct) is not { } nominee)
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.NomineeIneligible);
+            }
+
+            db.Add(new Workspace { Id = tenantId, Name = name, Status = WorkspaceStatus.Pending });
+            await AddOfferAsync(caller, tenantId, offerId, nomineeUserId, nominee.RevocationId, name,
+                OwnerOfferKind.FirstOwner, AuditActions.AdminCreateWorkspace, replacedOfferId: null, ct);
+            return new OwnerOfferResult(OwnerOfferOutcome.Success, tenantId, offerId);
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<OwnerOfferResult> IssueOwnerOfferAsync(Guid tenantId, Guid nomineeUserId, ExpectedOwnerOffer expected,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        if (tenantId == Guid.Empty)
+        {
+            return Task.FromResult(new OwnerOfferResult(OwnerOfferOutcome.Missing));
+        }
+
+        var offerId = Guid.NewGuid();
+        return RunAsync(tenantId, nomineeUserId, existing: true, async (caller, _, ct) =>
+        {
+            var workspace = await db.Set<Workspace>().AsNoTracking().Where(w => w.Id == tenantId)
+                .Select(w => new { w.Name, w.Status }).SingleOrDefaultAsync(ct);
+            if (workspace is null)
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Missing);
+            }
+
+            var current = await CurrentOfferIdAsync(tenantId, ct);
+            if (current != expected.OfferId)
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
+            }
+
+            if (await WorkspaceAuthorityReader.RecoverableOwners(db).AnyAsync(m => m.TenantId == tenantId, ct))
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
+            }
+
+            var kind = workspace.Status == WorkspaceStatus.Pending ? OwnerOfferKind.FirstOwner : OwnerOfferKind.Recovery;
+
+            if (await ReadNomineeAsync(nomineeUserId, tenantId, ct) is not { } nominee)
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.NomineeIneligible);
+            }
+
+            if (current is { } replaced && await RemoveOfferAsync(tenantId, replaced, ct) is false)
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
+            }
+
+            await AddOfferAsync(caller, tenantId, offerId, nomineeUserId, nominee.RevocationId, workspace.Name, kind,
+                AuditActions.AdminIssueWorkspaceOwnerOffer, current, ct);
+            return new OwnerOfferResult(OwnerOfferOutcome.Success, tenantId, offerId);
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<OwnerOfferResult> CancelOwnerOfferAsync(Guid tenantId, Guid offerId,
+        CancellationToken cancellationToken = default)
+    {
+        if (tenantId == Guid.Empty || offerId == Guid.Empty)
+        {
+            return Task.FromResult(new OwnerOfferResult(OwnerOfferOutcome.Missing));
+        }
+
+        var eventId = Guid.NewGuid();
+        return RunAsync(tenantId, nomineeUserId: null, existing: true, async (caller, _, ct) =>
+        {
+            if (!await db.Set<Workspace>().AnyAsync(w => w.Id == tenantId, ct))
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Missing);
+            }
+
+            var offer = await db.Set<WorkspaceOwnerOffer>().AsNoTracking().Where(o => o.TenantId == tenantId)
+                .Select(o => new { o.Id, o.UserId }).SingleOrDefaultAsync(ct);
+            if (offer is null || offer.Id != offerId || !await RemoveOfferAsync(tenantId, offerId, ct))
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Conflict);
+            }
+
+            db.AuditEvents.Add(Audit(eventId, AuditActions.AdminCancelWorkspaceOwnerOffer, caller.UserId, offer.UserId,
+                Metadata(tenantId, "offerId", offerId)));
+            await db.SaveChangesAsync(ct);
+            return new OwnerOfferResult(OwnerOfferOutcome.Success, tenantId, offerId);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="decide"/> in one locked, revalidated attempt per execution strategy attempt and commits
+    /// only on success. The decision may stage tracked inserts and set-based deletes, and must save its own changes.
+    /// </summary>
+    private async Task<OwnerOfferResult> RunAsync(Guid tenantId, Guid? nomineeUserId, bool existing,
+        Func<ValidatedSession, WorkspaceInstallation, CancellationToken, Task<OwnerOfferResult>> decide,
+        CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsRelational() || db.Database.CurrentTransaction is not null)
+        {
+            throw new InvalidOperationException("An ownership decision needs a relational database and its own transaction.");
+        }
+
+        if (http.HttpContext?.Features.Get<ValidatedSession>() is not { } caller
+            || caller.UserId == Guid.Empty || caller.SessionId == Guid.Empty)
+        {
+            return new OwnerOfferResult(OwnerOfferOutcome.Unauthenticated);
+        }
+
+        if (nomineeUserId is { } nominee && (nominee == Guid.Empty || nominee == caller.UserId))
+        {
+            return new OwnerOfferResult(OwnerOfferOutcome.NomineeIneligible);
+        }
+
+        var accounts = new[] { caller.UserId, nomineeUserId ?? caller.UserId }.Distinct().ToArray();
+        try
+        {
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+            {
+                try
+                {
+                    return await AttemptAsync(ct);
+                }
+                catch (Exception exception) when (PlatformOperatorGuard.IsLockTimeout(exception))
+                {
+                    // The attempt rolled back before any commit, so the caller may repeat the request.
+                    return new OwnerOfferResult(OwnerOfferOutcome.Busy);
+                }
+            }, cancellationToken);
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+
+        async Task<OwnerOfferResult> AttemptAsync(CancellationToken ct)
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+            await DirectoryTransaction.BindNominationAsync(db, tenantId, ct);
+            await db.Database.ExecuteSqlRawAsync(WorkspaceWriteTransaction.LockTimeoutSql, ct);
+
+            await db.Database.ExecuteSqlAsync(
+                $"""SELECT 1 FROM auth."Users" WHERE "Id" = ANY({accounts}) ORDER BY "Id" FOR NO KEY UPDATE""", ct);
+            await db.Database.ExecuteSqlAsync(
+                $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {caller.SessionId} FOR SHARE""", ct);
+            if (existing)
+            {
+                var nominee = nomineeUserId ?? Guid.Empty;
+                await db.Database.ExecuteSqlAsync(
+                    $"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""", ct);
+                await db.Database.ExecuteSqlAsync(
+                    $"""SELECT 1 FROM auth."WorkspaceOwnerOffers" WHERE "TenantId" = {tenantId} FOR UPDATE""", ct);
+                await db.Database.ExecuteSqlAsync($"""
+                    SELECT 1 FROM auth."WorkspaceMemberships"
+                    WHERE "TenantId" = {tenantId} AND ("Owner" OR "UserId" = {nominee})
+                    ORDER BY "Id" FOR SHARE
+                    """, ct);
+            }
+
+            var outcome = await AuthorizeAsync(caller, ct);
+            if (outcome != OwnerOfferOutcome.Success)
+            {
+                return new OwnerOfferResult(outcome);
+            }
+
+            var installation = await db.Set<WorkspaceInstallation>().AsNoTracking().SingleOrDefaultAsync(ct);
+            if (installation is null || (existing && !installation.Multiple && installation.DefaultWorkspaceId != tenantId))
+            {
+                return new OwnerOfferResult(OwnerOfferOutcome.Unavailable);
+            }
+
+            var result = await decide(caller, installation, ct);
+            if (result.Outcome != OwnerOfferOutcome.Success)
+            {
+                return result;
+            }
+
+            try
+            {
+                await transaction.CommitAsync(CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                // Not transient by type, so the execution strategy never repeats a decision that may have committed.
+                throw new WorkspaceWriteOutcomeUnknownException(exception);
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>The session, then current operator authority, then a recent verified sign-in, read after every wait.</summary>
+    private async Task<OwnerOfferOutcome> AuthorizeAsync(ValidatedSession caller, CancellationToken ct)
+    {
+        if (!await db.IsSessionCurrentAsync(caller, timeProvider, ct))
+        {
+            return OwnerOfferOutcome.Unauthenticated;
+        }
+
+        if (!await operators.IsEligibleOperatorAsync(caller.UserId, ct))
+        {
+            return OwnerOfferOutcome.Forbidden;
+        }
+
+        // Refresh never moves the proof, and external sign-ins have none.
+        var verifiedAt = await db.Set<UserSession>().Where(s => s.Id == caller.SessionId)
+            .Select(s => s.VerifiedSignInAt).SingleOrDefaultAsync(ct);
+        var age = timeProvider.GetUtcNow().UtcDateTime - verifiedAt;
+        return age is { } verifiedAge && verifiedAge >= TimeSpan.Zero
+            && verifiedAge < PlatformOperatorRecoveryService.SignInFreshness
+            ? OwnerOfferOutcome.Success
+            : OwnerOfferOutcome.ReauthenticationRequired;
+    }
+
+    /// <summary>
+    /// The eligible nominee with the latest ownership revocation, or <c>null</c> when the account is unknown,
+    /// unverified, invited, administratively locked, suspended in the workspace or already one of its owners.
+    /// </summary>
+    private async Task<Nominee?> ReadNomineeAsync(Guid nomineeUserId, Guid tenantId, CancellationToken ct)
+    {
+        var eligible = await db.Users.AnyAsync(u => u.Id == nomineeUserId && u.EmailConfirmed && u.InvitedAt == null
+            && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id), ct);
+
+        // A suspension must stay in force, and an unavailable owner is never its own replacement.
+        if (!eligible || await db.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == tenantId
+                && m.UserId == nomineeUserId && (m.IsSuspended || m.IsOwner), ct))
+        {
+            return null;
+        }
+
+        var revocation = await db.Set<OwnershipRevocation>().Where(r => r.UserId == nomineeUserId)
+            .Select(r => (Guid?)r.LockId).SingleOrDefaultAsync(ct);
+        return new Nominee(revocation);
+    }
+
+    /// <summary>The identity of the workspace's offer, expired or not, or <c>null</c> when it holds none.</summary>
+    private Task<Guid?> CurrentOfferIdAsync(Guid tenantId, CancellationToken ct) =>
+        db.Set<WorkspaceOwnerOffer>().Where(o => o.TenantId == tenantId).Select(o => (Guid?)o.Id)
+            .SingleOrDefaultAsync(ct);
+
+    /// <summary>Deletes exactly the locked offer. Its nomination audit event stays.</summary>
+    private async Task<bool> RemoveOfferAsync(Guid tenantId, Guid offerId, CancellationToken ct) =>
+        await db.Set<WorkspaceOwnerOffer>().Where(o => o.TenantId == tenantId && o.Id == offerId)
+            .ExecuteDeleteAsync(ct) == 1;
+
+    /// <summary>Stages the offer with its nomination event, which shares its identifier, and saves both.</summary>
+    private async Task AddOfferAsync(ValidatedSession caller, Guid tenantId, Guid offerId, Guid nomineeUserId,
+        Guid? revocationId, string name, OwnerOfferKind kind, string action, Guid? replacedOfferId, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        db.AuditEvents.Add(Audit(offerId, action, caller.UserId, nomineeUserId, replacedOfferId is { } replaced
+            ? Metadata(tenantId, "replacedOfferId", replaced)
+            : Metadata(tenantId, null, null)));
+        db.Add(new WorkspaceOwnerOffer
+        {
+            TenantId = tenantId,
+            Id = offerId,
+            UserId = nomineeUserId,
+            ExpectedRevocationId = revocationId,
+            WorkspaceName = name,
+            Kind = kind,
+            ExpiresAt = now + OfferLifetime
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    private AuditEvent Audit(Guid id, string action, Guid actorId, Guid nomineeUserId, string metadata) => new()
+    {
+        Id = id,
+        Action = action,
+        UserId = actorId,
+        TargetEntityType = AuditTargetTypes.User,
+        TargetEntityId = nomineeUserId,
+        Metadata = metadata,
+        CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+    };
+
+    /// <summary>Identifiers only, never names. The authority scope stays the last key.</summary>
+    private static string Metadata(Guid tenantId, string? offerKey, Guid? offerId)
+    {
+        var values = new Dictionary<string, object> { ["tenantId"] = tenantId };
+        if (offerKey is not null && offerId is { } id)
+        {
+            values[offerKey] = id;
+        }
+
+        values["authorityScope"] = AuditAuthorityScopes.Platform;
+        return JsonSerializer.Serialize(values);
+    }
+
+    /// <summary>An eligible nominee.</summary>
+    /// <param name="RevocationId">Latest ownership revocation, or <c>null</c> for a never-locked account.</param>
+    private sealed record Nominee(Guid? RevocationId);
+}
