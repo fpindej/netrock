@@ -44,6 +44,9 @@ public static class ErrorMessages
         /// <summary>The target membership no longer matches the original values.</summary>
         public static readonly Error MemberChanged = new("workspace_member_changed", "Membership changed. Reload the member list before editing.");
 
+        /// <summary>A member must complete account setup before receiving new roles.</summary>
+        public static readonly Error MemberVerificationRequired = new("workspace_member_verification_required", "New roles require a verified account.");
+
         /// <summary>The role no longer matches the original values supplied with an edit.</summary>
         public static readonly Error RoleChanged = new("workspace_role_changed", "This role has changed. Reload the roles before editing it again.");
 

@@ -148,7 +148,7 @@ describe('RoleLadderItem', () => {
 
 		expect(body).toContain('aria-label="View role Superuser, Locked, Above you"');
 		expect(body).toContain('border-dashed');
-		expect(body).toContain('Implicit full access');
+		expect(body).toContain('All platform permissions');
 		expect(body).toContain('Platform');
 	});
 

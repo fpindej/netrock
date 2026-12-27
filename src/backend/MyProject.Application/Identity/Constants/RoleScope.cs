@@ -1,8 +1,8 @@
 namespace MyProject.Application.Identity.Constants;
 
 /// <summary>
-/// The authority scope of a role or a permission: whether it administers a tenant (users, roles)
-/// or operates the platform as a whole (background jobs, OAuth provider configuration).
+/// Scope used to classify Identity roles and permission categories.
+/// Workspace admission separately checks membership and an explicit allowlist of grants.
 /// <para>
 /// Roles carry a scope (see <see cref="RoleDefinition.Scope"/>) and every permission category
 /// declares one through <see cref="PermissionScopeAttribute"/>. Platform-scope permissions are only
@@ -17,15 +17,9 @@ namespace MyProject.Application.Identity.Constants;
 /// </summary>
 public enum RoleScope
 {
-    /// <summary>
-    /// Tenant administration (the default): user and role management. Custom roles are always
-    /// tenant-scope.
-    /// </summary>
+    /// <summary>Legacy Identity roles and tenant permissions. Only reviewed grants apply in a workspace.</summary>
     Tenant = 0,
 
-    /// <summary>
-    /// Platform operation: actions that change the platform as a whole rather than one tenant's
-    /// data. Only built-in system roles can be platform-scope.
-    /// </summary>
+    /// <summary>Installation-wide administration by the operator or a delegated platform role.</summary>
     Platform = 1
 }

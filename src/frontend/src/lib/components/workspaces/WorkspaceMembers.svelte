@@ -141,9 +141,23 @@
 
 <Card.Root class="min-w-0">
 	<Card.Header>
-		<Card.Title>
-			{m.workspace_members()}{members ? ' · ' + members.totalCount : ''}
-		</Card.Title>
+		<div class="flex flex-wrap items-center justify-between gap-x-4">
+			<Card.Title>{m.workspace_members()}{members ? ' · ' + members.totalCount : ''}</Card.Title>
+			<div class="flex flex-wrap gap-x-4">
+				<a
+					class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline @min-[60rem]:hidden"
+					href="#invitations"
+				>
+					{m.workspace_invites_create()}
+				</a>
+				<a
+					class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
+					href={resolve(`t/${workspace.tenantId}#workspace-roles`)}
+				>
+					{m.workspace_roles()}
+				</a>
+			</div>
+		</div>
 		<Card.Description class="wrap-anywhere">
 			{m.workspace_members_scope({ workspace: workspace.name })}
 		</Card.Description>
@@ -344,11 +358,16 @@
 				class="min-w-0 space-y-4"
 			>
 				{#if editing}
+					{#if !change.member.canGrantRoles}
+						<p class="text-sm text-muted-foreground">{m.workspace_members_unverified()}</p>
+					{/if}
 					<fieldset disabled={pending} class="min-w-0">
 						<legend class="sr-only">{m.workspace_roles()}</legend>
 						{#each inventory.roles as role (role.id)}
 							<Label class="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
 								<Checkbox
+									disabled={!change.member.canGrantRoles &&
+										!change.member.roleIds.includes(role.id)}
 									checked={selected.includes(role.id)}
 									onCheckedChange={(checked) =>
 										(selected = checked

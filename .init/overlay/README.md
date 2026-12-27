@@ -15,6 +15,8 @@ A .NET 10 API (Clean Architecture) with a SvelteKit (Svelte 5) frontend, created
 
 ### Run
 
+For multiple workspaces from day one, [enable them before the first launch](docs/enable-multiple-workspaces.md#start-a-new-database-in-multiple-workspace-mode).
+
 ```bash
 dotnet run --project src/backend/MyProject.AppHost
 ```
@@ -32,6 +34,10 @@ pgAdmin, RustFS and MailPit use the ports right after the API port and are linke
 ### Development login
 
 A superuser is seeded for local development from `src/backend/MyProject.WebApi/appsettings.Development.json` (`Seed:Users`). It exists only for local development: never reuse these credentials anywhere else. See [docs/before-you-ship.md](docs/before-you-ship.md).
+
+### First workspace
+
+As the platform operator, invite a separate account under **Users**. Complete password setup using MailPit. In **Platform → Workspaces**, nominate that verified account as owner. Sign in as the nominee and accept on **Home**. The owner manages members and local roles. See [where to manage access](docs/multitenancy.md#where-to-manage-access).
 
 ### Optional assistant
 

@@ -45,6 +45,16 @@ public sealed class WorkspaceMemberApiTests(WorkspaceAdmissionFactory factory) :
         Assert.Equal(HttpStatusCode.Forbidden, (await member.PutAsJsonAsync($"{path}/{actor}/roles", assign)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await admin.PutAsJsonAsync($"{path}/{target}/roles", assign with { RoleIds = [b.RoleId] })).StatusCode);
+        Assert.True(Assert.Single(page.Items, m => m.MembershipId == target).CanGrantRoles);
+        await factory.WriteAsync(db => db.Users.Single(u => u.Id == user.UserId).EmailConfirmed = false);
+        var pending = await admin.GetFromJsonAsync<WorkspaceMembersResponse>(path);
+        var row = Assert.Single(pending!.Items, m => m.MembershipId == target);
+        Assert.True(row.CanManage);
+        Assert.False(row.CanGrantRoles);
+        Assert.Null(row.Email);
+        await ProblemDetailsAssert.HasCodeAsync(await admin.PutAsJsonAsync($"{path}/{target}/roles", assign),
+            400, "workspace_member_verification_required");
+        await factory.WriteAsync(db => db.Users.Single(u => u.Id == user.UserId).EmailConfirmed = true);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync($"{path}/{target}/roles", assign)).StatusCode);
         var remove = new RemoveWorkspaceMemberRequest(actor, empty);
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.PostAsJsonAsync($"{path}/{actor}/remove", remove)).StatusCode);

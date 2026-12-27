@@ -20,8 +20,8 @@ namespace MyProject.Component.Tests.Persistence;
 /// <summary>
 /// Owner member administration, run by the restricted runtime login against the forced row security artifacts.
 /// Every write revalidates the admitted owner under the workspace lock, locks and rereads the target, refuses owners,
-/// the caller's own membership and stale views, assigns only the routed workspace's roles and commits exactly one
-/// receipt, targeting the membership, with each real change.
+/// the caller's own membership and stale views, assigns only the routed workspace's roles, grants new roles only to a
+/// verified account and commits exactly one receipt, targeting the membership, with each real change.
 /// </summary>
 public sealed class WorkspaceMembersPostgresTests
 {
@@ -235,6 +235,121 @@ public sealed class WorkspaceMembersPostgresTests
         await using var admin = Admin(database);
         Assert.Equal([_held], await AssignedAsync(admin, _a, _memberMembership));
         Assert.Empty(await ReceiptsAsync(admin, _a));
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetRoles_UnverifiedOrPendingAccount_GrantsNothingButKeepsAndRevokes(bool pending)
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        var unverified = admin.Users.Where(u => u.Id == _member || u.Id == _idle);
+        if (pending)
+        {
+            await unverified.ExecuteUpdateAsync(s => s.SetProperty(u => u.InvitedAt, _clock.GetUtcNow().UtcDateTime));
+        }
+        else
+        {
+            await unverified.ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, false));
+        }
+        await using var db = Runtime(database);
+        var members = Members(db);
+
+        var roster = await members.ListAsync(_a, _ownerMembership, 1, 10);
+        Assert.Null(Assert.Single(roster.Members, m => m.MembershipId == _memberMembership).Email);
+
+        // Verification is required for a superset, a swap and a first role on a suspended membership.
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held, _support]));
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_support]));
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
+            await members.SetRolesAsync(_a, _ownerMembership, _idleMembership, IdleState, [_support]));
+        // The existing set stays an idempotent no-op, and a stale view is still reported as stale.
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held]));
+        Assert.Equal(WorkspaceMemberOutcome.Stale,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState with { RoleIds = [] }, [_support]));
+        Assert.Equal([_held], await AssignedAsync(admin, _a, _memberMembership));
+        Assert.Empty(await AssignedAsync(admin, _a, _idleMembership));
+        Assert.Empty(await ReceiptsAsync(admin, _a));
+
+        // Revoking needs no verification.
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, []));
+
+        Assert.Empty(await AssignedAsync(admin, _a, _memberMembership));
+        Assert.Equal(["workspace_member.roles_changed"], await ReceiptsAsync(admin, _a));
+        // Roleless admission is untouched: both memberships stay, the idle one still suspended.
+        Assert.Equal(4, await admin.Set<WorkspaceMembership>().CountAsync(m => m.TenantId == _a));
+        Assert.True((await admin.Set<WorkspaceMembership>().SingleAsync(m => m.Id == _idleMembership)).IsSuspended);
+    }
+
+    [PostgresFact]
+    public async Task SetRoles_AccountVerifiedAtGrantTime_Applies()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        var account = admin.Users.Where(u => u.Id == _member);
+        await account.ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, false));
+        await using var db = Runtime(database);
+        var members = Members(db);
+
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held, _support]));
+        await account.ExecuteUpdateAsync(s => s.SetProperty(u => u.EmailConfirmed, true));
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held, _support]));
+
+        Assert.Equal(new[] { _support, _held }.Order(), await AssignedAsync(admin, _a, _memberMembership));
+        Assert.Equal(["workspace_member.roles_changed"], await ReceiptsAsync(admin, _a));
+    }
+
+    [PostgresFact]
+    public async Task SetRoles_VerificationWithdrawnWhileWaiting_RefusesGrant()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        await using var blocker = await Blocker.BeginAsync(database);
+        // The account change commits while the grant waits on the target membership, so it is read after the wait.
+        await blocker.ExecuteAsync($"""
+            SELECT 1 FROM auth."WorkspaceMemberships" WHERE "TenantId" = '{_a}' AND "Id" = '{_memberMembership}' FOR SHARE;
+            UPDATE auth."Users" SET "EmailConfirmed" = false WHERE "Id" = '{_member}';
+            """);
+
+        var write = Members(db).SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held, _support]);
+        await WaitForWaitersAsync(database, 1);
+        await blocker.CommitAsync();
+
+        Assert.Equal(WorkspaceMemberOutcome.VerificationRequired, await write.WaitAsync(Timeout));
+        await using var admin = Admin(database);
+        Assert.Equal([_held], await AssignedAsync(admin, _a, _memberMembership));
+        Assert.Empty(await ReceiptsAsync(admin, _a));
+    }
+
+    [PostgresFact]
+    public async Task SetRoles_AccountRowLocked_AdditionIsBusyWithoutWaitingWhileRevokeApplies()
+    {
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        await using var blocker = await Blocker.BeginAsync(database);
+        // An account write in flight, as a deletion or administrative lock would hold it.
+        await blocker.ExecuteAsync($"""SELECT 1 FROM auth."Users" WHERE "Id" = '{_member}' FOR UPDATE""");
+        var members = Members(db);
+
+        // Never waits on the account while holding the workspace: the attempt fails at once and changes nothing.
+        Assert.Equal(WorkspaceMemberOutcome.Busy,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, [_held, _support])
+                .WaitAsync(TimeSpan.FromMilliseconds(WorkspaceWriteTransaction.LockTimeoutMilliseconds / 2)));
+        // A revoke never reads the account.
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await members.SetRolesAsync(_a, _ownerMembership, _memberMembership, MemberState, []).WaitAsync(Timeout));
+        await blocker.CommitAsync();
+
+        await using var admin = Admin(database);
+        Assert.Empty(await AssignedAsync(admin, _a, _memberMembership));
+        Assert.Equal(["workspace_member.roles_changed"], await ReceiptsAsync(admin, _a));
     }
 
     [PostgresFact]

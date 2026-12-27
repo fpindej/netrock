@@ -607,14 +607,23 @@ fi
 # Stored grants cannot prove unchanged semantics for a wildcard or a renamed permission.
 step "Role catalog guard ($FROM..$TO)"
 PERMISSIONS=src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs
-for path in src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs \
-    src/backend/MyProject.Application/Identity/Constants/AppRoles.cs "$PERMISSIONS"; do
+ROLES=src/backend/MyProject.Application/Identity/Constants/AppRoles.cs
+for path in src/backend/MyProject.Infrastructure/Identity/Services/RoleRankRules.cs "$ROLES" "$PERMISSIONS"; do
     for sha in "$FROM_SHA" "$TO_SHA"; do
         git -C "$REPO" cat-file -e "$sha:$path" 2>/dev/null || fail "seeder guard: $path is missing in ${sha:0:9}"
     done
-    if [ "$path" != "$PERMISSIONS" ]; then
-        git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "$path" || fail "review role definitions or ranks in $path"
-    fi
+    [ "$path" = "$PERMISSIONS" ] && continue
+    git -C "$REPO" diff --quiet "$FROM_SHA" "$TO_SHA" -- "$path" && continue
+    [ "$path" = "$ROLES" ] || fail "review rank rules in $path"
+    old_roles=$(git -C "$REPO" rev-parse "$FROM_SHA:$ROLES")
+    new_roles=$(git -C "$REPO" rev-parse "$TO_SHA:$ROLES")
+    case "$old_roles:$new_roles" in
+        63090e276e86c6d9bfe76f5f20db38b209d55d99:81a5e0038d66d09562dd19211246d792d4c65ef7)
+            # Only comments and creation-time descriptions changed. Existing descriptions are operator-editable.
+            echo 'reviewed: clarify platform and legacy role descriptions on new installations'
+            ;;
+        *) fail "review role definitions in $path" ;;
+    esac
 done
 
 # Pin the reviewed source pair as well as the compiled scope/code delta. Never allow a new grant
@@ -640,7 +649,7 @@ fi
 LC_ALL=C sort "$WORK/expected" >"$WORK/expected-sorted"
 LC_ALL=C sort "$R/catalog-after.txt" >"$WORK/actual-sorted"
 diff -u "$WORK/expected-sorted" "$WORK/actual-sorted" || fail 'unexpected permission code or scope change'
-echo 'ok: role definitions and ranks unchanged, compiled permission catalog matches reviewed scope changes'
+echo 'ok: role authority and ranks unchanged, compiled permission catalog matches reviewed scope changes'
 
 if has_cutover; then
     # Pin the list of previously inert claims against the actual compiled grant delta.

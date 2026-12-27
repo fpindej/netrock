@@ -89,6 +89,7 @@ export const defaultErrorMessages: ErrorMessagesByCode = {
 	workspace_change_busy: m.error_workspaceChangeBusy,
 	workspace_invitation_pending: m.error_workspaceInvitationPending,
 	workspace_member_changed: m.error_workspaceMemberChanged,
+	workspace_member_verification_required: m.workspace_members_unverified,
 	workspace_role_changed: m.error_workspaceRoleChanged,
 	workspace_invalid_role: m.error_workspaceInvalidRole,
 	admin_account_change_busy: m.error_accountChangeBusy,

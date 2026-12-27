@@ -3732,7 +3732,7 @@ export interface components {
 			membershipId: string;
 			items: components['schemas']['PendingWorkspaceInvitationResponse'][];
 		};
-		/** @description Local membership details. Confirmed addresses are masked. Unconfirmed addresses are withheld. */
+		/** @description Local membership details. Only confirmed addresses after account setup are shown, masked. CanGrantRoles covers additions. CanManage still permits removals. */
 		WorkspaceMemberResponse: {
 			/** Format: uuid */
 			membershipId: string;
@@ -3741,6 +3741,7 @@ export interface components {
 			isSuspended: boolean;
 			roleIds: string[];
 			canManage: boolean;
+			canGrantRoles: boolean;
 		};
 		/** @description Page bound to the workspace and the viewing owner's current membership. */
 		WorkspaceMembersResponse: {
@@ -4846,7 +4847,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description Invalid roles or request (bad_request, validation_failed). */
+			/** @description Invalid request or member verification required for new roles (bad_request, validation_failed, workspace_member_verification_required). */
 			400: {
 				headers: {
 					[name: string]: unknown;

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { workspacePermissionLabel } from './permission-label';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { Plus } from '@lucide/svelte';
@@ -26,16 +27,6 @@
 	const lifetime = new AbortController();
 	onDestroy(() => lifetime.abort());
 	const cooldown = createCooldown();
-
-	function label(code: string) {
-		if (code === 'roles.view') return m.workspace_roles_view();
-		if (code === 'assistant.use') return m.workspace_roles_assistant();
-		if (code === 'assistant.history') return m.workspace_roles_history();
-		if (code === 'assistant.personal_keys') return m.workspace_roles_personal_keys();
-		if (code === 'assistant.premium') return m.workspace_roles_premium();
-		if (code === 'assistant.restricted') return m.workspace_roles_restricted();
-		return code;
-	}
 
 	function begin(event: MouseEvent, next: Edit) {
 		trigger = event.currentTarget as HTMLElement;
@@ -118,9 +109,9 @@
 	}
 </script>
 
-<Card.Root>
+<Card.Root id="workspace-roles" class="scroll-mt-4">
 	<Card.Header class="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-		<div class="space-y-1.5">
+		<div class="min-w-0 flex-[1_1_18rem] space-y-1.5">
 			<Card.Title>{m.workspace_roles()}</Card.Title>
 			<Card.Description>{m.workspace_roles_description()}</Card.Description>
 		</div>
@@ -144,7 +135,7 @@
 							<h3 class="font-semibold wrap-anywhere">{role.name}</h3>
 							<p class="wrap-anywhere text-muted-foreground">
 								{m.workspace_roles_members({ count: role.holderCount })} · {role.permissions
-									.map(label)
+									.map(workspacePermissionLabel)
 									.join(', ') || m.admin_roles_noPermissions()}
 							</p>
 							{#if workspace.isOwner && role.holderCount > 0}
@@ -269,7 +260,7 @@
 											? [...selected, code]
 											: selected.filter((item) => item !== code))}
 								/>
-								{label(code)}
+								{workspacePermissionLabel(code)}
 							</Label>
 						{/each}
 					</fieldset>
