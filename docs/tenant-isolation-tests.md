@@ -32,7 +32,7 @@ Run the [CI end-to-end job](../.github/workflows/ci.yml) against a newly initial
 
 For that stack only, set `DatabasePreparation__InitializeMultipleWorkspaces=true` before the first preparation and pass it to the test process. Set `E2E_DISPOSABLE_WORKSPACE=1`, `E2E_BASE_URL` and the test operator's `E2E_SUPERUSER_EMAIL` and `E2E_SUPERUSER_PASSWORD` in the test environment. Run `pnpm run test:e2e` in `src/frontend`. Repeat with a separate empty stack and the multiple-workspace flag unset to verify the default mode. Do not retry on a partially modified stack.
 
-[Workspace tests](../src/frontend/e2e/workspace.spec.ts) separate operator and owner browser sessions. They compare the membership ID on Overview with the masked roster and deny a copied owner link to the operator. In multiple mode two tabs share one session. Editing the first workspace leaves the second unchanged. Suspension from the operator session must reject an already open edit and resuming must restore the original value. The [avatar test](../src/frontend/e2e/avatar.spec.ts) exercises storage and checks that even the operator cannot download another account's image.
+[Workspace tests](../src/frontend/e2e/workspace.spec.ts) separate operator and owner browser sessions. They compare the membership ID on Overview with the masked roster and deny a copied owner link to the operator. In multiple mode two tabs share one session. Editing the first workspace leaves the second unchanged. Suspension from the operator session must reject an already open edit and resuming must restore the original value. A separate account joins by invitation, can visit only its invited workspace and loses access on reload after removal. The [avatar test](../src/frontend/e2e/avatar.spec.ts) exercises storage and checks that even the operator cannot download another account's image.
 
 ## Upgrade permission checks
 
@@ -51,6 +51,10 @@ The admission tests use the in-memory store by default. Set `TEST_POSTGRES_CONNE
 ### Installation mode
 
 [Startup tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryVerificationPostgresTests.cs) prove that only one installation record is possible, its default workspace must exist and cannot be deleted, and the runtime cannot change the mode. They reject table or column write grants, public access and row policies that could hide the selection. A missing installation blocks runtime startup. Both deployed modes require the same admission checks. [Preparation tests](../src/backend/tests/MyProject.Component.Tests/Persistence/DatabasePreparationPostgresTests.cs) pin one workspace by default, explicit fresh opt-in, repeat preparation and refusal of a mode change. The [offline rehearsal](../.claude/skills/init-verify/scripts/multiple-workspaces-verify.sh) compares all rows, forced policies, inventory and restricted access after a full restore.
+
+### Model coverage
+
+[Table ownership](../src/backend/MyProject.Infrastructure/Persistence/TableOwnership.cs) rejects unknown schema/table pairs before the runtime receives grants and at startup. [Preparation tests](../src/backend/tests/MyProject.Component.Tests/Persistence/DatabasePreparationPostgresTests.cs) exercise a custom table that is missing, lacks a policy or has forced row security turned off. This baseline does not validate what a custom policy grants. Add an exact verifier and tenant-specific allow and deny cases for each [new mapping](tenant-boundaries.md#adding-a-mapped-table).
 
 ### Workspace writes and receipts
 
