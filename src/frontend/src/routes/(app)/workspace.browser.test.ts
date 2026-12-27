@@ -787,3 +787,26 @@ it.each([
 		await expect.element(review).toBeDisabled();
 	}
 );
+
+it('workspace access permits a local role reader to see grants without owner controls', async () => {
+	await page.viewport(768, 900);
+	root.dataset.palette = 'pine';
+	route.url = new URL('http://localhost/t/' + first);
+	route.params = { tenantId: first };
+	const workspace = {
+		tenantId: first,
+		name: 'North Studio',
+		membershipId: memberId,
+		isOwner: false,
+		permissions: ['roles.view']
+	};
+	const screen = await render(Workspace, {
+		user: account('operator'),
+		workspace,
+		roles: { ...inventory, grantablePermissions: [] }
+	});
+	await expect.element(screen.getByText('Support', { exact: true })).toBeVisible();
+	expect(content().querySelector('button, form')).toBeNull();
+	await checkAccessibility();
+	await capture('workspace-role-reader');
+});

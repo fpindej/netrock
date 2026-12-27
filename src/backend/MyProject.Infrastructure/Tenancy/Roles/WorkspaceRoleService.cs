@@ -1,6 +1,7 @@
 using System.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Application.Tenancy.Roles;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -13,7 +14,7 @@ using Npgsql;
 namespace MyProject.Infrastructure.Tenancy.Roles;
 
 /// <summary>
-/// Owner administration of workspace-local roles. Every operation starts from the request's admitted owner and its
+/// Workspace role administration. Every operation starts from the request's admitted member and its
 /// validated session, then revalidates that exact membership inside its own workspace-bound transaction: reads in one
 /// read-only snapshot, writes through <see cref="WorkspaceWriteTransaction"/> under the workspace lock that serializes
 /// every workspace write. A write commits its receipt with the change, never touches global roles, assignments or
@@ -33,7 +34,8 @@ internal sealed class WorkspaceRoleService(
     public async Task<WorkspaceRoleList> ListAsync(Guid tenantId, Guid expectedMembershipId,
         CancellationToken cancellationToken = default)
     {
-        var admitted = Admit(tenantId, expectedMembershipId, out var session, out _);
+        var readOnly = admission.Authority is { IsOwner: false };
+        var admitted = Admit(tenantId, expectedMembershipId, out var session, out _, readOnly);
         if (admitted != WorkspaceRoleOutcome.Success || session is null)
         {
             return new WorkspaceRoleList(admitted, [], []);
@@ -52,7 +54,7 @@ internal sealed class WorkspaceRoleService(
             await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, ct);
 
             var authority = await db.ReadBoundWorkspaceAuthorityAsync(session.UserId, tenantId, ct);
-            var decision = Decide(authority, tenantId, session.UserId, expectedMembershipId);
+            var decision = Decide(authority, tenantId, session.UserId, expectedMembershipId, readOnly);
             if (decision != WorkspaceRoleOutcome.Success)
             {
                 return new WorkspaceRoleList(decision, [], []);
@@ -60,7 +62,7 @@ internal sealed class WorkspaceRoleService(
 
             var roles = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
             await transaction.CommitAsync(ct);
-            return new WorkspaceRoleList(WorkspaceRoleOutcome.Success, roles, Grantable);
+            return new WorkspaceRoleList(WorkspaceRoleOutcome.Success, roles, readOnly ? [] : Grantable);
         }, cancellationToken);
     }
 
@@ -275,13 +277,13 @@ internal sealed class WorkspaceRoleService(
 
     /// <summary>The request-entry check shared by every operation. Revalidated later inside the transaction.</summary>
     private WorkspaceRoleOutcome Admit(Guid tenantId, Guid expectedMembershipId, out ValidatedSession? session,
-        out WorkspaceAuthority? member)
+        out WorkspaceAuthority? member, bool readOnly = false)
     {
         session = http.HttpContext?.Features.Get<ValidatedSession>();
         member = admission.Authority;
         return session is null
             ? WorkspaceRoleOutcome.Missing
-            : Decide(member, tenantId, session.UserId, expectedMembershipId);
+            : Decide(member, tenantId, session.UserId, expectedMembershipId, readOnly);
     }
 
     private WorkspaceRoleOutcome Rejected(Guid tenantId, Guid expectedMembershipId)
@@ -291,16 +293,19 @@ internal sealed class WorkspaceRoleService(
     }
 
     private static WorkspaceRoleOutcome Decide(WorkspaceAuthority? authority, Guid tenantId, Guid userId,
-        Guid expectedMembershipId)
+        Guid expectedMembershipId, bool readOnly)
     {
         if (authority is null || authority.TenantId != tenantId || authority.UserId != userId)
         {
             return WorkspaceRoleOutcome.Missing;
         }
 
-        return authority.IsOwner && authority.MembershipId == expectedMembershipId
-            ? WorkspaceRoleOutcome.Success
-            : WorkspaceRoleOutcome.Forbidden;
+        // An owner read must still be an owner read after waiting. A reader never gets
+        // management controls, even if promoted while loading the page.
+        var allowed = readOnly
+            ? authority.HasPermission(tenantId, userId, expectedMembershipId, AppPermissions.Roles.View)
+            : authority.IsOwner && authority.MembershipId == expectedMembershipId;
+        return allowed ? WorkspaceRoleOutcome.Success : WorkspaceRoleOutcome.Forbidden;
     }
 
     /// <summary>Locks one role of the workspace, then reads it from a fresh statement after the wait.</summary>

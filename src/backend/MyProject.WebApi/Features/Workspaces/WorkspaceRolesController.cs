@@ -21,10 +21,10 @@ namespace MyProject.WebApi.Features.Workspaces;
 public sealed class WorkspaceRolesController(IWorkspaceRoles roles, IWorkspaceAccess access, IUserContext user) : ApiController
 {
     /// <summary>Lists this workspace's roles and the permissions an owner can grant.</summary>
-    /// <response code="200">The owner's membership, roles and grantable permissions.</response>
+    /// <response code="200">The current membership, roles and grantable permissions. Readers get no grantable permissions.</response>
     /// <response code="400">Conflicting selector (bad_request).</response>
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
-    /// <response code="403">Ownership is required (auth_insufficient_permissions).</response>
+    /// <response code="403">Ownership or a local roles.view grant is required (auth_insufficient_permissions).</response>
     /// <response code="404">Workspace unavailable (not_found).</response>
     [HttpGet]
     [RequestScope(RequestScopeKind.Workspace)]

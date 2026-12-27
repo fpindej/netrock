@@ -158,3 +158,23 @@ it.each([200, 403, 404, 503])(
 		else await expect(result).rejects.toMatchObject({ status: status === 200 ? 502 : status });
 	}
 );
+
+it('loads the inventory when a workspace reader has an explicit local grant', async () => {
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(
+			Response.json({
+				tenantId: a,
+				membershipId: member,
+				name: 'Team',
+				isOwner: false,
+				permissions: ['roles.view']
+			})
+		)
+		.mockResolvedValueOnce(
+			Response.json({ membershipId: member, roles: [], grantablePermissions: [] })
+		);
+	expect(await load(event(a, fetch))).toMatchObject({
+		roles: { membershipId: member, grantablePermissions: [] }
+	});
+});

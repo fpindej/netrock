@@ -8,6 +8,7 @@
 
 	"workspace_roles": "Role pracovního prostoru",
 	"workspace_roles_description": "Tato oprávnění platí pouze v tomto pracovním prostoru. Vlastnictví se spravuje samostatně.",
+	"workspace_roles_none": "V tomto pracovním prostoru zatím nejsou žádné role.",
 	"workspace_roles_empty": "Vytvořte roli a přidělte členům stejnou sadu oprávnění.",
 	"workspace_roles_unavailable": "Role v tomto pracovním prostoru se nepodařilo načíst.",
 	"workspace_roles_members": "Počet členů · {count}",

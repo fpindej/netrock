@@ -12,6 +12,29 @@ namespace MyProject.Api.Tests.Routing.Workspaces;
 public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : IClassFixture<WorkspaceAdmissionFactory>
 {
     [Fact]
+    public async Task LocalReader_CanInspectButCannotGrant_AndLosesReadAccessOnRevocation()
+    {
+        var user = await factory.CreateAccountAsync();
+        var workspace = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var member = await factory.JoinAsync(workspace.TenantId, user.UserId, workspace.RoleId);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new("Bearer", user.Token);
+        var path = $"/api/v1/t/{workspace.TenantId}/roles";
+        var list = (await client.GetFromJsonAsync<WorkspaceRolesResponse>(path))!;
+        Assert.Empty(list.GrantablePermissions);
+        Assert.Equal(workspace.RoleId, Assert.Single(list.Roles).Id);
+        using var denied = await client.PostAsJsonAsync(path, new CreateWorkspaceRoleRequest(member, "Other", []));
+        await ProblemDetailsAssert.HasCodeAsync(denied, 403, "auth_insufficient_permissions");
+
+        await factory.WriteAsync(db => db.Remove(db.Set<WorkspaceRoleAssignment>().Single(a =>
+            a.TenantId == workspace.TenantId && a.MembershipId == member)));
+        using var revoked = await client.GetAsync(path);
+        await ProblemDetailsAssert.HasCodeAsync(revoked, 403, "auth_insufficient_permissions");
+        await using var verify = factory.CreateAdminContext();
+        Assert.False(verify.Set<WorkspaceAuditEvent>().Any(e => e.TenantId == workspace.TenantId));
+    }
+
+    [Fact]
     public async Task OwnerEdits_StayInTheRoutedWorkspace_AndRefuseStaleForms()
     {
         var user = await factory.CreateAccountAsync(operatorRole: true);

@@ -3451,7 +3451,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The owner's membership, roles and grantable permissions. */
+			/** @description The current membership, roles and grantable permissions. Readers get no grantable permissions. */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -3478,7 +3478,7 @@ export interface operations {
 					'application/json': components['schemas']['ProblemDetails'];
 				};
 			};
-			/** @description Ownership is required (auth_insufficient_permissions). */
+			/** @description Ownership or a local roles.view grant is required (auth_insufficient_permissions). */
 			403: {
 				headers: {
 					[name: string]: unknown;

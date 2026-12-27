@@ -37,7 +37,8 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 			[401, 403, 404].includes(response.status) ? response.status : 502,
 			m.workspace_unavailable()
 		);
-	if (!data.isOwner) return { workspace: data, roles: null };
+	if (!data.isOwner && !data.permissions.includes('roles.view'))
+		return { workspace: data, roles: null };
 	const result = await api
 		.GET('/api/v1/t/{tenantId}/roles', { params: { path: { tenantId } } })
 		.catch(() => null);

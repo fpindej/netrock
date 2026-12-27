@@ -1,12 +1,12 @@
 namespace MyProject.Application.Tenancy.Roles;
 
 /// <summary>
-/// Owner administration of the roles local to the workspace selected by the request. Ownership authorizes every
-/// operation and never synthesizes grants. Nothing here assigns roles, changes ranks or touches global roles.
+/// Workspace roles are visible to owners and members with roles.view. Only ownership authorizes writes.
+/// Ownership never synthesizes grants. Nothing here assigns roles, changes ranks or touches global roles.
 /// </summary>
 public interface IWorkspaceRoles
 {
-    /// <summary>Lists the workspace's roles after revalidating the admitted owner in the same snapshot.</summary>
+    /// <summary>Lists the workspace's roles after revalidating the admitted reader in the same snapshot.</summary>
     /// <param name="tenantId">Workspace selected by the route.</param>
     /// <param name="expectedMembershipId">Membership that was admitted for the request. Never a source of authority.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -74,7 +74,7 @@ public sealed record WorkspaceRoleView(Guid Id, string Name, int Rank, IReadOnly
 /// <summary>Result of listing roles.</summary>
 /// <param name="Outcome">Why the list may be empty.</param>
 /// <param name="Roles">Roles ordered by rank descending, then name and identifier.</param>
-/// <param name="GrantablePermissions">Every grant a workspace role may hold, in ordinal order. Empty unless the read succeeded.</param>
+/// <param name="GrantablePermissions">Every grant a workspace role may hold, in ordinal order. Empty for read-only access and failed reads.</param>
 public sealed record WorkspaceRoleList(WorkspaceRoleOutcome Outcome, IReadOnlyList<WorkspaceRoleView> Roles,
     IReadOnlyList<string> GrantablePermissions);
 

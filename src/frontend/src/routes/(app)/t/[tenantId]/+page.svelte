@@ -115,8 +115,8 @@
 			</Card.Root>
 		{/if}
 	</div>
-	{#if workspace.isOwner}
-		{#key workspace.tenantId + workspace.membershipId}
+	{#if workspace.isOwner || workspace.permissions.includes('roles.view')}
+		{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner)}
 			<WorkspaceRoles {workspace} inventory={data.roles} />
 		{/key}
 	{/if}

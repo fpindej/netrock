@@ -120,7 +120,7 @@
 			<Card.Title>{m.workspace_roles()}</Card.Title>
 			<Card.Description>{m.workspace_roles_description()}</Card.Description>
 		</div>
-		{#if inventory}
+		{#if inventory && workspace.isOwner}
 			<Button onclick={(event) => begin(event, { kind: 'create' })}>
 				<Plus aria-hidden="true" />{m.admin_roles_createRole()}
 			</Button>
@@ -144,39 +144,45 @@
 									.join(', ') || m.admin_roles_noPermissions()}
 							</p>
 						</div>
-						<div role="group" aria-label={role.name} class="flex flex-wrap gap-1">
-							<Button
-								size="sm"
-								variant="outline"
-								onclick={(event) => begin(event, { kind: 'permissions', role })}
+						{#if workspace.isOwner}<div
+								role="group"
+								aria-label={role.name}
+								class="flex flex-wrap gap-1"
 							>
-								{m.admin_roles_permissionsTitle()}
-							</Button>
-							<Button
-								size="sm"
-								variant="ghost"
-								onclick={(event) => begin(event, { kind: 'rename', role })}
-							>
-								{m.workspace_roles_rename()}
-							</Button>
-							{#if role.holderCount === 0}
+								<Button
+									size="sm"
+									variant="outline"
+									onclick={(event) => begin(event, { kind: 'permissions', role })}
+								>
+									{m.admin_roles_permissionsTitle()}
+								</Button>
 								<Button
 									size="sm"
 									variant="ghost"
-									class="text-destructive"
-									onclick={(event) => begin(event, { kind: 'delete', role })}
+									onclick={(event) => begin(event, { kind: 'rename', role })}
 								>
-									{m.common_delete()}
+									{m.workspace_roles_rename()}
 								</Button>
-							{:else}
-								<Button size="sm" variant="ghost" disabled title={m.admin_roles_hasUsers()}>
-									{m.common_delete()}
-								</Button>
-							{/if}
-						</div>
+								{#if role.holderCount === 0}
+									<Button
+										size="sm"
+										variant="ghost"
+										class="text-destructive"
+										onclick={(event) => begin(event, { kind: 'delete', role })}
+									>
+										{m.common_delete()}
+									</Button>
+								{:else}
+									<Button size="sm" variant="ghost" disabled title={m.admin_roles_hasUsers()}>
+										{m.common_delete()}
+									</Button>
+								{/if}
+							</div>{/if}
 					</li>
 				{:else}
-					<li class="text-sm text-muted-foreground">{m.workspace_roles_empty()}</li>
+					<li class="text-sm text-muted-foreground">
+						{workspace.isOwner ? m.workspace_roles_empty() : m.workspace_roles_none()}
+					</li>
 				{/each}
 			</ul>
 		{/if}

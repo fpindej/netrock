@@ -8,6 +8,7 @@
 
 	"workspace_roles": "Workspace roles",
 	"workspace_roles_description": "These permissions apply only in this workspace. Ownership is managed separately.",
+	"workspace_roles_none": "This workspace has no roles yet.",
 	"workspace_roles_empty": "Create a role to give members a shared set of permissions.",
 	"workspace_roles_unavailable": "We couldn’t load the roles for this workspace.",
 	"workspace_roles_members": "Members · {count}",
