@@ -4,7 +4,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// The caller's own authority over roles in the platform scope.
 /// </summary>
 /// <param name="Rank">
-/// The highest rank among the caller’s platform roles, or 0 without platform roles.
+/// The highest rank among the caller's platform roles, or 0 without platform roles.
 /// </param>
 /// <param name="HighestRoles">
 /// The roles the caller holds at <paramref name="Rank"/>, sorted by name (ordinal). Several when

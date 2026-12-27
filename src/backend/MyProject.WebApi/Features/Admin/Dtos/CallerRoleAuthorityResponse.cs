@@ -8,7 +8,7 @@ namespace MyProject.WebApi.Features.Admin.Dtos;
 public class CallerRoleAuthorityResponse
 {
     /// <summary>
-    /// The highest rank among the caller’s platform roles, or 0 without platform roles.
+    /// The highest rank among the caller's platform roles, or 0 without platform roles.
     /// </summary>
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 

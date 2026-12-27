@@ -2002,14 +2002,14 @@ export interface components {
 			 * @description The number of users assigned to this role.
 			 */
 			userCount: number;
-			/** @description The role’s platform permissions. Unknown or out-of-scope grants are omitted. */
+			/** @description The role's platform permissions. Unknown or out-of-scope grants are omitted. */
 			permissions: string[];
 			/**
 			 * Format: int32
 			 * @description The platform hierarchy rank. Custom roles default to 0 and must rank below every built-in platform role.
 			 */
 			rank: number;
-			/** @description Always Platform. Workspace roles are managed separately. */
+			/** @description Platform for every role this API returns. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
 			/** @description Whether this role grants every platform permission. It grants no workspace membership. */
 			grantsAllPermissions: boolean;
@@ -2140,7 +2140,7 @@ export interface components {
 			 * @description The hierarchy rank of the role.
 			 */
 			rank: number;
-			/** @description Always Platform. Workspace roles are managed separately. */
+			/** @description Platform for every role this API returns. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
 			/** @description Whether this is a system-defined role. */
 			isSystem: boolean;
@@ -2179,7 +2179,7 @@ export interface components {
 			 * @description The hierarchy rank of the role.
 			 */
 			rank: number;
-			/** @description Always Platform. Workspace roles are managed separately. */
+			/** @description Platform for every role this API returns. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
 			/** @description Whether this is a system-defined role. */
 			isSystem: boolean;
@@ -2479,7 +2479,7 @@ export interface components {
 		CallerRoleAuthorityResponse: {
 			/**
 			 * Format: int32
-			 * @description The highest rank among the caller’s platform roles, or 0 without platform roles.
+			 * @description The highest rank among the caller's platform roles, or 0 without platform roles.
 			 */
 			rank: number;
 			/**
@@ -3115,7 +3115,7 @@ export interface components {
 			description?: null | string;
 			/** @description Whether this is a system-defined role that cannot be deleted or renamed. */
 			isSystem: boolean;
-			/** @description The role’s platform permissions. Unknown or out-of-scope grants are omitted, so saving this list back removes them. */
+			/** @description The role's platform permissions. Unknown or out-of-scope grants are omitted, so saving this list back removes them. */
 			permissions: string[];
 			/**
 			 * Format: int32
@@ -3127,7 +3127,7 @@ export interface components {
 			 * @description The platform hierarchy rank. Custom roles default to 0 and must rank below every built-in platform role.
 			 */
 			rank: number;
-			/** @description Always Platform. Workspace roles are managed separately. */
+			/** @description Platform for every role this API returns. Workspace roles are managed separately. */
 			scope: components['schemas']['RoleScope'];
 			/** @description Whether this role grants every platform permission. It grants no workspace membership. */
 			grantsAllPermissions: boolean;
@@ -3547,12 +3547,12 @@ export interface components {
 			relation: components['schemas']['UserHierarchyRelation'];
 			/**
 			 * Format: int32
-			 * @description The highest rank among the caller’s platform roles, or 0 without platform roles.
+			 * @description The highest rank among the caller's platform roles, or 0 without platform roles.
 			 */
 			callerRank: number;
 			/**
 			 * Format: int32
-			 * @description The highest rank among the user’s platform roles, or 0 without platform roles.
+			 * @description The highest rank among the user's platform roles, or 0 without platform roles.
 			 */
 			targetRank: number;
 			/**
@@ -9572,7 +9572,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If validation fails (validation_failed), the role is a platform operator role, whose permissions are fixed (roles_superuser_permissions_fixed), the role is at or above the caller's rank (roles_rank_insufficient), a permission is unknown (roles_invalid_permission), a platform permission is requested for a Tenant role (roles_platform_permission_not_assignable), or the role's users kept changing while the permissions were saved (roles_permissions_update_conflict: nothing was changed and the request can be retried) */
+			/** @description If validation fails (validation_failed), the role is a platform operator role, whose permissions are fixed (roles_superuser_permissions_fixed), the role is at or above the caller's rank (roles_rank_insufficient), a permission is unknown or outside the platform scope (roles_invalid_permission), or the role's users kept changing while the permissions were saved (roles_permissions_update_conflict: nothing was changed and the request can be retried) */
 			400: {
 				headers: {
 					[name: string]: unknown;

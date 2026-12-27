@@ -26,7 +26,7 @@ public class AssignedRoleResponse
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Always Platform. Workspace roles are managed separately.
+    /// Platform for every role this API returns. Workspace roles are managed separately.
     /// </summary>
     public RoleScope Scope { [UsedImplicitly] get; [UsedImplicitly] init; }
 

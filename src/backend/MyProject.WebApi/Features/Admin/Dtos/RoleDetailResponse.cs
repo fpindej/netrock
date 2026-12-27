@@ -30,7 +30,7 @@ public class RoleDetailResponse
     public bool IsSystem { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The role’s platform permissions. Unknown or out-of-scope grants are omitted, so saving this list back removes them.
+    /// The role's platform permissions. Unknown or out-of-scope grants are omitted, so saving this list back removes them.
     /// </summary>
     public IReadOnlyList<string> Permissions { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
 
@@ -45,7 +45,7 @@ public class RoleDetailResponse
     public int Rank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Always Platform. Workspace roles are managed separately.
+    /// Platform for every role this API returns. Workspace roles are managed separately.
     /// </summary>
     public RoleScope Scope { [UsedImplicitly] get; [UsedImplicitly] init; }
 

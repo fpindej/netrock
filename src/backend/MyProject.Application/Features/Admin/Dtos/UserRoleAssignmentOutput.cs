@@ -9,9 +9,9 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// "the caller does not outrank the user".
 /// </param>
 /// <param name="CallerRank">
-/// The highest rank among the caller’s platform roles, or 0 without platform roles.
+/// The highest rank among the caller's platform roles, or 0 without platform roles.
 /// </param>
-/// <param name="TargetRank">The highest rank among the user’s platform roles, or 0 without platform roles.</param>
+/// <param name="TargetRank">The highest rank among the user's platform roles, or 0 without platform roles.</param>
 /// <param name="CallerHighestRoles">
 /// The roles the caller holds at <paramref name="CallerRank"/>, sorted by name (ordinal). Several
 /// when roles tie, none when the caller holds no roles.

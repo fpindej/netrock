@@ -17,12 +17,12 @@ public class UserRoleAssignmentResponse
     public UserHierarchyRelation Relation { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The highest rank among the caller’s platform roles, or 0 without platform roles.
+    /// The highest rank among the caller's platform roles, or 0 without platform roles.
     /// </summary>
     public int CallerRank { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// The highest rank among the user’s platform roles, or 0 without platform roles.
+    /// The highest rank among the user's platform roles, or 0 without platform roles.
     /// </summary>
     public int TargetRank { [UsedImplicitly] get; [UsedImplicitly] init; }
 

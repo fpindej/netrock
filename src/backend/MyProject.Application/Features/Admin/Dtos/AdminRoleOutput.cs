@@ -11,10 +11,10 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// <param name="IsSystem">Whether this is a system-defined role that cannot be deleted or renamed.</param>
 /// <param name="UserCount">The number of users assigned to this role.</param>
 /// <param name="Permissions">
-/// The role’s platform permissions. Unknown or out-of-scope grants are omitted.
+/// The role's platform permissions. Unknown or out-of-scope grants are omitted.
 /// </param>
 /// <param name="Rank">The platform hierarchy rank. Custom roles default to 0 and must rank below every built-in platform role.</param>
-/// <param name="Scope">Always Platform.</param>
+/// <param name="Scope">Platform for every role this API returns.</param>
 /// <param name="GrantsAllPermissions">
 /// Whether the role grants every platform permission.
 /// </param>
