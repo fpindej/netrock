@@ -120,6 +120,17 @@ internal static class RuntimeDatabaseVerifier
     /// <param name="cancellationToken">Startup cancellation.</param>
     internal static async Task VerifyInstallationAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
+        await VerifyInstallationTableAsync(connection, cancellationToken);
+        await using var verify = new NpgsqlCommand("""SELECT NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")""", connection);
+        if (await verify.ExecuteScalarAsync(cancellationToken) is not true)
+        {
+            throw new InvalidOperationException("This build requires an empty, read-only workspace installation table.");
+        }
+    }
+
+    /// <summary>Verify the read-only installation contract even before an offline cutover has been applied.</summary>
+    internal static async Task VerifyInstallationTableAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
         const string query = """
             SELECT c.relkind = 'r' AND NOT c.relrowsecurity AND NOT c.relhassubclass
                 AND c.relowner <> current_user::regrole AND has_table_privilege(c.oid, 'SELECT')
@@ -130,11 +141,10 @@ internal static class RuntimeDatabaseVerifier
                 AND NOT EXISTS (
                     SELECT FROM pg_catalog.pg_attribute attr, pg_catalog.aclexplode(attr.attacl) a
                     WHERE attr.attrelid = c.oid AND a.grantee IN (0, current_user::regrole))
-                AND NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")
             FROM pg_catalog.pg_class c WHERE c.oid = 'auth."WorkspaceInstallation"'::regclass
             """;
         await using var verify = new NpgsqlCommand(query, connection);
-        const string message = "This build requires an empty, read-only workspace installation table. Check migrations, grants and the cutover version.";
+        const string message = "This build requires a read-only workspace installation table. Check migrations and grants.";
         try
         {
             if (await verify.ExecuteScalarAsync(cancellationToken) is not true)

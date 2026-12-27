@@ -42,6 +42,46 @@ public sealed class DatabasePreparationPostgresTests
     }
 
     [PostgresFact]
+    public async Task Prepare_FreshAndRepeated_CreatesOnePendingWorkspaceWithoutMembershipOrOwner()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        var request = Request(database, owner, hangfire: false);
+        const string query = """
+            SELECT w."Id" FROM auth."WorkspaceInstallation" i
+            JOIN auth."Workspaces" w ON w."Id" = i."DefaultWorkspaceId"
+            WHERE i."Singleton" AND NOT i."Multiple" AND w."Status" = 'Pending'
+            """;
+
+        await Service().PrepareAsync(request, CancellationToken.None);
+        var first = await AdminScalarAsync<Guid>(database, query);
+        Assert.NotEqual(Guid.Empty, first);
+        await Service().PrepareAsync(request, CancellationToken.None);
+        Assert.Equal(first, await AdminScalarAsync<Guid>(database, query));
+        Assert.Equal(1L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."Workspaces" """));
+        Assert.Equal(0L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."WorkspaceMemberships" """));
+        Assert.Equal(0L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."WorkspaceOwnerOffers" """));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_PopulatedWithoutInstallation_NeverInfersTheDefaultWorkspace()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        var service = new DatabasePreparationService(new CapturingLogger<DatabasePreparationService>(), async (db, ct) =>
+        {
+            await ApplyTestSchemaAsync(db, ct);
+            await db.Database.ExecuteSqlRawAsync(
+                """INSERT INTO auth."Workspaces" ("Id", "Name", "Status") VALUES (gen_random_uuid(), 'Existing', 'Active')""", ct);
+        });
+
+        var error = await Assert.ThrowsAsync<DatabasePreparationException>(() =>
+            service.PrepareAsync(Request(database, owner, hangfire: false), CancellationToken.None));
+        Assert.Contains("populated database", Assert.Single(error.Problems));
+        Assert.Equal(0L, await AdminScalarAsync<long>(database, """SELECT count(*) FROM auth."WorkspaceInstallation" """));
+    }
+
+    [PostgresFact]
     public async Task Prepare_HangfireEnabled_GrantsExactlyMappedAndHangfireTables_AndRuntimeWorks()
     {
         await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
@@ -125,7 +165,7 @@ public sealed class DatabasePreparationPostgresTests
         var error = await Assert.ThrowsAsync<PostgresException>(() => service.PrepareAsync(request, CancellationToken.None));
 
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
-        Assert.Equal("Original", await AdminScalarAsync<string>(database, """SELECT "Name" FROM auth."Workspaces" """));
+        Assert.Equal("Original", await AdminScalarAsync<string>(database, """SELECT "Name" FROM auth."Workspaces" WHERE "Status" = 'Active' """));
         await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
     }
 

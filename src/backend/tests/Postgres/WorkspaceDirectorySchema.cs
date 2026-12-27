@@ -174,7 +174,7 @@ internal static class WorkspaceDirectorySchema
         await RuntimeDatabaseVerifier.VerifyWorkspaceUsageAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspacePolicyAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceHistoryAsync(connection, CancellationToken.None);
-        await RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None);
+        await RuntimeDatabaseVerifier.VerifyInstallationTableAsync(connection, CancellationToken.None);
     }
 
     /// <summary>Assert that every directory table exists, is owned by the owner role and forces row security.</summary>

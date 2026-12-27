@@ -94,7 +94,7 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
         await using var command = new NpgsqlCommand("""UPDATE auth."WorkspaceInstallation" SET "Multiple" = true""", connection);
         var denied = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync());
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None));
     }
 
     [PostgresTheory]

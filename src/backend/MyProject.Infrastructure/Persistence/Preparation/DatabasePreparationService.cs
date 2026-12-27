@@ -2,7 +2,11 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Hangfire.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.Logging;
+using MyProject.Infrastructure.Tenancy.Directory;
 using Npgsql;
 
 namespace MyProject.Infrastructure.Persistence.Preparation;
@@ -117,6 +121,7 @@ internal sealed partial class DatabasePreparationService(
         // This PostgreSQL setting cannot grant a role permission to bypass those policies.
         await ExecuteAsync(connection, "SET row_security = off", cancellationToken);
         await applySchema(context, cancellationToken);
+        await InitializeWorkspaceAsync(context, cancellationToken);
         await ExecuteAsync(connection, "RESET row_security", cancellationToken);
         logger.LogInformation("Database preparation: schema is current");
 
@@ -158,6 +163,47 @@ internal sealed partial class DatabasePreparationService(
         }
 
         await context.Database.MigrateAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Only a schema built with workspace support from its first migration may bootstrap itself.
+    /// Upgraded applications require the reviewed offline cutover even when their user table is empty.
+    /// Run before installing policies, with row_security off so filtered rows abort the check. A retry
+    /// after a partial initial migration can finish this step. No other preparation step grants membership.
+    /// </summary>
+    private static async Task InitializeWorkspaceAsync(MyProjectDbContext db, CancellationToken ct)
+    {
+        if (await db.Set<WorkspaceInstallation>().AnyAsync(ct))
+        {
+            return;
+        }
+
+        // The uninitialized template's test schema has no migrations. Production rejects that case
+        // in ApplyMigrationsAsync before reaching this point.
+        var assembly = db.GetService<IMigrationsAssembly>();
+        if (assembly.Migrations.Count > 0)
+        {
+            var initial = assembly.CreateMigration(assembly.Migrations.First().Value, db.Database.ProviderName!);
+            if (!initial.UpOperations.OfType<CreateTableOperation>()
+                    .Any(t => t is { Schema: "auth", Name: "WorkspaceInstallation" }))
+            {
+                return;
+            }
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await db.Users.AnyAsync(ct) || await db.Roles.AnyAsync(ct) || await db.AuditEvents.AnyAsync(ct)
+            || await db.Set<Workspace>().AnyAsync(ct))
+        {
+            throw new DatabasePreparationException(
+                ["Cannot initialize a populated database without a workspace installation. Review the offline cutover."]);
+        }
+
+        var id = Guid.NewGuid();
+        db.Add(new Workspace { Id = id, Name = "Workspace", Status = WorkspaceStatus.Pending });
+        db.Add(new WorkspaceInstallation { DefaultWorkspaceId = id, Multiple = false });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(CancellationToken.None);
     }
 
     private async Task GrantAsync(NpgsqlConnection connection, Scope scope, CancellationToken cancellationToken)
