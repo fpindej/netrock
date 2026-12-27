@@ -579,6 +579,8 @@ SQL
     }
     verify_restart
     verify_restart
+    # Only the synthetic session helper needs this marker. Exercise the real cutover without it.
+    query deployed 'CREATE SCHEMA test_disposable'
     if ! cutover_probe 1 || ! grep -Fxq 'Workspace offer accepted exactly once' "$LOG"; then
         tail -n 20 "$LOG" >&2
         fail 'application cutover probe'
