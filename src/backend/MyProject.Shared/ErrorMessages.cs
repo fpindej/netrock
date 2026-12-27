@@ -35,6 +35,9 @@ public static class ErrorMessages
         /// <summary>A bounded lock wait expired before the write could commit.</summary>
         public static readonly Error ChangeBusy = new("workspace_change_busy", "Another workspace change is in progress. Please try again.");
 
+        /// <summary>The workspace already has a pending invitation for that address.</summary>
+        public static readonly Error InvitationPending = new("workspace_invitation_pending", "There is already a pending invitation for this email.");
+
         /// <summary>The target membership no longer matches the original values.</summary>
         public static readonly Error MemberChanged = new("workspace_member_changed", "Membership changed. Reload the member list before editing.");
 

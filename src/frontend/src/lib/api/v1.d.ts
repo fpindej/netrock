@@ -75,6 +75,75 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/account/workspaces/invitations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists invitations addressed to this verified account. */
+		get: operations['WorkspaceInbox_ListMyWorkspaceInvitations'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/account/workspaces/invitations/{invitationId}/accept': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Accepts one addressed invitation with the reviewed workspace and role. */
+		post: operations['WorkspaceInbox_AcceptWorkspaceInvitation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/invitations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists pending invitations for a workspace owner. */
+		get: operations['WorkspaceInvitations_ListWorkspaceInvitations'];
+		put?: never;
+		/** Records a 72-hour invitation without disclosing account existence. */
+		post: operations['WorkspaceInvitations_InviteWorkspaceMember'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/invitations/{invitationId}/revoke': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Withdraws one invitation by ID. */
+		post: operations['WorkspaceInvitations_RevokeWorkspaceInvitation'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/members': {
 		parameters: {
 			query?: never;
@@ -1761,6 +1830,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** @description Consent to the workspace and role shown in the addressed invitation. */
+		AcceptWorkspaceInvitationRequest: {
+			/** Format: uuid */
+			expectedWorkspaceId: string;
+			/** Format: uuid */
+			expectedRoleId: null | string;
+		};
 		/** @description Represents a role with its associated user count. */
 		AdminRoleResponse: {
 			/**
@@ -2483,6 +2559,14 @@ export interface components {
 		};
 		/** Format: binary */
 		IFormFile: string;
+		/** @description Invite a verified account by email. A null role creates an ordinary membership with no grants. */
+		InviteWorkspaceMemberRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
+			email: string;
+			/** Format: uuid */
+			roleId: null | string;
+		};
 		/** @description Explicitly supply null if no offer is outstanding, or the ID of the offer to replace. */
 		IssueOwnerOfferRequest: {
 			/** Format: uuid */
@@ -2660,6 +2744,17 @@ export interface components {
 			 */
 			expiresAt: string;
 		};
+		/** @description The invited address and proposed role. No account identifier or delivery status is disclosed. */
+		PendingWorkspaceInvitationResponse: {
+			/** Format: uuid */
+			id: string;
+			email: string;
+			/** Format: uuid */
+			roleId: null | string;
+			roleName: null | string;
+			/** Format: date-time */
+			expiresAt: string;
+		};
 		/** @description A group of permissions belonging to the same category. */
 		PermissionGroupResponse: {
 			/** @description The category name (e.g. "Users", "Roles"). */
@@ -2707,6 +2802,19 @@ export interface components {
 			 *     from the caller's own rank.
 			 */
 			limitedByCeiling: boolean;
+		};
+		/** @description One unexpired invitation addressed to this verified account. */
+		ReceivedWorkspaceInvitationResponse: {
+			/** Format: uuid */
+			id: string;
+			/** Format: uuid */
+			tenantId: string;
+			workspaceName: string;
+			/** Format: uuid */
+			roleId: null | string;
+			roleName: null | string;
+			/** Format: date-time */
+			expiresAt: string;
 		};
 		/** @description Detailed recurring job response including execution history. */
 		RecurringJobDetailResponse: {
@@ -2863,6 +2971,11 @@ export interface components {
 			token: string;
 			/** @description The new password to set. */
 			newPassword: string;
+		};
+		/** @description Withdraw one exact invitation as the reviewing owner. */
+		RevokeWorkspaceInvitationRequest: {
+			/** Format: uuid */
+			expectedMembershipId: string;
 		};
 		/** @enum {string} */
 		RoleAssignmentLockReason:
@@ -3386,6 +3499,19 @@ export interface components {
 			/** Format: date-time */
 			offerExpiresAt: null | string;
 		};
+		/** @description Receipt independent of account existence and eligibility. */
+		WorkspaceInvitationIssuedResponse: {
+			/** Format: uuid */
+			id: string;
+		};
+		/** @description Pending invitations for the current owner and workspace. */
+		WorkspaceInvitationsResponse: {
+			/** Format: uuid */
+			tenantId: string;
+			/** Format: uuid */
+			membershipId: string;
+			items: components['schemas']['PendingWorkspaceInvitationResponse'][];
+		};
 		/** @description Local membership details. Only a confirmed contact address can be shown. */
 		WorkspaceMemberResponse: {
 			/** Format: uuid */
@@ -3634,6 +3760,357 @@ export interface operations {
 				};
 			};
 			/** @description Another change is in progress (workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceInbox_ListMyWorkspaceInvitations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Unexpired invitations. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceivedWorkspaceInvitationResponse'][];
+				};
+			};
+			/** @description Unexpected workspace selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceInbox_AcceptWorkspaceInvitation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				invitationId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AcceptWorkspaceInvitationRequest'];
+			};
+		};
+		responses: {
+			/** @description The membership was created. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid consent or conflicting selector (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The invitation is unavailable or has changed (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Concurrent change (workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceInvitations_ListWorkspaceInvitations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Unexpired invitations in order of expiry. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceInvitationsResponse'];
+				};
+			};
+			/** @description Ambiguous selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only an owner can list invitations (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceInvitations_InviteWorkspaceMember: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['InviteWorkspaceMemberRequest'];
+			};
+		};
+		responses: {
+			/** @description An invitation was recorded. No membership has been created. */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceInvitationIssuedResponse'];
+				};
+			};
+			/** @description Invalid address, role or request (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only the reviewing owner can invite (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Invitation pending or concurrent change (workspace_invitation_pending, workspace_change_busy). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceInvitations_RevokeWorkspaceInvitation: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+				invitationId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RevokeWorkspaceInvitationRequest'];
+			};
+		};
+		responses: {
+			/** @description Invitation withdrawn. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid request (bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Only the reviewing owner can withdraw (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace or invitation unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Concurrent change (workspace_change_busy). */
 			409: {
 				headers: {
 					[name: string]: unknown;

@@ -170,6 +170,7 @@
 	"error_validationFailed": "Některé z odeslaných údajů nejsou platné. Zkontrolujte je a zkuste to znovu.",
 	"error_insufficientPermissions": "K této akci nemáte potřebná oprávnění.",
 	"error_notFound": "Požadovaná položka nebyla nalezena.",
+	"error_workspaceInvitationPending": "Pro tuto e-mailovou adresu už v tomto prostoru čeká pozvánka.",
 	"error_workspaceMemberChanged": "Členství se změnilo. Před úpravou obnovte seznam členů.",
 	"error_workspaceRoleChanged": "Role se změnila. Před další úpravou načtěte seznam rolí znovu.",
 	"error_workspaceInvalidRole": "Zkontrolujte název role a vyberte pouze dostupná oprávnění pracovního prostoru.",
