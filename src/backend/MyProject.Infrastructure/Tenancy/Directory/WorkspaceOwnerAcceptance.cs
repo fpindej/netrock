@@ -179,9 +179,9 @@ internal static class WorkspaceOwnerAcceptance
 
                 var existing = await db.Set<WorkspaceMembership>()
                     .Where(m => m.TenantId == tenantId && m.UserId == nomineeId)
-                    .Select(m => new { m.Id, m.IsSuspended })
+                    .Select(m => new { m.Id, m.IsSuspended, m.IsOwner })
                     .SingleOrDefaultAsync(ct);
-                if (existing is { IsSuspended: true })
+                if (existing is { IsSuspended: true } or { IsOwner: true })
                 {
                     return WorkspaceWriteOutcome.Missing;
                 }

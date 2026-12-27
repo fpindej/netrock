@@ -65,6 +65,8 @@ internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext use
                 join account in db.Users on offer.UserId equals account.Id
                 where offer.UserId == accountId && offer.ExpiresAt > now
                       && !db.Set<WorkspaceInstallation>().Any(i => !i.Multiple && i.DefaultWorkspaceId != offer.TenantId)
+                      && !db.Set<WorkspaceMembership>().Any(m => m.TenantId == offer.TenantId
+                          && m.UserId == accountId && (m.IsSuspended || m.IsOwner))
                       && !PlatformOperatorGuard.OperatorAssignments(db).Any(r => r.UserId == accountId)
                       && account.EmailConfirmed && account.InvitedAt == null
                       && !db.Set<AdministrativeLock>().Any(l => l.UserId == accountId)

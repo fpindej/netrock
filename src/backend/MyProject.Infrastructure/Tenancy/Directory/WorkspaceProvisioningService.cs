@@ -115,7 +115,7 @@ internal sealed class WorkspaceProvisioningService(
                 return new OwnerOfferResult(OwnerOfferOutcome.Unavailable);
             }
 
-            if (await ReadNomineeAsync(nomineeUserId, tenantId, ct) is not { } nominee)
+            if (await ReadNomineeAsync(nomineeUserId, ct) is not { } nominee)
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.NomineeIneligible);
             }
@@ -162,7 +162,7 @@ internal sealed class WorkspaceProvisioningService(
 
             var kind = workspace.Status == WorkspaceStatus.Pending ? OwnerOfferKind.FirstOwner : OwnerOfferKind.Recovery;
 
-            if (await ReadNomineeAsync(nomineeUserId, tenantId, ct) is not { } nominee)
+            if (await ReadNomineeAsync(nomineeUserId, ct) is not { } nominee)
             {
                 return new OwnerOfferResult(OwnerOfferOutcome.NomineeIneligible);
             }
@@ -343,17 +343,15 @@ internal sealed class WorkspaceProvisioningService(
 
     /// <summary>
     /// The eligible nominee with the latest ownership revocation, or <c>null</c> when the account is unknown,
-    /// unverified, invited, administratively locked, suspended in the workspace or already one of its owners.
+    /// unverified, invited, administratively locked or a platform operator.
     /// </summary>
-    private async Task<Nominee?> ReadNomineeAsync(Guid nomineeUserId, Guid tenantId, CancellationToken ct)
+    private async Task<Nominee?> ReadNomineeAsync(Guid nomineeUserId, CancellationToken ct)
     {
         var eligible = await db.Users.AnyAsync(u => u.Id == nomineeUserId && u.EmailConfirmed && u.InvitedAt == null
             && !db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id), ct);
 
-        // A suspension must stay in force, and an unavailable owner is never its own replacement.
-        if (!eligible || await operators.IsOperatorAsync(nomineeUserId, ct)
-            || await db.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == tenantId
-                && m.UserId == nomineeUserId && (m.IsSuspended || m.IsOwner), ct))
+        // Local eligibility stays private even during recovery. The inbox and acceptance enforce it.
+        if (!eligible || await operators.IsOperatorAsync(nomineeUserId, ct))
         {
             return null;
         }

@@ -263,7 +263,7 @@ public sealed class WorkspaceProvisioningPostgresTests
     [PostgresTheory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Issue_NomineeSuspendedOrUnavailableOwner_IsIneligible(bool owner)
+    public async Task Issue_NomineeSuspendedOrUnavailableOwner_HidesLocalStatusFromOperator(bool owner)
     {
         await using var database = await SeedAsync();
         await RevokeOwnershipAsync(database, _owner);
@@ -279,12 +279,12 @@ public sealed class WorkspaceProvisioningPostgresTests
               INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
               VALUES ('{_default}', '{Guid.NewGuid()}', '{_nominee}', false, true)
               """);
-        var before = await SnapshotAsync(database);
         await using var db = Runtime(database);
-
-        Assert.Equal(OwnerOfferOutcome.NomineeIneligible,
-            (await IssueAsync(db, _default, ExpectedOwnerOffer.None)).Outcome);
-        Assert.Equal(before, await SnapshotAsync(database));
+        var result = await IssueAsync(db, _default, ExpectedOwnerOffer.None);
+        Assert.Equal(OwnerOfferOutcome.Success, result.Outcome);
+        Assert.NotNull(result.OfferId);
+        Assert.Empty(await Directory(db, _nominee).ListOwnerOffersAsync(CancellationToken.None));
+        Assert.Equal(OwnerOfferOutcome.Success, (await CancelAsync(db, _default, result.OfferId.Value)).Outcome);
     }
 
     [PostgresFact]

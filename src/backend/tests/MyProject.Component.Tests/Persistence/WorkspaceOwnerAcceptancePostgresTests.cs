@@ -185,26 +185,18 @@ public sealed class WorkspaceOwnerAcceptancePostgresTests
     }
 
     [PostgresFact]
-    public async Task Accept_StaleOwnerWithFreshNomination_KeepsItsMembershipAndRecordsTheCurrentReceipt()
+    public async Task Accept_StaleOwnerWithFreshNomination_CannotBeItsOwnReplacement()
     {
         await using var database = await SeedAsync();
         var revocation = await RevokeAsync(database, _oldOwner);
         var offerId = await OfferAsync(database, _recovery, _oldOwner, OwnerOfferKind.Recovery, revocation);
-        var outside = await OutsideAsync(database, _recovery);
+        var before = await SnapshotAsync(database);
         await using var db = Runtime(database);
 
         var session = new ValidatedSession(_oldOwner, _oldOwnerSession, HashHelper.Sha256(OldOwnerStamp));
-        Assert.Equal(WorkspaceWriteOutcome.Success,
+        Assert.Equal(WorkspaceWriteOutcome.Missing,
             await db.AcceptOwnerOfferAsync(_recovery, offerId, session, _clock, CancellationToken.None));
-
-        // The approval is per membership: the stale ownership of B is not restored.
-        Assert.Equal(outside, await OutsideAsync(database, _recovery));
-        await using var verify = Admin(database);
-        Assert.Equal(
-            new[] { (_oldOwnerMembership, true, false, (Guid?)revocation), (_otherMembership, false, false, null) }
-                .OrderBy(m => m.Item1),
-            await MembershipsAsync(verify, _recovery));
-        Assert.Equal(new[] { _oldOwnerMembership }, await RecoverableOwnersAsync(verify, _recovery));
+        Assert.Equal(before, await SnapshotAsync(database));
     }
 
     [PostgresFact]

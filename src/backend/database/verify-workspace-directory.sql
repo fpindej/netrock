@@ -72,13 +72,18 @@ BEGIN
         RAISE EXCEPTION 'Unsafe directory ownership, grants or row security on %.', invalid;
     END IF;
 
-    -- A role may never cascade to hidden assignments. A nomination ID must resolve to one workspace.
+    -- Only membership deletion may cascade to hidden assignments. A nomination ID must resolve to one workspace.
     IF NOT EXISTS (
         SELECT FROM pg_constraint k
         WHERE k.conrelid = 'auth."WorkspaceRoleAssignments"'::regclass
           AND k.conname = 'FK_WorkspaceRoleAssignments_Role' AND k.convalidated
           AND pg_get_constraintdef(k.oid) =
               'FOREIGN KEY ("TenantId", "RoleId") REFERENCES auth."WorkspaceRoles"("TenantId", "Id") ON DELETE RESTRICT'
+    ) OR NOT EXISTS (
+        SELECT FROM pg_constraint k
+        WHERE k.conrelid = 'auth."WorkspaceRoleAssignments"'::regclass AND k.convalidated
+          AND pg_get_constraintdef(k.oid) =
+              'FOREIGN KEY ("TenantId", "MembershipId") REFERENCES auth."WorkspaceMemberships"("TenantId", "Id") ON DELETE CASCADE'
     ) OR NOT EXISTS (
         SELECT FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
         WHERE i.indrelid = 'auth."WorkspaceOwnerOffers"'::regclass AND a.attname = 'Id'

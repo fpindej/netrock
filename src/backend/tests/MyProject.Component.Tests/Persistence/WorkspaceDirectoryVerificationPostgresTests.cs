@@ -37,6 +37,7 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
 
     [PostgresTheory]
     [InlineData("""ALTER TABLE auth."WorkspaceRoleAssignments" DROP CONSTRAINT "FK_WorkspaceRoleAssignments_Role" """)]
+    [InlineData("""ALTER TABLE auth."WorkspaceRoleAssignments" DROP CONSTRAINT "FK_WorkspaceRoleAssignments_WorkspaceMemberships_TenantId_Memb~" """)]
     [InlineData("""DROP INDEX auth."IX_WorkspaceOwnerOffers_Id" """)]
     public Task Startup_RefusesMissingDirectorySafeguards(string drift) =>
         RejectAsync(drift, "Check workspace migrations");
