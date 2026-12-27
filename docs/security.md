@@ -17,7 +17,7 @@
 | More than one API instance | Run one API instance. Additional instances multiply rate limits and can serve stale profile and OAuth settings. Drain old API instances during upgrades. See [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
 | Queued emails | When email and job scheduling are both enabled, rendered emails (reset links included) are stored as Hangfire job payloads in the database until the jobs expire: see [Before You Ship](before-you-ship.md#email). |
 
-Full production checklist: [Before You Ship](before-you-ship.md).
+See the [assurance evidence and deployment gates](security-assurance.md) and [full production checklist](before-you-ship.md).
 
 ## Sign-in and Sessions
 
