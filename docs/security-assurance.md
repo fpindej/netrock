@@ -23,7 +23,7 @@ Severity below describes potential impact if a control is missing. Exposure depe
 | Priority and owner | When it matters | Required evidence |
 | --- | --- | --- |
 | P0 · Identity operator | High impact for projects initialized before the changes or using shared sample secrets | Supply unique external JWT and OAuth encryption secrets before startup. Check repository history, CI artifacts and backups for previous copies. Rotate any exposed values. Prove an independent sign-in path first, plan fresh sign-ins and replace encrypted OAuth credentials. Verify the assistant uses a separate secret. |
-| P0 · Access administrator | High impact for privileged sessions | Record TOTP enrollment and a successful two-factor sign-in for every operator. Recheck after recovery and role changes. Audit existing external links and verify MFA and recovery policies on every enabled provider. NETrock does not enforce operator enrollment. See [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html). |
+| P0 · Access administrator | High impact for privileged sessions | Record TOTP enrollment and a successful two-factor sign-in for every operator. Recheck after recovery and role changes. Have each operator check Connected Accounts before granting access. Verify MFA and recovery policies on every enabled provider. NETrock does not enforce operator enrollment. See [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html). |
 | P0 · Database operator | High impact for every installation | Rehearse preparation and restore on an isolated copy with synthetic records. Use a distinct offline owner, restricted application login and protected backup identity. Verify forced policies under the runtime login, separate workspaces, full row counts after restore and erasure replay. Verify database and backup access restrictions, including the Data Protection key ring. |
 | P0 · Deployment operator | High impact when the proxy, application or object store is reachable across a trust boundary | Supply an explicit API base, configure trusted proxy addresses, restrict direct access and require TLS across boundaries. Test forwarded client identity, rejected origins, callback addresses, object privacy and per-client throttling. Verify old avatar objects before changing buckets. |
 | P0 · Application owner | High impact on ported or custom functionality | Deploy the API before the web client. Confirm cookie clients no longer read token fields. In staging rehearse transfer, lock, removal, stale tabs, same-name local roles, refused reads and writes, and recovery with a second verified operator. Verify that every custom route declares its scope and denies missing authority. |
@@ -43,31 +43,31 @@ Before using sensitive customer data, commission an independent assessment of th
 ## Trust boundaries
 
 ```mermaid
-flowchart LR
-  browser["Browser and independent tabs"] -->|HTTP-only cookies and explicit workspace route| web["SvelteKit SSR and API proxy"]
-  web --> api["HTTP API"]
-  native["API clients"] -->|Bearer token| api
-  api --> id["Session, stamp and account checks"]
-  id --> platform["Platform administration"]
-  id --> scoped["Workspace admission and live membership"]
-  id --> account["Personal operations"]
-  platform --> directory["Operator directory and support grants"]
-  scoped --> local["Local roles and ownership"]
-  local --> ai["Assistant policy and quota checks"]
-  ai -->|Selected context and credential| provider["External provider"]
-  account --> objects["Private object store"]
-  account --> queue["Hangfire job storage"]
-  queue --> jobs["Background worker"]
-  jobs --> mail["Mail service"]
-  api --> telemetry["Logs, metrics and traces"]
-  api --> oauth["Identity providers"]
-  directory --> db["PostgreSQL"]
-  local --> db
-  ai --> db
-  account --> db
-  jobs --> db
-  prep["Offline preparation and migrations"] -->|Separate database owner| db
+flowchart TB
+    browser["Browser tabs"] -->|HttpOnly cookies| web["SSR and API proxy"]
+    web --> api["HTTP API"]
+    native["Direct client"] -->|Bearer token| api
+    api --> checks["Current session and account"]
+    checks --> platform["Platform role"]
+    checks --> member["Workspace membership"]
+    checks --> self["Own account"]
+    platform --> ops["Provisioning and<br/>limited diagnostics"]
+    member --> local["Local permissions<br/>and ownership"]
+    self --> account["Profile and credentials"]
+    ops --> db[("PostgreSQL")]
+    local --> db
+    account --> db
+    offline["Offline preparation"] -->|Owner login| db
+    db --> worker["Background worker"]
+    worker --> mail["Mail service"]
+    local --> ai["Assistant policy<br/>and budget"]
+    ai -->|Selected content| provider["AI provider"]
+    account --> files["Private objects"]
+    api --> identity["Identity provider"]
+    api --> telemetry["Logs, metrics and traces"]
 ```
+
+The API and worker use restricted database credentials. Only the separate preparation process uses the database owner login. The worker reads queued payloads from Hangfire storage. Telemetry and external providers have their own access and retention rules.
 
 A browser route selects the requested workspace. Authentication establishes an account. Each service must still authorize that account for the operation and workspace. A membership identifier changes on rejoin. A role label, an open tab, a platform grant and a diagnostics session each fail to establish workspace authority by themselves.
 
@@ -97,7 +97,7 @@ References use [OWASP ASVS 5.0.0](https://asvs.owasp.org/). They identify relate
 - **One identity, two workspaces.** A person can own A and have a basic role in B. Removing their A membership after a transfer invalidates access to A, including its conversations. The account and B membership survive. A later invitation creates a different membership. A stale browser must refresh, and must never retry the A operation against B.
 - **New user.** Create the account through registration or the platform account invitation. Verify it first. In multiple-workspace mode the owner then invites that verified account from Members. An earlier unbound offer must be revoked and reissued. A single-workspace installation can already give the new account its initial membership. Check the roster before inviting. Keeping account creation separate prevents a workspace owner from administering another person's credentials.
 - **Incident.** Locking the last recoverable owner freezes ordinary workspace admission. Another eligible operator can recover the account, but ownership needs a separate resolution. The operator is a trusted recovery authority. A support grant supplies counts only and never grants membership or access to conversation text.
-- **External identity.** An existing link can sign the person in. Auto-link by email requires the provider's verification signal and a confirmed local address. External sign-in does not prompt for the local second factor or qualify as a recent interactive local sign-in. Review previously linked providers as part of each privilege change.
+- **External identity.** An existing link can sign the person in. Automatic linking requires a verified address on both sides. Local 2FA and platform roles each require linking while signed in. Workspace authority alone does not. A link created before promotion remains trusted. Only the account holder can review or remove it in Settings. External sign-in does not prompt for the local second factor or qualify as a recent interactive local sign-in. Review previously linked providers as part of each privilege change.
 - **Recent local sign-in.** A password alone qualifies when local two-factor authentication is off. When enabled, complete the second step with an authenticator or recovery code. A proof less than 15 minutes old is required for peer operator recovery, opening diagnostics, workspace provisioning, suspension, resumption and offering an ownership transfer. A refresh never renews the proof. An external-only owner must first set a local password to make a transfer offer.
 
 ### Browser, storage and logs
@@ -112,33 +112,31 @@ The global audit log is intentionally available across accounts to a platform au
 
 ```mermaid
 sequenceDiagram
-    actor User as Workspace member
     participant App as Browser
-    participant API as NETrock API
-    participant DB as Primary database
-    participant AI as Approved provider
-    User->>App: Choose workspace, model and payer
-    alt Recognized local navigation command
-        App->>App: Check destination and navigate locally
+    participant API as NETrock
+    participant DB as PostgreSQL
+    participant AI as Provider
+    alt Local navigation
+        App->>App: Check destination and navigate
     else Question
-        App->>API: Session, workspace, expected membership, text
-        API->>DB: Verify session, grants, policy and credential revision
-        alt Refused or over budget
-            API-->>App: Deny before dispatch
+        App->>API: Session, workspace, membership,<br/>model, payer and question
+        API->>DB: Check access and key revision<br/>Reserve usage
+        alt Denied or over limit
+            API-->>App: Refuse before dispatch
         else Reservation committed
-            API->>AI: Limited context and selected credential
+            API->>AI: Limited context and selected key
             loop During streaming
-                API->>DB: Recheck live authority
+                API->>DB: Recheck access
                 alt Access still valid
                     AI-->>API: Answer fragment
                     API-->>App: Text
-                else Revocation or check failure
-                    API->>AI: Cancel outstanding call
+                else Revocation or failed check
+                    API->>AI: Request cancellation
                     API-->>App: Stop delivery
                 end
             end
-            opt Successful completion and permitted saved conversation
-                API->>DB: Reauthorize and store encrypted turn
+            opt Completed with history allowed
+                API->>DB: Recheck access and<br/>save encrypted turn
             end
         end
     end
@@ -188,6 +186,11 @@ Local data deletion cannot retract a previous disclosure to a configured externa
 - Authentication rechecks current sessions on the primary. A cached profile can still be stale for a minute and another instance can keep old provider settings for five minutes. Per-process rate limits multiply with instances. The two-host revocation test does not cover distributed throttling, external poolers or replica lag.
 - The backend and frontend images use unprivileged final users. An isolated build-context check excluded synthetic environment files. Action pins leave container tags, transitive downloads and runner controls outside the guarantee. The baseline NuGet and pnpm audits reported no known advisories in the scanned package graphs. Repeat scans at release and deployment. See [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use).
 - The local object store, mail sink, provider doubles and captured application output do not establish the access policy on production files, notification services, telemetry, retention or backups. The deployment owner must verify these independently.
+
+## Release evidence
+
+- **First run and restart ([#884](https://github.com/fpindej/netrock/pull/884)).** On macOS, Bash and PowerShell each prepared fresh single and multiple installations. Each of the four disposable stacks retained the selected mode and workspace ID on a second launch without an environment override. Each started with one pending workspace and no memberships. All ten Chromium tests passed once per combination. The single-mode test checks that creation is unavailable after onboarding. Multiple mode also exercises a second workspace and revocation. These runs cover behavior, not flakiness or performance.
+- **Connection reuse ([#885](https://github.com/fpindej/netrock/pull/885)).** `WorkspaceScopeReusePostgresTests` uses production row policies with matching identifiers in two workspaces. Two prepared queries on one PostgreSQL 18 connection each returned the selected workspace, then no rows without a binding after cancellation. A write to the other workspace failed. A retry in its own scope succeeded with the same restricted role. Both reset settings passed. Forced generic planning is a test condition. The cancellation applies to a blocked statement in the transaction, not to the queries themselves.
 
 ## Reproducing the evidence
 
