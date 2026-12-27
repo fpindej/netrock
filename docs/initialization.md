@@ -72,7 +72,7 @@ A ZIP download without `.git` works: init creates a repository and a baseline co
 | Creating a git baseline commit | No repository, or a repository without commits |
 | Replacing template identity files | Always. Copies `.init/overlay/` (README, SECURITY, CONTRIBUTING, issue templates) and deletes `.github/FUNDING.yml` and `CODE_OF_CONDUCT.md` |
 | Renaming MyProject to `<Name>` | The name is not `MyProject`. Renames file contents and paths |
-| Configuring ports, slug and secrets | Always. Writes ports, the kebab-case slug, and a random 64-character JWT key and encryption key |
+| Configuring ports, slug and secrets | Always. Writes ports, the kebab-case slug, a local database password and the WebApi User Secrets ID |
 | Seeding the dev superuser | Always. Writes the email and password into `appsettings.Development.json` |
 | Restoring .NET tools | No `--no-migration` |
 | Restoring packages | The build runs |
@@ -85,7 +85,7 @@ A ZIP download without `.git` works: init creates a repository and a baseline co
 
 Steps that will not run are not numbered and are listed under `Skipped` in the plan. Init makes no intermediate commits. Command output goes to a log file in the OS temp folder (`netrock-init-<yyyyMMdd-HHmmss>.log`), never into the project; the path is printed when execution starts and on failure.
 
-After successful initialization, the scripts provision a separate development assistant encryption key and enable setup in .NET User Secrets for the API. Chat stays off. If the SDK or secret store is unavailable, init warns and leaves setup disabled. See [local assistant setup](assistant.md#local-development).
+After successful initialization, the scripts store independent development keys for `Authentication:Jwt:Key`, `Authentication:ExternalProviders:EncryptionKey` and `Assistant:EncryptionKey` in the WebApi .NET User Secrets store. They enable assistant setup and leave chat off. If the SDK or store is unavailable, init warns, local sign-in uses the sample Development keys and the assistant stays disabled. See [local assistant setup](assistant.md#local-development).
 
 At the end, init prints the URLs and the dev login. In an interactive terminal it offers to start the app (`dotnet run --project src/backend/<Name>.AppHost`) unless you pass `--no-aspire`.
 
