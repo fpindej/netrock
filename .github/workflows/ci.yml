@@ -137,6 +137,8 @@ jobs:
         env:
           # Enable the export test too, so no test may silently skip in the full run.
           OPENAPI_EXPORT_PATH: ${{ runner.temp }}/backend-test-openapi.json
+          # Only the uninitialized template can fall back to creating the schema from the model.
+          TEST_REQUIRE_MIGRATIONS: ${{ hashFiles('init.sh') == '' && '1' || '0' }}
           # The restricted-role tests require this marked disposable database on a local service.
           TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=test_disposable;Username=postgres;Password=postgres
         run: |

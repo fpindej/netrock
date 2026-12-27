@@ -259,12 +259,13 @@ Run `bash src/backend/test-postgres.sh` with Docker, Bash and OpenSSL. It starts
 
 The normal solution test command keeps database-free development fast. Without `TEST_POSTGRES_CONNECTION_STRING`, PostgreSQL facts and theories skip. The script and CI provision a maintenance database named `test_disposable`. The restricted-role fixture requires this explicit database name and a superuser on a server with no other application databases. It creates temporary cluster roles as well as databases. Never point this variable at a development or production server. The OpenAPI export test separately requires `OPENAPI_EXPORT_PATH` and runs during API type generation and the full CI test run.
 
-CI fails the full backend run on any skipped test or empty test assembly. To reproduce the gate locally, run the full solution without filters. A focused filter can leave entire projects without matching tests.
+CI fails the full backend run on any skipped test or empty test assembly. This includes intentional skips. Keep platform-specific checks in separate jobs. Initialized applications must also discover EF migrations. To reproduce the gate locally, run the full solution without filters. A focused filter can leave entire projects without matching tests.
 
 ```bash
 (
   scratch=$(mktemp -d) || exit 1
   trap 'rm -rf "$scratch"' EXIT
+  if [ ! -f init.sh ]; then export TEST_REQUIRE_MIGRATIONS=1; fi
   OPENAPI_EXPORT_PATH="$scratch/openapi.json" bash src/backend/test-postgres.sh \
     -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
 )

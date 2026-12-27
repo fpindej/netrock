@@ -702,7 +702,11 @@ jobs:
         working-directory: ${{ env.SMOKE_DIR }}
         env:
           TEST_REQUIRE_MIGRATIONS: '1'
-        run: bash src/backend/test-postgres.sh --no-build --filter FullyQualifiedName~PostgresSchemaTests
+          # Run the entire initialized suite, including the export and migration checks.
+          OPENAPI_EXPORT_PATH: ${{ runner.temp }}/initialized-openapi.json
+        run: >-
+          bash src/backend/test-postgres.sh --no-build
+          -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
 
       # The frontend and API type steps of ci.yml, on the initialized tree
       # (.env.example, server config and the export script carry substituted values).
