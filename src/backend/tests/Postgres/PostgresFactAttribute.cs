@@ -1,4 +1,4 @@
-namespace MyProject.Component.Tests.Fixtures;
+namespace MyProject.Tests.Postgres;
 
 /// <summary>
 /// A test that needs a real PostgreSQL database. It runs only when the <see cref="ConnectionStringVariable"/>

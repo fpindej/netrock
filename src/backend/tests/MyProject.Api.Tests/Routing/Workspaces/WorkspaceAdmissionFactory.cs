@@ -6,13 +6,16 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
+using Npgsql;
 
 namespace MyProject.Api.Tests.Routing.Workspaces;
 
@@ -20,8 +23,52 @@ namespace MyProject.Api.Tests.Routing.Workspaces;
 /// The real pipeline with signed access tokens and session validation, plus only the test-only
 /// <see cref="WorkspaceProbeController"/>. Startup validation checks the probe like any action.
 /// </summary>
-public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory
+/// <remarks>
+/// When <see cref="PostgresFactAttribute.ConnectionString"/> is set, the app runs on a disposable
+/// <see cref="PostgresRestrictedRoleDatabase"/> with forced directory row security instead of the in-memory store.
+/// Requests, token issue and account seeding use the restricted runtime login. Only <see cref="WriteAsync"/> uses
+/// the superuser connection, standing in for another writer. Setup fails instead of falling back to memory.
+/// </remarks>
+public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAsyncLifetime
 {
+    private PostgresRestrictedRoleDatabase? _database;
+    private NpgsqlDataSource? _runtime;
+
+    /// <summary>
+    /// A stored grant outside the workspace allowlist. In memory it is the wildcard; PostgreSQL rejects that value
+    /// by check constraint, so a syntactically valid retired permission stands in.
+    /// </summary>
+    internal string InertStoredGrant => _database is null ? AppPermissions.Wildcard : "retired.permission";
+
+    /// <inheritdoc />
+    public async Task InitializeAsync()
+    {
+        if (PostgresFactAttribute.ConnectionString is null)
+        {
+            return;
+        }
+
+        _database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        try
+        {
+            // Several connections, and no reset on return, so a pooled session's settings can reach the next request.
+            _runtime = _database.CreateRuntimeDataSource(connection =>
+            {
+                connection.MaxPoolSize = 4;
+                connection.NoResetOnClose = true;
+            });
+            await AssertRestrictedRuntimeAsync(_database);
+        }
+        catch
+        {
+            await DisposeResourcesAsync();
+            throw;
+        }
+    }
+
+    /// <inheritdoc />
+    Task IAsyncLifetime.DisposeAsync() => DisposeResourcesAsync();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -37,6 +84,16 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory
             });
             services.AddControllers().ConfigureApplicationPartManager(manager =>
                 manager.FeatureProviders.Add(new ProbeControllerProvider()));
+
+            if (PostgresFactAttribute.ConnectionString is null)
+            {
+                return;
+            }
+
+            var runtime = _runtime ?? throw new InvalidOperationException("The restricted PostgreSQL runtime was not created.");
+            services.RemoveAll<DbContextOptions<MyProjectDbContext>>();
+            services.AddScoped(_ => new DbContextOptionsBuilder<MyProjectDbContext>()
+                .UseNpgsql(runtime, options => options.EnableRetryOnFailure()).Options);
         });
     }
 
@@ -106,14 +163,81 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory
         return membershipId;
     }
 
-    /// <summary>Changes committed state in a fresh unit of work, as another request or replica would.</summary>
+    /// <summary>
+    /// Changes committed state in a fresh unit of work, as another request or replica would. On PostgreSQL this
+    /// uses the superuser connection, because the unscoped runtime login cannot see directory rows.
+    /// </summary>
     internal async Task WriteAsync(Action<MyProjectDbContext> change)
     {
+        if (_database is not null)
+        {
+            await using var admin = Admin(_database);
+            change(admin);
+            await admin.SaveChangesAsync();
+            return;
+        }
+
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
         change(db);
         await db.SaveChangesAsync();
     }
+
+    private static MyProjectDbContext Admin(PostgresRestrictedRoleDatabase database) =>
+        new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(database.AdminConnectionString).Options);
+
+    /// <summary>
+    /// Proves the app's own context runs as the exact restricted login under forced directory policies: committed
+    /// directory rows exist, yet an unscoped read through the app sees none of them.
+    /// </summary>
+    private async Task AssertRestrictedRuntimeAsync(PostgresRestrictedRoleDatabase database)
+    {
+        await WorkspaceDirectorySchema.AssertForcedAsync(database);
+        var (tenantId, roleId) = await CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var (userId, _, _) = await CreateAccountAsync();
+        await JoinAsync(tenantId, userId, roleId);
+
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        Assert.True(db.Database.IsNpgsql());
+        var role = await db.Database.SqlQuery<RuntimeRole>($"""
+            SELECT current_user::text AS "Name", r.rolsuper AS "Superuser", r.rolbypassrls AS "BypassesRowSecurity",
+                   (SELECT count(*) FROM pg_auth_members m WHERE m.member = r.oid)::int AS "Memberships"
+            FROM pg_roles r WHERE r.rolname = current_user
+            """).SingleAsync();
+        Assert.Equal(new RuntimeRole(database.RuntimeRole, false, false, 0), role);
+
+        Assert.Equal(new[] { 0, 0, 0, 0, 0 }, await DirectoryCountsAsync(db));
+        await using var admin = Admin(database);
+        Assert.Equal(new[] { 1, 1, 1, 1, 1 }, await DirectoryCountsAsync(admin));
+    }
+
+    private static async Task<int[]> DirectoryCountsAsync(MyProjectDbContext db) =>
+    [
+        await db.Set<Workspace>().CountAsync(),
+        await db.Set<WorkspaceMembership>().CountAsync(),
+        await db.Set<WorkspaceRole>().CountAsync(),
+        await db.Set<WorkspaceRoleAssignment>().CountAsync(),
+        await db.Set<WorkspaceRolePermission>().CountAsync()
+    ];
+
+    private async Task DisposeResourcesAsync()
+    {
+        try
+        {
+            // Stop the host before the database and its runtime pool go away.
+            await DisposeAsync();
+        }
+        finally
+        {
+            if (_database is not null)
+            {
+                await _database.DisposeAsync();
+            }
+        }
+    }
+
+    private sealed record RuntimeRole(string Name, bool Superuser, bool BypassesRowSecurity, int Memberships);
 
     private sealed class ProbeControllerProvider : IApplicationFeatureProvider<ControllerFeature>
     {

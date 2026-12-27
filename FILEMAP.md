@@ -66,6 +66,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `MyProject.WebApi.csproj` (new non-production appsettings file) | `CopyToPublishDirectory="Never"` under `StripDevConfig` and the hard-coded `rm -f` list in the backend `Dockerfile` |
 | `AddPersistedDataProtection` | A new application name or store invalidates every outstanding email link: `docs/security.md` (Data Protection key ring). Every `appsettings*.json` must keep the `Microsoft.AspNetCore` override above Debug, which logs the keys |
 | `HealthCheckExtensions.cs` (paths) | `src/frontend/src/routes/api/health/+server.ts`, `HealthProbe/Program.cs` and the trace filter in `MyProject.ServiceDefaults/Extensions.cs` (literal paths) |
+| PostgreSQL test fixture paths (`src/backend/tests/Postgres/`, `MyProject.Component.Tests/Fixtures/*Postgres*.cs`) | Path globs: the `init` filter in `.github/workflows/init-scripts.yml` and the `Compile Include` links in the component and API test `.csproj` files |
 | `CorsOptions` (allowed origins) | `ALLOWED_ORIGINS` for the frontend proxy: a separate list with the same purpose |
 
 ## Frontend only, not type-checked

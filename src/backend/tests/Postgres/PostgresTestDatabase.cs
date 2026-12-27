@@ -1,6 +1,6 @@
 using Npgsql;
 
-namespace MyProject.Component.Tests.Fixtures;
+namespace MyProject.Tests.Postgres;
 
 /// <summary>Owns one empty database on the disposable PostgreSQL test server.</summary>
 internal sealed class PostgresTestDatabase : IAsyncDisposable

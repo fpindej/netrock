@@ -75,6 +75,7 @@ jobs:
             init:
               - 'src/backend/test-postgres.sh'
               - 'src/backend/tests/MyProject.Component.Tests/Fixtures/*Postgres*.cs'
+              - 'src/backend/tests/Postgres/**'
               - 'src/backend/tests/MyProject.Component.Tests/Persistence/PostgresSchemaTests.cs'
               - 'init.ps1'
               - 'init.sh'
