@@ -29,25 +29,30 @@ internal static class AuthMapper
 
     /// <summary>
     /// Maps an <see cref="AuthenticationOutput"/> to an <see cref="AuthenticationResponse"/>.
+    /// In cookie mode the tokens travel only in the HttpOnly cookies the service set, so the body
+    /// carries empty strings and script running in the page never sees them.
     /// </summary>
-    public static AuthenticationResponse ToResponse(this AuthenticationOutput output) =>
-        new()
-        {
-            AccessToken = output.AccessToken,
-            RefreshToken = output.RefreshToken
-        };
+    /// <param name="output">The issued tokens.</param>
+    /// <param name="useCookies">Whether the tokens were delivered as HttpOnly cookies.</param>
+    public static AuthenticationResponse ToResponse(this AuthenticationOutput output, bool useCookies) =>
+        useCookies
+            ? new AuthenticationResponse()
+            : new AuthenticationResponse
+            {
+                AccessToken = output.AccessToken,
+                RefreshToken = output.RefreshToken
+            };
 
     /// <summary>
     /// Maps a <see cref="LoginOutput"/> to an <see cref="AuthenticationResponse"/>.
-    /// When 2FA is required, tokens are empty and challenge fields are populated.
+    /// When 2FA is required, tokens are empty and challenge fields are populated. In cookie mode a
+    /// completed sign-in carries empty token strings, because the tokens travel only in HttpOnly cookies.
     /// </summary>
-    public static AuthenticationResponse ToResponse(this LoginOutput output) =>
+    /// <param name="output">The login outcome.</param>
+    /// <param name="useCookies">Whether issued tokens were delivered as HttpOnly cookies.</param>
+    public static AuthenticationResponse ToResponse(this LoginOutput output, bool useCookies) =>
         output.Tokens is { } tokens
-            ? new AuthenticationResponse
-            {
-                AccessToken = tokens.AccessToken,
-                RefreshToken = tokens.RefreshToken
-            }
+            ? tokens.ToResponse(useCookies)
             : new AuthenticationResponse
             {
                 RequiresTwoFactor = true,
@@ -113,12 +118,16 @@ internal static class AuthMapper
 
     /// <summary>
     /// Maps an <see cref="ExternalCallbackOutput"/> to an <see cref="ExternalCallbackResponse"/>.
+    /// The tokens are null for a link-only operation and in cookie mode, where they travel only in
+    /// HttpOnly cookies.
     /// </summary>
-    public static ExternalCallbackResponse ToResponse(this ExternalCallbackOutput output) =>
+    /// <param name="output">The callback outcome.</param>
+    /// <param name="useCookies">Whether issued tokens were delivered as HttpOnly cookies.</param>
+    public static ExternalCallbackResponse ToResponse(this ExternalCallbackOutput output, bool useCookies) =>
         new()
         {
-            AccessToken = output.Tokens?.AccessToken,
-            RefreshToken = output.Tokens?.RefreshToken,
+            AccessToken = useCookies ? null : output.Tokens?.AccessToken,
+            RefreshToken = useCookies ? null : output.Tokens?.RefreshToken,
             IsNewUser = output.IsNewUser,
             Provider = output.Provider,
             IsLinkOnly = output.IsLinkOnly
