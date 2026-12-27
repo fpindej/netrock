@@ -7,13 +7,15 @@ import type { components } from '#lib/api/v1';
 import { toast } from '#lib/components/ui/sonner';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
+import { workspace } from './test-fixtures/workspace';
 import AssistantPersonalKeys from './AssistantPersonalKeys.svelte';
 import '../../../styles/index.css';
 
 const originalLocale = getLocale;
 const revision = '00000000-0000-0000-0000-000000000001';
 const stored = { provider: 'Gateway', revision, usable: true };
-const endpoint = '/api/v1/assistant/personal-keys';
+const endpoint = '/api/v1/t/{tenantId}/assistant/personal-keys';
+const params = { path: { tenantId: workspace.tenantId } };
 
 function mockList(keys: (typeof stored)[] = [], allowed = true) {
 	return vi.spyOn(browserClient, 'GET').mockResolvedValue({
@@ -32,14 +34,21 @@ afterEach(() => {
 it.each([false, true])(
 	'saves only an explicit submission and clears the key (rotation %s)',
 	async (rotate) => {
-		mockList(rotate ? [stored] : []);
+		const get = mockList(rotate ? [stored] : []);
 		const put = vi.spyOn(browserClient, 'PUT').mockResolvedValue({
 			response: new Response(null, { status: 204 })
 		} as Awaited<ReturnType<typeof browserClient.PUT>>);
 		vi.spyOn(toast, 'success').mockReturnValue('ok');
-		const screen = await render(AssistantPersonalKeys, { providers: { Gateway: ['Atlas'] } });
+		const screen = await render(AssistantPersonalKeys, {
+			workspace,
+			providers: { Gateway: ['Atlas'] }
+		});
 		const open = screen.getByRole('button', { name: rotate ? 'Replace key' : 'Add key' });
 		await open.click();
+		expect(get).toHaveBeenCalledWith(
+			endpoint,
+			expect.objectContaining({ params, cache: 'no-store' })
+		);
 		const input = screen.getByLabelText('New API key for Gateway');
 		await expect.element(input).toHaveFocus();
 		await expect.element(input).toHaveAttribute('type', 'password');
@@ -51,7 +60,9 @@ it.each([false, true])(
 		expect(put).toHaveBeenCalledWith(
 			endpoint,
 			expect.objectContaining({
+				params,
 				body: {
+					expectedMembershipId: workspace.expectedMembershipId,
 					provider: 'Gateway',
 					apiKey: 'test-only',
 					revision: rotate ? revision : '00000000-0000-0000-0000-000000000000'
@@ -66,6 +77,7 @@ it.each([false, true])(
 it('does not carry a draft into another provider or retain it across policy changes', async () => {
 	mockList([stored]);
 	const screen = await render(AssistantPersonalKeys, {
+		workspace,
 		providers: { Gateway: ['Atlas'], Second: ['B'] }
 	});
 	await screen.getByRole('button', { name: 'Replace key' }).click();
@@ -82,13 +94,24 @@ it('does not carry a draft into another provider or retain it across policy chan
 	await expect.element(key).toHaveValue('');
 });
 
-it('requires confirmation even when only removal is available', async () => {
-	mockList([stored], false);
+it('allows only confirmed removal outside a workspace, even with a stale positive inventory', async () => {
+	const get = mockList([stored]);
 	const remove = vi.spyOn(browserClient, 'DELETE').mockResolvedValue({
 		response: new Response(null, { status: 204 })
 	} as Awaited<ReturnType<typeof browserClient.DELETE>>);
 	vi.spyOn(toast, 'success').mockReturnValue('ok');
-	const screen = await render(AssistantPersonalKeys, { providers: {} });
+	const screen = await render(AssistantPersonalKeys, {
+		providers: { Gateway: ['Atlas'], Second: ['B'] }
+	});
+	await expect.element(screen.getByText('Gateway')).toBeVisible();
+	expect(get).toHaveBeenCalledWith(
+		'/api/v1/assistant/personal-keys',
+		expect.objectContaining({ cache: 'no-store' })
+	);
+	await expect.element(screen.getByRole('button', { name: 'Add key' })).not.toBeInTheDocument();
+	await expect
+		.element(screen.getByRole('button', { name: m.admin_assistant_test() }))
+		.not.toBeInTheDocument();
 	await expect.element(screen.getByRole('button', { name: 'Replace key' })).not.toBeInTheDocument();
 	const action = screen.getByRole('button', { name: 'Remove key' });
 	await action.click();
@@ -98,7 +121,7 @@ it('requires confirmation even when only removal is available', async () => {
 	await action.click();
 	await action.click();
 	expect(remove).toHaveBeenCalledWith(
-		endpoint + '/{revision}',
+		'/api/v1/assistant/personal-keys/{revision}',
 		expect.objectContaining({ params: { path: { revision } } })
 	);
 });
@@ -110,7 +133,10 @@ it('recovers from a loading error and does not display raw server errors', async
 		response: new Response(null, { status: 400 }),
 		error: { detail: 'secret' }
 	} as Awaited<ReturnType<typeof browserClient.PUT>>);
-	const screen = await render(AssistantPersonalKeys, { providers: { Gateway: ['Atlas'] } });
+	const screen = await render(AssistantPersonalKeys, {
+		workspace,
+		providers: { Gateway: ['Atlas'] }
+	});
 	await screen.getByRole('button', { name: 'Try again' }).click();
 	await screen.getByRole('button', { name: 'Add key' }).click();
 	await screen.getByLabelText('New API key for Gateway').fill('secret');
@@ -127,7 +153,10 @@ it('wraps long provider labels and keeps touch targets readable on a small Czech
 	document.body.style.padding = '16px';
 	const provider = 'a'.repeat(128);
 	mockList([{ ...stored, provider }]);
-	const screen = await render(AssistantPersonalKeys, { providers: { [provider]: ['Atlas'] } });
+	const screen = await render(AssistantPersonalKeys, {
+		workspace,
+		providers: { [provider]: ['Atlas'] }
+	});
 	const button = screen.getByRole('button', { name: m.assistant_keys_replace() });
 	await expect.element(button).toBeVisible();
 	expect(button.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -158,6 +187,7 @@ it.each([
 			}
 		]);
 		const screen = await render(AssistantPersonalKeys, {
+			workspace,
 			providers: { Gateway: ['Atlas'], OpenAI: ['B'] }
 		});
 		await expect.element(screen.getByText('Gateway')).toBeVisible();
@@ -193,7 +223,10 @@ it('tests the named model only after confirmation with the exact personal key re
 			ReturnType<typeof browserClient.POST>
 		>);
 	vi.spyOn(toast, 'success').mockReturnValue('ok');
-	const screen = await render(AssistantPersonalKeys, { providers: { Gateway: ['Atlas'] } });
+	const screen = await render(AssistantPersonalKeys, {
+		workspace,
+		providers: { Gateway: ['Atlas'] }
+	});
 	const test = screen.getByRole('button', { name: m.admin_assistant_test() });
 	await test.click();
 	await expect
@@ -207,9 +240,11 @@ it('tests the named model only after confirmation with the exact personal key re
 	await screen.getByRole('button', { name: m.assistant_keys_sendTest() }).click();
 	expect(post).toHaveBeenCalledOnce();
 	expect(post).toHaveBeenCalledWith(
-		'/api/v1/assistant/help',
+		'/api/v1/t/{tenantId}/assistant/help',
 		expect.objectContaining({
+			params,
 			body: {
+				expectedMembershipId: workspace.expectedMembershipId,
 				question: 'How do I open Settings?',
 				locale: 'en',
 				provider: 'Gateway',
@@ -222,6 +257,9 @@ it('tests the named model only after confirmation with the exact personal key re
 
 it('shows loading feedback while the personal key inventory is pending', async () => {
 	vi.spyOn(browserClient, 'GET').mockImplementation(() => new Promise(() => {}));
-	const screen = await render(AssistantPersonalKeys, { providers: { Gateway: ['Atlas'] } });
+	const screen = await render(AssistantPersonalKeys, {
+		workspace,
+		providers: { Gateway: ['Atlas'] }
+	});
 	await expect.element(screen.getByRole('status')).toHaveTextContent(m.assistant_keys_loading());
 });

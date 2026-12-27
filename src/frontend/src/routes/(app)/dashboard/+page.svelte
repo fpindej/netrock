@@ -4,7 +4,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { CreateUserDialog } from '#lib/components/admin';
 	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
-	import { AssistantTrigger } from '#lib/components/assistant';
+
 	import { jobLabel } from '#lib/utils/jobs.ts';
 	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -220,7 +220,7 @@
 					>
 						{getShortcutSymbol(ShortcutAction.CommandPalette)}
 					</kbd>
-				</button><AssistantTrigger />
+				</button>
 			</div>
 		</header>
 		{#if data.ownerOffers === null || data.invitations === null}

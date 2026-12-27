@@ -140,10 +140,10 @@
 					{#each items as item (item.path)}
 						{@render navLink(item)}
 					{/each}
-					{#if assistant?.available && assistant.tabOpen}
+					{#if assistant?.available && assistant.tabOpen && page.params.tenantId}
 						{@render navLink({
 							title: m.nav_assistant,
-							path: page.params.tenantId ? `t/${page.params.tenantId}/assistant` : routes.assistant,
+							path: `t/${page.params.tenantId}/assistant`,
 							icon: Sparkles
 						})}
 					{:else if assistant?.available}

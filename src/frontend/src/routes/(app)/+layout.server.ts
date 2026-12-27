@@ -1,5 +1,4 @@
 import { getWorkspaceAssistant, getWorkspaceDestinations } from '#lib/server/workspaces.ts';
-import { getAssistantAvailability } from '#lib/components/assistant';
 import { error, redirect } from '@sveltejs/kit';
 import { routes } from '#lib/config';
 import * as m from '#lib/paraglide/messages';
@@ -42,12 +41,10 @@ export const load: LayoutServerLoad = async ({
 	const sidebarOpen = cookies.get('sidebar:state') !== 'false';
 
 	setHeaders({ 'cache-control': 'private, no-store' });
-	// Never carry an account conversation into an explicitly scoped workspace.
+	// Only explicit workspace routes can enter chat.
 	const [destinations, assistantStatus] = await Promise.all([
 		getWorkspaceDestinations(fetch, url.origin),
-		params.tenantId
-			? getWorkspaceAssistant(fetch, url.origin, params.tenantId)
-			: getAssistantAvailability(fetch, url.origin, user)
+		params.tenantId ? getWorkspaceAssistant(fetch, url.origin, params.tenantId) : undefined
 	]);
 	return {
 		user,

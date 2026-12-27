@@ -20,10 +20,10 @@
 	import * as m from '#lib/paraglide/messages';
 
 	interface Props {
-		providers: Record<string, string[]>;
+		providers?: Record<string, string[]>;
 		workspace?: ChatWorkspace;
 	}
-	let { providers, workspace }: Props = $props();
+	let { providers = {}, workspace }: Props = $props();
 
 	const emptyRevision = '00000000-0000-0000-0000-000000000000';
 	const controller = new AbortController();
@@ -42,7 +42,7 @@
 	let heading = $state<HTMLHeadingElement | null>(null);
 
 	// Keep removed destinations visible for revocation, never for a new credential.
-	let available = $derived(inventory?.allowed ? Object.keys(providers) : []);
+	let available = $derived(workspace && inventory?.allowed ? Object.keys(providers) : []);
 	let names = $derived([
 		...new Set([...available, ...(inventory?.keys.map((k) => k.provider) ?? [])])
 	]);
@@ -99,6 +99,7 @@
 	async function testKey(provider: string, model: string, personalKeyRevision: string) {
 		if (
 			busy ||
+			!workspace ||
 			testing !== provider ||
 			!available.includes(provider) ||
 			providers[provider]?.[0] !== model
@@ -136,12 +137,14 @@
 						params: { path: { revision: revoke } },
 						signal
 					})
-				: savePersonalKey(
+				: workspace &&
+					savePersonalKey(
 						workspace,
 						{ provider: name, apiKey: apiKey.trim(), revision: revision ?? emptyRevision },
 						signal
 					);
 			reset();
+			if (!pending) return;
 			const { response, error } = await pending;
 			if (!isMounted()) return;
 			if (response.ok)
@@ -176,7 +179,7 @@
 				{m.assistant_keys_title()}
 			</Card.Title>
 			<Card.Description>
-				{inventory && !available.length
+				{workspace && inventory && !available.length
 					? m.assistant_keys_disabled()
 					: workspace
 						? m.assistant_keys_workspace()

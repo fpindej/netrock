@@ -427,14 +427,39 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 	root.dataset.palette = 'pine';
 	root.classList.toggle('dark', width === 375);
 	const original = route.route;
-	route.route = { id: '/(app)/dashboard' };
+	route.route = { id: '/(app)/t/[tenantId]' };
+	const oldUrl = route.url;
+	const oldParams = route.params;
+	route.url = new URL('http://localhost/t/' + first);
+	route.params = { tenantId: first };
+	const workspace = {
+		tenantId: first,
+		membershipId: memberId,
+		name: 'North Studio',
+		permissions: ['assistant.use'],
+		isOwner: false
+	};
+	const status = {
+		isAvailable: true,
+		membershipId: memberId,
+		provider: 'Gateway',
+		model: 'Atlas',
+		models: { Gateway: ['Atlas'] },
+		personalModels: {},
+		usedToday: 0,
+		userLimit: 10,
+		sharedLimitReached: false,
+		toolsEnabled: false,
+		actionsEnabled: false,
+		historyEnabled: false
+	};
 	const user = account('member');
-	user.permissions.push('assistant.use');
+
 	let available = true;
 	get.mockImplementation((path: string) => {
 		if (path === '/api/users/me') return { data: user, response: new Response() };
-		if (path === '/api/v1/assistant/status')
-			return { data: { isAvailable: available }, response: new Response() };
+		if (path === '/api/v1/t/{tenantId}/assistant/status')
+			return { data: { ...status, isAvailable: available }, response: new Response() };
 		return fixture(path);
 	});
 	let signal: AbortSignal | undefined;
@@ -445,7 +470,13 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 		);
 	});
 	try {
-		const screen = await render(Workspace, { user, assistantAvailable: true });
+		const screen = await render(Workspace, {
+			user,
+			workspace,
+			destinations: sameName,
+			assistantStatus: status,
+			assistantAvailable: true
+		});
 		const trigger = screen.getByRole('button', { name: m.assistant_help_open() });
 		await trigger.click();
 		const panel = screen.getByRole('dialog', { name: m.assistant_help_title() });
@@ -461,9 +492,11 @@ it.each([375, 1440])('removes the assistant during an active response at %i px',
 		await expect.element(panel).not.toBeInTheDocument();
 		await expect.element(trigger).not.toBeInTheDocument();
 		expect(signal?.aborted).toBe(true);
-		checkHomeLayout(content(), width);
+		expect(content().scrollWidth).toBeLessThanOrEqual(content().clientWidth);
 	} finally {
 		route.route = original;
+		route.url = oldUrl;
+		route.params = oldParams;
 		post.mockReset();
 	}
 });

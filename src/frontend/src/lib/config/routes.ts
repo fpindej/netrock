@@ -14,7 +14,6 @@ import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
  */
 export const routes = {
 	dashboard: 'dashboard',
-	assistant: 'assistant',
 	login: 'login',
 	register: 'register',
 	forgotPassword: 'forgot-password',

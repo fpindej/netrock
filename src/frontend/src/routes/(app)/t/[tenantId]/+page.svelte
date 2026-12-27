@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AssistantPersonalKeys } from '#lib/components/assistant';
+	import { AssistantPersonalKeys, AssistantTrigger } from '#lib/components/assistant';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
@@ -33,6 +33,7 @@
 
 <div class="workspace-canvas">
 	<PageHeader title={workspace.name}>
+		{#snippet actions()}<AssistantTrigger />{/snippet}
 		{#snippet meta()}
 			<p class="text-sm text-muted-foreground">
 				{m.workspace_singular()} · {workspace.isOwner ? m.workspace_owner() : m.workspace_member()}

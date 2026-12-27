@@ -3,41 +3,24 @@ import type { components } from '#lib/api/v1';
 
 /** Snapshot of the membership that opened this chat. No fallback on a failed workspace request. */
 export type ChatWorkspace = { tenantId: string; expectedMembershipId: string };
-const list = '/api/v1/assistant/conversations';
-const detail = '/api/v1/assistant/conversations/{id}';
 const history = '/api/v1/t/{tenantId}/assistant/history/{expectedMembershipId}';
 const turn = '/api/v1/t/{tenantId}/assistant/history/{expectedMembershipId}/{id}';
 
-export function conversations(workspace: ChatWorkspace | undefined, signal: AbortSignal) {
+export function conversations(workspace: ChatWorkspace, signal: AbortSignal) {
 	const read = { signal, cache: 'no-store' as const };
+	const params = { path: workspace };
+	const item = (id: string) => ({ path: { ...workspace, id } });
 	return {
-		list: () =>
-			workspace
-				? browserClient.GET(history, { ...read, params: { path: workspace } })
-				: browserClient.GET(list, read),
-		create: () =>
-			workspace
-				? browserClient.POST(history, { signal, params: { path: workspace } })
-				: browserClient.POST(list, { signal }),
-		get: (id: string) =>
-			workspace
-				? browserClient.GET(turn, { ...read, params: { path: { ...workspace, id } } })
-				: browserClient.GET(detail, { ...read, params: { path: { id } } }),
-		remove: (id: string) =>
-			workspace
-				? browserClient.DELETE(turn, { params: { path: { ...workspace, id } }, signal })
-				: browserClient.DELETE(detail, { params: { path: { id } }, signal }),
+		list: () => browserClient.GET(history, { ...read, params }),
+		create: () => browserClient.POST(history, { signal, params }),
+		get: (id: string) => browserClient.GET(turn, { ...read, params: item(id) }),
+		remove: (id: string) => browserClient.DELETE(turn, { params: item(id), signal }),
 		rename: (id: string, title: string) =>
-			workspace
-				? browserClient.PATCH(turn, {
-						params: { path: { ...workspace, id } },
-						signal,
-						body: { title }
-					})
-				: browserClient.PATCH(detail, { params: { path: { id } }, signal, body: { title } })
+			browserClient.PATCH(turn, { params: item(id), signal, body: { title } })
 	};
 }
 
+/** Account settings can still list saved keys for revocation after loss of workspace access. */
 export function personalKeys(workspace: ChatWorkspace | undefined, signal: AbortSignal) {
 	return workspace
 		? browserClient.GET('/api/v1/t/{tenantId}/assistant/personal-keys', {
@@ -49,48 +32,45 @@ export function personalKeys(workspace: ChatWorkspace | undefined, signal: Abort
 }
 
 export function savePersonalKey(
-	workspace: ChatWorkspace | undefined,
+	workspace: ChatWorkspace,
 	body: components['schemas']['SaveAssistantPersonalKeyRequest'],
 	signal: AbortSignal
 ) {
-	return workspace
-		? browserClient.PUT('/api/v1/t/{tenantId}/assistant/personal-keys', {
-				params: { path: { tenantId: workspace.tenantId } },
-				body: { ...body, expectedMembershipId: workspace.expectedMembershipId },
-				signal
-			})
-		: browserClient.PUT('/api/v1/assistant/personal-keys', { body, signal });
+	return browserClient.PUT('/api/v1/t/{tenantId}/assistant/personal-keys', {
+		params: { path: { tenantId: workspace.tenantId } },
+		body: { ...body, expectedMembershipId: workspace.expectedMembershipId },
+		signal
+	});
+}
+
+function prompt(
+	workspace: ChatWorkspace,
+	body: components['schemas']['AskForHelpRequest'],
+	signal: AbortSignal
+) {
+	return {
+		params: { path: { tenantId: workspace.tenantId } },
+		body: { ...body, expectedMembershipId: workspace.expectedMembershipId },
+		signal
+	};
 }
 
 export function testPersonalKey(
-	workspace: ChatWorkspace | undefined,
+	workspace: ChatWorkspace,
 	body: components['schemas']['AskForHelpRequest'],
 	signal: AbortSignal
 ) {
-	return workspace
-		? browserClient.POST('/api/v1/t/{tenantId}/assistant/help', {
-				params: { path: { tenantId: workspace.tenantId } },
-				body: { ...body, expectedMembershipId: workspace.expectedMembershipId },
-				signal
-			})
-		: browserClient.POST('/api/v1/assistant/help', { body, signal });
+	return browserClient.POST('/api/v1/t/{tenantId}/assistant/help', prompt(workspace, body, signal));
 }
 
 export function ask(
-	workspace: ChatWorkspace | undefined,
+	workspace: ChatWorkspace,
 	body: components['schemas']['AskForHelpRequest'],
 	signal: AbortSignal
 ) {
-	const stream = {
+	return browserClient.POST('/api/v1/t/{tenantId}/assistant/help', {
+		...prompt(workspace, body, signal),
 		headers: { Accept: 'application/x-ndjson' },
-		parseAs: 'stream' as const,
-		signal
-	};
-	return workspace
-		? browserClient.POST('/api/v1/t/{tenantId}/assistant/help', {
-				...stream,
-				params: { path: { tenantId: workspace.tenantId } },
-				body: { ...body, expectedMembershipId: workspace.expectedMembershipId }
-			})
-		: browserClient.POST('/api/v1/assistant/help', { ...stream, body });
+		parseAs: 'stream'
+	});
 }

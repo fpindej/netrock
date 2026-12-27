@@ -16,7 +16,7 @@
 		select,
 		verify
 	}: {
-		workspace?: ChatWorkspace;
+		workspace: ChatWorkspace;
 		current?: string;
 		select: (chat?: AssistantConversation) => void;
 		verify?: () => Promise<boolean>;

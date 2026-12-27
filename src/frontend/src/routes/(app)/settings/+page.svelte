@@ -11,8 +11,8 @@
 		TwoFactorCard
 	} from '#lib/components/settings';
 	import { ConnectedAccountsCard } from '#lib/components/oauth';
-	import { hasPermission, Permissions } from '#lib/utils/permissions.ts';
-	import { AssistantTrigger, AssistantPersonalKeys } from '#lib/components/assistant';
+
+	import { AssistantPersonalKeys } from '#lib/components/assistant';
 	import { Button } from '#lib/components/ui/button';
 	import * as m from '#lib/paraglide/messages';
 	import type { PageData } from './$types';
@@ -34,9 +34,7 @@
 
 <WorkspaceGrid>
 	{#snippet header()}
-		<PageHeader title={m.settings_title()} description={m.settings_description()}>
-			{#snippet actions()}<AssistantTrigger />{/snippet}
-		</PageHeader>
+		<PageHeader title={m.settings_title()} description={m.settings_description()}></PageHeader>
 	{/snippet}
 	{#snippet primary()}<AppearanceCard />{/snippet}
 	{#snippet secondary()}
@@ -63,12 +61,7 @@
 			/>
 		</div>
 		{#key data.user.id}
-			<AssistantPersonalKeys
-				providers={hasPermission(data.user, Permissions.Assistant.Use) &&
-				hasPermission(data.user, Permissions.Assistant.PersonalKeys)
-					? (data.assistantStatus?.personalModels ?? {})
-					: {}}
-			/>
+			<AssistantPersonalKeys />
 		{/key}
 		<ConnectedAccountsCard
 			bind:linkedProviders={
