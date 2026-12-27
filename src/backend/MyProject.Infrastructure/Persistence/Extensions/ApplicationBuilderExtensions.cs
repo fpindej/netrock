@@ -6,12 +6,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Features.Jobs.Options;
 using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence.Options;
 using Serilog;
@@ -19,12 +20,12 @@ using Serilog;
 namespace MyProject.Infrastructure.Persistence.Extensions;
 
 /// <summary>
-/// Extension methods for database initialization at startup - migrations, role seeding, and user seeding.
+/// Extension methods for runtime verification, role seeding and user seeding.
 /// </summary>
 public static class ApplicationBuilderExtensions
 {
     /// <summary>
-    /// Initializes the database: applies migrations (development only), seeds roles (always),
+    /// Verifies the prepared database, seeds roles,
     /// and seeds users from configuration (always - env vars gate whether any users are seeded).
     /// Every step logs through the configured Serilog logger from DI, so the events follow
     /// <c>Serilog:MinimumLevel</c> and reach OpenTelemetry. The static Serilog logger is the
@@ -35,56 +36,18 @@ public static class ApplicationBuilderExtensions
     {
         using var scope = appBuilder.ApplicationServices.CreateScope();
         var services = scope.ServiceProvider;
-        var isDevelopment = services.GetRequiredService<IHostEnvironment>().IsDevelopment();
+        var db = services.GetRequiredService<MyProjectDbContext>();
         var log = services.GetRequiredService<ILogger>().ForContext(typeof(ApplicationBuilderExtensions));
-
-        if (isDevelopment)
-        {
-            await ApplyMigrationsAsync(services, log);
-        }
+        var jobs = services.GetRequiredService<IOptions<JobSchedulingOptions>>().Value;
+        await RuntimeDatabaseVerifier.VerifyAsync(db, jobs.Enabled, CancellationToken.None);
 
         await SeedRolesAsync(
             services.GetRequiredService<RoleManager<ApplicationRole>>(),
-            services.GetRequiredService<MyProjectDbContext>(),
+            db,
             services.GetRequiredService<HybridCache>(),
             services.GetRequiredService<TimeProvider>(),
             log);
         await SeedUsersFromConfigurationAsync(services, log);
-    }
-
-    private static async Task ApplyMigrationsAsync(IServiceProvider serviceProvider, ILogger log)
-    {
-        var dbContext = serviceProvider.GetRequiredService<MyProjectDbContext>();
-        await WaitForDatabaseAsync(dbContext, log);
-        await dbContext.Database.MigrateAsync();
-    }
-
-    /// <summary>
-    /// Blocks until PostgreSQL accepts connections. On first Aspire launch the container
-    /// may report healthy before the server is fully ready. <see cref="DatabaseFacade.CanConnectAsync"/>
-    /// returns <c>false</c> without logging errors, unlike <see cref="RelationalDatabaseFacadeExtensions.MigrateAsync"/>
-    /// which logs at Error level on transient failures.
-    /// </summary>
-    /// <param name="dbContext">The database context whose connection is probed.</param>
-    /// <param name="log">The logger to write to.</param>
-    private static async Task WaitForDatabaseAsync(MyProjectDbContext dbContext, ILogger log)
-    {
-        const int maxAttempts = 30;
-
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
-        {
-            if (await dbContext.Database.CanConnectAsync())
-            {
-                return;
-            }
-
-            log.Information("Waiting for database to accept connections (attempt {Attempt}/{MaxAttempts})",
-                attempt, maxAttempts);
-            await Task.Delay(TimeSpan.FromSeconds(2));
-        }
-
-        throw new InvalidOperationException(
-            $"Database did not become available after {maxAttempts} attempts ({maxAttempts * 2}s).");
     }
 
     /// <summary>

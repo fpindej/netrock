@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace MyProject.Infrastructure.Persistence;
@@ -17,6 +18,43 @@ internal static class RuntimeDatabaseVerifier
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     });
+
+    /// <summary>Verify the configured runtime connection before seeding, never as the migration owner.</summary>
+    /// <param name="db">Application context supplied by the host.</param>
+    /// <param name="jobsEnabled">Whether this process uses Hangfire.</param>
+    /// <param name="cancellationToken">Startup cancellation.</param>
+    internal static async Task VerifyAsync(MyProjectDbContext db, bool jobsEnabled, CancellationToken cancellationToken)
+    {
+        if (!db.Database.IsNpgsql())
+        {
+            // The component host also runs against EF InMemory.
+            return;
+        }
+
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            await VerifyDirectoryAsync(connection, cancellationToken);
+            if (jobsEnabled)
+            {
+                await VerifyHangfireAsync(connection, cancellationToken);
+            }
+
+            // Uninitialized templates have no migration assembly entries. Once initialized,
+            // require the exact migration history, including the absence of unknown newer migrations.
+            var expected = db.Database.GetMigrations().ToArray();
+            if (expected.Length > 0 && !expected.SequenceEqual(
+                    await db.Database.GetAppliedMigrationsAsync(cancellationToken), StringComparer.Ordinal))
+            {
+                throw new InvalidOperationException("The database migration history does not match this application version.");
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
 
     /// <summary>Checks login privileges, directory policies and the absence of inherited workspace context.</summary>
     /// <param name="connection">Open runtime connection outside any transaction. Dispose it on failure.</param>

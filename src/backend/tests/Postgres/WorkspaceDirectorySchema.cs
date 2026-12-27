@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using MyProject.Infrastructure.Persistence;
 using Npgsql;
 
@@ -25,7 +27,10 @@ internal static class WorkspaceDirectorySchema
         using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
             .UseNpgsql("Host=127.0.0.1").Options);
         var schemas = db.Model.GetEntityTypes().Select(e => e.GetSchema()).OfType<string>().Distinct().ToArray();
-        return (db.Database.GenerateCreateScript(), schemas);
+        var script = db.Database.GetMigrations().Any()
+            ? db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.NoTransactions)
+            : db.Database.GenerateCreateScript();
+        return (script, schemas);
     });
 
     /// <summary>Create a restricted-role database holding the application schema without row security.</summary>

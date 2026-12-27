@@ -211,6 +211,7 @@ done
 
 step 'Start a disposable PostgreSQL 18 container (no published port)'
 pg_password=$(openssl rand -hex 24)
+runtime_password=$(openssl rand -hex 24)
 touch "$WORK/starting"
 CONTAINER=$(POSTGRES_PASSWORD=$pg_password docker run --network none -d -e POSTGRES_PASSWORD \
     --label netrock.upgrade-verify=1 --label "netrock.upgrade-run=$RUN_ID" postgres:18) || fail 'docker run'
@@ -270,9 +271,13 @@ echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens witho
 
 # Reuse PostgreSQL's isolated loopback. Never pass a database URL from the host.
 check_seeder() {
-    local app=$1 snapshot=$2
-    PGPASSWORD=$pg_password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        --user "$(id -u):$(id -g)" -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
+    local app=$1 snapshot=$2 login=postgres password=$pg_password
+    if [ "$snapshot" = after ] && git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+        login=directory_runtime
+        password=$runtime_password
+    fi
+    PGUSER=$login PGPASSWORD=$password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
+        --user "$(id -u):$(id -g)" -e PGUSER -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
         -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
     grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
@@ -350,7 +355,10 @@ if git -C "$REPO" cat-file -e "$TO_SHA:$POLICY" 2>/dev/null; then
     step 'Apply the directory policies as a non-superuser owner after migrations'
     query postgres 'CREATE ROLE directory_owner NOLOGIN NOSUPERUSER NOBYPASSRLS'
     if git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
-        query postgres 'CREATE ROLE directory_runtime LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS'
+        RUNTIME_PASSWORD=$runtime_password docker exec -i -e RUNTIME_PASSWORD "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+\getenv password RUNTIME_PASSWORD
+CREATE ROLE directory_runtime LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS PASSWORD :'password';
+SQL
     fi
     for db in fresh upgraded restored; do
         psql_db "$db" <<'SQL'
@@ -371,6 +379,8 @@ SQL
         if git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
             psql_db "$db" <<'SQL'
 GRANT USAGE ON SCHEMA auth TO directory_runtime;
+GRANT SELECT ON public."__EFMigrationsHistory" TO directory_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleClaims", auth."UserRoles" TO directory_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" TO directory_runtime;
 SQL

@@ -22,7 +22,7 @@ public static class ServiceCollectionExtensions
         /// Registers Hangfire with PostgreSQL storage and all job-related services.
         /// <para>
         /// Uses the same <c>ConnectionStrings:Database</c> connection string as the main database.
-        /// Hangfire will automatically create its schema in a <c>hangfire</c> schema on first startup.
+        /// The owner prepares the <c>hangfire</c> schema before the runtime login starts.
         /// </para>
         /// <para>
         /// When <c>JobScheduling:Enabled</c> is <c>false</c>, skips Hangfire registration entirely.
@@ -57,8 +57,12 @@ public static class ServiceCollectionExtensions
                 .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
                 .UseSimpleAssemblyNameTypeSerializer()
                 .UseRecommendedSerializerSettings()
-                .UsePostgreSqlStorage(o =>
-                    o.UseNpgsqlConnection(connectionString)));
+                .UsePostgreSqlStorage(o => o.UseNpgsqlConnection(connectionString), new PostgreSqlStorageOptions
+                {
+                    PrepareSchemaIfNecessary = false,
+                    StartupConnectionMaxRetries = 0,
+                    AllowDegradedModeWithoutStorage = false
+                }));
 
             services.AddHangfireServer(serverOptions =>
             {

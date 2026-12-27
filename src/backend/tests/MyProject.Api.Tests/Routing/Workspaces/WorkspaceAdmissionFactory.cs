@@ -57,6 +57,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
             // Several connections, and no reset on return, so a pooled session's settings can reach the next request.
             _runtime = _database.CreateRuntimeDataSource(connection =>
             {
+                connection.SearchPath = PostgresRestrictedRoleDatabase.Schema;
                 connection.MaxPoolSize = 4;
                 connection.NoResetOnClose = true;
             });
