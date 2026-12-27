@@ -140,8 +140,8 @@ sequenceDiagram
 - Lockout is checked again when a challenge is redeemed. If failed attempts locked the account after the password step (an admin lock closes the challenge instead), any code gets the wrong-code answer and counts as a failed attempt. The code is never checked, so no recovery code is used up.
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.
-- Admins with `users.manage_2fa` can disable 2FA for a locked-out user; this revokes the user's sessions and emails them.
-- For an account with 2FA, sign in before [linking an external provider](#oauth-flow). Later sign-ins through that link rely on the provider’s authentication policy.
+- Administration requires `platform.users.manage_2fa` to disable another account’s second factor. The caller must outrank that account. The change revokes its sessions and sends an email notification.
+- OAuth sign-in relies on the provider’s authentication policy and skips NETrock’s local second factor. It does not satisfy the recent local sign-in requirement for peer recovery or diagnostics.
 
 ## External Login (OAuth)
 
