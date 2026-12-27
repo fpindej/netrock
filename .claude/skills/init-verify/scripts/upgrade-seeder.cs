@@ -1,0 +1,28 @@
+// Replaces Program.cs only in the initialized, disposable UpgradeCheck exports.
+// Run the production database initializer without starting HTTP, jobs or outbound integrations.
+using System.Security.Cryptography;
+using UpgradeCheck.Infrastructure.Identity.Extensions;
+using UpgradeCheck.Infrastructure.Persistence.Extensions;
+using UpgradeCheck.Infrastructure.Tenancy.Extensions;
+
+var password = Environment.GetEnvironmentVariable("PGPASSWORD") ?? throw new InvalidOperationException();
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Production });
+builder.Configuration.Sources.Clear();
+builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["ConnectionStrings:Database"] = $"Host=127.0.0.1;Database=upgraded;Username=postgres;Password={password}",
+    ["Authentication:Jwt:Key"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(64)),
+    ["Authentication:Jwt:Issuer"] = "upgrade-check",
+    ["Authentication:Jwt:Audience"] = "upgrade-check"
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<Serilog.ILogger>(new Serilog.LoggerConfiguration().CreateLogger());
+builder.Services.AddHybridCache();
+builder.Services.AddPersistence(builder.Configuration);
+builder.Services.AddIdentityServices(builder.Configuration);
+builder.Services.AddUserContext();
+builder.Services.AddTenantContext();
+
+await using var app = builder.Build();
+await app.InitializeDatabaseAsync();
+Console.WriteLine("Database initialization completed");

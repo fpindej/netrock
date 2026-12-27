@@ -39,11 +39,12 @@ Run `.claude/skills/init-verify/scripts/upgrade-verify.sh --from v2.6.3 --to HEA
 
 The script initializes two private exports with the same application name. It saves fresh installation SQL before moving the old migration history into the candidate and generating the upgrade from the old snapshot. A disposable PostgreSQL 18 container with networking disabled runs the following checks.
 
-1. Populate the release schema with synthetic accounts, role claims, invitations, 2FA, audit, jobs, refresh tokens and assistant data. Back it up.
+1. Populate the release schema with synthetic accounts, role claims, invitations, 2FA, audit, jobs, refresh tokens and assistant data. Run the release database initializer and require unchanged data and grants before backup.
 2. Apply the upgrade. Require only new tables and indexes, no model drift, unchanged existing rows and grants, and empty new tables. Compare the upgraded schema with a fresh installation.
 3. Restore the backup separately, compare the original data and migration history, and repeat the upgrade.
 4. For candidates with the directory policy installer, apply it as a non-superuser table owner to the fresh, upgraded and restored databases. Compare the protected schemas and verify existing rows are unchanged.
-5. Flag changes in the role defaults, role rank rules, permission catalog and startup seeder files for runtime review. Changes in other code can still affect effective access.
+5. Run the candidate database initializer twice against the upgrade. Each run must preserve the fixture fingerprints and grants. The temporary entry point uses production persistence and Identity registrations, no configured seed users, and the .NET 10 ASP.NET runtime image sharing only the isolated PostgreSQL network namespace. It starts no HTTP listener or jobs.
+6. Flag changes in the role defaults, role rank rules and permission catalog for review. Unchanged stored grants alone cannot prove unchanged effective access.
 
 The script isolates home, user secrets, Git config and temporary files. NuGet packages and Docker images can remain cached. Cleanup removes only the private exports and disposable database resources.
 
