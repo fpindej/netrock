@@ -26,6 +26,14 @@ For each operation prove an allowed action, an absent object, and an existing bu
 | UX | Keyboard and screen reader checks, mobile through ultrawide, all palettes, both modes, English and Czech. No flash of the prior workspace, including errors and disconnected states. |
 | Upgrade | Fresh init and populated v2.6.3 migration with overlapping roles, stale sessions, pending invites, saved credentials and ambiguous ownership. Verify row counts, access deltas, interrupted upgrade, restart and restore from backup. Never silently assign authority. |
 
+## Browser verification
+
+Run the [CI end-to-end job](../.github/workflows/ci.yml) against a newly initialized, disposable app with a new database, object store, mail sink and isolated secrets. Never point it at an existing installation. The first owner and their workspaces persist until the disposable stack is destroyed.
+
+For that stack only, set `DatabasePreparation__InitializeMultipleWorkspaces=true` before the first preparation and pass it to the test process. Set `E2E_DISPOSABLE_WORKSPACE=1`, `E2E_BASE_URL` and the test operator's `E2E_SUPERUSER_EMAIL` and `E2E_SUPERUSER_PASSWORD` in the test environment. Run `pnpm run test:e2e` in `src/frontend`. Repeat with a separate empty stack and the multiple-workspace flag unset to verify the default mode. Do not retry on a partially modified stack.
+
+[Workspace tests](../src/frontend/e2e/workspace.spec.ts) separate operator and owner browser sessions. They compare the membership ID on Overview with the masked roster and deny a copied owner link to the operator. In multiple mode two tabs share one session. Editing the first workspace leaves the second unchanged. Suspension from the operator session must reject an already open edit and resuming must restore the original value. The [avatar test](../src/frontend/e2e/avatar.spec.ts) exercises storage and checks that even the operator cannot download another account's image.
+
 ## Upgrade permission checks
 
 The rehearsal compares the compiled permission names and scopes before and after the upgrade, including a second startup. It checks role definitions and rank rules separately. The change from v2.6.3 adds explicit platform user and role management grants, `workspaces.manage` and `platform_operators.recover` to the platform wildcard. The rehearsal compares the newly recognized platform grants to the cutover refusal list and checks every offline audit receipt against the compiled action filter. No stored assignment changes. Even an explicit stored grant cannot authorize recovery without current platform operator eligibility and a recent verified sign-in. Review any customized permission catalog before applying this upgrade. A different source change or an additional permission fails the rehearsal.

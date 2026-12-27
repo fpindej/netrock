@@ -36,16 +36,24 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			await recipient.getByRole('link', { name: 'Workspace', exact: true }).click();
 			await expect(recipient).toHaveURL(/\/t\/[\da-f-]{36}$/);
 			await checkAccessibility(recipient, 'owner overview');
+			const membershipId = await recipient
+				.getByText('Your membership ID', { exact: true })
+				.locator('..')
+				.getByRole('definition')
+				.innerText();
+			expect(membershipId).toMatch(/^[a-f0-9-]{36}$/);
 			await recipient.getByRole('link', { name: 'Members', exact: true }).click();
-			await expect(
-				recipient.getByRole('main').getByText(owner.email, { exact: true }).first()
-			).toBeVisible();
+			const roster = recipient.getByRole('main');
+			await expect(roster.getByText(membershipId, { exact: true })).toBeVisible();
+			await expect(roster.getByText('e***@e***.com', { exact: true }).first()).toBeVisible();
+			await expect(roster.getByText(owner.email, { exact: true })).toHaveCount(0);
 			await checkAccessibility(recipient, 'workspace members');
 
 			// A copied owner link must fail even for the operator who created the offer.
 			const response = await operator.goto(recipient.url());
 			expect([403, 404]).toContain(response?.status());
 			await expect(operator.getByText(owner.email)).toHaveCount(0);
+			await expect(operator.getByText(membershipId)).toHaveCount(0);
 			await openPage(operator, '/admin/workspaces');
 			await expect(operator.getByRole('button', { name: 'Suspend', exact: true })).toBeVisible();
 			const create = operator.getByRole('button', { name: 'Create workspace' });
