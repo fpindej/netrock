@@ -272,14 +272,13 @@ internal sealed class WorkspaceProvisioningService(
                 $"""SELECT 1 FROM auth."Sessions" WHERE "Id" = {caller.SessionId} FOR SHARE""", ct);
             if (existing)
             {
-                var nominee = nomineeUserId ?? Guid.Empty;
                 await db.Database.ExecuteSqlAsync(
                     $"""SELECT 1 FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR NO KEY UPDATE""", ct);
                 await db.Database.ExecuteSqlAsync(
                     $"""SELECT 1 FROM auth."WorkspaceOwnerOffers" WHERE "TenantId" = {tenantId} FOR UPDATE""", ct);
                 await db.Database.ExecuteSqlAsync($"""
                     SELECT 1 FROM auth."WorkspaceMemberships"
-                    WHERE "TenantId" = {tenantId} AND ("Owner" OR "UserId" = {nominee})
+                    WHERE "TenantId" = {tenantId} AND "Owner"
                     ORDER BY "Id" FOR SHARE
                     """, ct);
             }
