@@ -525,6 +525,48 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         Assert.Equal(active.TenantId, (await ProbeAsync(member.Token, active.TenantId, "roles")).TenantId);
     }
 
+    [PostgresFact]
+    public async Task TwoHosts_WithIndependentPools_SeeRevocationsWithoutReplacingTheToken()
+    {
+        var user = await _factory.CreateAccountAsync(operatorRole: true);
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use);
+        var membership = await _factory.JoinAsync(a.TenantId, user.UserId, a.RoleId);
+        await _factory.JoinAsync(b.TenantId, user.UserId, b.RoleId);
+        using var first = Client(user.Token);
+        using var second = _factory.CreateReplicaClient();
+        second.DefaultRequestHeaders.Authorization = new("Bearer", user.Token);
+
+        async Task Both(string path, HttpStatusCode expected)
+        {
+            await Task.WhenAll(new[] { first, second }.Select(async client =>
+            {
+                using var response = await client.GetAsync(path);
+                Assert.Equal(expected, response.StatusCode);
+            }));
+        }
+
+        await Both(WorkspaceProbeController.PlatformPath, HttpStatusCode.OK);
+        await Both(Probe(a.TenantId, "roles"), HttpStatusCode.OK);
+        await Both(Probe(b.TenantId, "roles"), HttpStatusCode.Forbidden);
+        await Both(Probe(b.TenantId, "assistant"), HttpStatusCode.OK);
+
+        // Independent, committed changes with no cache invalidation or security stamp update.
+        await _factory.WriteAsync(db => db.Remove(db.UserRoles.Single(r => r.UserId == user.UserId)));
+        await Both(WorkspaceProbeController.PlatformPath, HttpStatusCode.Forbidden);
+        await Both(Probe(a.TenantId, "roles"), HttpStatusCode.OK);
+        await _factory.WriteAsync(db => db.Remove(db.Set<WorkspaceRoleAssignment>().Single(r => r.MembershipId == membership)));
+        await Both(Probe(a.TenantId, "roles"), HttpStatusCode.Forbidden);
+        await Both(Probe(a.TenantId), HttpStatusCode.OK);
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == membership).IsSuspended = true);
+        await Both(Probe(a.TenantId), HttpStatusCode.NotFound);
+        await Both(Probe(b.TenantId, "assistant"), HttpStatusCode.OK);
+
+        await _factory.WriteAsync(db => db.Set<UserSession>().Single(s => s.Id == user.SessionId).RevokedAt =
+            TimeProvider.System.GetUtcNow().UtcDateTime);
+        await Both(Probe(b.TenantId, "assistant"), HttpStatusCode.Unauthorized);
+    }
+
     [Fact]
     public async Task CommittedChanges_ApplyToTheNextRequestWithoutANewToken()
     {

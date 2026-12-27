@@ -57,12 +57,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
         {
             await WriteAsync(Install);
             // Several connections, and no reset on return, so a pooled session's settings can reach the next request.
-            _runtime = _database.CreateRuntimeDataSource(connection =>
-            {
-                connection.SearchPath = PostgresRestrictedRoleDatabase.Schema;
-                connection.MaxPoolSize = 4;
-                connection.NoResetOnClose = true;
-            });
+            _runtime = Pool(_database);
             await AssertRestrictedRuntimeAsync(_database);
         }
         catch
@@ -70,6 +65,29 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
             await DisposeResourcesAsync();
             throw;
         }
+    }
+
+    private static NpgsqlDataSource Pool(PostgresRestrictedRoleDatabase database) =>
+        database.CreateRuntimeDataSource(connection =>
+        {
+            connection.SearchPath = PostgresRestrictedRoleDatabase.Schema;
+            connection.MaxPoolSize = 4;
+            connection.NoResetOnClose = true;
+        });
+
+    // WebApplicationFactory disposes the derived host with this one. The database owns both pools.
+    internal HttpClient CreateReplicaClient()
+    {
+        var pool = Pool(_database ?? throw new InvalidOperationException("Replicas require PostgreSQL."));
+        return WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            UseRuntime(services, pool))).CreateClient();
+    }
+
+    private static void UseRuntime(IServiceCollection services, NpgsqlDataSource runtime)
+    {
+        services.RemoveAll<DbContextOptions<MyProjectDbContext>>();
+        services.AddScoped(_ => new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql(runtime, options => options.EnableRetryOnFailure()).Options);
     }
 
     // The relational host verifies installation before resolving any application services.
@@ -107,9 +125,7 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
             services.RemoveAll<IPlatformOperatorRecoveryService>();
             services.AddScoped<IPlatformOperatorRecoveryService, PlatformOperatorRecoveryService>();
             var runtime = _runtime ?? throw new InvalidOperationException("The restricted PostgreSQL runtime was not created.");
-            services.RemoveAll<DbContextOptions<MyProjectDbContext>>();
-            services.AddScoped(_ => new DbContextOptionsBuilder<MyProjectDbContext>()
-                .UseNpgsql(runtime, options => options.EnableRetryOnFailure()).Options);
+            UseRuntime(services, runtime);
         });
     }
 
