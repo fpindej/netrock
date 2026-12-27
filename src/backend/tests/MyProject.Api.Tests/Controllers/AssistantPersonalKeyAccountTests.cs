@@ -186,6 +186,47 @@ public sealed class AssistantPersonalKeyAccountTests(WorkspaceAdmissionFactory f
         Assert.Equal(revision, Assert.Single(await KeysAsync(client)).GetProperty("revision").GetGuid());
     }
 
+    [PostgresFact]
+    public async Task WorkspaceSave_ChecksLocalPermissionsOriginalMembershipAndPolicy_AccountCanStillRevoke()
+    {
+        await using var host = await EnabledHostAsync();
+        var user = await factory.CreateAccountAsync(operatorRole: false);
+        var a = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use,
+            AppPermissions.Assistant.PersonalKeys);
+        var b = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use);
+        var member = await factory.JoinAsync(a.TenantId, user.UserId, a.RoleId);
+        var other = await factory.JoinAsync(b.TenantId, user.UserId, b.RoleId);
+        using var client = SignedIn(host, user.Token);
+        var path = $"/api/v1/t/{a.TenantId}/assistant/personal-keys";
+        var denied = $"/api/v1/t/{b.TenantId}/assistant/personal-keys";
+        var request = new { provider = "Default", apiKey = TestKey, revision = Guid.Empty, expectedMembershipId = member };
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(denied)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(denied, request with { expectedMembershipId = other })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(path, request with { expectedMembershipId = other })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(path, request with { apiKey = "invalid key" })).StatusCode);
+        Assert.Empty(await KeysAsync(client));
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(path, request)).StatusCode);
+        var response = await client.GetFromJsonAsync<JsonElement>(path);
+        Assert.DoesNotContain(TestKey, response.ToString(), StringComparison.Ordinal);
+        var key = Assert.Single(response.GetProperty("keys").EnumerateArray());
+        Assert.True(key.GetProperty("usable").GetBoolean());
+        var revision = key.GetProperty("revision").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync(path, request)).StatusCode);
+        var rotate = request with { revision = revision, apiKey = "another-test-key" };
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(path, rotate)).StatusCode);
+        var current = Assert.Single(await KeysAsync(client)).GetProperty("revision").GetGuid();
+        Assert.NotEqual(revision, current);
+
+        await factory.WriteAsync(db => db.Add(new AssistantWorkspacePolicy
+        {
+            TenantId = a.TenantId, Revision = Guid.NewGuid(), IsEnabled = true, PersonalKeysEnabled = false
+        }));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync(path, rotate with { revision = current })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Url}/{current}")).StatusCode);
+        Assert.Empty(await KeysAsync(client));
+    }
+
     private async Task<WebApplicationFactory<Program>> EnabledHostAsync()
     {
         var host = factory.WithWebHostBuilder(builder =>

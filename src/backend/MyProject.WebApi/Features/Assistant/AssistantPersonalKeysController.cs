@@ -39,7 +39,56 @@ public sealed class AssistantPersonalKeysController(IAssistantPersonalKeyService
             return BadRequest();
         }
 
-        var result = await personalKeys.ListAsync(cancellationToken);
+        return await ListAsync(false, cancellationToken);
+    }
+
+    /// <summary>Lists account keys for providers available to this workspace membership.</summary>
+    /// <response code="200">The caller's key metadata for approved providers.</response>
+    /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
+    /// <response code="403">The member needs both assistant grants (auth_insufficient_permissions).</response>
+    /// <response code="404">No active membership or personal keys unavailable (not_found, assistant_not_available).</response>
+    [RequestScope(RequestScopeKind.Workspace)]
+    [HttpGet("/api/v1/t/{tenantId:workspaceId}/assistant/personal-keys")]
+    [RequireWorkspacePermission(AppPermissions.Assistant.Use)]
+    [RequireWorkspacePermission(AppPermissions.Assistant.PersonalKeys)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(AssistantPersonalKeysResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<AssistantPersonalKeysResponse>> ListWorkspacePersonalKeys(Guid tenantId, CancellationToken cancellationToken) =>
+        ListAsync(true, cancellationToken);
+
+    /// <summary>Adds or rotates an account key under the workspace policy.</summary>
+    /// <response code="204">Saved the account credential.</response>
+    /// <response code="400">Invalid key or missing membership (validation_failed).</response>
+    /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
+    /// <response code="403">The member needs both assistant grants (auth_insufficient_permissions).</response>
+    /// <response code="404">No active membership or personal keys unavailable (not_found, assistant_not_available).</response>
+    /// <response code="409">The key changed or is busy (assistant_configuration_conflict).</response>
+    [RequestScope(RequestScopeKind.Workspace)]
+    [HttpPut("/api/v1/t/{tenantId:workspaceId}/assistant/personal-keys")]
+    [RequireWorkspacePermission(AppPermissions.Assistant.Use)]
+    [RequireWorkspacePermission(AppPermissions.Assistant.PersonalKeys)]
+    [EnableRateLimiting(RateLimitPolicies.Sensitive)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult> SaveWorkspacePersonalKey(Guid tenantId, [FromBody] SaveWorkspacePersonalKeyRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await personalKeys.SaveWorkspaceKeyAsync(request.ExpectedMembershipId, request.Provider,
+            request.ApiKey, request.Revision, cancellationToken);
+        return result.IsSuccess ? NoContent() : ProblemFactory.Create(result.Error, result.ErrorType);
+    }
+
+    private async Task<ActionResult<AssistantPersonalKeysResponse>> ListAsync(bool workspace, CancellationToken cancellationToken)
+    {
+        var result = workspace ? await personalKeys.ListWorkspaceKeysAsync(cancellationToken)
+            : await personalKeys.ListAsync(cancellationToken);
         if (result.IsFailure)
         {
             return ProblemFactory.Create(result.Error, result.ErrorType);

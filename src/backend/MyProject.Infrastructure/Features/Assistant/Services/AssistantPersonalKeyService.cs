@@ -32,7 +32,8 @@ internal sealed class AssistantPersonalKeyService(
     IHttpContextAccessor http,
     IOptions<AssistantOptions> options,
     [FromKeyedServices("AssistantPersonalKeys")] ISecretEncryptionService encryption,
-    IAuditService audit) : IAssistantPersonalKeyService
+    IAuditService audit,
+    WorkspaceAssistantAccess? workspace = null) : IAssistantPersonalKeyService
 {
     // Use a class, not a record whose generated ToString would include the key.
     private sealed class Credential
@@ -45,7 +46,7 @@ internal sealed class AssistantPersonalKeyService(
         public required string Key { get; init; }
     }
 
-    // Saving and use need the legacy scope and the assistant permission.
+    // Legacy saving and use require the single-tenant scope and the assistant permission.
     private Guid? Owner => tenant.Current.Kind == TenantScopeKind.SingleTenant
         && user.UserId is Guid id && id != Guid.Empty
         && user.HasPermission(AppPermissions.Assistant.Use) ? id : null;
@@ -106,15 +107,7 @@ internal sealed class AssistantPersonalKeyService(
         }
 
         var next = Guid.NewGuid();
-        var encrypted = encryption.Encrypt(JsonSerializer.Serialize(new Credential
-        {
-            Owner = owner,
-            Revision = next,
-            Provider = provider,
-            Destination = destination.BaseUrl,
-            Protocol = destination.Protocol,
-            Key = apiKey
-        }));
+        var encrypted = Seal(owner, provider, apiKey, next, destination);
 
         if (row is null)
         {
@@ -128,6 +121,86 @@ internal sealed class AssistantPersonalKeyService(
         }
         return await CommitAsync(row, revision == Guid.Empty ? "added" : "rotated", ct);
     }
+
+    private string Seal(Guid owner, string provider, string apiKey, Guid next, AssistantDestination destination) =>
+        encryption.Encrypt(JsonSerializer.Serialize(new Credential
+        {
+            Owner = owner,
+            Revision = next,
+            Provider = provider,
+            Destination = destination.BaseUrl,
+            Protocol = destination.Protocol,
+            Key = apiKey
+        }));
+
+    /// <inheritdoc />
+    public Task<Result<AssistantPersonalKeysOutput>> ListWorkspaceKeysAsync(CancellationToken ct)
+    {
+        var denied = Result<AssistantPersonalKeysOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+        return workspace is null ? Task.FromResult(denied) : workspace.ReadAsync(denied, async (grant, token) =>
+        {
+            if (!grant.PersonalKeys)
+            {
+                return denied;
+            }
+
+            var catalog = options.Value.Catalog().Where(pair => CanUseProvider(pair.Value, grant))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            var names = catalog.Keys.ToArray();
+            var rows = await db.Set<AssistantPersonalKey>().AsNoTracking()
+                .Where(x => x.UserId == grant.UserId && names.Contains(x.Provider))
+                .OrderBy(x => x.Provider).ToListAsync(token);
+            var keys = rows.Select(row => new AssistantPersonalKeyOutput(row.Provider, row.Revision,
+                Unseal(row, catalog[row.Provider]) is not null)).ToArray();
+            return Result<AssistantPersonalKeysOutput>.Success(new(names.Length > 0, keys));
+        }, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<Result> SaveWorkspaceKeyAsync(Guid membershipId, string provider, string apiKey, Guid revision,
+        CancellationToken ct)
+    {
+        var denied = Result.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);
+        if (workspace is null || user.UserId is not Guid account || !options.Value.Catalog().TryGetValue(provider, out var destination))
+        {
+            return denied;
+        }
+
+        var next = Guid.NewGuid();
+        var conflict = false;
+        var outcome = await workspace.WriteAsync(async (grant, token) =>
+        {
+            conflict = false;
+            if (grant.UserId != account || grant.MembershipId != membershipId || !grant.PersonalKeys || !CanUseProvider(destination, grant))
+            {
+                return false;
+            }
+            var owner = grant.UserId;
+            var encrypted = Seal(owner, provider, apiKey, next, destination);
+            // A stale rotation must never recreate a removed key. An add never replaces an existing key.
+            var changed = revision == Guid.Empty
+                ? await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO "AssistantPersonalKeys" ("UserId", "Provider", "Revision", "EncryptedKey")
+                    VALUES ({owner}, {provider}, {next}, {encrypted}) ON CONFLICT ("UserId", "Provider") DO NOTHING
+                    """, token)
+                : await db.Set<AssistantPersonalKey>()
+                    .Where(x => x.UserId == owner && x.Provider == provider && x.Revision == revision)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.Revision, next)
+                        .SetProperty(x => x.EncryptedKey, encrypted), token);
+            conflict = changed != 1;
+            return !conflict;
+        }, ct);
+        if (outcome != WorkspaceWriteOutcome.Success)
+        {
+            return conflict || outcome == WorkspaceWriteOutcome.Busy ? Conflict() : denied;
+        }
+
+        await LogChangeAsync(account, provider, revision == Guid.Empty ? "added" : "rotated");
+        return Result.Success();
+    }
+
+    private static bool CanUseProvider(AssistantDestination destination, WorkspaceAssistantGrant grant) =>
+        destination.Models.Any(model => destination.RequiredGrants(model).All(grant.Allows));
 
     /// <inheritdoc />
     public async Task<Result> RevokeAsync(Guid revision, CancellationToken ct)
@@ -239,10 +312,13 @@ internal sealed class AssistantPersonalKeyService(
             return Conflict();
         }
 
-        await audit.LogAsync(AuditActions.AssistantPersonalKeyChanged, userId: row.UserId,
-            metadata: JsonSerializer.Serialize(new { provider = row.Provider, credential = action }), ct: CancellationToken.None);
+        await LogChangeAsync(row.UserId, row.Provider, action);
         return Result.Success();
     }
+
+    private Task LogChangeAsync(Guid owner, string provider, string action) =>
+        audit.LogAsync(AuditActions.AssistantPersonalKeyChanged, userId: owner,
+            metadata: JsonSerializer.Serialize(new { provider, credential = action }), ct: CancellationToken.None);
 
     private static Result Conflict() => Result.Failure(ErrorMessages.Assistant.ConfigurationConflict, ErrorType.Conflict);
 }

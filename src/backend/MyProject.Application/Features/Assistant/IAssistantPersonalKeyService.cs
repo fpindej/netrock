@@ -5,7 +5,7 @@ namespace MyProject.Application.Features.Assistant;
 
 /// <summary>
 /// Manages only the caller's private credentials. No operation returns a secret. Listing and removal act on
-/// the signed-in account alone; saving needs the assistant permissions in the legacy scope.
+/// the signed-in account alone; saving needs a live grant and the deployment policy.
 /// </summary>
 public interface IAssistantPersonalKeyService
 {
@@ -14,6 +14,12 @@ public interface IAssistantPersonalKeyService
     /// or membership; whether a key is usable still follows the caller's current assistant permissions and policy.
     /// </summary>
     Task<Result<AssistantPersonalKeysOutput>> ListAsync(CancellationToken ct);
+
+    /// <summary>List only the caller's keys for providers authorized in this workspace.</summary>
+    Task<Result<AssistantPersonalKeysOutput>> ListWorkspaceKeysAsync(CancellationToken ct);
+
+    /// <summary>Save an account credential under the original membership's live permissions and limits.</summary>
+    Task<Result> SaveWorkspaceKeyAsync(Guid membershipId, string provider, string apiKey, Guid revision, CancellationToken ct);
 
     /// <summary>Save a key for an approved provider, guarded by its last reviewed revision.</summary>
     Task<Result> SaveAsync(string provider, string apiKey, Guid revision, CancellationToken ct);
