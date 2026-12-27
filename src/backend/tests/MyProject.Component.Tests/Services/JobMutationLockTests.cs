@@ -1,4 +1,3 @@
-using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Jobs.Services;
 using System.Net;
 using System.Net.Sockets;

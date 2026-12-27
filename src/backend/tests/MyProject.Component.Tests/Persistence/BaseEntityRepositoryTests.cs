@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Identity;
-using MyProject.Component.Tests.Fixtures;
 using MyProject.Domain.Entities;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Persistence.Configurations;
