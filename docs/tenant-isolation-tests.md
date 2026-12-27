@@ -37,3 +37,14 @@ For each operation prove an allowed action, an absent object, and an existing bu
 A multi-row insert with a foreign row fails as a whole. PostgreSQL also rejects binary `COPY FROM` for the restricted role even when the scope matches. Use policy-checked inserts for imports.
 
 The negative control deliberately uses a session setting with pool resets disabled. The next checkout sees the previous workspace. Use only a transaction-local setting after verifying the caller and target. Reapply it inside each retry. The runtime login can choose a setting, so the policy protects against missing predicates but cannot authenticate membership. No application table uses row security yet. Production role provisioning, endpoint authorization, transaction boundaries and elevation still need separate tests before activation.
+
+### Directory policies under a restricted login
+
+[Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityPostgresTests.cs) apply test-only policies to the five directory tables generated from the EF model. The runtime login sets either an account ID or a workspace ID inside a transaction. Setting both or neither hides all directory rows. The account path can lock its memberships, including suspended owners, and delete only its own non-owner memberships. Assignment deletion cascades even though the account cannot read grants.
+
+Two observations matter before deploying policies.
+
+- An account deletion guard running without the correct scope sees no memberships. The account foreign key still refuses deletion. The current deletion service would treat that refusal as a concurrent membership insert, retry and eventually return a generic deletion error. Bind the account scope explicitly on each attempt and verify the binding before invoking the guard.
+- An account listing can see owner flags and memberships across workspaces. That visibility alone can produce a roleless authority. Only read workspace authority in a transaction bound to that workspace. A listing must never authorize an operation.
+
+These policies run only in disposable databases. They leave global accounts outside row security. Workspace scope limits the rows a statement can change, while application checks must still protect the last owner and authorize each operation. Production rollout requires separate owner and runtime credentials, mandatory scope checks, migrations, deployment verification and an upgrade rehearsal.

@@ -55,8 +55,19 @@ internal sealed class PostgresRestrictedRoleDatabase : IAsyncDisposable
     /// <see cref="Schema"/> as the search path, then grant the runtime role data manipulation only
     /// (no <c>TRUNCATE</c>, <c>REFERENCES</c> or <c>TRIGGER</c>) on every table in the schema.
     /// </summary>
-    internal static async Task<PostgresRestrictedRoleDatabase> CreateAsync(string ownerSql)
+    /// <param name="ownerSql">Setup SQL run as <see cref="OwnerRole"/>.</param>
+    /// <param name="ownedSchemas">
+    /// Further schemas created for <see cref="OwnerRole"/> before <paramref name="ownerSql"/> runs, such as the
+    /// application's own schemas, so its DDL can create objects there without database-level <c>CREATE</c>.
+    /// The runtime role gets the same grants on them as on <see cref="Schema"/>.
+    /// </param>
+    internal static async Task<PostgresRestrictedRoleDatabase> CreateAsync(string ownerSql,
+        params IReadOnlyCollection<string> ownedSchemas)
     {
+        using var identifiers = new NpgsqlCommandBuilder();
+        var schemas = ownedSchemas.Prepend(Schema).Distinct(StringComparer.Ordinal)
+            .Select(identifiers.QuoteIdentifier).ToArray();
+
         var admin = PostgresFactAttribute.ConnectionString
             ?? throw new InvalidOperationException("A disposable PostgreSQL test server is required.");
         await EnsureDisposableServerAsync(admin);
@@ -75,15 +86,16 @@ internal sealed class PostgresRestrictedRoleDatabase : IAsyncDisposable
                 REVOKE ALL ON DATABASE {fixture.DatabaseName} FROM PUBLIC;
                 GRANT CONNECT ON DATABASE {fixture.DatabaseName} TO {fixture.RuntimeRole};
                 """);
+            var list = string.Join(", ", schemas);
             await ExecuteAsync(fixture.AdminConnectionString, $"""
                 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-                CREATE SCHEMA {Schema} AUTHORIZATION {fixture.OwnerRole};
+                {string.Concat(schemas.Select(name => $"CREATE SCHEMA {name} AUTHORIZATION {fixture.OwnerRole};"))}
                 SET ROLE {fixture.OwnerRole};
                 SET search_path = {Schema};
                 {ownerSql}
-                GRANT USAGE ON SCHEMA {Schema} TO {fixture.RuntimeRole};
-                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {Schema} TO {fixture.RuntimeRole};
-                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {Schema} TO {fixture.RuntimeRole};
+                GRANT USAGE ON SCHEMA {list} TO {fixture.RuntimeRole};
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {list} TO {fixture.RuntimeRole};
+                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {list} TO {fixture.RuntimeRole};
                 RESET ROLE;
                 """);
             return fixture;
