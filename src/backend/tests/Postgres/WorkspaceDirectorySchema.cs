@@ -5,57 +5,15 @@ using Npgsql;
 namespace MyProject.Tests.Postgres;
 
 /// <summary>
-/// The application's EF schema with test-only forced row security on the five workspace directory tables, shared
-/// by the component and API test projects. No production code enables these policies.
+/// The application's EF schema with the owner-applied row security artifact
+/// (<c>src/backend/database/workspace-directory-row-security.sql</c>) forcing policies on the five workspace
+/// directory tables, shared by the component and API test projects. No production code applies the artifact.
 /// </summary>
 internal static class WorkspaceDirectorySchema
 {
-    // Test-only policies. Each scope function yields NULL unless its setting is the only one set, so every permissive
-    // policy carries the exclusivity itself. Membership policies never read Workspaces, so the workspace account
-    // policy's one-way EXISTS cannot recurse. The account lock policy lets the guard's FOR UPDATE see every own
-    // membership while WITH CHECK (false) refuses every real update.
-    private const string Policies = """
-        CREATE FUNCTION app.tenant_scope() RETURNS uuid LANGUAGE sql STABLE AS $$
-            SELECT NULLIF(current_setting('app.tenant_id', true), '')::uuid
-            WHERE NULLIF(current_setting('app.account_id', true), '') IS NULL $$;
-        CREATE FUNCTION app.account_scope() RETURNS uuid LANGUAGE sql STABLE AS $$
-            SELECT NULLIF(current_setting('app.account_id', true), '')::uuid
-            WHERE NULLIF(current_setting('app.tenant_id', true), '') IS NULL $$;
-
-        ALTER TABLE auth."Workspaces" ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE auth."Workspaces" FORCE ROW LEVEL SECURITY;
-        CREATE POLICY tenant_scope ON auth."Workspaces"
-            USING ("Id" = app.tenant_scope()) WITH CHECK ("Id" = app.tenant_scope());
-        CREATE POLICY account_member ON auth."Workspaces" FOR SELECT
-            USING (EXISTS (SELECT 1 FROM auth."WorkspaceMemberships" m
-                           WHERE m."TenantId" = "Workspaces"."Id" AND m."UserId" = app.account_scope()));
-
-        ALTER TABLE auth."WorkspaceMemberships" ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE auth."WorkspaceMemberships" FORCE ROW LEVEL SECURITY;
-        CREATE POLICY tenant_scope ON auth."WorkspaceMemberships"
-            USING ("TenantId" = app.tenant_scope()) WITH CHECK ("TenantId" = app.tenant_scope());
-        CREATE POLICY account_read ON auth."WorkspaceMemberships" FOR SELECT
-            USING ("UserId" = app.account_scope());
-        CREATE POLICY account_lock ON auth."WorkspaceMemberships" FOR UPDATE
-            USING ("UserId" = app.account_scope()) WITH CHECK (false);
-        CREATE POLICY account_leave ON auth."WorkspaceMemberships" FOR DELETE
-            USING ("UserId" = app.account_scope() AND NOT "Owner");
-
-        ALTER TABLE auth."WorkspaceRoles" ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE auth."WorkspaceRoles" FORCE ROW LEVEL SECURITY;
-        CREATE POLICY tenant_scope ON auth."WorkspaceRoles"
-            USING ("TenantId" = app.tenant_scope()) WITH CHECK ("TenantId" = app.tenant_scope());
-
-        ALTER TABLE auth."WorkspaceRoleAssignments" ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE auth."WorkspaceRoleAssignments" FORCE ROW LEVEL SECURITY;
-        CREATE POLICY tenant_scope ON auth."WorkspaceRoleAssignments"
-            USING ("TenantId" = app.tenant_scope()) WITH CHECK ("TenantId" = app.tenant_scope());
-
-        ALTER TABLE auth."WorkspaceRolePermissions" ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE auth."WorkspaceRolePermissions" FORCE ROW LEVEL SECURITY;
-        CREATE POLICY tenant_scope ON auth."WorkspaceRolePermissions"
-            USING ("TenantId" = app.tenant_scope()) WITH CHECK ("TenantId" = app.tenant_scope());
-        """;
+    /// <summary>The exact row security artifact, copied next to the test assembly.</summary>
+    private static readonly Lazy<string> RowSecuritySql = new(() =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Postgres", "workspace-directory-row-security.sql")));
 
     /// <summary>The directory tables under forced row security, all in the <c>auth</c> schema.</summary>
     internal static readonly string[] Tables =
@@ -67,12 +25,49 @@ internal static class WorkspaceDirectorySchema
         using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
             .UseNpgsql("Host=127.0.0.1").Options);
         var schemas = db.Model.GetEntityTypes().Select(e => e.GetSchema()).OfType<string>().Distinct().ToArray();
-        return (db.Database.GenerateCreateScript() + Policies, schemas);
+        return (db.Database.GenerateCreateScript(), schemas);
     });
 
-    /// <summary>Create a restricted-role database holding the application schema and the forced directory policies.</summary>
-    internal static Task<PostgresRestrictedRoleDatabase> CreateDatabaseAsync() =>
+    /// <summary>Create a restricted-role database holding the application schema without row security.</summary>
+    internal static Task<PostgresRestrictedRoleDatabase> CreateUnsecuredDatabaseAsync() =>
         PostgresRestrictedRoleDatabase.CreateAsync(ApplicationSchema.Value.Sql, ApplicationSchema.Value.Schemas);
+
+    /// <summary>Create a restricted-role database holding the application schema and the applied row security artifact.</summary>
+    internal static async Task<PostgresRestrictedRoleDatabase> CreateDatabaseAsync()
+    {
+        var database = await CreateUnsecuredDatabaseAsync();
+        try
+        {
+            await ApplyRowSecurityAsync(database, database.OwnerRole);
+            return database;
+        }
+        catch
+        {
+            await database.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Run the artifact as its own command on a dedicated connection, as <paramref name="role"/> (or the superuser
+    /// login when null) with the session's <paramref name="searchPath"/> (the fixture's <c>app</c> schema by
+    /// default), the way an operator session would. The artifact opens and commits its own transaction; a failure
+    /// leaves it aborted, and closing the connection rolls it back.
+    /// </summary>
+    internal static async Task ApplyRowSecurityAsync(PostgresRestrictedRoleDatabase database, string? role,
+        string searchPath = PostgresRestrictedRoleDatabase.Schema)
+    {
+        await using var connection = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(database.AdminConnectionString) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync();
+        var session = role is null ? "" : $"SET ROLE {role}; ";
+        await using (var setup = new NpgsqlCommand($"{session}SET search_path = {searchPath}", connection))
+        {
+            await setup.ExecuteNonQueryAsync();
+        }
+        await using var command = new NpgsqlCommand(RowSecuritySql.Value, connection);
+        await command.ExecuteNonQueryAsync();
+    }
 
     /// <summary>Assert that every directory table exists, is owned by the owner role and forces row security.</summary>
     internal static async Task AssertForcedAsync(PostgresRestrictedRoleDatabase database)

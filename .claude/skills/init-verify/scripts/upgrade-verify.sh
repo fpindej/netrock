@@ -311,6 +311,36 @@ apply_sql restored "$SQL/upgrade.sql"
 fingerprint restored | diff "$R/after.txt" - >/dev/null || fail 're-upgraded restore differs from the upgraded database'
 echo 'ok: re-running the upgrade on the restore gives the same result'
 
+# Historical candidates predate the installer. If tracked, init must preserve it.
+POLICY=src/backend/database/workspace-directory-row-security.sql
+if git -C "$REPO" cat-file -e "$TO_SHA:$POLICY" 2>/dev/null; then
+    step 'Apply the directory policies as a non-superuser owner after migrations'
+    query postgres 'CREATE ROLE directory_owner NOLOGIN NOSUPERUSER NOBYPASSRLS'
+    for db in fresh upgraded restored; do
+        psql_db "$db" <<'SQL'
+GRANT USAGE ON SCHEMA auth TO directory_owner;
+ALTER TABLE auth."Workspaces" OWNER TO directory_owner;
+ALTER TABLE auth."WorkspaceMemberships" OWNER TO directory_owner;
+ALTER TABLE auth."WorkspaceRoles" OWNER TO directory_owner;
+ALTER TABLE auth."WorkspaceRoleAssignments" OWNER TO directory_owner;
+ALTER TABLE auth."WorkspaceRolePermissions" OWNER TO directory_owner;
+SQL
+        psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$POLICY"
+        policy_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
+            count(p.oid) FILTER (WHERE p.polpermissive AND obj_description(p.oid, 'pg_policy') = 'workspace-directory-row-security v1')
+            FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
+            WHERE c.relowner = 'directory_owner'::regrole AND c.relnamespace = 'auth'::regnamespace
+              AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
+        [ "$policy_counts" = '5|9|9' ] || fail "$db expected five forced tables with nine v1 policies, got $policy_counts"
+        schema "$db" >"$R/protected-$db.sql"
+    done
+    for db in upgraded restored; do
+        diff -u "$R/protected-fresh.sql" "$R/protected-$db.sql" || fail "protected schema differs on $db"
+        fingerprint "$db" | diff "$R/after.txt" - || fail "policy installation changed data on $db"
+    done
+    echo 'ok: forced directory policies on fresh, upgraded and restored schemas, existing rows unchanged'
+fi
+
 step "Seeder guard ($FROM..$TO)"
 # The startup seeder adds missing default permissions to built-in roles. This harness does not
 # boot the app, so changes here require additional runtime review.

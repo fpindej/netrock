@@ -42,12 +42,24 @@ The negative control deliberately uses a session setting with pool resets disabl
 
 ### Directory policies under a restricted login
 
-[Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityPostgresTests.cs) apply test-only policies to the five directory tables generated from the EF model. The runtime login sets either an account ID or a workspace ID inside a transaction. Setting both or neither hides all directory rows. The account path can lock its memberships, including suspended owners, and delete only its own non-owner memberships. Assignment deletion cascades even though the account cannot read grants.
+[Directory tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityPostgresTests.cs) apply the [row security artifact](../src/backend/database/workspace-directory-row-security.sql) to the five directory tables generated from the EF model. The runtime login sets either an account ID or a workspace ID inside a transaction. Setting both or neither hides all directory rows. The account path can lock its memberships, including suspended owners, and delete only its own non-owner memberships. Assignment deletion cascades even though the account cannot read grants.
 
-The production directory reader and account deletion guard bind scope on every PostgreSQL attempt. The test policies verify three cases.
+The production directory reader and account deletion guard bind scope on every PostgreSQL attempt. The applied policies verify three cases.
 
 - The deletion guard binds the authorized target before reading memberships in a serializable transaction. Any pre-existing scope aborts the operation. If a writer skips the guard, the account foreign key still prevents deleting an account whose memberships are invisible.
 - An account listing can see owner flags and memberships across workspaces. The authority reader returns no authority in an account transaction. A caller-owned workspace transaction must match both the workspace and the EF transaction ID. An inherited workspace setting alone cannot satisfy that check.
 - Standalone authority reads bind a fresh transaction, then read membership and all grants in one query. A simulated serialization failure after binding forces a fresh attempt. Tests reuse one server process with pool resets disabled to prove the binding ends with commit or rollback.
 
-These policies run only in disposable databases. They leave global accounts outside row security. Workspace scope limits the rows a statement can change, while application checks must still protect the last owner and authorize each operation. Production rollout requires separate owner and runtime credentials, mandatory scope checks, migrations, deployment verification and an upgrade rehearsal.
+**Use a disposable database for this rehearsal.** Production rollout still requires separate owner and runtime credentials, mandatory scope checks, deployment verification and a complete rehearsal of the role split.
+
+Apply version 1 offline after migrations. Connect as the directory table owner. For a non-login owner, select it with `SET ROLE` in the same session. Run the file outside any existing transaction. From the repository root with the owner and database already selected in the PostgreSQL client environment, run
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f src/backend/database/workspace-directory-row-security.sql
+```
+
+The installer locks all five ordinary tables with a ten-second lock timeout. It uses a fixed search path and inlines scope checks. A missing table, inheritance, wrong owner, additional permissive policy or name collision aborts the transaction. Reapplication replaces only the expected permissive policies marked with this version. Other restrictive policies remain. A version comment identifies managed policies but cannot prove their definitions. [Installer tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityArtifactPostgresTests.cs) exercise rollback, retry, reapplication and a hostile search path. The upgrade rehearsal runs the file through psql as a non-superuser owner on fresh, upgraded and restored databases.
+
+Application startup does not apply the file. It creates no roles or grants, and it does not verify the runtime login or detect later policy drift. A superuser or `BYPASSRLS` login ignores the policies. The table owner can alter them. Global accounts remain outside row security. The application must still protect the last owner and authorize each operation.
+
+Forced policies also apply to later data migrations run by the owner. An unscoped update can affect zero rows. Run scoped migrations offline with explicit row-count checks, then reapply and verify the policies after any table replacement. To undo a rehearsal, discard the scratch database or restore the verified pre-install backup to an isolated instance. Do not disable row security on a serving database.
