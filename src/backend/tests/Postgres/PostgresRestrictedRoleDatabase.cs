@@ -2,7 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using Npgsql;
 
-namespace MyProject.Component.Tests.Fixtures;
+namespace MyProject.Tests.Postgres;
 
 /// <summary>
 /// One disposable database with two random cluster roles: a non-superuser owner that owns the schema, and a

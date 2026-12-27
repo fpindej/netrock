@@ -25,4 +25,9 @@
         <ProjectReference Include="../../MyProject.Domain/MyProject.Domain.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <!-- Shared disposable PostgreSQL fixtures (tests/Postgres), compiled into each test project that needs them. -->
+        <Compile Include="../Postgres/*.cs" LinkBase="Postgres" />
+    </ItemGroup>
+
 </Project>

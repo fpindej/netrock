@@ -52,9 +52,9 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     [Fact]
     public async Task Member_UsesOnlyTheRoutedWorkspaceGrants()
     {
-        // Stored grants outside the workspace allowlist, and the wildcard, must stay inert.
+        // Stored grants outside the workspace allowlist, including the wildcard where the store accepts it, stay inert.
         var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active,
-            AppPermissions.Roles.View, AppPermissions.Users.View, AppPermissions.Wildcard);
+            AppPermissions.Roles.View, AppPermissions.Users.View, _factory.InertStoredGrant);
         var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use);
         var alice = await _factory.CreateAccountAsync();
         var carol = await _factory.CreateAccountAsync();
