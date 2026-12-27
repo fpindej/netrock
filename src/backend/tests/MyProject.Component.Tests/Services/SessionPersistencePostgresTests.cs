@@ -65,6 +65,39 @@ public sealed class SessionPersistencePostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task Refresh_RotationAndGraceReissue_PreserveTheOriginalSignInTime()
+    {
+        await using var database = await CreateDatabaseAsync();
+        await using var setup = database.CreateContext();
+        var signedInAt = _timeProvider.GetUtcNow().UtcDateTime;
+        var signIn = await CreateSut(setup).GenerateTokensAsync(await ReadUserAsync(setup), false, true);
+        Assert.NotNull(signIn);
+        var original = await setup.Set<UserSession>().SingleAsync();
+
+        _timeProvider.Advance(TimeSpan.FromHours(1));
+        var refreshedAt = _timeProvider.GetUtcNow().UtcDateTime;
+        // Two tabs use the same parent within the grace window.
+        for (var tab = 0; tab < 2; tab++)
+        {
+            await using var request = database.CreateContext();
+            var result = await CreateSut(request).RefreshTokenAsync(signIn.RefreshToken, false, CancellationToken.None);
+            Assert.True(result.IsSuccess);
+        }
+
+        await using var read = database.CreateContext();
+        var session = await read.Set<UserSession>().SingleAsync();
+        Assert.Equal(original.Id, session.Id);
+        Assert.Equal(signedInAt, session.CreatedAt);
+        var successors = await read.RefreshTokens.Where(t => !t.IsUsed).ToListAsync();
+        Assert.Equal(2, successors.Count);
+        Assert.All(successors, token =>
+        {
+            Assert.Equal(session.Id, token.SessionId);
+            Assert.Equal(refreshedAt, token.CreatedAt);
+        });
+    }
+
+    [PostgresFact]
     public async Task DeletingTheUser_CascadesToTheSession()
     {
         await using var database = await CreateDatabaseAsync();

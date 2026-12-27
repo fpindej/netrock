@@ -55,6 +55,18 @@ Ownership is a protected membership attribute. Only owners may transfer ownershi
 
 Operators must explicitly elevate into one workspace with a reason, session binding, bounded permissions and expiry. Require durable audit before access, display the target and expiry, and support exit and revocation. Keep the operator's identity. Owner recovery is an explicit, audited operation with a verified replacement. Ordinary best-effort audit logging is insufficient for elevation.
 
+## Recovering a locked account
+
+An administrative lock revokes access immediately. Record the lock, revoke sessions and suspend the account's ownership authority in one transaction. If a workspace has no other recoverable owner, freeze access to it, including jobs and elevated access. Other workspaces remain available to their eligible members. Temporary lockouts after failed sign-ins never trigger this process.
+
+For a locked top-level platform operator, one other active, verified platform operator can choose **Recover operator**. Keep the usual rank checks on every other action, including ordinary unlock. Prevent self-recovery and preserve the last eligible operator.
+
+1. Reuse a recent sign-in by the acting operator. Otherwise ask them to sign in again with their usual authentication factors. Check the current session's original sign-in time. Token rotation and activity cannot extend it. For external sign-in, session creation alone cannot prove fresh interaction with the provider.
+2. Before committing, recheck both accounts, the acting operator's role and session, and the specific lock being lifted. Commit a permanent platform audit record with the actor, target, time and lock ID alongside the recovery. A retry must never clear a later lock.
+3. The recovered operator signs in normally. Old sessions stay revoked. If no eligible peer can sign in, use a documented, audited offline procedure.
+
+Recover workspace ownership separately. Verify a replacement and record their acceptance before reopening a frozen workspace. Remove the compromised owner's authority and preserve any independent suspension. Account recovery grants neither operator any new workspace access.
+
 ## Storage and concurrent change
 
 Use a shared PostgreSQL database and one EF model and migration history. Separate tenant and account access in code. Two contexts would complicate atomic checks and downstream migrations. Limit global queries to narrow services and verify access boundaries in architecture tests.
