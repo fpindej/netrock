@@ -38,7 +38,7 @@ public sealed class WorkspaceRolesController(IWorkspaceRoles roles, IWorkspaceAc
 
         var result = await roles.ListAsync(tenantId, member.MembershipId, cancellationToken);
         return result.Outcome == WorkspaceRoleOutcome.Success
-            ? Ok(new WorkspaceRolesResponse(member.MembershipId, result.Roles.Select(r =>
+            ? Ok(new WorkspaceRolesResponse(member.MembershipId, member.IsOwner, result.Roles.Select(r =>
                 new WorkspaceRoleResponse(r.Id, r.Name, r.Rank, r.Permissions, r.HolderCount)).ToArray(), result.GrantablePermissions))
             : FromOutcome(result.Outcome);
     }

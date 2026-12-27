@@ -23,7 +23,12 @@ it('keeps simultaneous tabs with identical labels bound to the URL', async () =>
 	const fetch = vi.fn(async (input: RequestInfo | URL) => {
 		const path = new URL(new Request(input).url).pathname;
 		if (path.endsWith('/roles'))
-			return Response.json({ membershipId: member, roles: [], grantablePermissions: [] });
+			return Response.json({
+				membershipId: member,
+				roles: [],
+				canManage: true,
+				grantablePermissions: ['roles.view']
+			});
 		const tenantId = path.split('/')[4];
 		return Response.json({
 			tenantId,
@@ -135,7 +140,7 @@ it('does not render a malformed authority as an owner', async () => {
 	await expect(load(event(a, fetch))).rejects.toMatchObject({ status: 502 });
 });
 
-it.each([200, 403, 404, 503])(
+it.each([200, 404, 503])(
 	'refuses stale owner data or isolates a role service failure (%i)',
 	async (status) => {
 		const fetch = vi
@@ -150,7 +155,10 @@ it.each([200, 403, 404, 503])(
 				})
 			)
 			.mockResolvedValueOnce(
-				Response.json({ membershipId: b, roles: [], grantablePermissions: [] }, { status })
+				Response.json(
+					{ membershipId: b, roles: [], canManage: false, grantablePermissions: [] },
+					{ status }
+				)
 			);
 		const result = load(event(a, fetch));
 		if (status === 503)
@@ -172,9 +180,31 @@ it('loads the inventory when a workspace reader has an explicit local grant', as
 			})
 		)
 		.mockResolvedValueOnce(
-			Response.json({ membershipId: member, roles: [], grantablePermissions: [] })
+			Response.json({ membershipId: member, roles: [], canManage: false, grantablePermissions: [] })
 		);
 	expect(await load(event(a, fetch))).toMatchObject({
 		roles: { membershipId: member, grantablePermissions: [] }
 	});
+});
+
+it.each([403, 200])('rechecks lost ownership and clears the inventory after %i', async (status) => {
+	const access = {
+		tenantId: a,
+		membershipId: member,
+		name: 'Team',
+		isOwner: true,
+		permissions: []
+	};
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json(access))
+		.mockResolvedValueOnce(
+			Response.json(
+				{ membershipId: member, roles: [], canManage: false, grantablePermissions: [] },
+				{ status }
+			)
+		)
+		.mockResolvedValueOnce(Response.json({ ...access, isOwner: false }));
+	expect(await load(event(a, fetch))).toMatchObject({ workspace: { isOwner: false }, roles: null });
+	expect(fetch).toHaveBeenCalledTimes(3);
 });

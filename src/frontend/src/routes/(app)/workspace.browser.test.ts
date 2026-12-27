@@ -519,6 +519,7 @@ const second = '00000000-0000-0000-0000-00000000000b';
 const memberId = '00000000-0000-0000-0000-00000000000c';
 const roleId = '00000000-0000-0000-0000-00000000000d';
 const inventory = {
+	canManage: true,
 	membershipId: memberId,
 	grantablePermissions: ['assistant.use', 'roles.view'],
 	roles: [
@@ -803,10 +804,35 @@ it('workspace access permits a local role reader to see grants without owner con
 	const screen = await render(Workspace, {
 		user: account('operator'),
 		workspace,
-		roles: { ...inventory, grantablePermissions: [] }
+		roles: { ...inventory, canManage: false, grantablePermissions: [] }
 	});
 	await expect.element(screen.getByText('Support', { exact: true })).toBeVisible();
 	expect(content().querySelector('button, form')).toBeNull();
 	await checkAccessibility();
 	await capture('workspace-role-reader');
+});
+
+it('workspace access keeps a pending save open across Escape so a validation error can be corrected', async () => {
+	await page.viewport(1440, 900);
+	const { screen } = await roleFixture();
+	const deferred = Promise.withResolvers<{ response: Response; error: { code: string } }>();
+	put.mockReturnValue(deferred.promise);
+	const rename = screen
+		.getByRole('group', { name: 'Support' })
+		.getByRole('button', { name: m.workspace_roles_rename() });
+	await rename.click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('textbox').fill('Design');
+	await dialog.getByRole('button', { name: m.workspace_roles_rename() }).click();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(dialog).toBeVisible();
+	deferred.resolve({
+		response: new Response(null, { status: 409 }),
+		error: { code: 'roles_role_name_taken' }
+	});
+	await expect.element(dialog.getByRole('textbox')).toBeEnabled();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(dialog).not.toBeInTheDocument();
+	await rename.click();
+	await expect.element(dialog.getByRole('textbox')).toHaveValue('Support');
 });

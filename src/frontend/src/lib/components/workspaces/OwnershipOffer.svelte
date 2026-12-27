@@ -70,7 +70,7 @@
 				</Button>
 			{/snippet}
 		</AlertDialog.Trigger>
-		<AlertDialog.Content>
+		<AlertDialog.Content escapeKeydownBehavior={pending ? 'ignore' : 'close'}>
 			<AlertDialog.Header>
 				<AlertDialog.Title class="wrap-anywhere">
 					{m.workspace_offer_confirm({ name: offer.name })}

@@ -143,6 +143,11 @@
 									.map(label)
 									.join(', ') || m.admin_roles_noPermissions()}
 							</p>
+							{#if workspace.isOwner && role.holderCount > 0}
+								<p id={'assigned-' + role.id} class="text-xs text-muted-foreground">
+									{m.admin_roles_hasUsers()}
+								</p>
+							{/if}
 						</div>
 						{#if workspace.isOwner}<div
 								role="group"
@@ -173,7 +178,12 @@
 										{m.common_delete()}
 									</Button>
 								{:else}
-									<Button size="sm" variant="ghost" disabled title={m.admin_roles_hasUsers()}>
+									<Button
+										size="sm"
+										variant="ghost"
+										disabled
+										aria-describedby={'assigned-' + role.id}
+									>
 										{m.common_delete()}
 									</Button>
 								{/if}
@@ -197,6 +207,8 @@
 >
 	<Dialog.Content
 		showCloseButton={!pending}
+		escapeKeydownBehavior={pending ? 'ignore' : 'close'}
+		interactOutsideBehavior={pending ? 'ignore' : 'close'}
 		onCloseAutoFocus={(event) => {
 			if (trigger?.isConnected) {
 				event.preventDefault();

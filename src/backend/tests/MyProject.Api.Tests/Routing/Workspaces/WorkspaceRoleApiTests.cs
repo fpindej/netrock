@@ -21,6 +21,7 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         client.DefaultRequestHeaders.Authorization = new("Bearer", user.Token);
         var path = $"/api/v1/t/{workspace.TenantId}/roles";
         var list = (await client.GetFromJsonAsync<WorkspaceRolesResponse>(path))!;
+        Assert.False(list.CanManage);
         Assert.Empty(list.GrantablePermissions);
         Assert.Equal(workspace.RoleId, Assert.Single(list.Roles).Id);
         using var denied = await client.PostAsJsonAsync(path, new CreateWorkspaceRoleRequest(member, "Other", []));
@@ -73,6 +74,7 @@ public sealed class WorkspaceRoleApiTests(WorkspaceAdmissionFactory factory) : I
         using var list = await client.GetAsync(path);
         Assert.True(list.Headers.CacheControl?.NoStore);
         var inventory = (await list.Content.ReadFromJsonAsync<WorkspaceRolesResponse>())!;
+        Assert.True(inventory.CanManage);
         Assert.Equal(membership, inventory.MembershipId);
         Assert.Equal(2, inventory.Roles.Count);
         Assert.Equal(1, inventory.Roles.Single(r => r.Id == a.RoleId).HolderCount);

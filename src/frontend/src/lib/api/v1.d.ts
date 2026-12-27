@@ -3218,6 +3218,7 @@ export interface components {
 		WorkspaceRolesResponse: {
 			/** Format: uuid */
 			membershipId: string;
+			canManage: boolean;
 			roles: components['schemas']['WorkspaceRoleResponse'][];
 			grantablePermissions: string[];
 		};

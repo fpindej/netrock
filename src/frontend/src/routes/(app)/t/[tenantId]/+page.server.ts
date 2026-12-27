@@ -19,24 +19,28 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 	const { tenantId } = params;
 	if (!isWorkspaceId(tenantId)) error(404, m.workspace_unavailable());
 	const api = createApiClient(fetch, url.origin);
-	const { response, data } = await api.GET('/api/v1/t/{tenantId}/authority', {
-		params: { path: { tenantId } }
-	});
-	if (
-		!response.ok ||
-		!data ||
-		data.tenantId !== tenantId ||
-		!isWorkspaceId(data.membershipId) ||
-		typeof data.name !== 'string' ||
-		!data.name.trim() ||
-		typeof data.isOwner !== 'boolean' ||
-		!Array.isArray(data.permissions) ||
-		!data.permissions.every((permission) => typeof permission === 'string')
-	)
-		error(
-			[401, 403, 404].includes(response.status) ? response.status : 502,
-			m.workspace_unavailable()
-		);
+	async function readAccess() {
+		const { response, data } = await api.GET('/api/v1/t/{tenantId}/authority', {
+			params: { path: { tenantId } }
+		});
+		if (
+			!response.ok ||
+			!data ||
+			data.tenantId !== tenantId ||
+			!isWorkspaceId(data.membershipId) ||
+			typeof data.name !== 'string' ||
+			!data.name.trim() ||
+			typeof data.isOwner !== 'boolean' ||
+			!Array.isArray(data.permissions) ||
+			!data.permissions.every((permission) => typeof permission === 'string')
+		)
+			error(
+				[401, 403, 404].includes(response.status) ? response.status : 502,
+				m.workspace_unavailable()
+			);
+		return data;
+	}
+	const data = await readAccess();
 	if (!data.isOwner && !data.permissions.includes('roles.view'))
 		return { workspace: data, roles: null };
 	const result = await api
@@ -44,7 +48,10 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 		.catch(() => null);
 	if (!result || result.response.status >= 500 || result.response.status === 429)
 		return { workspace: data, roles: null };
-	if ([401, 403, 404].includes(result.response.status))
+	// An owner may have become a reader, or a reader may have lost the grant,
+	// between admission and the inventory read. Discard both snapshots and recheck once.
+	if (result.response.status === 403) return { workspace: await readAccess(), roles: null };
+	if ([401, 404].includes(result.response.status))
 		error(result.response.status, m.workspace_unavailable());
 	if (
 		!result.response.ok ||
@@ -53,6 +60,7 @@ export const load: PageServerLoad = async ({ fetch, params, parent, url, request
 		!Array.isArray(result.data.grantablePermissions)
 	)
 		error(502, m.workspace_unavailable());
+	if (data.isOwner !== result.data.canManage) return { workspace: await readAccess(), roles: null };
 	return { workspace: data, roles: result.data };
 };
 
