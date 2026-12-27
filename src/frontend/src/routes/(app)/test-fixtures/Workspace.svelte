@@ -7,7 +7,8 @@
 		WorkspaceDestination,
 		WorkspaceRoles,
 		WorkspaceMembers,
-		OwnerOffer
+		OwnerOffer,
+		WorkspaceInvitation
 	} from '#lib/types';
 	import { getLocale } from '#lib/paraglide/runtime';
 	import WorkspaceDetails from '../t/[tenantId]/+page.svelte';
@@ -27,6 +28,7 @@
 		roles?: WorkspaceRoles | null;
 		members?: WorkspaceMembers | null;
 		ownerOffers?: OwnerOffer[] | null;
+		invitations?: WorkspaceInvitation[] | null;
 		destinations?: WorkspaceDestination[] | null;
 		assistantAvailable?: boolean;
 	}
@@ -38,6 +40,7 @@
 		roles = null,
 		members,
 		ownerOffers = [],
+		invitations = [],
 		destinations = [],
 		assistantAvailable = false
 	}: Props = $props();
@@ -46,6 +49,7 @@
 		user,
 		sidebarOpen: true,
 		ownerOffers,
+		invitations,
 		destinations,
 		assistantAvailable,
 		backendError: null,

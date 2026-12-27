@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { OwnershipOffer } from '#lib/components/workspaces';
+	import { WorkspaceOffer } from '#lib/components/workspaces';
 	import { Button } from '#lib/components/ui/button';
 	import { refreshAll } from '$app/navigation';
 	import { CreateUserDialog } from '#lib/components/admin';
@@ -223,18 +223,22 @@
 				</button><AssistantTrigger />
 			</div>
 		</header>
-		{#if data.ownerOffers === null}
+		{#if data.ownerOffers === null || data.invitations === null}
 			<p role="alert" class="text-sm">
 				{m.workspace_offer_failed()}
 				<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
 			</p>
-		{:else if data.ownerOffers.length}
+		{/if}
+		{#if data.ownerOffers?.length || data.invitations?.length}
 			<Card.Root>
 				<Card.Header><Card.Title>{m.workspace_offer_title()}</Card.Title></Card.Header>
 				<Card.Content>
 					<ul class="divide-y">
-						{#each data.ownerOffers as offer (offer.id)}
-							<OwnershipOffer {offer} />
+						{#each data.invitations ?? [] as invitation (invitation.id)}
+							<WorkspaceOffer {invitation} />
+						{/each}
+						{#each data.ownerOffers ?? [] as offer (offer.id)}
+							<WorkspaceOffer {offer} />
 						{/each}
 					</ul>
 				</Card.Content>

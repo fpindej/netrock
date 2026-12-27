@@ -1154,3 +1154,62 @@ it.each([
 		expect(refreshAll).toHaveBeenCalledOnce();
 	}
 );
+
+it.each([
+	[320, 'cs', null],
+	[1440, 'en', roleId]
+] as const)(
+	'workspace access reviews a membership invitation at %i in %s',
+	async (width, locale, role) => {
+		await page.viewport(width, 900);
+		overwriteGetLocale(() => locale);
+		root.dataset.palette = 'iris';
+		root.classList.toggle('dark', width === 320);
+		const invitation = {
+			id: memberId,
+			tenantId: first,
+			workspaceName: 'North Studio',
+			roleId: role,
+			roleName: role ? 'Support' : null,
+			expiresAt: '2026-04-15T12:00:00Z'
+		};
+		const screen = await render(Workspace, { user: account('member'), invitations: [invitation] });
+		await settle();
+		expect(root.scrollWidth).toBe(width);
+		await checkAccessibility();
+		const trigger = screen.getByRole('button', { name: m.workspace_offer_review() });
+		await trigger.click();
+		const dialog = page.getByRole('alertdialog');
+		await expect.element(dialog.getByText(first)).toBeVisible();
+		await expect
+			.element(
+				dialog.getByText(
+					m.workspace_invite_detail({
+						role: invitation.roleName ?? m.workspace_members_no_roles()
+					}),
+					{ exact: false }
+				)
+			)
+			.toBeVisible();
+		expect(
+			dialog.getByRole('button', { name: m.workspace_offer_accept() }).elements()
+		).toHaveLength(0);
+		await capture('workspace-join-' + width);
+		await userEvent.keyboard('{Escape}');
+		await expect.element(trigger).toHaveFocus();
+		expect(post).not.toHaveBeenCalled();
+		vi.mocked(refreshAll).mockClear();
+		post.mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+		await trigger.click();
+		await dialog.getByRole('button', { name: m.workspace_invite_accept() }).click();
+		await expect.element(dialog).not.toBeInTheDocument();
+		expect(post).toHaveBeenCalledExactlyOnceWith(
+			'/api/v1/account/workspaces/invitations/{invitationId}/accept',
+			expect.objectContaining({
+				params: { path: { invitationId: memberId } },
+				body: { expectedWorkspaceId: first, expectedRoleId: role }
+			})
+		);
+		expect(refreshAll).toHaveBeenCalledOnce();
+	}
+);

@@ -9,6 +9,7 @@
 		user,
 		sidebarOpen: true,
 		ownerOffers: [],
+		invitations: [],
 		destinations: [],
 		assistantAvailable: status.isAvailable,
 		assistantStatus: status,

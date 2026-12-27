@@ -29,6 +29,7 @@ function home(permissions: string[], overrides?: Partial<DashboardResources>) {
 				user,
 				sidebarOpen: true,
 				ownerOffers: [],
+				invitations: [],
 				destinations: [],
 				assistantAvailable: false,
 				backendError: null,
