@@ -21,6 +21,10 @@ public sealed record AssistantStatusOutput(bool IsAvailable, string? Model)
     public bool ActionsEnabled { get; init; }
     /// <summary>Questions reserved for this user today.</summary>
     public int UsedToday { get; init; }
+    /// <summary>Whether a shared limit is exhausted. No shared count is exposed.</summary>
+    public bool SharedLimitReached { get; init; }
+    /// <summary>Current membership for workspace requests, otherwise null.</summary>
+    public Guid? MembershipId { get; init; }
     /// <summary>Daily per-user budget.</summary>
     public int UserLimit { get; init; }
 }

@@ -11,7 +11,7 @@ internal static class AssistantPromptBuilder
     /// <summary>
     /// The fixed instructions and product overview sent with every question.
     /// </summary>
-    internal const string SystemPrompt =
+    private const string CommonPrompt =
         """
         You are the read-only help assistant of a web application. You explain how to use the application.
         You cannot see the user's account, data or screen, and you cannot perform actions, so never claim
@@ -30,6 +30,11 @@ internal static class AssistantPromptBuilder
         - Settings: appearance (light, dark or system theme and color palettes), change or set a password,
           two-factor authentication with an authenticator app and one-time recovery codes, connected
           external accounts, a personal activity log, and account deletion in the danger zone.
+        """;
+
+    /// <summary>Help for unscoped pages.</summary>
+    internal const string SystemPrompt = CommonPrompt + "\n" +
+        """
         - Administration (depends on the user's permissions): users (view, lock, unlock, delete, assign
           roles, disable two-factor), and roles with permissions, shown as ordered levels where a role can
           only manage roles below its own level.
@@ -42,16 +47,27 @@ internal static class AssistantPromptBuilder
         - A command palette (Ctrl+K or Cmd+K) to jump between pages, and Shift+? for keyboard shortcuts.
         """;
 
+    private const string WorkspacePrompt = CommonPrompt + "\n" +
+        """
+        - Workspace: switch from the sidebar. Each workspace has its own roles and permissions.
+          Owners manage members, invitations, roles and assistant access in that workspace.
+        - Assistant: choose an approved model. Personal keys belong to your account. Saved chats
+          are private to your current membership. Access depends on workspace policy and your role.
+          Never ask for secrets. Do not offer platform operations from a workspace.
+        - A command palette (Ctrl+K or Cmd+K) to jump between pages, and Shift+? for keyboard shortcuts.
+        """;
+
     /// <summary>
     /// Builds the prompt for one question.
     /// </summary>
     /// <param name="input">The validated question input.</param>
+    /// <param name="workspace">Whether the question comes from an admitted workspace.</param>
     /// <returns>The prompt to send to the provider.</returns>
-    public static AssistantPrompt Build(AssistantQuestionInput input)
+    public static AssistantPrompt Build(AssistantQuestionInput input, bool workspace = false)
     {
         var page = string.IsNullOrWhiteSpace(input.RouteLabel) ? string.Empty : $"Page: {input.RouteLabel.Trim()}\n";
         var userMessage = $"Locale: {input.Locale}\n{page}Question:\n{input.Question.Trim()}";
 
-        return new AssistantPrompt(SystemPrompt, userMessage);
+        return new AssistantPrompt(workspace ? WorkspacePrompt : SystemPrompt, userMessage);
     }
 }

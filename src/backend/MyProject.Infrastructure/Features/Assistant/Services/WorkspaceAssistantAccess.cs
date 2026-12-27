@@ -19,17 +19,33 @@ internal sealed class WorkspaceAssistantGrant(
     WorkspaceAuthority authority, AssistantSetting deployment, AssistantWorkspacePolicy policy,
     AssistantOptions options, AssistantHistoryOptions history)
 {
+    /// <summary>Workspace resolved by the current authorization check.</summary>
     internal Guid TenantId => authority.TenantId;
+    /// <summary>Membership pinned for the request.</summary>
     internal Guid MembershipId => authority.MembershipId;
+    /// <summary>Account responsible for personal credentials and counters.</summary>
     internal Guid UserId => authority.UserId;
+    /// <summary>Current shared connections and switches.</summary>
     internal AssistantSetting Deployment => deployment;
+    /// <summary>Revision invalidating an in-flight reservation.</summary>
     internal Guid PolicyRevision => policy.Revision;
-    internal int WorkspaceLimit => Math.Min(policy.WorkspaceLimit, deployment.DeploymentLimit);
+    /// <summary>A workspace owner may lower the operator ceiling but cannot raise it.</summary>
+    internal int WorkspaceLimit => Math.Min(Math.Min(policy.WorkspaceLimit, deployment.DeploymentLimit),
+        options.WorkspaceDailyLimit ?? (authority.Multiple ? (deployment.DeploymentLimit + 1) / 2 : deployment.DeploymentLimit));
+
+    /// <summary>Per-account daily ceiling here.</summary>
     internal int MemberLimit => Math.Min(policy.MemberLimit, deployment.UserLimit);
+    /// <summary>Personal billing requires all deployment, workspace and role approvals.</summary>
     internal bool PersonalKeys => policy.PersonalKeysEnabled && options.PersonalKeysOn(deployment.PersonalKeysEnabled)
         && Allows(AppPermissions.Assistant.PersonalKeys);
+    /// <summary>Saving is opt-in and requires both policy and role approval.</summary>
     internal bool History => policy.HistoryEnabled && history.Enabled && Allows(AppPermissions.Assistant.History);
 
+    /// <summary>Only the operator can opt into paying for tiered models across workspaces.</summary>
+    internal bool AllowsShared(AssistantDestination destination, string model) =>
+        !authority.Multiple || options.AllowSharedTieredModels || !destination.RequiredGrants(model).Any();
+
+    /// <summary>Test an exact local permission.</summary>
     internal bool Allows(string permission) => authority.HasPermission(TenantId, UserId, MembershipId, permission);
 }
 
@@ -48,8 +64,10 @@ internal sealed class WorkspaceAssistantAccess(
         && member.HasPermission(id, member.UserId, member.MembershipId, AppPermissions.Assistant.Use)
             ? (member, session) : null;
 
+    /// <summary>Initial admission only. Every operation must also check live grants.</summary>
     internal bool IsAdmitted => Current is not null;
 
+    /// <summary>Run under a fresh account, membership and policy snapshot.</summary>
     internal Task<T> ReadAsync<T>(T denied, Func<WorkspaceAssistantGrant, CancellationToken, Task<T>> read,
         CancellationToken ct)
     {
@@ -68,6 +86,7 @@ internal sealed class WorkspaceAssistantAccess(
         }, ct);
     }
 
+    /// <summary>Authorize and commit a short member write under shared governance locks.</summary>
     internal Task<WorkspaceWriteOutcome> WriteAsync(
         Func<WorkspaceAssistantGrant, CancellationToken, Task<bool>> write, CancellationToken ct)
     {

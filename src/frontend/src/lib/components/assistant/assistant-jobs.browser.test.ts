@@ -23,6 +23,7 @@ const status: AssistantStatus = {
 	toolsEnabled: true,
 	actionsEnabled: true,
 	usedToday: 4,
+	sharedLimitReached: false,
 	userLimit: 20
 };
 const list = '/api/v1/assistant/tools/jobs';

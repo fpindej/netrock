@@ -129,9 +129,10 @@ internal sealed partial class AssistantSettingsService(
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
                 return Resolve(row, name, allowed[0]).IsConfigured;
             });
-            if (valid)
+            var shared = grant is null ? allowed : allowed.Where(model => grant.AllowsShared(destination, model)).ToArray();
+            if (valid && shared.Length > 0)
             {
-                models[name] = allowed;
+                models[name] = shared;
             }
             if (allowPersonal)
             {
@@ -150,15 +151,21 @@ internal sealed partial class AssistantSettingsService(
         var selected = row.Model ?? options.Value.Model;
         var model = provider == preferred && choices.Contains(selected) ? selected : choices[0];
         var today = Today;
-        var used = await dbContext.Set<AssistantUsage>().AsNoTracking()
-            .Where(x => x.Id == user.UserId && x.Day == today).Select(x => x.Requests).SingleOrDefaultAsync(ct);
+        var global = await dbContext.Set<AssistantUsage>().AsNoTracking()
+            .Where(x => (x.Id == user.UserId || x.Id == Guid.Empty) && x.Day == today)
+            .ToDictionaryAsync(x => x.Id, x => x.Requests, ct);
+        var used = user.UserId is Guid owner && owner != Guid.Empty ? global.GetValueOrDefault(owner) : 0;
+        var sharedLimitReached = global.GetValueOrDefault(Guid.Empty) >= row.DeploymentLimit;
         var userLimit = row.UserLimit;
         if (grant is not null)
         {
             // Report the tighter remaining personal budget. Never disclose another member's usage.
-            var localUsed = await dbContext.Set<AssistantWorkspaceUsage>().AsNoTracking()
-                .Where(x => x.TenantId == grant.TenantId && x.AccountId == grant.UserId && x.Day == today)
-                .Select(x => x.Requests).SingleOrDefaultAsync(ct);
+            var local = await dbContext.Set<AssistantWorkspaceUsage>().AsNoTracking()
+                .Where(x => x.TenantId == grant.TenantId && (x.AccountId == grant.UserId || x.AccountId == Guid.Empty)
+                    && x.Day == today)
+                .ToDictionaryAsync(x => x.AccountId, x => x.Requests, ct);
+            sharedLimitReached |= local.GetValueOrDefault(Guid.Empty) >= grant.WorkspaceLimit;
+            var localUsed = local.GetValueOrDefault(grant.UserId);
             if (grant.MemberLimit - localUsed < userLimit - used)
             {
                 (used, userLimit) = (localUsed, grant.MemberLimit);
@@ -175,6 +182,8 @@ internal sealed partial class AssistantSettingsService(
             ToolsEnabled = tools,
             ActionsEnabled = tools && options.Value.AllowActions && user.HasPermission(AppPermissions.Assistant.Actions)
                 && user.HasPermission(AppPermissions.Jobs.Manage),
+            MembershipId = grant?.MembershipId,
+            SharedLimitReached = sharedLimitReached,
             UsedToday = used,
             UserLimit = userLimit,
             HistoryEnabled = grant?.History ?? (historyOptions?.Value.Enabled == true && user.HasPermission(AppPermissions.Assistant.History))

@@ -43,6 +43,8 @@ internal static class AssistantMapper
             HistoryEnabled = output.HistoryEnabled,
             ToolsEnabled = output.ToolsEnabled,
             ActionsEnabled = output.ActionsEnabled,
+            MembershipId = output.MembershipId,
+            SharedLimitReached = output.SharedLimitReached,
             UsedToday = output.UsedToday,
             UserLimit = output.UserLimit
         };

@@ -127,6 +127,7 @@ internal static class WorkspaceAuthorityReader
                 m => m.TenantId, w => w.Id, (m, workspace) => new
                 {
                     workspace.Name,
+                    Multiple = db.Set<WorkspaceInstallation>().Any(i => i.Multiple),
                     m.Id,
                     m.IsOwner,
                     Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
@@ -154,6 +155,6 @@ internal static class WorkspaceAuthorityReader
 
         return new WorkspaceAuthority(tenantId, member.Name, userId, member.Id, member.IsOwner,
             member.Roles.Select(r => r.Rank).DefaultIfEmpty().Max(),
-            member.Roles.Select(r => r.Id).ToFrozenSet(), grants);
+            member.Roles.Select(r => r.Id).ToFrozenSet(), grants) { Multiple = member.Multiple };
     }
 }

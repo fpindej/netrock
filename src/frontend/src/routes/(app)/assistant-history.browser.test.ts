@@ -38,6 +38,7 @@ const status: AssistantStatus = {
 	historyEnabled: true,
 	toolsEnabled: false,
 	actionsEnabled: false,
+	sharedLimitReached: false,
 	userLimit: 20,
 	usedToday: 4
 };

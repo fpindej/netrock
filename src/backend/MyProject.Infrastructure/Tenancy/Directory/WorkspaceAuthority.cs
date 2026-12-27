@@ -22,6 +22,9 @@ internal sealed class WorkspaceAuthority(Guid tenantId, string name, Guid userId
     /// <summary>Ownership is a governance decision and never synthesizes permissions.</summary>
     public bool IsOwner { get; } = isOwner;
 
+    /// <summary>Whether this installation permits additional workspaces. Read with the membership.</summary>
+    internal bool Multiple { get; init; }
+
     /// <summary>Highest assigned workspace rank, or zero without roles.</summary>
     public int Rank { get; } = rank;
 

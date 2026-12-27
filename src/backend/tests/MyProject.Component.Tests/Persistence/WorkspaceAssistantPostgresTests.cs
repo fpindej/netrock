@@ -20,6 +20,8 @@ using MyProject.Infrastructure.Features.Authentication.Options;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Tenancy.Directory;
+using MyProject.Infrastructure.Tenancy.Audit;
+using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Shared;
 using Npgsql;
 using MsOptions = Microsoft.Extensions.Options.Options;
@@ -83,7 +85,77 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         Assert.Equal(1, (await a.GetStatusAsync(default)).UserLimit);
     }
 
+    [PostgresFact]
+    public async Task TieredModel_RequiresOperatorOptInForPlatformBilling_EvenWithALocalGrant()
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
+        await admin.SaveChangesAsync();
+        var key = _encryption.Encrypt(JsonSerializer.Serialize(new
+        {
+            Provider = "Cloud", Destination = "https://example.invalid", Protocol = "Anthropic", Key = "paid"
+        }));
+        await admin.Set<AssistantSetting>().ExecuteUpdateAsync(set => set.SetProperty(x => x.Provider, "Cloud")
+            .SetProperty(x => x.Model, "premium").SetProperty(x => x.Destination, "https://example.invalid")
+            .SetProperty(x => x.EncryptedKey, key));
+        await using var db = Runtime(database);
+        var (restricted, provider) = await AssistantAsync(db, _a);
+        var status = await restricted.GetStatusAsync(default);
+        Assert.DoesNotContain("Cloud", status.Models!.Keys);
+        Assert.Contains("premium", status.PersonalModels!["Cloud"]);
+        var request = Question with { Provider = "Cloud", Model = "premium" };
+        Assert.False((await restricted.AskAsync(request, default)).IsSuccess);
+        Assert.Empty(provider.Keys);
+        Assert.False(await admin.Set<AssistantUsage>().AnyAsync());
+        var (enabled, paid) = await AssistantAsync(db, _a, allowTiered: true);
+        Assert.Contains("premium", (await enabled.GetStatusAsync(default)).Models!["Cloud"]);
+        Assert.True((await enabled.AskAsync(request, default)).IsSuccess);
+        Assert.Equal("paid", Assert.Single(paid.Keys));
+    }
+
     [PostgresTheory]
+    [InlineData(null, 2)]
+    [InlineData(1, 1)]
+    [InlineData(0, 0)]
+    public async Task MultipleWorkspaces_OperatorCeilingAppliesBeforeTheSharedBudget(int? ceiling, int expected)
+    {
+        await using var database = await SeedAsync();
+        await using var admin = Admin(database);
+        admin.Add(new WorkspaceInstallation { DefaultWorkspaceId = _a, Multiple = true });
+        await admin.SaveChangesAsync();
+        await admin.Set<AssistantSetting>().ExecuteUpdateAsync(set => set.SetProperty(x => x.DeploymentLimit, 4));
+        await admin.Set<AssistantWorkspacePolicy>().ExecuteUpdateAsync(set => set.SetProperty(x => x.MemberLimit, 20));
+        await using var db = Runtime(database);
+        var (a, first) = await AssistantAsync(db, _a, ceiling);
+        var (b, second) = await AssistantAsync(db, _b, ceiling);
+        for (var i = 0; i < expected; i++)
+        {
+            Assert.False((await a.GetStatusAsync(default)).SharedLimitReached);
+            Assert.True((await a.AskAsync(Question, default)).IsSuccess);
+        }
+        var status = await a.GetStatusAsync(default);
+        Assert.Equal(_member, status.MembershipId);
+        Assert.True(status.SharedLimitReached);
+        Assert.Equal(ErrorMessages.Assistant.QuotaExceeded, (await a.AskAsync(Question, default)).Error);
+        Assert.Equal(expected, first.Keys.Count);
+        var receipts = await admin.Set<WorkspaceAuditEvent>().Where(e => e.TenantId == _a).ToListAsync();
+        Assert.Equal(expected, receipts.Count);
+        if (expected > 0)
+        {
+            Assert.Contains(receipts, x => x.Action == "assistant.usage.exhausted");
+            Assert.False((await b.GetStatusAsync(default)).SharedLimitReached);
+            Assert.True((await b.AskAsync(Question, default)).IsSuccess);
+            Assert.Single(second.Keys);
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData("workspace")]
+    [InlineData("connection")]
+    [InlineData("policy-off")]
+    [InlineData("lock")]
+    [InlineData("rejoin")]
     [InlineData("session")]
     [InlineData("membership")]
     [InlineData("permission")]
@@ -101,6 +173,30 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         {
             switch (change)
             {
+                case "workspace":
+                    await admin.Set<Workspace>().Where(w => w.Id == _a)
+                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, WorkspaceStatus.Suspended));
+                    break;
+                case "connection":
+                    await admin.Set<AssistantSetting>().ExecuteUpdateAsync(s => s.SetProperty(x => x.ConnectionRevision, Guid.NewGuid()));
+                    break;
+                case "policy-off":
+                    await admin.Set<AssistantWorkspacePolicy>().Where(p => p.TenantId == _a)
+                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsEnabled, false));
+                    break;
+                case "lock":
+                    var receipt = Guid.NewGuid();
+                    admin.Add(new AuditEvent { Id = receipt, Action = "Lock", CreatedAt = _clock.GetUtcNow().UtcDateTime });
+                    admin.Add(new AdministrativeLock { UserId = _user, LockId = receipt });
+                    await admin.SaveChangesAsync();
+                    break;
+                case "rejoin":
+                    await admin.Set<WorkspaceMembership>().Where(m => m.TenantId == _a).ExecuteDeleteAsync();
+                    var replacement = Guid.NewGuid();
+                    admin.Add(new WorkspaceMembership { TenantId = _a, Id = replacement, UserId = _user, IsOwner = true });
+                    admin.Add(new WorkspaceRoleAssignment { TenantId = _a, RoleId = _role, MembershipId = replacement });
+                    await admin.SaveChangesAsync();
+                    break;
                 case "session":
                     await admin.Set<UserSession>().ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, _clock.GetUtcNow().UtcDateTime));
                     break;
@@ -158,7 +254,7 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
     }
 
     private async Task<(AssistantService Service, Provider Provider)> AssistantAsync(
-        MyProjectDbContext db, Guid id)
+        MyProjectDbContext db, Guid id, int? ceiling = null, bool allowTiered = false)
     {
         var tenant = Substitute.For<ITenantContext>();
         tenant.Current.Returns(TenantScope.ForTenant(id));
@@ -174,6 +270,8 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
         var options = MsOptions.Create(new AssistantOptions
         {
             Enabled = true,
+            WorkspaceDailyLimit = ceiling,
+            AllowSharedTieredModels = allowTiered,
             AllowPersonalKeys = true,
             ApiKey = "platform",
             Model = "basic",
@@ -206,6 +304,8 @@ public sealed class WorkspaceAssistantPostgresTests : IDisposable
             Func<string, CancellationToken, Task>? onText = null)
         {
             Assert.Null(db.Database.CurrentTransaction);
+            Assert.Contains("Workspace:", prompt.SystemPrompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("inspect jobs", prompt.SystemPrompt, StringComparison.Ordinal);
             Keys.Add(connection.Settings!.ApiKey);
             if (onText is not null && BeforeLastChunk is not null)
             {

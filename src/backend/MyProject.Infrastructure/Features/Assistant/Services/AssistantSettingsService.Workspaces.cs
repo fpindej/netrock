@@ -4,6 +4,7 @@ using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Assistant.Extensions;
 using MyProject.Infrastructure.Features.Assistant.Models;
 using MyProject.Infrastructure.Features.Assistant.Options;
+using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Features.Assistant.Services;
@@ -27,7 +28,8 @@ internal sealed partial class AssistantSettingsService
         var outcome = await workspace.WriteAsync(async (grant, token) =>
         {
             refusal = null;
-            if (!destination.RequiredGrants(model).All(grant.Allows) || (usesHistory && !grant.History))
+            if (!destination.RequiredGrants(model).All(grant.Allows) || (usesHistory && !grant.History)
+                || (question.PersonalKeyRevision is null && !grant.AllowsShared(destination, model)))
             {
                 return false;
             }
@@ -58,6 +60,16 @@ internal sealed partial class AssistantSettingsService
             {
                 refusal = reservation.Outcome;
                 return false;
+            }
+
+            // Milestones disclose no provider, payer, question or other workspace's activity.
+            var count = reservation.WorkspaceRequests;
+            var milestone = count == limits.Workspace ? "exhausted" : count == 1 ? "first"
+                : count == limits.Workspace / 2 ? "half" : null;
+            if (milestone is not null)
+            {
+                await dbContext.AppendWorkspaceAuditAsync(grant.TenantId, Guid.NewGuid(), grant.MembershipId,
+                    $"assistant.usage.{milestone}", timeProvider.GetUtcNow().UtcDateTime, token);
             }
 
             binding = new WorkspaceConnection(grant.TenantId, grant.MembershipId, grant.PolicyRevision, usesHistory);
@@ -104,7 +116,8 @@ internal sealed partial class AssistantSettingsService
             grant.TenantId == expected.TenantId && grant.MembershipId == expected.MembershipId
             && grant.Deployment.ConnectionRevision == connection.Revision && grant.PolicyRevision == expected.PolicyRevision
             && (!expected.UsesHistory || grant.History) && destination.RequiredGrants(selected.Model).All(grant.Allows)
-            && (connection.PersonalKeyRevision is not Guid personal || (grant.PersonalKeys &&
+            && (connection.PersonalKeyRevision is not Guid personal ? grant.AllowsShared(destination, selected.Model)
+                : (grant.PersonalKeys &&
                 await dbContext.Set<AssistantPersonalKey>().AnyAsync(k =>
                     k.UserId == grant.UserId && k.Provider == name && k.Revision == personal, token))), ct);
     }

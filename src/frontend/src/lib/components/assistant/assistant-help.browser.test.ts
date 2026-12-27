@@ -281,6 +281,7 @@ describe('AssistantHelp', () => {
 				model: 'gpt-5.4-mini',
 				models: { OpenAI: ['gpt-5.4-mini', 'gpt-5.4'] },
 				usedToday: 0,
+				sharedLimitReached: false,
 				userLimit: 20,
 				historyEnabled: false,
 				toolsEnabled: false,

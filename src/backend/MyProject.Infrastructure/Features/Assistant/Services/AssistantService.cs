@@ -54,7 +54,7 @@ internal sealed class AssistantService(
         }
 
         AssistantHistoryContext? context = null;
-        var prompt = AssistantPromptBuilder.Build(input);
+        var prompt = AssistantPromptBuilder.Build(input, tenantContext.Current.Kind == TenantScopeKind.Tenant);
         if (input.ConversationId is Guid id)
         {
             if (history is null || input.Provider is null || input.Model is null)

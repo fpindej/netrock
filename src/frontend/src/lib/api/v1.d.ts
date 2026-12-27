@@ -1018,6 +1018,24 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/assistant/personal-keys': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists account keys for providers available to this workspace membership. */
+		get: operations['AssistantPersonalKeys_ListWorkspacePersonalKeys'];
+		/** Adds or rotates an account key under the workspace policy. */
+		put: operations['AssistantPersonalKeys_SaveWorkspacePersonalKey'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/assistant/personal-keys/{revision}': {
 		parameters: {
 			query?: never;
@@ -2479,6 +2497,13 @@ export interface components {
 			 * @description Questions reserved for this user today.
 			 */
 			usedToday: number;
+			/** @description Whether a shared limit is exhausted. No shared count is exposed. */
+			sharedLimitReached: boolean;
+			/**
+			 * Format: uuid
+			 * @description Current membership for workspace requests, otherwise null.
+			 */
+			membershipId?: null | string;
 			/**
 			 * Format: int32
 			 * @description Daily per-user budget.
@@ -3418,6 +3443,23 @@ export interface components {
 		RoleScope: 'Tenant' | 'Platform';
 		/** @description One write-only personal key for a server-approved provider. */
 		SaveAssistantPersonalKeyRequest: {
+			/** @description Provider name from the server catalog, never a URL. */
+			provider: string;
+			/** @description New secret sent only on save. */
+			apiKey: string;
+			/**
+			 * Format: uuid
+			 * @description The selected revision to replace. Pass an empty GUID for a new key.
+			 */
+			revision: string;
+		};
+		/** @description A personal credential saved from a specific membership's settings. */
+		SaveWorkspacePersonalKeyRequest: {
+			/**
+			 * Format: uuid
+			 * @description The membership that displayed the form, checked again before saving.
+			 */
+			expectedMembershipId: string;
 			/** @description Provider name from the server catalog, never a URL. */
 			provider: string;
 			/** @description New secret sent only on save. */
@@ -7863,6 +7905,142 @@ export interface operations {
 				};
 			};
 			/** @description If the credential has changed (assistant_configuration_conflict) */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantPersonalKeys_ListWorkspacePersonalKeys: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The caller's key metadata for approved providers. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantPersonalKeysResponse'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The member needs both assistant grants (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership or personal keys unavailable (not_found, assistant_not_available). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	AssistantPersonalKeys_SaveWorkspacePersonalKey: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SaveWorkspacePersonalKeyRequest'];
+			};
+		};
+		responses: {
+			/** @description Saved the account credential. */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Invalid key or missing membership (validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The member needs both assistant grants (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership or personal keys unavailable (not_found, assistant_not_available). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The key changed or is busy (assistant_configuration_conflict). */
 			409: {
 				headers: {
 					[name: string]: unknown;

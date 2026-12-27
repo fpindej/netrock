@@ -31,6 +31,10 @@ public class AssistantStatusResponse
     public bool ActionsEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
     /// <summary>Questions reserved for this user today.</summary>
     public int UsedToday { [UsedImplicitly] get; [UsedImplicitly] init; }
+    /// <summary>Whether a shared limit is exhausted. No shared count is exposed.</summary>
+    public bool SharedLimitReached { get; init; }
+    /// <summary>Current membership for workspace requests, otherwise null.</summary>
+    public Guid? MembershipId { get; init; }
     /// <summary>Daily per-user budget.</summary>
     public int UserLimit { [UsedImplicitly] get; [UsedImplicitly] init; }
 }
