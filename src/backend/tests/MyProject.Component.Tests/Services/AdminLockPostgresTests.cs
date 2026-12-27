@@ -76,6 +76,27 @@ public sealed class AdminLockPostgresTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task UnlockUser_OperatorWithUnreconciledLongLock_RefusesOrdinaryUnlock()
+    {
+        await using var database = await SeedAsync();
+        await using var setup = database.CreateContext();
+        TestRoles.AddOperatorRole(setup, _targetId);
+        var target = await setup.Users.SingleAsync(u => u.Id == _targetId);
+        target.LockoutEnd = _clock.GetUtcNow().AddYears(100);
+        await setup.SaveChangesAsync();
+
+        await using var request = database.CreateContext();
+        var service = CreateService(request);
+        Assert.True((await service.GetUserByIdAsync(_targetId)).Value.RequiresOperatorRecovery);
+        var result = await service.UnlockUserAsync(_callerId, _targetId);
+        Assert.Equal(ErrorMessages.Admin.OperatorUnlockRequiresRecovery, result.Error);
+
+        await using var verify = database.CreateContext();
+        Assert.Equal(target.LockoutEnd, (await verify.Users.SingleAsync(u => u.Id == _targetId)).LockoutEnd);
+        Assert.False(await verify.AuditEvents.AnyAsync());
+    }
+
+    [PostgresFact]
     public async Task UnlockUser_OperatorWithTemporaryThrottleOnly_ClearsThrottleWithOrdinaryAudit()
     {
         await using var database = await SeedAsync();

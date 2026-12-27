@@ -83,9 +83,8 @@ public class AdminUserResponse
     public bool TwoFactorEnabled { [UsedImplicitly] get; [UsedImplicitly] init; }
 
     /// <summary>
-    /// Whether the user holds an explicit administrative lock and a platform-operator role, so the lock can be
-    /// released only through platform operator recovery, never an ordinary unlock. False for sign-in throttling,
-    /// ordinary administrative locks and unlocked users.
+    /// Whether a platform operator requires incident review instead of ordinary unlock. Includes unreconciled
+    /// lockouts longer than the configured sign-in throttle. Peer recovery requires an explicit lock receipt.
     /// </summary>
     public bool RequiresOperatorRecovery { [UsedImplicitly] get; [UsedImplicitly] init; }
 

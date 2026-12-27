@@ -638,6 +638,11 @@ internal class AdminService(
         }
     }
 
+    // Before reconciliation a legacy administrative lock can exist without an incident.
+    // Never release a duration longer than the configured throttle through ordinary operator unlock.
+    private bool NeedsIncidentReview(ApplicationUser user, bool hasIncident, DateTimeOffset now) =>
+        hasIncident || user.LockoutEnd - now > userManager.Options.Lockout.DefaultLockoutTimeSpan;
+
     /// <summary>Rechecks authority for each lock or unlock attempt and again before commit.</summary>
     private async Task<Result> AuthorizeLockAsync(Guid callerUserId, ApplicationUser? user, bool locking, bool hasIncident,
         CancellationToken cancellationToken)
@@ -666,7 +671,8 @@ internal class AdminService(
         if (!locking)
         {
             // Recovering an administratively locked operator requires a separate, audited peer action.
-            return hasIncident && await platformOperatorGuard.IsOperatorAsync(user.Id, cancellationToken)
+            return NeedsIncidentReview(user, hasIncident, timeProvider.GetUtcNow())
+                && await platformOperatorGuard.IsOperatorAsync(user.Id, cancellationToken)
                 ? Result.Failure(ErrorMessages.Admin.OperatorUnlockRequiresRecovery)
                 : Result.Success();
         }
@@ -1312,7 +1318,7 @@ internal class AdminService(
                 AccessFailedCount: user.AccessFailedCount,
                 IsLockedOut: isLockedOut,
                 IsTwoFactorEnabled: user.TwoFactorEnabled,
-                RequiresOperatorRecovery: administrativelyLocked && operators.Contains(user.Id),
+                RequiresOperatorRecovery: operators.Contains(user.Id) && NeedsIncidentReview(user, administrativelyLocked, now),
                 CreatedAt: user.CreatedAt);
         }).ToList();
     }
