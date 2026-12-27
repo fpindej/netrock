@@ -3,6 +3,7 @@ using Hangfire.Common;
 using Hangfire.PostgreSql;
 using Hangfire.Storage;
 using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Persistence;
 using Npgsql;
 
 namespace MyProject.Component.Tests.Persistence;
@@ -19,7 +20,7 @@ public sealed class HangfireRestrictedRolePostgresTests
     private const string Schema = "hangfire";
 
     /// <summary>The installer version for the pinned package. A package bump that adds a script fails here first.</summary>
-    private const int InstalledVersion = 23;
+    private const int InstalledVersion = RuntimeDatabaseVerifier.HangfireVersion;
 
     /// <summary>
     /// Grants for recurring jobs, queue operations and locks. The installer issues no grants, so the owner
@@ -34,6 +35,29 @@ public sealed class HangfireRestrictedRolePostgresTests
     /// <summary>The synthetic recurring job target. It is stored, never executed.</summary>
     public static void Noop()
     {
+    }
+
+    [PostgresFact]
+    public async Task RuntimePreflight_RequiresTheInstalledPackageVersion()
+    {
+        await using var database = await CreateInstalledAsync();
+        await using var runtime = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        await RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None);
+        await using var admin = await OpenAdminAsync(database);
+        foreach (var version in new[] { InstalledVersion - 1, InstalledVersion + 1 })
+        {
+            await ExecuteAsync(admin, $"UPDATE {Schema}.schema SET version = {version}");
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+            Assert.Equal(version, await SchemaVersionAsync(database));
+        }
+        await ExecuteAsync(admin, $"TRUNCATE {Schema}.schema");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+        await ExecuteAsync(admin, $"DROP TABLE {Schema}.schema");
+        var missing = await Assert.ThrowsAsync<PostgresException>(() =>
+            RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+        Assert.Equal(PostgresErrorCodes.UndefinedTable, missing.SqlState);
     }
 
     [PostgresFact]

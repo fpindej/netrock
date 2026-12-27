@@ -15,9 +15,6 @@ internal static class WorkspaceDirectorySchema
     private static readonly Lazy<string> RowSecuritySql = new(() =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Postgres", "workspace-directory-row-security.sql")));
 
-    internal static readonly Lazy<string> RuntimeSql = new(() =>
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Postgres", "verify-workspace-directory.sql")));
-
     /// <summary>The directory tables under forced row security, all in the <c>auth</c> schema.</summary>
     internal static readonly string[] Tables =
         ["Workspaces", "WorkspaceMemberships", "WorkspaceRoles", "WorkspaceRoleAssignments", "WorkspaceRolePermissions"];
@@ -83,8 +80,7 @@ internal static class WorkspaceDirectorySchema
             await setup.ExecuteNonQueryAsync();
         }
 
-        await using var command = new NpgsqlCommand(RuntimeSql.Value, connection);
-        await command.ExecuteNonQueryAsync();
+        await RuntimeDatabaseVerifier.VerifyDirectoryAsync(connection, CancellationToken.None);
     }
 
     /// <summary>Assert that every directory table exists, is owned by the owner role and forces row security.</summary>

@@ -33,6 +33,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <EmbeddedResource Include="../database/verify-workspace-directory.sql" LogicalName="verify-workspace-directory.sql" />
         <EmbeddedResource Include="Features\Email\Templates\*.liquid" />
     </ItemGroup>
 

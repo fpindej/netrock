@@ -28,9 +28,7 @@
     <ItemGroup>
         <!-- Shared disposable PostgreSQL fixtures (tests/Postgres), compiled into each test project that needs them. -->
         <Compile Include="../Postgres/*.cs" LinkBase="Postgres" />
-        <!-- Apply the owner and runtime scripts verbatim in the restricted directory fixture. -->
-        <None Include="../../database/verify-workspace-directory.sql" Link="Postgres/verify-workspace-directory.sql"
-              CopyToOutputDirectory="PreserveNewest" />
+        <!-- Apply the owner policy script alongside the runtime check embedded in Infrastructure. -->
         <None Include="../../database/workspace-directory-row-security.sql" Link="Postgres/workspace-directory-row-security.sql"
               CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>

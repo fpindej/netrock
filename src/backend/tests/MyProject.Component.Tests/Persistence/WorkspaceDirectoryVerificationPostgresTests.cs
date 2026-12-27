@@ -1,4 +1,5 @@
 using MyProject.Component.Tests.Fixtures;
+using MyProject.Infrastructure.Persistence;
 using Npgsql;
 
 namespace MyProject.Component.Tests.Persistence;
@@ -43,9 +44,15 @@ public sealed class WorkspaceDirectoryVerificationPostgresTests
     public async Task AdminConnection_WithOrWithoutRoleChange_Refused(bool switchRole)
     {
         await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
-        var setup = switchRole ? $"SET ROLE {database.RuntimeRole}; " : "";
+        await using var connection = new NpgsqlConnection(database.AdminConnectionString);
+        await connection.OpenAsync();
+        if (switchRole)
+        {
+            await using var setup = new NpgsqlCommand($"SET ROLE {database.RuntimeRole}", connection);
+            await setup.ExecuteNonQueryAsync();
+        }
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
-            ModifyAsync(database, setup + WorkspaceDirectorySchema.RuntimeSql.Value));
+            RuntimeDatabaseVerifier.VerifyDirectoryAsync(connection, CancellationToken.None));
         Assert.Contains("restricted directory runtime login", error.MessageText);
     }
 
