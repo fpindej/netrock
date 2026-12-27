@@ -13,7 +13,7 @@ DECLARE
     -- Exact pg_get_expr output with the fixed search path, shared with the directory contract. Do not normalize
     -- whitespace inside literals or trust policy names and comments alone. Review new PostgreSQL versions on upgrade.
     tenant_key text := $expr$CASE
-    WHEN ((NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
+    WHEN ((NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.support_grant'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
     ELSE NULL::uuid
 END$expr$;
     membership text := $expr$(("MembershipId")::text = NULLIF(current_setting('app.history_membership_id'::text, true), ''::text))$expr$;

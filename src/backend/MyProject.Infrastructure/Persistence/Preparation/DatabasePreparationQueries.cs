@@ -37,7 +37,7 @@ internal static class DatabasePreparationQueries
               AND c.oid IN (SELECT oid FROM mapped)),
         no_delete AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'auth' AND c.relname IN ('AssistantWorkspaceUsage', 'AssistantWorkspacePolicies') AND c.oid IN (SELECT oid FROM mapped)),
+            WHERE n.nspname = 'auth' AND c.relname IN ('AssistantWorkspaceUsage', 'AssistantWorkspacePolicies', 'WorkspaceSupportGrants') AND c.oid IN (SELECT oid FROM mapped)),
         allowed_sequences AS (
             SELECT DISTINCT d.objid AS oid FROM pg_depend d
             JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'

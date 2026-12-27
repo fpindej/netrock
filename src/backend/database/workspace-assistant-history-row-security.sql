@@ -90,29 +90,34 @@ ALTER TABLE auth."WorkspaceConversations" FORCE ROW LEVEL SECURITY;
 CREATE POLICY history_read ON auth."WorkspaceConversations" FOR SELECT
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                   AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
            AND "MembershipId"::pg_catalog.text
                = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
 CREATE POLICY history_insert ON auth."WorkspaceConversations" FOR INSERT
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                        AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
                 AND "MembershipId"::pg_catalog.text
                     = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
 CREATE POLICY history_update ON auth."WorkspaceConversations" FOR UPDATE
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                   AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
            AND "MembershipId"::pg_catalog.text
                = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''))
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                        AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
                 AND "MembershipId"::pg_catalog.text
                     = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
 CREATE POLICY history_delete ON auth."WorkspaceConversations" FOR DELETE
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                   AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
            AND "MembershipId"::pg_catalog.text
                = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
@@ -122,12 +127,14 @@ ALTER TABLE auth."WorkspaceExchanges" FORCE ROW LEVEL SECURITY;
 CREATE POLICY history_read ON auth."WorkspaceExchanges" FOR SELECT
     USING ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                   AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                  AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
                              THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
            AND "MembershipId"::pg_catalog.text
                = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));
 CREATE POLICY history_insert ON auth."WorkspaceExchanges" FOR INSERT
     WITH CHECK ("TenantId" = CASE WHEN NULLIF(pg_catalog.current_setting('app.account_id', true), '') IS NULL
                                        AND NULLIF(pg_catalog.current_setting('app.platform_directory', true), '') IS NULL
+                                       AND NULLIF(pg_catalog.current_setting('app.support_grant', true), '') IS NULL
                                   THEN NULLIF(pg_catalog.current_setting('app.tenant_id', true), '')::pg_catalog.uuid END
                 AND "MembershipId"::pg_catalog.text
                     = NULLIF(pg_catalog.current_setting('app.history_membership_id', true), ''));

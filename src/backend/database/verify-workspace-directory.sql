@@ -13,23 +13,28 @@ DECLARE
     -- Exact pg_get_expr output with the fixed search path. Do not normalize whitespace inside
     -- literals or trust policy names and comments alone. Review new PostgreSQL versions on upgrade.
     tenant_key text := $expr$CASE
-    WHEN ((NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
+    WHEN ((NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.support_grant'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
     ELSE NULL::uuid
 END$expr$;
     account_key text := $expr$CASE
-    WHEN ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
+    WHEN ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.support_grant'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
     ELSE NULL::uuid
 END$expr$;
-    catalog_read text := $expr$((current_setting('transaction_read_only'::text) = 'on'::text) AND ((NULLIF(current_setting('app.platform_directory'::text, true), ''::text))::uuid IS NOT NULL) AND (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.owner_offer'::text, true), ''::text) IS NULL))$expr$;
+    catalog_read text := $expr$((current_setting('transaction_read_only'::text) = 'on'::text) AND ((NULLIF(current_setting('app.platform_directory'::text, true), ''::text))::uuid IS NOT NULL) AND (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.support_grant'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.owner_offer'::text, true), ''::text) IS NULL))$expr$;
     transfer_read text := $expr$((current_setting('transaction_read_only'::text) = 'on'::text) AND (current_setting('app.owner_offer'::text, true) = 'transfers'::text) AND (("Kind")::text = 'Transfer'::text))$expr$;
     nomination text := $expr$(current_setting('app.owner_offer'::text, true) = 'nominate'::text)$expr$;
     redemption text := $expr$(current_setting('app.owner_offer'::text, true) = ("Id")::text)$expr$;
     member_read text := '("UserId" =' || chr(10) || account_key || ')';
+    -- Read-only, no other scope, and only the workspace of one unended support grant.
+    support_scope text := $expr$(current_setting('transaction_read_only'::text) = 'on'::text) AND (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.owner_offer'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.invitation_owner'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.invitation'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.history_membership_id'::text, true), ''::text) IS NULL)$expr$;
+    support_grant text := $expr$( SELECT g."TenantId"
+   FROM auth."WorkspaceSupportGrants" g
+  WHERE ((g."Id" = (NULLIF(current_setting('app.support_grant'::text, true), ''::text))::uuid) AND (g."EndedAt" IS NULL) AND (g."ExpiresAt" > statement_timestamp())))$expr$;
     account_workspaces text := $expr$(EXISTS ( SELECT 1
    FROM auth."WorkspaceMemberships" m
   WHERE ((m."TenantId" = "Workspaces"."Id") AND (m."UserId" =
         CASE
-            WHEN ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
+            WHEN ((NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.platform_directory'::text, true), ''::text) IS NULL) AND (NULLIF(current_setting('app.support_grant'::text, true), ''::text) IS NULL)) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
             ELSE NULL::uuid
         END))))$expr$;
     invalid text;
@@ -47,13 +52,15 @@ BEGIN
        OR nullif(current_setting('app.tenant_id', true), '') IS NOT NULL
        OR nullif(current_setting('app.account_id', true), '') IS NOT NULL
        OR nullif(current_setting('app.owner_offer', true), '') IS NOT NULL
+       OR nullif(current_setting('app.support_grant', true), '') IS NOT NULL
        OR nullif(current_setting('app.directory_transaction', true), '') IS NOT NULL THEN
         RAISE EXCEPTION 'Directory verification requires an unscoped connection.';
     END IF;
 
     -- Keep schema changes from racing the catalog checks. DML can continue.
     LOCK TABLE auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
-        auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers" IN ACCESS SHARE MODE;
+        auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
+        auth."WorkspaceSupportGrants" IN ACCESS SHARE MODE;
 
     SELECT string_agg(t.name, ', ' ORDER BY t.name) INTO invalid
     FROM unnest(tables) t(name)
@@ -120,6 +127,35 @@ BEGIN
         RAISE EXCEPTION 'Missing role deletion or owner offer safeguards. Check workspace migrations.';
     END IF;
 
+    -- Support grants are a platform table read by the support policies. The lifetime, one open grant per operator
+    -- and the permanent audit receipt must hold in the schema, not only in the application.
+    IF NOT EXISTS (
+        SELECT FROM pg_class c
+        WHERE c.oid = 'auth."WorkspaceSupportGrants"'::regclass AND c.relkind = 'r' AND c.relowner <> runtime
+          AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE c.oid IN (inhparent, inhrelid))
+          AND has_table_privilege(runtime, c.oid, 'SELECT')
+          AND has_table_privilege(runtime, c.oid, 'INSERT')
+          AND has_table_privilege(runtime, c.oid, 'UPDATE')
+          AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0 OR
+              (a.grantee = runtime AND (a.is_grantable OR a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE'))))
+    ) OR EXISTS (
+        SELECT required.definition FROM (VALUES
+            ('FOREIGN KEY ("Id") REFERENCES audit."AuditEvents"("Id") ON DELETE RESTRICT'),
+            ('FOREIGN KEY ("TenantId") REFERENCES auth."Workspaces"("Id") ON DELETE RESTRICT'),
+            ($expr$CHECK (("ExpiresAt" = ("StartedAt" + '00:15:00'::interval)))$expr$)
+        ) required(definition)
+        EXCEPT
+        SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
+        WHERE k.conrelid = 'auth."WorkspaceSupportGrants"'::regclass AND k.convalidated
+    ) OR NOT EXISTS (
+        SELECT FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+        WHERE i.indrelid = 'auth."WorkspaceSupportGrants"'::regclass AND a.attname = 'OperatorUserId'
+          AND i.indisvalid AND i.indisunique AND i.indimmediate AND i.indnkeyatts = 1
+          AND pg_get_expr(i.indpred, i.indrelid) = '("EndedAt" IS NULL)'
+    ) THEN
+        RAISE EXCEPTION 'Missing or unsafe support grant safeguards. Check workspace migrations.';
+    END IF;
+
     -- Additional restrictive policies can hide existing owners from a recovery decision. Require the exact set.
     WITH tenant AS (
         SELECT name, format('(%I =%s%s)', CASE name WHEN 'Workspaces' THEN 'Id' ELSE 'TenantId' END,
@@ -139,7 +175,11 @@ BEGIN
             ('WorkspaceOwnerOffers', 'account_read', 'r', member_read, NULL),
             ('WorkspaceMemberships', 'account_read', 'r', member_read, NULL),
             ('WorkspaceMemberships', 'account_lock', 'w', member_read, 'false'),
-            ('WorkspaceMemberships', 'account_leave', 'd', '(' || member_read || ' AND (NOT "Owner"))', NULL)
+            ('WorkspaceMemberships', 'account_leave', 'd', '(' || member_read || ' AND (NOT "Owner"))', NULL),
+            ('Workspaces', 'support_diagnostics', 'r',
+                '(' || support_scope || $expr$ AND (("Status")::text <> 'Pending'::text) AND ("Id" = $expr$ || support_grant || '))', NULL),
+            ('WorkspaceMemberships', 'support_diagnostics', 'r',
+                '(' || support_scope || ' AND ("TenantId" = ' || support_grant || '))', NULL)
     ), installed AS (
         SELECT c.relname::text AS rel, p.polname::text AS policy, p.polcmd::text AS cmd,
             pg_get_expr(p.polqual, c.oid) AS using_expr, pg_get_expr(p.polwithcheck, c.oid) AS check_expr,

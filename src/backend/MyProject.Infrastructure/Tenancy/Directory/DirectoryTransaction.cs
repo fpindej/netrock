@@ -19,6 +19,7 @@ internal static class DirectoryTransaction
     private const string InvitationOwner = "app.invitation_owner";
     private const string Invitation = "app.invitation";
     private const string HistoryMembership = "app.history_membership_id";
+    private const string SupportGrant = "app.support_grant";
     private const string Transaction = "app.directory_transaction";
 
     /// <summary>List the signed-in account's memberships without workspace authority.</summary>
@@ -31,6 +32,23 @@ internal static class DirectoryTransaction
     /// <summary>Only for the live, eligible operator checked in the same read-only snapshot.</summary>
     internal static Task BindPlatformReadAsync(MyProjectDbContext db, Guid operatorId, CancellationToken ct) =>
         BindAsync(db, Platform, operatorId, ct);
+
+    /// <summary>
+    /// Expose aggregate diagnostics of the one workspace of an open support grant, and nothing else, inside a
+    /// read-only snapshot. Only for the grant's holder and session, all rechecked in the same snapshot. Excludes every
+    /// other scope, including <c>app.tenant_id</c>, so no tenant policy applies.
+    /// </summary>
+    internal static async Task BindSupportReadAsync(MyProjectDbContext db, Guid grantId, CancellationToken ct)
+    {
+        var readOnly = await db.Database.SqlQuery<bool>(
+            $"""SELECT current_setting('transaction_read_only') = 'on' AS "Value" """).SingleAsync(ct);
+        if (!readOnly)
+        {
+            throw new InvalidOperationException("Support diagnostics require a read-only transaction.");
+        }
+
+        await BindAsync(db, SupportGrant, grantId, ct);
+    }
 
     /// <summary>Bind the target of an authorized account deletion in its serializable transaction.</summary>
     internal static Task BindDeletionAsync(MyProjectDbContext db, Guid accountId, CancellationToken ct)
@@ -148,7 +166,8 @@ internal static class DirectoryTransaction
             SELECT COALESCE(current_setting({Workspace}, true) = {workspaceId.ToString("D")}
                 AND current_setting({Transaction}, true) = {transaction.TransactionId.ToString("D")}
                 AND NULLIF(current_setting({Platform}, true), '') IS NULL
-                AND NULLIF(current_setting({Account}, true), '') IS NULL, false) AS "Value"
+                AND NULLIF(current_setting({Account}, true), '') IS NULL
+                AND NULLIF(current_setting({SupportGrant}, true), '') IS NULL, false) AS "Value"
             """).SingleAsync(ct);
     }
 
@@ -173,6 +192,7 @@ internal static class DirectoryTransaction
               AND NULLIF(current_setting({InvitationOwner}, true), '') IS NULL
               AND NULLIF(current_setting({Invitation}, true), '') IS NULL
               AND NULLIF(current_setting({HistoryMembership}, true), '') IS NULL
+              AND NULLIF(current_setting({SupportGrant}, true), '') IS NULL
               AND NULLIF(current_setting({Transaction}, true), '') IS NULL
             """).SingleOrDefaultAsync(ct);
         if (!bound)

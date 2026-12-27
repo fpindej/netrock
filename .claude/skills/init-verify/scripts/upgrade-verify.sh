@@ -377,6 +377,7 @@ CHAT_VERIFY=src/backend/database/verify-assistant-workspace-policy.sql
 has_chat_policy() { git -C "$REPO" cat-file -e "$TO_SHA:$CHAT_POLICY" 2>/dev/null; }
 has_owner_offers() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceOwnerOffer.cs" 2>/dev/null; }
 has_installation() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceInstallation.cs" 2>/dev/null; }
+has_support() { grep -q WorkspaceSupportGrants "$NEW/$POLICY"; }
 has_audit() { git -C "$REPO" cat-file -e "$TO_SHA:$AUDIT_POLICY" 2>/dev/null; }
 has_invitations() { git -C "$REPO" cat-file -e "$TO_SHA:$INVITATION_POLICY" 2>/dev/null; }
 if git -C "$REPO" cat-file -e "$TO_SHA:$POLICY" 2>/dev/null; then
@@ -401,6 +402,10 @@ SQL
         if has_owner_offers; then
             query "$db" 'ALTER TABLE auth."WorkspaceOwnerOffers" OWNER TO directory_owner'
             expected_counts='6|13|13'
+        fi
+        if has_support; then
+            query "$db" 'ALTER TABLE auth."WorkspaceSupportGrants" OWNER TO directory_owner'
+            expected_counts='6|15|15'
         fi
         psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$POLICY"
         policy_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
@@ -452,6 +457,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleCl
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" TO directory_runtime;
 SQL
+            if has_support; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE ON auth."WorkspaceSupportGrants" TO directory_runtime'
+            fi
             if has_installation; then
                 query "$db" 'GRANT SELECT ON auth."WorkspaceInstallation" TO directory_runtime'
             fi

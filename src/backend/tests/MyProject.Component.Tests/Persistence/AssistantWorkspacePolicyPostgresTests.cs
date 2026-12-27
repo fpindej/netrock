@@ -319,7 +319,8 @@ public sealed class AssistantWorkspacePolicyPostgresTests
         http.Features.Set(new ValidatedSession(userId, sessionId, HashHelper.Sha256(Stamp)));
         var admission = new WorkspaceAdmission();
         admission.Bind(new WorkspaceAuthority(tenantId, "A", userId, membershipId, isOwner, 0,
-            FrozenSet<Guid>.Empty, FrozenSet<string>.Empty) { Multiple = true });
+            FrozenSet<Guid>.Empty, FrozenSet<string>.Empty)
+        { Multiple = true });
         return new AssistantWorkspacePolicyService(db, _clock, admission,
             new HttpContextAccessor { HttpContext = http }, Microsoft.Extensions.Options.Options.Create(new AssistantOptions()));
     }

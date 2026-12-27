@@ -85,7 +85,7 @@ LOCK TABLE auth."AdministrativeLocks" IN EXCLUSIVE MODE NOWAIT;
 LOCK TABLE auth."OwnershipRevocations", auth."Users", auth."Roles", auth."RoleClaims", auth."UserRoles",
     auth."UserLogins", auth."EmailTokens", auth."RefreshTokens", auth."Sessions", auth."TwoFactorChallenges", public."AssistantActionApprovals", audit."AuditEvents"
     IN SHARE ROW EXCLUSIVE MODE NOWAIT;
-LOCK TABLE auth."WorkspaceInstallation", auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
+LOCK TABLE auth."WorkspaceSupportGrants", auth."WorkspaceInstallation", auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
     auth."WorkspaceInvitations", auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies",
     auth."WorkspaceConversations", auth."WorkspaceExchanges", audit."WorkspaceAuditEvents" IN ACCESS EXCLUSIVE MODE NOWAIT;
@@ -276,7 +276,8 @@ BEGIN
         RAISE EXCEPTION 'workspace cutover: an installation record exists that this file did not write; restore the pre-cutover backup or investigate.'
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
-    IF EXISTS (SELECT 1 FROM auth."Workspaces") OR EXISTS (SELECT 1 FROM auth."WorkspaceMemberships")
+    IF EXISTS (SELECT 1 FROM auth."WorkspaceSupportGrants")
+       OR EXISTS (SELECT 1 FROM auth."Workspaces") OR EXISTS (SELECT 1 FROM auth."WorkspaceMemberships")
        OR EXISTS (SELECT 1 FROM auth."WorkspaceRoles") OR EXISTS (SELECT 1 FROM auth."WorkspaceRoleAssignments")
        OR EXISTS (SELECT 1 FROM auth."WorkspaceRolePermissions") OR EXISTS (SELECT 1 FROM auth."WorkspaceOwnerOffers")
        OR EXISTS (SELECT 1 FROM auth."WorkspaceInvitations") OR EXISTS (SELECT 1 FROM audit."WorkspaceAuditEvents") THEN

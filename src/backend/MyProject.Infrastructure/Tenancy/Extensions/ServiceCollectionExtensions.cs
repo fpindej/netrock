@@ -8,6 +8,7 @@ using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Tenancy.Invitations;
 using MyProject.Infrastructure.Tenancy.Members;
 using MyProject.Infrastructure.Tenancy.Roles;
+using MyProject.Infrastructure.Tenancy.Support;
 
 namespace MyProject.Infrastructure.Tenancy.Extensions;
 
@@ -32,6 +33,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<WorkspaceAdmission>();
             services.AddScoped<IWorkspaceSettings, WorkspaceRenameService>();
             services.AddScoped<IWorkspaceProvisioning, WorkspaceProvisioningService>();
+            services.AddScoped<IWorkspaceSupportGrants, WorkspaceSupportGrantService>();
             services.AddScoped<IWorkspaceOwnershipTransfer, WorkspaceOwnershipTransferService>();
             services.AddScoped<IWorkspaceInvitations, WorkspaceInvitationService>();
             services.AddScoped<IWorkspaceMembers, WorkspaceMemberService>();

@@ -34,6 +34,10 @@ export const AUDIT_ACTIONS: readonly string[] = [
 	'AdminCancelWorkspaceOwnerOffer',
 	'AdminSuspendWorkspace',
 	'AdminResumeWorkspace',
+	'AdminStartWorkspaceSupport',
+	'AdminExitWorkspaceSupport',
+	'AdminRevokeWorkspaceSupport',
+	'ExpireWorkspaceSupport',
 	'AdminDeleteUser',
 	'AdminVerifyEmail',
 	'AdminSendPasswordReset',
@@ -132,6 +136,14 @@ export function getAuditActionLabel(action: string): string {
 			return m.audit_action_adminSuspendWorkspace();
 		case 'AdminResumeWorkspace':
 			return m.audit_action_adminResumeWorkspace();
+		case 'AdminStartWorkspaceSupport':
+			return m.audit_action_adminStartWorkspaceSupport();
+		case 'AdminExitWorkspaceSupport':
+			return m.audit_action_adminExitWorkspaceSupport();
+		case 'AdminRevokeWorkspaceSupport':
+			return m.audit_action_adminRevokeWorkspaceSupport();
+		case 'ExpireWorkspaceSupport':
+			return m.audit_action_expireWorkspaceSupport();
 		case 'AdminDeleteUser':
 			return m.audit_action_adminDeleteUser();
 		case 'AdminVerifyEmail':

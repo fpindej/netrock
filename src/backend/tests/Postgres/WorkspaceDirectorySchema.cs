@@ -79,7 +79,7 @@ internal static class WorkspaceDirectorySchema
                 await connection.OpenAsync();
                 await using var revoke = new NpgsqlCommand(
                     $"""
-                    REVOKE DELETE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies" FROM {database.RuntimeRole};
+                    REVOKE DELETE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies", auth."WorkspaceSupportGrants" FROM {database.RuntimeRole};
                     REVOKE UPDATE, DELETE ON {AuditTable}, auth."WorkspaceExchanges" FROM {database.RuntimeRole};
                     REVOKE INSERT, UPDATE, DELETE ON auth."WorkspaceInstallation" FROM {database.RuntimeRole};
                     """, connection);

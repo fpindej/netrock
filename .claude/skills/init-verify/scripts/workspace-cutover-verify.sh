@@ -81,7 +81,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleCl
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
     auth."WorkspaceInvitations", auth."WorkspaceConversations" TO app_runtime;
-GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies" TO app_runtime;
+GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies", auth."WorkspaceSupportGrants" TO app_runtime;
 GRANT SELECT ON auth."WorkspaceInstallation" TO app_runtime;
 GRANT SELECT, INSERT ON audit."WorkspaceAuditEvents", auth."WorkspaceExchanges" TO app_runtime;
 SQL

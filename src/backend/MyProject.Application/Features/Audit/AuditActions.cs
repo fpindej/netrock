@@ -70,6 +70,27 @@ public static class AuditActions
     /// <summary>Suspended workspace resumed by a platform operator. Members, roles and offers are unchanged.</summary>
     public const string AdminResumeWorkspace = "AdminResumeWorkspace";
 
+    /// <summary>
+    /// A platform operator opened time-limited diagnostic access to a workspace. The event shares its identifier with
+    /// the grant. Metadata carries <c>tenantId</c> and the fixed <c>reason</c>.
+    /// </summary>
+    public const string AdminStartWorkspaceSupport = "AdminStartWorkspaceSupport";
+
+    /// <summary>A platform operator ended their own diagnostic access. Metadata carries <c>tenantId</c> and <c>grantId</c>.</summary>
+    public const string AdminExitWorkspaceSupport = "AdminExitWorkspaceSupport";
+
+    /// <summary>
+    /// A platform operator revoked another operator's diagnostic access. Metadata carries <c>tenantId</c> and
+    /// <c>grantId</c>.
+    /// </summary>
+    public const string AdminRevokeWorkspaceSupport = "AdminRevokeWorkspaceSupport";
+
+    /// <summary>
+    /// Diagnostic access reached its deadline and was closed, by the system or on the next change by an operator.
+    /// Metadata carries <c>tenantId</c> and <c>grantId</c>.
+    /// </summary>
+    public const string ExpireWorkspaceSupport = "ExpireWorkspaceSupport";
+
     /// <summary>Admin deleted a user account.</summary>
     public const string AdminDeleteUser = "AdminDeleteUser";
 
