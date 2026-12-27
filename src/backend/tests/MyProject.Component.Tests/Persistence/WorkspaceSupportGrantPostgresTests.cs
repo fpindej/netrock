@@ -30,7 +30,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
-    private readonly FakeTimeProvider _clock = new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+    private FakeTimeProvider _clock = new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
     private readonly Guid _operator = Guid.NewGuid();
     private readonly Guid _sessionId = Guid.NewGuid();
     private readonly Guid _otherSessionId = Guid.NewGuid();
@@ -173,9 +173,10 @@ public sealed class WorkspaceSupportGrantPostgresTests
         Assert.Equal(SupportGrantOutcome.Success, second.Outcome);
         await using var admin = Admin(database);
         var expired = await admin.Set<WorkspaceSupportGrant>().SingleAsync(g => g.Id == first.GrantId);
-        Assert.Equal((SupportGrantEndReason.Expired, (Guid?)_operator, _clock.GetUtcNow().UtcDateTime),
+        Assert.Equal((SupportGrantEndReason.Expired, (Guid?)null, _clock.GetUtcNow().UtcDateTime),
             (expired.EndReason, expired.EndedByUserId, expired.EndedAt!.Value));
         var expiry = await admin.AuditEvents.SingleAsync(e => e.Action == AuditActions.ExpireWorkspaceSupport);
+        Assert.Null(expiry.UserId);
         Assert.Equal(Json(new { tenantId = _default, grantId = first.GrantId, authorityScope = AuditAuthorityScopes.Platform }),
             Json(expiry.Metadata));
         Assert.Equal(1, await admin.Set<WorkspaceSupportGrant>().CountAsync(g => g.EndedAt == null));
@@ -397,16 +398,33 @@ public sealed class WorkspaceSupportGrantPostgresTests
     }
 
     [PostgresFact]
-    public async Task SupportScope_DatabaseDeadlineHidesExpiredRowsBeforeCleanup()
+    public async Task Runtime_CannotExtendOrReopenAGrant()
     {
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
         var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
-        await ExecuteAsync(database, $"""
+        var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE auth."WorkspaceSupportGrants"
-            SET "StartedAt" = statement_timestamp() - interval '15 minutes', "ExpiresAt" = statement_timestamp()
-            WHERE "Id" = '{grantId}'
-            """);
+            SET "StartedAt" = "StartedAt" + interval '1 hour', "ExpiresAt" = "ExpiresAt" + interval '1 hour'
+            WHERE "Id" = {grantId}
+            """));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+        Assert.Equal(SupportGrantOutcome.Success, (await Service(db).ExitAsync(grantId)).Outcome);
+        Assert.Equal(0, await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE auth."WorkspaceSupportGrants" SET "EndedAt" = NULL, "EndReason" = NULL, "EndedByUserId" = NULL
+            WHERE "Id" = {grantId}
+            """));
+        Assert.Equal(SupportGrantOutcome.Missing, (await Service(db).ReadDiagnosticsAsync(grantId)).Outcome);
+    }
+
+    [PostgresFact]
+    public async Task SupportScope_DatabaseDeadlineHidesExpiredRowsBeforeCleanup()
+    {
+        // Start on a slow application clock. The database clock must independently reject the read.
+        _clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(-16));
+        await using var database = await SeedAsync();
+        await using var db = Runtime(database);
+        var grantId = (await Service(db).StartAsync(_default, SupportGrantReason.SupportRequest)).GrantId!.Value;
 
         await using var runtime = database.CreateRuntimeDataSource();
         Assert.All((await CountAsync(runtime, readOnly: true,
@@ -432,7 +450,10 @@ public sealed class WorkspaceSupportGrantPostgresTests
             ["WorkspaceOwnerOffers"] = 0,
             ["WorkspaceInvitations"] = 0,
             ["WorkspaceAuditEvents"] = 0,
-            ["AssistantWorkspaceUsage"] = 0
+            ["AssistantWorkspaceUsage"] = 0,
+            ["AssistantWorkspacePolicies"] = 0,
+            ["WorkspaceConversations"] = 0,
+            ["WorkspaceExchanges"] = 0
         }, visible);
         Assert.Equal([_default], await VisibleWorkspacesAsync(runtime,
             $"SELECT set_config('app.support_grant', '{grantId}', true)"));
@@ -451,7 +472,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
         {
             Assert.All((await CountAsync(runtime, readOnly: true,
                 $"SELECT set_config('app.support_grant', '{grantId}', true), set_config('{competing}', true)"))
-                .Where(c => c.Key is "WorkspaceMemberships" or "WorkspaceRoles"), c => Assert.Equal(0, c.Value));
+                .Where(c => c.Key is "Workspaces" or "WorkspaceMemberships" or "WorkspaceRoles"), c => Assert.Equal(0, c.Value));
         }
         Assert.All((await CountAsync(runtime, readOnly: true,
             $"SELECT set_config('app.support_grant', '{Guid.NewGuid()}', true)")).Values, count => Assert.Equal(0, count));
@@ -558,8 +579,10 @@ public sealed class WorkspaceSupportGrantPostgresTests
         Assert.Equal(SupportGrantOutcome.Success, (await PeerService(db).RevokeAsync(grantId)).Outcome);
 
         await using var admin = Admin(database);
-        Assert.Equal(SupportGrantEndReason.Expired, (await admin.Set<WorkspaceSupportGrant>().SingleAsync()).EndReason);
-        Assert.Equal(1, await admin.AuditEvents.CountAsync(e => e.Action == AuditActions.ExpireWorkspaceSupport));
+        var expired = await admin.Set<WorkspaceSupportGrant>().SingleAsync();
+        Assert.Equal(SupportGrantEndReason.Expired, expired.EndReason);
+        Assert.Null(expired.EndedByUserId);
+        Assert.Null((await admin.AuditEvents.SingleAsync(e => e.Action == AuditActions.ExpireWorkspaceSupport)).UserId);
     }
 
     [PostgresFact]
@@ -630,6 +653,7 @@ public sealed class WorkspaceSupportGrantPostgresTests
     [InlineData("""DROP INDEX auth."IX_WorkspaceSupportGrants_OpenOperator" """)]
     [InlineData("""ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "CK_WorkspaceSupportGrant_Lifetime" """)]
     [InlineData("""ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "FK_WorkspaceSupportGrants_AuditEvents_Id" """)]
+    [InlineData("""ALTER TABLE auth."WorkspaceSupportGrants" DROP CONSTRAINT "FK_WorkspaceSupportGrants_Workspaces_TenantId" """)]
     public async Task Verifier_SupportGrantSafeguardMissing_Fails(string drift)
     {
         await using var database = await SeedAsync();
@@ -795,7 +819,8 @@ public sealed class WorkspaceSupportGrantPostgresTests
             """auth."Workspaces" """, """auth."WorkspaceMemberships" """, """auth."WorkspaceRoles" """,
             """auth."WorkspaceRoleAssignments" """, """auth."WorkspaceRolePermissions" """,
             """auth."WorkspaceOwnerOffers" """, """auth."WorkspaceInvitations" """, """audit."WorkspaceAuditEvents" """,
-            """auth."AssistantWorkspaceUsage" """
+            """auth."AssistantWorkspaceUsage" """, """auth."AssistantWorkspacePolicies" """,
+            """auth."WorkspaceConversations" """, """auth."WorkspaceExchanges" """
         ];
         await using var connection = await runtime.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();

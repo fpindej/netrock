@@ -6,7 +6,7 @@ using MyProject.Infrastructure.Tenancy.Directory;
 namespace MyProject.Infrastructure.Tenancy.Support;
 
 /// <summary>
-/// Maps support grants as a platform table without row security. The grant shares its identifier with its start
+/// Maps support grants as a platform table with a one-way close policy. The grant shares its identifier with its start
 /// audit event under a restrictive foreign key. The operator and session have no foreign keys on purpose: a cascade
 /// would delete live grants without an audit event, and a restriction would block account deletion. A deleted
 /// account or session can never pass the per-request session check, so its grant is unusable until it expires.

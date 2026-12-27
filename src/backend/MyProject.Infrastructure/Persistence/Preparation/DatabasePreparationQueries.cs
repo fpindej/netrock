@@ -33,11 +33,11 @@ internal static class DatabasePreparationQueries
         append_only AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE ((n.nspname = 'audit' AND c.relname IN ('AuditEvents', 'WorkspaceAuditEvents'))
-                   OR (n.nspname = 'auth' AND c.relname = 'WorkspaceExchanges'))
+                   OR (n.nspname = 'auth' AND c.relname IN ('WorkspaceExchanges', 'WorkspaceSupportGrants')))
               AND c.oid IN (SELECT oid FROM mapped)),
         no_delete AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'auth' AND c.relname IN ('AssistantWorkspaceUsage', 'AssistantWorkspacePolicies', 'WorkspaceSupportGrants') AND c.oid IN (SELECT oid FROM mapped)),
+            WHERE n.nspname = 'auth' AND c.relname IN ('AssistantWorkspaceUsage', 'AssistantWorkspacePolicies') AND c.oid IN (SELECT oid FROM mapped)),
         allowed_sequences AS (
             SELECT DISTINCT d.objid AS oid FROM pg_depend d
             JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
@@ -60,6 +60,9 @@ internal static class DatabasePreparationQueries
         UNION ALL
         SELECT 'a', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.oid IN (SELECT oid FROM append_only)
+        UNION ALL
+        SELECT 'e', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.oid IN (SELECT oid FROM append_only) AND n.nspname = 'auth' AND c.relname = 'WorkspaceSupportGrants'
         UNION ALL
         SELECT 'r', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.oid IN (SELECT oid FROM read_only_tables)
@@ -168,6 +171,11 @@ internal static class DatabasePreparationQueries
             FROM runtime, relations r, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) p(priv)
             WHERE r.relkind <> 'S' AND has_any_column_privilege(runtime.oid, r.oid, p.priv)
               AND NOT has_table_privilege(runtime.oid, r.oid, p.priv)
+              AND NOT (r.append_only AND r.name = 'auth."WorkspaceSupportGrants"' AND p.priv = 'UPDATE'
+                  AND NOT EXISTS (SELECT 1 FROM pg_attribute attr
+                      WHERE attr.attrelid = r.oid AND attr.attnum > 0 AND NOT attr.attisdropped
+                        AND attr.attname NOT IN ('EndedAt', 'EndedByUserId', 'EndReason')
+                        AND has_column_privilege(runtime.oid, r.oid, attr.attnum, 'UPDATE')))
             UNION ALL
             SELECT 14, format('The runtime role must not hold %s on sequence %s.', p.priv, r.name)
             FROM runtime, relations r, unnest(ARRAY['USAGE', 'SELECT', 'UPDATE']) p(priv)

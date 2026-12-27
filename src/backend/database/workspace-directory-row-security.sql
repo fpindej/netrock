@@ -20,7 +20,7 @@
 -- diagnostics under one open platform support grant, also read-only, and reaches only that grant's workspace row and
 -- memberships. It never opens roles, grants, offers, invitations, workspace audit or assistant data.
 --
--- The support policies read auth."WorkspaceSupportGrants", a platform table outside row security, so apply this file
+-- The support policies read auth."WorkspaceSupportGrants", a platform table with a one-way close policy, so apply this file
 -- after the migration that creates it.
 
 BEGIN;
@@ -29,24 +29,19 @@ SET LOCAL lock_timeout = '10s';
 
 -- Resolve and lock the complete set before checking ownership or replacing a policy. Missing tables abort here.
 LOCK TABLE auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
-    auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers" IN ACCESS EXCLUSIVE MODE;
+    auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
+    auth."WorkspaceSupportGrants" IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 DECLARE
     foreign_owned text;
     installed record;
 BEGIN
-    -- Read by the support policies. The table owner need not own it, and a policy dependency then blocks its removal.
-    IF pg_catalog.to_regclass('auth."WorkspaceSupportGrants"') IS NULL THEN
-        RAISE EXCEPTION 'Apply the migration that creates auth."WorkspaceSupportGrants" first.'
-            USING ERRCODE = 'undefined_table';
-    END IF;
-
     SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO foreign_owned
     FROM pg_catalog.pg_class c
     WHERE c.relnamespace = 'auth'::pg_catalog.regnamespace
       AND c.relname IN ('Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles', 'WorkspaceRoleAssignments',
-                        'WorkspaceRolePermissions', 'WorkspaceOwnerOffers')
+                        'WorkspaceRolePermissions', 'WorkspaceOwnerOffers', 'WorkspaceSupportGrants')
       AND c.relowner <> (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user);
     IF foreign_owned IS NOT NULL THEN
         RAISE EXCEPTION 'Run this file as the owner of every workspace directory table. Not owned by %: %.',
@@ -58,7 +53,7 @@ BEGIN
         SELECT 1 FROM pg_catalog.pg_class c
         WHERE c.relnamespace = 'auth'::pg_catalog.regnamespace
           AND c.relname IN ('Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles', 'WorkspaceRoleAssignments',
-                            'WorkspaceRolePermissions', 'WorkspaceOwnerOffers')
+                            'WorkspaceRolePermissions', 'WorkspaceOwnerOffers', 'WorkspaceSupportGrants')
           AND (c.relkind <> 'r' OR EXISTS (
               SELECT 1 FROM pg_catalog.pg_inherits i WHERE c.oid IN (i.inhparent, i.inhrelid)))
     ) THEN
@@ -73,10 +68,12 @@ BEGIN
         JOIN pg_catalog.pg_class c ON c.oid = p.polrelid
         WHERE c.relnamespace = 'auth'::pg_catalog.regnamespace
           AND c.relname IN ('Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles', 'WorkspaceRoleAssignments',
-                            'WorkspaceRolePermissions', 'WorkspaceOwnerOffers')
+                            'WorkspaceRolePermissions', 'WorkspaceOwnerOffers', 'WorkspaceSupportGrants')
         ORDER BY c.relname, p.polname
     LOOP
         IF (installed.relname::text, installed.polname::text) IN (
+            ('WorkspaceSupportGrants', 'support_read'), ('WorkspaceSupportGrants', 'support_start'),
+            ('WorkspaceSupportGrants', 'support_end'),
             ('Workspaces', 'platform_catalog'), ('WorkspaceOwnerOffers', 'platform_catalog'),
             ('Workspaces', 'tenant_scope'), ('Workspaces', 'account_member'),
             ('WorkspaceMemberships', 'tenant_scope'), ('WorkspaceMemberships', 'account_read'),
@@ -97,6 +94,17 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- The runtime can change only the three end fields. It may close an open grant exactly once.
+ALTER TABLE auth."WorkspaceSupportGrants" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth."WorkspaceSupportGrants" FORCE ROW LEVEL SECURITY;
+CREATE POLICY support_read ON auth."WorkspaceSupportGrants" FOR SELECT USING (true);
+CREATE POLICY support_start ON auth."WorkspaceSupportGrants" FOR INSERT WITH CHECK ("EndedAt" IS NULL);
+CREATE POLICY support_end ON auth."WorkspaceSupportGrants" FOR UPDATE
+    USING ("EndedAt" IS NULL) WITH CHECK ("EndedAt" IS NOT NULL AND "EndReason" IS NOT NULL);
+COMMENT ON POLICY support_read ON auth."WorkspaceSupportGrants" IS 'workspace-directory-row-security v1';
+COMMENT ON POLICY support_start ON auth."WorkspaceSupportGrants" IS 'workspace-directory-row-security v1';
+COMMENT ON POLICY support_end ON auth."WorkspaceSupportGrants" IS 'workspace-directory-row-security v1';
 
 -- Membership policies never read Workspaces, so the one-way EXISTS in account_member cannot recurse. The CASE
 -- guards keep a cast from running when the other setting is present.

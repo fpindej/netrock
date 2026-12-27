@@ -86,7 +86,7 @@ internal sealed class WorkspaceSupportGrantService(
                     expiryEvents[expired.Id] = eventId;
                 }
 
-                if (!await EndAsync(expired, SupportGrantEndReason.Expired, caller.UserId, eventId, now, ct))
+                if (!await EndAsync(expired, SupportGrantEndReason.Expired, endedBy: null, eventId, now, ct))
                 {
                     return new SupportGrantResult(SupportGrantOutcome.Conflict);
                 }
@@ -316,7 +316,7 @@ internal sealed class WorkspaceSupportGrantService(
             var reason = grant.ExpiresAt <= now ? SupportGrantEndReason.Expired
                 : decision == Decision.Exit ? SupportGrantEndReason.Exited
                 : SupportGrantEndReason.Revoked;
-            return await EndAsync(grant, reason, caller.UserId, eventId, now, ct)
+            return await EndAsync(grant, reason, reason == SupportGrantEndReason.Expired ? null : caller.UserId, eventId, now, ct)
                 ? new SupportGrantResult(SupportGrantOutcome.Success, grant.Id, grant.TenantId, grant.ExpiresAt)
                 : new SupportGrantResult(SupportGrantOutcome.Missing);
         }, cancellationToken);

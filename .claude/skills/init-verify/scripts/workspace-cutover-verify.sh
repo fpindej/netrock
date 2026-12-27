@@ -81,7 +81,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Users", auth."Roles", auth."RoleCl
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
     auth."WorkspaceInvitations", auth."WorkspaceConversations" TO app_runtime;
-GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies", auth."WorkspaceSupportGrants" TO app_runtime;
+GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies" TO app_runtime;
+GRANT SELECT, INSERT, UPDATE ("EndedAt", "EndReason", "EndedByUserId") ON auth."WorkspaceSupportGrants" TO app_runtime;
 GRANT SELECT ON auth."WorkspaceInstallation" TO app_runtime;
 GRANT SELECT, INSERT ON audit."WorkspaceAuditEvents", auth."WorkspaceExchanges" TO app_runtime;
 SQL
@@ -97,17 +98,17 @@ legacy_startup() {
     docker exec -i "$CONTAINER" psql -X -q -At -U app_runtime -d "$1" -c 'SELECT NOT EXISTS (SELECT FROM auth."WorkspaceInstallation")'
 }
 FORCED="SELECT count(*) FROM pg_class WHERE relrowsecurity AND relforcerowsecurity AND oid IN (
-    'auth.\"WorkspaceConversations\"'::regclass, 'auth.\"WorkspaceExchanges\"'::regclass,
+    'auth.\"WorkspaceSupportGrants\"'::regclass, 'auth.\"WorkspaceConversations\"'::regclass, 'auth.\"WorkspaceExchanges\"'::regclass,
     'auth.\"AssistantWorkspacePolicies\"'::regclass, 'auth.\"AssistantWorkspaceUsage\"'::regclass, 'auth.\"Workspaces\"'::regclass, 'auth.\"WorkspaceMemberships\"'::regclass, 'auth.\"WorkspaceRoles\"'::regclass,
     'auth.\"WorkspaceRoleAssignments\"'::regclass, 'auth.\"WorkspaceRolePermissions\"'::regclass,
     'auth.\"WorkspaceOwnerOffers\"'::regclass, 'auth.\"WorkspaceInvitations\"'::regclass, 'audit.\"WorkspaceAuditEvents\"'::regclass)"
 POLICIES="SELECT md5(string_agg(format('%s %s %s %s %s', polrelid::regclass, polname, polcmd,
     pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)), E'\\n' ORDER BY polrelid::regclass::text, polname)) FROM pg_policy"
 runtime_verify base
-[ "$(q base "$FORCED")" = 12 ] || fail 'base: expected twelve forced tables'
+[ "$(q base "$FORCED")" = 13 ] || fail 'base: expected thirteen forced tables'
 BASE_POLICIES=$(q base "$POLICIES")
 [ "$(legacy_startup base)" = t ] || fail 'base: the legacy startup check must pass before the cutover'
-echo 'ok: owner app_owner, twelve forced tables, runtime verification passes, legacy startup check passes'
+echo 'ok: owner app_owner, thirteen forced tables, runtime verification passes, legacy startup check passes'
 
 # cutover <db> [psql args...]: as $RUN_AS. Output in $WORK/out, exit code in $RC.
 cutover() {
@@ -129,7 +130,7 @@ rejects() {
     [ "$RC" != 0 ] || { cat "$WORK/out" >&2; fail "$label: accepted"; }
     grep -qF -- "$expect" "$WORK/out" || { cat "$WORK/out" >&2; fail "$label: expected '$expect'"; }
     [ "$(fingerprint "$DB")" = "$before" ] || fail "$label: database changed"
-    [ "$(q "$DB" "$FORCED")" = 12 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail "$label: row security changed"
+    [ "$(q "$DB" "$FORCED")" = 13 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail "$label: row security changed"
     echo "ok: rejects $label (exit $RC, unchanged, still forced)"
 }
 changed() { { diff <(echo "$1") <(echo "$2") || true; } | sed -n 's/^> //p' | cut -d' ' -f1 | paste -sd' ' -; }
@@ -153,7 +154,7 @@ for line in "account *| ${U}201 *| operator" "account *| ${U}206 *| excluded_unv
     grep -q -- "$line" "$WORK/plan" || { cat "$WORK/plan" >&2; fail "plan lacks: $line"; }
 done
 [ "$(fingerprint "$DB")" = "$BEFORE" ] || fail 'dry run changed the database'
-[ "$(q "$DB" "$FORCED")" = 12 ] || fail 'dry run left row security unforced'
+[ "$(q "$DB" "$FORCED")" = 13 ] || fail 'dry run left row security unforced'
 echo 'ok: inventory and full dry run plan the cutover, list treatments, copied and dropped grants, change nothing'
 
 step 'Refusals'
@@ -291,7 +292,7 @@ OFFER=$(q "$DB" "SELECT o.\"Id\" FROM auth.\"WorkspaceOwnerOffers\" o JOIN audit
 [ -n "$OFFER" ] || fail 'FirstOwner offer with its matching platform receipt'
 [ "$(q "$DB" "SELECT count(*) FROM auth.\"Sessions\" WHERE \"RevokedAt\" IS NULL AND \"ExpiresAt\" > now()")$(q "$DB" "SELECT count(*) FROM auth.\"RefreshTokens\" WHERE NOT \"Invalidated\" AND \"ExpiredAt\" > now()")$(q "$DB" "SELECT count(*) FROM auth.\"TwoFactorChallenges\" WHERE NOT \"Used\" AND \"ExpiresAt\" > now()")$(q "$DB" "SELECT string_agg(\"Id\"::text, ',') FROM auth.\"Users\" WHERE \"SecurityStamp\" LIKE 'SECSTAMP%'")" = "000${U}206" ] ||
     fail 'live credentials remain, or a stamp other than that of the invited account without credentials was kept'
-[ "$(q "$DB" "$FORCED")" = 12 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail 'row security changed by apply'
+[ "$(q "$DB" "$FORCED")" = 13 ] && [ "$(q "$DB" "$POLICIES")" = "$BASE_POLICIES" ] || fail 'row security changed by apply'
 echo 'ok: one Pending workspace, single installation, 7 non-owner memberships (unverified account and operator excluded), 2 roles at rank 0 with allowlisted grants, 3 assignments, offer and receipt, credentials revoked, the credential-less invited account keeps its stamp and link, data retained'
 
 step 'Runtime view after apply'
@@ -319,7 +320,7 @@ cutover "$DB" "${DECIDE[@]}" -v inventory="$INV"
 cutover "$DB" "${DECIDE[@]}" -v inventory="$INV" -v apply=on
 { [ "$RC" = 0 ] && grep -q 'outcome *| already_cut_over' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'repeat apply'; }
 [ "$(fingerprint "$DB")" = "$AFTER" ] || fail 'clean repeat changed the database'
-[ "$(q "$DB" "$FORCED")" = 12 ] || fail 'clean repeat left row security unforced'
+[ "$(q "$DB" "$FORCED")" = 13 ] || fail 'clean repeat left row security unforced'
 echo 'ok: clean repeat reports already_cut_over and changes nothing'
 
 step 'A nominee with an earlier, lifted incident is bound to that receipt'

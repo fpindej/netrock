@@ -135,9 +135,17 @@ BEGIN
           AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE c.oid IN (inhparent, inhrelid))
           AND has_table_privilege(runtime, c.oid, 'SELECT')
           AND has_table_privilege(runtime, c.oid, 'INSERT')
-          AND has_table_privilege(runtime, c.oid, 'UPDATE')
+          AND c.relowner = (SELECT relowner FROM pg_class WHERE oid = 'auth."Workspaces"'::regclass)
+          AND c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid)
           AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0 OR
-              (a.grantee = runtime AND (a.is_grantable OR a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE'))))
+              (a.grantee = runtime AND (a.is_grantable OR a.privilege_type NOT IN ('SELECT', 'INSERT'))))
+          AND NOT EXISTS (SELECT 1 FROM pg_attribute attr CROSS JOIN LATERAL aclexplode(attr.attacl) a
+              WHERE attr.attrelid = c.oid AND (a.grantee = 0 OR
+                  (a.grantee = runtime AND (a.is_grantable OR a.privilege_type <> 'UPDATE'))))
+          AND ARRAY(SELECT attr.attname::text FROM pg_attribute attr
+                    WHERE attr.attrelid = c.oid AND attr.attnum > 0 AND NOT attr.attisdropped
+                      AND has_column_privilege(runtime, c.oid, attr.attnum, 'UPDATE')
+                    ORDER BY attr.attname COLLATE "C") = ARRAY['EndReason', 'EndedAt', 'EndedByUserId']
     ) OR EXISTS (
         SELECT required.definition FROM (VALUES
             ('FOREIGN KEY ("Id") REFERENCES audit."AuditEvents"("Id") ON DELETE RESTRICT'),
@@ -168,6 +176,10 @@ BEGIN
             '(' || predicate || ' AND ' || nomination || ')'
         FROM tenant WHERE name = 'WorkspaceOwnerOffers'
         UNION ALL VALUES
+            ('WorkspaceSupportGrants', 'support_read', 'r', 'true', NULL),
+            ('WorkspaceSupportGrants', 'support_start', 'a', NULL, '("EndedAt" IS NULL)'),
+            ('WorkspaceSupportGrants', 'support_end', 'w', '("EndedAt" IS NULL)',
+                '(("EndedAt" IS NOT NULL) AND ("EndReason" IS NOT NULL))'),
             ('Workspaces', 'platform_catalog', 'r', catalog_read, NULL),
             ('WorkspaceOwnerOffers', 'platform_catalog', 'r',
                 left(catalog_read, -1) || ' AND (("Kind")::text <> ''Transfer''::text))', NULL),
@@ -185,7 +197,7 @@ BEGIN
             pg_get_expr(p.polqual, c.oid) AS using_expr, pg_get_expr(p.polwithcheck, c.oid) AS check_expr,
             p.polpermissive, p.polroles AS roles, obj_description(p.oid, 'pg_policy') AS marker
         FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
-        WHERE c.relnamespace = 'auth'::regnamespace AND c.relname = ANY (tables)
+        WHERE c.relnamespace = 'auth'::regnamespace AND c.relname = ANY (array_append(tables, 'WorkspaceSupportGrants'))
     )
     SELECT string_agg(rel || '.' || policy, ', ' ORDER BY rel, policy) INTO invalid
     FROM expected e FULL JOIN installed i USING (rel, policy)

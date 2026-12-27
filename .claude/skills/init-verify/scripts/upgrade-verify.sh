@@ -405,7 +405,7 @@ SQL
         fi
         if has_support; then
             query "$db" 'ALTER TABLE auth."WorkspaceSupportGrants" OWNER TO directory_owner'
-            expected_counts='6|15|15'
+            expected_counts='7|18|18'
         fi
         psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$POLICY"
         policy_counts=$(query "$db" "SELECT count(DISTINCT c.oid), count(p.oid),
@@ -458,7 +458,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMember
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" TO directory_runtime;
 SQL
             if has_support; then
-                query "$db" 'GRANT SELECT, INSERT, UPDATE ON auth."WorkspaceSupportGrants" TO directory_runtime'
+                query "$db" 'GRANT SELECT, INSERT, UPDATE ("EndedAt", "EndReason", "EndedByUserId") ON auth."WorkspaceSupportGrants" TO directory_runtime'
             fi
             if has_installation; then
                 query "$db" 'GRANT SELECT ON auth."WorkspaceInstallation" TO directory_runtime'

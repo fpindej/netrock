@@ -168,7 +168,7 @@ internal sealed partial class DatabasePreparationService(
 
         var runtime = (string)(await ScalarAsync(connection, "SELECT quote_ident(@runtime)", cancellationToken,
             new NpgsqlParameter("runtime", scope.RuntimeRole)))!;
-        var targets = new Dictionary<string, List<string>> { ["n"] = [], ["t"] = [], ["s"] = [], ["r"] = [], ["a"] = [], ["c"] = [] };
+        var targets = new Dictionary<string, List<string>> { ["n"] = [], ["t"] = [], ["s"] = [], ["r"] = [], ["a"] = [], ["c"] = [], ["e"] = [] };
         await using (var command = scope.Command(connection, DatabasePreparationQueries.GrantTargets, transaction))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
@@ -184,6 +184,7 @@ internal sealed partial class DatabasePreparationService(
         AppendGrant(grants, "SELECT, INSERT, UPDATE, DELETE ON TABLE", targets["t"], runtime);
         AppendGrant(grants, "SELECT, INSERT, UPDATE ON TABLE", targets["c"], runtime);
         AppendGrant(grants, "SELECT, INSERT ON TABLE", targets["a"], runtime);
+        AppendGrant(grants, """UPDATE ("EndedAt", "EndReason", "EndedByUserId") ON TABLE""", targets["e"], runtime);
         AppendGrant(grants, "SELECT ON TABLE", targets["r"], runtime);
         AppendGrant(grants, "USAGE, SELECT ON SEQUENCE", targets["s"], runtime);
         if (grants.Length > 0)

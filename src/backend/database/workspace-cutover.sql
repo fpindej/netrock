@@ -125,7 +125,7 @@ $$;
 
 -- The workspace tables under forced row security.
 CREATE FUNCTION pg_temp.cutover_secured() RETURNS regclass[] LANGUAGE sql STABLE AS $$
-    SELECT ARRAY['auth."Workspaces"'::regclass, 'auth."WorkspaceMemberships"'::regclass,
+    SELECT ARRAY['auth."WorkspaceSupportGrants"'::regclass, 'auth."Workspaces"'::regclass, 'auth."WorkspaceMemberships"'::regclass,
         'auth."WorkspaceRoles"'::regclass, 'auth."WorkspaceRoleAssignments"'::regclass,
         'auth."WorkspaceRolePermissions"'::regclass, 'auth."WorkspaceOwnerOffers"'::regclass,
         'auth."WorkspaceInvitations"'::regclass, 'auth."AssistantWorkspaceUsage"'::regclass,
