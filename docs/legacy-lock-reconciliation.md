@@ -21,7 +21,7 @@ In v2.6.3, automatic sign-in throttling and administrative locks share the same 
 
 2. Fill in the `decision` column of every row with exactly `administrative` or `temporary`. Look each account up by its ID. Leave `user_id` and `lockout_end` unchanged so the script can detect stale decisions.
     - Use `administrative` when an administrator locked this login. The script records the lock with a fresh receipt. Only valid while `LockoutEnabled` is true for the account.
-    - Use `temporary` for confirmed automatic throttling. If lockout is disabled, verify that the timestamp is inactive and no administrative lock is intended before using `temporary`. Both cases leave the account settings unchanged.
+    - Use `temporary` only for an inactive timestamp on a login with lockout disabled after confirming no administrative lock is intended. If an automatic throttle is still effective, wait for expiry, export again and review the new file. Do not recategorize a throttle to get past the check.
 
     The worklist lists every login whose lockout end is now or later, including accounts with lockout disabled. Stop if the cause is uncertain. Store `decisions.csv` with the restricted maintenance record and keep it out of version control.
 
@@ -46,6 +46,7 @@ Both scripts stop if row security would filter the results. Reconciliation runs 
 | Rejected | Why |
 |---|---|
 | Empty, unknown or misspelled decision, unparsable ID or time, wrong header | Incomplete or invalid input |
+| `temporary` on a login with lockout enabled | Wait for the throttle to expire and export again. A mislabeled administrative lock could otherwise count as a usable replacement operator. |
 | Two rows for one login | Duplicate decision |
 | A locked login without a row | Incomplete decision set |
 | Unknown account, different lockout end, or a lock that has expired | Regenerate the worklist and review the stale decision again |

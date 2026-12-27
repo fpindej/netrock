@@ -28,6 +28,8 @@ These are breaking changes for the coordinated tenant release. Today the unversi
 
 `ValidateSessionAsync` checks the current database stamp and an unrevoked, unexpired session belonging to the account on every authenticated request. Pre-upgrade tokens without this binding require fresh authentication. At workspace cutover invalidate all earlier refresh families, rotate credentials and verify current platform and workspace grants separately. A revoked operator must never elevate from old claims.
 
+Account changes now return HTTP 409 if any individual database lock wait reaches five seconds before the first commit attempt. Self-deletion returns `user_delete_busy`. Administrative deletion, lock, unlock and both forms of role removal return `admin_account_change_busy`. These conflicts roll back the attempt. Show the localized message and let the caller retry. A lost commit response requires separate verification and never qualifies for this conflict.
+
 Tenant `users.manage` and `users.manage_2fa` must cease authorizing global actions. Close the old routes before granting tenant administration. Never silently reinterpret a delete as removal.
 
 | Current admin operation | After cutover |

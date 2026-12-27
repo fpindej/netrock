@@ -11,7 +11,8 @@
 --
 -- Input: CSV with the header user_id,lockout_end,decision and one row for every login locked now. decision is
 -- exactly administrative or temporary; user_id and lockout_end must match the account as observed. administrative
--- imports a lock with a fresh receipt; temporary records nothing and leaves the throttle to expire. Pass -v revoke_sessions=on
+-- imports a lock with a fresh receipt. Wait out all active throttles before export. Only an inactive timestamp
+-- on a lockout-disabled login can remain temporary at cutover. Pass -v revoke_sessions=on
 -- to invalidate live credentials atomically with the import. Otherwise live credentials stop the run.
 --
 -- Everything runs in one transaction that rolls back unless every check passes and apply is on. The checks: no other
@@ -180,6 +181,17 @@ BEGIN
     ELSE
         RAISE EXCEPTION 'legacy lock reconciliation: auth."AdministrativeLocks" holds % row(s), % matching this file''s receipts for % administrative decision(s).',
             existing, matched, admin_count USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+
+    -- A long administrative lock mislabeled temporary would leave an unusable account
+    -- eligible as a replacement operator. Require actual expiry instead of inferring intent
+    -- from an installation-specific throttle interval. This also covers future promotions.
+    SELECT string_agg(p.user_id::text, ', ' ORDER BY p.user_id) INTO bad
+    FROM legacy_lock_plan p JOIN auth."Users" u ON u."Id" = p.user_id
+    WHERE p.decision = 'temporary' AND u."LockoutEnabled";
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'legacy lock reconciliation: effective temporary lockout for %. Wait for expiry and export again.', bad
+            USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
     IF current_setting('legacy_lock.revoke_sessions') = 'on' THEN

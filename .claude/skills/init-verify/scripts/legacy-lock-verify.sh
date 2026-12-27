@@ -102,10 +102,10 @@ step 'Base: upgraded schema, fixture, test accounts, sessions invalidated'
 q postgres 'CREATE DATABASE base' >/dev/null
 setup base -f - <"$SCHEMA" >/dev/null
 setup base -f - <"$HERE/upgrade-fixture.sql"
-# 210 throttled until tomorrow (microseconds), 211 lock already expired, 212 locked with lockout disabled.
+# 210 and 212 have inactive timestamps (lockout disabled), 211 has an expired lock.
 setup base <<'SQL'
 INSERT INTO auth."Users" ("Id", "UserName", "NormalizedUserName", "Email", "NormalizedEmail", "EmailConfirmed", "PasswordHash", "SecurityStamp", "ConcurrencyStamp", "HasAvatar", "CreatedAt", "PhoneNumberConfirmed", "TwoFactorEnabled", "LockoutEnd", "LockoutEnabled", "AccessFailedCount") VALUES
-    ('00000000-0000-4000-8000-000000000210', 'throttled@example.test', 'THROTTLED@EXAMPLE.TEST', 'throttled@example.test', 'THROTTLED@EXAMPLE.TEST', TRUE, 'synthetic-hash-10', 'SECSTAMP10', 'stamp-u10', FALSE, '2025-10-01 00:00:00+00', FALSE, FALSE, date_trunc('second', now()) + interval '1 day 0.123456 second', TRUE, 5),
+    ('00000000-0000-4000-8000-000000000210', 'throttled@example.test', 'THROTTLED@EXAMPLE.TEST', 'throttled@example.test', 'THROTTLED@EXAMPLE.TEST', TRUE, 'synthetic-hash-10', 'SECSTAMP10', 'stamp-u10', FALSE, '2025-10-01 00:00:00+00', FALSE, FALSE, date_trunc('second', now()) + interval '1 day 0.123456 second', FALSE, 5),
     ('00000000-0000-4000-8000-000000000211', 'expired@example.test', 'EXPIRED@EXAMPLE.TEST', 'expired@example.test', 'EXPIRED@EXAMPLE.TEST', TRUE, 'synthetic-hash-11', 'SECSTAMP11', 'stamp-u11', FALSE, '2025-10-01 00:00:00+00', FALSE, FALSE, '2025-01-01 00:00:00.5+00', TRUE, 5),
     ('00000000-0000-4000-8000-000000000212', 'disabled@example.test', 'DISABLED@EXAMPLE.TEST', 'disabled@example.test', 'DISABLED@EXAMPLE.TEST', TRUE, 'synthetic-hash-12', 'SECSTAMP12', 'stamp-u12', FALSE, '2025-10-01 00:00:00+00', FALSE, FALSE, '9999-12-31 23:59:59+00', FALSE, 0);
 UPDATE auth."RefreshTokens" SET "Invalidated" = TRUE;
@@ -173,6 +173,8 @@ reconcile "$DB" "$D/empty.csv" -v apply=on
 [ "$RC" = 0 ] && grep -q 'applied' "$WORK/out" && [ "$(fingerprint "$DB")" = "$BEFORE_EMPTY" ] ||
     { cat "$WORK/out" >&2; fail 'empty worklist'; }
 fresh
+setup "$DB" -c "UPDATE auth.\"Users\" SET \"LockoutEnabled\" = true WHERE \"Id\" = '${U}210'"
+rejects 'effective throttle must expire before cutover' "$D/valid.csv" 'effective temporary lockout' -v apply=on
 sed "s/^\\(${U}210,.*\\),temporary\$/\\1,administrative/" "$D/valid.csv" >"$D/two.csv"
 reconcile "$DB" "$D/two.csv" -v apply=on
 [ "$RC" = 0 ] || { cat "$WORK/out" >&2; fail 'two administrative decisions'; }
@@ -295,7 +297,7 @@ setup "$DB" -c "UPDATE auth.\"Users\" SET \"LockoutEnd\" = '9999-12-31 23:59:59+
 { cat "$D/valid.csv"; echo "${U}201,9999-12-31 23:59:59+00,administrative"; } >"$D/operator.csv"
 rejects 'locking the last eligible operator' "$D/operator.csv" 'would leave no eligible platform operator'
 sed 's/^\(.*201,.*\),administrative$/\1,temporary/' "$D/operator.csv" >"$D/operator-temp.csv"
-rejects 'sole operator still throttled' "$D/operator-temp.csv" 'would leave no eligible platform operator' -v apply=on
+rejects 'sole operator still throttled' "$D/operator-temp.csv" 'effective temporary lockout' -v apply=on
 setup "$DB" -c "UPDATE auth.\"Users\" SET \"EmailConfirmed\" = TRUE, \"InvitedAt\" = now() WHERE \"Id\" = '${U}204'"
 rejects 'invited operator cannot replace last eligible operator' "$D/operator.csv" 'would leave no eligible platform operator'
 setup "$DB" -c "UPDATE auth.\"Users\" SET \"InvitedAt\" = NULL WHERE \"Id\" = '${U}204'" \
@@ -305,6 +307,7 @@ rejects 'tenant wildcard cannot replace last eligible operator' "$D/operator.csv
 fresh
 setup "$DB" -c "UPDATE auth.\"Users\" SET \"LockoutEnd\" = '9999-12-31 23:59:59+00' WHERE \"Id\" = '${U}201'" \
     -c "INSERT INTO auth.\"UserRoles\" VALUES ('${U}204', '${U}101')"
+rejects 'second operator does not excuse a hidden long lock' "$D/operator-temp.csv" 'effective temporary lockout' -v apply=on
 reconcile "$DB" "$D/operator.csv" -v apply=on
 [ "$RC" = 0 ] || { cat "$WORK/out" >&2; fail 'locking one of two eligible operators'; }
 echo 'ok: locking one of two eligible operators is accepted'
