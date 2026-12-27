@@ -122,7 +122,7 @@ Generate and review the additive migration in your initialized application, subs
 dotnet ef migrations add AddWorkspaceDirectory --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
 ```
 
-This creates five empty tables in the `auth` schema for workspaces, memberships, roles, assignments and permissions. Leave them empty. This step neither changes existing access nor enables additional workspaces. Fresh installations include these tables in the initial migration.
+This creates five empty tables in the `auth` schema for workspaces, memberships, roles, assignments and permissions. It also creates `audit."WorkspaceAuditEvents"` for append-only workspace receipts. Existing projects that already applied the directory migration need a migration for this new audit table before running preparation. Leave them empty. This step neither changes existing access nor enables additional workspaces. Fresh installations include these tables in the initial migration.
 
 </details>
 

@@ -68,6 +68,8 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `HealthCheckExtensions.cs` (paths) | `src/frontend/src/routes/api/health/+server.ts`, `HealthProbe/Program.cs` and the trace filter in `MyProject.ServiceDefaults/Extensions.cs` (literal paths) |
 | PostgreSQL test fixture paths (`src/backend/tests/Postgres/`, `MyProject.Component.Tests/Fixtures/*Postgres*.cs`, `src/backend/database/workspace-directory-row-security.sql`) | Path globs: the `init` filter in `.github/workflows/init-scripts.yml` and the `Compile Include` and artifact `None Include` links in the component and API test `.csproj` files |
 | `workspace-directory-row-security.sql` (policy names, tables or version) | Its version line and policy comments, the managed policy list, the runtime contract in `verify-workspace-directory.sql`, the expected version and policy counts and owner setup in `upgrade-verify.sh`, `WorkspaceDirectorySchema.Tables` and `docs/tenant-isolation-tests.md` (Directory policies) |
+| `workspace-audit-row-security.sql` | `verify-workspace-audit.sql`, the embedded resource names, `WorkspaceDirectorySchema`, append-only grants in `DatabasePreparationQueries`, policy counts in `upgrade-verify.sh` and `docs/tenant-isolation-tests.md` |
+| Owner preparation or migrations | AppHost run and publish connections, `RuntimeDatabaseVerifier`, `docs/before-you-ship.md` and `upgrade-verify.sh`. Forced row security makes unscoped owner data migrations fail. |
 | `CorsOptions` (allowed origins) | `ALLOWED_ORIGINS` for the frontend proxy: a separate list with the same purpose |
 
 ## Frontend only, not type-checked
