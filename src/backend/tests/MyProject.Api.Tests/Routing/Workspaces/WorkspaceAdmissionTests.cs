@@ -33,6 +33,44 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     }
 
     [Fact]
+    public async Task Authority_SameSessionAndDuplicateNames_ReturnOnlyTheSelectedMembership()
+    {
+        var a = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View,
+            AppPermissions.Assistant.Use, AppPermissions.Users.Manage, _factory.InertStoredGrant);
+        var b = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Roles.View);
+        var account = await _factory.CreateAccountAsync(operatorRole: true);
+        var ma = await _factory.JoinAsync(a.TenantId, account.UserId, a.RoleId);
+        var mb = await _factory.JoinAsync(b.TenantId, account.UserId);
+        using var client = Client(account.Token);
+        var tabs = await Task.WhenAll(client.GetAsync(Authority(a.TenantId)), client.GetAsync(Authority(b.TenantId)));
+        using var first = tabs[0];
+        using var second = tabs[1];
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.True(first.Headers.CacheControl?.NoStore);
+        Assert.True(second.Headers.CacheControl?.NoStore);
+        var one = Assert.IsType<WorkspaceAccess>(await first.Content.ReadFromJsonAsync<WorkspaceAccess>());
+        var two = Assert.IsType<WorkspaceAccess>(await second.Content.ReadFromJsonAsync<WorkspaceAccess>());
+        Assert.Equal((a.TenantId, "Workspace", ma, false), (one.TenantId, one.Name, one.MembershipId, one.IsOwner));
+        Assert.Equal((b.TenantId, "Workspace", mb, false), (two.TenantId, two.Name, two.MembershipId, two.IsOwner));
+        Assert.Equal([AppPermissions.Assistant.Use, AppPermissions.Roles.View], one.Permissions);
+        Assert.Empty(two.Permissions);
+
+        await _factory.WriteAsync(db => db.Remove(db.Set<WorkspaceRoleAssignment>().Single(r => r.MembershipId == ma)));
+        var refreshed = await client.GetFromJsonAsync<WorkspaceAccess>(Authority(a.TenantId));
+        Assert.Empty(Assert.IsType<WorkspaceAccess>(refreshed).Permissions);
+        await _factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == ma).IsSuspended = true);
+        var unknown = await NotFoundShapeAsync(client, "/unknown-resource");
+        Assert.Equal(unknown, await NotFoundShapeAsync(client, Authority(a.TenantId)));
+        Assert.Equal(unknown, await NotFoundShapeAsync(client, Authority(Guid.NewGuid())));
+        using var conflict = await client.GetAsync(Authority(b.TenantId) + $"?tenantId={a.TenantId}");
+        Assert.Equal(HttpStatusCode.BadRequest, conflict.StatusCode);
+        Assert.Equal(mb, (await client.GetFromJsonAsync<WorkspaceAccess>(Authority(b.TenantId)))?.MembershipId);
+    }
+
+    private static string Authority(Guid id) => $"/api/v1/t/{id:D}/authority";
+
+    [Fact]
     public async Task LiveSession_SurvivesSignInThrottleButNotAnAdministrativeLock()
     {
         var workspace = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
@@ -101,6 +139,7 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
         using var client = Client(member.Token);
         var unknown = await NotFoundShapeAsync(client, "/unknown-resource");
         Assert.Equal(unknown, await NotFoundShapeAsync(client, Probe(a.TenantId, "roles")));
+        Assert.Equal(unknown, await NotFoundShapeAsync(client, Authority(a.TenantId)));
         Assert.Equal(b.TenantId, (await ProbeAsync(member.Token, b.TenantId)).TenantId);
         await _factory.WriteAsync(db =>
         {

@@ -66,7 +66,9 @@ A classification grants no permission. Authentication runs first. An unauthentic
 
 ### Workspace admission
 
-No production route selects a workspace yet. The admission path is in place and tested with test-only actions. The `workspaceId` constraint accepts only a nonempty UUID in canonical lowercase hyphenated form. Send lowercase IDs even on clients whose UUID formatter defaults to uppercase. Startup checks reserve selector names on MVC parameters and top-level input properties. Always take the workspace from `ITenantContext`. Never use a request payload or a global account administration service to establish workspace authority.
+`GET /api/v1/t/{tenantId}/authority` returns the current member’s workspace name, tenant ID, membership ID, approved ownership flag and effective workspace permissions. It reads them from the admission query and sends `Cache-Control: no-store`. Use the IDs to distinguish duplicate names and separate memberships across a leave and rejoin. Never persist these grants as credentials. The read does not change the session or select a workspace for other tabs.
+
+The `workspaceId` constraint accepts only a nonempty UUID in canonical lowercase hyphenated form. Send lowercase IDs even on clients whose UUID formatter defaults to uppercase. Startup checks reserve selector names on MVC parameters and top-level input properties. Always take the workspace from `ITenantContext`. Never use a request payload or a global account administration service to establish workspace authority.
 
 After authentication, the request scope middleware passes anonymous requests to the normal challenge. It returns 400 when the query has a `tenantId` or `workspaceId` key, or the request has an `X-Tenant-Id` or `X-Workspace-Id` header. Otherwise it reads the active membership for the route's workspace and the authenticated account. Missing, pending, suspended or [frozen workspaces](tenant-boundaries.md) and missing, suspended or revoked memberships return the same 404 body as an unknown route. An admitted member enters the `Tenant` scope once, and the request keeps that member's current authority privately. The grants never reach claims.
 
@@ -81,7 +83,7 @@ The rules that hold across these pieces are in [Security: Multitenancy seam](sec
 | Capability | Where | What it does today |
 |---|---|---|
 | Workspace authority | `WorkspaceAuthorityReader` | Binds or checks the PostgreSQL workspace scope, then checks owner availability and loads the active membership and its roles in one query. |
-| Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. No production workspace routes are enabled. |
+| Workspace admission | `UseRequestScope`, `RequireWorkspacePermission` | Admits active members of the routed workspace and authorizes only from their workspace grants. The authority endpoint is read-only. Provisioning and activation are still gated. |
 | Role authority by role id | `IRoleAuthorityResolver`, `TenantScope` | Gives tokens, `/users/me` and the single-installation API a user's roles, rank and permissions, matched by role id, never by name. Authenticated legacy requests run in `SingleTenant`, recurring jobs in `System` |
 | Platform operator lockout guard | `IPlatformOperatorGuard` | Deleting, demoting or administratively locking an operator must leave an operator with confirmed email, no pending invitation and no administrative lock. Temporary failed-login throttling does not affect eligibility. See [upgrade requirements](before-you-ship.md). |
 | Role and audit-trail authority | `RoleManagementService`, `AdminService` | Managing a role requires outranking it and holding every permission it grants; the admin audit-trail view covers you and users you outrank |

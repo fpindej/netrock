@@ -328,12 +328,21 @@ public partial class OpenApiSpecTests(CustomWebApplicationFactory factory) : ICl
             .Append(ProblemFactory.ValidationFailedCode)
             .ToHashSet(StringComparer.Ordinal);
 
+        // Admission can end before MVC. Accept the status page's actual fallback for that status only.
+        static string StatusPageCode(string status)
+        {
+            var problem = new ProblemDetails { Status = int.Parse(status, System.Globalization.CultureInfo.InvariantCulture) };
+            ProblemFactory.EnsureCode(problem);
+            return Assert.IsType<string>(problem.Extensions[ProblemFactory.CodeExtensionKey]);
+        }
+
         var operations = await GetOperationsAsync();
         var errorResponses = operations
             .SelectMany(operation => (operation.Node?["responses"]?.AsObject() ?? [])
                 .Where(response => response.Key.StartsWith('4'))
                 .Select(response => (
                     Location: $"{operation.Location} {response.Key}",
+                    Fallback: StatusPageCode(response.Key),
                     Codes: SnakeCaseWord().Matches(response.Value?["description"]?.GetValue<string>() ?? string.Empty)
                         .Select(match => match.Value)
                         .ToList())))
@@ -343,13 +352,13 @@ public partial class OpenApiSpecTests(CustomWebApplicationFactory factory) : ICl
             .Select(response => response.Location)
             .ToList();
         var unknown = errorResponses
-            .SelectMany(response => response.Codes.Where(code => !knownCodes.Contains(code))
+            .SelectMany(response => response.Codes.Where(code => code != response.Fallback && !knownCodes.Contains(code))
                 .Select(code => $"{response.Location}: {code}"))
             .ToList();
 
         Assert.NotEmpty(errorResponses);
         Assert.True(withoutCodes.Count == 0, $"Error responses that list no code: {string.Join("; ", withoutCodes)}");
-        Assert.True(unknown.Count == 0, $"Error responses naming a code ErrorMessages does not define: {string.Join("; ", unknown)}");
+        Assert.True(unknown.Count == 0, $"Error responses naming an unknown code: {string.Join("; ", unknown)}");
     }
 
     [Fact]

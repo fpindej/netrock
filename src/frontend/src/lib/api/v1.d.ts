@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+	'/api/v1/t/{tenantId}/authority': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Gets the signed-in member's current access to this workspace.
+		 * @description Does not switch the session. Other tabs can select other workspaces independently.
+		 */
+		get: operations['WorkspaceAccess_GetWorkspaceAccess'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/users/me': {
 		parameters: {
 			query?: never;
@@ -2881,6 +2901,25 @@ export interface components {
 			/** @description The opaque token received via the email verification email. */
 			token: string;
 		};
+		/** @description Current access to the selected workspace. Valid only for the requesting member. */
+		WorkspaceAccessResponse: {
+			/**
+			 * Format: uuid
+			 * @description Workspace selected by the URL.
+			 */
+			tenantId: string;
+			/** @description Workspace display name. Names need not be unique. */
+			name: string;
+			/**
+			 * Format: uuid
+			 * @description Membership identity. Changes on rejoining the workspace.
+			 */
+			membershipId: string;
+			/** @description Whether this member is an approved owner. */
+			isOwner: boolean;
+			/** @description Sorted effective workspace grants. Excludes global permissions. */
+			permissions: string[];
+		};
 	};
 	responses: never;
 	parameters: never;
@@ -2890,6 +2929,65 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	WorkspaceAccess_GetWorkspaceAccess: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description Canonical lowercase workspace UUID from the route. */
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The current workspace and effective grants. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['WorkspaceAccessResponse'];
+				};
+			};
+			/** @description Another workspace selector was supplied (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The session is missing or invalid (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description No active membership is available at this address (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
 	Users_GetCurrentUser: {
 		parameters: {
 			query?: never;

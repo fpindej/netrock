@@ -81,9 +81,10 @@ internal static class WorkspaceAuthorityReader
             .Where(m => m.TenantId == tenantId && m.UserId == userId && !m.IsSuspended)
             .Where(m => !db.Set<AdministrativeLock>().Any(l => l.UserId == m.UserId))
             .Where(m => owners.Any(owner => !m.IsOwner || owner.Id == m.Id))
-            .Where(m => db.Set<Workspace>().Any(w => w.Id == m.TenantId && w.Status == WorkspaceStatus.Active))
-            .Select(m => new
+            .Join(db.Set<Workspace>().Where(w => w.Status == WorkspaceStatus.Active),
+                m => m.TenantId, w => w.Id, (m, workspace) => new
             {
+                workspace.Name,
                 m.Id,
                 m.IsOwner,
                 Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
@@ -109,7 +110,7 @@ internal static class WorkspaceAuthorityReader
 
         var grants = RolePermissionPolicy.EffectiveForWorkspace(member.Roles.SelectMany(r => r.Permissions));
 
-        return new WorkspaceAuthority(tenantId, userId, member.Id, member.IsOwner,
+        return new WorkspaceAuthority(tenantId, member.Name, userId, member.Id, member.IsOwner,
             member.Roles.Select(r => r.Rank).DefaultIfEmpty().Max(),
             member.Roles.Select(r => r.Id).ToFrozenSet(), grants);
     }

@@ -129,15 +129,13 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
     }
 
     [Fact]
-    public void ProductionHost_HasNoWorkspaceEndpoints()
+    public void ProductionHost_ExposesOnlyReviewedWorkspaceRoutes()
     {
-        foreach (var endpoint in _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints)
-        {
-            Assert.NotEqual(RequestScopeKind.Workspace, RequestScopeAttribute.Require(endpoint));
-            var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "";
-            Assert.DoesNotContain("/t/", "/" + route.TrimStart('/'), StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("tenantId", route, StringComparison.OrdinalIgnoreCase);
-        }
+        var routes = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .Where(endpoint => RequestScopeAttribute.Require(endpoint) == RequestScopeKind.Workspace)
+            .Cast<RouteEndpoint>()
+            .Select(endpoint => endpoint.RoutePattern.RawText);
+        Assert.Equal(["api/v1/t/{tenantId:workspaceId}/authority"], routes);
     }
 
     [Theory]

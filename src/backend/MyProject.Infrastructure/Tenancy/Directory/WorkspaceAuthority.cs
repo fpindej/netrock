@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using MyProject.Application.Tenancy;
 
 namespace MyProject.Infrastructure.Tenancy.Directory;
 
@@ -6,7 +7,7 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// One active membership's authority at the time of the read. Keep grants private so they
 /// cannot be passed to a global permission check or copied into a claims principal.
 /// </summary>
-internal sealed class WorkspaceAuthority(Guid tenantId, Guid userId, Guid membershipId, bool isOwner,
+internal sealed class WorkspaceAuthority(Guid tenantId, string name, Guid userId, Guid membershipId, bool isOwner,
     int rank, FrozenSet<Guid> roleIds, FrozenSet<string> permissions)
 {
     /// <summary>The workspace whose membership was checked.</summary>
@@ -26,6 +27,11 @@ internal sealed class WorkspaceAuthority(Guid tenantId, Guid userId, Guid member
 
     /// <summary>Roles assigned to this membership in this workspace.</summary>
     public IReadOnlySet<Guid> RoleIds { get; } = roleIds;
+
+    /// <summary>Projects the current member's display context without internal ranks or assignments.</summary>
+    /// <returns>Detached workspace data for the caller's UI.</returns>
+    public WorkspaceAccess ToAccess() =>
+        new(TenantId, name, MembershipId, IsOwner, permissions.Order(StringComparer.Ordinal).ToArray());
 
     /// <summary>Checks an exact grant for the requesting account and membership in the target workspace.</summary>
     /// <param name="workspaceId">Workspace targeted by the operation.</param>
