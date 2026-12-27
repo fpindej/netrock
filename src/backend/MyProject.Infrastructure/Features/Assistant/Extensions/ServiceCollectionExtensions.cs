@@ -50,9 +50,10 @@ public static class ServiceCollectionExtensions
             services.AddScoped<IAssistantPersonalKeyService>(sp => sp.GetRequiredService<AssistantPersonalKeyService>());
             services.AddMemoryCache();
             services.AddScoped<AssistantConnection>();
+            services.AddScoped<IAssistantWorkspacePolicyService, AssistantWorkspacePolicyService>();
+            services.AddScoped<WorkspaceAssistantAccess>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
             services.AddScoped<IAssistantService, AssistantService>();
-            services.AddScoped<IAssistantWorkspacePolicyService, AssistantWorkspacePolicyService>();
             return services;
         }
     }

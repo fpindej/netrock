@@ -24,7 +24,7 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// Stores the runtime assistant switch in the database. Every read goes to the database (no cache),
 /// so a change takes effect on the next request on every API instance.
 /// </summary>
-internal sealed class AssistantSettingsService(
+internal sealed partial class AssistantSettingsService(
     MyProjectDbContext dbContext,
     IOptions<AssistantOptions> options,
     IAuditService auditService,
@@ -37,7 +37,8 @@ internal sealed class AssistantSettingsService(
     ILogger<AssistantSettingsService> logger,
     AssistantPersonalKeyService? personalKeys = null,
     IOptions<AssistantHistoryOptions>? historyOptions = null,
-    IServiceProviderIsService? services = null) : IAssistantSettingsService
+    IServiceProviderIsService? services = null,
+    WorkspaceAssistantAccess? workspace = null) : IAssistantSettingsService
 {
     private const int MaxWriteAttempts = 3;
 
@@ -88,7 +89,20 @@ internal sealed class AssistantSettingsService(
     /// <inheritdoc />
     public async Task<AssistantStatusOutput> GetStatusAsync(CancellationToken ct)
     {
+        if (tenant.Current.Kind == TenantScopeKind.Tenant)
+        {
+            var unavailable = new AssistantStatusOutput(false, null);
+            return workspace is null ? unavailable : await workspace.ReadAsync(unavailable,
+                (grant, token) => StatusAsync(grant.Deployment, grant, token), ct);
+        }
+
         var row = options.Value.Enabled ? await TryReadAsync(ct) : null;
+        return await StatusAsync(row, null, ct);
+    }
+
+    private async Task<AssistantStatusOutput> StatusAsync(AssistantSetting? row, WorkspaceAssistantGrant? grant,
+        CancellationToken ct)
+    {
         if (row is not { IsEnabled: true })
         {
             return new AssistantStatusOutput(false, null);
@@ -96,10 +110,13 @@ internal sealed class AssistantSettingsService(
 
         var models = new Dictionary<string, string[]>();
         var personal = new Dictionary<string, string[]>();
-        var allowPersonal = options.Value.PersonalKeysOn(row.PersonalKeysEnabled) && user.HasPermission(AppPermissions.Assistant.PersonalKeys);
+        var allowPersonal = grant?.PersonalKeys ?? (options.Value.PersonalKeysOn(row.PersonalKeysEnabled)
+            && user.HasPermission(AppPermissions.Assistant.PersonalKeys));
         foreach (var (name, destination) in options.Value.Catalog())
         {
-            var allowed = destination.Models.Where(model => destination.CanUse(model, user)).ToArray();
+            var allowed = destination.Models.Where(model => grant is null
+                ? destination.CanUse(model, user)
+                : destination.RequiredGrants(model).All(grant.Allows)).ToArray();
             if (allowed.Length == 0)
             {
                 continue;
@@ -135,7 +152,19 @@ internal sealed class AssistantSettingsService(
         var today = Today;
         var used = await dbContext.Set<AssistantUsage>().AsNoTracking()
             .Where(x => x.Id == user.UserId && x.Day == today).Select(x => x.Requests).SingleOrDefaultAsync(ct);
-        var tools = options.Value.AllowTools && user.HasPermission(AppPermissions.Assistant.Tools)
+        var userLimit = row.UserLimit;
+        if (grant is not null)
+        {
+            // Report the tighter remaining personal budget. Never disclose another member's usage.
+            var localUsed = await dbContext.Set<AssistantWorkspaceUsage>().AsNoTracking()
+                .Where(x => x.TenantId == grant.TenantId && x.AccountId == grant.UserId && x.Day == today)
+                .Select(x => x.Requests).SingleOrDefaultAsync(ct);
+            if (grant.MemberLimit - localUsed < userLimit - used)
+            {
+                (used, userLimit) = (localUsed, grant.MemberLimit);
+            }
+        }
+        var tools = grant is null && options.Value.AllowTools && user.HasPermission(AppPermissions.Assistant.Tools)
             && user.HasPermission(AppPermissions.Jobs.View)
             && services?.IsService(typeof(MyProject.Application.Features.Jobs.IJobManagementService)) == true;
         return new AssistantStatusOutput(true, model)
@@ -147,8 +176,8 @@ internal sealed class AssistantSettingsService(
             ActionsEnabled = tools && options.Value.AllowActions && user.HasPermission(AppPermissions.Assistant.Actions)
                 && user.HasPermission(AppPermissions.Jobs.Manage),
             UsedToday = used,
-            UserLimit = row.UserLimit,
-            HistoryEnabled = historyOptions?.Value.Enabled == true && user.HasPermission(AppPermissions.Assistant.History)
+            UserLimit = userLimit,
+            HistoryEnabled = grant?.History ?? (historyOptions?.Value.Enabled == true && user.HasPermission(AppPermissions.Assistant.History))
         };
     }
 
@@ -254,6 +283,11 @@ internal sealed class AssistantSettingsService(
     /// <inheritdoc />
     public async Task<bool> IsTurnedOnAsync(CancellationToken cancellationToken)
     {
+        if (tenant.Current.Kind == TenantScopeKind.Tenant || connection.Workspace is not null)
+        {
+            return await IsWorkspaceConnectionCurrentAsync(cancellationToken);
+        }
+
         var row = await TryReadAsync(cancellationToken);
         return row is { IsEnabled: true } && (connection.Revision is null || row.ConnectionRevision == connection.Revision)
             && (connection.PersonalKeyRevision is not Guid revision
@@ -387,6 +421,11 @@ internal sealed class AssistantSettingsService(
     {
         connection.PersonalKeyRevision = null;
         connection.Settings = null;
+        connection.Workspace = null;
+        if (tenant.Current.Kind == TenantScopeKind.Tenant)
+        {
+            return await ReserveWorkspaceAsync(question, ct);
+        }
         if (tenant.Current.Kind != TenantScopeKind.SingleTenant || user.UserId is not Guid id || id == Guid.Empty)
         {
             return Unavailable();

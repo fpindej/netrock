@@ -12,9 +12,8 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// when the assistant is turned off, and checks the switch again before returning an answer, so no answer
 /// is delivered once the assistant is off. Never logs questions or answers.
 /// <para>
-/// Multitenancy seam: answers only in the trusted <see cref="TenantScope.SingleTenant"/> request scope from
-/// <see cref="ITenantContext"/>. Any other scope (unresolved, system or a tenant) is refused before the
-/// provider is contacted, until per-tenant settings exist under the global switch.
+/// A workspace request requires admission, a live member grant and a separate quota reservation.
+/// System and unresolved scopes can never dispatch a provider request.
 /// </para>
 /// </summary>
 internal sealed class AssistantService(
@@ -23,7 +22,8 @@ internal sealed class AssistantService(
     ITenantContext tenantContext,
     TimeProvider timeProvider,
     ILogger<AssistantService> logger,
-    IAssistantHistoryService? history = null) : IAssistantService
+    IAssistantHistoryService? history = null,
+    WorkspaceAssistantAccess? workspace = null) : IAssistantService
 {
     /// <summary>
     /// How often the switch is read again while the provider is working on an answer.
@@ -48,7 +48,7 @@ internal sealed class AssistantService(
     {
         if (!IsSupportedScope())
         {
-            logger.LogWarning("Assistant question refused outside the single-tenant scope ({ScopeKind})",
+            logger.LogWarning("Assistant question refused outside an admitted scope ({ScopeKind})",
                 tenantContext.Current.Kind);
             return NotAvailable();
         }
@@ -219,7 +219,8 @@ internal sealed class AssistantService(
         return (completion, blocked);
     }
 
-    private bool IsSupportedScope() => tenantContext.Current.Kind is TenantScopeKind.SingleTenant;
+    private bool IsSupportedScope() => tenantContext.Current.Kind == TenantScopeKind.SingleTenant
+        || (tenantContext.Current.Kind == TenantScopeKind.Tenant && workspace?.IsAdmitted == true);
 
     private static Result<AssistantAnswerOutput> NotAvailable() =>
         Result<AssistantAnswerOutput>.Failure(ErrorMessages.Assistant.NotAvailable, ErrorType.NotFound);

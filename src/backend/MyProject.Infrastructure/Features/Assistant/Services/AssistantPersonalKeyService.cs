@@ -163,6 +163,29 @@ internal sealed class AssistantPersonalKeyService(
         return row is null ? null : Unseal(row, destination);
     }
 
+    /// <summary>
+    /// Lock the exact personal credential for a live member reservation. This lock only spans the short
+    /// database transaction. Stream delivery checks the revision again after the lock is released.
+    /// </summary>
+    internal async Task<string?> ResolveWorkspaceKeyAsync(WorkspaceAssistantGrant grant, string provider,
+        string model, Guid revision, CancellationToken ct)
+    {
+        if (user.UserId != grant.UserId || tenant.Current.TenantId != grant.TenantId || !grant.PersonalKeys
+            || revision == Guid.Empty || !options.Value.Catalog().TryGetValue(provider, out var destination)
+            || !destination.Models.Contains(model) || !destination.RequiredGrants(model).All(grant.Allows)
+            || db.Database.CurrentTransaction is null)
+        {
+            return null;
+        }
+
+        var key = await db.Set<AssistantPersonalKey>().FromSql($"""
+            SELECT * FROM "AssistantPersonalKeys"
+            WHERE "UserId" = {grant.UserId} AND "Provider" = {provider} AND "Revision" = {revision}
+            FOR SHARE
+            """).AsNoTracking().SingleOrDefaultAsync(ct);
+        return key is null ? null : Unseal(key, destination);
+    }
+
     /// <summary>Revalidate the selected version during delivery, without retaining its secret.</summary>
     internal async Task<bool> IsCurrentAsync(string provider, Guid revision, CancellationToken ct) =>
         Owner is Guid owner && options.Value.Catalog().TryGetValue(provider, out var destination)

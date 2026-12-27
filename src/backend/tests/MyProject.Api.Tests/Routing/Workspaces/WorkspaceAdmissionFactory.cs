@@ -250,7 +250,8 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     }
 
     private static MyProjectDbContext Admin(PostgresRestrictedRoleDatabase database) =>
-        new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(database.AdminConnectionString).Options);
+        new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(new NpgsqlConnectionStringBuilder(database.AdminConnectionString)
+        { SearchPath = PostgresRestrictedRoleDatabase.Schema }.ConnectionString).Options);
 
     /// <summary>
     /// Proves the app's own context runs as the exact restricted login under forced directory policies: committed

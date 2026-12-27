@@ -24,6 +24,32 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/t/{tenantId}/assistant/policy': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Gets the assistant policy of this workspace.
+		 * @description Owners only. A workspace without a stored policy reports the inherited defaults with the empty revision.
+		 *     Deployment switches and limits always win over the policy.
+		 */
+		get: operations['WorkspaceAssistantPolicy_GetWorkspaceAssistantPolicy'];
+		/**
+		 * Replaces the assistant policy of this workspace.
+		 * @description Owners only, through the membership and revision returned by the read. Repeating a saved change succeeds
+		 *     without recording it again.
+		 */
+		put: operations['WorkspaceAssistantPolicy_UpdateWorkspaceAssistantPolicy'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/account/workspaces': {
 		parameters: {
 			query?: never;
@@ -841,6 +867,43 @@ export interface paths {
 		get: operations['Audit_SearchAuditEvents'];
 		put?: never;
 		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/assistant/status': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Gets the models and budget available to this workspace member. */
+		get: operations['Assistant_GetWorkspaceAssistantStatus'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/t/{tenantId}/assistant/help': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Asks a question using the selected workspace and billing choice.
+		 * @description Streaming clients must discard provisional text on error, interruption or workspace change.
+		 */
+		post: operations['Assistant_AskWorkspaceAssistant'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -2062,6 +2125,34 @@ export interface components {
 			 */
 			conversationId?: null | string;
 		};
+		/** @description A question for the membership that opened this workspace. */
+		AskWorkspaceAssistantRequest: {
+			/**
+			 * Format: uuid
+			 * @description A stale tab cannot send under a new membership, even after rejoining the same workspace.
+			 */
+			expectedMembershipId: string;
+			/** @description The question, 1 to 1000 characters. */
+			question?: string;
+			/** @description The language to answer in, as a BCP 47 tag such as "en" or "cs". */
+			locale?: string;
+			/** @description A short, human-readable name of the page the question is about (for example "Settings"), or null. Never a URL. */
+			routeLabel?: null | string;
+			/** @description Explicit approved connection. */
+			provider?: null | string;
+			/** @description Exact approved model identifier. */
+			model?: null | string;
+			/**
+			 * Format: uuid
+			 * @description Use only this revision of the caller’s personal key.
+			 */
+			personalKeyRevision?: null | string;
+			/**
+			 * Format: uuid
+			 * @description Append to an existing saved chat only when explicitly selected.
+			 */
+			conversationId?: null | string;
+		};
 		/** @description Request to assign a role to a user. */
 		AssignRoleRequest: {
 			/** @description The name of the role to assign. */
@@ -2402,6 +2493,35 @@ export interface components {
 			provider: null | string;
 			/** Format: date-time */
 			createdAt: string;
+		};
+		/** @description The workspace assistant policy. It only narrows the deployment: deployment switches and limits always win. */
+		AssistantWorkspacePolicyResponse: {
+			/**
+			 * Format: uuid
+			 * @description Owner membership to send back with a change.
+			 */
+			membershipId: string;
+			/**
+			 * Format: uuid
+			 * @description Revision to send back with a change, the empty UUID while defaults are inherited.
+			 */
+			revision: string;
+			/** @description Whether members may use the assistant here, when the deployment allows it. */
+			isEnabled: boolean;
+			/** @description Whether members may use personal keys here, when the deployment allows them. */
+			personalKeysEnabled: boolean;
+			/** @description Whether conversations may be kept here, when the deployment keeps them. */
+			historyEnabled: boolean;
+			/**
+			 * Format: int32
+			 * @description UTC daily request budget for the workspace, or null when the deployment limit applies.
+			 */
+			workspaceLimit: null | number;
+			/**
+			 * Format: int32
+			 * @description UTC daily request budget per member, or null when the deployment limit applies.
+			 */
+			memberLimit: null | number;
 		};
 		/** @description Represents a single audit event in API responses. */
 		AuditEventResponse: {
@@ -3434,6 +3554,35 @@ export interface components {
 			/** @description Whether the assistant should be on. */
 			isEnabled?: boolean;
 		};
+		/** @description Complete replacement for the workspace assistant policy, based on the revision the owner read. */
+		UpdateAssistantWorkspacePolicyRequest: {
+			/**
+			 * Format: uuid
+			 * @description Must match the owner membership returned with the policy.
+			 */
+			expectedMembershipId: string;
+			/**
+			 * Format: uuid
+			 * @description Revision returned with the policy, the empty UUID while defaults are inherited.
+			 */
+			expectedRevision: string;
+			/** @description Whether members may use the assistant here, when the deployment allows it. */
+			isEnabled: boolean;
+			/** @description Whether members may use personal keys here, when the deployment allows them. */
+			personalKeysEnabled: boolean;
+			/** @description Whether conversations may be kept here, when the deployment keeps them. */
+			historyEnabled: boolean;
+			/**
+			 * Format: int32
+			 * @description UTC daily request budget for the workspace, or null to inherit the deployment limit.
+			 */
+			workspaceLimit: null | number;
+			/**
+			 * Format: int32
+			 * @description UTC daily request budget per member, or null to inherit the deployment limit.
+			 */
+			memberLimit: null | number;
+		};
 		/** @description Request body for creating or updating an OAuth provider's configuration. */
 		UpdateOAuthProviderRequest: {
 			/** @description Whether to enable this provider for login. */
@@ -3735,6 +3884,153 @@ export interface operations {
 			};
 			/** @description No active membership is available at this address (not_found). */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceAssistantPolicy_GetWorkspaceAssistantPolicy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The owner membership, revision and policy. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantWorkspacePolicyResponse'];
+				};
+			};
+			/** @description Conflicting selector (bad_request). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Ownership is required (auth_insufficient_permissions). */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceAssistantPolicy_UpdateWorkspaceAssistantPolicy: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['UpdateAssistantWorkspacePolicyRequest'];
+			};
+		};
+		responses: {
+			/** @description The saved policy and its new revision. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantWorkspacePolicyResponse'];
+				};
+			};
+			/** @description Invalid request (assistant_invalid_configuration, bad_request, validation_failed). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The original owner membership is required (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace unavailable (not_found). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Changed since read or concurrent write (assistant_configuration_conflict, workspace_change_busy). */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -6850,6 +7146,126 @@ export interface operations {
 			};
 			/** @description If the user does not have the required permission (auth_insufficient_permissions) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	Assistant_GetWorkspaceAssistantStatus: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Current workspace availability and approved choices. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantStatusResponse'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	Assistant_AskWorkspaceAssistant: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				tenantId: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AskWorkspaceAssistantRequest'];
+			};
+		};
+		responses: {
+			/** @description Answer, or an NDJSON stream with a terminal frame. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AssistantAnswerResponse'];
+				};
+			};
+			/** @description Invalid request or quota exhausted (validation_failed, assistant_quota_exceeded). */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description An authenticated session is required (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description The member needs assistant access (auth_insufficient_permissions).; or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Workspace, membership or connection unavailable (not_found, assistant_not_available). */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Reservation conflict (assistant_reservation_conflict). */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Provider failed (assistant_provider_failed). */
+			424: {
 				headers: {
 					[name: string]: unknown;
 				};

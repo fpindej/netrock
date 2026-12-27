@@ -7,6 +7,8 @@ using MyProject.Api.Tests.Contracts;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Features.Assistant.Dtos;
 using MyProject.Application.Identity.Constants;
+using MyProject.Application.Identity;
+using MyProject.Application.Tenancy;
 using MyProject.Shared;
 using MyProject.WebApi.Features.Assistant.Dtos.AskForHelp;
 using MyProject.WebApi.Features.Assistant;
@@ -120,7 +122,7 @@ public class AssistantControllerTests : IClassFixture<CustomWebApplicationFactor
         context.Request.Headers.Accept = "application/x-ndjson";
         using var body = new DisconnectedStream();
         context.Response.Body = body;
-        var controller = new AssistantController(_factory.AssistantService)
+        var controller = new AssistantController(_factory.AssistantService, Substitute.For<IWorkspaceAccess>(), Substitute.For<IUserContext>())
         {
             ControllerContext = new ControllerContext { HttpContext = context }
         };
