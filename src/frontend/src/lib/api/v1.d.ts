@@ -41,6 +41,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/account/workspaces/owner-offers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists pending ownership offers for the signed-in account. */
+		get: operations['WorkspaceDirectory_ListMyOwnerOffers'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/v1/t/{tenantId}/name': {
 		parameters: {
 			query?: never;
@@ -2367,6 +2384,28 @@ export interface components {
 			 */
 			count: number;
 		};
+		/** @description A pending nomination. Accepting is a separate, authenticated operation. */
+		OwnershipOfferResponse: {
+			/**
+			 * Format: uuid
+			 * @description Unique offer identifier.
+			 */
+			id: string;
+			/**
+			 * Format: uuid
+			 * @description Proposed workspace identifier, to distinguish equal names.
+			 */
+			tenantId: string;
+			/** @description Name when the operator issued the offer. */
+			name: string;
+			/** @description True if accepting replaces unavailable owners. */
+			isRecovery: boolean;
+			/**
+			 * Format: date-time
+			 * @description Exclusive deadline in UTC.
+			 */
+			expiresAt: string;
+		};
 		/** @description A group of permissions belonging to the same category. */
 		PermissionGroupResponse: {
 			/** @description The category name (e.g. "Users", "Roles"). */
@@ -3125,6 +3164,44 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['WorkspaceDestinationResponse'][];
+				};
+			};
+			/** @description The session is missing or invalid (auth_not_authenticated). */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	WorkspaceDirectory_ListMyOwnerOffers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Unexpired offers for this verified account, earliest deadline first. */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['OwnershipOfferResponse'][];
 				};
 			};
 			/** @description The session is missing or invalid (auth_not_authenticated). */

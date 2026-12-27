@@ -77,6 +77,63 @@ public sealed class WorkspaceAdmissionTests : IClassFixture<WorkspaceAdmissionFa
     }
 
     [Fact]
+    public async Task OwnerOffers_ShowOnlyLiveNominationsForTheVerifiedAccount_AndNeverGrantAccess()
+    {
+        const string path = "/api/v1/account/workspaces/owner-offers";
+        var user = await _factory.CreateAccountAsync();
+        var other = await _factory.CreateAccountAsync(operatorRole: true);
+        var pending = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Pending);
+        var expired = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Pending);
+        var unrelated = await _factory.CreateWorkspaceAsync(WorkspaceStatus.Pending);
+        var now = TimeProvider.System.GetUtcNow().UtcDateTime;
+        var id = Guid.NewGuid();
+        await _factory.WriteAsync(db =>
+        {
+            foreach (var (workspace, recipient, offer, deadline) in new[]
+            {
+                (pending.TenantId, user.UserId, id, now.AddHours(1)),
+                (expired.TenantId, user.UserId, Guid.NewGuid(), now.AddMinutes(-1)),
+                (unrelated.TenantId, other.UserId, Guid.NewGuid(), now.AddHours(2))
+            })
+            {
+                db.AuditEvents.Add(new AuditEvent { Id = offer, Action = "OwnerNominated", CreatedAt = now.AddHours(-2) });
+                db.Add(new WorkspaceOwnerOffer
+                {
+                    TenantId = workspace, UserId = recipient, Id = offer, ExpiresAt = deadline,
+                    ExpectedRevocationId = null, WorkspaceName = "Studio", Kind = OwnerOfferKind.FirstOwner
+                });
+            }
+        });
+
+        using var client = Client(user.Token);
+        using var response = await client.GetAsync(path);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var entry = Assert.Single((await response.Content.ReadFromJsonAsync<JsonElement[]>())!);
+        Assert.Equal(5, entry.EnumerateObject().Count());
+        Assert.Equal(id, entry.GetProperty("id").GetGuid());
+        Assert.Equal(pending.TenantId, entry.GetProperty("tenantId").GetGuid());
+        Assert.Equal("Studio", entry.GetProperty("name").GetString());
+        Assert.False(entry.GetProperty("isRecovery").GetBoolean());
+        Assert.True(entry.GetProperty("expiresAt").GetDateTime() > now);
+        Assert.Empty((await client.GetFromJsonAsync<WorkspaceDestination[]>("/api/v1/account/workspaces"))!);
+        await AssertNotFoundAsync(user.Token, pending.TenantId);
+        using var peer = Client(other.Token);
+        var own = Assert.Single((await peer.GetFromJsonAsync<OwnershipOffer[]>(path))!);
+        Assert.Equal(unrelated.TenantId, own.TenantId);
+
+        await _factory.WriteAsync(db => db.Users.Single(u => u.Id == user.UserId).EmailConfirmed = false);
+        Assert.Empty((await client.GetFromJsonAsync<OwnershipOffer[]>(path))!);
+        await _factory.WriteAsync(db =>
+        {
+            db.Users.Single(u => u.Id == user.UserId).EmailConfirmed = true;
+            var incident = Guid.NewGuid();
+            db.AuditEvents.Add(new AuditEvent { Id = incident, Action = AuditActions.AdminLockUser, CreatedAt = now });
+            db.Add(new OwnershipRevocation { UserId = user.UserId, LockId = incident });
+        });
+        Assert.Empty((await client.GetFromJsonAsync<OwnershipOffer[]>(path))!);
+    }
+
+    [Fact]
     public async Task Directory_ShowsOnlyOwnDestinations_EvenForOperators_AndNeverReturnsGrants()
     {
         const string path = "/api/v1/account/workspaces";

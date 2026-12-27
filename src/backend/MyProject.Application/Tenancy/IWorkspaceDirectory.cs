@@ -7,9 +7,22 @@ public interface IWorkspaceDirectory
     /// <param name="cancellationToken">Request cancellation.</param>
     /// <returns>Membership destinations, each subject to fresh admission on selection.</returns>
     Task<IReadOnlyList<WorkspaceDestination>> ListMineAsync(CancellationToken cancellationToken);
+
+    /// <summary>List unexpired ownership offers addressed to this verified account.</summary>
+    /// <param name="cancellationToken">Request cancellation.</param>
+    /// <returns>Nomination snapshots only. Acceptance still requires a live decision under lock.</returns>
+    Task<IReadOnlyList<OwnershipOffer>> ListOwnerOffersAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Navigation metadata only. Display names can repeat.</summary>
 /// <param name="TenantId">Destination workspace identifier.</param>
 /// <param name="Name">Display name.</param>
 public sealed record WorkspaceDestination(Guid TenantId, string Name);
+
+/// <summary>Private inbox entry. A nomination confers no workspace authority.</summary>
+/// <param name="Id">Nomination identifier.</param>
+/// <param name="TenantId">Proposed workspace.</param>
+/// <param name="Name">Display name recorded at nomination.</param>
+/// <param name="IsRecovery">Whether the recipient will replace unavailable owners.</param>
+/// <param name="ExpiresAt">Exclusive deadline in UTC.</param>
+public sealed record OwnershipOffer(Guid Id, Guid TenantId, string Name, bool IsRecovery, DateTime ExpiresAt);
