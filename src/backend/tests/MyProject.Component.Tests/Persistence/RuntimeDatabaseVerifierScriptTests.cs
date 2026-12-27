@@ -8,12 +8,12 @@ namespace MyProject.Component.Tests.Persistence;
 /// </summary>
 public class RuntimeDatabaseVerifierScriptTests
 {
-    private static readonly string HistoryScript = ReadEmbedded("verify-workspace-assistant-history.sql");
+    private static readonly string HistoryScript = ReadEmbedded("verify-workspace-assistant-history.sql").ReplaceLineEndings("\n");
 
     [Fact]
-    public void TransactionBody_HistoryScript_KeepsEverythingBetweenItsOwnBoundaries()
+    public void HistoryTransactionBody_HistoryScript_KeepsEverythingBetweenItsOwnBoundaries()
     {
-        var body = RuntimeDatabaseVerifier.TransactionBody(HistoryScript);
+        var body = RuntimeDatabaseVerifier.HistoryTransactionBody(HistoryScript);
 
         Assert.StartsWith("SET LOCAL search_path = pg_catalog, pg_temp;", body, StringComparison.Ordinal);
         Assert.EndsWith("$verify$;", body.TrimEnd(), StringComparison.Ordinal);
@@ -21,7 +21,7 @@ public class RuntimeDatabaseVerifierScriptTests
         Assert.DoesNotContain("COMMIT", body, StringComparison.Ordinal);
         Assert.Contains("LOCK TABLE auth.\"WorkspaceConversations\"", body, StringComparison.Ordinal);
         Assert.Contains("'workspace-assistant-history-row-security v2'", body, StringComparison.Ordinal);
-        Assert.Equal(body, RuntimeDatabaseVerifier.TransactionBody(HistoryScript.ReplaceLineEndings("\r\n")));
+        Assert.Equal(body, RuntimeDatabaseVerifier.HistoryTransactionBody(HistoryScript.ReplaceLineEndings("\r\n")));
     }
 
     [Theory]
@@ -34,12 +34,12 @@ public class RuntimeDatabaseVerifierScriptTests
     [InlineData("SET LOCAL lock_timeout = '5s';", "SET LOCAL lock_timeout = '5s'; COMMIT;")]
     [InlineData("$verify$;\n", "$verify$;\nCOMMIT;\nBEGIN;\n")]
     [InlineData("$verify$;\n", "$verify$;\nDO $verify$ BEGIN NULL; END $verify$;\n")]
-    public void TransactionBody_ChangedWrapper_IsRefused(string original, string changed)
+    public void HistoryTransactionBody_ChangedWrapper_IsRefused(string original, string changed)
     {
         Assert.Contains(original, HistoryScript, StringComparison.Ordinal);
         var script = HistoryScript.Replace(original, changed, StringComparison.Ordinal);
 
-        Assert.Throws<InvalidOperationException>(() => RuntimeDatabaseVerifier.TransactionBody(script));
+        Assert.Throws<InvalidOperationException>(() => RuntimeDatabaseVerifier.HistoryTransactionBody(script));
     }
 
     private static string ReadEmbedded(string name)

@@ -21,7 +21,7 @@ internal static class RuntimeDatabaseVerifier
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
     private static readonly Lazy<string> WorkspacePolicyScript = new(() => ReadScript("verify-assistant-workspace-policy.sql"));
     private static readonly Lazy<string> WorkspaceHistoryScript = new(() => ReadScript("verify-workspace-assistant-history.sql"));
-    private static readonly Lazy<string> WorkspaceHistoryChecks = new(() => TransactionBody(WorkspaceHistoryScript.Value));
+    private static readonly Lazy<string> WorkspaceHistoryChecks = new(() => HistoryTransactionBody(WorkspaceHistoryScript.Value));
     private static readonly Lazy<string> WorkspaceUsageScript = new(() => ReadScript("verify-assistant-workspace-usage.sql"));
     private static readonly Lazy<string> WorkspaceInvitationScript = new(() => ReadScript("verify-workspace-invitations.sql"));
 
@@ -151,37 +151,24 @@ internal static class RuntimeDatabaseVerifier
         }
     }
 
-    /// <summary>
-    /// The statements between a verification script's own <c>BEGIN READ ONLY;</c> and <c>COMMIT;</c>, for a caller
-    /// that supplies the transaction. Fails closed unless the rest is exactly comments, single-statement <c>SET LOCAL</c>
-    /// lines and one <c>DO $verify$</c> block, which PostgreSQL never lets end the caller's transaction.
-    /// </summary>
-    /// <param name="script">Verification script text, as embedded.</param>
-    internal static string TransactionBody(string script)
+    /// <summary>Remove only the trusted history script's standalone transaction wrapper.</summary>
+    internal static string HistoryTransactionBody(string script)
     {
+        const string begin = "BEGIN READ ONLY;\n";
+        const string settings = "SET LOCAL search_path = pg_catalog, pg_temp;\nSET LOCAL lock_timeout = '5s';\n\n";
+        const string end = "\n\nCOMMIT;";
         var lines = script.ReplaceLineEndings("\n").Split('\n');
-        var begin = Array.FindIndex(lines, line => !IsBlankOrComment(line));
-        var end = Array.FindLastIndex(lines, line => !IsBlankOrComment(line));
-        var open = Array.IndexOf(lines, "DO $verify$");
-        var close = Array.IndexOf(lines, "$verify$;");
-        if (begin < 0 || lines[begin] != "BEGIN READ ONLY;" || lines[end] != "COMMIT;"
-            || open <= begin || close <= open || close >= end
-            || Array.LastIndexOf(lines, "DO $verify$") != open || Array.LastIndexOf(lines, "$verify$;") != close
-            || !lines[(begin + 1)..open].All(line => IsBlankOrComment(line) || IsSingleSetLocal(line))
-            || !lines[(close + 1)..end].All(IsBlankOrComment))
+        var sql = string.Join('\n', lines.SkipWhile(line => line.StartsWith("--", StringComparison.Ordinal))).TrimEnd();
+
+        // Pin the envelope of the single embedded DO block. Never run another statement in the caller's transaction.
+        if (!sql.StartsWith(begin + settings + "DO $verify$\n", StringComparison.Ordinal)
+            || !sql.EndsWith("\n$verify$;" + end, StringComparison.Ordinal)
+            || sql.AsSpan().Count("$verify$") != 2)
         {
-            throw new InvalidOperationException(
-                "A database verification script no longer has the expected transaction boundaries.");
+            throw new InvalidOperationException("Unexpected workspace history verification script boundaries.");
         }
 
-        return string.Join('\n', lines[(begin + 1)..end]);
-
-        static bool IsBlankOrComment(string line) =>
-            string.IsNullOrWhiteSpace(line) || line.TrimStart().StartsWith("--", StringComparison.Ordinal);
-
-        // One statement per line, so no other statement can hide behind a SET LOCAL.
-        static bool IsSingleSetLocal(string line) =>
-            line.StartsWith("SET LOCAL ", StringComparison.Ordinal) && line.IndexOf(';') == line.Length - 1;
+        return sql[begin.Length..^end.Length];
     }
 
     /// <summary>Require a fresh installation or reviewed cutover before serving requests or running jobs.</summary>
