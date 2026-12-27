@@ -65,6 +65,7 @@ jobs:
             upgrade:
               - '.github/workflows/init-scripts.yml'
               - '.claude/skills/init-verify/scripts/upgrade-*'
+              - '.claude/skills/init-verify/scripts/legacy-lock-verify.sh'
               - 'init.sh'
               - '.init/**'
               - 'src/backend/MyProject.*/**'
@@ -139,8 +140,11 @@ jobs:
           restore-keys: nuget-${{ runner.os }}-
       - name: Rehearse migration and restore
         run: |
-          shellcheck .claude/skills/init-verify/scripts/upgrade-verify.sh
-          .claude/skills/init-verify/scripts/upgrade-verify.sh
+          scripts=.claude/skills/init-verify/scripts
+          evidence="$RUNNER_TEMP/netrock-upgrade"
+          shellcheck "$scripts/upgrade-verify.sh" "$scripts/legacy-lock-verify.sh"
+          "$scripts/upgrade-verify.sh" --evidence "$evidence"
+          "$scripts/legacy-lock-verify.sh" --schema "$evidence/schema-upgraded.sql"
 
   lint-sh:
     name: Lint init.sh

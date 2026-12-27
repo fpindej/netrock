@@ -152,7 +152,7 @@ dotnet ef migrations add AddAdministrativeLocks --project src/backend/MyProject.
 
 This creates `auth.AdministrativeLocks`. The API reads this table during authentication. Apply the migration before starting any new instance. Stop old writers and take a backup first. Do not mix application versions.
 
-**Upgrade hold for #828.** With the old API offline, inspect every account with an active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
+**Upgrade hold for #828.** Keep the application offline and follow the [legacy lock reconciliation guide](legacy-lock-reconciliation.md) for every active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
 
 </details>
 
