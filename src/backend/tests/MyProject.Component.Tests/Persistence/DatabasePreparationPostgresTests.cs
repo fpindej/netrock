@@ -56,6 +56,7 @@ public sealed class DatabasePreparationPostgresTests
         expected["audit.\"WorkspaceAuditEvents\""] = "INSERT,SELECT";
         expected["auth.\"WorkspaceInstallation\""] = "SELECT";
         expected["auth.\"AssistantWorkspaceUsage\""] = "INSERT,SELECT,UPDATE";
+        expected["auth.\"AssistantWorkspacePolicies\""] = "INSERT,SELECT,UPDATE";
         expected["hangfire.schema"] = "SELECT";
         if (HasMigrations()) expected["public.\"__EFMigrationsHistory\""] = "SELECT";
         Assert.Equal(expected.OrderBy(p => p.Key, StringComparer.Ordinal),

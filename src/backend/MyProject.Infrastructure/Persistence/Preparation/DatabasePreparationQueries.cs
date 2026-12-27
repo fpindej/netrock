@@ -34,9 +34,9 @@ internal static class DatabasePreparationQueries
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'audit' AND c.relname IN ('AuditEvents', 'WorkspaceAuditEvents')
               AND c.oid IN (SELECT oid FROM mapped)),
-        counters AS (
+        no_delete AS (
             SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'auth' AND c.relname = 'AssistantWorkspaceUsage' AND c.oid IN (SELECT oid FROM mapped)),
+            WHERE n.nspname = 'auth' AND c.relname IN ('AssistantWorkspaceUsage', 'AssistantWorkspacePolicies') AND c.oid IN (SELECT oid FROM mapped)),
         allowed_sequences AS (
             SELECT DISTINCT d.objid AS oid FROM pg_depend d
             JOIN pg_class s ON s.oid = d.objid AND s.relkind = 'S'
@@ -52,10 +52,10 @@ internal static class DatabasePreparationQueries
         SELECT 'n', format('%I', n.nspname) FROM pg_namespace n WHERE n.oid IN (SELECT oid FROM allowed_schemas)
         UNION ALL
         SELECT 't', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.oid IN (SELECT oid FROM allowed_tables) AND c.oid NOT IN (SELECT oid FROM append_only UNION SELECT oid FROM counters)
+        WHERE c.oid IN (SELECT oid FROM allowed_tables) AND c.oid NOT IN (SELECT oid FROM append_only UNION SELECT oid FROM no_delete)
         UNION ALL
         SELECT 'c', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE c.oid IN (SELECT oid FROM counters)
+        WHERE c.oid IN (SELECT oid FROM no_delete)
         UNION ALL
         SELECT 'a', format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.oid IN (SELECT oid FROM append_only)
@@ -88,7 +88,7 @@ internal static class DatabasePreparationQueries
             SELECT c.oid, c.relkind, c.relowner, format('%I.%I', n.nspname, c.relname) AS name,
                    c.oid IN (SELECT oid FROM allowed_tables) AS table_allowed,
                    c.oid IN (SELECT oid FROM append_only) AS append_only,
-                   c.oid IN (SELECT oid FROM counters) AS counter,
+                   c.oid IN (SELECT oid FROM no_delete) AS no_delete,
                    c.oid IN (SELECT oid FROM read_only_tables) AS read_only,
                    c.oid IN (SELECT oid FROM allowed_sequences) AS sequence_allowed,
                    -- Permit only an extension's original public read grant. Never exempt application
@@ -160,8 +160,8 @@ internal static class DatabasePreparationQueries
             WHERE r.relkind <> 'S' AND has_table_privilege(runtime.oid, r.oid, p.priv)
               AND NOT ((r.read_only OR r.extension_read) AND p.priv = 'SELECT')
               AND NOT (r.append_only AND p.priv IN ('SELECT', 'INSERT'))
-              AND NOT (r.counter AND p.priv IN ('SELECT', 'INSERT', 'UPDATE'))
-              AND NOT (r.table_allowed AND NOT r.append_only AND NOT r.counter AND p.priv IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))
+              AND NOT (r.no_delete AND p.priv IN ('SELECT', 'INSERT', 'UPDATE'))
+              AND NOT (r.table_allowed AND NOT r.append_only AND NOT r.no_delete AND p.priv IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))
             UNION ALL
             SELECT 13, format('The runtime role must not hold column %s on %s.', p.priv, r.name)
             FROM runtime, relations r, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) p(priv)
@@ -207,7 +207,7 @@ internal static class DatabasePreparationQueries
             SELECT 19, format('The runtime role lacks %s on %s.', p.priv, r.name)
             FROM runtime, relations r, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p(priv)
             WHERE @complete AND r.table_allowed AND (NOT r.append_only OR p.priv IN ('SELECT', 'INSERT'))
-              AND (NOT r.counter OR p.priv <> 'DELETE')
+              AND (NOT r.no_delete OR p.priv <> 'DELETE')
               AND NOT has_table_privilege(runtime.oid, r.oid, p.priv)
             UNION ALL
             SELECT 20, format('The runtime role lacks %s on sequence %s.', p.priv, r.name)

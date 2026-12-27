@@ -16,7 +16,7 @@ namespace MyProject.Infrastructure.Persistence.Preparation;
 /// <item>applies the production EF migrations;</item>
 /// <item>when Hangfire is enabled, runs the pinned Hangfire.PostgreSql installer in its schema;</item>
 /// <item>installs the embedded <c>workspace-directory-row-security.sql</c>, <c>workspace-audit-row-security.sql</c> and
-/// <c>workspace-invitation-row-security.sql</c> plus the assistant workspace usage artifacts, each of which commits on its own;</item>
+/// <c>workspace-invitation-row-security.sql</c> plus the assistant workspace usage and policy artifacts, each of which commits on its own;</item>
 /// <item>grants the runtime role data access on exactly the allowed objects and re-validates in the same transaction,
 /// committing the grants only when nothing is missing or forbidden.</item>
 /// </list>
@@ -31,17 +31,15 @@ internal sealed partial class DatabasePreparationService(
     ILogger<DatabasePreparationService> logger,
     Func<MyProjectDbContext, CancellationToken, Task> applySchema)
 {
-    /// <summary>The manifest name of the embedded row security artifact.</summary>
-    internal const string RowSecurityResource = "DatabasePreparation.workspace-directory-row-security.sql";
-
-    /// <summary>The manifest name of the embedded workspace audit row security artifact.</summary>
-    internal const string AuditRowSecurityResource = "DatabasePreparation.workspace-audit-row-security.sql";
-
-    /// <summary>The manifest name of the embedded workspace invitation row security artifact.</summary>
-    internal const string InvitationRowSecurityResource = "DatabasePreparation.workspace-invitation-row-security.sql";
-
-    /// <summary>Owner-only installation of the assistant quota policies.</summary>
-    internal const string UsageRowSecurityResource = "DatabasePreparation.assistant-workspace-usage-row-security.sql";
+    // Install in dependency order. A failed script stops preparation before granting runtime access.
+    private static readonly string[] RowSecurityScripts =
+    [
+        "workspace-directory-row-security.sql",
+        "workspace-audit-row-security.sql",
+        "workspace-invitation-row-security.sql",
+        "assistant-workspace-usage-row-security.sql",
+        "assistant-workspace-policy-row-security.sql"
+    ];
 
     /// <summary>Session advisory lock key held for a whole run.</summary>
     internal const long AdvisoryLockKey = 0x4442_5052_4550_0001;
@@ -128,20 +126,12 @@ internal sealed partial class DatabasePreparationService(
             logger.LogInformation("Database preparation: Hangfire schema is current");
         }
 
-        await ExecuteAsync(connection, await ReadResourceAsync(RowSecurityResource, cancellationToken), cancellationToken);
-        logger.LogInformation("Database preparation: workspace directory row security installed");
-
-        await ExecuteAsync(connection, await ReadResourceAsync(AuditRowSecurityResource, cancellationToken),
-            cancellationToken);
-        logger.LogInformation("Database preparation: workspace audit row security installed");
-
-        await ExecuteAsync(connection, await ReadResourceAsync(InvitationRowSecurityResource, cancellationToken),
-            cancellationToken);
-        logger.LogInformation("Database preparation: workspace invitation row security installed");
-
-        await ExecuteAsync(connection, await ReadResourceAsync(UsageRowSecurityResource, cancellationToken),
-            cancellationToken);
-        logger.LogInformation("Database preparation: assistant workspace usage row security installed");
+        foreach (var script in RowSecurityScripts)
+        {
+            var sql = await ReadResourceAsync($"DatabasePreparation.{script}", cancellationToken);
+            await ExecuteAsync(connection, sql, cancellationToken);
+            logger.LogInformation("Database preparation: installed {RowSecurityScript}", script);
+        }
 
         await GrantAsync(connection, scope, cancellationToken);
         logger.LogInformation("Database preparation: runtime grants applied and verified");

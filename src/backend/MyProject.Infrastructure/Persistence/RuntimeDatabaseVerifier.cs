@@ -18,6 +18,7 @@ internal static class RuntimeDatabaseVerifier
     // Use the same versioned SQL as the operator's psql preflight, including its read-only transaction.
     private static readonly Lazy<string> DirectoryScript = new(() => ReadScript("verify-workspace-directory.sql"));
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
+    private static readonly Lazy<string> WorkspacePolicyScript = new(() => ReadScript("verify-assistant-workspace-policy.sql"));
     private static readonly Lazy<string> WorkspaceUsageScript = new(() => ReadScript("verify-assistant-workspace-usage.sql"));
     private static readonly Lazy<string> WorkspaceInvitationScript = new(() => ReadScript("verify-workspace-invitations.sql"));
 
@@ -41,6 +42,7 @@ internal static class RuntimeDatabaseVerifier
             await VerifyWorkspaceAuditAsync(connection, cancellationToken);
             await VerifyWorkspaceInvitationsAsync(connection, cancellationToken);
             await VerifyWorkspaceUsageAsync(connection, cancellationToken);
+            await VerifyWorkspacePolicyAsync(connection, cancellationToken);
             await VerifyInstallationAsync(connection, cancellationToken);
             if (jobsEnabled)
             {
@@ -94,6 +96,13 @@ internal static class RuntimeDatabaseVerifier
     internal static async Task VerifyWorkspaceUsageAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(WorkspaceUsageScript.Value, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Checks that a restrictive or missing policy cannot silently expose deployment defaults.</summary>
+    internal static async Task VerifyWorkspacePolicyAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(WorkspacePolicyScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

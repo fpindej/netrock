@@ -138,6 +138,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
                 + " " + endpoint.RoutePattern.RawText).Order(StringComparer.Ordinal);
         const string prefix = "api/v1/t/{tenantId:workspaceId}/";
         Assert.Equal([
+            "GET " + prefix + "assistant/policy",
             "GET " + prefix + "authority",
             "GET " + prefix + "invitations",
             "GET " + prefix + "members",
@@ -150,6 +151,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
             "POST " + prefix + "ownership-transfers/{offerId:guid}/withdraw",
             "POST " + prefix + "roles",
             "POST " + prefix + "roles/{roleId:guid}/delete",
+            "PUT " + prefix + "assistant/policy",
             "PUT " + prefix + "members/{membershipId:guid}/roles",
             "PUT " + prefix + "members/{membershipId:guid}/suspension",
             "PUT " + prefix + "name",

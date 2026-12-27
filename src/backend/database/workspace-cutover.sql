@@ -87,7 +87,7 @@ LOCK TABLE auth."OwnershipRevocations", auth."Users", auth."Roles", auth."RoleCl
     IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 LOCK TABLE auth."WorkspaceInstallation", auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
     auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions", auth."WorkspaceOwnerOffers",
-    auth."WorkspaceInvitations", auth."AssistantWorkspaceUsage", audit."WorkspaceAuditEvents" IN ACCESS EXCLUSIVE MODE NOWAIT;
+    auth."WorkspaceInvitations", auth."AssistantWorkspaceUsage", auth."AssistantWorkspacePolicies", audit."WorkspaceAuditEvents" IN ACCESS EXCLUSIVE MODE NOWAIT;
 
 CREATE TEMP TABLE cutover_state (outcome text NOT NULL, fingerprint text NOT NULL, tenant_id uuid, offer_id uuid,
     nominee uuid, revocation uuid, expires_at timestamptz, row_security text NOT NULL) ON COMMIT DROP;
@@ -127,7 +127,8 @@ CREATE FUNCTION pg_temp.cutover_secured() RETURNS regclass[] LANGUAGE sql STABLE
     SELECT ARRAY['auth."Workspaces"'::regclass, 'auth."WorkspaceMemberships"'::regclass,
         'auth."WorkspaceRoles"'::regclass, 'auth."WorkspaceRoleAssignments"'::regclass,
         'auth."WorkspaceRolePermissions"'::regclass, 'auth."WorkspaceOwnerOffers"'::regclass,
-        'auth."WorkspaceInvitations"'::regclass, 'auth."AssistantWorkspaceUsage"'::regclass, 'audit."WorkspaceAuditEvents"'::regclass]
+        'auth."WorkspaceInvitations"'::regclass, 'auth."AssistantWorkspaceUsage"'::regclass,
+        'auth."AssistantWorkspacePolicies"'::regclass, 'audit."WorkspaceAuditEvents"'::regclass]
 $$;
 
 -- Row security of the workspace tables: flags, and every policy with its definition and version marker.
@@ -148,7 +149,7 @@ DECLARE
     t regclass;
 BEGIN
     FOREACH t IN ARRAY pg_temp.cutover_secured() LOOP
-        CONTINUE WHEN t = 'auth."AssistantWorkspaceUsage"'::regclass;
+        CONTINUE WHEN t IN ('auth."AssistantWorkspaceUsage"'::regclass, 'auth."AssistantWorkspacePolicies"'::regclass);
         EXECUTE pg_catalog.format('ALTER TABLE %s %s ROW LEVEL SECURITY', t, CASE WHEN forced THEN 'FORCE' ELSE 'NO FORCE' END);
     END LOOP;
 END

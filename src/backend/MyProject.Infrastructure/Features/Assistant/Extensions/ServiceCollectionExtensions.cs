@@ -52,6 +52,7 @@ public static class ServiceCollectionExtensions
             services.AddScoped<AssistantConnection>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
             services.AddScoped<IAssistantService, AssistantService>();
+            services.AddScoped<IAssistantWorkspacePolicyService, AssistantWorkspacePolicyService>();
             return services;
         }
     }

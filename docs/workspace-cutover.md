@@ -88,7 +88,7 @@ After a successful apply, the same command reports `already_cut_over` and change
 
 ## Verification
 
-While `.claude/skills/init-verify/` exists (template repository only), `.claude/skills/init-verify/scripts/workspace-cutover-verify.sh` runs this file against a disposable PostgreSQL 18 container. The container has the upgraded schema, the populated upgrade fixture, a reconciled administrative lock, a non-superuser owner with all four workspace row security installers applied, and a restricted runtime login. Every run is as the owner. The script checks the following:
+While `.claude/skills/init-verify/` exists (template repository only), `.claude/skills/init-verify/scripts/workspace-cutover-verify.sh` runs this file against a disposable PostgreSQL 18 container. The container has the upgraded schema, the populated upgrade fixture, a reconciled administrative lock, a non-superuser owner with all workspace row security installers applied, and a restricted runtime login. Every run is as the owner. The script checks the following:
 
 - The SQL allowlist matches `RolePermissionPolicy.WorkspaceGrants`.
 - The inventory and dry run change nothing.
@@ -101,7 +101,7 @@ While `.claude/skills/init-verify/` exists (template repository only), `.claude/
 
 The refusal matrix has the following limits.
 
-- The base is built by hand (ownership transfer, grants, the four row security files), not by `--prepare-database`.
+- The base is built by hand (ownership transfer, grants, the row security files), not by `--prepare-database`.
 - The job table is a stub with only the `statename` column. The state names follow the Hangfire PostgreSQL store.
 - The startup refusal is checked as the predicate `RuntimeDatabaseVerifier` evaluates, not by starting an API.
 - It does not exercise `SET ROLE` from a maintenance login, the refusal of a table owned by another role, the commit-time client recheck, or a full HTTP sign-in.
