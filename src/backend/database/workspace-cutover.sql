@@ -285,6 +285,19 @@ BEGIN
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
+    -- A permission that was unknown to v2.6.3 was inert. A matching string must never silently
+    -- become a platform grant when this version starts, even on a currently unassigned role.
+    SELECT string_agg(DISTINCT r."Id"::text, ', ' ORDER BY r."Id"::text) INTO ids
+    FROM auth."Roles" r JOIN auth."RoleClaims" c ON c."RoleId" = r."Id"
+    WHERE r."Scope" = 'Platform' AND NOT r."GrantsAllPermissions" AND c."ClaimType" = 'permission'
+      AND c."ClaimValue" IN ('platform.users.view', 'platform.users.view_pii', 'platform.users.manage',
+          'platform.users.assign_roles', 'platform.users.manage_2fa', 'platform.roles.view', 'platform.roles.manage',
+          'workspaces.manage', 'platform_operators.recover');
+    IF ids IS NOT NULL THEN
+        RAISE EXCEPTION 'workspace cutover: newly recognized platform grants on role(s) %. Remove these claims and review grants after cutover.', ids
+            USING ERRCODE = 'check_violation';
+    END IF;
+
     -- Legacy lock reconciliation must be complete: every effective lockout is an administrative incident.
     SELECT string_agg(u."Id"::text, ', ' ORDER BY u."Id") INTO ids FROM auth."Users" u
     WHERE u."LockoutEnabled" AND u."LockoutEnd" > t

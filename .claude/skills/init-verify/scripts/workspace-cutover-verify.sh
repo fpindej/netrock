@@ -231,6 +231,15 @@ setup "$DB" -c "UPDATE auth.\"Roles\" SET \"Name\" = 'Équipe' WHERE \"Id\" = '$
 rejects 'a copied role without a printable ASCII name' "role(s) ${U}104 need a printable ASCII name" "${DECIDE[@]}"
 setup "$DB" -c "UPDATE auth.\"Roles\" SET \"Name\" = 'Support' WHERE \"Id\" = '${U}104'"
 
+setup "$DB" -c "UPDATE auth.\"Roles\" SET \"Scope\" = 'Platform' WHERE \"Id\" = '${U}104'"
+for claim in platform.users.view platform.users.view_pii platform.users.manage platform.users.assign_roles \
+    platform.users.manage_2fa platform.roles.view platform.roles.manage workspaces.manage platform_operators.recover; do
+    setup "$DB" -c "INSERT INTO auth.\"RoleClaims\" (\"RoleId\", \"ClaimType\", \"ClaimValue\") VALUES ('${U}104', 'permission', '$claim')"
+    rejects "a dormant $claim claim" "newly recognized platform grants on role(s) ${U}104" "${DECIDE[@]}"
+    setup "$DB" -c "DELETE FROM auth.\"RoleClaims\" WHERE \"RoleId\" = '${U}104' AND \"ClaimValue\" = '$claim'"
+done
+setup "$DB" -c "UPDATE auth.\"Roles\" SET \"Scope\" = 'Tenant' WHERE \"Id\" = '${U}104'"
+
 setup "$DB" -c "INSERT INTO auth.\"RoleClaims\" (\"RoleId\", \"ClaimType\", \"ClaimValue\") VALUES ('${U}103', 'permission', 'roles.view')"
 rejects 'a grant added after review' 'the inventory changed since review' "${DECIDE[@]}" -v inventory="$INV" -v apply=on
 setup "$DB" -c "DELETE FROM auth.\"RoleClaims\" WHERE \"RoleId\" = '${U}103' AND \"ClaimValue\" = 'roles.view'"
