@@ -18,6 +18,7 @@ internal static class RuntimeDatabaseVerifier
     // Use the same versioned SQL as the operator's psql preflight, including its read-only transaction.
     private static readonly Lazy<string> DirectoryScript = new(() => ReadScript("verify-workspace-directory.sql"));
     private static readonly Lazy<string> WorkspaceAuditScript = new(() => ReadScript("verify-workspace-audit.sql"));
+    private static readonly Lazy<string> WorkspaceUsageScript = new(() => ReadScript("verify-assistant-workspace-usage.sql"));
     private static readonly Lazy<string> WorkspaceInvitationScript = new(() => ReadScript("verify-workspace-invitations.sql"));
 
     /// <summary>Verify the configured runtime connection before seeding, never as the migration owner.</summary>
@@ -39,6 +40,7 @@ internal static class RuntimeDatabaseVerifier
             await VerifyDirectoryAsync(connection, cancellationToken);
             await VerifyWorkspaceAuditAsync(connection, cancellationToken);
             await VerifyWorkspaceInvitationsAsync(connection, cancellationToken);
+            await VerifyWorkspaceUsageAsync(connection, cancellationToken);
             await VerifyInstallationAsync(connection, cancellationToken);
             if (jobsEnabled)
             {
@@ -85,6 +87,13 @@ internal static class RuntimeDatabaseVerifier
         CancellationToken cancellationToken)
     {
         await using var command = new NpgsqlCommand(WorkspaceInvitationScript.Value, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    /// <summary>Checks that usage counters are workspace-scoped and the runtime cannot delete them.</summary>
+    internal static async Task VerifyWorkspaceUsageAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = new NpgsqlCommand(WorkspaceUsageScript.Value, connection);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 

@@ -35,6 +35,8 @@
               CopyToOutputDirectory="PreserveNewest" />
         <None Include="../../database/workspace-invitation-row-security.sql" Link="Postgres/workspace-invitation-row-security.sql"
               CopyToOutputDirectory="PreserveNewest" />
+        <None Include="../../database/assistant-workspace-usage-row-security.sql" Link="Postgres/assistant-workspace-usage-row-security.sql"
+              CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

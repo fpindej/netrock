@@ -358,6 +358,9 @@ AUDIT_POLICY=src/backend/database/workspace-audit-row-security.sql
 AUDIT_VERIFY=src/backend/database/verify-workspace-audit.sql
 INVITATION_POLICY=src/backend/database/workspace-invitation-row-security.sql
 INVITATION_VERIFY=src/backend/database/verify-workspace-invitations.sql
+USAGE_POLICY=src/backend/database/assistant-workspace-usage-row-security.sql
+USAGE_VERIFY=src/backend/database/verify-assistant-workspace-usage.sql
+has_usage() { git -C "$REPO" cat-file -e "$TO_SHA:$USAGE_POLICY" 2>/dev/null; }
 has_owner_offers() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceOwnerOffer.cs" 2>/dev/null; }
 has_installation() { git -C "$REPO" cat-file -e "$TO_SHA:src/backend/MyProject.Infrastructure/Tenancy/Directory/WorkspaceInstallation.cs" 2>/dev/null; }
 has_audit() { git -C "$REPO" cat-file -e "$TO_SHA:$AUDIT_POLICY" 2>/dev/null; }
@@ -405,6 +408,10 @@ SQL
                   AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
             [ "$audit_counts" = '1|2|2' ] || fail "$db expected one forced receipt table with two v1 policies, got $audit_counts"
         fi
+        if has_usage; then
+            query "$db" 'ALTER TABLE auth."AssistantWorkspaceUsage" OWNER TO directory_owner'
+            psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$USAGE_POLICY"
+        fi
         if has_invitations; then
             query "$db" 'ALTER TABLE auth."WorkspaceInvitations" OWNER TO directory_owner'
             psql_db "$db" -c 'SET ROLE directory_owner' -f - <"$NEW/$INVITATION_POLICY"
@@ -438,6 +445,10 @@ SQL
             docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$VERIFY"
             if has_audit; then
                 docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$AUDIT_VERIFY"
+            fi
+            if has_usage; then
+                query "$db" 'GRANT SELECT, INSERT, UPDATE ON auth."AssistantWorkspaceUsage" TO directory_runtime'
+                docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$USAGE_VERIFY"
             fi
             if has_invitations; then
                 query "$db" 'GRANT SELECT, INSERT, UPDATE, DELETE ON auth."WorkspaceInvitations" TO directory_runtime'

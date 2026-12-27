@@ -450,6 +450,10 @@ for attempt in 1 2; do
     psql_as app_runtime app -f /work/verify-audit.sql >/dev/null || fail 'runtime directory check'
     docker cp "$NEW/src/backend/database/verify-workspace-invitations.sql" "$CONTAINER:/work/verify-invitations.sql" >/dev/null
     psql_as app_runtime app -f /work/verify-invitations.sql >/dev/null || fail 'runtime invitation check'
+    if [ -f "$NEW/src/backend/database/verify-assistant-workspace-usage.sql" ]; then
+        docker cp "$NEW/src/backend/database/verify-assistant-workspace-usage.sql" "$CONTAINER:/work/verify-usage.sql" >/dev/null
+        psql_as app_runtime app -f /work/verify-usage.sql >/dev/null || fail 'runtime workspace quota check'
+    fi
     # The upgrade leaves the deployment mode unset: the runtime sees an empty table it can only read, as its startup
     # check (RuntimeDatabaseVerifier.VerifyInstallationAsync) requires.
     [ "$(psql_as app_runtime app -At -c 'SELECT count(*) FROM auth."WorkspaceInstallation"')" = 0 ] ||

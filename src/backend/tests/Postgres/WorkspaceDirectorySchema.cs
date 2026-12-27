@@ -19,6 +19,7 @@ internal static class WorkspaceDirectorySchema
     private static readonly Lazy<string> RowSecuritySql = new(() => ReadArtifact("workspace-directory-row-security.sql"));
 
     /// <summary>The exact workspace audit row security artifact, copied next to the test assembly.</summary>
+    private static readonly Lazy<string> UsageRowSecuritySql = new(() => ReadArtifact("assistant-workspace-usage-row-security.sql"));
     private static readonly Lazy<string> AuditRowSecuritySql = new(() => ReadArtifact("workspace-audit-row-security.sql"));
 
     /// <summary>The exact workspace invitation row security artifact, copied next to the test assembly.</summary>
@@ -66,11 +67,13 @@ internal static class WorkspaceDirectorySchema
             await ApplyRowSecurityAsync(database, database.OwnerRole);
             await ApplyAuditRowSecurityAsync(database, database.OwnerRole);
             await ApplyInvitationRowSecurityAsync(database, database.OwnerRole);
+            await ApplyUsageRowSecurityAsync(database, database.OwnerRole);
             await using (var connection = new NpgsqlConnection(database.AdminConnectionString))
             {
                 await connection.OpenAsync();
                 await using var revoke = new NpgsqlCommand(
                     $"""
+                    REVOKE DELETE ON auth."AssistantWorkspaceUsage" FROM {database.RuntimeRole};
                     REVOKE UPDATE, DELETE ON {AuditTable} FROM {database.RuntimeRole};
                     REVOKE INSERT, UPDATE, DELETE ON auth."WorkspaceInstallation" FROM {database.RuntimeRole};
                     """, connection);
@@ -104,6 +107,10 @@ internal static class WorkspaceDirectorySchema
     internal static Task ApplyInvitationRowSecurityAsync(PostgresRestrictedRoleDatabase database, string? role) =>
         ApplyArtifactAsync(database, InvitationRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
 
+    /// <summary>Run the same usage policies as the production owner command.</summary>
+    internal static Task ApplyUsageRowSecurityAsync(PostgresRestrictedRoleDatabase database, string role) =>
+        ApplyArtifactAsync(database, UsageRowSecuritySql.Value, role, PostgresRestrictedRoleDatabase.Schema);
+
     private static async Task ApplyArtifactAsync(PostgresRestrictedRoleDatabase database, string artifact, string? role,
         string searchPath)
     {
@@ -132,6 +139,7 @@ internal static class WorkspaceDirectorySchema
         await RuntimeDatabaseVerifier.VerifyDirectoryAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceAuditAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyWorkspaceInvitationsAsync(connection, CancellationToken.None);
+        await RuntimeDatabaseVerifier.VerifyWorkspaceUsageAsync(connection, CancellationToken.None);
         await RuntimeDatabaseVerifier.VerifyInstallationAsync(connection, CancellationToken.None);
     }
 

@@ -55,6 +55,7 @@ public sealed class DatabasePreparationPostgresTests
         expected["audit.\"AuditEvents\""] = "INSERT,SELECT";
         expected["audit.\"WorkspaceAuditEvents\""] = "INSERT,SELECT";
         expected["auth.\"WorkspaceInstallation\""] = "SELECT";
+        expected["auth.\"AssistantWorkspaceUsage\""] = "INSERT,SELECT,UPDATE";
         expected["hangfire.schema"] = "SELECT";
         if (HasMigrations()) expected["public.\"__EFMigrationsHistory\""] = "SELECT";
         Assert.Equal(expected.OrderBy(p => p.Key, StringComparer.Ordinal),
@@ -261,6 +262,8 @@ public sealed class DatabasePreparationPostgresTests
     [InlineData("GRANT UPDATE ON audit.\"AuditEvents\" TO {runtime}", "must not hold UPDATE on audit.\"AuditEvents\"")]
     [InlineData("GRANT DELETE ON audit.\"WorkspaceAuditEvents\" TO {runtime}",
         "must not hold DELETE on audit.\"WorkspaceAuditEvents\"")]
+    [InlineData("GRANT DELETE ON auth.\"AssistantWorkspaceUsage\" TO {runtime}",
+        "must not hold DELETE on auth.\"AssistantWorkspaceUsage\"")]
     [InlineData("GRANT DELETE ON hangfire.schema TO {runtime}", "must not hold DELETE on hangfire.schema")]
     [InlineData("GRANT TRUNCATE ON auth.\"Users\" TO {runtime}", "must not hold TRUNCATE on auth.\"Users\"")]
     [InlineData("GRANT TRIGGER, REFERENCES ON audit.\"AuditEvents\" TO {runtime}", "must not hold REFERENCES on audit.\"AuditEvents\"")]

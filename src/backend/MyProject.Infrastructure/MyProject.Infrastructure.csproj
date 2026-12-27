@@ -38,6 +38,8 @@
         <EmbeddedResource Include="../database/workspace-audit-row-security.sql" LogicalName="DatabasePreparation.workspace-audit-row-security.sql" />
         <EmbeddedResource Include="../database/verify-workspace-audit.sql" LogicalName="verify-workspace-audit.sql" />
         <EmbeddedResource Include="../database/workspace-invitation-row-security.sql" LogicalName="DatabasePreparation.workspace-invitation-row-security.sql" />
+        <EmbeddedResource Include="../database/assistant-workspace-usage-row-security.sql" LogicalName="DatabasePreparation.assistant-workspace-usage-row-security.sql" />
+        <EmbeddedResource Include="../database/verify-assistant-workspace-usage.sql" LogicalName="verify-assistant-workspace-usage.sql" />
         <EmbeddedResource Include="../database/verify-workspace-invitations.sql" LogicalName="verify-workspace-invitations.sql" />
         <EmbeddedResource Include="Features\Email\Templates\*.liquid" />
     </ItemGroup>

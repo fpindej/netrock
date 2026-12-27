@@ -16,7 +16,7 @@ namespace MyProject.Infrastructure.Persistence.Preparation;
 /// <item>applies the production EF migrations;</item>
 /// <item>when Hangfire is enabled, runs the pinned Hangfire.PostgreSql installer in its schema;</item>
 /// <item>installs the embedded <c>workspace-directory-row-security.sql</c>, <c>workspace-audit-row-security.sql</c> and
-/// <c>workspace-invitation-row-security.sql</c> artifacts, each of which commits on its own;</item>
+/// <c>workspace-invitation-row-security.sql</c> plus the assistant workspace usage artifacts, each of which commits on its own;</item>
 /// <item>grants the runtime role data access on exactly the allowed objects and re-validates in the same transaction,
 /// committing the grants only when nothing is missing or forbidden.</item>
 /// </list>
@@ -39,6 +39,9 @@ internal sealed partial class DatabasePreparationService(
 
     /// <summary>The manifest name of the embedded workspace invitation row security artifact.</summary>
     internal const string InvitationRowSecurityResource = "DatabasePreparation.workspace-invitation-row-security.sql";
+
+    /// <summary>Owner-only installation of the assistant quota policies.</summary>
+    internal const string UsageRowSecurityResource = "DatabasePreparation.assistant-workspace-usage-row-security.sql";
 
     /// <summary>Session advisory lock key held for a whole run.</summary>
     internal const long AdvisoryLockKey = 0x4442_5052_4550_0001;
@@ -136,6 +139,10 @@ internal sealed partial class DatabasePreparationService(
             cancellationToken);
         logger.LogInformation("Database preparation: workspace invitation row security installed");
 
+        await ExecuteAsync(connection, await ReadResourceAsync(UsageRowSecurityResource, cancellationToken),
+            cancellationToken);
+        logger.LogInformation("Database preparation: assistant workspace usage row security installed");
+
         await GrantAsync(connection, scope, cancellationToken);
         logger.LogInformation("Database preparation: runtime grants applied and verified");
     }
@@ -170,7 +177,7 @@ internal sealed partial class DatabasePreparationService(
 
         var runtime = (string)(await ScalarAsync(connection, "SELECT quote_ident(@runtime)", cancellationToken,
             new NpgsqlParameter("runtime", scope.RuntimeRole)))!;
-        var targets = new Dictionary<string, List<string>> { ["n"] = [], ["t"] = [], ["s"] = [], ["r"] = [], ["a"] = [] };
+        var targets = new Dictionary<string, List<string>> { ["n"] = [], ["t"] = [], ["s"] = [], ["r"] = [], ["a"] = [], ["c"] = [] };
         await using (var command = scope.Command(connection, DatabasePreparationQueries.GrantTargets, transaction))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
@@ -184,6 +191,7 @@ internal sealed partial class DatabasePreparationService(
         var grants = new StringBuilder();
         AppendGrant(grants, "USAGE ON SCHEMA", targets["n"], runtime);
         AppendGrant(grants, "SELECT, INSERT, UPDATE, DELETE ON TABLE", targets["t"], runtime);
+        AppendGrant(grants, "SELECT, INSERT, UPDATE ON TABLE", targets["c"], runtime);
         AppendGrant(grants, "SELECT, INSERT ON TABLE", targets["a"], runtime);
         AppendGrant(grants, "SELECT ON TABLE", targets["r"], runtime);
         AppendGrant(grants, "USAGE, SELECT ON SEQUENCE", targets["s"], runtime);
