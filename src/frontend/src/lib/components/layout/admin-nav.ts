@@ -1,5 +1,6 @@
 import {
 	Clock,
+	Building2,
 	KeyRound,
 	ScrollText,
 	Shield,
@@ -27,5 +28,6 @@ export const adminPageNav: Record<AdminRouteKey, AdminPageNav> = {
 	jobs: { label: m.nav_adminJobs, icon: Clock },
 	oauthProviders: { label: m.nav_adminOAuthProviders, icon: KeyRound },
 	audit: { label: m.nav_adminAudit, icon: ScrollText },
+	workspaces: { label: m.workspace_title, icon: Building2 },
 	assistant: { label: m.nav_adminAssistant, icon: Sparkles }
 };

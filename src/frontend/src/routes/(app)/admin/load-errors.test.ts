@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { adminRoutes } from '#lib/config';
 import * as m from '#lib/paraglide/messages';
 import { MOCK_USER, createMockLoadEvent } from '../../../test-utils';
+import { load as loadWorkspaces } from './workspaces/+page.server';
 import { load as loadJobs } from './jobs/+page.server';
 import { load as loadJob } from './jobs/[jobId]/+page.server';
 import { load as loadOAuthProviders } from './oauth-providers/+page.server';
@@ -35,6 +36,7 @@ function mockLoadEvent(status: number, problem: object, bodies: Record<string, u
 }
 
 const LOADERS = [
+	{ page: 'workspaces', load: loadWorkspaces, message: m.workspace_catalog_failed },
 	{ page: 'users', load: loadUsers, message: m.serverError_failedToLoadUsers },
 	{ page: 'user detail', load: loadUser, message: m.serverError_failedToLoadUserDetails },
 	{ page: 'roles', load: loadRoles, message: m.serverError_failedToLoadRoles },

@@ -63,6 +63,11 @@ export const adminRoutes = {
 		permission: Permissions.OAuthProviders.View,
 		scope: 'Platform'
 	},
+	workspaces: {
+		path: 'admin/workspaces',
+		permission: Permissions.Workspaces.Manage,
+		scope: 'Platform'
+	},
 	assistant: {
 		path: 'admin/assistant',
 		permission: Permissions.AssistantSettings.Manage,

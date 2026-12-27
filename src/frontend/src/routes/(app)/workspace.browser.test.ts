@@ -958,3 +958,140 @@ it.each([
 		expect.objectContaining({ params, body })
 	);
 });
+
+it.each([
+	[320, 'cs'],
+	[1440, 'en']
+] as const)('workspace access platform directory at %i in %s', async (width, locale) => {
+	await page.viewport(width, 900);
+	overwriteGetLocale(() => locale);
+	root.dataset.palette = 'lagoon';
+	root.classList.toggle('dark', width === 320);
+	route.url = new URL('http://localhost/admin/workspaces');
+	const user = account('operator');
+	user.permissions.push('workspaces.manage', 'users.view_pii');
+	const catalog = {
+		multiple: true,
+		totalCount: 2,
+		items: [
+			{ id: first, name: 'North Studio', status: 'Active', offerId: null, offerExpiresAt: null },
+			{
+				id: second,
+				name: 'South Studio',
+				status: 'Pending',
+				offerId: roleId,
+				offerExpiresAt: '2026-04-15T20:00:00Z'
+			}
+		]
+	};
+	const screen = await render(Workspace, { user, catalog });
+	await settle();
+	expect(root.scrollWidth).toBe(width);
+	expect(content().scrollWidth).toBe(content().clientWidth);
+	await checkAccessibility();
+	await capture('workspace-catalog-' + width);
+	const open = screen.getByRole('button', { name: m.workspace_catalog_create() });
+	const dialog = page.getByRole('dialog');
+	await open.click();
+	await dialog.getByRole('textbox').fill(' West Studio ');
+	const create = dialog.getByRole('button', { name: m.workspace_catalog_create() });
+	await expect.element(create).toBeDisabled();
+	get.mockResolvedValueOnce({
+		data: {
+			items: [
+				user,
+				{ id: memberId, email: 'robin@example.com', emailConfirmed: true, isLockedOut: false },
+				{ id: roleId, email: 'locked@example.com', emailConfirmed: true, isLockedOut: true }
+			]
+		},
+		response: new Response()
+	});
+	await dialog.getByRole('searchbox').fill('robin');
+	await dialog.getByRole('button', { name: m.workspace_catalog_find() }).click();
+	await dialog.getByRole('button', { name: 'robin@example.com' }).click();
+	await expect.element(create).toBeEnabled();
+	expect(post).not.toHaveBeenCalled();
+	await capture('workspace-nomination-' + width);
+	post.mockResolvedValueOnce({ response: new Response(null, { status: 201 }) });
+	await create.click();
+	expect(post).toHaveBeenCalledWith(
+		'/api/v1/admin/workspaces',
+		expect.objectContaining({ body: { name: 'West Studio', nomineeUserId: memberId } })
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	await expect.element(open).toHaveFocus();
+	const cancel = screen.getByRole('button', { name: m.workspace_catalog_withdraw() });
+	await cancel.click();
+	await expect.element(dialog.getByText('South Studio')).toBeVisible();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(cancel).toHaveFocus();
+	expect(post).toHaveBeenCalledTimes(1);
+	await cancel.click();
+	post.mockResolvedValueOnce({ response: new Response(null, { status: 204 }) });
+	await dialog.getByRole('button', { name: m.workspace_catalog_withdraw() }).click();
+	expect(post).toHaveBeenCalledWith(
+		'/api/v1/admin/workspaces/{id}/owner-offers/cancel',
+		expect.objectContaining({ params: { path: { id: second } }, body: { expectedOfferId: roleId } })
+	);
+});
+
+it('workspace access keeps single mode closed to creation and binds reissue to the displayed offer', async () => {
+	await page.viewport(768, 900);
+	route.url = new URL('http://localhost/admin/workspaces');
+	const user = account('operator');
+	user.permissions.push('workspaces.manage', 'users.view_pii');
+	const catalog = {
+		multiple: false,
+		totalCount: 1,
+		items: [
+			{
+				id: first,
+				name: 'North Studio',
+				status: 'Suspended',
+				offerId: roleId,
+				offerExpiresAt: '2026-04-10T12:00:00Z'
+			}
+		]
+	};
+	const screen = await render(Workspace, { user, catalog });
+	expect(
+		screen.getByRole('button', { name: m.workspace_catalog_create() }).elements()
+	).toHaveLength(0);
+	await screen.getByRole('button', { name: m.workspace_catalog_replace() }).click();
+	const dialog = page.getByRole('dialog');
+	await expect
+		.element(dialog.getByText(m.workspace_catalog_recovery_hint(), { exact: false }))
+		.toBeVisible();
+	get.mockResolvedValueOnce({
+		data: {
+			items: [
+				user,
+				{ id: memberId, email: 'robin@example.com', emailConfirmed: true, isLockedOut: false },
+				{ id: roleId, email: 'locked@example.com', emailConfirmed: true, isLockedOut: true }
+			]
+		},
+		response: new Response()
+	});
+	await dialog.getByRole('searchbox').fill('robin');
+	await dialog.getByRole('button', { name: m.workspace_catalog_find() }).click();
+	await expect.element(dialog.getByRole('button', { name: 'robin@example.com' })).toBeVisible();
+	expect(dialog.getByRole('button', { name: 'locked@example.com' }).elements()).toHaveLength(0);
+	expect(dialog.getByRole('button', { name: user.email }).elements()).toHaveLength(0);
+	await dialog.getByRole('button', { name: 'robin@example.com' }).click();
+	const confirm = dialog.getByRole('button', { name: m.workspace_catalog_replace() });
+	post.mockResolvedValueOnce({
+		response: new Response(null, { status: 409 }),
+		error: { code: 'workspace_offer_changed' }
+	});
+	vi.mocked(refreshAll).mockClear();
+	await confirm.click();
+	expect(post).toHaveBeenCalledExactlyOnceWith(
+		'/api/v1/admin/workspaces/{id}/owner-offers',
+		expect.objectContaining({
+			params: { path: { id: first } },
+			body: { nomineeUserId: memberId, expectedOfferId: roleId }
+		})
+	);
+	await expect.element(dialog).not.toBeInTheDocument();
+	expect(refreshAll).toHaveBeenCalledOnce();
+});

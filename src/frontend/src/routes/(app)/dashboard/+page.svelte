@@ -40,9 +40,10 @@
 		void key;
 		return untrack(() => createDashboardResources(user));
 	});
-	// The assistant switch is a platform setting, not a Home figure or action.
-	type HomePage = Exclude<AdminRouteKey, 'assistant'>;
-	const isHomePage = (page: AdminRouteKey): page is HomePage => page !== 'assistant';
+	// These platform tools have no Home widget.
+	type HomePage = Exclude<AdminRouteKey, 'assistant' | 'workspaces'>;
+	const isHomePage = (page: AdminRouteKey): page is HomePage =>
+		page !== 'assistant' && page !== 'workspaces';
 	let audience = $derived(
 		getAdminSections(user)
 			.map((section) => ({ scope: section.scope, pages: section.pages.filter(isHomePage) }))

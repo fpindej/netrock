@@ -1,0 +1,117 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { Plus } from '@lucide/svelte';
+	import { adminRoutes } from '#lib/config';
+	import { PageHeader } from '#lib/components/common';
+	import { Pagination } from '#lib/components/admin';
+	import { Button } from '#lib/components/ui/button';
+	import { Badge } from '#lib/components/ui/badge';
+	import * as Card from '#lib/components/ui/card';
+	import { formatAuditDateFull, hasPermission, Permissions } from '#lib/utils';
+	import * as m from '#lib/paraglide/messages';
+	import type { PageData } from './$types';
+	import WorkspaceOfferDialog from './WorkspaceOfferDialog.svelte';
+	import type { WorkspaceEntry } from '#lib/types';
+
+	let { data }: { data: PageData } = $props();
+	let canChoose = $derived(
+		hasPermission(data.user, Permissions.Users.View) &&
+			hasPermission(data.user, Permissions.Users.ViewPii)
+	);
+	let dialog = $state<{
+		entry: WorkspaceEntry | null;
+		withdraw: boolean;
+		trigger: HTMLElement;
+	} | null>(null);
+	function open(event: MouseEvent, entry: WorkspaceEntry | null, withdraw = false) {
+		dialog = { entry, withdraw, trigger: event.currentTarget as HTMLElement };
+	}
+</script>
+
+<svelte:head><title>{m.meta_titleTemplate({ title: m.workspace_title() })}</title></svelte:head>
+
+<div class="workspace-canvas">
+	<PageHeader
+		title={m.workspace_title()}
+		description={data.catalog.multiple
+			? m.workspace_catalog_description()
+			: m.workspace_catalog_single()}
+	>
+		{#snippet actions()}
+			{#if data.catalog.multiple && canChoose}
+				<Button onclick={(e) => open(e, null)}>
+					<Plus aria-hidden="true" />{m.workspace_catalog_create()}
+				</Button>
+			{/if}
+		{/snippet}
+	</PageHeader>
+	<Card.Root>
+		<Card.Header>
+			<Card.Title>{m.workspace_catalog_title({ count: data.catalog.totalCount })}</Card.Title>
+			<Card.Description>{m.workspace_catalog_hint()}</Card.Description>
+		</Card.Header>
+		<Card.Content class="space-y-5">
+			<ul class="divide-y">
+				{#each data.catalog.items as entry (entry.id)}
+					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
+						<div class="min-w-0 space-y-1.5 text-sm">
+							<div class="flex flex-wrap items-center gap-2">
+								<h3 class="font-semibold wrap-anywhere">{entry.name}</h3>
+								<Badge variant={entry.status === 'Active' ? 'successSoft' : 'secondary'}>
+									{entry.status === 'Active'
+										? m.workspace_catalog_active()
+										: entry.status === 'Pending'
+											? m.workspace_catalog_pending()
+											: m.workspace_catalog_suspended()}
+								</Badge>
+							</div>
+							<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">
+								{entry.id}
+							</p>
+							{#if entry.offerExpiresAt}
+								<p class="text-muted-foreground">
+									{m.workspace_catalog_deadline({
+										date: formatAuditDateFull(entry.offerExpiresAt, 'UTC')
+									})}
+								</p>
+							{/if}
+						</div>
+						<div
+							class="flex flex-wrap items-center gap-2"
+							role="group"
+							aria-label={entry.name + ' · ' + entry.id}
+						>
+							{#if canChoose}
+								<Button variant="outline" onclick={(e) => open(e, entry)}>
+									{entry.offerId
+										? m.workspace_catalog_replace()
+										: entry.status === 'Pending'
+											? m.workspace_catalog_nominate()
+											: m.workspace_catalog_recover()}
+								</Button>
+							{/if}
+							{#if entry.offerId}
+								<Button
+									variant="ghost"
+									class="text-destructive"
+									onclick={(e) => open(e, entry, true)}
+								>
+									{m.workspace_catalog_withdraw()}
+								</Button>
+							{/if}
+						</div>
+					</li>
+				{/each}
+			</ul>
+			<Pagination
+				pageNumber={data.pageNumber}
+				totalPages={Math.ceil(data.catalog.totalCount / data.pageSize)}
+				onPageChange={(n) => void goto(resolve(`${adminRoutes.workspaces.path}?page=${n}`))}
+			/>
+		</Card.Content>
+	</Card.Root>
+</div>
+{#if dialog}
+	<WorkspaceOfferDialog {...dialog} actorId={data.user.id} onDismiss={() => (dialog = null)} />
+{/if}

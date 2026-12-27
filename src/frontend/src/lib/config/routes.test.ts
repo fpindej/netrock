@@ -105,7 +105,7 @@ describe('getAdminSections', () => {
 	it('shows a user with every permission both sections in the study order, Administration first', () => {
 		const expected: AdminSection[] = [
 			{ scope: 'Tenant', pages: ['users', 'roles'] },
-			{ scope: 'Platform', pages: ['jobs', 'audit', 'oauthProviders', 'assistant'] }
+			{ scope: 'Platform', pages: ['jobs', 'audit', 'oauthProviders', 'workspaces', 'assistant'] }
 		];
 		expect(getAdminSections(makeUser(ALL_PERMISSIONS))).toEqual(expected);
 	});

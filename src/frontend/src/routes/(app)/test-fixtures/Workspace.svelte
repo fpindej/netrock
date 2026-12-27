@@ -3,6 +3,7 @@
 		User,
 		AdminUser,
 		WorkspaceAccess,
+		WorkspaceCatalog,
 		WorkspaceDestination,
 		WorkspaceRoles,
 		WorkspaceMembers,
@@ -15,11 +16,13 @@
 	import { page } from '$app/state';
 	import Layout from '../+layout.svelte';
 	import Home from '../dashboard/+page.svelte';
+	import Workspaces from '../admin/workspaces/+page.svelte';
 	import Users from '../admin/users/+page.svelte';
 
 	interface Props {
 		user: User;
 		rows?: AdminUser[];
+		catalog?: WorkspaceCatalog;
 		workspace?: WorkspaceAccess;
 		roles?: WorkspaceRoles | null;
 		members?: WorkspaceMembers | null;
@@ -29,6 +32,7 @@
 	}
 	let {
 		user,
+		catalog,
 		rows,
 		workspace,
 		roles = null,
@@ -63,7 +67,9 @@
 </script>
 
 <Layout {data}>
-	{#if workspace}<WorkspaceDetails
+	{#if catalog}<Workspaces
+			data={{ ...data, catalog, pageNumber: 1, pageSize: 10 }}
+		/>{:else if workspace}<WorkspaceDetails
 			data={{
 				...data,
 				workspace,
