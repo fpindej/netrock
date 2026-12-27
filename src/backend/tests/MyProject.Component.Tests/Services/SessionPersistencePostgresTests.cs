@@ -88,7 +88,9 @@ public sealed class SessionPersistencePostgresTests : IDisposable
         var session = await read.Set<UserSession>().SingleAsync();
         Assert.Equal(original.Id, session.Id);
         Assert.Equal(signedInAt, session.CreatedAt);
-        var successors = await read.RefreshTokens.Where(t => !t.IsUsed).ToListAsync();
+        var family = await read.RefreshTokens.ToListAsync();
+        Assert.Equal(1, family.Single(t => t.IsUsed).ReissueCount);
+        var successors = family.Where(t => !t.IsUsed).ToList();
         Assert.Equal(2, successors.Count);
         Assert.All(successors, token =>
         {
