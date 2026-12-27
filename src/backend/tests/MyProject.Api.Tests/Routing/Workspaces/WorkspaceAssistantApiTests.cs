@@ -24,7 +24,7 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
     public async Task WorkspaceAssistant_RequiresLiveGrantAndOriginalTab_ReservesOnlyTheSelectedWorkspace()
     {
         var user = await factory.CreateAccountAsync(operatorRole: true);
-        var a = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use);
+        var a = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active, AppPermissions.Assistant.Use, AppPermissions.Assistant.History);
         var b = await factory.CreateWorkspaceAsync(WorkspaceStatus.Active);
         var member = await factory.JoinAsync(a.TenantId, user.UserId, a.RoleId);
         var other = await factory.JoinAsync(b.TenantId, user.UserId, b.RoleId);
@@ -44,6 +44,9 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
             services.RemoveAll<IAssistantProvider>();
             services.AddScoped<IAssistantService, AssistantService>();
             services.AddScoped<IAssistantSettingsService, AssistantSettingsService>();
+            services.RemoveAll<IAssistantHistoryService>();
+            services.AddScoped<IAssistantHistoryService, AssistantHistoryService>();
+            services.AddSingleton<IOptions<AssistantHistoryOptions>>(Options.Create(new AssistantHistoryOptions { Enabled = true }));
             services.AddSingleton(provider);
             services.AddSingleton<IOptions<AssistantOptions>>(Options.Create(new AssistantOptions
             {
@@ -77,14 +80,48 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
         Assert.False(await verify.Set<AssistantUsage>().AnyAsync());
         Assert.Empty(provider.ReceivedCalls());
 
-        using var sent = await client.PostAsJsonAsync($"{path}/help", request);
+        Assert.True(status.HistoryEnabled);
+        var history = $"{path}/history/{member}";
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"{path}/history/{other}", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"{denied}/history/{other}", null)).StatusCode);
+        using var created = await client.PostAsync(history, null);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var chat = (await created.Content.ReadFromJsonAsync<AssistantConversationResponse>())!;
+        var detail = $"{history}/{chat.Id}";
+        Assert.Equal(detail, created.Headers.Location!.OriginalString);
+        using var sent = await client.PostAsJsonAsync($"{path}/help", new
+        {
+            request.question,
+            request.locale,
+            request.provider,
+            request.model,
+            request.expectedMembershipId,
+            conversationId = chat.Id
+        });
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode);
         Assert.Contains("Answer", await sent.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Single(provider.ReceivedCalls());
         Assert.Equal(2, await verify.Set<AssistantWorkspaceUsage>().CountAsync(x => x.TenantId == a.TenantId && x.Requests == 1));
         Assert.False(await verify.Set<AssistantWorkspaceUsage>().AnyAsync(x => x.TenantId == b.TenantId));
 
-        await factory.WriteAsync(db => db.Remove(db.Set<WorkspaceRoleAssignment>().Single(x => x.TenantId == a.TenantId)));
+        Assert.Contains("Answer", await client.GetStringAsync(detail), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PatchAsJsonAsync(detail, new { title = "Private chat" })).StatusCode);
+        Assert.Contains("Private chat", await client.GetStringAsync(history), StringComparison.Ordinal);
+        Assert.DoesNotContain("Private chat", (await verify.Set<WorkspaceConversation>().SingleAsync()).EncryptedMetadata,
+            StringComparison.Ordinal);
+        var peer = await factory.CreateAccountAsync();
+        var peerMember = await factory.JoinAsync(a.TenantId, peer.UserId, a.RoleId);
+        using var outsider = host.CreateClient();
+        outsider.DefaultRequestHeaders.Authorization = new("Bearer", peer.Token);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(detail)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await outsider.DeleteAsync($"{path}/history/{peerMember}/{chat.Id}")).StatusCode);
+        Assert.DoesNotContain("Private chat", await outsider.GetStringAsync($"{path}/history/{peerMember}"), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(detail)).StatusCode);
+        Assert.False(await verify.Set<WorkspaceExchange>().AnyAsync());
+        Assert.False(await verify.Set<WorkspaceConversation>().AnyAsync());
+        await factory.WriteAsync(db => db.Remove(db.Set<WorkspaceRoleAssignment>().Single(x => x.TenantId == a.TenantId && x.MembershipId == member)));
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"{path}/help", request)).StatusCode);
         Assert.Single(provider.ReceivedCalls());
     }

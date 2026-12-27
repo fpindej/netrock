@@ -19,6 +19,9 @@ internal sealed class WorkspaceAssistantGrant(
     WorkspaceAuthority authority, AssistantSetting deployment, AssistantWorkspacePolicy policy,
     AssistantOptions options, AssistantHistoryOptions history)
 {
+    /// <summary>The exact account and membership resolved in this transaction.</summary>
+    internal WorkspaceAuthority Authority => authority;
+
     /// <summary>Workspace resolved by the current authorization check.</summary>
     internal Guid TenantId => authority.TenantId;
     /// <summary>Membership pinned for the request.</summary>

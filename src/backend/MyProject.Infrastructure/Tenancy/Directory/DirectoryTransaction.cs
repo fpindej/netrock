@@ -130,26 +130,28 @@ internal static class DirectoryTransaction
     }
 
     /// <summary>
-    /// Open the private assistant history of exactly one membership to a transaction already bound to
-    /// <paramref name="tenantId"/>. Call only after the membership was resolved for the signed-in account and rechecked
-    /// in the same transaction. The row policies hide every other membership's history.
+    /// Bind the membership resolved by the live authorization check. Never bind a client-supplied ID.
+    /// The membership must still belong to that account in the workspace transaction.
     /// </summary>
-    internal static async Task BindHistoryMembershipAsync(MyProjectDbContext db, Guid tenantId, Guid membershipId,
+    internal static async Task BindHistoryMembershipAsync(MyProjectDbContext db, WorkspaceAuthority member,
         CancellationToken ct)
     {
-        if (membershipId == Guid.Empty || !await MatchesWorkspaceAsync(db, tenantId, ct))
+        if (member.MembershipId == Guid.Empty || !await MatchesWorkspaceAsync(db, member.TenantId, ct))
         {
             throw new InvalidOperationException("Assistant history requires a membership and a bound workspace transaction.");
         }
 
-        var value = membershipId.ToString("D");
+        var value = member.MembershipId.ToString("D");
         var bound = await db.Database.SqlQuery<bool>($"""
             SELECT set_config({HistoryMembership}, {value}, true) = {value} AS "Value"
             WHERE NULLIF(current_setting({HistoryMembership}, true), '') IS NULL
+              AND EXISTS (SELECT 1 FROM auth."WorkspaceMemberships"
+                          WHERE "TenantId" = {member.TenantId} AND "Id" = {member.MembershipId}
+                            AND "UserId" = {member.UserId} AND NOT "Suspended")
             """).SingleOrDefaultAsync(ct);
         if (!bound)
         {
-            throw new InvalidOperationException("The transaction already has an assistant history scope.");
+            throw new InvalidOperationException("Assistant history requires a current membership and no previous history scope.");
         }
     }
 

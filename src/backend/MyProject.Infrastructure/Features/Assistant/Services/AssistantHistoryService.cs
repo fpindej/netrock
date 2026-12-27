@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -20,7 +18,8 @@ namespace MyProject.Infrastructure.Features.Assistant.Services;
 /// <summary>
 /// Reads and writes completed exchanges only. A single-tenant user owns the entire conversation.
 /// The encrypted data authenticates its owner and location, including the approved destination.
-/// No question, answer or title is written to application logs or audit events.
+/// A workspace request goes to <see cref="WorkspaceAssistantHistoryService"/>, which keeps history per membership;
+/// every other scope is unavailable. No question, answer or title is written to application logs or audit events.
 /// </summary>
 internal sealed class AssistantHistoryService(
     MyProjectDbContext db,
@@ -30,20 +29,16 @@ internal sealed class AssistantHistoryService(
     IOptions<AssistantHistoryOptions> history,
     IOptions<AssistantOptions> options,
     [FromKeyedServices("AssistantHistory")] ISecretEncryptionService encryption,
-    TimeProvider clock) : IAssistantHistoryService
+    TimeProvider clock,
+    WorkspaceAssistantHistoryService? workspace = null) : IAssistantHistoryService
 {
     internal const int MaxConversations = 50;
     internal const int MaxTurns = 50;
-    private const int MaxContextTurns = 6;
-    private const int MaxContextCharacters = 12_000;
+    internal const int MaxContextTurns = 6;
+    internal const int MaxContextCharacters = 12_000;
     private const int MaxTitleLength = 100;
 
-    private sealed record Destination(string Provider, string Model, string BaseUrl, string Protocol, bool Personal);
-    // A rename rotates the EF concurrency token but preserves the version of the completed turns.
-    // Unrenamed and legacy rows use the row revision itself. Only a new turn resets this binding.
-    private sealed record ContentVersion(Guid Revision, int TurnCount);
-    private sealed record Metadata(string Title, Destination? Target, ContentVersion? Content = null);
-    private sealed record Envelope<T>(Guid UserId, Guid ConversationId, int Sequence, T Value);
+    private readonly AssistantHistoryCodec _codec = new(encryption);
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
     private DateTime Cutoff => Now.AddDays(-history.Value.RetentionDays);
@@ -69,25 +64,14 @@ internal sealed class AssistantHistoryService(
         db.Set<AssistantConversation>().AsNoTracking().Where(x => x.UserId == owner && x.UpdatedAt > Cutoff);
 
     private string Seal<T>(AssistantConversation row, T value, int sequence = 0) =>
-        encryption.Encrypt(JsonSerializer.Serialize(new Envelope<T>(row.UserId, row.Id, sequence, value)));
+        _codec.SealLegacy(row.UserId, row.Id, sequence, value);
 
-    private T? Open<T>(AssistantConversation row, string ciphertext, int sequence = 0) where T : class
-    {
-        try
-        {
-            var envelope = JsonSerializer.Deserialize<Envelope<T>>(encryption.Decrypt(ciphertext));
-            return envelope is not null && envelope.UserId == row.UserId && envelope.ConversationId == row.Id
-                && envelope.Sequence == sequence ? envelope.Value : null;
-        }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or FormatException or ArgumentException)
-        {
-            return null;
-        }
-    }
+    private T? Open<T>(AssistantConversation row, string ciphertext, int sequence = 0) where T : class =>
+        _codec.OpenLegacy<T>(row.UserId, row.Id, sequence, ciphertext);
 
-    private Metadata? ReadMetadata(AssistantConversation row)
+    private AssistantHistoryLegacyMetadata? ReadMetadata(AssistantConversation row)
     {
-        var metadata = Open<Metadata>(row, row.EncryptedMetadata);
+        var metadata = Open<AssistantHistoryLegacyMetadata>(row, row.EncryptedMetadata);
         if (metadata?.Content is { } content && content.TurnCount != row.TurnCount)
         {
             return null;
@@ -97,11 +81,18 @@ internal sealed class AssistantHistoryService(
         return (metadata?.Target is null) == (row.TurnCount == 0) ? metadata : null;
     }
 
-    private static AssistantConversationSummary Summary(AssistantConversation row, Metadata metadata) =>
+    private static AssistantConversationSummary Summary(AssistantConversation row, AssistantHistoryLegacyMetadata metadata) =>
         new(row.Id, metadata.Title, row.UpdatedAt, row.TurnCount, metadata.Target?.Provider, metadata.Target?.Model, metadata.Target?.Personal ?? false);
+
+    private bool IsWorkspace => tenant.Current.Kind == TenantScopeKind.Tenant;
 
     public async Task<Result<AssistantHistoryList>> ListAsync(CancellationToken ct)
     {
+        if (IsWorkspace)
+        {
+            return workspace is { } scoped ? await scoped.ListAsync(ct) : Unavailable<AssistantHistoryList>();
+        }
+
         var owner = await OwnerAsync(ct);
         if (!owner.IsSuccess)
         {
@@ -113,7 +104,7 @@ internal sealed class AssistantHistoryService(
         foreach (var row in rows)
         {
             // Keep unreadable rows deletable by the owner without exposing a broken title.
-            var metadata = ReadMetadata(row) ?? new Metadata(string.Empty, null);
+            var metadata = ReadMetadata(row) ?? new AssistantHistoryLegacyMetadata(string.Empty, null);
             conversations.Add(Summary(row, metadata));
         }
 
@@ -122,6 +113,11 @@ internal sealed class AssistantHistoryService(
 
     public async Task<Result<AssistantConversationOutput>> CreateAsync(CancellationToken ct)
     {
+        if (IsWorkspace)
+        {
+            return workspace is { } scoped ? await scoped.CreateAsync(ct) : Unavailable<AssistantConversationOutput>();
+        }
+
         var owner = await OwnerAsync(ct);
         if (!owner.IsSuccess)
         {
@@ -145,7 +141,7 @@ internal sealed class AssistantHistoryService(
             Revision = Guid.NewGuid(),
             EncryptedMetadata = string.Empty
         };
-        var metadata = new Metadata(string.Empty, null);
+        var metadata = new AssistantHistoryLegacyMetadata(string.Empty, null);
         row.EncryptedMetadata = Seal(row, metadata);
         db.RemoveRange(rows.Where(x => x.UpdatedAt <= cutoff));
         db.Add(row);
@@ -157,6 +153,11 @@ internal sealed class AssistantHistoryService(
 
     public async Task<Result<AssistantConversationOutput>> GetAsync(Guid id, CancellationToken ct)
     {
+        if (IsWorkspace)
+        {
+            return workspace is { } scoped ? await scoped.GetAsync(id, ct) : Unavailable<AssistantConversationOutput>();
+        }
+
         var owner = await OwnerAsync(ct);
         if (!owner.IsSuccess)
         {
@@ -177,6 +178,11 @@ internal sealed class AssistantHistoryService(
 
     public async Task<Result> DeleteAsync(Guid id, CancellationToken ct)
     {
+        if (IsWorkspace)
+        {
+            return workspace is { } scoped ? await scoped.DeleteAsync(id, ct) : Unavailable();
+        }
+
         var owner = await OwnerAsync(ct);
         if (!owner.IsSuccess)
         {
@@ -194,6 +200,11 @@ internal sealed class AssistantHistoryService(
 
     public async Task<Result> RenameAsync(Guid id, string title, CancellationToken ct)
     {
+        if (IsWorkspace)
+        {
+            return workspace is { } scoped ? await scoped.RenameAsync(id, title, ct) : Unavailable();
+        }
+
         var owner = await OwnerAsync(ct);
         if (!owner.IsSuccess)
         {
@@ -209,19 +220,26 @@ internal sealed class AssistantHistoryService(
         row.EncryptedMetadata = Seal(row, metadata with
         {
             Title = title.Trim(),
-            Content = metadata.Content ?? new ContentVersion(row.Revision, row.TurnCount)
+            Content = metadata.Content ?? new AssistantHistoryContentVersion(row.Revision, row.TurnCount)
         });
         row.Revision = Guid.NewGuid();
         return await SaveAsync(ct);
     }
 
-    private Destination? Resolve(string provider, string model, bool personal) =>
+    private AssistantHistoryDestination? Resolve(string provider, string model, bool personal) =>
         options.Value.Catalog().TryGetValue(provider, out var destination) && destination.Models.Contains(model)
-            ? new Destination(provider, model, destination.BaseUrl, destination.Protocol, personal)
+            ? new AssistantHistoryDestination(provider, model, destination.BaseUrl, destination.Protocol, personal)
             : null;
 
     public async Task<Result<AssistantHistoryContext>> PrepareAsync(Guid id, string provider, string model, bool personal, CancellationToken ct)
     {
+        if (IsWorkspace)
+        {
+            return workspace is { } scoped
+                ? await scoped.PrepareAsync(id, provider, model, personal, ct)
+                : Unavailable<AssistantHistoryContext>();
+        }
+
         var owner = await OwnerAsync(ct);
         if (!owner.IsSuccess)
         {
@@ -284,7 +302,9 @@ internal sealed class AssistantHistoryService(
     }
 
     public Task<Result> AppendAsync(AssistantHistoryContext context, string question, AssistantAnswerOutput output, CancellationToken ct) =>
-        AppendAsync(context, question, output, retryRename: true, ct);
+        IsWorkspace
+            ? workspace?.AppendAsync(context, question, output, ct) ?? Task.FromResult(Unavailable())
+            : AppendAsync(context, question, output, retryRename: true, ct);
 
     private async Task<Result> AppendAsync(AssistantHistoryContext context, string question, AssistantAnswerOutput output,
         bool retryRename, CancellationToken ct)
@@ -308,18 +328,10 @@ internal sealed class AssistantHistoryService(
             return Conflict();
         }
 
-        var title = metadata.Title;
-        if (title.Length == 0)
-        {
-            title = string.Join(' ', question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            if (title.Length > MaxTitleLength)
-            {
-                title = title[..(char.IsHighSurrogate(title[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength)];
-            }
-        }
+        var title = metadata.Title.Length == 0 ? TitleFrom(question) : metadata.Title;
 
         db.Attach(row);
-        row.EncryptedMetadata = Seal(row, new Metadata(title, target));
+        row.EncryptedMetadata = Seal(row, new AssistantHistoryLegacyMetadata(title, target));
         row.Revision = Guid.NewGuid();
         row.UpdatedAt = Now;
         row.TurnCount++;
@@ -336,6 +348,14 @@ internal sealed class AssistantHistoryService(
         return retryRename && saved.ErrorType == ErrorType.Conflict
             ? await AppendAsync(context, question, output, retryRename: false, ct)
             : saved;
+    }
+
+    /// <summary>The first question with whitespace collapsed, cut to the title limit without splitting a surrogate pair.</summary>
+    internal static string TitleFrom(string question)
+    {
+        var title = string.Join(' ', question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return title.Length <= MaxTitleLength ? title
+            : title[..(char.IsHighSurrogate(title[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength)];
     }
 
     private async Task<Result> SaveAsync(CancellationToken ct)

@@ -15,6 +15,7 @@ internal static class AssistantHistoryExtensions
             .BindConfiguration("Assistant:History")
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        services.AddScoped<WorkspaceAssistantHistoryService>();
         services.AddScoped<IAssistantHistoryService, AssistantHistoryService>();
         services.AddScoped<IRecurringJobDefinition, AssistantHistoryCleanupJob>();
     }

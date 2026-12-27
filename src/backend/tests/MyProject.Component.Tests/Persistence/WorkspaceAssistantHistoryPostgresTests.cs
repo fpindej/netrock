@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -70,6 +71,7 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
     [PostgresTheory]
     [InlineData("app.account_id")]
     [InlineData("app.platform_directory")]
+    [InlineData("app.support_grant")]
     public async Task Read_AccountOrPlatformSelectorAlongside_SeesNothing_AndCannotInsert(string selector)
     {
         await using var database = await CreateSeededAsync();
@@ -351,19 +353,21 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
         {
             // No workspace bound yet.
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                DirectoryTransaction.BindHistoryMembershipAsync(db, _a, _memberA, CancellationToken.None));
+                DirectoryTransaction.BindHistoryMembershipAsync(db, Authority(_a, _memberA), CancellationToken.None));
         }
 
         await using (var transaction = await db.Database.BeginTransactionAsync())
         {
             await DirectoryTransaction.BindWorkspaceAsync(db, _a, CancellationToken.None);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                DirectoryTransaction.BindHistoryMembershipAsync(db, _a, Guid.Empty, CancellationToken.None));
+                DirectoryTransaction.BindHistoryMembershipAsync(db, Authority(_a, Guid.Empty), CancellationToken.None));
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                DirectoryTransaction.BindHistoryMembershipAsync(db, _b, _memberB, CancellationToken.None));
-            await DirectoryTransaction.BindHistoryMembershipAsync(db, _a, _memberA, CancellationToken.None);
+                DirectoryTransaction.BindHistoryMembershipAsync(db, Authority(_b, _memberB), CancellationToken.None));
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                DirectoryTransaction.BindHistoryMembershipAsync(db, _a, _otherA, CancellationToken.None));
+                DirectoryTransaction.BindHistoryMembershipAsync(db, Authority(_a, _otherA), CancellationToken.None));
+            await DirectoryTransaction.BindHistoryMembershipAsync(db, Authority(_a, _memberA), CancellationToken.None);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                DirectoryTransaction.BindHistoryMembershipAsync(db, Authority(_a, _otherA), CancellationToken.None));
             Assert.Equal([_conversationA], await db.Set<WorkspaceConversation>().Select(c => c.Id).ToListAsync());
         }
 
@@ -623,11 +627,15 @@ public sealed class WorkspaceAssistantHistoryPostgresTests
         return Assert.IsType<PostgresException>(error.InnerException).SqlState;
     }
 
+    private WorkspaceAuthority Authority(Guid tenantId, Guid membershipId) =>
+        new(tenantId, "A", _user, membershipId, false, 0, FrozenSet<Guid>.Empty, FrozenSet<string>.Empty);
+
+    // Probe the database policy independently, including deliberately mismatched and stale membership IDs.
     private static async Task<IDbContextTransaction> BindAsync(MyProjectDbContext db, Guid tenantId, Guid membershipId)
     {
         var transaction = await db.Database.BeginTransactionAsync();
         await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, CancellationToken.None);
-        await DirectoryTransaction.BindHistoryMembershipAsync(db, tenantId, membershipId, CancellationToken.None);
+        await db.Database.ExecuteSqlAsync($"SELECT set_config('app.history_membership_id', {membershipId.ToString("D")}, true)");
         return transaction;
     }
 
