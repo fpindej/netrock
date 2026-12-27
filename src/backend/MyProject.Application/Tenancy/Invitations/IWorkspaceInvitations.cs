@@ -79,7 +79,7 @@ public enum WorkspaceInvitationOutcome
     /// <summary>No invitation or role with the identifier exists in the routed workspace.</summary>
     NotFound,
 
-    /// <summary>An unexpired invitation for the same email already exists in the workspace.</summary>
+    /// <summary>An unexpired invitation for the address still matches its issuing owner and role snapshot.</summary>
     Duplicate,
 
     /// <summary>The email is unusable or is the inviting owner's own address.</summary>

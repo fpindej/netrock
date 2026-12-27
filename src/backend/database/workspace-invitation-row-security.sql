@@ -11,8 +11,10 @@
 -- owner can drop them, so the runtime login must not own the table.
 --
 -- The file runs in one transaction and changes nothing unless every check passes. It refuses to run when the table is
--- missing, when the current role does not own it, or when any other permissive policy remains on it. Only policies
--- marked with this version may be replaced. Additional restrictive policies stay in place.
+-- missing, when the current role does not own it, or when any other policy, permissive or restrictive, remains on it.
+-- Only policies marked with this version may be replaced. The runtime verifier refuses the same set: a restrictive
+-- policy could hide a pending invitation from the duplicate check or from the unbinding on membership removal, or an
+-- owner from the issuing check, so it must be dropped before this file runs.
 --
 -- Scope: pending invitations are invisible to ordinary workspace work. A workspace transaction (app.tenant_id only)
 -- sees them only while it also binds app.invitation_owner to an unsuspended owner membership of that workspace, which
@@ -47,7 +49,8 @@ BEGIN
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
 
-    -- A restrictive policy or a policy from another version must never be silently replaced.
+    -- A restrictive policy or a policy from another version must never be silently replaced, and no unmanaged policy,
+    -- permissive or restrictive, may stay next to the managed set.
     FOR installed IN
         SELECT p.polname, p.polpermissive, pg_catalog.obj_description(p.oid, 'pg_policy') AS marker
         FROM pg_catalog.pg_policy p
@@ -63,6 +66,10 @@ BEGIN
             EXECUTE pg_catalog.format('DROP POLICY %I ON auth."WorkspaceInvitations"', installed.polname);
         ELSIF installed.polpermissive THEN
             RAISE EXCEPTION 'Unexpected permissive policy % would widen workspace invitation access.',
+                pg_catalog.format('%I on auth."WorkspaceInvitations"', installed.polname)
+                USING ERRCODE = 'object_not_in_prerequisite_state';
+        ELSE
+            RAISE EXCEPTION 'Unexpected restrictive policy % could hide workspace invitations from their checks.',
                 pg_catalog.format('%I on auth."WorkspaceInvitations"', installed.polname)
                 USING ERRCODE = 'object_not_in_prerequisite_state';
         END IF;

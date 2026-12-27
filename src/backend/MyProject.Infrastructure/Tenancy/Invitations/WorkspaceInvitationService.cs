@@ -30,6 +30,9 @@ namespace MyProject.Infrastructure.Tenancy.Invitations;
 /// Issuance binds the invitation to the one verified account that uses the exact email, if there is one, and
 /// otherwise stores an unbound invitation that can never be redeemed. Outcomes, lists and duplicate checks are the
 /// same either way, so an owner learns nothing about which accounts exist. Owners never see an account identifier.
+/// An existing invitation for the address blocks issuance unless it expired or cannot currently be accepted because its
+/// issuing owner or its role changed; either is replaced with a receipt. Removing a member unbinds every invitation
+/// bound to that account (<see cref="UnbindRecipientAsync"/>).
 /// </para>
 /// <para>
 /// Acceptance resolves the workspace only from the recipient's own inbox and then runs like
@@ -63,6 +66,12 @@ internal sealed class WorkspaceInvitationService(
 
     /// <summary>Receipt of an acceptance. Its actor is the new membership and its target the invitation.</summary>
     internal const string AcceptedAction = "workspace_invitation.accepted";
+
+    /// <summary>
+    /// Receipt of an unexpired invitation replaced by a new one because its issuing owner or its role changed since
+    /// issuance, so it could not be accepted. Its target is the replaced invitation.
+    /// </summary>
+    internal const string InvalidatedAction = "workspace_invitation.invalidated";
 
     /// <inheritdoc />
     public async Task<WorkspaceInvitationIssued> IssueAsync(Guid tenantId, Guid expectedMembershipId, string email,
@@ -133,19 +142,20 @@ internal sealed class WorkspaceInvitationService(
                     SELECT 1 FROM auth."WorkspaceInvitations" WHERE "TenantId" = {tenantId} AND "NormalizedEmail" = {normalized}
                     FOR UPDATE
                     """, ct);
-                var existing = await db.Set<WorkspaceInvitation>()
-                    .Where(i => i.TenantId == tenantId && i.NormalizedEmail == normalized)
-                    .Select(i => new { i.Id, i.ExpiresAt })
-                    .SingleOrDefaultAsync(ct);
+                var existing = await db.Set<WorkspaceInvitation>().AsNoTracking()
+                    .SingleOrDefaultAsync(i => i.TenantId == tenantId && i.NormalizedEmail == normalized, ct);
                 if (existing is not null)
                 {
-                    if (existing.ExpiresAt > now)
+                    // Only workspace state decides: whether the invitation is bound, or to whom, never does.
+                    var expired = existing.ExpiresAt <= now;
+                    if (!expired && !await IsOrphanedAsync(existing, ct))
                     {
                         return WorkspaceInvitationOutcome.Duplicate;
                     }
 
                     await DeleteLockedAsync(tenantId, existing.Id, ct);
-                    await db.AppendWorkspaceAuditAsync(tenantId, Guid.NewGuid(), actor, ExpiredAction, now, ct, existing.Id);
+                    await db.AppendWorkspaceAuditAsync(tenantId, Guid.NewGuid(), actor,
+                        expired ? ExpiredAction : InvalidatedAction, now, ct, existing.Id);
                 }
 
                 var inserted = await db.Database.ExecuteSqlAsync($"""
@@ -403,15 +413,9 @@ internal sealed class WorkspaceInvitationService(
                 return WorkspaceInvitationOutcome.Missing;
             }
 
-            if (invitation.RoleId is { } roleId)
+            if (!await RoleMatchesSnapshotAsync(invitation, ct))
             {
-                var role = await ReadRoleAsync(tenantId, roleId, ct);
-                if (role is null || !string.Equals(role.Name, invitation.RoleName, StringComparison.Ordinal)
-                    || role.Rank != invitation.RoleRank
-                    || !role.Permissions.SequenceEqual(invitation.RolePermissions ?? [], StringComparer.Ordinal))
-                {
-                    return WorkspaceInvitationOutcome.Missing;
-                }
+                return WorkspaceInvitationOutcome.Missing;
             }
 
             await db.Database.ExecuteSqlAsync($"""
@@ -470,6 +474,111 @@ internal sealed class WorkspaceInvitationService(
             Task LockInviterAsync(CancellationToken token) => db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM auth."Users" WHERE "Id" = {inviter.UserId} FOR KEY SHARE""", token);
         }
+    }
+
+    /// <summary>
+    /// Unbinds, inside the caller's owner-authorized workspace write, every invitation of the workspace bound to
+    /// <paramref name="userId"/>, whatever its address, expiry or issuance time. A removed member therefore cannot rejoin
+    /// through an invitation that predates the membership or that was sent to an address the account used before.
+    /// <para>
+    /// Each row is deleted and reinserted with the same identity, address, inviter, role snapshot and deadlines but no
+    /// recipient or expected revocation, because row security refuses every update. Like deleting the account, this
+    /// unbinds without changing what owners see. Owners see the same list and
+    /// duplicate checks before and after, so the removal never reveals which addresses belonged to the removed account,
+    /// and no per-invitation receipt is written: the membership removal receipt records the decision.
+    /// </para>
+    /// </summary>
+    /// <param name="db">A context whose open transaction is bound to <paramref name="tenantId"/> and holds the workspace lock.</param>
+    /// <param name="tenantId">The workspace.</param>
+    /// <param name="ownerMembershipId">The acting owner membership, revalidated by the caller in this transaction.</param>
+    /// <param name="userId">The account whose membership is being removed.</param>
+    /// <param name="ct">Cancels the statements.</param>
+    internal static async Task UnbindRecipientAsync(MyProjectDbContext db, Guid tenantId, Guid ownerMembershipId,
+        Guid userId, CancellationToken ct)
+    {
+        if (userId == Guid.Empty)
+        {
+            throw new ArgumentException("A recipient account is required.", nameof(userId));
+        }
+
+        await DirectoryTransaction.BindInvitationOwnerAsync(db, tenantId, ownerMembershipId, ct);
+        var ids = await db.Set<WorkspaceInvitation>()
+            .FromSql($"""
+                SELECT * FROM auth."WorkspaceInvitations" WHERE "TenantId" = {tenantId} AND "RecipientUserId" = {userId}
+                ORDER BY "Id" FOR UPDATE
+                """)
+            .Select(i => i.Id)
+            .ToArrayAsync(ct);
+
+        // The lock above holds the table against policy DDL. A restrictive policy could hide a bound row from it.
+        if (await db.Database.SqlQueryRaw<bool>("""
+            SELECT EXISTS (
+                SELECT FROM pg_catalog.pg_policy
+                WHERE polrelid = 'auth."WorkspaceInvitations"'::regclass AND NOT polpermissive
+            ) AS "Value"
+            """).SingleAsync(ct))
+        {
+            throw new InvalidOperationException("Cannot unbind every workspace invitation under a restrictive policy.");
+        }
+
+        if (ids.Length > 0)
+        {
+            // Keep the address and grant snapshot inside PostgreSQL. Reinsert all locked rows in one statement.
+            var inserted = await db.Database.ExecuteSqlAsync($"""
+                WITH removed AS (
+                    DELETE FROM auth."WorkspaceInvitations"
+                    WHERE "TenantId" = {tenantId} AND "RecipientUserId" = {userId} AND "Id" = ANY({ids})
+                    RETURNING *
+                )
+                INSERT INTO auth."WorkspaceInvitations" ("TenantId", "Id", "NormalizedEmail", "RecipientUserId",
+                    "ExpectedRevocationId", "InviterMembershipId", "WorkspaceName", "RoleId", "RoleName", "RoleRank",
+                    "RolePermissions", "CreatedAt", "ExpiresAt")
+                SELECT "TenantId", "Id", "NormalizedEmail", NULL, NULL, "InviterMembershipId", "WorkspaceName",
+                    "RoleId", "RoleName", "RoleRank", "RolePermissions", "CreatedAt", "ExpiresAt"
+                FROM removed
+                """, ct);
+            if (inserted != ids.Length)
+            {
+                throw new InvalidOperationException("The locked workspace invitations were not replaced.");
+            }
+
+            if (await db.Set<WorkspaceInvitation>()
+                    .CountAsync(i => i.TenantId == tenantId && ids.Contains(i.Id) && i.RecipientUserId == null, ct)
+                != ids.Length)
+            {
+                throw new InvalidOperationException("The workspace invitations were not unbound.");
+            }
+        }
+
+        if (await db.Set<WorkspaceInvitation>().AnyAsync(i => i.TenantId == tenantId && i.RecipientUserId == userId, ct))
+        {
+            throw new InvalidOperationException("A workspace invitation is still bound to the removed account.");
+        }
+    }
+
+    /// <summary>
+    /// Whether an unexpired invitation is invalid for reasons the member list already shows owners: its
+    /// issuing membership is no longer a stored, unsuspended owner, or its role no longer matches the snapshot the
+    /// recipient would consent to. Both change only under the workspace lock this transaction holds. Never considers
+    /// the recipient or any account state (locks, revocations), so replacing it discloses nothing about accounts.
+    /// </summary>
+    private async Task<bool> IsOrphanedAsync(WorkspaceInvitation invitation, CancellationToken ct) =>
+        !await db.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == invitation.TenantId
+            && m.Id == invitation.InviterMembershipId && m.IsOwner && !m.IsSuspended, ct)
+        || !await RoleMatchesSnapshotAsync(invitation, ct);
+
+    /// <summary>Whether the invitation's role still has the name, rank and effective grants it was issued with.</summary>
+    private async Task<bool> RoleMatchesSnapshotAsync(WorkspaceInvitation invitation, CancellationToken ct)
+    {
+        if (invitation.RoleId is not { } roleId)
+        {
+            return true;
+        }
+
+        var role = await ReadRoleAsync(invitation.TenantId, roleId, ct);
+        return role is not null && string.Equals(role.Name, invitation.RoleName, StringComparison.Ordinal)
+            && role.Rank == invitation.RoleRank
+            && role.Permissions.SequenceEqual(invitation.RolePermissions ?? [], StringComparer.Ordinal);
     }
 
     /// <summary>

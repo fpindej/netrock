@@ -42,6 +42,22 @@ public sealed class WorkspaceInvitationArtifactPostgresTests
     }
 
     [PostgresFact]
+    public async Task Apply_UnexpectedRestrictivePolicy_RefusesWithoutChanges()
+    {
+        // The installer refuses what the runtime verifier refuses, so a restrictive policy never survives installation.
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        await ExecuteAsync(database, $"CREATE POLICY narrow ON {Table} AS RESTRICTIVE USING (false)");
+        var before = await SnapshotAsync(database);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            WorkspaceDirectorySchema.ApplyInvitationRowSecurityAsync(database, database.OwnerRole));
+
+        Assert.Equal(PostgresErrorCodes.ObjectNotInPrerequisiteState, error.SqlState);
+        Assert.Contains("restrictive policy", error.MessageText, StringComparison.Ordinal);
+        Assert.Equal(before, await SnapshotAsync(database));
+    }
+
+    [PostgresFact]
     public async Task Apply_ManagedNameFromAnotherVersion_RefusesWithoutChanges()
     {
         await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();

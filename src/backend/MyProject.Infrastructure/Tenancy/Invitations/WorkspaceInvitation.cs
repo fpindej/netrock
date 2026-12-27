@@ -18,8 +18,8 @@ internal sealed class WorkspaceInvitation
     public required string NormalizedEmail { get; init; }
 
     /// <summary>
-    /// The verified account that owned <see cref="NormalizedEmail"/> at issuance, or null when none did or that account
-    /// was deleted since. Never shown to owners.
+    /// The verified account that owned <see cref="NormalizedEmail"/> at issuance, or null when none did, that account
+    /// was deleted since, or its membership of the workspace was removed since. Never shown to owners.
     /// </summary>
     public Guid? RecipientUserId { get; init; }
 

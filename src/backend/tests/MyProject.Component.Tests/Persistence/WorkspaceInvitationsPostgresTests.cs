@@ -9,6 +9,7 @@ using MyProject.Application.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Application.Tenancy.Invitations;
+using MyProject.Application.Tenancy.Members;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Audit.Models;
@@ -18,6 +19,7 @@ using MyProject.Infrastructure.Tenancy;
 using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Tenancy.Invitations;
+using MyProject.Infrastructure.Tenancy.Members;
 using Npgsql;
 
 namespace MyProject.Component.Tests.Persistence;
@@ -39,6 +41,7 @@ public sealed class WorkspaceInvitationsPostgresTests
     private const string OwnerEmail = "owner@example.com";
     private const string UnverifiedEmail = "unverified@example.com";
     private const string OtherEmail = "other@example.com";
+    private const string MovedEmail = "moved@example.com";
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
@@ -667,7 +670,287 @@ public sealed class WorkspaceInvitationsPostgresTests
         Assert.Equal(1, await verify.Set<WorkspaceAuditEvent>().CountAsync());
     }
 
+    [PostgresFact]
+    public async Task Remove_MemberHoldingAnInvitationToAnEarlierAddress_CannotRejoinThroughIt()
+    {
+        await using var database = await SeedAsync();
+        // Bound while the account used its first address, which it later leaves and joins through a second invitation.
+        var earlier = await IssueAsync(database);
+        await SetRecipientEmailAsync(database, MovedEmail);
+        await using var db = Runtime(database);
+        var later = (await Invitations(db).IssueAsync(_a, _ownerMembership, MovedEmail, null)).InvitationId!.Value;
+        Assert.Equal(WorkspaceInvitationOutcome.Success, await AcceptAsync(db, later));
+        var membership = await RecipientMembershipAsync(database);
+        var listed = await Invitations(db).ListAsync(_a, _ownerMembership);
+
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await Members(db).RemoveAsync(_a, _ownerMembership, membership, new WorkspaceMemberState([], false)));
+
+        // The owner sees exactly the same list and duplicate check, so nothing links the two addresses.
+        Assert.Equal(listed.Invitations, (await Invitations(db).ListAsync(_a, _ownerMembership)).Invitations);
+        Assert.Equal(WorkspaceInvitationOutcome.Duplicate,
+            (await Invitations(db).IssueAsync(_a, _ownerMembership, RecipientEmail, null)).Outcome);
+        await SetRecipientEmailAsync(database, RecipientEmail);
+        Assert.Empty(await Invitations(db, _recipient, _recipientSession, RecipientStamp).ListMineAsync());
+        Assert.Equal(WorkspaceInvitationOutcome.Missing, await AcceptAsync(db, earlier));
+        await using var verify = Admin(database);
+        var stored = await verify.Set<WorkspaceInvitation>().AsNoTracking().SingleAsync();
+        Assert.Equal((earlier, (Guid?)null, (Guid?)null), (stored.Id, stored.RecipientUserId, stored.ExpectedRevocationId));
+        Assert.False(await verify.Set<WorkspaceMembership>().AnyAsync(m => m.UserId == _recipient));
+        // Only the removal receipt: no receipt names the unbound invitation.
+        Assert.Equal(["workspace_member.removed"], await verify.Set<WorkspaceAuditEvent>()
+            .Where(e => e.Action != WorkspaceInvitationService.IssuedAction && e.Action != WorkspaceInvitationService.AcceptedAction)
+            .Select(e => e.Action).ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task Remove_AfterOwnerAcceptanceAndDemotion_InvitationPredatingTheMembershipCannotReadmit()
+    {
+        await using var database = await SeedAsync();
+        var id = await IssueAsync(database, _support);
+        // As an accepted owner offer leaves it, then the ownership is revoked and the owner removes the account.
+        var membership = Guid.NewGuid();
+        await ExecuteAdminAsync(database, $"""
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES ('{_a}', '{membership}', '{_recipient}', true, false)
+            """);
+        await using var db = Runtime(database);
+        Assert.Equal(WorkspaceInvitationOutcome.Missing, await AcceptAsync(db, id, _support));
+        Assert.Equal(WorkspaceMemberOutcome.Protected,
+            await Members(db).RemoveAsync(_a, _ownerMembership, membership, new WorkspaceMemberState([], false)));
+        await ExecuteAdminAsync(database, $"""UPDATE auth."WorkspaceMemberships" SET "Owner" = false WHERE "Id" = '{membership}'""");
+
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await Members(db).RemoveAsync(_a, _ownerMembership, membership, new WorkspaceMemberState([], false)));
+
+        Assert.Empty(await Invitations(db, _recipient, _recipientSession, RecipientStamp).ListMineAsync());
+        Assert.Equal(WorkspaceInvitationOutcome.Missing, await AcceptAsync(db, id, _support));
+        await using var verify = Admin(database);
+        Assert.Null(await verify.Set<WorkspaceInvitation>().Select(i => i.RecipientUserId).SingleAsync());
+    }
+
+    [PostgresFact]
+    public async Task Issue_SuspendedMember_StaysUnredeemableAfterRemoval()
+    {
+        await using var database = await SeedAsync();
+        var membership = Guid.NewGuid();
+        await ExecuteAdminAsync(database, $"""
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES ('{_a}', '{membership}', '{_recipient}', false, true)
+            """);
+        var id = await IssueAsync(database);
+        await using var verify = Admin(database);
+        Assert.Null(await verify.Set<WorkspaceInvitation>().Select(i => i.RecipientUserId).SingleAsync());
+        await using var db = Runtime(database);
+
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await Members(db).RemoveAsync(_a, _ownerMembership, membership, new WorkspaceMemberState([], true)));
+
+        Assert.Empty(await Invitations(db, _recipient, _recipientSession, RecipientStamp).ListMineAsync());
+        Assert.Equal(WorkspaceInvitationOutcome.Missing, await AcceptAsync(db, id));
+    }
+
+    [PostgresFact]
+    public async Task Remove_MemberWithInvitationsAtSeveralAddresses_UnbindsOnlyThatAccountInThatWorkspace()
+    {
+        await using var database = await SeedAsync();
+        var first = await IssueAsync(database, _support);
+        await SetRecipientEmailAsync(database, MovedEmail);
+        await using var db = Runtime(database);
+        var second = (await Invitations(db).IssueAsync(_a, _ownerMembership, MovedEmail, null)).InvitationId!.Value;
+        var others = (await Invitations(db).IssueAsync(_a, _ownerMembership, OtherEmail, null)).InvitationId!.Value;
+        var elsewhere = (await Invitations(db, _other, _otherSession, OtherStamp, _bOwnerMembership, tenantId: _b)
+            .IssueAsync(_b, _bOwnerMembership, MovedEmail, null)).InvitationId!.Value;
+        var membership = Guid.NewGuid();
+        await ExecuteAdminAsync(database, $"""
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES ('{_a}', '{membership}', '{_recipient}', false, false)
+            """);
+        var listed = await Invitations(db).ListAsync(_a, _ownerMembership);
+        await using var verify = Admin(database);
+        var before = await verify.Set<WorkspaceInvitation>().AsNoTracking().OrderBy(i => i.Id).ToListAsync();
+
+        Assert.Equal(WorkspaceMemberOutcome.Success,
+            await Members(db).RemoveAsync(_a, _ownerMembership, membership, new WorkspaceMemberState([], false)));
+
+        Assert.Equal(listed.Invitations, (await Invitations(db).ListAsync(_a, _ownerMembership)).Invitations);
+        var after = await verify.Set<WorkspaceInvitation>().AsNoTracking().OrderBy(i => i.Id).ToListAsync();
+        Assert.Equal(
+            new[] { (first, (Guid?)null), (second, null), (others, _other), (elsewhere, _recipient) }.OrderBy(i => i.Item1),
+            after.Select(i => (i.Id, i.RecipientUserId)));
+        // Everything but the binding is kept as issued.
+        Assert.Equal(
+            before.Select(i => (i.TenantId, i.Id, i.NormalizedEmail, i.InviterMembershipId, i.WorkspaceName, i.RoleId,
+                i.RoleName, i.RoleRank, string.Join(",", i.RolePermissions ?? []), i.CreatedAt, i.ExpiresAt)),
+            after.Select(i => (i.TenantId, i.Id, i.NormalizedEmail, i.InviterMembershipId, i.WorkspaceName, i.RoleId,
+                i.RoleName, i.RoleRank, string.Join(",", i.RolePermissions ?? []), i.CreatedAt, i.ExpiresAt)));
+        Assert.Equal(WorkspaceInvitationOutcome.Missing, await AcceptAsync(db, second));
+        Assert.Equal([elsewhere], (await Invitations(db, _recipient, _recipientSession, RecipientStamp).ListMineAsync())
+            .Select(i => i.Id));
+    }
+
+    [PostgresFact]
+    public async Task Remove_RestrictiveInvitationPolicy_RollsBackWithoutReceipt()
+    {
+        await using var database = await SeedAsync();
+        await IssueAsync(database);
+        var membership = Guid.NewGuid();
+        await ExecuteAdminAsync(database, $"""
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES ('{_a}', '{membership}', '{_recipient}', false, false);
+            CREATE POLICY narrow ON auth."WorkspaceInvitations" AS RESTRICTIVE USING ("NormalizedEmail" <> '{OtherEmail.ToUpperInvariant()}');
+            """);
+        var before = await SnapshotAsync(database);
+        await using var db = Runtime(database);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Members(db).RemoveAsync(_a, _ownerMembership, membership, new WorkspaceMemberState([], false)));
+
+        Assert.Equal(before, await SnapshotAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task Remove_AuditRejected_KeepsTheMembershipAndEveryInvitationBinding()
+    {
+        await using var database = await SeedAsync();
+        await IssueAsync(database);
+        var membership = Guid.NewGuid();
+        await ExecuteAdminAsync(database, $"""
+            INSERT INTO auth."WorkspaceMemberships" ("TenantId", "Id", "UserId", "Owner", "Suspended")
+            VALUES ('{_a}', '{membership}', '{_recipient}', false, false);
+            ALTER TABLE audit."WorkspaceAuditEvents" ADD CHECK ("Action" <> 'workspace_member.removed');
+            """);
+        var before = await SnapshotAsync(database);
+        await using var db = Runtime(database);
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            Members(db).RemoveAsync(_a, _ownerMembership, membership, new WorkspaceMemberState([], false)));
+
+        // The unbinding and the removal commit together or not at all.
+        Assert.Equal(before, await SnapshotAsync(database));
+        await using var verify = Admin(database);
+        Assert.Equal(_recipient, await verify.Set<WorkspaceInvitation>().Select(i => i.RecipientUserId).SingleAsync());
+    }
+
+    [PostgresFact]
+    public async Task Issue_InviterAccountLockedOrRevoked_StillDuplicateSoCoOwnersLearnNothing()
+    {
+        await using var database = await SeedAsync();
+        await IssueAsync(database);
+        await ExecuteAdminAsync(database,
+            $"""UPDATE auth."WorkspaceMemberships" SET "Owner" = true WHERE "Id" = '{_memberMembership}'""");
+        // Account state the member list does not show: a lock incident and an active administrative lock.
+        var lockId = await RevokeOwnershipAsync(database, _owner);
+        await ExecuteAdminAsync(database,
+            $"""INSERT INTO auth."AdministrativeLocks" ("UserId", "LockId") VALUES ('{_owner}', '{lockId}')""");
+        var before = await SnapshotAsync(database);
+        await using var db = Runtime(database);
+
+        Assert.Equal(WorkspaceInvitationOutcome.Duplicate, (await Invitations(db, _member, _memberSession, MemberStamp,
+            _memberMembership).IssueAsync(_a, _memberMembership, RecipientEmail, null)).Outcome);
+
+        Assert.Equal(before, await SnapshotAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task Issue_InviterNoLongerOwner_ReplacesTheUnusableInvitationWithAReceipt()
+    {
+        await using var database = await SeedAsync();
+        var stale = await IssueAsync(database);
+        await ExecuteAdminAsync(database, $"""
+            UPDATE auth."WorkspaceMemberships" SET "Owner" = true WHERE "Id" = '{_memberMembership}';
+            UPDATE auth."WorkspaceMemberships" SET "Owner" = false WHERE "Id" = '{_ownerMembership}';
+            """);
+        await using var db = Runtime(database);
+        var owner = Invitations(db, _member, _memberSession, MemberStamp, _memberMembership);
+
+        var issued = await owner.IssueAsync(_a, _memberMembership, RecipientEmail, null);
+
+        Assert.Equal(WorkspaceInvitationOutcome.Success, issued.Outcome);
+        await AssertReplacedAsync(database, stale, issued.InvitationId!.Value, _memberMembership);
+        Assert.Equal(WorkspaceInvitationOutcome.Success, await AcceptAsync(db, issued.InvitationId!.Value));
+    }
+
+    [PostgresFact]
+    public async Task Issue_RoleChangedSinceIssuance_ReplacesTheUnusableInvitationWithAReceipt()
+    {
+        await using var database = await SeedAsync();
+        var stale = await IssueAsync(database, _support);
+        await using var db = Runtime(database);
+        // An unchanged role still blocks the address.
+        Assert.Equal(WorkspaceInvitationOutcome.Duplicate,
+            (await Invitations(db).IssueAsync(_a, _ownerMembership, RecipientEmail, _support)).Outcome);
+        await ExecuteAdminAsync(database, $"""
+            INSERT INTO auth."WorkspaceRolePermissions" ("TenantId", "RoleId", "Permission")
+            VALUES ('{_a}', '{_support}', '{AppPermissions.Assistant.Use}')
+            """);
+
+        var issued = await Invitations(db).IssueAsync(_a, _ownerMembership, RecipientEmail, _support);
+
+        Assert.Equal(WorkspaceInvitationOutcome.Success, issued.Outcome);
+        await AssertReplacedAsync(database, stale, issued.InvitationId!.Value, _ownerMembership);
+        Assert.Equal(WorkspaceInvitationOutcome.Success, await AcceptAsync(db, issued.InvitationId!.Value, _support));
+    }
+
+    [PostgresFact]
+    public async Task Issue_VerifiedPlatformOperator_BindsAndAcceptsLikeAnyAccount()
+    {
+        await using var database = await SeedAsync();
+        await using (var admin = Admin(database))
+        {
+            var role = TestRoles.Create("Operator");
+            role.Scope = RoleScope.Platform;
+            role.GrantsAllPermissions = true;
+            admin.Roles.Add(role);
+            admin.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _recipient, RoleId = role.Id });
+            await admin.SaveChangesAsync();
+        }
+
+        var id = await IssueAsync(database, _support);
+        await using var db = Runtime(database);
+
+        Assert.Equal(WorkspaceInvitationOutcome.Success, await AcceptAsync(db, id, _support));
+        await using var verify = Admin(database);
+        Assert.False(await verify.Set<WorkspaceMembership>()
+            .AnyAsync(m => m.TenantId == _a && m.UserId == _recipient && (m.IsOwner || m.IsSuspended)));
+        Assert.True(await verify.Set<WorkspaceMembership>().AnyAsync(m => m.TenantId == _a && m.UserId == _recipient));
+    }
+
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
+
+    private Task SetRecipientEmailAsync(PostgresRestrictedRoleDatabase database, string email) =>
+        ExecuteAdminAsync(database, $"""
+            UPDATE auth."Users" SET "Email" = '{email}', "NormalizedEmail" = '{email.ToUpperInvariant()}'
+            WHERE "Id" = '{_recipient}'
+            """);
+
+    private async Task<Guid> RecipientMembershipAsync(PostgresRestrictedRoleDatabase database)
+    {
+        await using var verify = Admin(database);
+        return await verify.Set<WorkspaceMembership>().Where(m => m.TenantId == _a && m.UserId == _recipient)
+            .Select(m => m.Id).SingleAsync();
+    }
+
+    /// <summary>The stale invitation is gone with an invalidation receipt by the issuing owner, and only the new one remains.</summary>
+    private static async Task AssertReplacedAsync(PostgresRestrictedRoleDatabase database, Guid stale, Guid issued,
+        Guid actor)
+    {
+        await using var verify = Admin(database);
+        Assert.Equal([issued], await verify.Set<WorkspaceInvitation>().Select(i => i.Id).ToListAsync());
+        var receipt = await verify.Set<WorkspaceAuditEvent>()
+            .SingleAsync(e => e.Action == WorkspaceInvitationService.InvalidatedAction);
+        Assert.Equal((actor, (Guid?)stale), (receipt.ActorMembershipId, receipt.TargetId));
+    }
+
+    private WorkspaceMemberService Members(MyProjectDbContext db)
+    {
+        var http = new DefaultHttpContext();
+        http.Features.Set(new ValidatedSession(_owner, _ownerSession, HashHelper.Sha256(OwnerStamp)));
+        var admission = new WorkspaceAdmission();
+        admission.Bind(new WorkspaceAuthority(_a, "A", _owner, _ownerMembership, true, 0, FrozenSet<Guid>.Empty,
+            FrozenSet<string>.Empty));
+        return new WorkspaceMemberService(db, _clock, admission, new HttpContextAccessor { HttpContext = http });
+    }
 
     private Task<WorkspaceInvitationOutcome> AcceptAsync(MyProjectDbContext db, Guid id, Guid? roleId = null) =>
         Invitations(db, _recipient, _recipientSession, RecipientStamp)

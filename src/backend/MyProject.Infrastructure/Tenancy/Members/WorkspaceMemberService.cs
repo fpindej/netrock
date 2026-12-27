@@ -6,6 +6,7 @@ using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
+using MyProject.Infrastructure.Tenancy.Invitations;
 
 namespace MyProject.Infrastructure.Tenancy.Members;
 
@@ -16,7 +17,9 @@ namespace MyProject.Infrastructure.Tenancy.Members;
 /// every workspace write. A write then locks the target membership (<c>FOR UPDATE</c>, which waits for the target's
 /// own in-flight writes and for an account deletion), rereads it, refuses owners and the caller's own membership,
 /// compares it with the caller's view and commits its receipt with the change. Nothing here touches an account, its
-/// sessions or security stamp: workspace authority is reread on every request and every write.
+/// sessions or security stamp: workspace authority is reread on every request and every write. Removal also unbinds
+/// every invitation of the workspace bound to the removed account in the same transaction
+/// (<see cref="WorkspaceInvitationService.UnbindRecipientAsync"/>), so no earlier invitation can readmit it.
 /// </summary>
 internal sealed class WorkspaceMemberService(
     MyProjectDbContext db,
@@ -87,7 +90,7 @@ internal sealed class WorkspaceMemberService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, _, audit, ct) =>
         {
             // Reading the current set above already holds the assignment table against policy DDL.
             // A new restrictive policy could hide a grant, even if its role is hidden as well.
@@ -141,12 +144,16 @@ internal sealed class WorkspaceMemberService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, actor, audit, ct) =>
         {
             if (!Matches(current, expected))
             {
                 return WorkspaceMemberOutcome.Stale;
             }
+
+            // Before the membership goes, while the account still holds it: an invitation bound to this account, sent
+            // before it joined or to an address it used earlier, must never readmit it.
+            await WorkspaceInvitationService.UnbindRecipientAsync(db, tenantId, actor, current.UserId, ct);
 
             // The assignment foreign key cascades as a referential action, which row security does not filter, so
             // assignments hidden from this login go with the membership instead of surviving it.
@@ -173,7 +180,7 @@ internal sealed class WorkspaceMemberService(
             return Task.FromResult(Rejected(tenantId, expectedMembershipId));
         }
 
-        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, audit, ct) =>
+        return WriteAsync(tenantId, expectedMembershipId, membershipId, async (current, _, audit, ct) =>
         {
             // A repeated request after a lost response finds its own result and records nothing new.
             if (current.IsSuspended == suspended)
@@ -228,11 +235,12 @@ internal sealed class WorkspaceMemberService(
 
     /// <summary>
     /// Runs <paramref name="step"/> under the workspace write transaction for the admitted owner, after locking and
-    /// rereading the target. A step returns null to commit, or a rejection, which rolls back the attempt and is
-    /// reported instead of the helper's missing outcome. Its receipt callback reuses one identifier on every attempt.
+    /// rereading the target. A step receives the target, the revalidated acting owner membership and a receipt callback,
+    /// and returns null to commit, or a rejection, which rolls back the attempt and is reported instead of the helper's
+    /// missing outcome. Its receipt callback reuses one identifier on every attempt.
     /// </summary>
     private async Task<WorkspaceMemberOutcome> WriteAsync(Guid tenantId, Guid expectedMembershipId, Guid membershipId,
-        Func<TargetState, Func<string, CancellationToken, Task>, CancellationToken, Task<WorkspaceMemberOutcome?>> step,
+        Func<TargetState, Guid, Func<string, CancellationToken, Task>, CancellationToken, Task<WorkspaceMemberOutcome?>> step,
         CancellationToken cancellationToken)
     {
         var admitted = Admit(tenantId, expectedMembershipId, out var session, out var member);
@@ -288,7 +296,7 @@ internal sealed class WorkspaceMemberService(
                 return WorkspaceMemberOutcome.Protected;
             }
 
-            return await step(current, (action, token) => db.AppendWorkspaceAuditAsync(tenantId, eventId, actor, action,
+            return await step(current, actor, (action, token) => db.AppendWorkspaceAuditAsync(tenantId, eventId, actor, action,
                 timeProvider.GetUtcNow().UtcDateTime, token, membershipId), ct);
         }
     }
@@ -334,11 +342,11 @@ internal sealed class WorkspaceMemberService(
             """, ct);
         var row = await db.Set<WorkspaceMembership>().AsNoTracking()
             .Where(m => m.TenantId == tenantId && m.Id == membershipId)
-            .Select(m => new { m.IsOwner, m.IsSuspended })
+            .Select(m => new { m.UserId, m.IsOwner, m.IsSuspended })
             .SingleOrDefaultAsync(ct);
         return row is null
             ? null
-            : new TargetState(row.IsOwner, row.IsSuspended, await ReadRolesAsync(tenantId, membershipId, ct));
+            : new TargetState(row.UserId, row.IsOwner, row.IsSuspended, await ReadRolesAsync(tenantId, membershipId, ct));
     }
 
     private async Task<Guid[]> ReadRolesAsync(Guid tenantId, Guid membershipId, CancellationToken ct) =>
@@ -374,8 +382,9 @@ internal sealed class WorkspaceMemberService(
         current.Count == other.Count && current.ToHashSet().SetEquals(other);
 
     /// <summary>The target membership as read after its lock.</summary>
+    /// <param name="UserId">The member's account. Used server-side only, never returned to the owner.</param>
     /// <param name="IsOwner">The stored ownership flag.</param>
     /// <param name="IsSuspended">The stored suspension flag.</param>
     /// <param name="RoleIds">Visible assignments in ascending order.</param>
-    private sealed record TargetState(bool IsOwner, bool IsSuspended, IReadOnlyList<Guid> RoleIds);
+    private sealed record TargetState(Guid UserId, bool IsOwner, bool IsSuspended, IReadOnlyList<Guid> RoleIds);
 }
