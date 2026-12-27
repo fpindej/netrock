@@ -605,6 +605,25 @@ describe('API proxy - URL construction and cookie auth paths', () => {
 		expect(targetUrl.searchParams.get('useCookies')).toBe('true');
 	});
 
+	it.each(['AUTH/Login', 'auth/Refresh/', 'Auth/External/Callback'])(
+		'forces one cookie mode parameter for %s and preserves unrelated query values',
+		async (path) => {
+			const event = mockProxyEvent({
+				path,
+				search: '?UseCookies=false&keep=one&usecookies=false&keep=two&useCookies=false'
+			});
+
+			await fallback(event);
+
+			const params = new URL(getProxiedRequest(event).url).searchParams;
+			expect([...params.entries()]).toEqual([
+				['keep', 'one'],
+				['keep', 'two'],
+				['useCookies', 'true']
+			]);
+		}
+	);
+
 	it('does not append useCookies for non-auth paths', async () => {
 		const event = mockProxyEvent({ path: 'users' });
 
@@ -702,13 +721,13 @@ describe('API proxy - error handling', () => {
 		expect(body.detail).toBe('An unexpected error occurred while proxying the request');
 	});
 
-	it('fetch errors are logged to console', async () => {
-		const error = new Error('network failure');
+	it('logs a failed request without the exception or its URL', async () => {
+		const error = new Error('network failure at https://example.test/?state=private');
 		const event = mockProxyEvent({ fetchError: error });
 
 		await fallback(event);
 
-		expect(console.error).toHaveBeenCalledWith('Proxy error:', error);
+		expect(console.error).toHaveBeenCalledExactlyOnceWith('Proxy request failed');
 	});
 });
 

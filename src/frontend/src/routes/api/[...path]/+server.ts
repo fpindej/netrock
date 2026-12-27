@@ -168,8 +168,13 @@ export const fallback: RequestHandler = async ({
 	// Build target URL with query string
 	const targetParams = new URLSearchParams(url.search);
 
-	// Web clients need cookies for auth endpoints
-	if (COOKIE_AUTH_PATHS.includes(params.path)) {
+	// ASP.NET Core matches routes and binds query keys case-insensitively.
+	// Keep the browser on the cookie channel even with a duplicate query key.
+	const authPath = params.path.toLowerCase().replace(/\/$/, '');
+	if (COOKIE_AUTH_PATHS.includes(authPath)) {
+		for (const name of new Set(targetParams.keys())) {
+			if (name.toLowerCase() === 'usecookies') targetParams.delete(name);
+		}
 		targetParams.set('useCookies', 'true');
 	}
 
@@ -196,9 +201,11 @@ export const fallback: RequestHandler = async ({
 		return stripResponseHeaders(response);
 	} catch (err) {
 		if (request.signal.aborted) return new Response(null, { status: 499 });
-		console.error('Proxy error:', err);
+		// Network exceptions can include a URL or request data.
+		const refused = isFetchErrorWithCode(err, 'ECONNREFUSED');
+		console.error(refused ? 'Proxy connection refused' : 'Proxy request failed');
 
-		if (isFetchErrorWithCode(err, 'ECONNREFUSED')) {
+		if (refused) {
 			return new Response(
 				JSON.stringify({
 					type: 'https://tools.ietf.org/html/rfc9110#section-15.6.4',
