@@ -51,7 +51,16 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			const membershipId = await readMembershipId(recipient);
 			await recipient.getByRole('link', { name: 'Members', exact: true }).click();
 			const roster = recipient.getByRole('main');
-			await expect(roster.getByText(membershipId, { exact: true })).toBeVisible();
+			const reference = roster.getByText(membershipId, { exact: true });
+			await expect(reference).toBeHidden();
+			await roster
+				.locator('summary')
+				.filter({ hasText: membershipId.slice(-8) })
+				.click();
+			await expect(reference).toBeVisible();
+			await expect(
+				roster.getByRole('button', { name: 'Copy full ID · Membership ID' })
+			).toBeVisible();
 			await expect(roster.getByText('e***@e***.com', { exact: true }).first()).toBeVisible();
 			await expect(roster.getByText(owner.email, { exact: true })).toHaveCount(0);
 			await checkAccessibility(recipient, 'workspace members');
