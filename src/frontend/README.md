@@ -194,7 +194,7 @@ The suite reads the frontend port and the seeded superuser from the development 
 | `E2E_MAILPIT_URL`                                  | The base URL's port + 8                         |
 | `E2E_SUPERUSER_EMAIL` and `E2E_SUPERUSER_PASSWORD` | The first entry of `Seed:Users` in the settings |
 
-- CI sets `E2E_DISPOSABLE_WORKSPACE=1` on a freshly initialized throwaway installation. This adds first ownership, copied-link denial and restricted worker checks. It activates the default workspace, leaves the first owner in place and runs scheduled maintenance. Discard the whole installation after this run.
+- CI sets `E2E_DISPOSABLE_WORKSPACE=1` and `DatabasePreparation__InitializeMultipleWorkspaces=true` on a freshly initialized throwaway installation. These checks cover owner acceptance, two tabs, suspension, invitations, removal, copied-link denial, avatar access and the restricted worker. They leave owners in place and run maintenance. See [both installation modes](../../docs/tenant-isolation-tests.md#browser-verification). Discard the entire stack afterward.
 - Only run it against a local, throwaway stack. The superuser must not have two-factor authentication.
 - A failed test leaves a trace in `test-results/`. Traces contain passwords and tokens, so do not share one from a stack that holds real data. Open it with `pnpm exec playwright show-trace <trace.zip>`.
 - Tests run in parallel and share only the superuser. Take accounts from the `accounts` fixture, which deletes them afterwards, and never sign out the superuser or change that account: signing out ends all of its sessions.
