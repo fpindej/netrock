@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Persistence;
 using Npgsql;
@@ -7,6 +8,33 @@ namespace MyProject.Component.Tests.Persistence;
 /// <summary>Verify the installed directory contract over a direct runtime connection, without repairing drift.</summary>
 public sealed class WorkspaceDirectoryVerificationPostgresTests
 {
+    [PostgresFact]
+    public async Task Startup_RequiresTheInstalledMigrationHistoryAndOnlyChecksJobStorageWhenEnabled()
+    {
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        var runtime = database.CreateRuntimeDataSource(builder => builder.SearchPath = PostgresRestrictedRoleDatabase.Schema);
+        await using var db = new MyProjectDbContext(new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql(runtime).EnableServiceProviderCaching(false).Options);
+
+        await RuntimeDatabaseVerifier.VerifyAsync(db, false, CancellationToken.None);
+        var missingJobs = await Assert.ThrowsAsync<PostgresException>(() =>
+            RuntimeDatabaseVerifier.VerifyAsync(db, true, CancellationToken.None));
+        Assert.Equal(PostgresErrorCodes.UndefinedTable, missingJobs.SqlState);
+
+        if (db.Database.GetMigrations().Any())
+        {
+            // Only initialized projects have a migrations assembly and a real history table.
+            await ModifyAsync(database,
+                """INSERT INTO app."__EFMigrationsHistory" VALUES ('99999999999999_Unknown', '10.0.0')""");
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RuntimeDatabaseVerifier.VerifyAsync(db, false, CancellationToken.None));
+
+            await ModifyAsync(database, """DELETE FROM app."__EFMigrationsHistory" """);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                RuntimeDatabaseVerifier.VerifyAsync(db, false, CancellationToken.None));
+        }
+    }
+
     [PostgresTheory]
     [InlineData("""ALTER TABLE auth."Workspaces" NO FORCE ROW LEVEL SECURITY""")]
     [InlineData("""ALTER TABLE auth."WorkspaceRoles" DISABLE ROW LEVEL SECURITY""")]
