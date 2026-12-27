@@ -4,3 +4,4 @@ export { default as WorkspaceOffer } from './WorkspaceOffer.svelte';
 export { default as WorkspaceMembers } from './WorkspaceMembers.svelte';
 export { default as WorkspaceInvitations } from './WorkspaceInvitations.svelte';
 export { default as WorkspaceAssistantSettings } from './WorkspaceAssistantSettings.svelte';
+export { destinationLabels } from './destination-labels';

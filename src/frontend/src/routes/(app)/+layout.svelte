@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { destinationLabels } from '#lib/components/workspaces';
 	import { AssistantHost } from '#lib/components/assistant';
 	import * as Sidebar from '#lib/components/ui/sidebar';
 	import { AppSidebar, Header, ContentHeader, CommandPalette } from '#lib/components/layout';
@@ -11,6 +12,15 @@
 
 	let { children, data } = $props();
 
+	let workspaceLabel = $derived.by(() => {
+		const id = page.params.tenantId;
+		if (!id) return;
+		const destinations = data.destinations ?? [];
+		const current = destinations.find((w) => w.tenantId === id);
+		if (!current) return id;
+		const suffix = destinationLabels(destinations).get(id);
+		return suffix ? current.name + ' · ' + suffix : current.name;
+	});
 	// Another account may have signed in on this tab without a sign-out in between.
 	$effect(() => purgeFormEdits(data.user.id));
 
@@ -39,7 +49,13 @@
 <svelte:window onpagehide={hideCachedShell} onpageshow={restoreShell} />
 
 {#key data.user.id + (page.params.tenantId ?? '')}
-	<AssistantHost user={data.user} available={data.assistantAvailable} status={data.assistantStatus}>
+	<AssistantHost
+		user={data.user}
+		available={data.assistantAvailable}
+		status={data.assistantStatus}
+		tenantId={page.params.tenantId}
+		{workspaceLabel}
+	>
 		{#snippet shell(panel)}
 			<CommandPalette user={data.user} />
 
@@ -56,7 +72,8 @@
 					<div
 						id={MAIN_CONTENT_ID}
 						tabindex="-1"
-						class="flex min-h-0 flex-1 flex-col {page.route.id === '/(app)/assistant'
+						class="flex min-h-0 flex-1 flex-col {page.route.id === '/(app)/assistant' ||
+						page.route.id === '/(app)/t/[tenantId]/assistant'
 							? 'overflow-hidden p-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] sm:p-4 lg:p-9'
 							: 'overflow-y-auto overscroll-contain px-4 pt-5 pb-[max(4rem,calc(env(safe-area-inset-bottom,0px)+2rem))] sm:px-6 sm:pt-6 lg:px-9 lg:pt-9 2xl:px-12 2xl:pt-12'}"
 					>

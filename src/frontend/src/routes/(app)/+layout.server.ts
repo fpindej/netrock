@@ -1,4 +1,4 @@
-import { getWorkspaceDestinations } from '#lib/server/workspaces.ts';
+import { getWorkspaceAssistant, getWorkspaceDestinations } from '#lib/server/workspaces.ts';
 import { getAssistantAvailability } from '#lib/components/assistant';
 import { error, redirect } from '@sveltejs/kit';
 import { routes } from '#lib/config';
@@ -45,7 +45,9 @@ export const load: LayoutServerLoad = async ({
 	// Never carry an account conversation into an explicitly scoped workspace.
 	const [destinations, assistantStatus] = await Promise.all([
 		getWorkspaceDestinations(fetch, url.origin),
-		params.tenantId ? undefined : getAssistantAvailability(fetch, url.origin, user)
+		params.tenantId
+			? getWorkspaceAssistant(fetch, url.origin, params.tenantId)
+			: getAssistantAvailability(fetch, url.origin, user)
 	]);
 	return {
 		user,

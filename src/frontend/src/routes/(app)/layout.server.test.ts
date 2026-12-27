@@ -66,8 +66,9 @@ describe('(app) layout server load', () => {
 		const tenantId = '00000000-0000-0000-0000-00000000000a';
 		const entries = [{ tenantId, name: 'Studio' }];
 		const fetch = vi.fn(async (input: RequestInfo | URL) => {
-			expect(new Request(input).url).toBe('http://localhost/api/v1/account/workspaces');
-			return Response.json(entries);
+			const path = new Request(input).url;
+			if (path === 'http://localhost/api/v1/account/workspaces') return Response.json(entries);
+			return new Response(null, { status: 403 });
 		});
 		const event = createMockLoadEvent({
 			fetch,
@@ -76,7 +77,10 @@ describe('(app) layout server load', () => {
 		});
 		const result = await load(event as LoadEvent);
 		expect(result).toMatchObject({ destinations: entries, assistantAvailable: false });
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch.mock.calls.map(([r]) => new Request(r).url).sort()).toEqual([
+			'http://localhost/api/v1/account/workspaces',
+			'http://localhost/api/v1/t/' + tenantId + '/assistant/status'
+		]);
 		expect(event.setHeaders).toHaveBeenCalledWith({ 'cache-control': 'private, no-store' });
 	});
 
@@ -116,3 +120,26 @@ describe('(app) layout server load', () => {
 		);
 	});
 });
+
+it.each([
+	['00000000-0000-0000-0000-00000000000c', false, true],
+	[null, false, false],
+	['00000000-0000-0000-0000-00000000000c', true, false]
+] as const)(
+	'checks workspace assistant status without a platform grant (%s, tools %s)',
+	async (membershipId, toolsEnabled, allowed) => {
+		const tenantId = '00000000-0000-0000-0000-00000000000a';
+		const fetch = vi.fn(async (input: RequestInfo | URL) => {
+			const path = new Request(input).url;
+			return Response.json(
+				path.endsWith('/status') ? { isAvailable: true, membershipId, toolsEnabled } : []
+			);
+		});
+		const event = createMockLoadEvent({
+			fetch,
+			params: { tenantId },
+			parent: vi.fn().mockResolvedValue({ user: { ...MOCK_USER, permissions: [] } })
+		});
+		expect(await load(event as LoadEvent)).toMatchObject({ assistantAvailable: allowed });
+	}
+);

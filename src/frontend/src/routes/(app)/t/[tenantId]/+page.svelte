@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { AssistantPersonalKeys } from '#lib/components/assistant';
 	import { refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
@@ -173,6 +174,19 @@
 				</Card.Root>
 			{/if}
 		</div>
+		{#if data.assistantStatus?.membershipId === workspace.membershipId && data.assistantStatus.personalModels && Object.keys(data.assistantStatus.personalModels).length}
+			{#key workspace.tenantId + workspace.membershipId}
+				<div class="max-w-3xl">
+					<AssistantPersonalKeys
+						providers={data.assistantStatus.personalModels}
+						workspace={{
+							tenantId: workspace.tenantId,
+							expectedMembershipId: workspace.membershipId
+						}}
+					/>
+				</div>
+			{/key}
+		{/if}
 		{#if workspace.isOwner || workspace.permissions.includes('roles.view')}
 			{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner)}
 				<WorkspaceRoles {workspace} inventory={data.roles} />

@@ -18,15 +18,22 @@
 		user: User;
 		available: boolean;
 		status?: AssistantStatus;
+		tenantId?: string;
+		workspaceLabel?: string;
 		shell: Snippet<[Snippet]>;
 	}
-	let { user, available, shell, status }: Props = $props();
+	let { user, available, shell, status, tenantId, workspaceLabel }: Props = $props();
 	const phone = new MediaQuery('(max-width: 47.999rem)');
 	let id = $derived(user.id);
-	let allowed = $derived(available && hasPermission(user, Permissions.Assistant.Use));
+	let allowed = $derived(
+		available &&
+			(tenantId ? !!status?.membershipId : hasPermission(user, Permissions.Assistant.Use))
+	);
 	let policy = $derived(status ? assistantPolicy(status) : undefined);
-	let access = $derived(new AssistantAccess(id, allowed, policy));
-	let expanded = $derived(page.route.id === '/(app)/assistant');
+	let access = $derived(new AssistantAccess(id, allowed, policy, tenantId));
+	let expanded = $derived(
+		page.route.id === '/(app)/assistant' || page.route.id === '/(app)/t/[tenantId]/assistant'
+	);
 	let modal = $derived(phone.current && !expanded);
 	let tab = $state<AssistantAccess>();
 	let dialog = $state<HTMLDialogElement>();
@@ -97,13 +104,16 @@
 	async function expand() {
 		const gate = access;
 		if (!(await gate.verify()) || gate !== access || !visible) return;
-		await goto(resolve(routes.assistant));
+		await goto(tenantId ? resolve(`t/${tenantId}/assistant`) : resolve(routes.assistant));
 	}
 
 	// Expansion, sidebar links and browser history all enter the same workspace tab.
 	afterNavigate(({ from }) => {
 		if (!expanded || !access.available || from?.route.id === current) return;
-		const origin = from?.route.id?.startsWith('/(app)/') ? from : undefined;
+		const origin =
+			from?.route.id?.startsWith('/(app)/') && from.params?.tenantId === tenantId
+				? from
+				: undefined;
 		previous = origin?.route.id ?? undefined;
 		returnTo = origin?.url;
 		opener = null;
@@ -131,7 +141,9 @@
 		if (expanded) {
 			tab = undefined;
 			// eslint-disable-next-line svelte/no-navigation-without-resolve -- returnTo is the resolved app URL supplied by SvelteKit
-			await goto(returnTo ?? resolve(routes.dashboard), { replace: true });
+			await goto(returnTo ?? (tenantId ? resolve(`t/${tenantId}`) : resolve(routes.dashboard)), {
+				replace: true
+			});
 		}
 		await tick();
 		if (opener?.isConnected) opener.focus();
@@ -160,13 +172,16 @@
 			previous = undefined;
 			returnTo = undefined;
 			opener = null;
-			if (expanded) void goto(resolve(routes.dashboard), { replace: true });
+			if (expanded)
+				void goto(tenantId ? resolve(`t/${tenantId}`) : resolve(routes.dashboard), {
+					replace: true
+				});
 			if (!access.retryable || !allowed) return;
 			const failed = access;
 			let candidate: AssistantAccess | undefined;
 			const retry = async () => {
 				if (candidate || !navigator.onLine) return;
-				candidate = new AssistantAccess(id, allowed, policy);
+				candidate = new AssistantAccess(id, allowed, policy, tenantId);
 				await candidate.verify();
 				if (access === failed && !candidate.retryable) access = candidate;
 				candidate = undefined;
@@ -246,6 +261,12 @@
 					{status}
 					{visible}
 					usedToday={access.usedToday}
+					sharedLimitReached={access.sharedLimitReached}
+					userLimit={access.userLimit}
+					workspace={tenantId && status?.membershipId
+						? { tenantId, expectedMembershipId: status.membershipId }
+						: undefined}
+					{workspaceLabel}
 					{navigate}
 					{...context}
 					onClose={close}

@@ -1,5 +1,5 @@
 import { createApiClient } from '#lib/api';
-import type { WorkspaceDestination } from '#lib/types';
+import type { AssistantStatus, WorkspaceDestination } from '#lib/types';
 
 /** Match the API's canonical route constraint before building any API path. */
 export function isWorkspaceId(value: unknown): value is string {
@@ -27,4 +27,30 @@ export async function getWorkspaceDestinations(
 	} catch {
 		return null;
 	}
+}
+
+/** The API revalidates the membership. Global permissions neither grant nor veto workspace access. */
+export async function getWorkspaceAssistant(
+	fetch: typeof globalThis.fetch,
+	origin: string,
+	tenantId: string
+): Promise<AssistantStatus | undefined> {
+	if (!isWorkspaceId(tenantId)) return undefined;
+	try {
+		const { data, response } = await createApiClient(fetch, origin).GET(
+			'/api/v1/t/{tenantId}/assistant/status',
+			{ params: { path: { tenantId } } }
+		);
+		if (
+			response.ok &&
+			data?.isAvailable === true &&
+			isWorkspaceId(data.membershipId) &&
+			!data.toolsEnabled &&
+			!data.actionsEnabled
+		)
+			return data;
+	} catch {
+		// The workspace remains usable when the optional assistant is down.
+	}
+	return undefined;
 }

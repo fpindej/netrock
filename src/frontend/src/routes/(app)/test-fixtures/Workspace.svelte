@@ -2,6 +2,7 @@
 	import type {
 		User,
 		AdminUser,
+		AssistantStatus,
 		WorkspaceAccess,
 		WorkspaceAssistantPolicy,
 		WorkspaceCatalog,
@@ -14,6 +15,7 @@
 		PendingWorkspaceInvitation
 	} from '#lib/types';
 	import { getLocale } from '#lib/paraglide/runtime';
+	import WorkspaceChat from '../t/[tenantId]/assistant/+page.svelte';
 	import WorkspaceDetails from '../t/[tenantId]/+page.svelte';
 	import Profile from '../profile/+page.svelte';
 	import Settings from '../settings/+page.svelte';
@@ -37,6 +39,7 @@
 		invitations?: WorkspaceInvitation[] | null;
 		destinations?: WorkspaceDestination[] | null;
 		assistantAvailable?: boolean;
+		assistantStatus?: AssistantStatus;
 	}
 	let {
 		user,
@@ -51,6 +54,7 @@
 		ownerOffers = [],
 		invitations = [],
 		destinations = [],
+		assistantStatus,
 		assistantAvailable = false
 	}: Props = $props();
 
@@ -61,6 +65,7 @@
 		invitations,
 		destinations,
 		assistantAvailable,
+		assistantStatus,
 		backendError: null,
 		hadSession: true,
 		locale: getLocale(),
@@ -80,7 +85,8 @@
 </script>
 
 <Layout {data}>
-	{#if catalog}<Workspaces
+	{#if page.route.id === '/(app)/t/[tenantId]/assistant'}<WorkspaceChat
+		/>{:else if catalog}<Workspaces
 			data={{ ...data, catalog, pageNumber: 1, pageSize: 10 }}
 		/>{:else if workspace}<WorkspaceDetails
 			data={{

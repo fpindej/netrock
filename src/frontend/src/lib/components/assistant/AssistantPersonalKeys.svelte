@@ -1,4 +1,10 @@
 <script lang="ts">
+	import {
+		personalKeys,
+		savePersonalKey,
+		testPersonalKey,
+		type ChatWorkspace
+	} from './assistant-client';
 	import ModelCostWarning from './ModelCostWarning.svelte';
 	import { onMount, tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
@@ -15,10 +21,10 @@
 
 	interface Props {
 		providers: Record<string, string[]>;
+		workspace?: ChatWorkspace;
 	}
-	let { providers }: Props = $props();
+	let { providers, workspace }: Props = $props();
 
-	const endpoint = '/api/v1/assistant/personal-keys';
 	const emptyRevision = '00000000-0000-0000-0000-000000000000';
 	const controller = new AbortController();
 	const { signal } = controller;
@@ -54,7 +60,7 @@
 	async function load() {
 		failed = false;
 		try {
-			const { data, response } = await browserClient.GET(endpoint, { signal });
+			const { data, response } = await personalKeys(workspace, signal);
 			if (!response.ok || !data) throw new Error();
 			inventory = data;
 		} catch {
@@ -100,16 +106,11 @@
 			return;
 		busy = true;
 		try {
-			const { response, error } = await browserClient.POST('/api/v1/assistant/help', {
-				body: {
-					question: 'How do I open Settings?',
-					locale: 'en',
-					provider,
-					model,
-					personalKeyRevision
-				},
+			const { response, error } = await testPersonalKey(
+				workspace,
+				{ question: 'How do I open Settings?', locale: 'en', provider, model, personalKeyRevision },
 				signal
-			});
+			);
 			if (!isMounted()) return;
 			if (response.ok) toast.success(m.admin_assistant_tested());
 			else toast.error(getErrorMessage(error, m.assistant_help_error()));
@@ -135,10 +136,11 @@
 						params: { path: { revision: revoke } },
 						signal
 					})
-				: browserClient.PUT(endpoint, {
-						body: { provider: name, apiKey: apiKey.trim(), revision: revision ?? emptyRevision },
+				: savePersonalKey(
+						workspace,
+						{ provider: name, apiKey: apiKey.trim(), revision: revision ?? emptyRevision },
 						signal
-					});
+					);
 			reset();
 			const { response, error } = await pending;
 			if (!isMounted()) return;
@@ -176,7 +178,9 @@
 			<Card.Description>
 				{inventory && !available.length
 					? m.assistant_keys_disabled()
-					: m.assistant_keys_description()}
+					: workspace
+						? m.assistant_keys_workspace()
+						: m.assistant_keys_description()}
 			</Card.Description>
 		</Card.Header>
 		<Card.Content class="text-sm" aria-busy={busy}>

@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
-	import { browserClient, getErrorMessage } from '#lib/api';
+	import { onMount, tick, untrack } from 'svelte';
+	import { conversations, type ChatWorkspace } from './assistant-client';
+	import { getErrorMessage } from '#lib/api';
 	import { Button } from '#lib/components/ui/button';
 	import { Input } from '#lib/components/ui/input';
 	import { Pencil, Trash2, Plus, MessageSquare, Clock3 } from '@lucide/svelte';
@@ -10,18 +11,22 @@
 	import type { components } from '#lib/api/v1';
 	type Summary = components['schemas']['AssistantConversationSummaryResponse'];
 	let {
+		workspace,
 		current,
 		select,
 		verify
 	}: {
+		workspace?: ChatWorkspace;
 		current?: string;
 		select: (chat?: AssistantConversation) => void;
 		verify?: () => Promise<boolean>;
 	} = $props();
-	const list = '/api/v1/assistant/conversations';
-	const detail = '/api/v1/assistant/conversations/{id}';
 	const controller = new AbortController();
 	const { signal } = controller;
+	const api = conversations(
+		untrack(() => workspace),
+		signal
+	);
 	let saved = $state<components['schemas']['AssistantHistoryResponse']>();
 	const uid = $props.id();
 	let action = $state<{ id: string; kind: 'rename' | 'delete' }>();
@@ -60,24 +65,19 @@
 		}
 	}
 	async function load() {
-		const { data, error } = await browserClient.GET(list, { signal, cache: 'no-store' });
+		const { data, error } = await api.list();
 		if (!data) throw error;
 		saved = data;
 	}
 	async function open(id?: string) {
-		const { data, error } = id
-			? await browserClient.GET(detail, { params: { path: { id } }, signal, cache: 'no-store' })
-			: await browserClient.POST(list, { signal });
+		const { data, error } = id ? await api.get(id) : await api.create();
 		if (!data) throw error;
 		signal.throwIfAborted();
 		select(data);
 	}
 	async function change(row: Summary, remove: boolean) {
 		await run(async () => {
-			const params = { path: { id: row.id } };
-			const result = remove
-				? await browserClient.DELETE(detail, { params, signal })
-				: await browserClient.PATCH(detail, { params, signal, body: { title: title.trim() } });
+			const result = remove ? await api.remove(row.id) : await api.rename(row.id, title.trim());
 			if (!result.response.ok) throw result.error;
 			signal.throwIfAborted();
 			action = undefined;

@@ -2,7 +2,7 @@ import axe from 'axe-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { refreshAll } from '$app/navigation';
+import { goto, refreshAll } from '$app/navigation';
 import { page as route } from '$app/state';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
@@ -1479,3 +1479,123 @@ it.each([
 	);
 	expect(refreshAll).toHaveBeenCalledOnce();
 });
+
+it.each([375, 1440].flatMap((width) => [true, false].map((expanded) => ({ width, expanded }))))(
+	'workspace access keeps chat under the local membership at $width expanded=$expanded',
+	async ({ width, expanded }) => {
+		await page.viewport(width, 900);
+		root.dataset.palette = 'pine';
+		root.classList.toggle('dark', width === 375);
+		const original = route.route;
+		route.route = { id: '/(app)/t/[tenantId]' };
+		route.url = new URL('http://localhost/t/' + first);
+		route.params = { tenantId: first };
+		const user = account('member');
+		const workspace = {
+			tenantId: first,
+			name: 'North Studio',
+			membershipId: memberId,
+			isOwner: false,
+			permissions: ['assistant.use', 'assistant.history']
+		};
+		const status = {
+			isAvailable: true,
+			membershipId: memberId,
+			provider: 'Gateway',
+			model: 'Atlas',
+			models: { Gateway: ['Atlas'] },
+			personalModels: {},
+			usedToday: 2,
+			userLimit: 10,
+			sharedLimitReached: false,
+			toolsEnabled: false,
+			actionsEnabled: false,
+			historyEnabled: true
+		};
+		const base = '/api/v1/t/{tenantId}/assistant/';
+		let liveMember = memberId;
+		get.mockImplementation((path: string) => {
+			if (path === '/api/users/me') return { data: user, response: new Response() };
+			if (path === base + 'status')
+				return { data: { ...status, membershipId: liveMember }, response: new Response() };
+			if (path === base + 'history/{expectedMembershipId}')
+				return { data: { retentionDays: 30, conversations: [] }, response: new Response() };
+			return fixture(path);
+		});
+		if (expanded) {
+			route.route = { id: '/(app)/t/[tenantId]/assistant' };
+			route.url = new URL('http://localhost/t/' + first + '/assistant');
+		}
+		const chatId = '00000000-0000-0000-0000-0000000000de';
+		post.mockImplementationOnce(async () => ({
+			data: { id: chatId, title: '', turnCount: 0, turns: [], updatedAt: new Date().toISOString() },
+			response: new Response(null, { status: 201 })
+		}));
+		let signal: AbortSignal | undefined;
+		post.mockImplementationOnce(async (_path: string, init: { signal: AbortSignal }) => {
+			signal = init.signal;
+			return new Promise((_resolve, reject) =>
+				init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true })
+			);
+		});
+		try {
+			const screen = await render(Workspace, {
+				user,
+				workspace,
+				destinations: sameName,
+				assistantStatus: status,
+				assistantAvailable: true
+			});
+			if (!expanded) {
+				if (width < 768)
+					await screen.getByRole('button', { name: m.shortcuts_toggleSidebar() }).click();
+				const trigger = page.getByRole('button', { name: m.nav_assistant(), exact: true });
+				await trigger.click();
+			}
+			const panel = screen.getByRole('dialog', { name: m.assistant_help_title() });
+			await expect.element(panel).toBeVisible();
+			await screen.getByRole('button', { name: m.assistant_chat_history() }).click();
+			await screen.getByRole('button', { name: 'New saved chat' }).click();
+			const params = { path: { tenantId: first, expectedMembershipId: memberId } };
+			expect(get).toHaveBeenCalledWith(
+				base + 'history/{expectedMembershipId}',
+				expect.objectContaining({ params })
+			);
+			expect(post).toHaveBeenCalledWith(
+				base + 'history/{expectedMembershipId}',
+				expect.objectContaining({ params })
+			);
+			if (!expanded) {
+				await screen.getByRole('button', { name: m.assistant_help_expand() }).click();
+				expect(goto).toHaveBeenCalledWith('/t/' + first + '/assistant');
+			}
+			await settle();
+			await expect.element(page.getByText('North Studio · 0000000a')).toBeVisible();
+			expect(root.scrollWidth).toBe(width);
+			await capture((expanded ? 'workspace-expanded-' : 'workspace-chat-') + width);
+			const input = screen.getByLabelText(m.assistant_help_questionLabel());
+			await input.fill('Which workspace settings can I change?');
+			await userEvent.keyboard('{Enter}');
+			await vi.waitFor(() => expect(signal).toBeDefined());
+			expect(post).toHaveBeenCalledWith(
+				base + 'help',
+				expect.objectContaining({
+					params: { path: { tenantId: first } },
+					body: expect.objectContaining({
+						expectedMembershipId: memberId,
+						conversationId: chatId,
+						model: 'Atlas',
+						provider: 'Gateway'
+					})
+				})
+			);
+			liveMember = second;
+			window.dispatchEvent(new Event('focus'));
+			await expect.element(panel).not.toBeInTheDocument();
+			expect(signal?.aborted).toBe(true);
+			expect(get.mock.calls.some(([path]) => path.startsWith('/api/v1/assistant/'))).toBe(false);
+		} finally {
+			route.route = original;
+		}
+	}
+);

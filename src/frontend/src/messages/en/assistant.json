@@ -148,6 +148,8 @@
 	"assistant_chat_empty": "No saved chats yet. Temporary messages stay in this tab only.",
 	"assistant_chat_personal": "My key",
 	"assistant_chat_no_model": "Select a model or add your key in Settings.",
+	"assistant_shared_limit": "Shared daily limit reached. Requests resume at midnight UTC.",
+	"assistant_keys_workspace": "Your encrypted keys belong to your account. Replacing or removing a key affects every workspace where you use it.",
 	"assistant_chat_usage": "{used}/{limit} today",
 	"assistant_nav_unknown": "I couldn’t open that page. Try “Open Settings” or use workspace search.",
 	"assistant_history_cleanup": "Expired assistant chats",

@@ -148,6 +148,8 @@
 	"assistant_chat_empty": "Zatím nemáte uložené konverzace. Dočasné zprávy zůstanou jen na této kartě.",
 	"assistant_chat_personal": "Můj klíč",
 	"assistant_chat_no_model": "Vyberte model nebo přidejte klíč v nastavení.",
+	"assistant_shared_limit": "Sdílený denní limit byl vyčerpán. Další požadavky můžete posílat od půlnoci UTC.",
+	"assistant_keys_workspace": "Šifrované klíče patří k vašemu účtu. Změna nebo odebrání klíče se projeví ve všech prostorech, kde ho používáte.",
 	"assistant_chat_usage": "Dnes {used}/{limit}",
 	"assistant_nav_unknown": "Stránku se nepodařilo otevřít. Zkuste „Otevři nastavení“ nebo vyhledávání.",
 	"assistant_history_cleanup": "Prošlé konverzace asistenta",

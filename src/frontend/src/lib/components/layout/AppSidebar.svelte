@@ -16,7 +16,9 @@
 	import { shortcutsState } from '#lib/state/shortcuts.svelte.ts';
 	import type { RoleScope, User as UserType, WorkspaceDestination } from '#lib/types';
 	type NavPath =
-		(typeof routes)[keyof typeof routes] | (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
+		| `t/${string}/assistant`
+		| (typeof routes)[keyof typeof routes]
+		| (typeof adminRoutes)[keyof typeof adminRoutes]['path'];
 
 	interface Props {
 		user: UserType | null | undefined;
@@ -139,7 +141,11 @@
 						{@render navLink(item)}
 					{/each}
 					{#if assistant?.available && assistant.tabOpen}
-						{@render navLink({ title: m.nav_assistant, path: routes.assistant, icon: Sparkles })}
+						{@render navLink({
+							title: m.nav_assistant,
+							path: page.params.tenantId ? `t/${page.params.tenantId}/assistant` : routes.assistant,
+							icon: Sparkles
+						})}
 					{:else if assistant?.available}
 						<Sidebar.MenuItem>
 							<Sidebar.MenuButton
