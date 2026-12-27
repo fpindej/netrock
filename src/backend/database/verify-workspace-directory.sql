@@ -1,0 +1,98 @@
+-- Verify directory policy v1 as the actual runtime login, on a fresh connection after migrations.
+-- Run with psql -X -v ON_ERROR_STOP=1. Never use SET ROLE to simulate this login.
+-- No data reads, grants or repairs. Run the owner installer separately to repair managed policies.
+BEGIN READ ONLY;
+SET LOCAL search_path = pg_catalog, pg_temp;
+SET LOCAL lock_timeout = '5s';
+
+DO $verify$
+DECLARE
+    runtime oid := current_user::regrole;
+    tables text[] := ARRAY['Workspaces', 'WorkspaceMemberships', 'WorkspaceRoles',
+                           'WorkspaceRoleAssignments', 'WorkspaceRolePermissions'];
+    -- Exact pg_get_expr output with the fixed search path. Do not normalize whitespace inside
+    -- literals or trust policy names and comments alone. Review new PostgreSQL versions on upgrade.
+    tenant_key text := $expr$CASE
+    WHEN (NULLIF(current_setting('app.account_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid
+    ELSE NULL::uuid
+END$expr$;
+    account_key text := $expr$CASE
+    WHEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
+    ELSE NULL::uuid
+END$expr$;
+    member_read text := '("UserId" =' || chr(10) || account_key || ')';
+    account_workspaces text := $expr$(EXISTS ( SELECT 1
+   FROM auth."WorkspaceMemberships" m
+  WHERE ((m."TenantId" = "Workspaces"."Id") AND (m."UserId" =
+        CASE
+            WHEN (NULLIF(current_setting('app.tenant_id'::text, true), ''::text) IS NULL) THEN (NULLIF(current_setting('app.account_id'::text, true), ''::text))::uuid
+            ELSE NULL::uuid
+        END))))$expr$;
+    invalid text;
+BEGIN
+    IF current_user <> session_user OR current_setting('row_security') <> 'on'
+       OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE oid = runtime AND rolcanlogin AND NOT
+           (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication OR rolinherit))
+       OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member = runtime)
+       OR has_database_privilege(runtime, current_database(), 'CREATE')
+       OR EXISTS (SELECT 1 FROM pg_namespace WHERE has_schema_privilege(runtime, oid, 'CREATE'))
+       OR NOT has_schema_privilege(runtime, 'auth', 'USAGE') THEN
+        RAISE EXCEPTION 'A direct, restricted directory runtime login is required.' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF nullif(current_setting('app.tenant_id', true), '') IS NOT NULL
+       OR nullif(current_setting('app.account_id', true), '') IS NOT NULL
+       OR nullif(current_setting('app.directory_transaction', true), '') IS NOT NULL THEN
+        RAISE EXCEPTION 'Directory verification requires an unscoped connection.';
+    END IF;
+
+    -- Keep schema changes from racing the catalog checks. DML can continue.
+    LOCK TABLE auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
+        auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" IN ACCESS SHARE MODE;
+
+    SELECT string_agg(t.name, ', ' ORDER BY t.name) INTO invalid
+    FROM unnest(tables) t(name)
+    LEFT JOIN pg_class c ON c.relnamespace = 'auth'::regnamespace AND c.relname = t.name
+    WHERE c.oid IS NULL OR c.relkind <> 'r' OR c.relowner = runtime
+       OR c.relowner <> (SELECT relowner FROM pg_class WHERE oid = 'auth."Workspaces"'::regclass)
+       OR EXISTS (SELECT 1 FROM pg_inherits WHERE c.oid IN (inhparent, inhrelid))
+       OR NOT (c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid))
+       OR NOT (has_table_privilege(runtime, c.oid, 'SELECT') AND has_table_privilege(runtime, c.oid, 'INSERT')
+           AND has_table_privilege(runtime, c.oid, 'UPDATE') AND has_table_privilege(runtime, c.oid, 'DELETE'))
+       OR EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0 OR
+           (a.grantee = runtime AND (a.is_grantable OR a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE'))))
+       OR has_any_column_privilege(runtime, c.oid,
+           'REFERENCES, SELECT WITH GRANT OPTION, INSERT WITH GRANT OPTION, UPDATE WITH GRANT OPTION');
+    IF invalid IS NOT NULL THEN
+        RAISE EXCEPTION 'Unsafe directory ownership, grants or row security on %.', invalid;
+    END IF;
+
+    -- Every permissive policy can widen visibility. Additional restrictive policies can only narrow it.
+    WITH tenant AS (
+        SELECT name, format('(%I =%s%s)', CASE name WHEN 'Workspaces' THEN 'Id' ELSE 'TenantId' END,
+            chr(10), tenant_key) AS predicate FROM unnest(tables) t(name)
+    ), expected(rel, policy, cmd, using_expr, check_expr) AS (
+        SELECT name, 'tenant_scope', '*', predicate, predicate FROM tenant
+        UNION ALL VALUES
+            ('Workspaces', 'account_member', 'r', account_workspaces, NULL),
+            ('WorkspaceMemberships', 'account_read', 'r', member_read, NULL),
+            ('WorkspaceMemberships', 'account_lock', 'w', member_read, 'false'),
+            ('WorkspaceMemberships', 'account_leave', 'd', '(' || member_read || ' AND (NOT "Owner"))', NULL)
+    ), installed AS (
+        SELECT c.relname::text AS rel, p.polname::text AS policy, p.polcmd::text AS cmd,
+            pg_get_expr(p.polqual, c.oid) AS using_expr, pg_get_expr(p.polwithcheck, c.oid) AS check_expr,
+            p.polroles AS roles, obj_description(p.oid, 'pg_policy') AS marker
+        FROM pg_class c JOIN pg_policy p ON p.polrelid = c.oid
+        WHERE c.relnamespace = 'auth'::regnamespace AND c.relname = ANY (tables) AND p.polpermissive
+    )
+    SELECT string_agg(rel || '.' || policy, ', ' ORDER BY rel, policy) INTO invalid
+    FROM expected e FULL JOIN installed i USING (rel, policy)
+    WHERE e.cmd IS DISTINCT FROM i.cmd OR e.using_expr IS DISTINCT FROM i.using_expr
+       OR e.check_expr IS DISTINCT FROM i.check_expr OR i.roles IS DISTINCT FROM ARRAY[0::oid]
+       OR i.marker IS DISTINCT FROM 'workspace-directory-row-security v1';
+    IF invalid IS NOT NULL THEN
+        RAISE EXCEPTION 'Missing, unexpected or changed directory policies: %.', invalid;
+    END IF;
+END
+$verify$;
+
+COMMIT;

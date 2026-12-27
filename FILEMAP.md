@@ -67,7 +67,7 @@ Couplings that a search for the changed symbol does not find: "when you change X
 | `AddPersistedDataProtection` | A new application name or store invalidates every outstanding email link: `docs/security.md` (Data Protection key ring). Every `appsettings*.json` must keep the `Microsoft.AspNetCore` override above Debug, which logs the keys |
 | `HealthCheckExtensions.cs` (paths) | `src/frontend/src/routes/api/health/+server.ts`, `HealthProbe/Program.cs` and the trace filter in `MyProject.ServiceDefaults/Extensions.cs` (literal paths) |
 | PostgreSQL test fixture paths (`src/backend/tests/Postgres/`, `MyProject.Component.Tests/Fixtures/*Postgres*.cs`, `src/backend/database/workspace-directory-row-security.sql`) | Path globs: the `init` filter in `.github/workflows/init-scripts.yml` and the `Compile Include` and artifact `None Include` links in the component and API test `.csproj` files |
-| `workspace-directory-row-security.sql` (policy names, tables or version) | Its version line and policy comments, the managed policy list, the expected version and policy counts and owner setup in `upgrade-verify.sh`, `WorkspaceDirectorySchema.Tables` and `docs/tenant-isolation-tests.md` (Directory policies) |
+| `workspace-directory-row-security.sql` (policy names, tables or version) | Its version line and policy comments, the managed policy list, the runtime contract in `verify-workspace-directory.sql`, the expected version and policy counts and owner setup in `upgrade-verify.sh`, `WorkspaceDirectorySchema.Tables` and `docs/tenant-isolation-tests.md` (Directory policies) |
 | `CorsOptions` (allowed origins) | `ALLOWED_ORIGINS` for the frontend proxy: a separate list with the same purpose |
 
 ## Frontend only, not type-checked

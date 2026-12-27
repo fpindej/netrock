@@ -339,9 +339,13 @@ echo 'ok: re-running the upgrade on the restore gives the same result'
 
 # Historical candidates predate the installer. If tracked, init must preserve it.
 POLICY=src/backend/database/workspace-directory-row-security.sql
+VERIFY=src/backend/database/verify-workspace-directory.sql
 if git -C "$REPO" cat-file -e "$TO_SHA:$POLICY" 2>/dev/null; then
     step 'Apply the directory policies as a non-superuser owner after migrations'
     query postgres 'CREATE ROLE directory_owner NOLOGIN NOSUPERUSER NOBYPASSRLS'
+    if git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+        query postgres 'CREATE ROLE directory_runtime LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS'
+    fi
     for db in fresh upgraded restored; do
         psql_db "$db" <<'SQL'
 GRANT USAGE ON SCHEMA auth TO directory_owner;
@@ -358,6 +362,15 @@ SQL
             WHERE c.relowner = 'directory_owner'::regrole AND c.relnamespace = 'auth'::regnamespace
               AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity")
         [ "$policy_counts" = '5|9|9' ] || fail "$db expected five forced tables with nine v1 policies, got $policy_counts"
+        if git -C "$REPO" cat-file -e "$TO_SHA:$VERIFY" 2>/dev/null; then
+            psql_db "$db" <<'SQL'
+GRANT USAGE ON SCHEMA auth TO directory_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."Workspaces", auth."WorkspaceMemberships", auth."WorkspaceRoles",
+    auth."WorkspaceRoleAssignments", auth."WorkspaceRolePermissions" TO directory_runtime;
+SQL
+            docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U directory_runtime -d "$db" <"$NEW/$VERIFY"
+            echo "ok: verified directory ownership, grants and policies as the runtime login on $db"
+        fi
         schema "$db" >"$R/protected-$db.sql"
     done
     for db in upgraded restored; do

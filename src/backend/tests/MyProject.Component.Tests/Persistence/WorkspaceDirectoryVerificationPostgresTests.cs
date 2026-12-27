@@ -1,0 +1,67 @@
+using MyProject.Component.Tests.Fixtures;
+using Npgsql;
+
+namespace MyProject.Component.Tests.Persistence;
+
+/// <summary>Verify the installed directory contract over a direct runtime connection, without repairing drift.</summary>
+public sealed class WorkspaceDirectoryVerificationPostgresTests
+{
+    [PostgresTheory]
+    [InlineData("""ALTER TABLE auth."Workspaces" NO FORCE ROW LEVEL SECURITY""")]
+    [InlineData("""ALTER TABLE auth."WorkspaceRoles" DISABLE ROW LEVEL SECURITY""")]
+    [InlineData("""REVOKE DELETE ON auth."WorkspaceRoles" FROM {runtime}""")]
+    [InlineData("""GRANT TRUNCATE ON auth."WorkspaceRoles" TO {runtime}""")]
+    [InlineData("""GRANT SELECT ON auth."WorkspaceRoles" TO PUBLIC""")]
+    [InlineData("""GRANT UPDATE ("Name") ON auth."WorkspaceRoles" TO {runtime} WITH GRANT OPTION""")]
+    [InlineData("""ALTER TABLE auth."WorkspaceRoles" OWNER TO {runtime}""")]
+    [InlineData("""CREATE TABLE auth.child () INHERITS (auth."Workspaces")""")]
+    public Task UnsafeDirectory_Refused(string sql) => RejectAsync(sql, "Unsafe directory");
+
+    [PostgresTheory]
+    [InlineData("""ALTER POLICY tenant_scope ON auth."WorkspaceRoles" USING (true)""")]
+    [InlineData("""ALTER POLICY tenant_scope ON auth."WorkspaceRolePermissions" WITH CHECK (true)""")]
+    [InlineData("""ALTER POLICY account_lock ON auth."WorkspaceMemberships" WITH CHECK (true)""")]
+    [InlineData("""ALTER POLICY account_member ON auth."Workspaces" TO {runtime}""")]
+    [InlineData("""DROP POLICY account_leave ON auth."WorkspaceMemberships" """)]
+    [InlineData("""COMMENT ON POLICY tenant_scope ON auth."Workspaces" IS 'v2'""")]
+    [InlineData("""CREATE POLICY extra ON auth."WorkspaceRoleAssignments" USING (true)""")]
+    public Task ChangedPolicy_Refused(string sql) => RejectAsync(sql, "directory policies");
+
+    [PostgresTheory]
+    [InlineData("ALTER ROLE {runtime} BYPASSRLS")]
+    [InlineData("ALTER ROLE {runtime} INHERIT")]
+    [InlineData("GRANT {owner} TO {runtime}")]
+    [InlineData("GRANT CREATE ON SCHEMA public TO {runtime}")]
+    [InlineData("GRANT CREATE ON DATABASE {database} TO {runtime}")]
+    public Task PrivilegedLogin_Refused(string sql) => RejectAsync(sql, "restricted directory runtime login");
+
+    [PostgresFact]
+    public async Task ExtraRestriction_AndDifferentSearchPath_Accepted_ButAmbientScopeRefused()
+    {
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        await ModifyAsync(database, """CREATE POLICY narrow ON auth."Workspaces" AS RESTRICTIVE USING (false)""");
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database, "SET search_path = auth, public");
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            WorkspaceDirectorySchema.VerifyRuntimeAsync(database, "SET app.tenant_id = 'stale'"));
+        Assert.Contains("unscoped connection", error.MessageText);
+    }
+
+    private static async Task RejectAsync(string sql, string expected)
+    {
+        await using var database = await WorkspaceDirectorySchema.CreateDatabaseAsync();
+        await ModifyAsync(database, sql.Replace("{runtime}", database.RuntimeRole, StringComparison.Ordinal)
+            .Replace("{owner}", database.OwnerRole, StringComparison.Ordinal)
+            .Replace("{database}", database.DatabaseName, StringComparison.Ordinal));
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => WorkspaceDirectorySchema.VerifyRuntimeAsync(database));
+        Assert.Contains(expected, error.MessageText);
+    }
+
+    private static async Task ModifyAsync(PostgresRestrictedRoleDatabase database, string sql)
+    {
+        await using var connection = new NpgsqlConnection(database.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+}

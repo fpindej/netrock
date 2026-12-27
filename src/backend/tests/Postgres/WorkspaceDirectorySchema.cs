@@ -15,6 +15,9 @@ internal static class WorkspaceDirectorySchema
     private static readonly Lazy<string> RowSecuritySql = new(() =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Postgres", "workspace-directory-row-security.sql")));
 
+    private static readonly Lazy<string> RuntimeSql = new(() =>
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Postgres", "verify-workspace-directory.sql")));
+
     /// <summary>The directory tables under forced row security, all in the <c>auth</c> schema.</summary>
     internal static readonly string[] Tables =
         ["Workspaces", "WorkspaceMemberships", "WorkspaceRoles", "WorkspaceRoleAssignments", "WorkspaceRolePermissions"];
@@ -39,6 +42,7 @@ internal static class WorkspaceDirectorySchema
         try
         {
             await ApplyRowSecurityAsync(database, database.OwnerRole);
+            await VerifyRuntimeAsync(database);
             return database;
         }
         catch
@@ -66,6 +70,20 @@ internal static class WorkspaceDirectorySchema
             await setup.ExecuteNonQueryAsync();
         }
         await using var command = new NpgsqlCommand(RowSecuritySql.Value, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>Run the same read-only verification as a deployment, logging in as the runtime role.</summary>
+    internal static async Task VerifyRuntimeAsync(PostgresRestrictedRoleDatabase database, string? settings = null)
+    {
+        await using var connection = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        if (settings is not null)
+        {
+            await using var setup = new NpgsqlCommand(settings, connection);
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        await using var command = new NpgsqlCommand(RuntimeSql.Value, connection);
         await command.ExecuteNonQueryAsync();
     }
 

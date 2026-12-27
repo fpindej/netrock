@@ -72,6 +72,14 @@ psql -X -v ON_ERROR_STOP=1 -f src/backend/database/workspace-directory-row-secur
 
 The installer locks all five ordinary tables with a ten-second lock timeout. It uses a fixed search path and inlines scope checks. A missing table, inheritance, wrong owner, additional permissive policy or name collision aborts the transaction. Reapplication replaces only the expected permissive policies marked with this version. Other restrictive policies remain. A version comment identifies managed policies but cannot prove their definitions. [Installer tests](../src/backend/tests/MyProject.Component.Tests/Persistence/WorkspaceDirectoryRowSecurityArtifactPostgresTests.cs) exercise rollback, retry, reapplication and a hostile search path. The upgrade rehearsal runs the file through psql as a non-superuser owner on fresh, upgraded and restored databases.
 
-Application startup does not apply the file. It creates no roles or grants, and it does not verify the runtime login or detect later policy drift. A superuser or `BYPASSRLS` login ignores the policies. The table owner can alter them. Global accounts remain outside row security. The application must still protect the last owner and authorize each operation.
+After installation, open a fresh connection as the actual runtime login and run the [read-only directory check](../src/backend/database/verify-workspace-directory.sql). It requires direct sign-in with `NOINHERIT`, no role memberships, no elevated database privileges or schema creation rights, and data manipulation privileges on all five tables. Do not use `SET ROLE`.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f src/backend/database/verify-workspace-directory.sql
+```
+
+The check compares each permissive policy's command, target roles, version, read expression and write check with the expected PostgreSQL 18 catalog output. Additional restrictive policies can narrow access. Verify application workflows separately. A database upgrade that changes expression formatting requires review before rollout. The upgrade rehearsal runs the check on fresh, upgraded and restored databases.
+
+Application startup does not yet provision these roles or run the check. Global accounts remain outside row security. The application must still protect the last owner and authorize each operation.
 
 Forced policies also apply to later data migrations run by the owner. An unscoped update can affect zero rows. Run scoped migrations offline with explicit row-count checks, then reapply and verify the policies after any table replacement. To undo a rehearsal, discard the scratch database or restore the verified pre-install backup to an isolated instance. Do not disable row security on a serving database.
