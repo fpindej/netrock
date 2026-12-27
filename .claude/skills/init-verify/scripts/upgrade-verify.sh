@@ -272,7 +272,8 @@ echo "grants: $(wc -l <"$R/grants-before.txt" | tr -d ' '); refresh tokens witho
 check_seeder() {
     local app=$1 snapshot=$2
     PGPASSWORD=$pg_password docker run --rm --name "netrock-seed-$RUN_ID" --network "container:$CONTAINER" \
-        -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
+        --user "$(id -u):$(id -g)" -e PGPASSWORD --cap-drop ALL --security-opt no-new-privileges \
+        -v "$app/src/backend/$NAME.WebApi/bin/Release/net10.0:/probe:ro" -w /probe mcr.microsoft.com/dotnet/aspnet:10.0 \
         dotnet "$NAME.WebApi.dll" >"$LOG" 2>&1 || { tail -n 20 "$LOG" >&2; fail "startup seeder for $snapshot"; }
     grep -Fxq 'Database initialization completed' "$LOG" || fail 'initializer did not run'
     grants upgraded | diff -u "$R/grants-before.txt" - || fail "startup changed grants in $snapshot"
