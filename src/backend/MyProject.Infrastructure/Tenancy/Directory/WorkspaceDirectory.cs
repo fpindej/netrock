@@ -9,6 +9,7 @@ namespace MyProject.Infrastructure.Tenancy.Directory;
 /// <summary>Account-only navigation. Never reads other memberships or opens a workspace scope.</summary>
 internal sealed class WorkspaceDirectory(MyProjectDbContext db, IUserContext user) : IWorkspaceDirectory
 {
+    /// <inheritdoc />
     public async Task<IReadOnlyList<WorkspaceDestination>> ListMineAsync(CancellationToken cancellationToken)
     {
         var accountId = user.AuthenticatedUserId;

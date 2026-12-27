@@ -106,7 +106,7 @@ internal static class DatabasePreparationQueries
             SELECT 4, 'The runtime role must differ from the owner role.' FROM runtime, owner WHERE runtime.oid = owner.oid
             UNION ALL
             SELECT 5, 'The runtime role must be a login that is valid now.' FROM runtime
-            WHERE NOT rolcanlogin OR coalesce(rolvaliduntil <= now(), false)
+            WHERE NOT rolcanlogin OR rolconnlimit = 0 OR coalesce(rolvaliduntil <= now(), false)
             UNION ALL
             SELECT 6, 'The runtime role must not be a superuser or hold CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS or INHERIT.'
             FROM runtime WHERE rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls OR rolinherit

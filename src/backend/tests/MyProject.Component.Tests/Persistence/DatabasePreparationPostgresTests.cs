@@ -142,6 +142,7 @@ public sealed class DatabasePreparationPostgresTests
     [InlineData("ALTER ROLE {runtime} CREATEROLE", "must not be a superuser or hold")]
     [InlineData("ALTER ROLE {runtime} BYPASSRLS", "must not be a superuser or hold")]
     [InlineData("ALTER ROLE {runtime} INHERIT", "must not be a superuser or hold")]
+    [InlineData("ALTER ROLE {runtime} CONNECTION LIMIT 0", "must be a login that is valid now")]
     [InlineData("ALTER ROLE {runtime} NOLOGIN", "must be a login that is valid now")]
     [InlineData("ALTER ROLE {runtime} VALID UNTIL '2000-01-01'", "must be a login that is valid now")]
     [InlineData("GRANT {owner} TO {runtime}", "must not be a member of")]
