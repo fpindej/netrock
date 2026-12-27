@@ -85,9 +85,11 @@
 	}
 </script>
 
-<Card.Root class="min-w-0">
+<Card.Root id="invitations" class="min-w-0 scroll-mt-4">
 	<Card.Header>
-		<Card.Title>{m.workspace_invites()}</Card.Title>
+		<Card.Title class="wrap-anywhere">
+			{m.workspace_invites({ workspace: workspace.name })}
+		</Card.Title>
 		<Card.Description>{m.workspace_invites_help()}</Card.Description>
 	</Card.Header>
 	<Card.Content class="space-y-5">

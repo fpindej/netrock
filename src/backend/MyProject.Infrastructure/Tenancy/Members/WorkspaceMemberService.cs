@@ -17,8 +17,10 @@ namespace MyProject.Infrastructure.Tenancy.Members;
 /// read-only snapshot, writes through <see cref="WorkspaceWriteTransaction"/> under the workspace lock that serializes
 /// every workspace write. A write then locks the target membership (<c>FOR UPDATE</c>, which waits for the target's
 /// own in-flight writes and for an account deletion), rereads it, refuses owners and the caller's own membership,
-/// compares it with the caller's view and commits its receipt with the change. Nothing here touches an account, its
-/// sessions or security stamp: workspace authority is reread on every request and every write. Removal also unbinds
+/// compares it with the caller's view and commits its receipt with the change. A role change that adds a grant also
+/// requires the member's account to be verified at grant time (see <see cref="IsVerifiedAccountAsync"/>); removals
+/// never do. Nothing here changes an account, its sessions or security stamp: workspace authority is reread on every
+/// request and every write. Removal also unbinds
 /// every invitation of the workspace bound to the removed account in the same transaction
 /// (<see cref="WorkspaceInvitationService.UnbindRecipientAsync"/>), so no earlier invitation can readmit it.
 /// </summary>
@@ -62,7 +64,7 @@ internal sealed class WorkspaceMemberService(
                     select new
                     {
                         m.Id,
-                        Email = u.EmailConfirmed ? u.Email : null,
+                        Email = u.EmailConfirmed && u.InvitedAt == null ? u.Email : null,
                         m.IsOwner,
                         m.IsSuspended,
                         Roles = db.Set<WorkspaceRoleAssignment>()
@@ -119,6 +121,10 @@ internal sealed class WorkspaceMemberService(
             if (!Matches(current, expected))
             {
                 return WorkspaceMemberOutcome.Stale;
+            }
+            if (requested.Except(current.RoleIds).Any() && !await IsVerifiedAccountAsync(current.UserId, ct))
+            {
+                return WorkspaceMemberOutcome.Invalid;
             }
 
             await ReplaceAssignmentsAsync(tenantId, membershipId, current.RoleIds, requested, ct);
@@ -208,6 +214,20 @@ internal sealed class WorkspaceMemberService(
             await audit(suspended ? "workspace_member.suspended" : "workspace_member.resumed", ct);
             return null;
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the member's account is verified (confirmed address, no pending invitation) at grant time. Holds the
+    /// account row <c>FOR SHARE</c> until the commit, so a change to its verification is ordered before or after the
+    /// grant. <c>NOWAIT</c>, because the workspace and target locks are already held and accounts are locked before them
+    /// everywhere else: a busy account row fails the attempt as busy instead of waiting out of order. A missing or
+    /// hidden account is not verified.
+    /// </summary>
+    private async Task<bool> IsVerifiedAccountAsync(Guid userId, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync(
+            $"""SELECT 1 FROM auth."Users" WHERE "Id" = {userId} FOR SHARE NOWAIT""", ct);
+        return await db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && u.EmailConfirmed && u.InvitedAt == null, ct);
     }
 
     /// <summary>Write only the difference and verify the resulting local grants before recording success.</summary>

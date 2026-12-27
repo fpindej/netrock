@@ -16,6 +16,23 @@ Classify [every HTTP action](#request-scopes). Every new permission class needs 
 
 For projects made from v1.3.0, see [Upgrading an Existing Project](#upgrading-an-existing-project).
 
+## Where to manage access
+
+| What you want to do | Where to go | Who decides |
+|---|---|---|
+| Set up a sign-in or lock an account across the installation | Users | A platform administrator with the required permission and rank |
+| Delegate global account or service administration | Platform roles, then Users | A platform administrator who can grant those permissions |
+| Admit someone to a particular workspace | Workspace → Members → Invite member | The owner sends an offer to a verified account. The recipient accepts on Home |
+| Define a local role or change its grants | Workspace → Overview → Workspace roles | The owner creates a permission bundle for this workspace |
+| Assign local roles, suspend or remove one membership | Workspace → Members | The owner. Other memberships and the account stay intact |
+| Hand over local administration | Members → Actions → Offer ownership | The current owner initiates the transfer. The recipient accepts on Home. The former owner stays a member |
+
+**Where did Admin and User go?** These are historical Identity definitions used by the [upgrade](workspace-cutover.md). New accounts start without platform roles. New workspaces start without custom roles. Ownership gives local administrative authority. Calling a role “Admin” grants only the permissions selected for that role. A member can see their local grants under **Your access** even without permission to list other roles.
+
+**Can a Superuser work inside a workspace?** Ask its owner for a member invitation, accept on Home, then use **Platform → Workspaces → Open workspace** or the sidebar. The server checks membership on entry. An accepted ownership transfer can make that member the local administrator. Initial nomination and owner recovery require a separate non-operator account. [Diagnostics](tenant-boundaries.md#operator-diagnostics) show status and counts for 15 minutes.
+
+**Example.** Eva owns North and holds a Support role in South. In North she can invite members. In South she has the permissions selected for Support. If South removes her, its open tab loses access on the next checked request. Her North membership and global sign-in remain. A new invitation to South creates a new membership.
+
 ## Direction
 
 | Topic | Decision |

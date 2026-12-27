@@ -596,7 +596,7 @@ it.each([
 			name: 'North Studio',
 			membershipId: memberId,
 			isOwner,
-			permissions: []
+			permissions: isOwner ? [] : ['assistant.use']
 		};
 		const screen = await render(Workspace, {
 			user: account('operator'),
@@ -611,6 +611,16 @@ it.each([
 		expect(content().scrollWidth).toBe(content().clientWidth);
 		expect(root.scrollWidth).toBe(width);
 		expect(content().textContent.includes(m.workspace_roles_description())).toBe(isOwner);
+		await expect
+			.element(screen.getByText(isOwner ? m.workspace_access_owner() : m.workspace_access_member()))
+			.toBeVisible();
+		await expect
+			.element(
+				screen.getByText(isOwner ? m.workspace_access_none() : m.workspace_roles_assistant(), {
+					exact: true
+				})
+			)
+			.toBeVisible();
 		const form = content().querySelector('form');
 		if (isOwner) {
 			expect(form).not.toBeNull();
@@ -931,7 +941,7 @@ it.each([
 	const members = {
 		tenantId: first,
 		membershipId: memberId,
-		totalCount: 3,
+		totalCount: 4,
 		pageNumber: 1,
 		pageSize: 10,
 		items: [
@@ -944,7 +954,8 @@ it.each([
 				canManage: false
 			},
 			target,
-			paused
+			paused,
+			{ ...target, membershipId: second, email: null }
 		]
 	};
 	const screen = await render(Workspace, {
@@ -966,6 +977,15 @@ it.each([
 	expect(screen.getByRole('group', { name: 'ada@example.com' }).elements()).toHaveLength(0);
 	await checkAccessibility();
 	await capture('workspace-members-' + width);
+	const unverified = screen.getByRole('group', { name: second, exact: true });
+	await unverified.getByRole('button', { name: m.workspace_members_roles() }).click();
+	await expect.element(dialog.getByText(m.workspace_members_unverified())).toBeVisible();
+	await expect.element(dialog.getByRole('checkbox', { name: 'Design' })).toBeDisabled();
+	await dialog.getByRole('checkbox', { name: 'Support' }).click();
+	await expect
+		.element(dialog.getByRole('button', { name: m.workspace_members_save() }))
+		.toBeEnabled();
+	await userEvent.keyboard('{Escape}');
 	await actions.click();
 	await remove.click();
 	await expect
@@ -1057,7 +1077,13 @@ it.each([
 			}
 		]
 	};
-	const screen = await render(Workspace, { user, catalog });
+	const screen = await render(Workspace, { user, catalog, destinations: sameName });
+	const openWorkspace = screen.getByRole('link', { name: m.workspace_catalog_open() });
+	await expect.element(openWorkspace).toHaveAttribute('href', '/t/' + first);
+	await expect.element(openWorkspace).toHaveAttribute('data-sveltekit-reload');
+	await screen.rerender({ destinations: sameName.slice(1) });
+	await expect.element(openWorkspace).not.toBeInTheDocument();
+	await screen.rerender({ destinations: sameName.slice(0, 1) });
 	await settle();
 	expect(root.scrollWidth).toBe(width);
 	expect(content().scrollWidth).toBe(content().clientWidth);
@@ -1341,6 +1367,9 @@ it.each([
 		const expectedMembershipId = memberId;
 		const created = { response: new Response(null, { status: 201 }) };
 		const removed = { response: new Response(null, { status: 204 }) };
+		await expect
+			.element(screen.getByText(m.workspace_invites({ workspace: workspace.name })))
+			.toBeVisible();
 		const submit = screen.getByRole('button', { name: m.workspace_invites_create() });
 		await expect.element(submit).toBeDisabled();
 		const input = screen.getByRole('textbox', { name: m.profile_personalInfo_email() });

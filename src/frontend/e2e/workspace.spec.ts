@@ -122,11 +122,24 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 			try {
 				const member = await guest.newPage();
 				await signIn(member, invitee);
+				const pending = await guest.request.get(orchard);
+				expect([403, 404]).toContain(pending.status());
+				const destinations = async () => {
+					const result = await guest.request.get(
+						new URL('/api/v1/account/workspaces', orchard).href
+					);
+					expect(result.status()).toBe(200);
+					return result.json();
+				};
+				expect(await destinations()).toEqual([]);
 				await member.getByRole('button', { name: 'Review offer' }).click();
 				await member.getByRole('button', { name: 'Join workspace' }).click();
 				await member.getByRole('link', { name: 'Orchard', exact: true }).click();
 				await expect(member).toHaveURL(orchard);
 				const localId = await readMembershipId(member);
+				expect(await destinations()).toEqual([
+					{ tenantId: new URL(orchard).pathname.split('/').at(-1), name: 'Orchard' }
+				]);
 				await expect(member.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
 				const foreign = await guest.request.get(recipient.url());
 				expect([403, 404]).toContain(foreign.status());
@@ -143,11 +156,49 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 				const revoked = await member.reload();
 				expect([403, 404]).toContain(revoked?.status());
 				await expect(member.getByText(localId)).toHaveCount(0);
+				expect(await destinations()).toEqual([]);
 				await recipient.reload();
 				await expect(recipient.getByLabel('Workspace name')).toHaveValue('Northwind');
 			} finally {
 				await guest.close();
 			}
+
+			// A platform operator enters through the same invitation flow. An independent
+			// ownership transfer changes who can administer Orchard alone.
+			const open = operator.getByRole('link', { name: 'Open workspace' });
+			await expect(open).toHaveCount(0);
+			await second
+				.getByRole('textbox', { name: 'Email', exact: true })
+				.fill(environment.superuser.email);
+			await second.getByRole('button', { name: 'Invite member' }).click();
+			await expect(second.getByRole('button', { name: 'Revoke', exact: true })).toBeVisible();
+			await openPage(operator, '/dashboard');
+			await operator.getByRole('button', { name: 'Review offer' }).click();
+			await operator.getByRole('button', { name: 'Join workspace' }).click();
+			await expect(operator.getByRole('link', { name: 'Orchard', exact: true })).toBeVisible();
+			await openPage(operator, '/admin/workspaces');
+			await expect(open).toHaveCount(1);
+			await open.click();
+			await expect(operator).toHaveURL(orchard);
+			const operatorId = await readMembershipId(operator);
+			const members = operator.getByRole('link', { name: 'Members', exact: true });
+			await expect(members).toHaveCount(0);
+			await openPage(second, second.url());
+			await second.getByRole('button', { name: new RegExp('Actions for .*' + operatorId) }).click();
+			await second.getByRole('menuitem', { name: 'Offer ownership' }).click();
+			await second.getByRole('dialog').getByRole('button', { name: 'Offer ownership' }).click();
+			await expect(second.getByRole('button', { name: 'Withdraw offer' })).toBeVisible();
+			await openPage(operator, '/dashboard');
+			await operator.getByRole('button', { name: 'Review offer' }).click();
+			await operator.getByRole('button', { name: 'Accept ownership' }).click();
+			await expect(operator.getByRole('button', { name: 'Review offer' })).toHaveCount(0);
+			await openPage(operator, orchard);
+			await members.click();
+			await expect(operator.getByRole('button', { name: 'Invite member' })).toBeVisible();
+			await second.reload();
+			await expect(second.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
+			await recipient.reload();
+			await expect(recipient.getByLabel('Workspace name')).toHaveValue('Northwind');
 		} finally {
 			await context.close();
 		}

@@ -5,7 +5,7 @@
 	import { adminRoutes } from '#lib/config';
 	import { PageHeader } from '#lib/components/common';
 	import { Pagination } from '#lib/components/admin';
-	import { Button } from '#lib/components/ui/button';
+	import { Button, buttonVariants } from '#lib/components/ui/button';
 	import { Badge } from '#lib/components/ui/badge';
 	import * as Card from '#lib/components/ui/card';
 	import { formatAuditDateFull, hasPermission, Permissions } from '#lib/utils';
@@ -17,6 +17,7 @@
 	import type { WorkspaceEntry } from '#lib/types';
 
 	let { data }: { data: PageData } = $props();
+	const destinations = $derived(new Set(data.destinations?.map((item) => item.tenantId)));
 	let canChoose = $derived(
 		hasPermission(data.user, Permissions.Users.View) &&
 			hasPermission(data.user, Permissions.Users.ViewPii)
@@ -91,6 +92,16 @@
 							role="group"
 							aria-label={entry.name + ' · ' + entry.id}
 						>
+							{#if entry.status === 'Active' && destinations.has(entry.id)}
+								<a
+									class={buttonVariants({ variant: 'outline' })}
+									href={resolve(`t/${entry.id}`)}
+									data-sveltekit-reload
+									data-sveltekit-preload-data="off"
+								>
+									{m.workspace_catalog_open()}
+								</a>
+							{/if}
 							{#if entry.status !== 'Pending'}
 								<Button variant="ghost" onclick={(e) => openSupport(e, entry)}>
 									{m.workspace_support_diagnostics()}

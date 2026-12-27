@@ -19,7 +19,7 @@ namespace MyProject.Application.Identity.Constants;
 /// </param>
 /// <param name="IsSystem">Whether the role is a built-in system role that cannot be renamed or deleted.</param>
 /// <param name="GrantsAllPermissions">
-/// Whether the role implicitly grants every permission via a single wildcard claim. Only allowed on
+/// Whether the role implicitly grants every platform permission. Only allowed on
 /// platform-scope definitions, which then carry the highest rank of all definitions.
 /// </param>
 /// <param name="DefaultPermissions">

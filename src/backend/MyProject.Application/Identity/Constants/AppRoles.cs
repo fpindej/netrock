@@ -8,38 +8,23 @@ namespace MyProject.Application.Identity.Constants;
 /// values defined here use PascalCase for display purposes.
 /// </para>
 /// <para>
-/// Roles follow a strict hierarchy: <c>Superuser</c> (rank 300) &gt; <c>Admin</c> (rank 200) &gt;
-/// <c>User</c> (rank 100). The ranks are gapped so custom roles can sit between them: a custom role
-/// starts at rank 0 (a permission bundle with no hierarchy authority) and an administrator may give
-/// it a rank below their own and below every platform role's rank, for example 150 for a support
-/// role that outranks plain users.
-/// A caller can only manage users whose highest role rank is strictly lower than their own.
-/// Built-in rank and other role metadata are authored in <see cref="Definitions"/>, seeded and
-/// converged into the database at startup, and read from the database at runtime; the stored rank is
-/// the only rank any check reads.
-/// </para>
-/// <para>
-/// <c>Superuser</c> is the platform operator: the only <see cref="RoleScope.Platform"/> role, and the
-/// only role that grants all permissions. <c>Admin</c>, <c>User</c> and every custom role are
-/// <see cref="RoleScope.Tenant"/> roles.
+/// The platform hierarchy uses only platform roles. <c>Superuser</c> has rank 300.
+/// A custom platform role starts at rank zero and can be placed below its manager.
+/// The legacy <c>Admin</c> and <c>User</c> definitions are retained for upgrades.
+/// Their ranks and grants confer no platform authority or workspace membership.
+/// Workspace permissions come from roles assigned to a membership in that workspace.
 /// </para>
 /// </summary>
 public static class AppRoles
 {
-    /// <summary>
-    /// The default role assigned to all registered users.
-    /// </summary>
+    /// <summary>Legacy Identity role. New registrations do not receive a platform role.</summary>
     public const string User = "User";
 
-    /// <summary>
-    /// The administrative role with elevated privileges for user and role management.
-    /// </summary>
+    /// <summary>Legacy Identity role. Workspace ownership is a separate membership attribute.</summary>
     public const string Admin = "Admin";
 
     /// <summary>
-    /// The platform operator role and the highest-level administrative role. Superusers can manage
-    /// every user who does not hold this role, including admins. Nobody outranks it, so the API never
-    /// assigns it: operators are created by seeding (<c>Seed:Users</c>).
+    /// Highest platform role. Nobody outranks it, so operators come from seeding (<c>Seed:Users</c>).
     /// </summary>
     public const string Superuser = "Superuser";
 
@@ -52,7 +37,7 @@ public static class AppRoles
     [
         new(
             Superuser,
-            "Full access to every feature. Permissions are implicit and cannot be edited.",
+            "Full platform administration. Workspace access requires a separate membership.",
             Rank: 300,
             Scope: RoleScope.Platform,
             IsSystem: true,
@@ -60,14 +45,12 @@ public static class AppRoles
             DefaultPermissions: []),
         new(
             Admin,
-            "User and role administration with explicitly granted permissions.",
+            "Legacy account role retained for workspace upgrades.",
             Rank: 200,
             Scope: RoleScope.Tenant,
             IsSystem: true,
             GrantsAllPermissions: false,
-            // Admin gets user management + role viewing by default.
-            // Roles.Manage is deliberately excluded - by default only the platform operator role
-            // (Superuser), which grants every permission, can create/edit/delete roles.
+            // Preserve legacy inputs for cutover. The workspace allowlist excludes users.*.
             DefaultPermissions:
             [
                 AppPermissions.Users.View,
@@ -77,7 +60,7 @@ public static class AppRoles
             ]),
         new(
             User,
-            "Standard account with access to personal features only.",
+            "Legacy user role retained for workspace upgrades.",
             Rank: 100,
             Scope: RoleScope.Tenant,
             IsSystem: true,
