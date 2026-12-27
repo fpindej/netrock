@@ -255,6 +255,7 @@ public static class ServiceCollectionExtensions
             from session in db.Set<UserSession>()
             join user in db.Set<ApplicationUser>() on session.UserId equals user.Id
             where session.Id == sessionId && session.UserId == userId && session.RevokedAt == null
+                && !db.Set<AdministrativeLock>().Any(l => l.UserId == user.Id)
             select new { session.ExpiresAt, user.SecurityStamp })
             .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
 

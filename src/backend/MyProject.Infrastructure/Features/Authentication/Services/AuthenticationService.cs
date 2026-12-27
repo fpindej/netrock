@@ -99,7 +99,7 @@ internal class AuthenticationService(
             return Result<LoginOutput>.Failure(ErrorMessages.Auth.LoginInvalidCredentials, ErrorType.Unauthorized);
         }
 
-        if (await userManager.IsLockedOutAsync(user))
+        if (await dbContext.IsSignInBlockedAsync(userManager, user))
         {
             // A locked account (failed attempts or an admin lock) answers exactly like a wrong password, or
             // repeated guesses would prove that a password account exists. The real password is never checked,
@@ -212,7 +212,7 @@ internal class AuthenticationService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
-        if (await userManager.IsLockedOutAsync(user))
+        if (await dbContext.IsSignInBlockedAsync(userManager, user))
         {
             return await RejectLockedOutTwoFactorAsync(challenge, TwoFactorMethod.Authenticator, ErrorMessages.TwoFactor.InvalidCode);
         }
@@ -262,7 +262,7 @@ internal class AuthenticationService(
             return Result<AuthenticationOutput>.Failure(ErrorMessages.Auth.UserNotFound, ErrorType.Unauthorized);
         }
 
-        if (await userManager.IsLockedOutAsync(user))
+        if (await dbContext.IsSignInBlockedAsync(userManager, user))
         {
             return await RejectLockedOutTwoFactorAsync(challenge, TwoFactorMethod.RecoveryCode, ErrorMessages.TwoFactor.RecoveryCodeInvalid);
         }
@@ -672,7 +672,7 @@ internal class AuthenticationService(
         await DiscardUnsavedUserEditAsync(user);
 
         var stillValid = dbContext.Entry(user).State != EntityState.Detached
-            && !await userManager.IsLockedOutAsync(user)
+            && !await dbContext.IsSignInBlockedAsync(userManager, user)
             && user.PasswordHash is { } passwordHash
             && userManager.PasswordHasher.VerifyHashedPassword(user, passwordHash, password)
                 != PasswordVerificationResult.Failed;
@@ -717,7 +717,7 @@ internal class AuthenticationService(
         for (var attempt = 1; attempt <= MaxCountAttempts; attempt++)
         {
             // Deleted meanwhile, or locked by another attempt, which also emails the owner
-            if (dbContext.Entry(user).State == EntityState.Detached || await userManager.IsLockedOutAsync(user))
+            if (dbContext.Entry(user).State == EntityState.Detached || await dbContext.IsSignInBlockedAsync(userManager, user))
             {
                 return SignInResult.Failed;
             }

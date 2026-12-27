@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using MyProject.Infrastructure.Features.Authentication.Configurations;
+using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Shared;
 
@@ -11,7 +13,7 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// roles are those matching <see cref="RoleAuthorityRules.IsPlatformOperatorRoleExpression"/>, so a
 /// grants-all flag on a tenant-scope role never counts.
 /// <para>
-/// Check every affected assignment, but count only confirmed accounts without pending invitations
+/// Check every affected assignment, but count only confirmed accounts without outstanding invitations or administrative locks
 /// as replacements. Any future operation that reverses confirmation or reopens an invitation must
 /// run both guard checks in its serializable transaction on every attempt.
 /// </para>
@@ -22,12 +24,35 @@ namespace MyProject.Infrastructure.Identity.Services;
 /// </summary>
 internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPlatformOperatorGuard
 {
+    /// <summary>
+    /// EXCLUSIVE conflicts with itself and with writes, never with plain reads. LOCK TABLE takes no
+    /// snapshot, so a SERIALIZABLE caller that waits still reads what the previous holder committed.
+    /// </summary>
+    private const string LockGateSql =
+        "LOCK TABLE " + AdministrativeLockConfiguration.QualifiedTableName + " IN EXCLUSIVE MODE";
+
+    /// <inheritdoc />
+    public async Task SerializeOperatorChangesAsync(CancellationToken cancellationToken)
+    {
+        if (!dbContext.Database.IsRelational())
+        {
+            return;
+        }
+
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            // Outside a transaction the lock would end with the statement and serialize nothing
+            throw new InvalidOperationException("The platform operator gate must be taken inside a transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlRawAsync(LockGateSql, cancellationToken);
+    }
+
     /// <inheritdoc />
     public async Task<Result<PlatformOperatorCapture>> CaptureForUserDeletionAsync(Guid userId,
         Error lastOperatorError, CancellationToken cancellationToken = default)
     {
-        var holdsOperatorRole = await OperatorAssignments()
-            .AnyAsync(a => a.UserId == userId, cancellationToken);
+        var holdsOperatorRole = await IsOperatorAsync(userId, cancellationToken);
 
         var capture = new PlatformOperatorCapture(userId, RoleId: null, holdsOperatorRole, lastOperatorError);
         return await InvariantHoldsAsync(capture, cancellationToken)
@@ -49,6 +74,18 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
             ? Result<PlatformOperatorCapture>.Success(capture)
             : Result<PlatformOperatorCapture>.Failure(lastOperatorError);
     }
+
+    /// <inheritdoc />
+    public async Task<Result> CheckAdministrativeLockAsync(Guid userId, Error lastOperatorError,
+        CancellationToken cancellationToken = default)
+    {
+        // Both operations exclude every assignment of the target account.
+        return await CaptureForUserDeletionAsync(userId, lastOperatorError, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> IsOperatorAsync(Guid userId, CancellationToken cancellationToken) =>
+        OperatorAssignments().AnyAsync(a => a.UserId == userId, cancellationToken);
 
     /// <inheritdoc />
     public async Task<Result> RecheckAsync(PlatformOperatorCapture capture,
@@ -77,7 +114,8 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
             : remaining.Where(a => a.UserId != userId);
 
         return await remaining
-            .Join(dbContext.Users.Where(u => u.EmailConfirmed && u.InvitedAt == null),
+            .Join(dbContext.Users.Where(u => u.EmailConfirmed && u.InvitedAt == null
+                && !dbContext.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)),
                 a => a.UserId,
                 u => u.Id,
                 (a, _) => a)

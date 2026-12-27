@@ -47,7 +47,7 @@ public class LogTemplateTests
 
     [Fact]
     public void AdminService_NamesTargetUserAsTargetUserId() =>
-        Assert.Contains("MyProject.Infrastructure.Features.Admin.Services.AdminService.LockUserAsync",
+        Assert.Contains("MyProject.Infrastructure.Features.Admin.Services.AdminService.ChangeLockAsync",
             FindMethodsLoading(TargetUserIdPlaceholder));
 
     [Fact]

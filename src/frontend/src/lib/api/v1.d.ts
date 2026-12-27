@@ -901,7 +901,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Locks a user account, preventing login.
-		 * @description The caller must outrank the target user and cannot lock themselves.
+		 * @description The caller must outrank the target user and cannot lock themselves. The last eligible superuser cannot be locked.
 		 */
 		post: operations['Admin_LockUser'];
 		delete?: never;
@@ -6118,7 +6118,7 @@ export interface operations {
 				};
 				content?: never;
 			};
-			/** @description If the user is the caller (admin_lock_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), or the lock failed (admin_lock_failed) */
+			/** @description If the user is the caller (admin_lock_self_action), the caller does not outrank the user (admin_hierarchy_insufficient), the user is the last superuser (admin_last_platform_operator_cannot_lock), or the lock failed (admin_lock_failed) */
 			400: {
 				headers: {
 					[name: string]: unknown;

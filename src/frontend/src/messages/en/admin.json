@@ -85,6 +85,7 @@
 	"admin_userDetail_deleteAccount": "Delete Account",
 	"admin_userDetail_lockSuccess": "User account locked",
 	"admin_userDetail_lockError": "Failed to lock user account",
+	"admin_userDetail_lockLastSuperuser": "You cannot lock this user because they are the last superuser.",
 	"admin_userDetail_unlockSuccess": "User account unlocked",
 	"admin_userDetail_unlockError": "Failed to unlock user account",
 	"admin_userDetail_lockConfirmTitle": "Lock User Account",

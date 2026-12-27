@@ -591,8 +591,7 @@ public static class ApplicationBuilderExtensions
     /// Incomplete or invalid entries are logged as warnings and skipped.
     /// Idempotent - an existing account whose user name equals the configured email keeps its
     /// password and profile; the only change is assigning the configured role when the account
-    /// lacks it and its email is confirmed. An existing account that lacks the role and has an
-    /// unconfirmed email is logged as a warning and left untouched.
+    /// lacks it, its email is confirmed, and it has no pending invitation or administrative lock.
     /// </summary>
     /// <param name="serviceProvider">The startup scope's service provider.</param>
     /// <param name="log">The logger to write to.</param>
@@ -632,13 +631,13 @@ public static class ApplicationBuilderExtensions
             // Resolve the exact role name (case-insensitive match → canonical casing).
             var role = AppRoles.All.First(r => string.Equals(r, entry.Role, StringComparison.OrdinalIgnoreCase));
 
-            await SeedUserAsync(userManager, entry.Email, entry.Password, role, i, log);
+            await SeedUserAsync(userManager, serviceProvider.GetRequiredService<MyProjectDbContext>(), entry.Email, entry.Password, role, i, log);
         }
     }
 
     /// <summary>
     /// Creates a configured seed user and assigns the role. An existing user that lacks the role
-    /// (for example after an earlier assignment failed) gets it only when its email is confirmed;
+    /// (for example after an earlier assignment failed) gets it only with confirmed email, no pending invitation and no administrative lock;
     /// otherwise a Warning is logged and the account is left untouched, because registration is
     /// anonymous and leaves the email unconfirmed, so anyone could have registered the configured
     /// email first. Failed Identity results (user creation or role assignment) are logged with the
@@ -654,8 +653,10 @@ public static class ApplicationBuilderExtensions
     /// </param>
     /// <param name="index">The entry's index in <c>Seed:Users</c>, for log correlation.</param>
     /// <param name="log">The logger to write to.</param>
+    /// <param name="dbContext">The startup scope's database for administrative lock checks.</param>
     internal static async Task SeedUserAsync(
         UserManager<ApplicationUser> userManager,
+        MyProjectDbContext dbContext,
         string email,
         string password,
         string role,
@@ -677,6 +678,14 @@ public static class ApplicationBuilderExtensions
             {
                 log.Warning("Seed:Users[{Index}] exists as user '{TargetUserId}' without role {Role} but its email is not confirmed - skipping",
                     index, existing.Id, role);
+                return;
+            }
+
+            if (existing.InvitedAt is not null
+                || await dbContext.Set<AdministrativeLock>().AnyAsync(l => l.UserId == existing.Id))
+            {
+                log.Warning("Seed:Users[{Index}] cannot assign role {Role} to invited or administratively locked user '{TargetUserId}' - skipping",
+                    index, role, existing.Id);
                 return;
             }
 

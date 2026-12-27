@@ -57,9 +57,11 @@ Operators must explicitly elevate into one workspace with a reason, session bind
 
 ## Recovering a locked account
 
-Today, [both kinds of lockout share an Identity field](security.md) and a locked operator still counts toward the minimum. The target in #600 requires a distinct ID for each administrative lock. Locking, deleting or demoting an operator must leave another confirmed operator with no pending invitation or administrative lock.
+An administrative lock has a distinct ID matching its permanent audit event. [Upgraded installations](before-you-ship.md) must reconcile older lockouts before serving traffic. Locking, deleting or demoting an operator must leave another confirmed operator with no pending invitation or administrative lock.
 
-An administrative lock revokes access immediately. Record the lock, revoke sessions and suspend the account's ownership authority in one transaction. If a workspace has no other recoverable owner, freeze access to it, including jobs and elevated access. Other workspaces remain available to their eligible members. Temporary lockouts after failed sign-ins never trigger this process.
+An administrative lock revokes access immediately. The lock, session revocation and audit event commit together. The following workspace containment and peer recovery steps are still required before activation (#600).
+
+Suspend the account's ownership authority in the same transaction. If a workspace has no other recoverable owner, freeze access to it, including jobs and elevated access. Other workspaces remain available to their eligible members. Temporary lockouts after failed sign-ins never trigger this process.
 
 For a locked top-level platform operator, one other active platform operator with confirmed email and no pending invitation can choose **Recover operator**. Keep the usual rank checks on every other action, including ordinary unlock. Reject self-recovery.
 

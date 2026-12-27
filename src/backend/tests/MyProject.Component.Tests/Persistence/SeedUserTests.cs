@@ -2,14 +2,23 @@ using Microsoft.AspNetCore.Identity;
 using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Persistence.Extensions;
 using Serilog;
 using Serilog.Events;
 
 namespace MyProject.Component.Tests.Persistence;
 
-public class SeedUserTests
+public class SeedUserTests : IDisposable
 {
+    private readonly MyProjectDbContext _dbContext = TestDbContextFactory.Create();
+
+    public void Dispose()
+    {
+        _dbContext.Dispose();
+        _userManager.Dispose();
+    }
+
     private const string Email = "seed.operator@example.com";
 
     private readonly UserManager<ApplicationUser> _userManager = IdentityMockHelpers.CreateMockUserManager();
@@ -23,6 +32,32 @@ public class SeedUserTests
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SeedUser_ConfirmedButInvitedOrAdministrativelyLocked_DoesNotPromote(bool invited)
+    {
+        var existing = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = Email,
+            EmailConfirmed = true,
+            InvitedAt = invited ? new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) : null
+        };
+        _userManager.FindByNameAsync(Email).Returns(existing);
+        if (!invited)
+        {
+            _dbContext.Add(new AdministrativeLock { UserId = existing.Id, LockId = Guid.NewGuid() });
+            await _dbContext.SaveChangesAsync();
+        }
+
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
+
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Warning);
+        AssertNoEmailLogged();
+    }
+
     [Fact]
     public async Task SeedUser_RoleAssignmentFails_LogsErrorWithIndexAndCodesWithoutThrowing()
     {
@@ -34,7 +69,7 @@ public class SeedUserTests
             }));
 
         var exception = await Record.ExceptionAsync(() =>
-            ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger));
+            ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger));
 
         Assert.Null(exception);
         var error = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Error);
@@ -51,7 +86,7 @@ public class SeedUserTests
     {
         _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.Superuser).Returns(IdentityResult.Success);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         Assert.DoesNotContain(_sink.Events, e => e.Level == LogEventLevel.Error);
         var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Information).RenderMessage();
@@ -67,7 +102,7 @@ public class SeedUserTests
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
         _userManager.AddToRoleAsync(existing, AppRoles.Superuser).Returns(IdentityResult.Success);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         await _userManager.Received(1).AddToRoleAsync(existing, AppRoles.Superuser);
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
@@ -87,7 +122,7 @@ public class SeedUserTests
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(false);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
@@ -107,7 +142,7 @@ public class SeedUserTests
         _userManager.FindByNameAsync(Email).Returns(existing);
         _userManager.IsInRoleAsync(existing, AppRoles.Superuser).Returns(true);
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         await _userManager.DidNotReceive().CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
@@ -121,7 +156,7 @@ public class SeedUserTests
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
             .Returns(IdentityResult.Failed(new IdentityError { Code = "InvalidEmail", Description = $"Email '{Email}' is invalid." }));
 
-        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
+        await ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger);
 
         await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
         var rendered = Assert.Single(_sink.Events).RenderMessage();
@@ -147,7 +182,7 @@ public class SeedUserTests
             .Returns(IdentityResult.Failed(new IdentityError { Code = "ConcurrencyFailure", Description = $"Failed for {Email}" }));
 
         var exception = await Record.ExceptionAsync(() =>
-            ApplicationBuilderExtensions.SeedUserAsync(_userManager, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger));
+            ApplicationBuilderExtensions.SeedUserAsync(_userManager, _dbContext, Email, "P@ssw0rd!", AppRoles.Superuser, 3, _logger));
 
         Assert.Null(exception);
         var rendered = Assert.Single(_sink.Events, e => e.Level == LogEventLevel.Error).RenderMessage();

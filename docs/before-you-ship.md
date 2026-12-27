@@ -141,6 +141,21 @@ Verify that an old access token and an old refresh token both return 401. A fres
 
 </details>
 
+<details>
+<summary>Project initialized before administrative locks were recorded separately</summary>
+
+Generate and review the additive migration in your initialized application, substituting your project name for `MyProject`. Apply it before deploying the API.
+
+```bash
+dotnet ef migrations add AddAdministrativeLocks --project src/backend/MyProject.Infrastructure --startup-project src/backend/MyProject.WebApi --output-dir Persistence/Migrations
+```
+
+This creates `auth.AdministrativeLocks`. The API reads this table during authentication. Apply the migration before starting any new instance. Stop old writers and take a backup first. Do not mix application versions.
+
+**Upgrade hold for #828.** With the old API offline, inspect every account with an active Identity lockout. That field alone cannot tell an administrative lock from a temporary lockout. Reconcile each administrative incident with a distinct audit receipt and a matching lock row before allowing operator changes. Never guess from the expiry date. If an account is ambiguous or no confirmed, non-invited operator would remain available, keep the application offline until resolved. A fresh installation starts with no locks.
+
+</details>
+
 ### Bootstrap the Platform Operator
 
 Set these on the API container to create the first Superuser:

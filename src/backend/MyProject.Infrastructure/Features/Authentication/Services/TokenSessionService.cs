@@ -292,7 +292,8 @@ internal class TokenSessionService(
             ? sessions.FromSql($"""SELECT * FROM auth."Sessions" WHERE "Id" = {id} FOR SHARE""")
             : sessions;
         return source.AnyAsync(s => s.Id == id && s.UserId == token.UserId && s.RevokedAt == null
-            && s.ExpiresAt == token.ExpiredAt && s.IsPersistent == token.IsPersistent, cancellationToken);
+            && s.ExpiresAt == token.ExpiredAt && s.IsPersistent == token.IsPersistent
+            && !dbContext.Set<AdministrativeLock>().Any(l => l.UserId == s.UserId), cancellationToken);
     }
 
     /// <summary>

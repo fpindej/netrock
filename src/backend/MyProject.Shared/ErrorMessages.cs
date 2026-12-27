@@ -121,6 +121,8 @@ public static class ErrorMessages
         public static readonly Error CreateUserFailed = new("admin_create_user_failed", "Failed to create user account.");
         /// <summary>Deleting the user would leave zero platform operators. Wire code frozen for API compatibility.</summary>
         public static readonly Error LastPlatformOperatorCannotDelete = new("admin_last_superuser_cannot_delete", "Cannot delete this user - they are the last superuser.");
+        /// <summary>Locking the user would leave no eligible platform operator able to sign in.</summary>
+        public static readonly Error LastPlatformOperatorCannotLock = new("admin_last_platform_operator_cannot_lock", "Cannot lock this user - they are the last superuser.");
         /// <summary>Deletion was refused because the user owns a workspace; ownership must be transferred first.</summary>
         public static readonly Error WorkspaceOwnerCannotDelete = new("admin_workspace_owner_cannot_delete", "Cannot delete this user while they own a workspace. Ownership must be transferred first.");
         public static readonly Error TwoFactorNotEnabled = new("admin_two_factor_not_enabled", "Two-factor authentication is not enabled for this user.");

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Persistence;
@@ -14,6 +15,14 @@ internal static class SignInIssuanceExtensions
     /// <param name="dbContext">The database context of the sign-in.</param>
     extension(MyProjectDbContext dbContext)
     {
+        /// <summary>
+        /// Check both Identity throttling and the durable incident before checking credentials or linking a login.
+        /// Issuance rechecks the incident in case another request locked the account in the meantime.
+        /// </summary>
+        public async Task<bool> IsSignInBlockedAsync(UserManager<ApplicationUser> users, ApplicationUser user) =>
+            await users.IsLockedOutAsync(user)
+            || await dbContext.Set<AdministrativeLock>().AnyAsync(l => l.UserId == user.Id);
+
         /// <summary>
         /// Saves a two-factor challenge or the first refresh token and its session in one save.
         /// Recheck the account after saving to catch concurrent revocation. Never hand out
@@ -80,7 +89,7 @@ internal static class SignInIssuanceExtensions
 
             // A projection, because a query for the entity would return the tracked, possibly stale user
             var current = await dbContext.Users
-                .Where(u => u.Id == user.Id)
+                .Where(u => u.Id == user.Id && !dbContext.Set<AdministrativeLock>().Any(l => l.UserId == u.Id))
                 .Select(u => new { u.SecurityStamp, u.LockoutEnabled, u.LockoutEnd })
                 .SingleOrDefaultAsync(CancellationToken.None);
 
