@@ -138,6 +138,20 @@ public static class AppPermissions
     }
 
     /// <summary>
+    /// Platform operator recovery permissions. Platform scope: recovery restores access to the whole platform.
+    /// The permission only opens the route; the recovery service decides from the database.
+    /// </summary>
+    [PermissionScope(RoleScope.Platform)]
+    public static class PlatformOperators
+    {
+        /// <summary>
+        /// List administratively locked platform operators and restore one as another eligible operator with a recent
+        /// verified sign-in.
+        /// </summary>
+        public const string Recover = "platform_operators.recover";
+    }
+
+    /// <summary>
     /// Assistant settings permissions. Platform scope: the switch turns the assistant on or off for
     /// every user.
     /// </summary>

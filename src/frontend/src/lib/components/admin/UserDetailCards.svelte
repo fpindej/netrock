@@ -4,10 +4,11 @@
 	import {
 		AuditTrailCard,
 		AccountActions,
+		OperatorRecoveryCard,
 		AccountInfoCard,
 		UserManagementCard
 	} from '#lib/components/admin';
-	import type { AdminUser, User, UserRoleAssignment } from '#lib/types';
+	import type { AdminUser, OperatorRecovery, User, UserRoleAssignment } from '#lib/types';
 	import { hasPermission, Permissions } from '#lib/utils';
 	import { createCooldown } from '#lib/state';
 
@@ -20,9 +21,10 @@
 		 */
 		assignment: UserRoleAssignment | null;
 		currentUser: User;
+		recovery?: OperatorRecovery;
 	}
 
-	let { user, assignment, currentUser, header: heading }: Props = $props();
+	let { user, assignment, recovery, currentUser, header: heading }: Props = $props();
 
 	const cooldown = createCooldown();
 
@@ -30,10 +32,16 @@
 </script>
 
 {#snippet actions()}
-	<AccountActions {user} canManage={assignment?.canManage ?? false} {cooldown} />
+	{#if assignment && recovery && user.isLockedOut}
+		{#key typeof recovery === 'string' ? recovery : recovery.lockId}
+			<OperatorRecoveryCard {user} {recovery} {cooldown} />
+		{/key}
+	{:else}
+		<AccountActions {user} canManage={assignment?.canManage ?? false} {cooldown} />
+	{/if}
 {/snippet}
 
-<WorkspaceGrid belowSecondary={assignment?.canManage ? actions : undefined}>
+<WorkspaceGrid belowSecondary={assignment?.canManage || recovery ? actions : undefined}>
 	{#snippet header()}{@render heading?.()}{/snippet}
 	{#snippet primary()}
 		<AccountInfoCard

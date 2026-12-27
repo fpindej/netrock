@@ -10,7 +10,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MyProject.Api.Tests.Fixtures;
+using MyProject.Application.Features.Admin;
 using MyProject.Application.Identity.Constants;
+using MyProject.Infrastructure.Features.Admin.Services;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Infrastructure.Persistence;
@@ -91,6 +93,8 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
                 return;
             }
 
+            services.RemoveAll<IPlatformOperatorRecoveryService>();
+            services.AddScoped<IPlatformOperatorRecoveryService, PlatformOperatorRecoveryService>();
             var runtime = _runtime ?? throw new InvalidOperationException("The restricted PostgreSQL runtime was not created.");
             services.RemoveAll<DbContextOptions<MyProjectDbContext>>();
             services.AddScoped(_ => new DbContextOptionsBuilder<MyProjectDbContext>()
@@ -102,9 +106,26 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
     /// <param name="operatorRole">Gives the account a platform operator role, whose token carries the wildcard.</param>
     public async Task<(Guid UserId, Guid SessionId, string Token)> CreateAccountAsync(bool operatorRole = false)
     {
+        var id = await CreateUserAsync(operatorRole);
+        var (sessionId, token) = await SignInAsync(id, proofAge: null);
+        return (id, sessionId, token);
+    }
+
+    /// <summary>Creates a confirmed operator without issuing a session.</summary>
+    internal Task<Guid> CreateOperatorAsync() => CreateUserAsync(operatorRole: true);
+
+    private async Task<Guid> CreateUserAsync(bool operatorRole)
+    {
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
-        var user = new ApplicationUser { Id = Guid.NewGuid(), UserName = $"user-{Guid.NewGuid():N}", EmailConfirmed = true, SecurityStamp = "stamp" };
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = $"user-{Guid.NewGuid():N}",
+            EmailConfirmed = true,
+            LockoutEnabled = true,
+            SecurityStamp = Guid.NewGuid().ToString()
+        };
         db.Add(user);
         if (operatorRole)
         {
@@ -118,21 +139,42 @@ public sealed class WorkspaceAdmissionFactory : CustomWebApplicationFactory, IAs
             db.AddRange(role, new IdentityUserRole<Guid> { UserId = user.Id, RoleId = role.Id });
         }
 
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
+    /// <summary>
+    /// Saves a session whose verified sign-in is <paramref name="proofAge"/> old, or that has none, and returns its
+    /// signed access token.
+    /// </summary>
+    internal async Task<(Guid SessionId, string Token)> SignInAsync(Guid userId, TimeSpan? proofAge)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MyProjectDbContext>();
+        var user = await db.Users.SingleAsync(u => u.Id == userId);
         var now = TimeProvider.System.GetUtcNow();
+        var createdAt = now - (proofAge ?? TimeSpan.Zero);
         var session = new UserSession
         {
             Id = Guid.NewGuid(),
-            UserId = user.Id,
-            CreatedAt = now.UtcDateTime,
+            UserId = userId,
+            CreatedAt = createdAt.UtcDateTime,
             ExpiresAt = now.AddDays(1).UtcDateTime,
-            IsPersistent = false
+            IsPersistent = false,
+            VerifiedSignInAt = proofAge is null ? null : createdAt.UtcDateTime
         };
         db.Add(session);
         await db.SaveChangesAsync();
-        var window = Assert.IsType<AccessTokenWindow>(AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), session.ExpiresAt));
-        var token = await scope.ServiceProvider.GetRequiredService<ITokenProvider>().GenerateAccessToken(user, session.Id, window);
-        return (user.Id, session.Id, token);
+        var window = Assert.IsType<AccessTokenWindow>(
+            AccessTokenWindow.TryCreate(now, TimeSpan.FromMinutes(10), session.ExpiresAt));
+        var token = await scope.ServiceProvider.GetRequiredService<ITokenProvider>()
+            .GenerateAccessToken(user, session.Id, window);
+        return (session.Id, token);
     }
+
+    /// <summary>Opens a separate fixture connection for PostgreSQL-only setup and assertions.</summary>
+    internal MyProjectDbContext CreateAdminContext() =>
+        Admin(_database ?? throw new InvalidOperationException("No PostgreSQL test database."));
 
     /// <summary>Creates a workspace with one role holding the given stored grants.</summary>
     internal async Task<(Guid TenantId, Guid RoleId)> CreateWorkspaceAsync(WorkspaceStatus status, params string[] grants)

@@ -28,6 +28,7 @@ export const AUDIT_ACTIONS: readonly string[] = [
 	'AdminCreateUser',
 	'AdminLockUser',
 	'AdminUnlockUser',
+	'AdminRecoverPlatformOperator',
 	'AdminDeleteUser',
 	'AdminVerifyEmail',
 	'AdminSendPasswordReset',
@@ -114,6 +115,8 @@ export function getAuditActionLabel(action: string): string {
 			return m.audit_action_adminLockUser();
 		case 'AdminUnlockUser':
 			return m.audit_action_adminUnlockUser();
+		case 'AdminRecoverPlatformOperator':
+			return m.audit_action_adminRecoverPlatformOperator();
 		case 'AdminDeleteUser':
 			return m.audit_action_adminDeleteUser();
 		case 'AdminVerifyEmail':
@@ -208,6 +211,7 @@ export function getAuditActionVariant(action: string): TimelineVariant {
 		case 'Register':
 		case 'EmailVerification':
 		case 'AdminUnlockUser':
+		case 'AdminRecoverPlatformOperator':
 		case 'TwoFactorEnabled':
 		case 'TwoFactorLoginSuccess':
 		case 'ExternalLoginSuccess':

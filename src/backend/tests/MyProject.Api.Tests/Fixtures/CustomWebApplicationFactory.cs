@@ -30,6 +30,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public IUserService UserService { get; } = Substitute.For<IUserService>();
     public IAdminService AdminService { get; } = Substitute.For<IAdminService>();
     public IRoleManagementService RoleManagementService { get; } = Substitute.For<IRoleManagementService>();
+    public IPlatformOperatorRecoveryService PlatformOperatorRecoveryService { get; } =
+        Substitute.For<IPlatformOperatorRecoveryService>();
     public IJobManagementService JobManagementService { get; } = Substitute.For<IJobManagementService>();
     public IEmailService EmailService { get; } = Substitute.For<IEmailService>();
     public HybridCache HybridCache { get; } = Substitute.For<HybridCache>();
@@ -93,6 +95,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             services.RemoveAll<IRoleManagementService>();
             services.AddSingleton(RoleManagementService);
 
+            services.RemoveAll<IPlatformOperatorRecoveryService>();
+            services.AddSingleton(PlatformOperatorRecoveryService);
+
             services.RemoveAll<IJobManagementService>();
             services.AddSingleton(JobManagementService);
 
@@ -152,6 +157,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         UserService.ClearSubstitute(ClearOptions.All);
         AdminService.ClearSubstitute(ClearOptions.All);
         RoleManagementService.ClearSubstitute(ClearOptions.All);
+        PlatformOperatorRecoveryService.ClearSubstitute(ClearOptions.All);
         JobManagementService.ClearSubstitute(ClearOptions.All);
         EmailService.ClearSubstitute(ClearOptions.All);
         HybridCache.ClearSubstitute(ClearOptions.All);

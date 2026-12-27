@@ -40,6 +40,7 @@
 	"audit_action_accountDeletion": "Account deleted",
 	"audit_action_adminCreateUser": "User created by admin",
 	"audit_action_adminLockUser": "Account locked",
+	"audit_action_adminRecoverPlatformOperator": "Platform operator access restored",
 	"audit_action_adminUnlockUser": "Account unlocked",
 	"audit_action_adminDeleteUser": "Account deleted by admin",
 	"audit_action_adminVerifyEmail": "Email verified by admin",

@@ -147,3 +147,40 @@ describe('admin user detail page server load', () => {
 		}
 	});
 });
+
+describe('operator recovery', () => {
+	const permissions = ['users.view', 'platform_operators.recover'];
+	const incident = { userId: 'target', lockId: 'lock', lockedAt: '2026-10-10T12:00:00Z' };
+	function lockedAccount() {
+		mockGet
+			.mockResolvedValueOnce({ response: { ok: true }, data: { ...ADMIN_USER, isLockedOut: true } })
+			.mockResolvedValueOnce({ response: { ok: true }, data: ASSIGNMENT });
+	}
+
+	it('sends only this operator’s incident to the browser', async () => {
+		lockedAccount();
+		mockGet.mockResolvedValueOnce({
+			response: { ok: true },
+			data: [{ ...incident, userId: 'other', lockId: 'private' }, incident]
+		});
+		const data = await load(mockLoadEvent(permissions));
+		expect(data).toMatchObject({ recovery: incident });
+		expect(JSON.stringify(data)).not.toContain('private');
+	});
+
+	it('does not request operator incidents for ordinary administrators', async () => {
+		lockedAccount();
+		const data = await load(mockLoadEvent(['users.view', 'users.manage']));
+		expect(data).toMatchObject({ recovery: undefined });
+		expect(mockGet).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		['operator_recovery_reauthentication_required', 'signIn'],
+		['operator_recovery_not_eligible', undefined]
+	])('handles %s without offering an unlock', async (code, expected) => {
+		lockedAccount();
+		mockGet.mockResolvedValueOnce({ response: { ok: false, status: 403 }, error: { code } });
+		expect(await load(mockLoadEvent(permissions))).toMatchObject({ recovery: expected });
+	});
+});

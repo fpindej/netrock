@@ -49,6 +49,12 @@ public static class AuditActions
     /// <summary>Admin unlocked a user account.</summary>
     public const string AdminUnlockUser = "AdminUnlockUser";
 
+    /// <summary>
+    /// A platform operator released the administrative lock of another platform operator (peer recovery). Metadata
+    /// carries the released <c>lockId</c>.
+    /// </summary>
+    public const string AdminRecoverPlatformOperator = "AdminRecoverPlatformOperator";
+
     /// <summary>Admin deleted a user account.</summary>
     public const string AdminDeleteUser = "AdminDeleteUser";
 

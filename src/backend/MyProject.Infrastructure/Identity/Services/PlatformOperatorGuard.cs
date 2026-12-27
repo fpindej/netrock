@@ -109,6 +109,12 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
         OperatorAssignments().AnyAsync(a => a.UserId == userId, cancellationToken);
 
     /// <inheritdoc />
+    public Task<bool> IsEligibleOperatorAsync(Guid userId, CancellationToken cancellationToken) =>
+        OperatorAssignments().Where(a => a.UserId == userId)
+            .Join(EligibleUsers(), a => a.UserId, u => u.Id, (a, _) => a)
+            .AnyAsync(cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Result> RecheckAsync(PlatformOperatorCapture capture,
         CancellationToken cancellationToken = default)
     {
@@ -135,13 +141,17 @@ internal sealed class PlatformOperatorGuard(MyProjectDbContext dbContext) : IPla
             : remaining.Where(a => a.UserId != userId);
 
         return await remaining
-            .Join(dbContext.Users.Where(u => u.EmailConfirmed && u.InvitedAt == null
-                && !dbContext.Set<AdministrativeLock>().Any(l => l.UserId == u.Id)),
-                a => a.UserId,
-                u => u.Id,
-                (a, _) => a)
+            .Join(EligibleUsers(), a => a.UserId, u => u.Id, (a, _) => a)
             .AnyAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Accounts that count as eligible operators when they hold an operator assignment: confirmed email, no pending
+    /// invitation and no administrative lock.
+    /// </summary>
+    private IQueryable<ApplicationUser> EligibleUsers() =>
+        dbContext.Users.Where(u => u.EmailConfirmed && u.InvitedAt == null
+            && !dbContext.Set<AdministrativeLock>().Any(l => l.UserId == u.Id));
 
     /// <summary>
     /// All role assignments whose role is a platform-operator role, joined by role id.

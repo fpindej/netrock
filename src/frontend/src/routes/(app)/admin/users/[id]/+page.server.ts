@@ -1,7 +1,8 @@
-import { createApiClient } from '#lib/api';
+import { createApiClient, getErrorCode } from '#lib/api';
 import { error, redirect } from '@sveltejs/kit';
 import { adminRoutes, routes } from '#lib/config';
-import { hasPermission } from '#lib/utils';
+import type { OperatorRecovery } from '#lib/types';
+import { hasPermission, Permissions } from '#lib/utils';
 import * as m from '#lib/paraglide/messages';
 import type { PageServerLoad } from './$types';
 
@@ -42,8 +43,24 @@ export const load: PageServerLoad = async ({ fetch, url, params, parent }) => {
 		);
 	}
 
-	return {
-		adminUser: userResult.data,
-		assignment
-	};
+	const target = userResult.data;
+	let recovery: OperatorRecovery | undefined;
+	if (
+		assignment &&
+		target.isLockedOut &&
+		user.id !== target.id &&
+		hasPermission(user, Permissions.PlatformOperators.Recover)
+	) {
+		// Never serialize the other operators' incidents into the page.
+		const locks = await client.GET('/api/v1/admin/platform-operators/locks').catch(() => null);
+		if (locks?.response.ok && locks.data) {
+			recovery = locks.data.find((entry) => entry.userId === target.id);
+		} else if (getErrorCode(locks?.error) === 'operator_recovery_reauthentication_required') {
+			if (!assignment.canManage) recovery = 'signIn';
+		} else if (locks?.response.status !== 403 && !assignment.canManage) {
+			recovery = 'unavailable';
+		}
+	}
+
+	return { adminUser: target, assignment, recovery };
 };

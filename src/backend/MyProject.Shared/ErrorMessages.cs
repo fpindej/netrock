@@ -139,6 +139,21 @@ public static class ErrorMessages
     }
 
     /// <summary>
+    /// Platform operator peer recovery error messages.
+    /// </summary>
+    public static class OperatorRecovery
+    {
+        /// <summary>The caller is not an active, verified platform operator without a pending invitation or lock.</summary>
+        public static readonly Error NotEligible = new("operator_recovery_not_eligible", "Only another active, verified platform operator can recover a platform operator.");
+        /// <summary>The caller's session has no local verified sign-in less than 15 minutes old. A new sign-in fixes it.</summary>
+        public static readonly Error ReauthenticationRequired = new("operator_recovery_reauthentication_required", "Sign in again with your password to recover a platform operator.");
+        /// <summary>No platform operator holds an administrative lock with this ID, for example because it was released or replaced.</summary>
+        public static readonly Error LockNotFound = new("operator_recovery_lock_not_found", "No matching platform operator lock was found.");
+        /// <summary>The caller tried to recover their own account.</summary>
+        public static readonly Error SelfAction = new("operator_recovery_self_action", "You cannot recover your own account.");
+    }
+
+    /// <summary>
     /// Role management error messages.
     /// </summary>
     public static class Roles

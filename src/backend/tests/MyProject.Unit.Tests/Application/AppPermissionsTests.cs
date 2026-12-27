@@ -119,6 +119,7 @@ public class AppPermissionsTests
     [InlineData("Audit", RoleScope.Platform)]
     [InlineData("Assistant", RoleScope.Tenant)]
     [InlineData("AssistantSettings", RoleScope.Platform)]
+    [InlineData("PlatformOperators", RoleScope.Platform)]
     public void PermissionClass_ShouldDeclareExpectedScope(string category, RoleScope expected)
     {
         var type = typeof(AppPermissions).GetNestedType(category, BindingFlags.Public);
@@ -137,7 +138,8 @@ public class AppPermissionsTests
                 AppPermissions.AssistantSettings.Manage,
                 AppPermissions.Audit.View,
                 AppPermissions.Jobs.Manage, AppPermissions.Jobs.View,
-                AppPermissions.OAuthProviders.Manage, AppPermissions.OAuthProviders.View
+                AppPermissions.OAuthProviders.Manage, AppPermissions.OAuthProviders.View,
+                AppPermissions.PlatformOperators.Recover
             },
             AppPermissions.Platform.Order(StringComparer.Ordinal));
     }

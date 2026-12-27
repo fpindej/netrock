@@ -48,6 +48,12 @@ internal interface IPlatformOperatorGuard
     Task<bool> IsOperatorAsync(Guid userId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Whether the account holds a platform operator role and would count as an eligible replacement: confirmed email,
+    /// no pending invitation and no administrative lock. Temporary sign-in throttling is not considered.
+    /// </summary>
+    Task<bool> IsEligibleOperatorAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Captures the lockout state before deleting a user. Call inside the caller's transaction. Fails with <paramref name="lastOperatorError"/>
     /// when the user holds a platform-operator role and no other eligible user does.
     /// </summary>

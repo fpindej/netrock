@@ -37,6 +37,9 @@ export const Permissions = {
 		Tools: 'assistant.tools',
 		Actions: 'assistant.actions'
 	},
+	PlatformOperators: {
+		Recover: 'platform_operators.recover'
+	},
 	AssistantSettings: {
 		Manage: 'assistant_settings.manage'
 	}

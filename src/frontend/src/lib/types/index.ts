@@ -8,6 +8,8 @@ export type User = components['schemas']['UserResponse'];
 export type UserSessions = components['schemas']['UserSessionsResponse'];
 export type AdminUserPage = components['schemas']['ListUsersResponse'];
 export type AdminUser = components['schemas']['AdminUserResponse'];
+export type OperatorRecovery =
+	components['schemas']['LockedPlatformOperatorResponse'] | 'signIn' | 'unavailable';
 export type AdminRole = components['schemas']['AdminRoleResponse'];
 export type RoleScope = components['schemas']['RoleScope'];
 export type RoleLockReason = components['schemas']['RoleLockReason'];

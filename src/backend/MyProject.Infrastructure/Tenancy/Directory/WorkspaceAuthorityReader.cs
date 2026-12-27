@@ -83,24 +83,24 @@ internal static class WorkspaceAuthorityReader
             .Where(m => owners.Any(owner => !m.IsOwner || owner.Id == m.Id))
             .Join(db.Set<Workspace>().Where(w => w.Status == WorkspaceStatus.Active),
                 m => m.TenantId, w => w.Id, (m, workspace) => new
-            {
-                workspace.Name,
-                m.Id,
-                m.IsOwner,
-                Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
-                         join role in db.Set<WorkspaceRole>()
-                             on new { assignment.TenantId, assignment.RoleId } equals new { role.TenantId, RoleId = role.Id }
-                         where assignment.TenantId == m.TenantId && assignment.MembershipId == m.Id
-                         select new
-                         {
-                             role.Id,
-                             role.Rank,
-                             Permissions = db.Set<WorkspaceRolePermission>()
-                                 .Where(p => p.TenantId == role.TenantId && p.RoleId == role.Id)
-                                 .Select(p => p.Permission)
-                                 .ToList()
-                         }).ToList()
-            })
+                {
+                    workspace.Name,
+                    m.Id,
+                    m.IsOwner,
+                    Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
+                             join role in db.Set<WorkspaceRole>()
+                                 on new { assignment.TenantId, assignment.RoleId } equals new { role.TenantId, RoleId = role.Id }
+                             where assignment.TenantId == m.TenantId && assignment.MembershipId == m.Id
+                             select new
+                             {
+                                 role.Id,
+                                 role.Rank,
+                                 Permissions = db.Set<WorkspaceRolePermission>()
+                                     .Where(p => p.TenantId == role.TenantId && p.RoleId == role.Id)
+                                     .Select(p => p.Permission)
+                                     .ToList()
+                             }).ToList()
+                })
             .SingleOrDefaultAsync(cancellationToken);
 
         if (member is null)

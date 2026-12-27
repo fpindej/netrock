@@ -1456,6 +1456,50 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/v1/admin/platform-operators/locks': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/**
+		 * Lists the other platform operators under an administrative lock.
+		 * @description Only for another platform operator with confirmed email, no pending invitation, no administrative lock, and a
+		 *     local verified sign-in of this session less than 15 minutes old. Refreshing the session does not renew it.
+		 *     Returns user IDs, lock IDs and lock times for verified operators, ordered by lock time, then user ID.
+		 */
+		get: operations['PlatformOperators_ListLockedOperators'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/v1/admin/platform-operators/{id}/locks/{lockId}/recover': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Releases a platform operator's administrative lock as a peer operator.
+		 * @description The caller must be eligible as for the list, and the lock must be the operator's current one, so a later lock
+		 *     is never released. Ordinary unlock still refuses operators. Old sessions stay revoked: the operator signs in
+		 *     again with their existing factors. One permanent audit event records the caller, the operator and the lock.
+		 */
+		post: operations['PlatformOperators_RecoverOperator'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2218,6 +2262,24 @@ export interface components {
 			hasPreviousPage: boolean;
 			/** @description Indicates if there is a next page. */
 			hasNextPage: boolean;
+		};
+		/** @description A platform operator under an administrative lock that the caller may recover. */
+		LockedPlatformOperatorResponse: {
+			/**
+			 * Format: uuid
+			 * @description The locked operator's user ID.
+			 */
+			userId: string;
+			/**
+			 * Format: uuid
+			 * @description The ID of the current lock. Recovery names it, so a later lock is never released by mistake.
+			 */
+			lockId: string;
+			/**
+			 * Format: date-time
+			 * @description When the current lock was imposed (UTC).
+			 */
+			lockedAt: string;
 		};
 		/** @description Represents a user login request with credentials. */
 		LoginRequest: {
@@ -8118,6 +8180,130 @@ export interface operations {
 			};
 			/** @description If the user does not have the required permission (auth_insufficient_permissions); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
 			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	PlatformOperators_ListLockedOperators: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Returns the locked platform operators */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['LockedPlatformOperatorResponse'][];
+				};
+			};
+			/** @description If the user is not authenticated or the session changed (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions), is not an eligible platform operator (operator_recovery_not_eligible), or must sign in again (operator_recovery_reauthentication_required) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the rate limit is exceeded (server_too_many_requests); the Retry-After header gives the seconds to wait */
+			429: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+		};
+	};
+	PlatformOperators_RecoverOperator: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The locked operator's user ID */
+				id: string;
+				/** @description The current lock ID from the list */
+				lockId: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The lock was released */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description If the operator is the caller (operator_recovery_self_action) */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user is not authenticated or the session changed (auth_not_authenticated), or the account no longer exists (auth_user_not_found) */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If the user does not have the required permission (auth_insufficient_permissions), is not an eligible platform operator (operator_recovery_not_eligible), or must sign in again (operator_recovery_reauthentication_required); or if the request carries an Origin header that is not an allowed origin (security_cross_origin_request_blocked) */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description If no platform operator holds this lock (operator_recovery_lock_not_found) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProblemDetails'];
+				};
+			};
+			/** @description Another account change is in progress. Try again (admin_account_change_busy). */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

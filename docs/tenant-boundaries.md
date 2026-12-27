@@ -67,11 +67,13 @@ The authority query checks owners in the routed workspace in the same snapshot a
 
 Before activation, apply the same check to job execution, elevation, streams and protected writes. Serialize ownership changes with administrative locks and recheck after waiting. Only the dedicated recovery flow may replace an owner while a workspace is frozen (#600).
 
-For a locked top-level platform operator, one other active platform operator with confirmed email and no pending invitation can choose **Recover operator**. Keep the usual rank checks on every other action, including ordinary unlock. Reject self-recovery.
+For a locked top-level platform operator, one other active platform operator with confirmed email and no pending invitation can open **Users**, select the locked account and choose **Recover operator** under **Platform access**. Keep the usual rank checks on every other action, including ordinary unlock. Reject self-recovery.
 
-1. Reuse the acting operator’s sign-in if it is less than 15 minutes old. Otherwise ask them to sign in again with their usual authentication factors. Check the current session's original sign-in time. Token rotation and activity cannot extend it. For external sign-in, session creation alone cannot prove fresh interaction with the provider.
+1. Reuse the acting operator’s sign-in if it is less than 15 minutes old. Otherwise they must sign out, sign in with their password and any required second factor, then reopen the account. Check the current session's original sign-in time. Token rotation and activity cannot extend it. For external sign-in, session creation alone cannot prove fresh interaction with the provider.
 2. Before committing, recheck both accounts, the acting operator's role and session, and the specific lock being lifted. Commit a permanent platform audit record with the actor, target, time and lock ID alongside the recovery. A retry must never clear a later lock.
 3. The recovered operator signs in normally. Old sessions stay revoked. If no eligible peer can sign in, the deployment owner follows the [offline recovery procedure](offline-operator-recovery.md).
+
+The platform permission `platform_operators.recover` opens the recovery routes. Both endpoints independently require a current eligible operator and a recent local sign-in. `GET /api/v1/admin/platform-operators/locks` returns the user ID, lock ID and timestamp of each recoverable incident. The account page receives only the matching incident. `POST /api/v1/admin/platform-operators/{id}/locks/{lockId}/recover` releases that incident only. Confirmed targets with no pending invitation need matching lock, audit and ownership revocation records. A stale ID returns 404. If the lock changes, review the new incident before confirming again.
 
 Recover workspace ownership separately. Verify a replacement and record their acceptance before reopening a frozen workspace. Remove the compromised owner's authority and preserve any independent suspension. Account recovery grants neither operator any new workspace access.
 

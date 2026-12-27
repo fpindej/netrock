@@ -41,6 +41,9 @@ internal record RolePlacementOptionResponse(Guid? AnchorRoleId, string? AnchorRo
     string? LockReason, bool IsCurrent, int RespacedRoleCount);
 internal record RolePositionResponse(int Rank, List<Guid> RespacedRoleIds);
 
+// Admin - Platform operator recovery
+internal record LockedPlatformOperatorResponse(Guid UserId, Guid LockId, DateTime LockedAt);
+
 // Admin - User role assignment
 internal record UserRoleAssignmentResponse(string Relation, int CallerRank, int TargetRank,
     List<RoleReferenceResponse> CallerHighestRoles, List<RoleReferenceResponse> TargetHighestRoles, bool CanManage,

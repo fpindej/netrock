@@ -40,6 +40,7 @@
 	"audit_action_accountDeletion": "Účet smazán",
 	"audit_action_adminCreateUser": "Uživatel vytvořen adminem",
 	"audit_action_adminLockUser": "Účet uzamčen",
+	"audit_action_adminRecoverPlatformOperator": "Přístup správce platformy obnoven",
 	"audit_action_adminUnlockUser": "Účet odemčen",
 	"audit_action_adminDeleteUser": "Účet smazán adminem",
 	"audit_action_adminVerifyEmail": "E-mail ověřen adminem",
