@@ -332,15 +332,9 @@ internal class AuthenticationService(
             return Result<Guid>.Failure(ErrorMessages.Auth.RegistrationInvalid);
         }
 
-        // Fixed across attempts, used only when the creation commits with an initial workspace membership.
-        var initialMembershipId = Guid.NewGuid();
-        var initialReceiptId = Guid.NewGuid();
-
-        // Identity saves the user and the role assignment separately, so both run in one transaction:
-        // a role step that fails or throws rolls the user back, leaving no role-less account that
-        // blocks registering again with the same email. EnableRetryOnFailure requires a user-started
-        // transaction to run inside the execution strategy; each attempt starts from a clean change
-        // tracker and a new user, because Identity sets the id and stamps on the instance it saves.
+        // Identity saves the account and its role separately. Roll both back on failure so a new signup can
+        // reuse the email. Each retry starts with a fresh tracker and user because Identity assigns its stamps.
+        var enrolment = new InitialWorkspaceEnrolment();
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -392,10 +386,11 @@ internal class AuthenticationService(
                     return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
                 }
 
-                if (initialWorkspace is { } workspaceId)
+                if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(
+                        dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
                 {
-                    await dbContext.EnrolInitialMemberAsync(workspaceId, user.Id, initialMembershipId, initialReceiptId,
-                        timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+                    logger.LogWarning("Registration gave up waiting for the workspace lock, rolling back");
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
                 }
 
                 committingUserId = user.Id;

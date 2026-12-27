@@ -167,6 +167,26 @@ public sealed class InitialWorkspaceMembershipPostgresTests
     }
 
     [PostgresFact]
+    public async Task Register_ConcurrentSharedWorkspaceLock_DoesNotSerializeIndependentSignups()
+    {
+        await using var database = await SeedAsync(single: true);
+        await using var holder = new NpgsqlConnection(database.AdminConnectionString);
+        await holder.OpenAsync();
+        await using var held = await holder.BeginTransactionAsync();
+        await using var lockWorkspace = new NpgsqlCommand(
+            """SELECT 1 FROM auth."Workspaces" WHERE "Id" = @id FOR SHARE""", holder, held);
+        lockWorkspace.Parameters.AddWithValue("id", _workspace);
+        Assert.Equal(1, await lockWorkspace.ExecuteScalarAsync());
+
+        await using var db = Runtime(database);
+        using var users = new ScriptedUserManager(db);
+        var result = await Registration(db, users).Register(RegisterInput());
+
+        Assert.True(result.IsSuccess);
+        await AssertEnrolledOnceAsync(database, result.Value);
+    }
+
+    [PostgresFact]
     public async Task Register_WorkspaceLockHeld_BoundsEachWaitAndRetriesFromAFreshAttempt()
     {
         await using var database = await SeedAsync(single: true);
@@ -190,7 +210,8 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         };
         var registration = Registration(db, users).Register(RegisterInput());
 
-        // The first attempt gives up its wait after the bound (55P03, transient), rolls back and starts again.
+        // The first attempt gives up its wait after the bound (55P03), rolls back and the execution strategy starts the
+        // last allowed attempt, which takes the lock once it is released.
         for (var poll = 0; Volatile.Read(ref attempts) < 2 && poll < 200; poll++)
         {
             await Task.Delay(100);
@@ -207,6 +228,55 @@ public sealed class InitialWorkspaceMembershipPostgresTests
 
         Assert.True(result.IsSuccess);
         await AssertEnrolledOnceAsync(database, result.Value);
+    }
+
+    [PostgresTheory]
+    [InlineData(Creation.Registration)]
+    [InlineData(Creation.ExternalSignIn)]
+    [InlineData(Creation.AdminCreation)]
+    public async Task Create_WorkspaceLockHeldThroughout_FailsAfterBoundedAttemptsWithoutOrphans(Creation creation)
+    {
+        await using var database = await SeedAsync(single: true);
+        await using var holder = new NpgsqlConnection(database.AdminConnectionString);
+        await holder.OpenAsync();
+        await using var held = await holder.BeginTransactionAsync();
+        await using (var lockWorkspace = new NpgsqlCommand(
+            """SELECT 1 FROM auth."Workspaces" WHERE "Id" = @id FOR UPDATE""", holder, held))
+        {
+            lockWorkspace.Parameters.AddWithValue("id", _workspace);
+            await lockWorkspace.ExecuteScalarAsync();
+        }
+
+        await using var db = Runtime(database);
+        using var users = new ScriptedUserManager(db);
+        var attempts = 0;
+        users.AfterAddToRole = () =>
+        {
+            Interlocked.Increment(ref attempts);
+            return Task.FromResult(IdentityResult.Success);
+        };
+
+        // Without the bound the execution strategy repeats the 5 s wait until its retries run out and throws.
+        var (error, errorType) = await TryCreateAsync(creation, database, db, users)
+            .WaitAsync(TimeSpan.FromSeconds(25));
+
+        // The failure a failed role step already reports on this path: contention adds no new response.
+        Assert.Equal((ExpectedFailure(creation), ErrorType.Validation), (error, errorType));
+        Assert.Equal(InitialWorkspaceMembership.LockAttempts, Volatile.Read(ref attempts));
+        await using (var verify = Admin(database))
+        {
+            Assert.Empty(await verify.Users.ToListAsync());
+            Assert.Empty(await verify.UserRoles.ToListAsync());
+            Assert.Empty(await verify.UserLogins.ToListAsync());
+            Assert.Empty(await verify.Set<WorkspaceMembership>().ToListAsync());
+            Assert.Empty(await verify.Set<WorkspaceAuditEvent>().ToListAsync());
+        }
+
+        // Nothing of the failed creation blocks the same email once the workspace is free.
+        await held.RollbackAsync();
+        var userId = await CreateAsync(creation, database, db, users);
+
+        await AssertEnrolledOnceAsync(database, userId);
     }
 
     /// <summary>
@@ -479,6 +549,34 @@ public sealed class InitialWorkspaceMembershipPostgresTests
                     new CreateUserInput(Email, "Jane", "Doe"));
                 Assert.True(created.IsSuccess);
                 return created.Value;
+        }
+    }
+
+    private static Error ExpectedFailure(Creation creation) => creation switch
+    {
+        Creation.Registration => ErrorMessages.Auth.RegisterRoleAssignFailed,
+        Creation.ExternalSignIn => ErrorMessages.ExternalAuth.ProviderError,
+        _ => ErrorMessages.Admin.CreateUserFailed
+    };
+
+    private async Task<(Error? Error, ErrorType? ErrorType)> TryCreateAsync(Creation creation,
+        PostgresRestrictedRoleDatabase database, MyProjectDbContext db, ScriptedUserManager users)
+    {
+        switch (creation)
+        {
+            case Creation.Registration:
+                var registered = await Registration(db, users).Register(RegisterInput());
+                Assert.True(registered.IsFailure);
+                return (registered.Error, registered.ErrorType);
+            case Creation.ExternalSignIn:
+                var signedIn = await SignInExternallyAsync(database, db, users);
+                Assert.True(signedIn.IsFailure);
+                return (signedIn.Error, signedIn.ErrorType);
+            default:
+                var created = await Administration(db, users).CreateUserAsync(Guid.NewGuid(),
+                    new CreateUserInput(Email, "Jane", "Doe"));
+                Assert.True(created.IsFailure);
+                return (created.Error, created.ErrorType);
         }
     }
 

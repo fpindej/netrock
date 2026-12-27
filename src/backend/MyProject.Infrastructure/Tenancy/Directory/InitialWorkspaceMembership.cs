@@ -25,6 +25,13 @@ internal static class InitialWorkspaceMembership
     /// <summary>Workspace receipt recorded with an initial membership.</summary>
     internal const string EnrolledAction = "workspace_membership.enrolled";
 
+    /// <summary>
+    /// How many attempts of one account creation may wait for the workspace lock. Each wait is bounded by
+    /// <see cref="WorkspaceWriteTransaction.LockTimeoutMilliseconds"/>, so a creation that keeps meeting a held lock
+    /// fails in about that many waits instead of exhausting the execution strategy.
+    /// </summary>
+    internal const int LockAttempts = 2;
+
     /// <param name="db">A context whose account-creation transaction is open and has no directory scope.</param>
     extension(MyProjectDbContext db)
     {
@@ -92,12 +99,11 @@ internal static class InitialWorkspaceMembership
                 return false;
             }
 
-            // A directory change: serialize with suspension, deletion and governance changes as invitation acceptance
-            // does. The new account row is already held by this transaction. The wait is bounded like every workspace
-            // write. A timeout rolls back the entire attempt before the execution strategy can retry.
+            // A new account cannot have another membership yet. Allow concurrent signups while serializing
+            // against suspension, deletion and governance changes. The transaction already holds the account.
             await db.Database.ExecuteSqlRawAsync(WorkspaceWriteTransaction.LockTimeoutSql, ct);
             var locked = await db.Database.SqlQuery<int>($"""
-                SELECT 1 AS "Value" FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR NO KEY UPDATE
+                SELECT 1 AS "Value" FROM auth."Workspaces" WHERE "Id" = {tenantId} FOR SHARE
                 """).ToListAsync(ct);
             if (locked is not [1])
             {
@@ -133,6 +139,41 @@ internal static class InitialWorkspaceMembership
             await db.AppendWorkspaceAuditAsync(tenantId, receiptId, membershipId, EnrolledAction, occurredAt, ct,
                 membershipId);
             return true;
+        }
+    }
+}
+
+/// <summary>
+/// Keeps the same membership and receipt IDs and a bounded lock budget across all retries of one account creation.
+/// Construct this once outside the execution strategy.
+/// </summary>
+internal sealed class InitialWorkspaceEnrolment
+{
+    private readonly Guid _membershipId = Guid.NewGuid();
+    private readonly Guid _receiptId = Guid.NewGuid();
+    private int _timeouts;
+
+    /// <summary>
+    /// Returns true for an enrolled account or an intentionally excluded platform operator. On the final lock
+    /// timeout return false so the caller rolls back account creation and uses its normal provisioning failure.
+    /// Earlier timeouts reach the execution strategy, which retries in a fresh transaction.
+    /// </summary>
+    internal async Task<bool> TryCompleteAsync(MyProjectDbContext db, Guid tenantId, Guid userId,
+        DateTime occurredAt, CancellationToken ct)
+    {
+        try
+        {
+            await db.EnrolInitialMemberAsync(tenantId, userId, _membershipId, _receiptId, occurredAt, ct);
+            return true;
+        }
+        catch (Exception exception) when (PlatformOperatorGuard.IsLockTimeout(exception))
+        {
+            if (++_timeouts < InitialWorkspaceMembership.LockAttempts)
+            {
+                throw;
+            }
+
+            return false;
         }
     }
 }

@@ -526,9 +526,7 @@ internal class ExternalAuthService(
         string provider, ExternalUserInfo externalUser,
         bool useCookies, CancellationToken cancellationToken)
     {
-        // Fixed across attempts, used only when the creation commits with an initial workspace membership.
-        var initialMembershipId = Guid.NewGuid();
-        var initialReceiptId = Guid.NewGuid();
+        var enrolment = new InitialWorkspaceEnrolment();
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -584,10 +582,11 @@ internal class ExternalAuthService(
                     return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
                 }
 
-                if (initialWorkspace is { } workspaceId)
+                if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(
+                        dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
                 {
-                    await dbContext.EnrolInitialMemberAsync(workspaceId, user.Id, initialMembershipId, initialReceiptId,
-                        timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+                    logger.LogWarning("External account creation gave up waiting for the workspace lock, rolling back");
+                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
                 }
 
                 committingUserId = user.Id;

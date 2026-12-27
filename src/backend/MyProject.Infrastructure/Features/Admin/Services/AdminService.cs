@@ -1033,9 +1033,7 @@ internal class AdminService(
 
         var tempPassword = GenerateTemporaryPassword();
 
-        // Fixed across attempts, used only when the creation commits with an initial workspace membership.
-        var initialMembershipId = Guid.NewGuid();
-        var initialReceiptId = Guid.NewGuid();
+        var enrolment = new InitialWorkspaceEnrolment();
         Guid? committingUserId = null;
         Result<ApplicationUser> creation;
         try
@@ -1082,10 +1080,11 @@ internal class AdminService(
                     return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
                 }
 
-                if (initialWorkspace is { } workspaceId)
+                if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(
+                        dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
                 {
-                    await dbContext.EnrolInitialMemberAsync(workspaceId, user.Id, initialMembershipId, initialReceiptId,
-                        timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
+                    logger.LogWarning("Administrative account creation gave up waiting for the workspace lock, rolling back");
+                    return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
                 }
 
                 committingUserId = user.Id;
