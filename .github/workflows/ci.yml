@@ -135,12 +135,15 @@ jobs:
         id: test
         continue-on-error: true
         env:
+          # Enable the export test too, so no test may silently skip in the full run.
+          OPENAPI_EXPORT_PATH: ${{ runner.temp }}/backend-test-openapi.json
           # The restricted-role tests require this marked disposable database on a local service.
           TEST_POSTGRES_CONNECTION_STRING: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=test_disposable;Username=postgres;Password=postgres
         run: |
           : "${TEST_POSTGRES_CONNECTION_STRING:?The full backend suite requires disposable PostgreSQL}"
           dotnet test src/backend/MyProject.slnx --no-build -c Release \
-            --collect:"XPlat Code Coverage" --results-directory ./coverage
+            --collect:"XPlat Code Coverage" --results-directory ./coverage \
+            -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
 
       - name: Generate coverage report
         if: always() && steps.test.outcome != 'skipped'

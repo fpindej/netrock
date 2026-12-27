@@ -257,7 +257,18 @@ If the C# format check fails, run `dotnet format src/backend/MyProject.slnx`. It
 
 Run `bash src/backend/test-postgres.sh` with Docker, Bash and OpenSSL. It starts PostgreSQL 18 on a random loopback port, overrides any inherited test connection string and removes its own container and volumes on exit. Pass standard test options such as `--filter FullyQualifiedName~PostgresSchemaTests` to narrow the run.
 
-The normal solution test command keeps database-free development fast. Without `TEST_POSTGRES_CONNECTION_STRING`, PostgreSQL facts and theories skip. The script and CI provision a maintenance database named `test_disposable`. The restricted-role fixture requires this explicit database name and a superuser on a server with no other application databases. It creates temporary cluster roles as well as databases. Never point this variable at a development or production server. The OpenAPI export test separately requires `OPENAPI_EXPORT_PATH` and runs during API type generation.
+The normal solution test command keeps database-free development fast. Without `TEST_POSTGRES_CONNECTION_STRING`, PostgreSQL facts and theories skip. The script and CI provision a maintenance database named `test_disposable`. The restricted-role fixture requires this explicit database name and a superuser on a server with no other application databases. It creates temporary cluster roles as well as databases. Never point this variable at a development or production server. The OpenAPI export test separately requires `OPENAPI_EXPORT_PATH` and runs during API type generation and the full CI test run.
+
+CI fails the full backend run on any skipped test or empty test assembly. To reproduce the gate locally, run the full solution without filters. A focused filter can leave entire projects without matching tests.
+
+```bash
+(
+  scratch=$(mktemp -d) || exit 1
+  trap 'rm -rf "$scratch"' EXIT
+  OPENAPI_EXPORT_PATH="$scratch/openapi.json" bash src/backend/test-postgres.sh \
+    -- RunConfiguration.TreatNoTestsAsError=true xUnit.FailSkips=true
+)
+```
 
 The component project shares service fixtures between fast tests and PostgreSQL cases. The disposable database fixtures live in `src/backend/tests/Postgres/`, compiled into the component and API test projects as linked sources. The restricted directory fixture runs the same [SQL installer](tenant-isolation-tests.md#directory-policies-under-a-restricted-login) as the table owner. Both test projects copy it next to their test assemblies. `WorkspaceAdmissionTests` runs in memory without the variable and on a restricted-role database with it. A configured but unusable server fails those tests instead of falling back to memory. One server per run and unique scratch databases isolate concurrent tests without a second test project or a second container manager. The restricted directory fixture builds the schema from the EF model in both runs. The separate Identity fixture builds from the model in the template and applies migrations after init. Set `TEST_REQUIRE_MIGRATIONS=1` to fail the schema test if no migrations were discovered.
 
