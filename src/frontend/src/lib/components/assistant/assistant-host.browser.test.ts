@@ -16,6 +16,7 @@ vi.mock('$app/state', async () => {
 	const url = fromStore(writable(new URL('http://localhost/')));
 	return {
 		page: {
+			params: {},
 			get route() {
 				return route.current;
 			},
