@@ -22,11 +22,14 @@
 --
 -- Everything runs in one transaction that rolls back unless every check passes and apply is on. The checks: apply
 -- is on or off; database names the current database; this is a primary; the session is a superuser without SET
--- ROLE; owner and runtime are distinct existing logins, neither a superuser, owner not a member of previous_owner;
--- no other client is connected; the database and every scoped object belong to previous_owner or owner; the scoped
--- schemas hold no function, type, operator, extension or other object kind this file does not move. After the
--- changes, nothing in scope may still belong to previous_owner. The output lists each change and the statements that
--- undo it. Running it again after a successful apply reports no changes.
+-- ROLE; owner and runtime are distinct existing logins, neither a superuser; the owner is a dedicated login that is
+-- a member of no role and has no members; no other client is connected, checked again just before COMMIT; the
+-- database and every scoped object belong to previous_owner or owner; the scoped schemas hold no function, type,
+-- operator, extension or other object kind this file does not move; no partition or inheritance tree crosses the
+-- scope. After the changes, nothing in scope may still belong to previous_owner. The output lists what to review
+-- (grants, inherited access, default privileges, triggers, objects in public and database settings, none of which
+-- this file changes), each change and the statements that undo it. Running it again after a successful apply
+-- reports no changes.
 
 \set ON_ERROR_STOP on
 \if :{?apply}
@@ -70,6 +73,19 @@ SET LOCAL lock_timeout = '10s';
 
 CREATE TEMP TABLE owner_transfer_plan (step int GENERATED ALWAYS AS IDENTITY, kind text NOT NULL, object text NOT NULL,
     change text NOT NULL, undo text NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE owner_transfer_review (kind text NOT NULL, object text NOT NULL, detail text NOT NULL) ON COMMIT DROP;
+
+-- Other clients of this database. The statistics snapshot is cleared first, or a second call in the same
+-- transaction would return the cached first answer. Fails closed when a session's client type is hidden.
+CREATE FUNCTION pg_temp.owner_transfer_clients() RETURNS bigint LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_stat_clear_snapshot();
+    RETURN (SELECT count(*) FROM pg_stat_activity
+            WHERE datname = current_database() AND pid <> pg_backend_pid()
+              AND leader_pid IS DISTINCT FROM pg_backend_pid()
+              AND (backend_type IS NULL OR backend_type = 'client backend'));
+END
+$$;
 
 DO $$
 DECLARE
@@ -87,7 +103,8 @@ DECLARE
     parts text[];
     target oid;
     problems text[] := ARRAY[]::text[];
-    others int;
+    others bigint;
+    public_oid oid;
     r record;
 BEGIN
     IF current_setting('owner_transfer.apply') NOT IN ('on', 'off') THEN
@@ -122,13 +139,23 @@ BEGIN
     END IF;
     IF owner_role.oid = runtime_role.oid OR owner_role.oid = previous_oid OR runtime_role.oid = previous_oid THEN
         problems := problems || 'owner, runtime and previous owner must be three different roles'::text;
-    ELSIF owner_role.oid IS NOT NULL AND previous_oid IS NOT NULL AND pg_has_role(owner_role.oid, previous_oid, 'MEMBER') THEN
-        problems := problems || 'the owner role must not be a member of the previous owner'::text;
     END IF;
     IF owner_role.rolbypassrls OR owner_role.rolcreaterole OR owner_role.rolcreatedb OR owner_role.rolreplication
-       OR owner_role.rolconnlimit = 0 OR pg_has_role(owner_role.oid, runtime_role.oid, 'MEMBER') THEN
+       OR owner_role.rolconnlimit = 0 THEN
         problems := problems || 'provision a dedicated, unprivileged owner login'::text;
     END IF;
+    -- A membership in either direction lets the owner inherit or switch to another role's access, or lets another
+    -- role (including the implicit ADMIN grant to a CREATEROLE creator) act as the owner or grant it onward.
+    FOR r IN
+        SELECT format('the owner role must not be a member of %I', pg_get_userbyid(roleid)) AS problem
+        FROM pg_auth_members WHERE member = owner_role.oid
+        UNION ALL
+        SELECT format('role %I must not be a member of the owner role', pg_get_userbyid(member))
+        FROM pg_auth_members WHERE roleid = owner_role.oid
+        ORDER BY 1
+    LOOP
+        problems := problems || r.problem;
+    END LOOP;
     IF runtime_role.rolinherit OR runtime_role.rolbypassrls OR runtime_role.rolcreaterole OR runtime_role.rolcreatedb
        OR runtime_role.rolreplication OR runtime_role.rolconnlimit = 0
        OR EXISTS (SELECT FROM pg_auth_members WHERE member = runtime_role.oid) THEN
@@ -143,11 +170,7 @@ BEGIN
             USING ERRCODE = 'invalid_parameter_value';
     END IF;
 
-    -- Fail closed even when a session's client type is hidden.
-    SELECT count(*) INTO others FROM pg_stat_activity
-    WHERE datname = current_database() AND pid <> pg_backend_pid()
-      AND leader_pid IS DISTINCT FROM pg_backend_pid()
-      AND (backend_type IS NULL OR backend_type = 'client backend');
+    others := pg_temp.owner_transfer_clients();
     IF others > 0 THEN
         RAISE EXCEPTION 'owner transfer: % other client connection(s) to this database; stop every application instance first.',
             others USING ERRCODE = 'object_in_use';
@@ -213,6 +236,14 @@ BEGIN
                       CASE relkind WHEN 'f' THEN 'foreign table' ELSE 'composite type' END)
         FROM owner_transfer_scope WHERE relkind IN ('f', 'c') AND relowner <> owner_role.oid
         UNION ALL
+        -- ALTER TABLE ... OWNER does not recurse, so a tree that crosses the scope would end up with split owners.
+        SELECT format('%s inherits from %s; partition and inheritance trees must lie entirely inside or outside the scope',
+                      i.inhrelid::regclass, i.inhparent::regclass)
+        FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+        WHERE c.relkind IN ('r', 'p', 'f')
+          AND EXISTS (SELECT FROM owner_transfer_scope WHERE oid = i.inhrelid)
+              <> EXISTS (SELECT FROM owner_transfer_scope WHERE oid = i.inhparent)
+        UNION ALL
         -- Other object kinds in the scoped schemas, unless they belong to an extension or already to the owner.
         SELECT format('%s %s is not moved by this file', o.kind, o.name) FROM (
             SELECT 'function'::text AS kind, p.oid::regprocedure::text AS name, p.proowner AS owner, 'pg_proc'::regclass AS cls, p.oid
@@ -249,6 +280,88 @@ BEGIN
         RAISE EXCEPTION 'owner transfer: unexpected objects in scope, review them first: %.', array_to_string(problems, '; ')
             USING ERRCODE = 'object_not_in_prerequisite_state';
     END IF;
+
+    -- What this file leaves alone but the operator must review, recorded before any change.
+    SELECT oid INTO public_oid FROM pg_namespace WHERE nspname = 'public';
+    INSERT INTO owner_transfer_review (kind, object, detail)
+    WITH acl AS (
+        SELECT format('database %I', d.datname) AS object, x.grantee, x.privilege_type, x.is_grantable
+        FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) x WHERE d.datname = current_database()
+        UNION ALL
+        SELECT format('schema %I', n.nspname), x.grantee, x.privilege_type, x.is_grantable
+        FROM pg_namespace n, aclexplode(n.nspacl) x WHERE n.oid = ANY (schema_oids)
+        UNION ALL
+        SELECT s.name, x.grantee, x.privilege_type, x.is_grantable
+        FROM owner_transfer_scope s JOIN pg_class c ON c.oid = s.oid, aclexplode(c.relacl) x
+        UNION ALL
+        SELECT format('%s.%I', s.name, a.attname), x.grantee, x.privilege_type, x.is_grantable
+        FROM owner_transfer_scope s JOIN pg_attribute a ON a.attrelid = s.oid, aclexplode(a.attacl) x
+    ), grants AS (
+        SELECT * FROM acl WHERE grantee NOT IN (owner_role.oid, previous_oid)
+    )
+    SELECT 'grant', object, format('%s holds %s', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(grantee)) END,
+           string_agg(privilege_type || CASE WHEN is_grantable THEN ' WITH GRANT OPTION' ELSE '' END, ', ' ORDER BY privilege_type))
+    FROM grants GROUP BY object, grantee
+    UNION ALL
+    SELECT 'inherited access', quote_ident(m.rolname), format('inherits the grants of %I', pg_get_userbyid(g.grantee))
+    FROM (SELECT DISTINCT grantee FROM grants WHERE grantee <> 0) g
+    JOIN pg_roles m ON m.oid <> g.grantee AND NOT m.rolsuper AND pg_has_role(m.oid, g.grantee, 'USAGE')
+    UNION ALL
+    SELECT 'inherited access', quote_ident(pg_get_userbyid(member)), format('member of the previous owner %I', previous_name)
+    FROM pg_auth_members WHERE roleid = previous_oid
+    UNION ALL
+    -- Default privileges of the owner apply to every object that preparation creates.
+    SELECT 'default privilege', CASE WHEN d.defaclnamespace = 0 THEN 'every schema' ELSE format('schema %I', n.nspname) END,
+           format('new %s grant %s', CASE d.defaclobjtype WHEN 'r' THEN 'tables' WHEN 'S' THEN 'sequences' WHEN 'f' THEN 'functions'
+                  WHEN 'T' THEN 'types' WHEN 'n' THEN 'schemas' ELSE d.defaclobjtype::text END, d.defaclacl::text)
+    FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace WHERE d.defaclrole = owner_role.oid
+    UNION ALL
+    SELECT 'trigger', format('%I on %s', t.tgname, s.name),
+           format('runs %s owned by %I%s', t.tgfoid::regprocedure, pg_get_userbyid(p.proowner),
+                  CASE WHEN p.prosecdef THEN ' as SECURITY DEFINER' ELSE '' END)
+    FROM owner_transfer_scope s JOIN pg_trigger t ON t.tgrelid = s.oid AND NOT t.tgisinternal JOIN pg_proc p ON p.oid = t.tgfoid
+    UNION ALL
+    SELECT 'trigger', format('event trigger %I', e.evtname),
+           format('fires on %s, runs %s owned by %I%s', e.evtevent, e.evtfoid::regprocedure, pg_get_userbyid(p.proowner),
+                  CASE WHEN p.prosecdef THEN ' as SECURITY DEFINER' ELSE '' END)
+    FROM pg_event_trigger e JOIN pg_proc p ON p.oid = e.evtfoid
+    UNION ALL
+    -- The public schema and what stays in it: its owner (usually pg_database_owner, so the new database owner) can drop
+    -- those objects and create names that shadow them for any session that searches public.
+    SELECT 'public object', 'schema public', format('owned by %I%s', pg_get_userbyid(n.nspowner),
+           CASE WHEN EXISTS (SELECT FROM aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) x
+                             WHERE x.grantee = 0 AND x.privilege_type = 'CREATE') THEN ', PUBLIC may create objects' ELSE '' END)
+    FROM pg_namespace n WHERE n.nspname = 'public'
+    UNION ALL
+    SELECT 'public object', o.name, format('%s owned by %I', o.kind, pg_get_userbyid(o.owner)) FROM (
+        SELECT CASE c.relkind WHEN 'S' THEN 'sequence' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view'
+                   WHEN 'f' THEN 'foreign table' ELSE 'table' END AS kind,
+               format('%I.%I', 'public', c.relname) AS name, c.relowner AS owner, 'pg_class'::regclass AS cls, c.oid
+        FROM pg_class c WHERE c.relnamespace = public_oid AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+          AND c.oid NOT IN (SELECT oid FROM owner_transfer_scope)
+          AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+                          AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i'))
+        UNION ALL SELECT 'function', p.oid::regprocedure::text, p.proowner, 'pg_proc'::regclass, p.oid
+        FROM pg_proc p WHERE p.pronamespace = public_oid
+        UNION ALL SELECT 'type', t.oid::regtype::text, t.typowner, 'pg_type'::regclass, t.oid
+        FROM pg_type t WHERE t.typnamespace = public_oid AND t.typtype IN ('b', 'd', 'e', 'r', 'm')
+          AND NOT EXISTS (SELECT FROM pg_type e WHERE e.typarray = t.oid)
+        UNION ALL SELECT 'extension', format('%I', e.extname), e.extowner, 'pg_extension'::regclass, e.oid
+        FROM pg_extension e WHERE e.extnamespace = public_oid
+    ) o
+    WHERE NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = o.cls AND d.objid = o.oid AND d.deptype = 'e')
+    UNION ALL
+    -- Stored settings apply to every later session, including preparation and the runtime.
+    SELECT 'setting', CASE WHEN s.setdatabase = 0 THEN 'every database' ELSE format('database %I', current_database()) END,
+           format('%s: %s', CASE WHEN s.setrole = 0 THEN 'every role' ELSE quote_ident(pg_get_userbyid(s.setrole)) END,
+                  array_to_string(ARRAY(SELECT split_part(entry, '=', 1) FROM unnest(s.setconfig) entry), ', '))
+    FROM pg_db_role_setting s
+    WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
+       OR (s.setdatabase = 0 AND s.setrole IN (owner_role.oid, runtime_role.oid))
+    UNION ALL
+    SELECT 'setting', format('database %I', d.datname),
+           'marked as a template: any role with CREATEDB can copy it with its data'
+    FROM pg_database d WHERE d.datname = current_database() AND d.datistemplate;
 
     -- The plan: database, schemas, then relations, each only if previous_owner still owns it.
     INSERT INTO owner_transfer_plan (kind, object, change, undo)
@@ -287,6 +400,8 @@ BEGIN
 END
 $$;
 
+\echo owner transfer: review (not changed by this file; resolve anything unexpected before preparation)
+SELECT kind, object, detail FROM owner_transfer_review ORDER BY kind, object, detail;
 \echo owner transfer: changes
 SELECT step, kind, object FROM owner_transfer_plan ORDER BY step;
 \echo owner transfer: undo statements (keep them until --prepare-database has succeeded)
@@ -297,6 +412,18 @@ SELECT undo || ';' FROM owner_transfer_plan ORDER BY step DESC;
 \pset tuples_only off
 
 \if :apply
+-- A client that connected while the changes ran: roll back rather than commit under it. This narrows the window,
+-- it does not lock clients out.
+DO $$
+DECLARE
+    others CONSTANT bigint := pg_temp.owner_transfer_clients();
+BEGIN
+    IF others > 0 THEN
+        RAISE EXCEPTION 'owner transfer: % client connection(s) opened during the transfer; stop every application instance and run it again.',
+            others USING ERRCODE = 'object_in_use';
+    END IF;
+END
+$$;
 COMMIT;
 \echo owner transfer: applied
 \else

@@ -12,8 +12,10 @@
 # Steps: export and initialize both refs in a private temp dir, generate the old Initial SQL and the upgrade
 # migration, build the candidate. In a disposable PostgreSQL 18 container without network: the old Initial, the
 # upgrade fixture and the release's Hangfire schema, all owned by postgres, plus unrelated postgres objects in the
-# same database and a second database. Then every refusal, the dry run, the CLI refusing the untransferred
-# database, apply, repeat, the printed undo, re-apply, the CLI twice, and a restore of the pre-transfer backup.
+# same database and a second database. Then every refusal, a client connecting during the transfer, the review
+# report, the dry run, the CLI refusing the untransferred database, apply, repeat, the printed undo, re-apply, the CLI
+# twice with the runtime's directory, audit and empty read-only installation checks, and a restore of the
+# pre-transfer backup.
 # Exit 0 means every check passed. Boundaries as in upgrade-verify.sh: no published port, no host database URL,
 # no change to the source checkout, git config or user secrets.
 set -euo pipefail
@@ -27,7 +29,7 @@ while [ $# -gt 0 ]; do
     case $1 in
         --from) FROM=${2:?--from needs a tag}; shift 2 ;;
         --to) TO=${2:?--to needs a ref}; shift 2 ;;
-        -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -258,13 +260,21 @@ rejects 'missing owner' app 'the owner role does not exist' -v database=app -v o
 rejects 'superuser owner' app 'must be a login and not a superuser' -v database=app -v owner=super_owner -v runtime=app_runtime
 rejects 'owner as runtime' app 'three different roles' -v database=app -v owner=app_owner -v runtime=app_owner
 rejects 'missing runtime' app 'the runtime role does not exist' -v database=app -v owner=app_owner -v runtime=nobody
-rejects 'owner member of postgres' app 'must not be a member of the previous owner' -v database=app -v owner=member_owner -v runtime=app_runtime
+rejects 'owner member of postgres' app 'the owner role must not be a member of postgres' -v database=app -v owner=member_owner -v runtime=app_runtime
 rejects 'non-login owner' app 'the owner role must be a login' -v database=app -v owner=intruder -v runtime=app_runtime
 rejects 'superuser runtime' app 'the runtime role must be a login' -v database=app -v owner=app_owner -v runtime=super_owner
 rejects 'missing previous owner' app 'the previous owner role does not exist' "${VARS[@]}" -v previous_owner=nobody
 q postgres 'CREATE ROLE unsafe_owner LOGIN BYPASSRLS; CREATE ROLE unsafe_runtime LOGIN NOINHERIT IN ROLE app_owner' >/dev/null
 rejects 'owner bypass' app 'dedicated, unprivileged owner login' "${VARS[@]}" -v owner=unsafe_owner
 rejects 'runtime member of owner' app 'NOINHERIT login without memberships' "${VARS[@]}" -v runtime=unsafe_runtime
+rejects 'owner with a member' app 'role unsafe_runtime must not be a member of the owner role' "${VARS[@]}"
+q postgres 'CREATE ROLE stats_owner LOGIN IN ROLE pg_read_all_stats; CREATE ROLE maintainer LOGIN; GRANT app_owner TO maintainer' >/dev/null
+rejects 'owner member of a predefined role' app 'the owner role must not be a member of pg_read_all_stats' "${VARS[@]}" -v owner=stats_owner
+rejects 'owner granted to a maintainer' app 'role maintainer must not be a member of the owner role' "${VARS[@]}"
+# Every later step uses app_owner, which must again be a member of no role and have no members.
+q postgres 'DROP ROLE super_owner, member_owner, unsafe_owner, unsafe_runtime, stats_owner, maintainer' >/dev/null
+[ "$(q postgres "SELECT count(*) FROM pg_auth_members WHERE 'app_owner'::regrole IN (roleid, member)")" = 0 ] ||
+    fail 'refusal roles left a membership of app_owner'
 rejects 'public schema' app 'never public' "${VARS[@]}" -v schemas=auth,public
 rejects 'system schema' app 'never public or a system schema' "${VARS[@]}" -v schemas=pg_catalog
 rejects 'unknown table' app 'does not exist' "${VARS[@]}" -v 'tables=public."Missing"'
@@ -289,6 +299,7 @@ CASES=(
     'ALTER DATABASE c5 OWNER TO intruder|database c5 belongs to intruder'
     'ALTER TABLE auth."Users" RENAME TO missing_users|expected the application accounts'
     'CREATE TYPE auth.pair AS (a int)|auth.pair is a composite type'
+    'CREATE TABLE auth.parted (id int) PARTITION BY RANGE (id); CREATE TABLE reporting.parted_1 PARTITION OF auth.parted FOR VALUES FROM (0) TO (10)|reporting.parted_1 inherits from auth.parted'
 )
 for i in "${!CASES[@]}"; do
     db="c$((i + 1))" setup_sql=${CASES[$i]%%|*} expect=${CASES[$i]#*|}
@@ -315,6 +326,57 @@ transfer c9 -v database=c9 -v owner=app_owner -v runtime=app_runtime -v 'tables=
 [ "$(q c9 "SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'operator_noop'")" = postgres ] || fail 'listed table moved more'
 q postgres 'DROP DATABASE c9' >/dev/null
 echo 'ok: an explicitly listed public table moves with its identity sequence and index, nothing else in public'
+# A client that connects while the changes run: a SHARE lock on pg_database, held from another database, stalls the
+# first ALTER until a late client has connected; the check just before COMMIT must then roll everything back.
+q postgres 'CREATE DATABASE c10 TEMPLATE app' >/dev/null
+snapshot=$(owners c10)
+docker exec -d -e PGAPPNAME=holder "$CONTAINER" psql -X -U postgres -d postgres \
+    -c 'BEGIN; LOCK TABLE pg_catalog.pg_database IN SHARE MODE; SELECT pg_sleep(60); COMMIT;'
+for ((i = 0; i < 40; i++)); do
+    [ "$(q postgres "SELECT count(*) FROM pg_locks WHERE relation = 'pg_database'::regclass AND mode = 'ShareLock' AND granted")" = 1 ] && break
+    sleep 0.25
+done
+(transfer c10 -v database=c10 -v owner=app_owner -v runtime=app_runtime -v apply=on; echo "$RC" >"$WORK/late-rc") &
+late=$!
+for ((i = 0; i < 40; i++)); do
+    [ "$(q postgres "SELECT count(*) FROM pg_stat_activity WHERE datname = 'c10' AND wait_event_type = 'Lock'")" = 1 ] && break
+    sleep 0.25
+done
+[ "$(q postgres "SELECT count(*) FROM pg_stat_activity WHERE datname = 'c10' AND wait_event_type = 'Lock'")" = 1 ] ||
+    fail 'the transfer did not wait for the pg_database lock'
+docker exec -d -e PGAPPNAME=late "$CONTAINER" psql -X -U postgres -d c10 -c 'SELECT pg_sleep(300)'
+for ((i = 0; i < 20; i++)); do [ "$(q postgres "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'late'")" = 1 ] && break; sleep 0.25; done
+q postgres "SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'holder') t" >/dev/null
+wait "$late"
+if [ "$(cat "$WORK/late-rc")" = 0 ] || ! grep -qF 'client connection(s) opened during the transfer' "$WORK/out"; then
+    cat "$WORK/out" >&2
+    fail 'a client that connected during the transfer was not refused at commit'
+fi
+[ "$(owners c10)" = "$snapshot" ] || fail 'c10: ownership changed'
+q postgres 'DROP DATABASE c10 WITH (FORCE)' >/dev/null
+echo 'ok: a client connecting during the transfer rolls it back at commit (unchanged)'
+# The review report lists what the transfer leaves alone, and does not refuse it.
+q postgres 'CREATE DATABASE c11 TEMPLATE app' >/dev/null
+q postgres 'CREATE ROLE watcher NOLOGIN IN ROLE intruder' >/dev/null
+psql_as postgres c11 >/dev/null <<'SQL'
+GRANT SELECT ON auth."Users" TO intruder;
+CREATE FUNCTION public.touch() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN NEW; END';
+CREATE TRIGGER touch BEFORE UPDATE ON auth."Users" FOR EACH ROW EXECUTE FUNCTION public.touch();
+ALTER DATABASE c11 SET work_mem = '8MB';
+ALTER DATABASE c11 SET example.secret = 'must-remain-private';
+ALTER DEFAULT PRIVILEGES FOR ROLE app_owner GRANT SELECT ON TABLES TO intruder;
+SQL
+transfer c11 -v database=c11 -v owner=app_owner -v runtime=app_runtime
+{ [ "$RC" = 0 ] && grep -q 'dry run, rolled back' "$WORK/out"; } || { cat "$WORK/out" >&2; fail 'review dry run'; }
+if grep -qF 'must-remain-private' "$WORK/out"; then fail 'review printed a stored value'; fi
+for line in 'intruder holds SELECT' 'inherits the grants of intruder' \
+    'runs public.touch() owned by postgres as SECURITY DEFINER' 'every role: work_mem' 'new tables grant' \
+    'public.operator_notes' 'public.operator_noop()' 'PUBLIC holds CONNECT, TEMPORARY'; do
+    grep -qF -- "$line" "$WORK/out" || { cat "$WORK/out" >&2; fail "review is missing '$line'"; }
+done
+q postgres 'DROP DATABASE c11' >/dev/null
+q postgres 'DROP ROLE watcher' >/dev/null
+echo 'ok: the review lists grants, inherited access, triggers, settings, default privileges and public objects'
 
 step 'Dry run'
 transfer app "${VARS[@]}"
@@ -386,7 +448,17 @@ for attempt in 1 2; do
     psql_as app_runtime app -f /work/verify.sql >/dev/null
     docker cp "$NEW/src/backend/database/verify-workspace-audit.sql" "$CONTAINER:/work/verify-audit.sql" >/dev/null
     psql_as app_runtime app -f /work/verify-audit.sql >/dev/null || fail 'runtime directory check'
-    echo "ok: attempt $attempt migrated to $UPGRADE, installed jobs, granted the runtime and passed its directory check"
+    # The upgrade leaves the deployment mode unset: the runtime sees an empty table it can only read, as its startup
+    # check (RuntimeDatabaseVerifier.VerifyInstallationAsync) requires.
+    [ "$(psql_as app_runtime app -At -c 'SELECT count(*) FROM auth."WorkspaceInstallation"')" = 0 ] ||
+        fail 'the runtime does not see an empty installation table'
+    for statement in 'INSERT INTO auth."WorkspaceInstallation" ("Singleton", "DefaultWorkspaceId", "Multiple") VALUES (true, gen_random_uuid(), false)' \
+        'UPDATE auth."WorkspaceInstallation" SET "Multiple" = true' 'DELETE FROM auth."WorkspaceInstallation"' \
+        'TRUNCATE auth."WorkspaceInstallation"'; do
+        if psql_as app_runtime app -c "$statement" >"$LOG" 2>&1; then fail "runtime allowed: $statement"; fi
+        grep -q 'permission denied' "$LOG" || { cat "$LOG" >&2; fail "unexpected failure: $statement"; }
+    done
+    echo "ok: attempt $attempt migrated to $UPGRADE, installed jobs, granted the runtime and passed its directory, audit and read-only installation checks"
 done
 unrelated_moved && fail 'preparation moved an unrelated object'
 [ -z "$(q app "SELECT string_agg(format('%I.%I', schemaname, tablename), ', ') FROM pg_tables WHERE schemaname IN ('auth', 'audit', 'hangfire') AND tableowner <> 'app_owner'")" ] ||

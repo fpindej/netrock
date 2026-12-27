@@ -146,7 +146,13 @@ public sealed class DatabasePreparationPostgresTests
     [InlineData("ALTER ROLE {runtime} CONNECTION LIMIT 0", "must be a login that is valid now")]
     [InlineData("ALTER ROLE {runtime} NOLOGIN", "must be a login that is valid now")]
     [InlineData("ALTER ROLE {runtime} VALID UNTIL '2000-01-01'", "must be a login that is valid now")]
-    [InlineData("GRANT {owner} TO {runtime}", "must not be a member of")]
+    [InlineData("GRANT {owner} TO {runtime}", "The runtime role must not be a member of test_owner_")]
+    [InlineData("ALTER ROLE {owner} BYPASSRLS", "The owner role must not have")]
+    [InlineData("GRANT {owner} TO CURRENT_USER WITH ADMIN TRUE, SET TRUE, INHERIT FALSE", "must not be a member of the owner role.")]
+    [InlineData("GRANT {owner} TO CURRENT_USER WITH ADMIN TRUE, SET FALSE, INHERIT TRUE", "must not be a member of the owner role.")]
+    [InlineData("GRANT pg_monitor TO {owner}", "The owner role must not be a member of pg_monitor.")]
+    [InlineData("GRANT {runtime} TO {owner}", "The owner role must not be a member of test_runtime_")]
+    [InlineData("GRANT {owner} TO CURRENT_USER", "must not be a member of the owner role.")]
     [InlineData("GRANT CREATE ON SCHEMA public TO {runtime}", "must not create objects in schema public")]
     [InlineData("GRANT CREATE ON SCHEMA public TO PUBLIC", "must not create objects in schema public")]
     [InlineData("GRANT CREATE ON DATABASE {database} TO {runtime}", "must not create objects in the database")]
@@ -163,6 +169,18 @@ public sealed class DatabasePreparationPostgresTests
 
         Assert.Contains(error.Problems, p => p.Contains(expected, StringComparison.Ordinal));
         Assert.Equal(0L, await AdminScalarAsync<long>(database, "SELECT count(*) FROM pg_namespace WHERE nspname IN ('auth', 'audit', 'hangfire')"));
+    }
+
+    [PostgresFact]
+    public async Task Prepare_TrustedCreatorAdminOnlyGrant_AllowsManagedProvisioning()
+    {
+        await using var database = await PostgresRestrictedRoleDatabase.CreateAsync(string.Empty);
+        var owner = await MakeOwnerLoginAsync(database);
+        await AdminExecuteAsync(database, Substitute(
+            "GRANT {owner} TO CURRENT_USER WITH ADMIN TRUE, SET FALSE, INHERIT FALSE", database));
+
+        await Service().PrepareAsync(Request(database, owner, hangfire: false), CancellationToken.None);
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
     }
 
     [PostgresFact]

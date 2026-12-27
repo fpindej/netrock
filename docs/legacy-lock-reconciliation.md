@@ -5,7 +5,7 @@ In v2.6.3, automatic sign-in throttling and administrative locks share the same 
 ## Before you start
 
 - The schema upgrade that adds `auth."AdministrativeLocks"` and `auth."OwnershipRevocations"` is applied. Both tables start empty. Complete this step before assigning workspace owners.
-- Stop the application and all jobs, then disconnect every other database client. Without `pg_read_all_stats`, the script treats hidden connections as clients. Retry after background workers disconnect.
+- Stop the application and all jobs, then disconnect every other database client. Without `pg_read_all_stats`, the script treats hidden connections as clients. Retry after background workers disconnect. Remove temporary statistics grants before database preparation.
 - Before exporting, wait for the longer of the configured access token lifetime and automatic lockout interval, including any clock skew allowance. Verify that at least one confirmed platform operator without a pending invitation can sign in once the maintenance window ends.
 - Keep the original pre-upgrade backup and take a second backup before reconciliation.
 - You connect directly (no pooler) as the owner of the `auth` and `audit` tables. The SQL needs PostgreSQL 16 or later and has been verified on PostgreSQL 18 only.

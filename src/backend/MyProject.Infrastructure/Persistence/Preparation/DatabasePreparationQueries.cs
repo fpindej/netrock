@@ -68,11 +68,12 @@ internal static class DatabasePreparationQueries
     /// complete and every mapped table present.
     /// </summary>
     /// <remarks>Effective privileges include PUBLIC. The default public schema belongs to
-    /// pg_database_owner. Only development may use the local PostgreSQL administrator.</remarks>
+    /// pg_database_owner. The owner role must be dedicated to preparation. Only development may use the
+    /// local PostgreSQL administrator, which is exempt from both owner checks.</remarks>
     internal const string Problems = AllowedObjects + $"""
         ,
         owner AS (
-            SELECT r.oid, r.rolsuper, current_user <> session_user AS switched FROM pg_roles r WHERE r.rolname = current_user),
+            SELECT r.*, current_user <> session_user AS switched FROM pg_roles r WHERE r.rolname = current_user),
         runtime AS (SELECT r.* FROM pg_roles r WHERE r.rolname = @runtime),
         user_namespaces AS (
             SELECT n.oid, n.nspname, n.nspowner FROM pg_namespace n
@@ -101,6 +102,22 @@ internal static class DatabasePreparationQueries
             FROM owner WHERE switched
             UNION ALL
             SELECT 2, 'The owner role must not be a superuser.' FROM owner WHERE rolsuper AND NOT (@development AND current_user = 'postgres')
+            UNION ALL
+            SELECT 2, 'The owner role must not have CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS.'
+            FROM owner WHERE (rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+              AND NOT (@development AND current_user = 'postgres')
+            UNION ALL
+            -- The owner must have no access through other roles.
+            SELECT 2, format('The owner role must not be a member of %I.', pg_get_userbyid(m.roleid))
+            FROM owner JOIN pg_auth_members m ON m.member = owner.oid WHERE NOT (@development AND current_user = 'postgres')
+            UNION ALL
+            SELECT 2, format('Role %I must not be a member of the owner role.', pg_get_userbyid(m.member))
+            FROM owner JOIN pg_auth_members m ON m.roleid = owner.oid JOIN pg_roles creator ON creator.oid = m.member
+            WHERE NOT (@development AND current_user = 'postgres')
+              -- A managed cluster may retain the bootstrap grant to its trusted role administrator.
+              -- This is still administrative control. Never permit inherited access or SET ROLE.
+              AND NOT (m.grantor = 10 AND creator.rolcreaterole AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option
+                       AND (SELECT count(*) FROM pg_auth_members WHERE roleid = owner.oid) = 1)
             UNION ALL
             SELECT 3, 'The runtime role does not exist.' WHERE NOT EXISTS (SELECT 1 FROM runtime)
             UNION ALL
