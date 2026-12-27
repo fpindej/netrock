@@ -141,7 +141,7 @@ sequenceDiagram
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.
 - Administration requires `platform.users.manage_2fa` to disable another account’s second factor. The caller must outrank that account. The change revokes its sessions and sends an email notification.
-- OAuth sign-in relies on the provider’s authentication policy and skips NETrock’s local second factor. It does not satisfy the recent local sign-in requirement for peer recovery or diagnostics.
+- OAuth sign-in relies on the provider’s authentication policy and skips NETrock’s local second factor. Peer recovery, diagnostics, workspace provisioning, suspension, resumption and offering ownership to a member require a local sign-in less than 15 minutes old. Password alone qualifies when two-factor authentication is off.
 
 ## External Login (OAuth)
 

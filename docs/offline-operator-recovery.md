@@ -2,7 +2,7 @@
 
 Use this procedure when a platform operator is administratively locked and no other operator can sign in. It lifts exactly one lock, offline, with a permanent platform audit event. Stop application traffic first. The database must stay running for the deployment owner to perform this procedure.
 
-It restores sign-in for an existing operator and nothing else. A local sign-in still requires the password and any configured second factor. An external sign-in relies on the provider’s authentication policy and does not prompt for the local second factor. Only a verified interactive local sign-in satisfies the freshness requirement for peer recovery or diagnostics. It grants no new role, permission or membership. After sign-in, existing non-owner memberships work again. Revoked ownership stays blocked.
+It restores sign-in for an existing operator and nothing else. A local sign-in still requires the password and any configured second factor. An external sign-in relies on the provider’s authentication policy and does not prompt for the local second factor. Peer recovery, diagnostics, workspace provisioning, suspension, resumption and offering ownership to a member require a local sign-in less than 15 minutes old. A password alone qualifies if two-factor authentication is off. It grants no new role, permission or membership. After sign-in, existing non-owner memberships work again. Revoked ownership stays blocked.
 
 ## When to use it
 

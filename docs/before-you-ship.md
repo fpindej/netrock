@@ -6,7 +6,7 @@
 - Production config is environment variables on two containers: the API and the frontend. Set them however your platform supports it (env files, UI, secrets manager).
 - Supply the JWT signing key and OAuth encryption key from your deployment secret store. New projects leave both values empty in the base API configuration. The API validates both before database initialization.
 - Run [database preparation](#database-preparation) as the schema owner before deployment. The API uses a separate restricted login.
-- Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
+- Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars. Enroll every operator in two-factor authentication before opening access. Record enrollment, verify sign-in and keep recovery codes offline. Enrollment is optional in the application, so check it after recovery and role changes.
 - The API refuses to start with `AllowAllOrigins=true` outside Development.
 - Run one API instance: caches and rate limits are per process.
 - [Decide how to handle privacy and user data](#privacy-and-user-data) before launch.
@@ -217,7 +217,7 @@ Check the effective configuration of the running API before upgrading. Projects 
 
 ### OAuth Providers
 
-External sign-in can link accounts by verified email and does not repeat local two-factor authentication. Enable only providers whose email verification, account recovery and authentication policies meet your requirements for all eligible accounts, including operators. Leave a provider disabled if you cannot enforce the required assurance there. Keep a tested local sign-in for recovery and diagnostics.
+External sign-in can link accounts by verified email and does not repeat local two-factor authentication. Enable only providers whose email verification, account recovery and authentication policies meet your requirements for all eligible accounts, including operators. Leave a provider disabled if you cannot enforce the required assurance there. Verify MFA and recovery controls at each provider. Keep a tested local sign-in for recovery, diagnostics, provisioning and ownership transfers.
 
 After the first deploy, sign in as the Superuser and configure OAuth providers in the admin UI's Platform section, using a client ID and secret from each provider's developer console. Enable, disable, test and update them without redeploying. Before disabling a provider, the UI says how many users have no other sign-in method; they can still set a password through the reset link.
 
@@ -273,7 +273,7 @@ Your team is responsible for the privacy notice, legal basis for processing and 
 | Workspace memberships and their workspace role assignments | Deleted in the same transaction. Other members and workspaces are unchanged |
 | Saved assistant history, including encrypted exchanges | Membership history is deleted with the membership. Account history is deleted with the account. This has no effect on provider copies |
 | Personal assistant credentials and usage | Personal keys and account-specific counters are deleted. Workspace and deployment totals remain. Revoke the key at the provider separately |
-| Workspace invitations | Deleting the recipient clears the account binding. The entered address can remain after expiry. Reissue replaces the row. Deleting the issuing membership or referenced role can also remove it |
+| Workspace invitations | Deleting the recipient clears the account binding. The entered address can remain after expiry. Schedule [owner cleanup](expired-invitation-cleanup.md) and repeat it after a restore. Reissue replaces the row. Deleting the issuing membership or referenced role can also remove it |
 | Workspace and platform receipts | Historical actions can retain identifiers. Apply a separate audit retention policy |
 | Avatar in file storage (`avatars/{userId}.webp`) | A failed deletion leaves the file behind. Check the logs and retry cleanup |
 | Audit events in `audit.AuditEvents` (user ids, actions, times, metadata) | Kept, and no job removes them. Metadata can include the free-text reason an admin gave for disabling 2FA. The API no longer returns the deleted user's trail, but platform operators still see their events in the audit log (`audit.view`) by user id |
