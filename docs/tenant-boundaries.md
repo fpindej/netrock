@@ -40,7 +40,7 @@ Legacy tenant grants such as `users.manage` and `users.manage_2fa` confer no pla
 
 | Current admin operation | After cutover |
 | --- | --- |
-| Create account or invite | A workspace owner invites a recipient. Only the account flow creates global credentials. Existing accounts accept the same invitation without disclosing whether they are registered. |
+| Create account or invite | A workspace owner invites an existing verified account directly to that workspace. For a new user, first create and verify the account through registration or a platform account invitation in **Users**. An earlier workspace invitation sent before verification must be revoked and reissued. |
 | Lock, unlock or delete account | Separate workspace suspension, reinstatement and membership removal. Global actions require independent platform authority or an applicable self-service flow. |
 | Verify email, send password reset, disable 2FA | Account recovery or a separately authorized platform process. No workspace equivalent. |
 | Read user audit history | Only an owner can read workspace events. Filter by the local membership ID. Global and unrelated activity stays out. |

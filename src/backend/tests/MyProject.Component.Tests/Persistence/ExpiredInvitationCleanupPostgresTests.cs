@@ -96,6 +96,29 @@ public sealed class ExpiredInvitationCleanupPostgresTests
     }
 
     [PostgresFact]
+    public async Task Cleanup_BusyTable_TimesOutWithoutChangesAndCanRetry()
+    {
+        await using var database = await CreateSeededAsync();
+        var before = await SnapshotAsync(database);
+        await using var reader = new NpgsqlConnection(database.AdminConnectionString);
+        await reader.OpenAsync();
+        await using var transaction = await reader.BeginTransactionAsync();
+        await using var command = new NpgsqlCommand($"LOCK TABLE {Table} IN ACCESS SHARE MODE", reader, transaction);
+        await command.ExecuteNonQueryAsync();
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => RunAsOwnerAsync(database));
+        Assert.Equal(PostgresErrorCodes.LockNotAvailable, error.SqlState);
+        await transaction.RollbackAsync();
+
+        Assert.Equal(AllSeeded(), await RemainingAsync(database));
+        Assert.Equal(before, await SnapshotAsync(database));
+        await RunAsOwnerAsync(database);
+        Assert.Equal(Ids(_withinGrace, _justExpired, _active), await RemainingAsync(database));
+        Assert.Equal(before, await SnapshotAsync(database));
+        await WorkspaceDirectorySchema.VerifyRuntimeAsync(database);
+    }
+
+    [PostgresFact]
     public async Task Cleanup_FailureAfterTemporaryPolicies_RollsBackDeletionAndPolicies()
     {
         await using var database = await CreateSeededAsync();
@@ -181,11 +204,12 @@ public sealed class ExpiredInvitationCleanupPostgresTests
 
             await ExecuteAdminAsync(database, $"""
                 INSERT INTO {Table} ("TenantId", "Id", "NormalizedEmail", "InviterMembershipId", "WorkspaceName",
-                    "CreatedAt", "ExpiresAt")
-                SELECT tenant, id, email, inviter, 'Synthetic', now() + expires - interval '72 hours', now() + expires
+                    "CreatedAt", "ExpiresAt", "RecipientUserId")
+                SELECT tenant, id, email, inviter, 'Synthetic', now() + expires - interval '72 hours', now() + expires,
+                       CASE WHEN tenant = '{_a}' THEN '{_ownerB}'::uuid END
                 FROM (VALUES
                     ('{_a}'::uuid, '{_longExpired}'::uuid, 'LONG@EXAMPLE.TEST', '{_membershipA}'::uuid, interval '-30 days'),
-                    ('{_a}', '{_pastGrace}', 'PAST@EXAMPLE.TEST', '{_membershipA}', interval '-26 hours'),
+                    ('{_b}', '{_pastGrace}', 'PAST@EXAMPLE.TEST', '{_membershipB}', interval '-26 hours'),
                     ('{_b}', '{_withinGrace}', 'GRACE@EXAMPLE.TEST', '{_membershipB}', interval '-22 hours'),
                     ('{_b}', '{_justExpired}', 'RECENT@EXAMPLE.TEST', '{_membershipB}', interval '-1 hour'),
                     ('{_a}', '{_active}', 'PENDING@EXAMPLE.TEST', '{_membershipA}', interval '48 hours')

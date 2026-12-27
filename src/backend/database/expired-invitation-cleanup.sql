@@ -2,7 +2,7 @@
 --
 -- Erases workspace invitations, and with them the addresses owners entered, once they have been expired for more than
 -- 24 hours: a row is removed when "ExpiresAt" < statement_timestamp() - interval '24 hours'. Invitations last 72 hours,
--- so a row goes 96 hours after issuance; the 24 hours absorb clock differences between the application and the
+-- so rows become eligible about 96 hours after issuance. The 24 hours absorb clock differences between the application and the
 -- database. The predicate is fixed. Run it connected as the dedicated owner login of auth."WorkspaceInvitations", the
 -- one database preparation uses, in one session that stops at the first error:
 --
@@ -10,15 +10,15 @@
 --
 -- It is operator maintenance outside the application: nothing in the application runs it, and the application gains no
 -- capability from it. Schedule it yourself if you want it to repeat. It may run while the application serves traffic.
--- It holds an exclusive lock on the invitation table for one short transaction. It waits at most lock_timeout (5s) for
--- that lock, and invitation requests queue behind it meanwhile. A refused or failed run changes nothing and can run
--- again.
+-- Choose a quiet window. The 5s lock timeout bounds each lock acquisition, not the delay for other sessions.
+-- The cleanup statement has a separate 60s timeout. The exclusive lock lasts until the transaction ends.
+-- The count notice precedes commit. If the commit outcome is unknown, it is safe to rerun with the current cutoff.
 --
 -- The table keeps forced row security throughout. The owner sees no invitation under the managed policies, so the run
 -- adds two temporary policies for the current role only, one to read and one to delete rows past the cutoff, deletes
 -- with the same fixed predicate, drops both policies and requires every policy and the table's row security flags and
 -- grants to match their state before the run. All of it is one transaction under that lock: other sessions never see
--- the temporary policies, and any failure, including a lost connection, rolls them back with the deletion.
+-- the temporary policies, and a transaction abort rolls them back with the deletion.
 --
 -- It refuses to run unless the current role owns an ordinary table without inheritance that enables and forces row
 -- security and subjects the current role to it (a superuser or BYPASSRLS role is refused), the expiry column is a
