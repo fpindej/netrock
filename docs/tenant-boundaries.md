@@ -43,7 +43,7 @@ Legacy tenant grants such as `users.manage` and `users.manage_2fa` confer no pla
 | Create account or invite | A workspace owner invites a recipient. Only the account flow creates global credentials. Existing accounts accept the same invitation without disclosing whether they are registered. |
 | Lock, unlock or delete account | Separate workspace suspension, reinstatement and membership removal. Global actions require independent platform authority or an applicable self-service flow. |
 | Verify email, send password reset, disable 2FA | Account recovery or a separately authorized platform process. No workspace equivalent. |
-| Read user audit history | Workspace events for the target membership only, subject to PII and rank checks. Exclude global and unrelated activity. |
+| Read user audit history | Only an owner can read workspace events. Filter by the local membership ID. Global and unrelated activity stays out. |
 
 ## Who owns what
 
@@ -51,7 +51,7 @@ Legacy tenant grants such as `users.manage` and `users.manage_2fa` confer no pla
 | --- | --- |
 | Account | Authentication, verified addresses, password, OAuth links, 2FA, global profile, avatar, session lifecycle and private credentials. Workspace administrators cannot change them. |
 | Platform | Workspace directory, system operator roles, OAuth provider configuration, shared assistant connections, deployment limits, system jobs and global operations. Platform role membership alone grants no workspace access. |
-| Workspace | Members, invitations, owner designation, roles, grants, content, workspace files, workspace audit events and policy. Names, ranks and holder counts are local. |
+| Workspace | Members, invitations, owner designation, roles, grants, content, workspace audit events and policy. Names, ranks and holder counts are local. |
 | Workspace and member | Private assistant conversations. Require both identifiers. Membership loss hides history immediately. Rejoining must not silently recover previous membership data. |
 | Workspace and account | Daily request counts contain no chat content. Removing and rejoining with the same account preserves consumption. The empty account UUID identifies the workspace total, which survives account deletion. |
 | System | Data protection keys, delivery infrastructure, maintenance and migration state. System context never means unrestricted workspace queries. |
@@ -68,7 +68,9 @@ Acceptance locks the nominee and existing owners' accounts in ascending ID order
 
 An owner may offer their own ownership to an active, verified member for 72 hours. Creating or replacing this offer requires a sign-in less than 15 minutes old. The offering owner can withdraw it immediately, even from an older valid session. Replacement and withdrawal name the exact offer under review. Acceptance transfers only the offering owner's authority. Both memberships, assigned roles and other owners stay in place. Platform operators can receive such an offer only through an independent membership and an owner's decision. The operator catalog never displays transfers.
 
-Owners invite verified accounts from the members page. Invitations appear on Home for 72 hours. No email is sent. To avoid disclosing account existence, issuing an invitation for an unverified or unknown address has the same response but cannot be redeemed later. Revoke and reissue after verification. Removal invalidates every invitation bound to that account in the workspace, including former addresses. The entries remain visible to the owner until revoked, replaced or expired. Deleting the issuing membership or referenced role can cascade to invitations without a separate revocation receipt.
+Only owners can list and manage members. The roster masks confirmed addresses and withholds unconfirmed ones. It sorts owners first and then by membership ID. To distinguish similar addresses, ask the member to share **Your membership ID** from Overview and compare the entire ID in the confirmation dialog. In one-workspace mode registration creates a roleless membership even before email verification. Never assign roles on the strength of an unverified address. The offline upgrade instead skips unverified legacy accounts.
+
+Owners invite verified accounts from the members page. Invitations appear on Home for 72 hours. No email is sent. To avoid disclosing account existence, issuing an invitation for an unverified or unknown address has the same response but cannot be redeemed later. Revoke and reissue after verification. Removal invalidates every invitation bound to that account in the workspace, including former addresses. The address entered on an invitation remains visible to owners until revoked, replaced or expired. Expiry prevents redemption but does not erase the stored row. A new invitation to the same address replaces it. Deleting the issuing membership or referenced role can cascade to invitations without a separate revocation receipt.
 
 Keep tenant roles outside the global Identity role store. Global normalized-name lookup cannot distinguish two workspaces' roles named Support. Give every workspace its own built-in role copies and tenant-local unique names. Use composite references from assignments to both membership and role. A role ID alone is insufficient. New templates may initialize new workspaces. Existing roles require explicit review and audit for additional grants. Ignore removed permissions and strip platform grants from tenant roles.
 
@@ -100,7 +102,9 @@ An administrative lock commits the lock, session revocation, audit receipt and a
 
 The authority query checks owners in the routed workspace in the same snapshot as membership grants. A recoverable owner has a confirmed account, no pending invitation, no active administrative lock, an unsuspended owner membership and approval matching the latest receipt. Both values are null before the first incident. Temporary sign-in throttles have no effect. If no owner qualifies, admission fails for everyone. This freeze leaves an independent workspace suspension intact. With a second eligible owner, only the affected owner's membership is blocked. After unlocking, the account can use its existing non-owner memberships. Each revoked owner membership stays fully blocked until a separate ownership decision.
 
-Before activation, apply the same check to job execution, elevation, streams and protected writes. Serialize ownership changes with administrative locks and recheck after waiting. Only the dedicated recovery flow may replace an owner while a workspace is frozen (#600).
+**Recovery is a trusted platform action.** If the workspace has no recoverable owner, an operator can nominate a verified non-operator, including someone who is not yet a member. Verify their authority with the organization through an independent channel before making the offer. The same operator can lock the last owner and nominate the replacement. There is no second approval or former-owner veto. An operator who controls another eligible account could therefore take over a workspace. Restrict operator access accordingly and independently review locks and nominations in the platform audit log.
+
+The replacement must accept. This demotes and suspends the former owners and writes a `workspace.owner_replaced` event per replaced membership in the owner-only workspace activity log. It gives the acting operator no membership. Unlocking an account alone never restores ownership.
 
 For a locked top-level platform operator, one other active platform operator with confirmed email and no pending invitation can open **Users**, select the locked account and choose **Recover operator** under **Platform access**. Keep the usual rank checks on every other action, including ordinary unlock. Reject self-recovery.
 

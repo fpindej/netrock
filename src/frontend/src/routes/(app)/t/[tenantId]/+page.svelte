@@ -113,6 +113,10 @@
 							<dd class="mt-1 font-mono wrap-anywhere select-all">{workspace.tenantId}</dd>
 						</div>
 						<div>
+							<dt class="text-muted-foreground">{m.workspace_membership_id()}</dt>
+							<dd class="mt-1 font-mono wrap-anywhere select-all">{workspace.membershipId}</dd>
+						</div>
+						<div>
 							<dt class="text-muted-foreground">{m.profile_personalInfo_email()}</dt>
 							<dd class="mt-1 wrap-anywhere">{data.user.email}</dd>
 						</div>

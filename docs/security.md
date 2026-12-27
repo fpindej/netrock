@@ -204,6 +204,7 @@ The highest assigned platform rank determines a user’s platform rank. Historic
 ## PII Compliance
 
 - **Server-side masking.** Email and phone are visible only with `platform.users.view_pii`; everyone else gets masked values (`j***@g***.com`, `***`). Users always see their own data.
+- **Workspace members.** The owner roster always masks confirmed addresses and hides unconfirmed ones. Platform grants never change that projection. Pending invitations show the address an owner entered. Verify the membership ID before changing access.
 - **No PII oracles.** Without `platform.users.view_pii`, admin user search matches only first and last name and orders by last name, first name and id, so neither count nor order reveals whether an email has an account (`AdminUserQueryExtensions`).
 - **Free-text audit reasons.** The reason an admin types when disabling someone's two-factor authentication can contain personal data, so the user audit trail returns that event without `metadata` unless the caller holds `platform.users.view_pii` or reads their own trail. The audit log across all users applies the same rule with no own-event exception.
 - **Logs.** The request-completion log omits the query string (it can carry PII such as an admin search term), and log events name the acting user by id only. See [Actors in logs](#actors-in-logs).
@@ -495,6 +496,7 @@ Rules across them:
 - **User audit trail.** `GET /api/v1/admin/users/{id}/audit` (`platform.users.view`) returns 404 (`admin_user_not_found`) for an unknown or deleted user, always allows your own trail, and otherwise requires a rank strictly above the user's (403, `admin_hierarchy_insufficient`).
 - **Audit log.** `GET /api/v1/admin/audit` (`audit.view`, platform scope) reads every user's events, so it skips the per-user rank check and is never reachable through `platform.users.view`. Filters (actor, action, target type and id, inclusive `from`/`to`) combine with AND; events are newest first with the id breaking ties. Workspace events have a separate owner-only audit endpoint.
 - **Workspace roles.** The owner manages local roles. Changing a role never updates another workspace’s grants.
+- **Recovery authority.** An operator can lock the last owner and nominate another verified account without a second approver. Treat operators as trusted for [ownership recovery](tenant-boundaries.md#recovering-a-locked-account) and review both audit records.
 - **Operator elevation.** [Audited diagnostics](tenant-boundaries.md#operator-diagnostics) expire after 15 minutes. They reveal aggregate counts without granting membership or access to workspace content.
 - **No ad-hoc operator bypass.** No authority decision checks a role name or lets the operator skip a check, and `UserAuthority` has no "is operator" flag.
 

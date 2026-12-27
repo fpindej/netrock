@@ -28,6 +28,14 @@ public class PiiMaskerTests
         Assert.Equal("u***@l***", PiiMasker.MaskEmail("user@localhost"));
     }
 
+    [Theory]
+    [InlineData("missing-domain@")]
+    [InlineData("multiple@signs@example.com")]
+    public void MaskEmail_MalformedDomain_ShouldReturnPlaceholder(string email)
+    {
+        Assert.Equal("***", PiiMasker.MaskEmail(email));
+    }
+
     [Fact]
     public void MaskEmail_Empty_ShouldReturnPlaceholder()
     {

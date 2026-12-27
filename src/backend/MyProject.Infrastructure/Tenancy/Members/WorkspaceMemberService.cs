@@ -7,6 +7,7 @@ using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Audit;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Infrastructure.Tenancy.Invitations;
+using MyProject.Shared;
 
 namespace MyProject.Infrastructure.Tenancy.Members;
 
@@ -57,7 +58,7 @@ internal sealed class WorkspaceMemberService(
             var rows = await (
                     from m in memberships
                     join u in db.Users on m.UserId equals u.Id
-                    orderby m.IsOwner descending, u.EmailConfirmed ? u.NormalizedEmail : null, m.Id
+                    orderby m.IsOwner descending, m.Id
                     select new
                     {
                         m.Id,
@@ -74,7 +75,8 @@ internal sealed class WorkspaceMemberService(
                 .ToListAsync(ct);
 
             var members = rows
-                .Select(r => new WorkspaceMemberView(r.Id, r.Email, r.IsOwner, r.IsSuspended,
+                .Select(r => new WorkspaceMemberView(r.Id, r.Email is null ? null : PiiMasker.MaskEmail(r.Email),
+                    r.IsOwner, r.IsSuspended,
                     r.Roles.Order().ToArray(), !r.IsOwner && r.Id != expectedMembershipId))
                 .ToList();
             return new WorkspaceMemberList(WorkspaceMemberOutcome.Success, members, total, pageNumber, pageSize);

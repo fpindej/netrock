@@ -39,6 +39,10 @@ The [cutover script](../src/backend/database/workspace-cutover.sql) upgrades a p
 7. Start the new runtime with the restricted database login. Confirm the directory shows one pending workspace. Verify the operator has no inherited membership. The nominated account signs in and accepts the offer within 72 hours. Reissue requires an eligible operator and the exact previous offer ID.
 8. Verify the owner can open the workspace, a regular member has only the reviewed permissions and the operator cannot access workspace content. Keep one-workspace mode unless the operator deliberately [enables multiple workspaces](enable-multiple-workspaces.md).
 
+## Owner access after cutover
+
+Confirm the proposed owner with the organization. Once they accept, they can see enrolled memberships and masked addresses, manage grants and invite accounts. Platform operators do not join through cutover. They retain [recovery authority](tenant-boundaries.md#recovering-a-locked-account), including the ability to lock the last owner and nominate a replacement. Review who holds this authority before reopening traffic.
+
 ## What it writes
 
 Everything commits in one serializable transaction.

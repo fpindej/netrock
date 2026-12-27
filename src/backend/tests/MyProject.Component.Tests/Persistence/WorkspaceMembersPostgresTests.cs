@@ -40,10 +40,10 @@ public sealed class WorkspaceMembersPostgresTests
     private readonly Guid _ownerSession = Guid.NewGuid();
     private readonly Guid _memberSession = Guid.NewGuid();
     private readonly Guid _operatorSession = Guid.NewGuid();
-    private readonly Guid _ownerMembership = Guid.NewGuid();
-    private readonly Guid _memberMembership = Guid.NewGuid();
-    private readonly Guid _idleMembership = Guid.NewGuid();
-    private readonly Guid _revokedMembership = Guid.NewGuid();
+    private readonly Guid _ownerMembership = new("00000000-0000-0000-0000-000000000003");
+    private readonly Guid _memberMembership = new("00000000-0000-0000-0000-000000000002");
+    private readonly Guid _idleMembership = new("00000000-0000-0000-0000-000000000001");
+    private readonly Guid _revokedMembership = new("00000000-0000-0000-0000-000000000004");
     private readonly Guid _foreignMembership = Guid.NewGuid();
     private readonly Guid _a = Guid.NewGuid();
     private readonly Guid _b = Guid.NewGuid();
@@ -56,7 +56,7 @@ public sealed class WorkspaceMembersPostgresTests
     private static readonly WorkspaceMemberState IdleState = new([], true);
 
     [PostgresFact]
-    public async Task List_Owner_ReturnsRoutedMembersWithLocalRolesFlagsAndEmailsOnly()
+    public async Task List_Owner_ReturnsRoutedMembersWithLocalRolesFlagsAndMaskedAddressesOnly()
     {
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
@@ -64,13 +64,13 @@ public sealed class WorkspaceMembersPostgresTests
         var list = await Members(db).ListAsync(_a, _ownerMembership, 1, 10);
 
         Assert.Equal((WorkspaceMemberOutcome.Success, 4, 1, 10), (list.Outcome, list.TotalCount, list.PageNumber, list.PageSize));
-        // Owners first, then by email. The member's workspace B membership and roles never appear.
+        // Owners first, then by local ID, independent of email. The member's workspace B membership and roles never appear.
         Assert.Equal(
             [
-                (_ownerMembership, "owner@example.test", true, false, "", false),
-                (_revokedMembership, "revoked@example.test", true, false, "", false),
-                (_idleMembership, "idle@example.test", false, true, "", true),
-                (_memberMembership, "member@example.test", false, false, _held.ToString(), true)
+                (_ownerMembership, "o***@e***.test", true, false, "", false),
+                (_revokedMembership, "r***@e***.test", true, false, "", false),
+                (_idleMembership, "i***@e***.test", false, true, "", true),
+                (_memberMembership, "m***@e***.test", false, false, _held.ToString(), true)
             ],
             list.Members.Select(m => (m.MembershipId, m.Email, m.IsOwner, m.IsSuspended, string.Join(",", m.RoleIds), m.CanManage))
                 .ToArray());

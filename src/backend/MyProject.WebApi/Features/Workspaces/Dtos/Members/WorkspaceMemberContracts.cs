@@ -11,7 +11,7 @@ public sealed class ListWorkspaceMembersRequest : PaginatedRequest;
 public sealed record WorkspaceMembersResponse(Guid TenantId, Guid MembershipId, int TotalCount, int PageNumber,
     int PageSize, IReadOnlyList<WorkspaceMemberResponse> Items);
 
-/// <summary>Local membership details. Only a confirmed contact address can be shown.</summary>
+/// <summary>Local membership details. Confirmed addresses are masked. Unconfirmed addresses are withheld.</summary>
 public sealed record WorkspaceMemberResponse(Guid MembershipId, string? Email, bool IsOwner, bool IsSuspended,
     IReadOnlyList<Guid> RoleIds, bool CanManage);
 

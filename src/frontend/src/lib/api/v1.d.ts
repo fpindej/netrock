@@ -3732,7 +3732,7 @@ export interface components {
 			membershipId: string;
 			items: components['schemas']['PendingWorkspaceInvitationResponse'][];
 		};
-		/** @description Local membership details. Only a confirmed contact address can be shown. */
+		/** @description Local membership details. Confirmed addresses are masked. Unconfirmed addresses are withheld. */
 		WorkspaceMemberResponse: {
 			/** Format: uuid */
 			membershipId: string;

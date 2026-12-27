@@ -35,8 +35,12 @@
 		| { kind: 'roles' | 'suspension' | 'remove'; member: WorkspaceMember }
 		| { kind: 'transfer'; member: WorkspaceMember; previous: WorkspaceTransferReview['transfer'] };
 	const offer = $derived(review?.transfer);
+	function memberLabel({ email, membershipId }: WorkspaceMember) {
+		return email ? email + ' · ' + membershipId : membershipId;
+	}
 	function recipient(id: string) {
-		return members?.items.find((m) => m.membershipId === id)?.email || id;
+		const member = members?.items.find((m) => m.membershipId === id);
+		return member ? memberLabel(member) : id;
 	}
 	let change = $state<Change | null>(null);
 	let selected = $state<string[]>([]);
@@ -185,10 +189,15 @@
 			{/if}
 			<ul class="divide-y">
 				{#each members.items as member (member.membershipId)}
-					{@const name = member.email || member.membershipId}
+					{@const name = memberLabel(member)}
 					<li class="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0">
 						<div class="min-w-0 space-y-1 text-sm">
-							<h3 class="font-semibold wrap-anywhere">{name}</h3>
+							<h3 class="font-semibold wrap-anywhere">{member.email || member.membershipId}</h3>
+							{#if member.email}
+								<p class="font-mono text-xs wrap-anywhere text-muted-foreground select-all">
+									{member.membershipId}
+								</p>
+							{/if}
 							<p class="wrap-anywhere text-muted-foreground">
 								{#if member.isSuspended}<span class="font-semibold text-foreground">
 										{m.workspace_members_suspended()}
@@ -291,7 +300,7 @@
 		{#if change && inventory}
 			{@const target = {
 				workspace: workspace.name,
-				member: change.member.email || change.member.membershipId
+				member: memberLabel(change.member)
 			}}
 			{@const restoring = change.member.isSuspended}
 			{@const editing = change.kind === 'roles'}

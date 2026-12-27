@@ -915,7 +915,7 @@ it.each([
 	};
 	const target = {
 		membershipId: '00000000-0000-0000-0000-000000000022',
-		email: 'robin@example.com',
+		email: 'r***@e***.com',
 		isOwner: false,
 		isSuspended: false,
 		roleIds: [roleId],
@@ -924,7 +924,7 @@ it.each([
 	const paused = {
 		...target,
 		membershipId: '00000000-0000-0000-0000-000000000023',
-		email: 'alex@example.com',
+		email: 'r***@e***.com',
 		isSuspended: true,
 		roleIds: []
 	};
@@ -954,10 +954,10 @@ it.each([
 		members,
 		destinations: sameName
 	});
-	const group = screen.getByRole('group', { name: target.email });
+	const group = screen.getByRole('group', { name: target.email + ' · ' + target.membershipId });
 	const dialog = page.getByRole('dialog');
 	const actions = group.getByRole('button', {
-		name: m.workspace_members_actions({ member: target.email })
+		name: m.workspace_members_actions({ member: target.email + ' · ' + target.membershipId })
 	});
 	const remove = page.getByRole('menuitem', { name: m.workspace_members_remove() });
 	await settle();
@@ -971,7 +971,10 @@ it.each([
 	await expect
 		.element(
 			dialog.getByText(
-				m.workspace_members_remove_hint({ member: target.email, workspace: workspace.name })
+				m.workspace_members_remove_hint({
+					member: target.email + ' · ' + target.membershipId,
+					workspace: workspace.name
+				})
 			)
 		)
 		.toBeVisible();
@@ -1006,7 +1009,9 @@ it.each([
 	);
 	await expect.element(dialog).not.toBeInTheDocument();
 	await screen
-		.getByRole('button', { name: m.workspace_members_actions({ member: paused.email }) })
+		.getByRole('button', {
+			name: m.workspace_members_actions({ member: paused.email + ' · ' + paused.membershipId })
+		})
 		.click();
 	await page.getByRole('menuitem', { name: m.workspace_members_resume() }).click();
 	await dialog.getByRole('button', { name: m.workspace_members_resume() }).click();
@@ -1302,7 +1307,7 @@ it.each([
 		const workspace = { ...scope, name: 'North Studio', isOwner: true, permissions: [] };
 		const target = {
 			membershipId: '00000000-0000-0000-0000-000000000022',
-			email: 'robin@example.com',
+			email: 'r***@e***.com',
 			isSuspended: false,
 			isOwner: false,
 			roleIds: [roleId],
@@ -1373,7 +1378,7 @@ it.each([
 		);
 		await expect.element(confirm).not.toBeInTheDocument();
 		const trigger = screen.getByRole('button', {
-			name: m.workspace_members_actions({ member: target.email })
+			name: m.workspace_members_actions({ member: target.email + ' · ' + target.membershipId })
 		});
 		(trigger.element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
@@ -1385,7 +1390,10 @@ it.each([
 		await expect
 			.element(
 				dialog.getByText(
-					m.workspace_transfer_warning({ member: target.email, workspace: workspace.name })
+					m.workspace_transfer_warning({
+						member: target.email + ' · ' + target.membershipId,
+						workspace: workspace.name
+					})
 				)
 			)
 			.toBeVisible();
