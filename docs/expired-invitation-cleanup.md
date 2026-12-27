@@ -29,7 +29,7 @@ psql -X -q -v ON_ERROR_STOP=1 -f src/backend/database/expired-invitation-cleanup
 
 Never grant the owner role to a maintenance or scheduler login: preparation refuses an owner with members (see [owner transfer](owner-transfer.md)). Never run it as the application's runtime login, a superuser or a role that bypasses row security: each is refused.
 
-Choose a quiet maintenance window. The application may stay up, but invitation requests and startup checks can queue behind the [exclusive lock](https://www.postgresql.org/docs/18/explicit-locking.html). The 5-second [lock timeout](https://www.postgresql.org/docs/18/runtime-config-client.html) limits each lock acquisition only. The cleanup statement has a separate 60-second timeout. The lock lasts until the transaction ends. Neither timeout bounds the delay other sessions may see.
+Choose a quiet maintenance window. The application may stay up, but all access to this table, including the Home inbox and startup checks, can queue behind the [exclusive lock](https://www.postgresql.org/docs/18/explicit-locking.html). The 5-second [lock timeout](https://www.postgresql.org/docs/18/runtime-config-client.html) limits each lock acquisition only. The cleanup statement has a separate 60-second timeout. The lock lasts until the transaction ends. Neither timeout bounds the delay other sessions may see.
 
 The count notice precedes commit. Check the process exit status. If the connection drops during commit, the outcome may be unknown. After resolving the connection issue, rerun safely with the current cutoff. Do not treat a zero count on retry as proof of what committed previously.
 

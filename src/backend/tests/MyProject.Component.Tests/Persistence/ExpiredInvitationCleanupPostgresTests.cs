@@ -96,6 +96,20 @@ public sealed class ExpiredInvitationCleanupPostgresTests
     }
 
     [PostgresFact]
+    public async Task Cleanup_OwnerExemptFromRowSecurity_RefusedWithoutChanges()
+    {
+        await using var database = await CreateSeededAsync();
+        await ExecuteAdminAsync(database, $"ALTER ROLE {database.OwnerRole} BYPASSRLS");
+        var before = await SnapshotAsync(database);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => RunAsOwnerAsync(database));
+
+        Assert.Equal(PostgresErrorCodes.ObjectNotInPrerequisiteState, error.SqlState);
+        Assert.Equal(AllSeeded(), await RemainingAsync(database));
+        Assert.Equal(before, await SnapshotAsync(database));
+    }
+
+    [PostgresFact]
     public async Task Cleanup_BusyTable_TimesOutWithoutChangesAndCanRetry()
     {
         await using var database = await CreateSeededAsync();
