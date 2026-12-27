@@ -216,14 +216,15 @@ public class AdminServicePostgresTests
     }
 
     [PostgresFact]
-    public async Task CreateUser_RoleAssignFails_RollsBackUserAndAllowsCreatingAgain()
+    public async Task CreateUser_FailsAfterUserSaved_RollsBackUserAndAllowsCreatingAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        userManager.AfterAddToRole = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+        // Fail after Identity saved the user row, so only the rollback can remove it
+        userManager.AfterCreate = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "CreateError" }));
 
         var failed = await sut.CreateUserAsync(_callerId, CreateInput());
 
@@ -231,7 +232,7 @@ public class AdminServicePostgresTests
         Assert.Equal(ErrorType.Validation, failed.ErrorType);
         await AssertNothingCreatedAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterCreate = null;
 
         var retried = await sut.CreateUserAsync(_callerId, CreateInput());
 
@@ -240,19 +241,19 @@ public class AdminServicePostgresTests
     }
 
     [PostgresFact]
-    public async Task CreateUser_RoleAssignThrows_RollsBackUserAndAllowsCreatingAgain()
+    public async Task CreateUser_ThrowsAfterUserSaved_RollsBackUserAndAllowsCreatingAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        userManager.AfterAddToRole = () => throw new InvalidOperationException("simulated role failure");
+        userManager.AfterCreate = () => throw new InvalidOperationException("simulated failure after create");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => sut.CreateUserAsync(_callerId, CreateInput()));
         await AssertNothingCreatedAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterCreate = null;
 
         var retried = await sut.CreateUserAsync(_callerId, CreateInput());
 
@@ -269,7 +270,7 @@ public class AdminServicePostgresTests
         var sut = CreateService(userManager, context);
 
         var attempts = 0;
-        userManager.AfterAddToRole = () => ++attempts == 1
+        userManager.AfterCreate = () => ++attempts == 1
             ? throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException()
             : Task.FromResult(IdentityResult.Success);
 
@@ -783,9 +784,8 @@ public class AdminServicePostgresTests
         await using var verify = database.CreateContext();
         var user = Assert.Single(await verify.Users.ToListAsync());
         Assert.Equal(userId, user.Id);
-        var userRole = Assert.Single(await verify.UserRoles.ToListAsync());
-        Assert.Equal(userId, userRole.UserId);
-        Assert.Equal(database.UserRoleId, userRole.RoleId);
+        Assert.Empty(await verify.UserRoles.ToListAsync());
+        await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
         Assert.Equal(userId, Assert.Single(await verify.EmailTokens.ToListAsync()).UserId);
         await _templatedEmailSender.Received(1).SendSafeAsync(
             Arg.Any<string>(), Arg.Any<InvitationModel>(), Email, Arg.Any<CancellationToken>());

@@ -20,6 +20,11 @@ using MyProject.Shared;
 
 namespace MyProject.Component.Tests.Services;
 
+/// <summary>
+/// First external sign-in against a real PostgreSQL database with a real Identity <see cref="UserManager{TUser}"/> and
+/// the retrying execution strategy production uses. A step failing after the user row was saved leaves no user or login
+/// behind, and a new account holds no global role, although the built-in User role exists.
+/// </summary>
 public class ExternalAuthServiceCreateUserPostgresTests
 {
     private const string Provider = "Google";
@@ -41,14 +46,14 @@ public class ExternalAuthServiceCreateUserPostgresTests
     }
 
     [PostgresFact]
-    public async Task HandleCallback_RoleAssignFails_RollsBackUserAndLoginAndAllowsSigningInAgain()
+    public async Task HandleCallback_FailsAfterUserSaved_RollsBackUserAndAllowsSigningInAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        userManager.AfterAddToRole = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+        userManager.AfterCreate = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "CreateError" }));
 
         var failed = await HandleCallbackAsync(sut, database);
 
@@ -56,7 +61,7 @@ public class ExternalAuthServiceCreateUserPostgresTests
         Assert.Equal(ErrorType.Validation, failed.ErrorType);
         await AssertNothingCreatedAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterCreate = null;
 
         await AssertCreatedOnceAsync(database, await HandleCallbackAsync(sut, database));
     }
@@ -82,19 +87,20 @@ public class ExternalAuthServiceCreateUserPostgresTests
     }
 
     [PostgresFact]
-    public async Task HandleCallback_RoleAssignThrows_RollsBackUserAndLoginAndAllowsSigningInAgain()
+    public async Task HandleCallback_AddLoginThrows_RollsBackUserAndLoginAndAllowsSigningInAgain()
     {
         await using var database = await IdentityPostgresDatabase.CreateAsync();
         await using var context = database.CreateContext();
         using var userManager = new ScriptedUserManager(context);
         var sut = CreateService(userManager, context);
 
-        userManager.AfterAddToRole = () => throw new InvalidOperationException("simulated role failure");
+        // Identity saved both the user and the login row before the failure
+        userManager.AfterAddLogin = () => throw new InvalidOperationException("simulated failure after login");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => HandleCallbackAsync(sut, database));
         await AssertNothingCreatedAsync(database);
 
-        userManager.AfterAddToRole = null;
+        userManager.AfterAddLogin = null;
 
         await AssertCreatedOnceAsync(database, await HandleCallbackAsync(sut, database));
     }
@@ -108,7 +114,7 @@ public class ExternalAuthServiceCreateUserPostgresTests
         var sut = CreateService(userManager, context);
 
         var attempts = 0;
-        userManager.AfterAddToRole = () => ++attempts == 1
+        userManager.AfterAddLogin = () => ++attempts == 1
             ? throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException()
             : Task.FromResult(IdentityResult.Success);
 
@@ -203,8 +209,8 @@ public class ExternalAuthServiceCreateUserPostgresTests
         var user = Assert.Single(await verify.Users.ToListAsync());
         var login = Assert.Single(await verify.UserLogins.ToListAsync());
         Assert.Equal((user.Id, Provider, ProviderKey), (login.UserId, login.LoginProvider, login.ProviderKey));
-        var userRole = Assert.Single(await verify.UserRoles.ToListAsync());
-        Assert.Equal((user.Id, database.UserRoleId), (userRole.UserId, userRole.RoleId));
+        Assert.Empty(await verify.UserRoles.ToListAsync());
+        await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, user.Id);
         await _tokenSessionService.Received(1).GenerateTokensAsync(
             Arg.Is<ApplicationUser>(u => u.Id == user.Id), Arg.Any<bool>(), Arg.Any<bool>(),
             Arg.Is<DateTimeOffset?>(proof => proof == null));

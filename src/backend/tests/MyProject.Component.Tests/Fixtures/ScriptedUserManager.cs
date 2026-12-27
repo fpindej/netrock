@@ -22,7 +22,11 @@ internal sealed class ScriptedUserManager(MyProjectDbContext context) : UserMana
     Substitute.For<IServiceProvider>(),
     NullLogger<UserManager<ApplicationUser>>.Instance)
 {
-    public Func<Task<IdentityResult>>? AfterAddToRole { get; set; }
+    /// <summary>
+    /// Gets or sets a step that runs after Identity saved a new user and replaces its result. Password creation runs it
+    /// once, through <see cref="CreateAsync(ApplicationUser)"/>.
+    /// </summary>
+    public Func<Task<IdentityResult>>? AfterCreate { get; set; }
 
     public Func<Task<IdentityResult>>? AfterAddLogin { get; set; }
 
@@ -46,10 +50,10 @@ internal sealed class ScriptedUserManager(MyProjectDbContext context) : UserMana
         return token == ValidTwoFactorCode;
     }
 
-    public override async Task<IdentityResult> AddToRoleAsync(ApplicationUser user, string role)
+    public override async Task<IdentityResult> CreateAsync(ApplicationUser user)
     {
-        var result = await base.AddToRoleAsync(user, role);
-        return AfterAddToRole is { } afterAddToRole ? await afterAddToRole() : result;
+        var result = await base.CreateAsync(user);
+        return result.Succeeded && AfterCreate is { } afterCreate ? await afterCreate() : result;
     }
 
     public override async Task<IdentityResult> AddLoginAsync(ApplicationUser user, UserLoginInfo login)

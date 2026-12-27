@@ -13,7 +13,6 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Component.Tests.Services.ExternalProviders;
 using MyProject.Infrastructure.Cryptography;
@@ -187,7 +186,6 @@ public class ExternalAuthServiceTests : IDisposable
     {
         _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
         _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
         _tokenSessionService.GenerateTokensAsync(Arg.Any<ApplicationUser>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<DateTimeOffset?>())
             .Returns<AuthenticationOutput?>(_ => throw new InvalidOperationException("simulated token failure"));
 
@@ -272,7 +270,6 @@ public class ExternalAuthServiceTests : IDisposable
         _userManager.FindByEmailAsync(user.Email!).Returns(account == "auto-linked" ? user : null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
         _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>()).Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
         if (account == "linked")
         {
             _dbContext.Set<IdentityUserLogin<Guid>>().Add(new IdentityUserLogin<Guid>
@@ -1054,6 +1051,9 @@ public class ExternalAuthServiceTests : IDisposable
         Assert.True(result.Value.IsNewUser);
         Assert.NotNull(result.Value.Tokens);
         await _userManager.Received(1).CreateAsync(Arg.Is<ApplicationUser>(u => u.EmailConfirmed));
+        // A new account holds no global role by default
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await _userManager.DidNotReceive().AddToRolesAsync(Arg.Any<ApplicationUser>(), Arg.Any<IEnumerable<string>>());
         await _auditService.Received(1).LogAsync(
             AuditActions.ExternalAccountCreated,
             Arg.Any<Guid?>(),
@@ -1072,7 +1072,6 @@ public class ExternalAuthServiceTests : IDisposable
         _userContext.UserId.Returns((Guid?)null);
         _userManager.FindByEmailAsync("new@example.com").Returns((ApplicationUser?)null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User).Returns(IdentityResult.Success);
         _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>())
             .Returns(IdentityResult.Failed(new IdentityError { Description = "Link failed" }));
 
@@ -1081,23 +1080,6 @@ public class ExternalAuthServiceTests : IDisposable
 
         Assert.False(result.IsSuccess);
         Assert.Equal(ErrorMessages.ExternalAuth.ProviderError, result.Error);
-        await AssertNotSignedInAsync();
-    }
-
-    [Fact]
-    public async Task HandleCallback_CreateUser_RoleAssignFails_ReturnsProviderErrorWithoutSigningIn()
-    {
-        var stateToken = await SeedStateAsync();
-        SetupProviderExchange(email: "new@example.com");
-        SetupNewUserCreation();
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User)
-            .Returns(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
-
-        var result = await _sut.HandleCallbackAsync(
-            new ExternalCallbackInput("code", stateToken), false, CancellationToken.None);
-
-        Assert.Equal(ErrorMessages.ExternalAuth.ProviderError, result.Error);
-        Assert.Equal(ErrorType.Validation, result.ErrorType);
         await AssertNotSignedInAsync();
     }
 
@@ -1426,7 +1408,6 @@ public class ExternalAuthServiceTests : IDisposable
     {
         _userManager.FindByEmailAsync(Arg.Any<string>()).Returns((ApplicationUser?)null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>()).Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User).Returns(IdentityResult.Success);
         _userManager.AddLoginAsync(Arg.Any<ApplicationUser>(), Arg.Any<UserLoginInfo>())
             .Returns(IdentityResult.Success);
     }

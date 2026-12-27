@@ -120,7 +120,7 @@ public class AuthController(
     /// Registers a new user account.
     /// </summary>
     /// <response code="201">Account created: the body carries the new user's ID. No Location header is sent, because the account has no anonymously readable endpoint: sign in and use GET /api/users/me</response>
-    /// <response code="400">If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the account cannot be created, also when the email or phone number is taken (auth_registration_invalid), or the default role could not be assigned, in which case no account is created (auth_register_role_assign_failed)</response>
+    /// <response code="400">If validation fails (validation_failed), the CAPTCHA token is rejected (auth_captcha_invalid), the account cannot be created, also when the email or phone number is taken (auth_registration_invalid), or initial workspace enrollment failed, in which case no account is created (auth_register_role_assign_failed)</response>
     [RequestScope(RequestScopeKind.Public)]
     [HttpPost("register")]
     [EnableRateLimiting(RateLimitPolicies.Registration)]

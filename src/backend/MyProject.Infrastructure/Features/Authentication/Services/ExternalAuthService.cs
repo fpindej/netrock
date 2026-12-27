@@ -13,7 +13,6 @@ using MyProject.Application.Features.Audit;
 using MyProject.Application.Features.Authentication;
 using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -571,14 +570,6 @@ internal class ExternalAuthService(
                 {
                     logger.LogError("Failed to link provider {Provider} to a new user, rolling back: {ErrorCodes}",
                         provider, string.Join(", ", loginResult.Errors.Select(e => e.Code)));
-                    return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
-                }
-
-                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-                if (!roleResult.Succeeded)
-                {
-                    logger.LogError("Default role assignment failed for a new user from external provider {Provider}, rolling back: {ErrorCodes}",
-                        provider, string.Join(", ", roleResult.Errors.Select(e => e.Code)));
                     return Result<ApplicationUser>.Failure(ErrorMessages.ExternalAuth.ProviderError);
                 }
 

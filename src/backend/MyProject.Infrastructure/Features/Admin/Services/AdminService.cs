@@ -1067,14 +1067,6 @@ internal class AdminService(
                     return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
                 }
 
-                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-                if (!roleResult.Succeeded)
-                {
-                    logger.LogError("Default role assignment failed for an admin-created user, rolling back: {ErrorCodes}",
-                        string.Join(", ", roleResult.Errors.Select(e => e.Code)));
-                    return Result<ApplicationUser>.Failure(ErrorMessages.Admin.CreateUserFailed);
-                }
-
                 if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(
                         dbContext, workspaceId, user.Id, timeProvider.GetUtcNow().UtcDateTime, cancellationToken))
                 {

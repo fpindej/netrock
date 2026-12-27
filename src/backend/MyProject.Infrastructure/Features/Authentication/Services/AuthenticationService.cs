@@ -10,7 +10,6 @@ using MyProject.Application.Features.Authentication.Dtos;
 using MyProject.Application.Features.Email;
 using MyProject.Application.Features.Email.Models;
 using MyProject.Application.Identity;
-using MyProject.Application.Identity.Constants;
 using MyProject.Infrastructure.Cryptography;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -345,8 +344,8 @@ internal class AuthenticationService(
 
                 // A commit can succeed and still report a transient failure (the connection drops
                 // before the acknowledgement arrives). The retry would then fail on the duplicate
-                // email, so first check whether the previous attempt's user exists. User and role
-                // commit together, so an existing row is a complete registration.
+                // email, so first check whether the previous attempt's user exists. User and workspace
+                // membership commit together, so an existing row is a complete registration.
                 if (committingUserId is { } previousUserId
                     && await userManager.FindByIdAsync(previousUserId.ToString()) is { } committedUser)
                 {
@@ -375,15 +374,6 @@ internal class AuthenticationService(
                     logger.LogWarning("Registration rejected by Identity: {ErrorCodes}",
                         string.Join(", ", result.Errors.Select(e => e.Code)));
                     return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegistrationInvalid);
-                }
-
-                var roleResult = await userManager.AddToRoleAsync(user, AppRoles.User);
-
-                if (!roleResult.Succeeded)
-                {
-                    logger.LogError("Default role assignment failed during registration, rolling back: {ErrorCodes}",
-                        string.Join(", ", roleResult.Errors.Select(e => e.Code)));
-                    return Result<ApplicationUser>.Failure(ErrorMessages.Auth.RegisterRoleAssignFailed);
                 }
 
                 if (initialWorkspace is { } workspaceId && !await enrolment.TryCompleteAsync(

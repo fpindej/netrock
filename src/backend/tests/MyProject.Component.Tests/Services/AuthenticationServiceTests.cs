@@ -309,7 +309,6 @@ public class AuthenticationServiceTests : IDisposable
     public async Task Register_VerificationEmailThrows_StillAudits()
     {
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!").Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>()).Returns(IdentityResult.Success);
         _userManager.GenerateEmailConfirmationTokenAsync(Arg.Any<ApplicationUser>())
             .Returns<string>(_ => throw new InvalidOperationException("simulated token failure"));
 
@@ -885,13 +884,14 @@ public class AuthenticationServiceTests : IDisposable
                 callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
                 return IdentityResult.Success;
             });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Success);
 
         var result = await _sut.Register(input);
 
         Assert.True(result.IsSuccess);
         Assert.NotEqual(Guid.Empty, result.Value);
+        // A new account holds no global role by default
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await _userManager.DidNotReceive().AddToRolesAsync(Arg.Any<ApplicationUser>(), Arg.Any<IEnumerable<string>>());
         await _auditService.Received(1).LogAsync(
             AuditActions.Register,
             userId: result.Value,
@@ -961,55 +961,12 @@ public class AuthenticationServiceTests : IDisposable
                 callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
                 return IdentityResult.Success;
             });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Success);
 
         await _sut.Register(input);
 
         await _userManager.Received(1).CreateAsync(
             Arg.Is<ApplicationUser>(u => u.PhoneNumber == "+420123456789"),
             Arg.Any<string>());
-    }
-
-    [Fact]
-    public async Task Register_RoleAssignFails_ReturnsFailure()
-    {
-        var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
-        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
-            .Returns(callInfo =>
-            {
-                callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
-                return IdentityResult.Success;
-            });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Failed(new IdentityError { Code = "RoleError", Description = "Role error." }));
-
-        var result = await _sut.Register(input);
-
-        // The user row is rolled back with the transaction; the InMemory provider ignores transactions,
-        // so AuthenticationServiceRegisterPostgresTests asserts the rollback on a real database
-        Assert.True(result.IsFailure);
-        Assert.Equal(ErrorMessages.Auth.RegisterRoleAssignFailed, result.Error);
-        Assert.Equal(ErrorType.Validation, result.ErrorType);
-        await AssertNoRegistrationSideEffectsAsync();
-    }
-
-    [Fact]
-    public async Task Register_RoleAssignThrows_PropagatesWithoutSideEffects()
-    {
-        var input = new RegisterInput("test@example.com", "Password1!", null, null, null);
-        _userManager.CreateAsync(Arg.Any<ApplicationUser>(), "Password1!")
-            .Returns(callInfo =>
-            {
-                callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
-                return IdentityResult.Success;
-            });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns<IdentityResult>(_ => throw new InvalidOperationException("Role USER does not exist."));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.Register(input));
-
-        await AssertNoRegistrationSideEffectsAsync();
     }
 
     [Fact]
@@ -2556,8 +2513,6 @@ public class AuthenticationServiceTests : IDisposable
                 callInfo.Arg<ApplicationUser>().Id = Guid.NewGuid();
                 return IdentityResult.Success;
             });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), "User")
-            .Returns(IdentityResult.Success);
         _userManager.GenerateEmailConfirmationTokenAsync(Arg.Any<ApplicationUser>())
             .Returns("confirm-token");
 

@@ -2341,8 +2341,6 @@ public class AdminServiceTests : IDisposable
                 callInfo.Arg<ApplicationUser>().Id = newUserId;
                 return IdentityResult.Success;
             });
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User)
-            .Returns(IdentityResult.Success);
         _userManager.GeneratePasswordResetTokenAsync(Arg.Any<ApplicationUser>())
             .Returns("reset-token");
 
@@ -2350,6 +2348,9 @@ public class AdminServiceTests : IDisposable
 
         Assert.True(result.IsSuccess);
         Assert.Equal(newUserId, result.Value);
+        // A new account holds no global role by default
+        await _userManager.DidNotReceive().AddToRoleAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>());
+        await _userManager.DidNotReceive().AddToRolesAsync(Arg.Any<ApplicationUser>(), Arg.Any<IEnumerable<string>>());
         await _auditService.Received(1).LogAsync(
             AuditActions.AdminCreateUser,
             userId: _callerId,
@@ -2377,13 +2378,11 @@ public class AdminServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateUser_RoleAssignFails_ReturnsFailureWithoutSideEffects()
+    public async Task CreateUser_CreateFails_ReturnsFailureWithoutSideEffects()
     {
         _userManager.FindByEmailAsync("new@test.com").Returns((ApplicationUser?)null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
-            .Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User)
-            .Returns(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+            .Returns(IdentityResult.Failed(new IdentityError { Code = "CreateError" }));
 
         var result = await _sut.CreateUserAsync(_callerId, new CreateUserInput("new@test.com", null, null));
 
@@ -2400,8 +2399,6 @@ public class AdminServiceTests : IDisposable
     {
         _userManager.FindByEmailAsync("invite@test.com").Returns((ApplicationUser?)null);
         _userManager.CreateAsync(Arg.Any<ApplicationUser>(), Arg.Any<string>())
-            .Returns(IdentityResult.Success);
-        _userManager.AddToRoleAsync(Arg.Any<ApplicationUser>(), AppRoles.User)
             .Returns(IdentityResult.Success);
         _userManager.GeneratePasswordResetTokenAsync(Arg.Any<ApplicationUser>())
             .Returns("reset-token");

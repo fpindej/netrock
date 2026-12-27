@@ -36,7 +36,8 @@ namespace MyProject.Component.Tests.Persistence;
 /// Initial workspace membership on account creation, run by the restricted runtime login against every forced row
 /// security artifact. In one-workspace mode, self registration, first external sign-in and administrative creation each
 /// commit the account, an unassigned non-owner membership and its receipt together. A legacy installation (no record) or a
-/// multi-workspace installation enrols nobody, and nothing that acts on an existing account enrols it.
+/// multi-workspace installation enrols nobody, and nothing that acts on an existing account enrols it. No creation path
+/// grants a global role, although the built-in User role exists.
 /// </summary>
 public sealed class InitialWorkspaceMembershipPostgresTests
 {
@@ -92,9 +93,9 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         Assert.Equal((_workspace, membership.Id, InitialWorkspaceMembership.EnrolledAction, (Guid?)membership.Id,
                 _clock.GetUtcNow().UtcDateTime),
             (receipt.TenantId, receipt.ActorMembershipId, receipt.Action, receipt.TargetId, receipt.OccurredAt));
-        // The global default role is unchanged and no workspace role is chosen by name.
-        var role = Assert.Single(await verify.UserRoles.ToListAsync());
-        Assert.Equal((userId, _userRole), (role.UserId, role.RoleId));
+        // No global role is granted and no workspace role is chosen by name.
+        Assert.Empty(await verify.UserRoles.ToListAsync());
+        await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
     }
 
     [PostgresTheory]
@@ -114,21 +115,22 @@ public sealed class InitialWorkspaceMembershipPostgresTests
 
         await using var verify = Admin(database);
         Assert.Equal(userId, Assert.Single(await verify.Users.Select(u => u.Id).ToListAsync()));
+        await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
         Assert.Empty(await verify.Set<WorkspaceMembership>().ToListAsync());
         Assert.Empty(await verify.Set<WorkspaceAuditEvent>().ToListAsync());
     }
 
     [PostgresFact]
-    public async Task Register_RoleStepFails_RollsBackAccountAndMembership()
+    public async Task Register_FailsAfterUserSaved_RollsBackAccountAndMembership()
     {
         await using var database = await SeedAsync(single: true);
         await using var db = Runtime(database);
         using var users = new ScriptedUserManager(db);
-        users.AfterAddToRole = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "RoleError" }));
+        users.AfterCreate = () => Task.FromResult(IdentityResult.Failed(new IdentityError { Code = "CreateError" }));
 
         var failed = await Registration(db, users).Register(RegisterInput());
 
-        Assert.Equal(ErrorMessages.Auth.RegisterRoleAssignFailed, failed.Error);
+        Assert.Equal(ErrorMessages.Auth.RegistrationInvalid, failed.Error);
         await using (var verify = Admin(database))
         {
             Assert.Empty(await verify.Users.ToListAsync());
@@ -136,7 +138,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
             Assert.Empty(await verify.Set<WorkspaceAuditEvent>().ToListAsync());
         }
 
-        users.AfterAddToRole = null;
+        users.AfterCreate = null;
         var retried = await Registration(db, users).Register(RegisterInput());
 
         Assert.True(retried.IsSuccess);
@@ -203,7 +205,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         await using var db = Runtime(database);
         using var users = new ScriptedUserManager(db);
         var attempts = 0;
-        users.AfterAddToRole = () =>
+        users.AfterCreate = () =>
         {
             Interlocked.Increment(ref attempts);
             return Task.FromResult(IdentityResult.Success);
@@ -250,7 +252,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         await using var db = Runtime(database);
         using var users = new ScriptedUserManager(db);
         var attempts = 0;
-        users.AfterAddToRole = () =>
+        users.AfterCreate = () =>
         {
             Interlocked.Increment(ref attempts);
             return Task.FromResult(IdentityResult.Success);
@@ -260,7 +262,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         var (error, errorType) = await TryCreateAsync(creation, database, db, users)
             .WaitAsync(TimeSpan.FromSeconds(25));
 
-        // The failure a failed role step already reports on this path: contention adds no new response.
+        // Each path's existing generic creation failure: contention adds no new response.
         Assert.Equal((ExpectedFailure(creation), ErrorType.Validation), (error, errorType));
         Assert.Equal(InitialWorkspaceMembership.LockAttempts, Volatile.Read(ref attempts));
         await using (var verify = Admin(database))
@@ -333,7 +335,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         await using var db = Runtime(database);
         using var users = new ScriptedUserManager(db);
         var attempts = 0;
-        users.AfterAddToRole = () => ++attempts == 1
+        users.AfterCreate = () => ++attempts == 1
             ? throw FailFirstCommitAfterSuccessInterceptor.CreateTransientException()
             : Task.FromResult(IdentityResult.Success);
 
@@ -525,6 +527,7 @@ public sealed class InitialWorkspaceMembershipPostgresTests
         Assert.Equal((_workspace, userId, false), (membership.TenantId, membership.UserId, membership.IsOwner));
         var receipt = Assert.Single(await verify.Set<WorkspaceAuditEvent>().AsNoTracking().ToListAsync());
         Assert.Equal(membership.Id, receipt.ActorMembershipId);
+        await GlobalAuthorityAssertions.AssertNoGlobalAuthorityAsync(verify, userId);
     }
 
     private async Task<Guid> CreateAsync(Creation creation, PostgresRestrictedRoleDatabase database,
