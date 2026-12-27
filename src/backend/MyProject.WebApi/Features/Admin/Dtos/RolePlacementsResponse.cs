@@ -21,7 +21,7 @@ public class RolePlacementsResponse
     /// The places, highest first: Above the top level, then SameAs and Below each level, then
     /// NoAuthority. Rank 0 is offered only as NoAuthority. The role's current place is listed once,
     /// with isCurrent true: as SameAs another role of its level, as SameAs with a null anchor when the
-    /// role is alone on its level, or as NoAuthority at rank 0. Empty for a platform role.
+    /// role is alone on its level, or as NoAuthority at rank 0.
     /// </summary>
     public IReadOnlyList<RolePlacementOptionResponse> Options { [UsedImplicitly] get; [UsedImplicitly] init; } = [];
 }

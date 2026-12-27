@@ -17,7 +17,7 @@
 | More than one API instance | Run one API instance. Additional instances multiply rate limits and can serve stale profile and OAuth settings. Drain old API instances during upgrades. See [Before You Ship](before-you-ship.md#running-more-than-one-api-instance). |
 | Queued emails | When email and job scheduling are both enabled, rendered emails (reset links included) are stored as Hangfire job payloads in the database until the jobs expire: see [Before You Ship](before-you-ship.md#email). |
 
-Full production checklist: [Before You Ship](before-you-ship.md).
+See the [assurance evidence and deployment gates](security-assurance.md) and [full production checklist](before-you-ship.md).
 
 ## Sign-in and Sessions
 
@@ -140,8 +140,9 @@ sequenceDiagram
 - Lockout is checked again when a challenge is redeemed. If failed attempts locked the account after the password step (an admin lock closes the challenge instead), any code gets the wrong-code answer and counts as a failed attempt. The code is never checked, so no recovery code is used up.
 - TOTP codes go to `/api/auth/two-factor/login`, recovery codes to `/api/auth/two-factor/login/recovery`.
 - Setup generates 10 single-use recovery codes.
-- Admins with `users.manage_2fa` can disable 2FA for a locked-out user; this revokes the user's sessions and emails them.
-- For an account with 2FA, sign in before [linking an external provider](#oauth-flow). Later sign-ins through that link rely on the provider’s authentication policy.
+- Administration requires `platform.users.manage_2fa` to disable another account’s second factor. The caller must outrank that account. The change revokes its sessions and sends an email notification.
+- For an account with 2FA or any platform role, sign in before [linking an external provider](#oauth-flow). Later sign-ins through that link rely on the provider’s authentication policy and skip NETrock’s local second factor.
+- Peer recovery, opening or revoking diagnostics, provisioning, issuing or withdrawing a first-owner offer, suspension, resumption and offering ownership to a member require a local sign-in less than 15 minutes old. A password alone qualifies when two-factor authentication is off. A grant holder can still exit diagnostics, and an owner can withdraw their own transfer offer, from an older valid session.
 
 ## External Login (OAuth)
 

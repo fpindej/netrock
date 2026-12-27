@@ -20,7 +20,7 @@ public class UpdateRoleRequest
     /// <summary>
     /// The new hierarchy rank, or <c>null</c> to keep the current rank. Only custom roles can be
     /// re-ranked; the new rank must be at least <c>0</c>, strictly below the caller's own rank and
-    /// below every platform role's rank.
+    /// below every built-in platform role's rank.
     /// </summary>
     public int? Rank { get; [UsedImplicitly] init; }
 }

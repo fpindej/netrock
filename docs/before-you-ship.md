@@ -6,7 +6,7 @@
 - Production config is environment variables on two containers: the API and the frontend. Set them however your platform supports it (env files, UI, secrets manager).
 - Supply the JWT signing key and OAuth encryption key from your deployment secret store. New projects leave both values empty in the base API configuration. The API validates both before database initialization.
 - Run [database preparation](#database-preparation) as the schema owner before deployment. The API uses a separate restricted login.
-- Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars.
+- Bootstrap the Superuser with `Seed__Users__0__*`, then remove those vars. Enroll every operator in two-factor authentication before opening access. Record enrollment, verify sign-in and keep recovery codes offline. Enrollment is optional in the application, so check it after recovery and role changes.
 - The API refuses to start with `AllowAllOrigins=true` outside Development.
 - Run one API instance: caches and rate limits are per process.
 - [Decide how to handle privacy and user data](#privacy-and-user-data) before launch.
@@ -217,6 +217,12 @@ Check the effective configuration of the running API before upgrading. Projects 
 
 ### OAuth Providers
 
+Before granting a platform role or workspace ownership, have the account holder review **Settings → Connected Accounts** and remove unneeded links. Require a successful local two-factor sign-in for each of these accounts. Verify enrollment again after recovery, an administrative 2FA reset or a role change. NETrock does not enforce that deployment policy.
+
+- An account with local 2FA or any platform role must sign in before connecting a new provider. Invited operators need their set-password link first. For other accounts, including workspace owners without those protections, verified email on both sides can create a link.
+- Existing links survive promotion and 2FA enrollment. Provider sign-in skips the local second factor. Verify email, MFA and recovery policies at each provider before enabling it. Leave it disabled if you cannot enforce the required assurance.
+- Keep a tested local sign-in for peer recovery, opening or revoking diagnostics, provisioning, first-owner nominations and withdrawals, suspension, resumption and ownership transfer offers. These operations require a local sign-in less than 15 minutes old. Test a second operator’s recovery path.
+
 After the first deploy, sign in as the Superuser and configure OAuth providers in the admin UI's Platform section, using a client ID and secret from each provider's developer console. Enable, disable, test and update them without redeploying. Before disabling a provider, the UI says how many users have no other sign-in method; they can still set a password through the reset link.
 
 <details>
@@ -269,6 +275,10 @@ Your team is responsible for the privacy notice, legal basis for processing and 
 | Account row in `auth.Users` (name, email, phone, bio, password hash, creation time, pending invitation time) | Deleted |
 | Role assignments, linked OAuth logins, 2FA secret, refresh and email tokens in the `auth` schema | Deleted with the account row |
 | Workspace memberships and their workspace role assignments | Deleted in the same transaction. Other members and workspaces are unchanged |
+| Saved assistant history, including encrypted exchanges | Membership history is deleted with the membership. Account history is deleted with the account. This has no effect on provider copies |
+| Personal assistant credentials and usage | Personal keys and account-specific counters are deleted. Workspace and deployment totals remain. Revoke the key at the provider separately |
+| Workspace invitations | Deleting the recipient clears the account binding. The entered address can remain after expiry. Schedule [owner cleanup](expired-invitation-cleanup.md) and repeat it after a restore. Reissue replaces the row. Deleting the issuing membership or referenced role can also remove it |
+| Workspace and platform receipts | Historical actions can retain identifiers. Apply a separate audit retention policy |
 | Avatar in file storage (`avatars/{userId}.webp`) | A failed deletion leaves the file behind. Check the logs and retry cleanup |
 | Audit events in `audit.AuditEvents` (user ids, actions, times, metadata) | Kept, and no job removes them. Metadata can include the free-text reason an admin gave for disabling 2FA. The API no longer returns the deleted user's trail, but platform operators still see their events in the audit log (`audit.view`) by user id |
 | Email jobs in the `hangfire` schema, sent ones included (address and content) | Kept until the job expires or is deleted ([Email](#email)) |
@@ -330,6 +340,8 @@ The containers serve plain HTTP. Terminate TLS in a reverse proxy (nginx, Caddy,
 ### Logging
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your OpenTelemetry collector (Grafana, Datadog, ...). Locally, logs show in the Aspire Dashboard.
+
+Before enabling export, inspect synthetic traces and log events at the collector. The application includes formatted messages and scopes. A request log that omits its query cannot guarantee that spans, proxies or third-party sinks do the same. Disable request and response body capture. Check headers, callbacks, exception details, search text, emailed links, assistant questions and provider replies. Restrict collector access and set a deletion schedule. Treat account and membership IDs as linkable data.
 
 ### Rate Limits
 

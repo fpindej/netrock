@@ -39,6 +39,13 @@ Use these Claude Code skills; run each as a slash command. For a full feature, c
 
 Other skills: `/verify` runs the checks for the stacks that changed, `/polish-ui` builds or polishes a UI surface with real-browser verification, `/create-pr` opens a PR, `/review-pr` reviews one. Type `/` to list them all (19, plus the template-only `/init-verify`). Conventions load from the path-scoped rules in [`.claude/rules/`](../.claude/rules/); see [`.claude/README.md`](../.claude/README.md) for agents and hooks. Where code lives: [Architecture](architecture.md).
 
+### Reviewing a new data path
+
+1. Name the data owner and declare the request scope. Follow [workspace boundaries](tenant-boundaries.md) for admission, composite keys, transaction-local context and live checks. A successful account lookup or a profile cache hit cannot authorize a workspace action.
+2. Keep scope binding inside reviewed service boundaries. For a new workspace table, register the table, installer and exact runtime verifier together. Test missing and changed policies using a disposable database. Prove what happens to related records during deletion, restore and rejoin.
+3. Exercise two workspaces with the same labels, two accounts in one workspace and an operator without membership. Verify refusal leaves no unauthorized data, side effects, stale UI selection, message dispatch or quota charge. After a successful reservation, failed provider calls still consume quota.
+4. For retries, workers, downloads and exports, identify the authority at execution time. Check cancellation, replay and scope reuse on a pooled connection. Document what crosses into files, logs, traces and external services. Use synthetic data for every example.
+
 ## Design reference
 
 [docs/design/SPEC.md](design/SPEC.md) is the approved visual reference for every page: canvas, cards, page titles, sidebar, Home and the assistant. [workspace-study.html](design/workspace-study.html) is the study it describes, rendered in the four `study-*.png` images next to it with sample data only. Build new pages from the shared pieces that carry it (`PageHeader`, `ui/card`, `ui/button`, the semantic tokens in `themes.css`) and compare your screenshots with the study at 1440 before you call a page done.

@@ -5,7 +5,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// Serialized by name. The reasons are checked in declaration order and the first one that
 /// applies is reported, matching the order the role authority rule checks them.
 /// <see cref="RolesManageNotHeld"/> is reported only when every rule check passes, although the
-/// mutation endpoints refuse a caller without <c>roles.manage</c> before the rule runs.
+/// mutation endpoints refuse a caller without <c>platform.roles.manage</c> before the rule runs.
 /// <para>
 /// Open set: a later version may add values. Every property that carries this enum documents that
 /// a client must treat a value it does not know as locked.
@@ -23,7 +23,7 @@ public enum RoleLockReason
     PermissionsNotHeld,
 
     /// <summary>
-    /// The caller passes the role authority rule but does not hold the <c>roles.manage</c>
+    /// The caller passes the role authority rule but does not hold the <c>platform.roles.manage</c>
     /// permission that every role mutation endpoint requires.
     /// </summary>
     RolesManageNotHeld

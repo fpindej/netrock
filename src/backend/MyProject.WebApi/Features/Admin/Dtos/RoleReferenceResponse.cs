@@ -3,8 +3,7 @@ using JetBrains.Annotations;
 namespace MyProject.WebApi.Features.Admin.Dtos;
 
 /// <summary>
-/// A reference to a role by id, with its display name. Match roles by id: names can repeat across
-/// tenants in a later multi-tenant version.
+/// A platform role reference. Match by ID because different scopes can use the same name.
 /// </summary>
 public class RoleReferenceResponse
 {

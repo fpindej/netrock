@@ -20,7 +20,7 @@ public interface IAdminService
     /// <param name="pageNumber">The page number (1-based).</param>
     /// <param name="pageSize">The number of items per page.</param>
     /// <param name="canViewPii">
-    /// Whether the caller may see PII (<c>users.view_pii</c>). When false, the search matches only
+    /// Whether the caller may see PII (<c>platform.users.view_pii</c>). When false, the search matches only
     /// first and last name and the default order follows names, so neither the result count nor the
     /// order reveals a user's email.
     /// </param>
@@ -51,7 +51,7 @@ public interface IAdminService
     /// roles the user holds (each with whether the caller may remove it and why not) and the roles
     /// the caller may assign (each with whether and why not). Computed by the same rules
     /// <see cref="AssignRoleAsync"/> and <see cref="RemoveRoleAsync"/> enforce, over the caller's
-    /// and the user's authority in the current tenant scope.
+    /// and the user's authority in the platform scope.
     /// </summary>
     /// <param name="callerUserId">The ID of the user viewing the assignment.</param>
     /// <param name="userId">The target user ID.</param>
@@ -115,7 +115,7 @@ public interface IAdminService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Locks another account. Each attempt verifies the caller holds <c>users.manage</c>
+    /// Locks another account. Each attempt verifies the caller holds <c>platform.users.manage</c>
     /// and outranks the target. Lockout, session revocation and the audit record commit
     /// together. The account holder receives an email after commit.
     /// </summary>
@@ -127,7 +127,7 @@ public interface IAdminService
 
     /// <summary>
     /// Unlocks a non-operator account and clears failed attempts in the same transaction as the audit.
-    /// The caller must hold users.manage and outrank the target. Previous sessions remain revoked.
+    /// The caller must hold platform.users.manage and outrank the target. Previous sessions remain revoked.
     /// </summary>
     /// <param name="callerUserId">The ID of the admin performing the action.</param>
     /// <param name="userId">The target user ID.</param>

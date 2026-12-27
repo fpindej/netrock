@@ -12,16 +12,16 @@ public class ListUsersRequest : PaginatedRequest
 {
     /// <summary>
     /// Optional search term to filter users by first or last name. It also matches the email only
-    /// when the caller has the users.view_pii permission.
+    /// when the caller has the platform.users.view_pii permission.
     /// </summary>
-    [Description("Optional search term to filter users by first or last name. It also matches the email only when the caller has the users.view_pii permission.")]
+    [Description("Optional search term to filter users by first or last name. It also matches the email only when the caller has the platform.users.view_pii permission.")]
     public string? Search { get; [UsedImplicitly] set; }
 
     /// <summary>
     /// Newest lists the newest accounts first, with accounts of unknown creation time last. Without it,
-    /// users are ordered by email, or by name when the caller lacks the users.view_pii permission.
+    /// users are ordered by email, or by name when the caller lacks the platform.users.view_pii permission.
     /// </summary>
-    [Description("Newest lists the newest accounts first, with accounts of unknown creation time last. Without it, users are ordered by email, or by name when the caller lacks the users.view_pii permission.")]
+    [Description("Newest lists the newest accounts first, with accounts of unknown creation time last. Without it, users are ordered by email, or by name when the caller lacks the platform.users.view_pii permission.")]
     public AdminUserSort? Sort { get; [UsedImplicitly] set; }
 
     /// <summary>

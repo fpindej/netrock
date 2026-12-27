@@ -18,7 +18,7 @@ namespace MyProject.Application.Features.Admin.Dtos;
 /// <param name="MissingPermissions">
 /// The permissions the role grants that the caller does not hold, without the wildcard. Empty unless
 /// <paramref name="LockReason"/> is <see cref="RoleAssignmentLockReason.PermissionsNotHeld"/> and the
-/// caller holds <c>roles.view</c>; empty with that reason otherwise, or when the role grants all
+/// caller holds <c>platform.roles.view</c>; empty with that reason otherwise, or when the role grants all
 /// permissions.
 /// </param>
 public record AssignableRoleOutput(
