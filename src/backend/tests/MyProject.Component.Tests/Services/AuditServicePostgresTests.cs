@@ -42,17 +42,23 @@ public class AuditServicePostgresTests
         await using var context = database.CreateContext();
         var sut = new AuditService(context, new FakeTimeProvider(Start), Substitute.For<ILogger<AuditService>>());
         var actor = Guid.NewGuid();
-        foreach (var action in new[] { AuditActions.AdminSuspendWorkspace, AuditActions.AdminResumeWorkspace })
+        var actions = new[]
+        {
+            AuditActions.AdminSuspendWorkspace, AuditActions.AdminResumeWorkspace,
+            AuditActions.AdminStartWorkspaceSupport, AuditActions.AdminExitWorkspaceSupport,
+            AuditActions.AdminRevokeWorkspaceSupport, AuditActions.ExpireWorkspaceSupport
+        };
+        foreach (var action in actions)
         {
             await sut.LogAsync(action, actor, metadata: """{"tenantId":"private"}""");
         }
 
-        Assert.Equal(2, await context.AuditEvents.CountAsync(e => e.Metadata != null));
+        Assert.Equal(actions.Length, await context.AuditEvents.CountAsync(e => e.Metadata != null));
         var personal = await sut.GetUserAuditEventsAsync(actor, 1, 10);
         var platform = await sut.ListAuditEventsAsync(new AuditEventFilterInput { ActorUserId = actor });
         foreach (var page in new[] { personal, platform })
         {
-            Assert.Equal(2, page.Events.Count);
+            Assert.Equal(actions.Length, page.Events.Count);
             Assert.All(page.Events, e => Assert.Null(e.Metadata));
         }
     }

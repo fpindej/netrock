@@ -35,7 +35,11 @@ internal class AuditService(
             || e.Action == AuditActions.AdminIssueWorkspaceOwnerOffer
             || e.Action == AuditActions.AdminCancelWorkspaceOwnerOffer
             || e.Action == AuditActions.AdminSuspendWorkspace
-            || e.Action == AuditActions.AdminResumeWorkspace ? null : e.Metadata,
+            || e.Action == AuditActions.AdminResumeWorkspace
+            || e.Action == AuditActions.AdminStartWorkspaceSupport
+            || e.Action == AuditActions.AdminExitWorkspaceSupport
+            || e.Action == AuditActions.AdminRevokeWorkspaceSupport
+            || e.Action == AuditActions.ExpireWorkspaceSupport ? null : e.Metadata,
         e.CreatedAt);
 
     /// <inheritdoc />

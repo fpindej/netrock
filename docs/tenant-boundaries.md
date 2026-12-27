@@ -72,7 +72,13 @@ Keep tenant roles outside the global Identity role store. Global normalized-name
 
 Ownership is a protected membership attribute. Only owners may transfer ownership or change another owner. Owners control workspace governance, including role administration. They have no automatic platform privileges or access to private member content. Keep at least one active, recoverable owner. Serialize concurrent transfers, suspension and account deletion. The last platform operator guard remains independent.
 
-Operators must explicitly elevate into one workspace with a reason, session binding, bounded permissions and expiry. Require durable audit before access, display the target and expiry, and support exit and revocation. Keep the operator's identity. Owner recovery is an explicit, audited operation with a verified replacement. Ordinary best-effort audit logging is insufficient for elevation.
+## Operator diagnostics
+
+A verified operator who signed in less than 15 minutes ago can start one support grant for an active or suspended workspace. Choose a fixed reason. The grant belongs to the original operator and session. It expires after 15 minutes, cannot be extended, and never creates a membership. A pending workspace has no diagnostics. Owner recovery remains a separate decision.
+
+The diagnostic query runs in a read-only transaction. It rechecks the operator, session, installation mode, grant and deadline, then binds only `app.support_grant`. PostgreSQL also checks the deadline at statement start. The service returns the workspace name, lifecycle state and aggregate member and owner counts, including the number of recoverable owners. The query must project counts in SQL. The support policies allow the underlying membership rows for this calculation, so the scoped context must never be exposed as a general reporting interface.
+
+Starting, exiting, revoking and reconciling an expired grant each commit with a permanent audit receipt. Exit remains available to the holder after loss of operator status. A different verified operator can revoke a grant following a recent sign-in. Expiration takes effect independently of cleanup. Startup and the next grant request reconcile outstanding expiry receipts. The general activity feed omits support metadata.
 
 ## Recovering a locked account
 

@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
+using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Audit.Models;
 using MyProject.Infrastructure.Features.Authentication.Extensions;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -40,6 +41,13 @@ public static class ApplicationBuilderExtensions
         var log = services.GetRequiredService<ILogger>().ForContext(typeof(ApplicationBuilderExtensions));
         var jobs = services.GetRequiredService<IOptions<JobSchedulingOptions>>().Value;
         await RuntimeDatabaseVerifier.VerifyAsync(db, jobs.Enabled, CancellationToken.None);
+
+        // The deadline denies access independently of scheduling. Reconcile expired audit records
+        // after database verification, including installations where recurring jobs are disabled.
+        if (db.Database.IsNpgsql())
+        {
+            await services.GetRequiredService<IWorkspaceSupportGrants>().CloseExpiredAsync();
+        }
 
         await SeedRolesAsync(
             services.GetRequiredService<RoleManager<ApplicationRole>>(),
