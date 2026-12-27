@@ -31,16 +31,16 @@ internal sealed class ProjectDocumentTransformer : IOpenApiDocumentTransformer
 
                                     ## Cookie Authentication (Web Clients)
                                     1. Call `POST /api/auth/login?useCookies=true` with your credentials
-                                    2. The response sets `__Secure-ACCESS-TOKEN` and `__Secure-REFRESH-TOKEN` as HttpOnly cookies
+                                    2. The response sets `__Secure-ACCESS-TOKEN` and `__Secure-REFRESH-TOKEN` as HttpOnly cookies; the body's token fields are empty
                                     3. Subsequent requests automatically include these cookies (ensure `withCredentials` is enabled)
-                                    4. Token refresh happens automatically via cookies
+                                    4. Call `POST /api/auth/refresh` with no body token: the refresh token cookie is used and the new tokens are set only as cookies
 
                                     ### Remember Me
                                     Set `rememberMe: true` in the login request body to persist cookies across browser restarts.
                                     When `false` (default), session cookies are used and expire when the browser closes.
 
-                                    Both methods work simultaneously - tokens are always returned in the response body.
-                                    Cookies are only set when `?useCookies=true` is passed.
+                                    Each response uses one channel: tokens are returned in the response body without `?useCookies=true`,
+                                    and only as HttpOnly cookies with it. A refresh token read from the cookie always uses the cookie channel.
                                     """;
 
         // Add security scheme for Bearer token authentication (mobile/API clients)

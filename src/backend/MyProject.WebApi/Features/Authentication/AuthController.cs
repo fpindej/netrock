@@ -27,11 +27,12 @@ public class AuthController(
     /// Authenticates a user and returns JWT tokens or a 2FA challenge.
     /// </summary>
     /// <remarks>
-    /// Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled. The tokens
-    /// are returned in the response body and, when useCookies is true, also set as HttpOnly cookies, except
-    /// on a 2FA challenge (see the 200 response).
+    /// Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled. Without
+    /// useCookies the tokens are returned in the response body. With useCookies=true they are set only as
+    /// HttpOnly cookies and the body carries empty token strings, so page script never sees them. A 2FA
+    /// challenge sets no cookies either way (see the 200 response).
     /// </remarks>
-    /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. If the account has two-factor authentication enabled, requiresTwoFactor is true instead, accessToken and refreshToken are empty strings, challengeToken carries the token for POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery, and no authentication cookies are set</response>
+    /// <response code="200">Signed in: without useCookies the body carries the access and refresh tokens; with useCookies=true they are set only as HttpOnly cookies and accessToken and refreshToken are empty strings. If the account has two-factor authentication enabled, requiresTwoFactor is true instead, accessToken and refreshToken are empty strings, challengeToken carries the token for POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery, and no authentication cookies are set</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the username or password is wrong, the account is locked out, or it changed while signing in (auth_login_invalid_credentials). A locked account gets the same response whether the password is right or wrong, and repeated failures lock it temporarily and email its owner</response>
     [RequestScope(RequestScopeKind.Public)]
@@ -52,17 +53,20 @@ public class AuthController(
             return ProblemFactory.Create(result.Error, result.ErrorType);
         }
 
-        return Ok(result.Value.ToResponse());
+        return Ok(result.Value.ToResponse(useCookies));
     }
 
     /// <summary>
     /// Refreshes the authentication tokens using a refresh token.
     /// </summary>
     /// <remarks>
-    /// For web clients, the refresh token is read from cookies. For mobile/API clients, pass it in the
-    /// request body. When useCookies is true, new tokens are also set as HttpOnly cookies.
+    /// Mobile and API clients pass the refresh token in the request body, which takes precedence over the cookie.
+    /// Without a body token the refresh token cookie is used, and the request is handled in cookie mode whatever
+    /// useCookies says. In cookie mode (useCookies=true or a cookie-sourced token) the new tokens are set only as
+    /// HttpOnly cookies, the body carries empty token strings, and a failed refresh clears the authentication
+    /// cookies.
     /// </remarks>
-    /// <response code="200">Returns a new access and refresh token pair, also set as HttpOnly cookies when useCookies is true; the presented refresh token is used up, but presenting it again within the short reuse grace period (a concurrent refresh, such as from two tabs) also returns a new pair</response>
+    /// <response code="200">Returns a new access and refresh token pair: in the body for a body token without useCookies, otherwise only as HttpOnly cookies with empty token strings in the body. The presented refresh token is used up, but presenting it again within the short reuse grace period (a concurrent refresh, such as from two tabs) also returns a new pair</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If no refresh token was sent in the body or the cookie (auth_token_missing), the refresh token is unknown (auth_token_not_found), revoked (auth_token_invalidated) or expired (auth_token_expired), a used refresh token was presented again after the reuse grace period or too many times within it, which revokes every session of the user (auth_token_reused), or its user no longer exists (auth_token_user_not_found)</response>
     [RequestScope(RequestScopeKind.Public)]
@@ -77,9 +81,13 @@ public class AuthController(
         CancellationToken cancellationToken = default)
     {
         var refreshToken = request?.RefreshToken;
-        if (string.IsNullOrEmpty(refreshToken))
+        if (string.IsNullOrEmpty(refreshToken)
+            && Request.Cookies.TryGetValue(CookieNames.RefreshToken, out var cookieToken))
         {
-            Request.Cookies.TryGetValue(CookieNames.RefreshToken, out refreshToken);
+            // A token that came from the HttpOnly cookie must go back the same way: never echo the rotated
+            // pair into a script-readable body, and clear the cookies when the refresh fails.
+            refreshToken = cookieToken;
+            useCookies = true;
         }
 
         if (string.IsNullOrEmpty(refreshToken))
@@ -94,7 +102,7 @@ public class AuthController(
             return ProblemFactory.Create(result.Error, result.ErrorType);
         }
 
-        return Ok(result.Value.ToResponse());
+        return Ok(result.Value.ToResponse(useCookies));
     }
 
     /// <summary>

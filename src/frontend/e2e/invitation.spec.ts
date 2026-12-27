@@ -7,7 +7,6 @@ import { expect, test } from './support/test.ts';
 test('an invited user sets a password from the email and signs in', async ({
 	page: adminPage,
 	browser,
-	request,
 	accounts
 }) => {
 	const invited = accounts.newCredentials();
@@ -22,7 +21,7 @@ test('an invited user sets a password from the email and signs in', async ({
 	await dialog.getByRole('button', { name: 'Invite User' }).click();
 	await expect(dialog).toBeHidden();
 
-	const link = await getInvitationLink(request, invited.email);
+	const link = await getInvitationLink(invited.email);
 	expect(new URL(link).searchParams.has('invited')).toBe(true);
 
 	// The invited person's own browser. Signing the superuser out instead would end every session of

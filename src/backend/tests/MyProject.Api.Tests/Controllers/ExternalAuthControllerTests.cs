@@ -177,6 +177,30 @@ public class ExternalAuthControllerTests : IClassFixture<CustomWebApplicationFac
         Assert.False(body.IsLinkOnly);
     }
 
+    [Fact]
+    public async Task ExternalCallback_WithUseCookies_ReturnsNullTokens()
+    {
+        _factory.ExternalAuthService.HandleCallbackAsync(
+                Arg.Any<ExternalCallbackInput>(), true, Arg.Any<CancellationToken>())
+            .Returns(Result<ExternalCallbackOutput>.Success(
+                new ExternalCallbackOutput(
+                    new AuthenticationOutput("access-token", "refresh-token"),
+                    IsNewUser: true, Provider: "Google", IsLinkOnly: false)));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/external/callback?useCookies=true",
+                JsonContent.Create(new { Code = "auth-code", State = "state-token" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<ExternalCallbackContract>();
+        Assert.NotNull(body);
+        Assert.Null(body.AccessToken);
+        Assert.Null(body.RefreshToken);
+        Assert.True(body.IsNewUser);
+        Assert.Equal("Google", body.Provider);
+        Assert.False(body.IsLinkOnly);
+    }
+
     [Theory]
     [InlineData("", false)]
     [InlineData("?useCookies=true", true)]

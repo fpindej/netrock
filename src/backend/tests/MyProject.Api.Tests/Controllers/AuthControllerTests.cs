@@ -1,10 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 using MyProject.Api.Tests.Contracts;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Application.Cookies.Constants;
 using MyProject.Application.Features.Authentication.Dtos;
+using MyProject.Infrastructure.Features.Authentication.Services;
 using MyProject.Shared;
+using IAuthenticationService = MyProject.Application.Features.Authentication.IAuthenticationService;
 
 namespace MyProject.Api.Tests.Controllers;
 
@@ -50,6 +55,29 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.NotNull(body);
         Assert.NotEmpty(body.AccessToken);
         Assert.NotEmpty(body.RefreshToken);
+    }
+
+    [Fact]
+    public async Task Login_WithUseCookies_ReturnsEmptyTokens()
+    {
+        _factory.AuthenticationService.Login(
+                Arg.Any<string>(), Arg.Any<string>(), true, Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<LoginOutput>.Success(new LoginOutput(
+                Tokens: new AuthenticationOutput("access", "refresh"),
+                ChallengeToken: null,
+                RequiresTwoFactor: false)));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/login?useCookies=true",
+                JsonContent.Create(new { Username = "test@example.com", Password = "Password1!" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
+        Assert.NotNull(body);
+        Assert.Empty(body.AccessToken);
+        Assert.Empty(body.RefreshToken);
+        Assert.False(body.RequiresTwoFactor);
+        Assert.Null(body.ChallengeToken);
     }
 
     [Fact]
@@ -183,9 +211,9 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
-    public async Task Refresh_CookieFallback_Returns200()
+    public async Task Refresh_CookieFallback_UsesCookieModeAndReturnsEmptyTokens()
     {
-        _factory.AuthenticationService.RefreshTokenAsync("cookie-token", false, Arg.Any<CancellationToken>())
+        _factory.AuthenticationService.RefreshTokenAsync("cookie-token", true, Arg.Any<CancellationToken>())
             .Returns(Result<AuthenticationOutput>.Success(new AuthenticationOutput("new-access", "new-refresh")));
 
         var request = Post("/api/auth/refresh", JsonContent.Create(new { }));
@@ -196,8 +224,59 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
         Assert.NotNull(body);
-        Assert.NotEmpty(body.AccessToken);
-        Assert.NotEmpty(body.RefreshToken);
+        Assert.Empty(body.AccessToken);
+        Assert.Empty(body.RefreshToken);
+        Assert.False(body.RequiresTwoFactor);
+        Assert.Null(body.ChallengeToken);
+        await _factory.AuthenticationService.Received(1)
+            .RefreshTokenAsync("cookie-token", true, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("/api/auth/refresh")]
+    [InlineData("/api/auth/refresh?useCookies=false")]
+    public async Task Refresh_UnknownCookie_ClearsBothCookies(string url)
+    {
+        // Use the real session service and cookie writer with the factory's empty database.
+        await using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IAuthenticationService, AuthenticationService>()));
+        using var client = host.CreateClient();
+        using var request = Post(url, JsonContent.Create(new { }));
+        request.Headers.Add("Cookie", $"{CookieNames.RefreshToken}=unknown-token");
+
+        using var response = await client.SendAsync(request);
+
+        await ProblemDetailsAssert.MatchesAsync(response, 401, ErrorMessages.Auth.TokenNotFound);
+        var cookies = response.Headers.GetValues(HeaderNames.SetCookie).Select(value => SetCookieHeaderValue.Parse(value)).ToList();
+        foreach (var name in new[] { CookieNames.AccessToken, CookieNames.RefreshToken })
+        {
+            var cookie = Assert.Single(cookies, c => c.Name == name);
+            Assert.True(cookie.Secure && cookie.HttpOnly);
+            Assert.True(cookie.Expires <= DateTimeOffset.UnixEpoch);
+            Assert.Equal(string.Empty, cookie.Value.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task Refresh_BodyTokenWithCookie_BodyTakesPrecedenceAndReturnsTokens()
+    {
+        _factory.AuthenticationService.RefreshTokenAsync("body-token", false, Arg.Any<CancellationToken>())
+            .Returns(Result<AuthenticationOutput>.Success(new AuthenticationOutput("new-access", "new-refresh")));
+
+        var request = Post("/api/auth/refresh", JsonContent.Create(new { RefreshToken = "body-token" }));
+        request.Headers.Add("Cookie", $"{CookieNames.RefreshToken}=cookie-token");
+
+        var response = await _client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
+        Assert.NotNull(body);
+        Assert.Equal("new-access", body.AccessToken);
+        Assert.Equal("new-refresh", body.RefreshToken);
+        await _factory.AuthenticationService.Received(1)
+            .RefreshTokenAsync("body-token", false, Arg.Any<CancellationToken>());
+        await _factory.AuthenticationService.DidNotReceive()
+            .RefreshTokenAsync("cookie-token", Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -211,7 +290,7 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
-    public async Task Refresh_WithUseCookies_PassesFlagToService()
+    public async Task Refresh_WithUseCookies_PassesFlagToServiceAndReturnsEmptyTokens()
     {
         _factory.AuthenticationService.RefreshTokenAsync("valid-token", true, Arg.Any<CancellationToken>())
             .Returns(Result<AuthenticationOutput>.Success(new AuthenticationOutput("new-access", "new-refresh")));
@@ -222,8 +301,8 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
         Assert.NotNull(body);
-        Assert.NotEmpty(body.AccessToken);
-        Assert.NotEmpty(body.RefreshToken);
+        Assert.Empty(body.AccessToken);
+        Assert.Empty(body.RefreshToken);
         await _factory.AuthenticationService.Received(1)
             .RefreshTokenAsync("valid-token", true, Arg.Any<CancellationToken>());
     }
@@ -243,9 +322,9 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
     }
 
     [Fact]
-    public async Task Refresh_NullBody_WithCookie_Returns200()
+    public async Task Refresh_NullBody_WithCookie_UsesCookieModeAndReturnsEmptyTokens()
     {
-        _factory.AuthenticationService.RefreshTokenAsync("cookie-token", false, Arg.Any<CancellationToken>())
+        _factory.AuthenticationService.RefreshTokenAsync("cookie-token", true, Arg.Any<CancellationToken>())
             .Returns(Result<AuthenticationOutput>.Success(new AuthenticationOutput("a", "r")));
 
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
@@ -256,8 +335,8 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
         Assert.NotNull(body);
-        Assert.NotEmpty(body.AccessToken);
-        Assert.NotEmpty(body.RefreshToken);
+        Assert.Empty(body.AccessToken);
+        Assert.Empty(body.RefreshToken);
     }
 
     #endregion
@@ -592,6 +671,29 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.Empty(body.RefreshToken);
     }
 
+    [Fact]
+    public async Task Login_TwoFactorRequiredWithUseCookies_ReturnsChallengeToken()
+    {
+        _factory.AuthenticationService.Login(
+                Arg.Any<string>(), Arg.Any<string>(), true, Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Result<LoginOutput>.Success(new LoginOutput(
+                Tokens: null,
+                ChallengeToken: "challenge-token-123",
+                RequiresTwoFactor: true)));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/login?useCookies=true",
+                JsonContent.Create(new { Username = "test@example.com", Password = "Password1!" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
+        Assert.NotNull(body);
+        Assert.True(body.RequiresTwoFactor);
+        Assert.Equal("challenge-token-123", body.ChallengeToken);
+        Assert.Empty(body.AccessToken);
+        Assert.Empty(body.RefreshToken);
+    }
+
     #endregion
 
     #region TwoFactorLogin
@@ -611,6 +713,25 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.NotNull(body);
         Assert.NotEmpty(body.AccessToken);
         Assert.NotEmpty(body.RefreshToken);
+    }
+
+    [Fact]
+    public async Task TwoFactorLogin_WithUseCookies_ReturnsEmptyTokens()
+    {
+        _factory.AuthenticationService.CompleteTwoFactorLoginAsync(
+                "challenge-token", "123456", true, Arg.Any<CancellationToken>())
+            .Returns(Result<AuthenticationOutput>.Success(new AuthenticationOutput("access", "refresh")));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/login?useCookies=true",
+                JsonContent.Create(new { ChallengeToken = "challenge-token", Code = "123456" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
+        Assert.NotNull(body);
+        Assert.Empty(body.AccessToken);
+        Assert.Empty(body.RefreshToken);
+        Assert.False(body.RequiresTwoFactor);
     }
 
     [Fact]
@@ -679,6 +800,25 @@ public class AuthControllerTests : IClassFixture<CustomWebApplicationFactory>, I
         Assert.NotNull(body);
         Assert.NotEmpty(body.AccessToken);
         Assert.NotEmpty(body.RefreshToken);
+    }
+
+    [Fact]
+    public async Task TwoFactorRecoveryLogin_WithUseCookies_ReturnsEmptyTokens()
+    {
+        _factory.AuthenticationService.CompleteTwoFactorRecoveryLoginAsync(
+                "challenge-token", "RECOV-12345", true, Arg.Any<CancellationToken>())
+            .Returns(Result<AuthenticationOutput>.Success(new AuthenticationOutput("access", "refresh")));
+
+        var response = await _client.SendAsync(
+            Post("/api/auth/two-factor/login/recovery?useCookies=true",
+                JsonContent.Create(new { ChallengeToken = "challenge-token", RecoveryCode = "RECOV-12345" })));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<AuthTokensResponse>();
+        Assert.NotNull(body);
+        Assert.Empty(body.AccessToken);
+        Assert.Empty(body.RefreshToken);
+        Assert.False(body.RequiresTwoFactor);
     }
 
     [Fact]

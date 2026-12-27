@@ -22,7 +22,7 @@ public class TwoFactorController(
     /// <summary>
     /// Completes a two-factor login using a TOTP code from an authenticator app.
     /// </summary>
-    /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here</response>
+    /// <response code="200">Signed in: without useCookies the body carries the access and refresh tokens; with useCookies=true they are set only as HttpOnly cookies and accessToken and refreshToken are empty strings. requiresTwoFactor is always false here</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the code is wrong, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_invalid_code), or the user no longer exists (auth_user_not_found)</response>
     [RequestScope(RequestScopeKind.Public)]
@@ -44,13 +44,13 @@ public class TwoFactorController(
             return ProblemFactory.Create(result.Error, result.ErrorType);
         }
 
-        return Ok(result.Value.ToResponse());
+        return Ok(result.Value.ToResponse(useCookies));
     }
 
     /// <summary>
     /// Completes a two-factor login using a one-time recovery code.
     /// </summary>
-    /// <response code="200">Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here. The recovery code is used up</response>
+    /// <response code="200">Signed in: without useCookies the body carries the access and refresh tokens; with useCookies=true they are set only as HttpOnly cookies and accessToken and refreshToken are empty strings. requiresTwoFactor is always false here. The recovery code is used up</response>
     /// <response code="400">If validation fails (validation_failed)</response>
     /// <response code="401">If the challenge token is unknown, used, expired or revoked with the user's sessions (two_factor_challenge_not_found), the challenge has too many failed attempts and a new login is needed (two_factor_challenge_locked), the recovery code is wrong or already used, which counts as a failed attempt for the challenge and towards the account lockout (two_factor_recovery_code_invalid), or the user no longer exists (auth_user_not_found)</response>
     [RequestScope(RequestScopeKind.Public)]
@@ -72,7 +72,7 @@ public class TwoFactorController(
             return ProblemFactory.Create(result.Error, result.ErrorType);
         }
 
-        return Ok(result.Value.ToResponse());
+        return Ok(result.Value.ToResponse(useCookies));
     }
 
     /// <summary>

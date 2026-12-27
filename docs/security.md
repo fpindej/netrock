@@ -86,6 +86,8 @@ sequenceDiagram
     P-->>B: forward response
 ```
 
+- **Token delivery.** The web proxy requests `useCookies=true` on sign-in, two-factor and recovery completion, external sign-in and refresh. The API returns credentials only in HttpOnly cookies for that mode. The normal response keeps empty token strings and the external callback uses nullable token fields. A two-factor challenge still returns its challenge token.
+- **API clients.** To receive bearer credentials in JSON, call the API directly with cookie mode off and provide the refresh token in the request body on renewal. When the API reads a refresh token from a cookie, it always renews through cookies, even if the caller omits the flag. Clients that previously copied tokens out of cookie-mode responses must select one channel before upgrading.
 - **Cookies** are HttpOnly, Secure and `SameSite=None`, so production requires HTTPS.
 - **Lifetime.** By default, “Remember me” keeps the refresh token for seven days. Other sessions last 24 hours and their cookies clear when the browser closes. Refreshing never extends this deadline. The access token and its persistent cookie expire at the earlier of the session deadline and the configured access token expiry, rounded down to a whole second. Validation allows no clock skew.
 - **Final second.** If the rounded expiry would be at or before issuance, an otherwise valid refresh returns `auth_token_expired`. This includes a concurrent request eligible for a sibling token. The reuse rules below still apply outside the grace period or above the sibling limit.

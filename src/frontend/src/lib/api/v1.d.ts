@@ -517,9 +517,10 @@ export interface paths {
 		put?: never;
 		/**
 		 * Authenticates a user and returns JWT tokens or a 2FA challenge.
-		 * @description Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled. The tokens
-		 *     are returned in the response body and, when useCookies is true, also set as HttpOnly cookies, except
-		 *     on a 2FA challenge (see the 200 response).
+		 * @description Authenticates a user and returns JWT tokens, or a 2FA challenge if two-factor is enabled. Without
+		 *     useCookies the tokens are returned in the response body. With useCookies=true they are set only as
+		 *     HttpOnly cookies and the body carries empty token strings, so page script never sees them. A 2FA
+		 *     challenge sets no cookies either way (see the 200 response).
 		 */
 		post: operations['Auth_Login'];
 		delete?: never;
@@ -539,8 +540,11 @@ export interface paths {
 		put?: never;
 		/**
 		 * Refreshes the authentication tokens using a refresh token.
-		 * @description For web clients, the refresh token is read from cookies. For mobile/API clients, pass it in the
-		 *     request body. When useCookies is true, new tokens are also set as HttpOnly cookies.
+		 * @description Mobile and API clients pass the refresh token in the request body, which takes precedence over the cookie.
+		 *     Without a body token the refresh token cookie is used, and the request is handled in cookie mode whatever
+		 *     useCookies says. In cookie mode (useCookies=true or a cookie-sourced token) the new tokens are set only as
+		 *     HttpOnly cookies, the body carries empty token strings, and a failed refresh clears the authentication
+		 *     cookies.
 		 */
 		post: operations['Auth_Refresh'];
 		delete?: never;
@@ -2449,20 +2453,22 @@ export interface components {
 		};
 		/**
 		 * @description Response containing authentication tokens for API clients.
-		 *     Web clients that use cookies can ignore the tokens, which are also set in HttpOnly cookies,
-		 *     but must read requiresTwoFactor and challengeToken.
+		 *     In cookie mode the tokens are set only in HttpOnly cookies and both token fields are empty strings;
+		 *     web clients must still read requiresTwoFactor and challengeToken.
 		 */
 		AuthenticationResponse: {
 			/**
 			 * @description The JWT access token for Bearer authentication.
 			 *     Include this in the Authorization header as "Bearer {accessToken}" for subsequent API requests.
-			 *     An empty string when `requiresTwoFactor` is true.
+			 *     An empty string when `requiresTwoFactor` is true or in cookie mode, where the token is
+			 *     set only as an HttpOnly cookie.
 			 */
 			accessToken: string;
 			/**
 			 * @description The refresh token for obtaining new access tokens.
 			 *     Use this with the /api/auth/refresh endpoint when the access token expires.
-			 *     An empty string when `requiresTwoFactor` is true.
+			 *     An empty string when `requiresTwoFactor` is true or in cookie mode, where the token is
+			 *     set only as an HttpOnly cookie.
 			 */
 			refreshToken: string;
 			/**
@@ -2597,9 +2603,15 @@ export interface components {
 		};
 		/** @description Response from the external OAuth2 callback handler. */
 		ExternalCallbackResponse: {
-			/** @description The JWT access token, or null if this was a link-only operation. */
+			/**
+			 * @description The JWT access token, or null if this was a link-only operation or useCookies was true,
+			 *     where the token is set only as an HttpOnly cookie.
+			 */
 			accessToken?: null | string;
-			/** @description The refresh token, or null if this was a link-only operation. */
+			/**
+			 * @description The refresh token, or null if this was a link-only operation or useCookies was true,
+			 *     where the token is set only as an HttpOnly cookie.
+			 */
 			refreshToken?: null | string;
 			/** @description Whether a new user account was created during this flow. */
 			isNewUser: boolean;
@@ -6210,7 +6222,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. If the account has two-factor authentication enabled, requiresTwoFactor is true instead, accessToken and refreshToken are empty strings, challengeToken carries the token for POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery, and no authentication cookies are set */
+			/** @description Signed in: without useCookies the body carries the access and refresh tokens; with useCookies=true they are set only as HttpOnly cookies and accessToken and refreshToken are empty strings. If the account has two-factor authentication enabled, requiresTwoFactor is true instead, accessToken and refreshToken are empty strings, challengeToken carries the token for POST /api/auth/two-factor/login or /api/auth/two-factor/login/recovery, and no authentication cookies are set */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -6272,7 +6284,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Returns a new access and refresh token pair, also set as HttpOnly cookies when useCookies is true; the presented refresh token is used up, but presenting it again within the short reuse grace period (a concurrent refresh, such as from two tabs) also returns a new pair */
+			/** @description Returns a new access and refresh token pair: in the body for a body token without useCookies, otherwise only as HttpOnly cookies with empty token strings in the body. The presented refresh token is used up, but presenting it again within the short reuse grace period (a concurrent refresh, such as from two tabs) also returns a new pair */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -6615,7 +6627,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Signed in, signed up (isNewUser true) or linked. A sign-in or sign-up carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true. When the caller was signed in at the challenge, the provider is linked to their account instead (isLinkOnly true): accessToken and refreshToken are null and no authentication cookies are set */
+			/** @description Signed in, signed up (isNewUser true) or linked. Without useCookies a sign-in or sign-up carries the access and refresh tokens in the body; with useCookies=true they are set only as HttpOnly cookies and accessToken and refreshToken are null. When the caller was signed in at the challenge, the provider is linked to their account instead (isLinkOnly true): accessToken and refreshToken are null and no authentication cookies are set */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -6949,7 +6961,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here */
+			/** @description Signed in: without useCookies the body carries the access and refresh tokens; with useCookies=true they are set only as HttpOnly cookies and accessToken and refreshToken are empty strings. requiresTwoFactor is always false here */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -7011,7 +7023,7 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description Signed in: the body carries the access and refresh tokens, also set as HttpOnly cookies when useCookies is true; requiresTwoFactor is always false here. The recovery code is used up */
+			/** @description Signed in: without useCookies the body carries the access and refresh tokens; with useCookies=true they are set only as HttpOnly cookies and accessToken and refreshToken are empty strings. requiresTwoFactor is always false here. The recovery code is used up */
 			200: {
 				headers: {
 					[name: string]: unknown;

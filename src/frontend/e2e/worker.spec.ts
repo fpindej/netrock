@@ -1,4 +1,4 @@
-import { environment } from './support/environment.ts';
+import { signInOperator } from './support/accounts.ts';
 import { readJson } from './support/http.ts';
 import { expect, test } from './support/test.ts';
 
@@ -7,18 +7,15 @@ if (process.env.E2E_DISPOSABLE_WORKSPACE === '1') {
 	test('the restricted worker runs retention after an operator pauses and resumes it', async ({
 		request
 	}) => {
-		const { email, password } = environment.superuser;
-		const response = await request.post('/api/auth/login', { data: { username: email, password } });
-		const { accessToken } = await readJson<{ accessToken: string }>(response, 'operator sign-in');
-		const headers = { authorization: `Bearer ${accessToken}` };
+		await signInOperator(request);
 		const job = '/api/v1/admin/jobs/assistant-history-cleanup';
 		const status = async () =>
 			readJson<{
 				isPaused: boolean;
 				executionHistory: { jobId: string; status: string }[];
-			}>(await request.get(job, { headers }), 'read retention job');
+			}>(await request.get(job), 'read retention job');
 		const change = async (action: string) => {
-			const result = await request.post(`${job}/${action}`, { headers });
+			const result = await request.post(`${job}/${action}`);
 			expect(result.status(), action).toBe(204);
 		};
 
