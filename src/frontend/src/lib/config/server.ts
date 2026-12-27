@@ -5,13 +5,13 @@ import {
 	ALLOWED_ORIGINS
 } from '$app/env/private';
 
-/** The proxy appends its own path and query. Never echo configuration values in startup errors. */
+/** The proxy appends its own path and query. Never echo configuration values in configuration errors. */
 function apiBase(value: string | undefined) {
 	if (!value) return 'http://localhost:{INIT_API_PORT}';
 	const url = URL.parse(value);
 	if (
 		!url ||
-		!/^https?:\/\//i.test(value) ||
+		!/^https?:\/\//i.test(value.trimStart()) ||
 		url.username ||
 		url.password ||
 		value.includes('?') ||

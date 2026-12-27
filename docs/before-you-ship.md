@@ -91,7 +91,7 @@ The published manifest expects external storage. Before switching, preserve the 
 |---|---|
 | `storage-endpoint`, `storage-bucket` | API storage endpoint and bucket |
 | `storage-access-key`, `storage-secret-key` | API credentials supplied through your deployment secret store |
-| `api-url` | Frontend server's `API_URL`. Use the API's reachable origin without a trailing slash. |
+| `api-url` | Frontend server's `API_URL`. Use the trusted HTTP(S) base URL described above. The proxy trims trailing slashes. |
 
 If your provider requires a region, add `FileStorage__Region` to the API service environment in your deployment configuration or in the AppHost publish branch.
 

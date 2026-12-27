@@ -22,6 +22,7 @@ describe('proxy API base', () => {
 
 	it.each([
 		['http://api:8080', 'http://api:8080'],
+		[' HTTPS://EXAMPLE.test/service/ ', 'https://example.test/service'],
 		['https://example.test/gateway/', 'https://example.test/gateway'],
 		['http://[::1]:8000/', 'http://[::1]:8000']
 	])('keeps the proxy base for %s', async (value, expected) => {
