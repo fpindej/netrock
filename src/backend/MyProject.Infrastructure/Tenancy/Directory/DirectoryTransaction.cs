@@ -1,0 +1,73 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using MyProject.Infrastructure.Persistence;
+
+namespace MyProject.Infrastructure.Tenancy.Directory;
+
+/// <summary>
+/// Binds one directory scope for the lifetime of a PostgreSQL transaction. The database setting
+/// narrows row visibility. Callers must still authorize the operation and supply a trusted ID.
+/// Never replace an existing setting, including one left on a pooled connection.
+/// </summary>
+internal static class DirectoryTransaction
+{
+    private const string Account = "app.account_id";
+    private const string Workspace = "app.tenant_id";
+    private const string Transaction = "app.directory_transaction";
+
+    /// <summary>Bind the target of an authorized account deletion in its serializable transaction.</summary>
+    internal static Task BindDeletionAsync(MyProjectDbContext db, Guid accountId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != IsolationLevel.Serializable)
+        {
+            throw new InvalidOperationException("Account deletion requires a serializable transaction.");
+        }
+
+        return BindAsync(db, Account, accountId, ct);
+    }
+
+    /// <summary>Bind the workspace before checking membership in a new transaction.</summary>
+    internal static Task BindWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct) =>
+        BindAsync(db, Workspace, workspaceId, ct);
+
+    /// <summary>Check a caller-owned transaction without choosing or changing its scope.</summary>
+    internal static Task<bool> MatchesWorkspaceAsync(MyProjectDbContext db, Guid workspaceId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not { } transaction || workspaceId == Guid.Empty)
+        {
+            return Task.FromResult(false);
+        }
+
+        // A matching workspace alone could have been inherited from a previous pooled session.
+        return db.Database.SqlQuery<bool>($"""
+            SELECT COALESCE(current_setting({Workspace}, true) = {workspaceId.ToString("D")}
+                AND current_setting({Transaction}, true) = {transaction.TransactionId.ToString("D")}
+                AND NULLIF(current_setting({Account}, true), '') IS NULL, false) AS "Value"
+            """).SingleAsync(ct);
+    }
+
+    private static async Task BindAsync(MyProjectDbContext db, string setting, Guid id, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not { } transaction || id == Guid.Empty)
+        {
+            throw new InvalidOperationException("Directory scope requires a transaction and a nonempty ID.");
+        }
+
+        // PostgreSQL may retain an empty placeholder after SET LOCAL ends. Reject any nonempty value
+        // before setting either key, including a matching ID, so a session-level value cannot be reused.
+        var value = id.ToString("D");
+        var transactionId = transaction.TransactionId.ToString("D");
+        var bound = await db.Database.SqlQuery<bool>($"""
+            SELECT set_config({setting}, {value}, true) = {value}
+                AND set_config({Transaction}, {transactionId}, true) = {transactionId} AS "Value"
+            WHERE NULLIF(current_setting({Account}, true), '') IS NULL
+              AND NULLIF(current_setting({Workspace}, true), '') IS NULL
+              AND NULLIF(current_setting({Transaction}, true), '') IS NULL
+            """).SingleOrDefaultAsync(ct);
+        if (!bound)
+        {
+            throw new InvalidOperationException("The database connection already has a directory scope.");
+        }
+    }
+}

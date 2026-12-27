@@ -1,9 +1,14 @@
 using System.Data;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using MyProject.Application.Features.Audit;
 using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Features.Authentication.Models;
+using MyProject.Infrastructure.Identity.Services;
 using MyProject.Infrastructure.Persistence;
 using MyProject.Infrastructure.Tenancy.Directory;
 using MyProject.Shared;
@@ -138,10 +143,7 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
             Assert.Equal(new[] { 0, 0, 0, 0, 0 }, await CountsAsync(db));
             Assert.Null(await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_a)));
 
-            // The guard sees no memberships here. Even if it allows deletion, the account FK must stop it.
-            var guard = new AccountMembershipGuard(db);
-            var result = await guard.RemoveForAccountDeletionAsync(_member, OwnerError);
-            Assert.True(result.IsSuccess);
+            // Even when a writer skips the guard, an invisible membership still blocks account deletion.
             var failure = await Assert.ThrowsAsync<PostgresException>(() =>
                 db.Users.Where(u => u.Id == _member).ExecuteDeleteAsync());
             Assert.Equal(PostgresErrorCodes.RestrictViolation, failure.SqlState);
@@ -173,13 +175,8 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
             Assert.True(Assert.Single(own, m => m.TenantId == _a).IsOwner);
             Assert.Equal(new[] { 2, 2, 0, 0, 0 }, await CountsAsync(db));
 
-            // Pinned: account scope sees the membership and workspace but no grants, so the reader returns a
-            // roleless authority rather than null. Authority reads must run under tenant scope.
-            var authority = await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_a));
-            Assert.NotNull(authority);
-            Assert.True(authority.IsOwner);
-            Assert.Empty(authority.RoleIds);
-            Assert.False(authority.HasPermission(_a, _member, _membershipId, AppPermissions.Roles.View));
+            // Seeing an owner flag in an account listing never authorizes a workspace operation.
+            Assert.Null(await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_a)));
         }
 
         foreach (var sql in new[]
@@ -202,45 +199,149 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
         Assert.Equal(before, await CommittedAsync(database));
     }
 
-    [PostgresFact]
-    public async Task AccountGuard_SuspendedOwner_IsSeenAndRefusedWithoutChanges()
+    [PostgresTheory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AccountGuard_AlreadyScoped_RefusesBeforeRemovingAnyMembership(bool tenant, bool account)
     {
-        await using var database = await CreateSeededAsync(memberOwnsA: true, memberSuspendedInA: true);
-        var runtime = database.CreateRuntimeDataSource();
+        await using var database = await CreateSeededAsync(memberOwnsA: false);
         var before = await CommittedAsync(database);
+        await using var db = Runtime(database.CreateRuntimeDataSource());
+        await using var transaction = await BeginAsync(db, tenant ? _a : null, account ? _other : null);
 
-        await using (var db = Runtime(runtime))
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new AccountMembershipGuard(db).RemoveForAccountDeletionAsync(_member, OwnerError));
+        Assert.Contains("already has a directory scope", error.Message);
+        await transaction.CommitAsync();
+        Assert.Equal(before, await CommittedAsync(database));
+    }
+
+    [PostgresFact]
+    public async Task AccountGuard_RequiresSerializableTransaction_AndRollbackClearsScope()
+    {
+        await using var database = await CreateSeededAsync(memberOwnsA: false);
+        var before = await CommittedAsync(database);
+        await using var db = Runtime(database.CreateRuntimeDataSource(o => o.NoResetOnClose = true));
+        var guard = new AccountMembershipGuard(db);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => guard.RemoveForAccountDeletionAsync(_member, OwnerError));
+        await using (var weak = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted))
         {
-            await using var transaction = await BeginAsync(db, null, _member);
-            var result = await new AccountMembershipGuard(db).RemoveForAccountDeletionAsync(_member, OwnerError);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => guard.RemoveForAccountDeletionAsync(_member, OwnerError));
+            await weak.RollbackAsync();
+        }
 
-            Assert.True(result.IsFailure);
-            Assert.Equal(OwnerError, result.Error);
-            await transaction.CommitAsync();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            Assert.True((await guard.RemoveForAccountDeletionAsync(_member, OwnerError)).IsSuccess);
+            await transaction.RollbackAsync();
+            Assert.Equal(0, await db.Set<Workspace>().CountAsync());
         }
 
         Assert.Equal(before, await CommittedAsync(database));
     }
 
     [PostgresFact]
-    public async Task AccountGuard_NonOwner_RemovesOwnMembershipsAndCascadesInvisibleAssignments()
+    public async Task StandaloneAuthority_RetryRebindsAndCommitClearsScopeOnReusedConnection()
     {
-        await using var database = await CreateSeededAsync(memberOwnsA: false);
-        var runtime = database.CreateRuntimeDataSource();
-        var before = await CommittedAsync(database);
+        await using var database = await CreateSeededAsync(memberOwnsA: true);
+        var runtime = database.CreateRuntimeDataSource(o => o.NoResetOnClose = true);
+        var retry = new RetryFirstMembershipRead();
+        await using var db = RetryingRuntime(runtime, retry);
 
-        await using (var db = Runtime(runtime))
+        var first = await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_a));
+        Assert.NotNull(first);
+        Assert.True(first.IsOwner);
+        Assert.Equal(2, retry.Reads);
+        Assert.Equal(0, await db.Set<Workspace>().CountAsync());
+
+        var second = await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_b));
+        Assert.NotNull(second);
+        Assert.False(second.IsOwner);
+        Assert.Equal(_b, second.TenantId);
+        Assert.Equal(0, await db.Set<Workspace>().CountAsync());
+        Assert.Single(retry.Processes);
+    }
+
+    private sealed class RetryFirstMembershipRead : DbCommandInterceptor
+    {
+        public int Reads { get; private set; }
+        public HashSet<int> Processes { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
         {
-            await using var transaction = await BeginAsync(db, null, _member);
-            var result = await new AccountMembershipGuard(db).RemoveForAccountDeletionAsync(_member, OwnerError);
+            Processes.Add(Assert.IsType<NpgsqlConnection>(command.Connection).ProcessID);
+            if (command.CommandText.Contains("WorkspaceMemberships", StringComparison.Ordinal) && ++Reads == 1)
+            {
+                throw new PostgresException("Retry after scope binding", "ERROR", "ERROR", PostgresErrorCodes.SerializationFailure);
+            }
 
-            Assert.True(result.IsSuccess);
-            Assert.Equal(1, await db.Users.Where(u => u.Id == _member).ExecuteDeleteAsync());
-            await transaction.CommitAsync();
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [PostgresFact]
+    public async Task StandaloneAuthority_RejectsEvenAMatchingSessionSetting()
+    {
+        await using var database = await CreateSeededAsync(memberOwnsA: true);
+        var runtime = database.CreateRuntimeDataSource(o => o.NoResetOnClose = true);
+        await using var db = Runtime(runtime);
+        await db.Database.ExecuteSqlAsync($"SELECT set_config({TenantSetting}, {_a.ToString()}, false)");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_a)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_b)));
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        Assert.Null(await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_a)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            DirectoryTransaction.BindWorkspaceAsync(db, _a, CancellationToken.None));
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AccountDeletion_RetryRechecksSuspendedOwnershipAndCommitsOnlyForNonOwner(bool ownsA)
+    {
+        await using var database = await CreateSeededAsync(memberOwnsA: ownsA, memberSuspendedInA: true);
+        var before = await CommittedAsync(database);
+        var retry = new RetryFirstMembershipRead();
+        await using var db = RetryingRuntime(database.CreateRuntimeDataSource(o => o.NoResetOnClose = true), retry);
+        using var users = new ScriptedUserManager(db);
+        var target = await db.Users.SingleAsync(u => u.Id == _member);
+        var deletion = new AccountDeletion(db, users, new PlatformOperatorGuard(db), TimeProvider.System, NullLogger.Instance);
+        var checks = 0;
+
+        var result = await deletion.ExecuteAsync(target, _member, user =>
+        {
+            Assert.Equal(_member, user.Id);
+            checks++;
+            return Task.FromResult(Result.Success());
+        }, CancellationToken.None);
+
+        Assert.Equal(2, checks);
+        Assert.Equal(2, retry.Reads);
+        Assert.Equal(0, await db.Set<Workspace>().CountAsync());
+        Assert.Single(retry.Processes);
+        await using var verify = Admin(database);
+        if (ownsA)
+        {
+            Assert.Equal(ErrorMessages.User.WorkspaceOwnerCannotDelete, result.Error);
+            Assert.Equal(before, await CommittedAsync(database));
+            Assert.True(await verify.Users.AnyAsync(u => u.Id == _member));
+            Assert.Empty(await verify.AuditEvents.ToListAsync());
+            return;
         }
 
-        await using var verify = Admin(database);
+        Assert.True(result.IsSuccess);
         Assert.Equal(_other, await verify.Users.Select(u => u.Id).SingleAsync());
+        var receipt = await verify.AuditEvents.SingleAsync();
+        Assert.Equal(_member, receipt.UserId);
+        Assert.Equal(AuditActions.AccountDeletion, receipt.Action);
         // The cascade reaches assignments invisible to the account scope.
         var after = await CommittedAsync(database);
         Assert.Equal(before.Memberships.Where(m => m.UserId != _member), after.Memberships);
@@ -306,7 +407,8 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
             : (_b, _a, AppPermissions.Assistant.Use, AppPermissions.Roles.View);
 
         await using var db = Runtime(database.CreateRuntimeDataSource());
-        await using var transaction = await BeginAsync(db, tenant, null);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await DirectoryTransaction.BindWorkspaceAsync(db, tenant, CancellationToken.None);
 
         var authority = await db.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(tenant));
         Assert.NotNull(authority);
@@ -373,6 +475,11 @@ public sealed class WorkspaceDirectoryRowSecurityPostgresTests
     // The superuser connection bypasses row security, for seeding and for reading committed state.
     private static MyProjectDbContext Admin(PostgresRestrictedRoleDatabase database) =>
         new(new DbContextOptionsBuilder<MyProjectDbContext>().UseNpgsql(database.AdminConnectionString).Options);
+
+    private static MyProjectDbContext RetryingRuntime(NpgsqlDataSource runtime, RetryFirstMembershipRead retry) =>
+        new(new DbContextOptionsBuilder<MyProjectDbContext>()
+            .UseNpgsql(runtime, options => options.EnableRetryOnFailure())
+            .AddInterceptors(retry).Options);
 
     // No retrying execution strategy, which would refuse the user-initiated transaction.
     private static MyProjectDbContext Runtime(NpgsqlDataSource runtime) =>

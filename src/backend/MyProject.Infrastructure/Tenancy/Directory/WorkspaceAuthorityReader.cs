@@ -29,40 +29,67 @@ internal static class WorkspaceAuthorityReader
                 return null;
             }
 
-            var member = await db.Set<WorkspaceMembership>()
-                .AsSingleQuery()
-                .Where(m => m.TenantId == tenantId && m.UserId == userId && !m.IsSuspended)
-                .Where(m => db.Set<Workspace>().Any(w => w.Id == m.TenantId && w.Status == WorkspaceStatus.Active))
-                .Select(m => new
-                {
-                    m.Id,
-                    m.IsOwner,
-                    Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
-                             join role in db.Set<WorkspaceRole>()
-                                 on new { assignment.TenantId, assignment.RoleId } equals new { role.TenantId, RoleId = role.Id }
-                             where assignment.TenantId == m.TenantId && assignment.MembershipId == m.Id
-                             select new
-                             {
-                                 role.Id,
-                                 role.Rank,
-                                 Permissions = db.Set<WorkspaceRolePermission>()
-                                     .Where(p => p.TenantId == role.TenantId && p.RoleId == role.Id)
-                                     .Select(p => p.Permission)
-                                     .ToList()
-                             }).ToList()
-                })
-                .SingleOrDefaultAsync(cancellationToken);
-
-            if (member is null)
+            if (!db.Database.IsRelational())
             {
-                return null;
+                return await LoadAsync(db, userId, tenantId, cancellationToken);
             }
 
-            var grants = RolePermissionPolicy.EffectiveForWorkspace(member.Roles.SelectMany(r => r.Permissions));
+            // A write or other caller-owned transaction must already be bound to this workspace.
+            // Account visibility alone can expose an owner flag without any of the workspace grants.
+            if (db.Database.CurrentTransaction is not null)
+            {
+                return await DirectoryTransaction.MatchesWorkspaceAsync(db, tenantId, cancellationToken)
+                    ? await LoadAsync(db, userId, tenantId, cancellationToken)
+                    : null;
+            }
 
-            return new WorkspaceAuthority(tenantId, userId, member.Id, member.IsOwner,
-                member.Roles.Select(r => r.Rank).DefaultIfEmpty().Max(),
-                member.Roles.Select(r => r.Id).ToFrozenSet(), grants);
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                await DirectoryTransaction.BindWorkspaceAsync(db, tenantId, ct);
+                var authority = await LoadAsync(db, userId, tenantId, ct);
+                await transaction.CommitAsync(ct);
+                return authority;
+            }, cancellationToken);
         }
+    }
+
+    private static async Task<WorkspaceAuthority?> LoadAsync(MyProjectDbContext db, Guid userId,
+        Guid tenantId, CancellationToken cancellationToken)
+    {
+        var member = await db.Set<WorkspaceMembership>()
+            .AsSingleQuery()
+            .Where(m => m.TenantId == tenantId && m.UserId == userId && !m.IsSuspended)
+            .Where(m => db.Set<Workspace>().Any(w => w.Id == m.TenantId && w.Status == WorkspaceStatus.Active))
+            .Select(m => new
+            {
+                m.Id,
+                m.IsOwner,
+                Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
+                         join role in db.Set<WorkspaceRole>()
+                             on new { assignment.TenantId, assignment.RoleId } equals new { role.TenantId, RoleId = role.Id }
+                         where assignment.TenantId == m.TenantId && assignment.MembershipId == m.Id
+                         select new
+                         {
+                             role.Id,
+                             role.Rank,
+                             Permissions = db.Set<WorkspaceRolePermission>()
+                                 .Where(p => p.TenantId == role.TenantId && p.RoleId == role.Id)
+                                 .Select(p => p.Permission)
+                                 .ToList()
+                         }).ToList()
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (member is null)
+        {
+            return null;
+        }
+
+        var grants = RolePermissionPolicy.EffectiveForWorkspace(member.Roles.SelectMany(r => r.Permissions));
+
+        return new WorkspaceAuthority(tenantId, userId, member.Id, member.IsOwner,
+            member.Roles.Select(r => r.Rank).DefaultIfEmpty().Max(),
+            member.Roles.Select(r => r.Id).ToFrozenSet(), grants);
     }
 }
