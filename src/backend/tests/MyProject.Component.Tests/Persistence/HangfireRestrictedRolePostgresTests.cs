@@ -12,8 +12,7 @@ namespace MyProject.Component.Tests.Persistence;
 /// The pinned Hangfire.PostgreSql storage under a split role model. A non-superuser owner installs the
 /// <c>hangfire</c> schema with the library's own installer, then a runtime login that owns nothing and holds only
 /// <see cref="RuntimeGrants"/> drives the storage with <c>PrepareSchemaIfNecessary = false</c>. No server or worker
-/// starts, and no global Hangfire state is set: every storage is constructed directly. Production still installs
-/// the schema at startup with its single connection string; nothing here changes that.
+/// starts here. Each test constructs storage directly to avoid changing global Hangfire state.
 /// </summary>
 public sealed class HangfireRestrictedRolePostgresTests
 {
@@ -35,6 +34,21 @@ public sealed class HangfireRestrictedRolePostgresTests
     /// <summary>The synthetic recurring job target. It is stored, never executed.</summary>
     public static void Noop()
     {
+    }
+
+    [PostgresTheory]
+    [InlineData("REVOKE INSERT ON hangfire.job FROM {runtime}")]
+    [InlineData("REVOKE USAGE ON ALL SEQUENCES IN SCHEMA hangfire FROM {runtime}")]
+    [InlineData("DROP TABLE hangfire.server")]
+    public async Task CurrentVersion_WithIncompleteStorage_Refused(string sql)
+    {
+        await using var database = await CreateInstalledAsync();
+        await using var admin = await OpenAdminAsync(database);
+        await ExecuteAsync(admin, sql.Replace("{runtime}", database.RuntimeRole, StringComparison.Ordinal));
+        await using var runtime = await database.CreateRuntimeDataSource().OpenConnectionAsync();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RuntimeDatabaseVerifier.VerifyHangfireAsync(runtime, CancellationToken.None));
+        Assert.Contains("runtime grants", error.Message);
     }
 
     [PostgresFact]

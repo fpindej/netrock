@@ -76,5 +76,29 @@ internal static class RuntimeDatabaseVerifier
             throw new InvalidOperationException(
                 $"Expected Hangfire schema version {HangfireVersion}. Run database preparation for this application version.");
         }
+
+        // The installer can be up to date even if the latest grant step failed. Check the
+        // package tables explicitly so a missing table cannot disappear from the inventory.
+        const string grants = """
+            WITH required(name) AS (
+                VALUES ('aggregatedcounter'), ('counter'), ('hash'), ('job'), ('jobparameter'),
+                       ('jobqueue'), ('list'), ('lock'), ('server'), ('set'), ('state')
+            )
+            SELECT NOT EXISTS (
+                SELECT FROM required r
+                LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = 'hangfire'::regnamespace AND c.relname = r.name
+                WHERE c.oid IS NULL OR c.relkind <> 'r' OR c.relowner = current_user::regrole OR
+                      NOT (has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT') AND
+                           has_table_privilege(c.oid, 'UPDATE') AND has_table_privilege(c.oid, 'DELETE'))
+            ) AND NOT EXISTS (
+                SELECT FROM pg_catalog.pg_class c WHERE c.relnamespace = 'hangfire'::regnamespace AND c.relkind = 'S'
+                  AND (c.relowner = current_user::regrole OR NOT has_sequence_privilege(c.oid, 'USAGE'))
+            )
+            """;
+        await using var verify = new NpgsqlCommand(grants, connection);
+        if (await verify.ExecuteScalarAsync(cancellationToken) is not true)
+        {
+            throw new InvalidOperationException("The Hangfire storage tables or runtime grants are incomplete.");
+        }
     }
 }
