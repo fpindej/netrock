@@ -1470,10 +1470,15 @@ it.each([
 	await expect
 		.element(screen.getByText(m.workspace_policy_effective({ total: 250, member: 20 })))
 		.toBeVisible();
+	const toggle = screen.getByRole('switch', { name: m.workspace_policy_enabled() });
+	await toggle.click();
+	await expect.element(screen.getByText(m.workspace_policy_disabled())).toBeVisible();
+	await toggle.click();
 	await limit.fill('1000001');
 	await expect.element(save).toBeDisabled();
 	await expect.element(limit).toHaveAttribute('aria-invalid', 'true');
 	await limit.fill('0');
+	await expect.element(screen.getByText(m.workspace_policy_blocked())).toBeVisible();
 	await screen.getByLabelText(m.workspace_policy_member()).fill('');
 	put.mockResolvedValue({ response: new Response(null, { status: 204 }) });
 	vi.mocked(refreshAll).mockClear();

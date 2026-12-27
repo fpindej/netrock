@@ -52,8 +52,10 @@ public sealed class AssistantWorkspacePolicyPostgresTests
             AssistantWorkspacePolicyValues.Default, 0, 0), read);
     }
 
-    [PostgresFact]
-    public async Task Owner_SeesPlatformCeilingsEvenWhenStoredBudgetIsHigher()
+    [PostgresTheory]
+    [InlineData(4, 4)]
+    [InlineData(45, 26)]
+    public async Task Owner_SeesPlatformCeilingsEvenWhenStoredBudgetIsHigher(int userLimit, int expectedMemberCeiling)
     {
         await using var database = await SeedAsync();
         await using var db = Runtime(database);
@@ -63,7 +65,7 @@ public sealed class AssistantWorkspacePolicyPostgresTests
         {
             Id = AssistantSetting.SingletonId,
             DeploymentLimit = 51,
-            UserLimit = 4,
+            UserLimit = userLimit,
             IsEnabled = true,
             Revision = Guid.NewGuid(),
             ConnectionRevision = Guid.NewGuid(),
@@ -73,7 +75,7 @@ public sealed class AssistantWorkspacePolicyPostgresTests
 
         var saved = await Owner(db).UpdateAsync(_a, _ownerMembership, Guid.Empty, Restricted);
         Assert.Equal(Restricted, saved.Values);
-        Assert.Equal((26, 4), (saved.WorkspaceCeiling, saved.MemberCeiling));
+        Assert.Equal((26, expectedMemberCeiling), (saved.WorkspaceCeiling, saved.MemberCeiling));
         Assert.Equal(saved, await Owner(db).GetAsync(_a, _ownerMembership));
     }
 

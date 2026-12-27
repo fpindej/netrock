@@ -6,6 +6,8 @@
 	"workspace_policy_history": "Povolit ukládání konverzací",
 	"workspace_policy_off": "Vypnutím přístupu se uložené klíče ani konverzace nesmažou. Doba uchování konverzací se nemění.",
 	"workspace_policy_limits": "Prázdné pole převezme limit platformy. Hodnota 0 zablokuje požadavky.",
+	"workspace_policy_disabled": "S tímto nastavením je asistent v tomto prostoru vypnutý.",
+	"workspace_policy_blocked": "Nulový denní limit blokuje všechny požadavky v tomto prostoru.",
 	"workspace_policy_effective": "S tímto nastavením až {total} požadavků denně na pracovní prostor a {member} na člena.",
 	"workspace_policy_reset": "Limity se obnovují o půlnoci UTC. Počítají se i neúspěšné požadavky.",
 	"workspace_policy_workspace": "Celý prostor",

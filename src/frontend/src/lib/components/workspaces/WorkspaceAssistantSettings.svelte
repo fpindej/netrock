@@ -31,6 +31,7 @@
 	}
 	let workspaceLimit = $derived(limit(workspace));
 	let memberLimit = $derived(limit(member));
+	let invalid = $derived(workspaceLimit === undefined || memberLimit === undefined);
 	let total = $derived(
 		Math.min(policy.workspaceCeiling, workspaceLimit ?? policy.workspaceCeiling)
 	);
@@ -137,9 +138,7 @@
 							bind:value={workspace}
 							disabled={pending}
 							aria-invalid={workspaceLimit === undefined}
-							aria-describedby={workspaceLimit === undefined
-								? 'policy-invalid'
-								: 'policy-effective'}
+							aria-describedby={invalid ? 'policy-invalid' : 'policy-effective'}
 						/>
 					</div>
 					<div class="space-y-2">
@@ -151,17 +150,23 @@
 							bind:value={member}
 							disabled={pending}
 							aria-invalid={memberLimit === undefined}
-							aria-describedby={memberLimit === undefined ? 'policy-invalid' : 'policy-effective'}
+							aria-describedby={invalid ? 'policy-invalid' : 'policy-effective'}
 						/>
 					</div>
 				</div>
-				{#if workspaceLimit === undefined || memberLimit === undefined}
+				{#if invalid}
 					<p id="policy-invalid" class="text-sm text-destructive" role="alert">
 						{m.workspace_policy_invalid()}
 					</p>
 				{:else}
 					<p class="text-sm font-medium" id="policy-effective" aria-live="polite">
-						{m.workspace_policy_effective({ total, member: perMember })}
+						{#if !enabled}
+							{m.workspace_policy_disabled()}
+						{:else if total === 0 || perMember === 0}
+							{m.workspace_policy_blocked()}
+						{:else}
+							{m.workspace_policy_effective({ total, member: perMember })}
+						{/if}
 					</p>
 				{/if}
 				<p class="text-sm text-muted-foreground">{m.workspace_policy_reset()}</p>
@@ -169,14 +174,7 @@
 		</Card.Root>
 	</div>
 	<div class="flex justify-end">
-		<Button
-			type="submit"
-			disabled={!changed ||
-				pending ||
-				cooldown.active ||
-				workspaceLimit === undefined ||
-				memberLimit === undefined}
-		>
+		<Button type="submit" disabled={!changed || pending || cooldown.active || invalid}>
 			{m.workspace_policy_save()}
 		</Button>
 	</div>

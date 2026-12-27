@@ -6,6 +6,8 @@
 	"workspace_policy_history": "Allow saved chats",
 	"workspace_policy_off": "Turning off access keeps saved keys and chats. Chat retention rules still apply.",
 	"workspace_policy_limits": "Leave a limit blank to use the platform limit. Set it to 0 to block requests.",
+	"workspace_policy_disabled": "With these settings, the assistant is off for this workspace.",
+	"workspace_policy_blocked": "A daily limit of zero blocks all requests in this workspace.",
 	"workspace_policy_effective": "With these settings, up to {total} requests per day for the workspace and {member} per member.",
 	"workspace_policy_reset": "Limits reset at midnight UTC. Failed requests count.",
 	"workspace_policy_workspace": "Entire workspace",

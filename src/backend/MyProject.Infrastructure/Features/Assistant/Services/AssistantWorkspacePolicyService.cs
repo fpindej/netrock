@@ -142,7 +142,8 @@ internal sealed class AssistantWorkspacePolicyService(
         // Select only the two budgets. A missing settings row means the deployment is off.
         var limits = await db.Set<AssistantSetting>().Where(s => s.Id == AssistantSetting.SingletonId)
             .Select(s => new { s.DeploymentLimit, s.UserLimit }).SingleOrDefaultAsync(ct);
-        return (options.Value.WorkspaceCeiling(limits?.DeploymentLimit ?? 0, multiple), limits?.UserLimit ?? 0);
+        var workspace = options.Value.WorkspaceCeiling(limits?.DeploymentLimit ?? 0, multiple);
+        return (workspace, Math.Min(workspace, limits?.UserLimit ?? 0));
     }
 
     /// <summary>The request-entry check shared by every operation. Revalidated later inside the transaction.</summary>
