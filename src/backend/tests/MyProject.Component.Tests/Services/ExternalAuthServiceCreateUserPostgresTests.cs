@@ -61,7 +61,11 @@ public class ExternalAuthServiceCreateUserPostgresTests
             using var users = new ScriptedUserManager(seed);
             var user = new ApplicationUser
             {
-                Id = Guid.NewGuid(), UserName = Email, Email = Email, EmailConfirmed = true, InvitedAt = invitedAt
+                Id = Guid.NewGuid(),
+                UserName = Email,
+                Email = Email,
+                EmailConfirmed = true,
+                InvitedAt = invitedAt
             };
             Assert.True((await users.CreateAsync(user)).Succeeded);
         }
