@@ -165,6 +165,20 @@ export const fallback: RequestHandler = async ({
 		);
 	}
 
+	// SvelteKit gives us a decoded rest parameter. Keep segments as data and
+	// use the same path for cookie selection and dispatch.
+	const segments = params.path.split('/');
+	if (
+		/%2f|%5c/i.test(url.pathname) ||
+		segments.some((part) => part === '.' || part === '..' || part.includes('\\'))
+	) {
+		return Response.json(
+			{ title: 'Bad Request', status: 400, detail: 'Invalid API path' },
+			{ status: 400, headers: { 'Content-Type': 'application/problem+json' } }
+		);
+	}
+	const encodedPath = segments.map(encodeURIComponent).join('/');
+
 	// Build target URL with query string
 	const targetParams = new URLSearchParams(url.search);
 
@@ -179,7 +193,7 @@ export const fallback: RequestHandler = async ({
 	}
 
 	const queryString = targetParams.toString();
-	const targetUrl = `${SERVER_CONFIG.API_URL}/api/${params.path}${queryString ? `?${queryString}` : ''}`;
+	const targetUrl = `${SERVER_CONFIG.API_URL}/api/${encodedPath}${queryString ? `?${queryString}` : ''}`;
 
 	// Buffer the body instead of forwarding the incoming ReadableStream. undici
 	// in Node 24.14 - 24.15 turned any 401 backend response into a network error
@@ -191,6 +205,7 @@ export const fallback: RequestHandler = async ({
 
 	const newRequest = new Request(targetUrl, {
 		method: request.method,
+		redirect: 'error',
 		signal: request.signal,
 		headers: filterRequestHeaders(request.headers, getClientAddress(), url),
 		body
