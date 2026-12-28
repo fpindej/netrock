@@ -40,7 +40,11 @@
 	let workspace = $derived(unavailable ? undefined : snapshot);
 	// A tab preference can supply navigation only. Page actions and the assistant use
 	// the explicit route's workspace, never the remembered one.
-	const scope = $derived({ userId: data.user.id, url: page.url, destinations: data.destinations });
+	const scope = $derived({
+		userId: data.user.id,
+		tenantId: page.params.tenantId,
+		destinations: data.destinations
+	});
 	let checked = $state.raw<{ scope: typeof scope; access?: WorkspaceAccess; excluded?: string }>();
 	const remembered = $derived(
 		!page.params.tenantId && checked?.scope === scope ? checked : undefined
@@ -51,7 +55,12 @@
 		const current = scope;
 		if (page.params.tenantId) {
 			if (workspace) rememberWorkspaceSelection(current.userId, workspace);
-			else if (!unavailable) clearWorkspaceSelection();
+			else if (
+				!unavailable &&
+				([401, 403, 404].includes(page.status) ||
+					readWorkspaceSelection(current.userId)?.tenantId !== current.tenantId)
+			)
+				clearWorkspaceSelection();
 			return;
 		}
 
@@ -59,29 +68,38 @@
 		if (!selection) return;
 		const lifetime = new AbortController();
 		let inFlight = false;
+		let hasAccess = false;
 		async function recheck() {
 			if (inFlight || document.hidden || !selection) return;
 			inFlight = true;
-			const result = await checkWorkspaceSelection(current.userId, {
-				signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)])
-			});
+			const request = new AbortController();
+			const cancel = () => request.abort();
+			lifetime.signal.addEventListener('abort', cancel, { once: true });
+			const timeout = setTimeout(cancel, 8000);
+			const result = await checkWorkspaceSelection(current.userId, { signal: request.signal });
+			clearTimeout(timeout);
+			lifetime.signal.removeEventListener('abort', cancel);
 			inFlight = false;
 			if (lifetime.signal.aborted) return;
 			if (result.status === 'valid') {
+				hasAccess = true;
 				checked = { scope: current, access: result.workspace };
 			} else {
-				shortcutsState.isCommandPaletteOpen = false;
-				checked = { scope: current, excluded: selection.tenantId };
+				if (hasAccess) shortcutsState.isCommandPaletteOpen = false;
+				hasAccess = false;
+				checked = {
+					scope: current,
+					excluded: result.status === 'cleared' ? selection.tenantId : undefined
+				};
+				if (result.status === 'cleared' || result.status === 'none') lifetime.abort();
 			}
 		}
 		void recheck();
 		window.addEventListener('focus', recheck, { signal: lifetime.signal });
 		document.addEventListener('visibilitychange', recheck, { signal: lifetime.signal });
 		const timer = setInterval(recheck, 30000);
-		return () => {
-			lifetime.abort();
-			clearInterval(timer);
-		};
+		lifetime.signal.addEventListener('abort', () => clearInterval(timer), { once: true });
+		return () => lifetime.abort();
 	});
 
 	let workspaceLabel = $derived.by(() => {
@@ -158,7 +176,11 @@
 			<Sidebar.Provider open={data.sidebarOpen} class="h-dvh overflow-hidden">
 				<AppSidebar user={data.user} workspace={navigation} {workspaceLabel} {destinations} />
 				<Sidebar.Inset class="min-w-0">
-					<Header user={data.user} {workspaceLabel} tenantId={navigation?.tenantId} />
+					<Header
+						user={data.user}
+						workspaceLabel={workspace ? workspaceLabel : undefined}
+						tenantId={workspace?.tenantId}
+					/>
 					{#if !data.user.emailConfirmed}
 						<EmailVerificationBanner />
 					{/if}

@@ -8,6 +8,7 @@ import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime';
 import * as m from '#lib/paraglide/messages';
 import type { User, AdminUser } from '#lib/types';
 import { MAIN_CONTENT_ID } from '#lib/utils/navigation-focus.ts';
+import { rememberWorkspaceSelection } from '#lib/utils/workspace-navigation.ts';
 import Workspace from './test-fixtures/Workspace.svelte';
 import '../../styles/index.css';
 import 'flag-icons/css/flag-icons.min.css';
@@ -581,6 +582,40 @@ const sameName = [
 	{ tenantId: first, name: 'North Studio' },
 	{ tenantId: second, name: 'North Studio' }
 ];
+
+it('keeps the picker and account actions on an outage, then stops checking on denial', async () => {
+	await page.viewport(1440, 900);
+	const user = account('operator');
+	const workspace = {
+		tenantId: first,
+		membershipId: memberId,
+		name: 'North Studio',
+		isOwner: true,
+		permissions: []
+	};
+	rememberWorkspaceSelection(user.id, workspace);
+	const request = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json({ userId: user.id, workspace }))
+		.mockResolvedValueOnce(new Response(null, { status: 503 }))
+		.mockResolvedValue(new Response(null, { status: 403 }));
+	vi.stubGlobal('fetch', request);
+	try {
+		const screen = await render(Workspace, { user, destinations: sameName });
+		const members = screen.getByRole('link', { name: m.workspace_members(), exact: true });
+		await expect.element(members).toBeVisible();
+		window.dispatchEvent(new Event('focus'));
+		await expect.element(members).not.toBeInTheDocument();
+		expect(sessionStorage.getItem('workspace-navigation')).not.toBeNull();
+		await expect.element(screen.getByRole('button', { name: m.workspace_title() })).toBeVisible();
+		window.dispatchEvent(new Event('focus'));
+		await expect.poll(() => sessionStorage.getItem('workspace-navigation')).toBeNull();
+		window.dispatchEvent(new Event('focus'));
+		expect(request).toHaveBeenCalledTimes(3);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
 
 it.each([
 	[320, 'cs', 'lagoon', true, true],
