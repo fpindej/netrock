@@ -1,37 +1,90 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { RoleLadderRow, RoleLevelGroup, RoleLevelNode } from '#lib/components/admin';
-	import type { WorkspaceRole } from '#lib/types';
-	import { groupRolesIntoLevels } from '#lib/utils';
+	import { onDestroy, type Snippet } from 'svelte';
+	import {
+		RoleLadderRow,
+		RoleLevelGroup,
+		RoleLevelNode,
+		RoleDropGap,
+		RoleDropZone,
+		RoleDragSurface,
+		RolePlacementDialog
+	} from '#lib/components/admin';
+	import type { WorkspaceAccess, WorkspaceRole, WorkspaceRoles } from '#lib/types';
+	import { groupRolesIntoLevels, mapRoleDropTargets } from '#lib/utils';
+	import { createCooldown } from '#lib/state';
 	import * as m from '#lib/paraglide/messages';
 	import WorkspaceRoleCard from './WorkspaceRoleCard.svelte';
 
 	interface Props {
-		/** The workspace roles, in the server's order; levels follow `rank`, never shown as a number. */
-		roles: WorkspaceRole[];
-		/** The caller's affordances for one role, rendered in its card. */
-		actions: Snippet<[WorkspaceRole]>;
+		workspace: WorkspaceAccess;
+		inventory: WorkspaceRoles;
+		actions: Snippet<[WorkspaceRole, (role: WorkspaceRole) => void, boolean]>;
 	}
 
-	let { roles, actions }: Props = $props();
-
-	let levels = $derived(groupRolesIntoLevels(roles));
+	let { workspace, inventory, actions: renderActions }: Props = $props();
+	const lifetime = new AbortController();
+	onDestroy(() => lifetime.abort());
+	const cooldown = createCooldown();
+	let open = $state(false);
+	let moving = $state<WorkspaceRole | null>(null);
+	let roles = $derived(inventory.roles);
+	let levels = $derived(groupRolesIntoLevels(roles.filter((r) => r.rank > 0)));
+	let base = $derived(roles.filter((r) => r.rank === 0));
+	let catalog = $derived({
+		tenantId: workspace.tenantId,
+		membershipId: workspace.membershipId,
+		revision: inventory.revision,
+		signal: lifetime.signal
+	});
+	function move(role: WorkspaceRole) {
+		moving = role;
+		open = true;
+	}
 </script>
 
-<!-- The platform ladder's rail, nodes and tie groups, highest level first. The consumer shows the
-     empty state, as owners and members word it differently. -->
-<ol aria-label={m.workspace_roles_ladderLabel()}>
-	{#each levels as level, index (level[0]?.id)}
-		{@const last = index === levels.length - 1}
-		<RoleLadderRow rail={last ? 'end' : 'full'} class={last ? 'pb-0' : undefined}>
-			{#snippet node()}
-				<RoleLevelNode />
-			{/snippet}
-			<RoleLevelGroup roles={level} tieNote={m.workspace_roles_sameLevel()}>
-				{#snippet item(role)}
-					<WorkspaceRoleCard {role} {actions} />
-				{/snippet}
-			</RoleLevelGroup>
-		</RoleLadderRow>
-	{/each}
-</ol>
+<RoleDragSurface
+	enabled={workspace.isOwner && inventory.canManage}
+	{cooldown}
+	{catalog}
+	targets={(options) => mapRoleDropTargets(options, levels, base, roles.length === 1)}
+>
+	{#snippet children(drag)}
+		<ol aria-label={m.workspace_roles_ladderLabel()}>
+			{#each [...levels, base] as level, index (level[0]?.id ?? 'base')}
+				{@const bottom = index === levels.length}
+				{@const gap = drag?.targets.gaps.get(index)}
+				{@const target = bottom ? drag?.targets.noAuthority : drag?.targets.levels.get(index)}
+				{#if gap}<RoleDropGap target={gap} active={drag?.hovered === gap.index} />{/if}
+				{#if level.length || target}
+					{@const last = bottom || (!base.length && index === levels.length - 1)}
+					<RoleLadderRow rail={last ? 'end' : 'full'} class={last ? 'pb-0' : undefined}>
+						{#snippet node()}<RoleLevelNode />{/snippet}
+						<RoleDropZone
+							{target}
+							active={target !== undefined && drag?.hovered === target.index}
+							label={m.admin_roles_dropJoinLevel()}
+						>
+							{#if bottom}<p class="mb-2 text-sm text-muted-foreground">
+									<strong>{m.admin_roles_noAuthority()}</strong> · {m.admin_roles_noAuthorityBody()}
+								</p>{/if}
+							{#if level.length}
+								<RoleLevelGroup roles={level} tieNote={m.workspace_roles_sameLevel()}>
+									{#snippet item(role)}
+										<WorkspaceRoleCard {role} {drag}>
+											{#snippet actions(current)}
+												{@render renderActions(current, move, drag?.saving ?? false)}
+											{/snippet}
+										</WorkspaceRoleCard>
+									{/snippet}
+								</RoleLevelGroup>
+							{/if}
+						</RoleDropZone>
+					</RoleLadderRow>
+				{/if}
+			{/each}
+		</ol>
+	{/snippet}
+</RoleDragSurface>
+{#if workspace.isOwner && inventory.canManage}
+	<RolePlacementDialog bind:open role={moving} {roles} {catalog} {cooldown} />
+{/if}

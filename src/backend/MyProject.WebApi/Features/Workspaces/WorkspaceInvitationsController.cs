@@ -48,7 +48,7 @@ public sealed class WorkspaceInvitationsController(IWorkspaceInvitations invitat
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
     /// <response code="403">Only the reviewing owner can invite (auth_insufficient_permissions).</response>
     /// <response code="404">No active membership (not_found).</response>
-    /// <response code="409">Invitation pending or concurrent change (workspace_invitation_pending, workspace_change_busy).</response>
+    /// <response code="409">Invitation pending or concurrent change (workspace_invitation_pending, workspace_change_busy, workspace_role_changed).</response>
     [HttpPost]
     [RequestScope(RequestScopeKind.Workspace)]
     [EnableRateLimiting(RateLimitPolicies.AdminMutations)]
@@ -57,7 +57,7 @@ public sealed class WorkspaceInvitationsController(IWorkspaceInvitations invitat
     public async Task<IActionResult> InviteWorkspaceMember(Guid tenantId, [FromBody] InviteWorkspaceMemberRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await invitations.IssueAsync(tenantId, request.ExpectedMembershipId, request.Email, request.RoleId, cancellationToken);
+        var result = await invitations.IssueAsync(tenantId, request.ExpectedMembershipId, request.Email, request.RoleId, request.RoleRevision, cancellationToken);
         return result is { Outcome: WorkspaceInvitationOutcome.Success, InvitationId: { } id }
             ? StatusCode(StatusCodes.Status201Created, new WorkspaceInvitationIssuedResponse(id))
             : Failure(result.Outcome);
@@ -88,6 +88,7 @@ public sealed class WorkspaceInvitationsController(IWorkspaceInvitations invitat
         WorkspaceInvitationOutcome.Forbidden => ProblemFactory.Create(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden),
         WorkspaceInvitationOutcome.Invalid => BadRequest(),
         WorkspaceInvitationOutcome.Busy => ProblemFactory.Create(ErrorMessages.Workspace.ChangeBusy, ErrorType.Conflict),
+        WorkspaceInvitationOutcome.Stale => ProblemFactory.Create(ErrorMessages.Workspace.RoleChanged, ErrorType.Conflict),
         WorkspaceInvitationOutcome.Duplicate => ProblemFactory.Create(ErrorMessages.Workspace.InvitationPending, ErrorType.Conflict),
         _ => throw new InvalidOperationException("Unknown invitation outcome.")
     };

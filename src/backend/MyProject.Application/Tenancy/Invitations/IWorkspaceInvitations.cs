@@ -8,18 +8,23 @@ namespace MyProject.Application.Tenancy.Invitations;
 /// </summary>
 public interface IWorkspaceInvitations
 {
+    /// <summary>Issues an ordinary invitation without a catalog revision. Delegation requires the revision overload.</summary>
+    Task<WorkspaceInvitationIssued> IssueAsync(Guid tenantId, Guid expectedMembershipId, string email, Guid? roleId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Invites an email into the routed workspace for 72 hours after revalidating the admitted owner under lock.</summary>
     /// <param name="tenantId">Workspace selected by the route.</param>
     /// <param name="expectedMembershipId">Membership that was admitted for the request. Never a source of authority.</param>
     /// <param name="email">The recipient's exact email address.</param>
     /// <param name="roleId">A role of the routed workspace granted on acceptance, or null for none.</param>
+    /// <param name="roleRevision">The displayed catalog revision. Required when inviting a delegate.</param>
     /// <param name="cancellationToken">Cancels work before commit.</param>
     /// <returns>
     /// The outcome and, on success, the invitation identifier. Success never depends on whether, or how, an account
     /// uses the email.
     /// </returns>
     Task<WorkspaceInvitationIssued> IssueAsync(Guid tenantId, Guid expectedMembershipId, string email, Guid? roleId,
-        CancellationToken cancellationToken = default);
+        string? roleRevision, CancellationToken cancellationToken);
 
     /// <summary>Lists the routed workspace's unexpired invitations for the admitted owner.</summary>
     /// <param name="tenantId">Workspace selected by the route.</param>
@@ -83,7 +88,10 @@ public enum WorkspaceInvitationOutcome
     Duplicate,
 
     /// <summary>The email is unusable or is the inviting owner's own address.</summary>
-    Invalid
+    Invalid,
+
+    /// <summary>The selected role changed before the invitation could be issued.</summary>
+    Stale
 }
 
 /// <summary>The result of an issuance.</summary>

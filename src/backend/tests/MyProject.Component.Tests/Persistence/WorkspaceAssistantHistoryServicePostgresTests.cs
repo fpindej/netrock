@@ -477,7 +477,9 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
         {
             await using var db = Admin(database);
             var now = _clock.GetUtcNow().UtcDateTime;
+            var owner = Guid.NewGuid();
             db.AddRange(
+                new ApplicationUser { Id = owner, UserName = "owner", EmailConfirmed = true, SecurityStamp = "stamp" },
                 new ApplicationUser { Id = _user, UserName = "member", EmailConfirmed = true, SecurityStamp = "stamp" },
                 new ApplicationUser { Id = _other, UserName = "other", EmailConfirmed = true, SecurityStamp = "stamp" },
                 new UserSession { Id = _session, UserId = _user, CreatedAt = now, ExpiresAt = now.AddDays(400), IsPersistent = true },
@@ -494,7 +496,8 @@ public sealed class WorkspaceAssistantHistoryServicePostgresTests
             foreach (var id in new[] { _a, _b })
             {
                 db.AddRange(new Workspace { Id = id, Name = "Team", Status = WorkspaceStatus.Active },
-                    new WorkspaceMembership { TenantId = id, Id = _member, UserId = _user, IsOwner = true },
+                    new WorkspaceMembership { TenantId = id, Id = Guid.NewGuid(), UserId = owner, IsOwner = true },
+                    new WorkspaceMembership { TenantId = id, Id = _member, UserId = _user },
                     new WorkspaceRole { TenantId = id, Id = _role, Rank = 5, Name = "Staff", NormalizedName = "STAFF" },
                     new WorkspaceRoleAssignment { TenantId = id, RoleId = _role, MembershipId = _member },
                     new WorkspaceRolePermission { TenantId = id, RoleId = _role, Permission = AppPermissions.Assistant.Use },

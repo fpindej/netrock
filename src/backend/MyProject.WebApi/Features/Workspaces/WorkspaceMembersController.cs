@@ -10,7 +10,7 @@ using MyProject.WebApi.Shared;
 
 namespace MyProject.WebApi.Features.Workspaces;
 
-/// <summary>Owner controls for ordinary memberships in one workspace.</summary>
+/// <summary>Local controls for ordinary memberships in one workspace.</summary>
 [Route("api/v1/t/{tenantId:workspaceId}/members")]
 [Tags("WorkspaceMembers")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -24,7 +24,7 @@ public sealed class WorkspaceMembersController(IWorkspaceMembers members, IWorks
     /// <response code="200">A stable page of memberships.</response>
     /// <response code="400">Invalid pagination or selector (bad_request, validation_failed).</response>
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
-    /// <response code="403">Workspace ownership is required (auth_insufficient_permissions).</response>
+    /// <response code="403">Ownership or active member delegation is required (auth_insufficient_permissions).</response>
     /// <response code="404">Workspace unavailable (not_found).</response>
     [HttpGet]
     [RequestScope(RequestScopeKind.Workspace)]
@@ -40,7 +40,7 @@ public sealed class WorkspaceMembersController(IWorkspaceMembers members, IWorks
         return result.Outcome == WorkspaceMemberOutcome.Success
             ? Ok(new WorkspaceMembersResponse(tenantId, member.MembershipId, result.TotalCount, result.PageNumber,
                 result.PageSize, result.Members.Select(m => new WorkspaceMemberResponse(m.MembershipId, m.Email, m.IsOwner,
-                    m.IsSuspended, m.RoleIds, m.CanManage, m.CanGrantRoles)).ToArray()))
+                    m.IsSuspended, m.RoleIds, m.CanManage, m.CanGrantRoles, m.LockReason)).ToArray()))
             : FromOutcome(result.Outcome);
     }
 
@@ -48,7 +48,7 @@ public sealed class WorkspaceMembersController(IWorkspaceMembers members, IWorks
     /// <response code="204">The member has exactly the requested roles.</response>
     /// <response code="400">Invalid request or member verification required for new roles (bad_request, validation_failed, workspace_member_verification_required).</response>
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
-    /// <response code="403">Only an owner can edit ordinary members (auth_insufficient_permissions).</response>
+    /// <response code="403">Member or role outside delegated authority (auth_insufficient_permissions, workspace_level_protected, workspace_grants_protected, workspace_delegation_protected).</response>
     /// <response code="404">Workspace or member unavailable (not_found).</response>
     /// <response code="409">Concurrent change (workspace_member_changed, workspace_change_busy).</response>
     [HttpPut("{membershipId:guid}/roles")]
@@ -65,7 +65,7 @@ public sealed class WorkspaceMembersController(IWorkspaceMembers members, IWorks
     /// <response code="204">The requested suspension state is in effect.</response>
     /// <response code="400">Invalid request (bad_request, validation_failed).</response>
     /// <response code="401">An authenticated session is required (auth_not_authenticated).</response>
-    /// <response code="403">Only an owner can edit ordinary members (auth_insufficient_permissions).</response>
+    /// <response code="403">Member or role outside delegated authority (auth_insufficient_permissions, workspace_level_protected, workspace_grants_protected, workspace_delegation_protected).</response>
     /// <response code="404">Workspace or member unavailable (not_found).</response>
     /// <response code="409">Concurrent change (workspace_member_changed, workspace_change_busy).</response>
     [HttpPut("{membershipId:guid}/suspension")]
@@ -109,6 +109,9 @@ public sealed class WorkspaceMembersController(IWorkspaceMembers members, IWorks
         WorkspaceMemberOutcome.Missing or WorkspaceMemberOutcome.NotFound => NotFound(),
         WorkspaceMemberOutcome.Forbidden or WorkspaceMemberOutcome.Protected =>
             ProblemFactory.Create(ErrorMessages.Auth.InsufficientPermissions, ErrorType.Forbidden),
+        WorkspaceMemberOutcome.LevelProtected => ProblemFactory.Create(ErrorMessages.Workspace.LevelProtected, ErrorType.Forbidden),
+        WorkspaceMemberOutcome.GrantsProtected => ProblemFactory.Create(ErrorMessages.Workspace.GrantsProtected, ErrorType.Forbidden),
+        WorkspaceMemberOutcome.DelegationProtected => ProblemFactory.Create(ErrorMessages.Workspace.DelegationProtected, ErrorType.Forbidden),
         WorkspaceMemberOutcome.Invalid => BadRequest(),
         WorkspaceMemberOutcome.VerificationRequired =>
             ProblemFactory.Create(ErrorMessages.Workspace.MemberVerificationRequired, ErrorType.Validation),

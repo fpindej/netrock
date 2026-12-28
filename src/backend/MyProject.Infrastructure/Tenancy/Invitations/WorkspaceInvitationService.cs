@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Application.Tenancy.Invitations;
 using MyProject.Infrastructure.Features.Authentication.Models;
@@ -74,8 +75,13 @@ internal sealed class WorkspaceInvitationService(
     internal const string InvalidatedAction = "workspace_invitation.invalidated";
 
     /// <inheritdoc />
+    public Task<WorkspaceInvitationIssued> IssueAsync(Guid tenantId, Guid expectedMembershipId, string email,
+        Guid? roleId, CancellationToken cancellationToken = default) =>
+        IssueAsync(tenantId, expectedMembershipId, email, roleId, null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<WorkspaceInvitationIssued> IssueAsync(Guid tenantId, Guid expectedMembershipId, string email,
-        Guid? roleId, CancellationToken cancellationToken = default)
+        Guid? roleId, string? roleRevision, CancellationToken cancellationToken)
     {
         var admitted = Admit(tenantId, expectedMembershipId, out var session, out var member);
         if (admitted != WorkspaceInvitationOutcome.Success || session is null || member is null)
@@ -105,6 +111,7 @@ internal sealed class WorkspaceInvitationService(
                         u.NormalizedEmail,
                         u.EmailConfirmed,
                         u.InvitedAt,
+                        Locked = db.Set<AdministrativeLock>().Any(l => l.UserId == u.Id),
                         RevocationId = db.Set<OwnershipRevocation>()
                             .Where(r => r.UserId == u.Id).Select(r => (Guid?)r.LockId).FirstOrDefault()
                     })
@@ -129,6 +136,21 @@ internal sealed class WorkspaceInvitationService(
                 if (roleId is not null && role is null)
                 {
                     return WorkspaceInvitationOutcome.NotFound;
+                }
+
+                // Match direct grants. An invitation issued during a lock cannot restore
+                // delegation on unlock. Do not expose the account's status to the inviter.
+                if (recipient is { Locked: true } && role?.Permissions.Contains(AppPermissions.WorkspaceMembers.Manage) == true)
+                {
+                    recipient = null;
+                }
+                if (role is not null && (roleRevision is not null || role.Permissions.Contains(AppPermissions.WorkspaceMembers.Manage)))
+                {
+                    var catalog = await WorkspaceRoleReader.LoadAsync(db, tenantId, null, ct);
+                    if (roleRevision != WorkspaceRoleReader.Revision(tenantId, catalog))
+                    {
+                        return WorkspaceInvitationOutcome.Stale;
+                    }
                 }
 
                 // The name the recipient will be shown, read under the workspace lock.
@@ -426,8 +448,8 @@ internal sealed class WorkspaceInvitationService(
             if (invitation.RoleId is { } grantedRole)
             {
                 await db.Database.ExecuteSqlAsync($"""
-                    INSERT INTO auth."WorkspaceRoleAssignments" ("TenantId", "MembershipId", "RoleId")
-                    VALUES ({tenantId}, {membershipId}, {grantedRole})
+                    INSERT INTO auth."WorkspaceRoleAssignments" ("TenantId", "MembershipId", "RoleId", "DelegationApprovedAfterLockId")
+                    VALUES ({tenantId}, {membershipId}, {grantedRole}, {invitation.ExpectedRevocationId})
                     """, ct);
             }
 

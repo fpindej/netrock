@@ -34,8 +34,8 @@ internal static class RolePermissionPolicy
 
     // Legacy users.* grants operate on global accounts. New permissions must be reviewed
     // for workspace use even when the single-installation catalogue calls them tenant-scoped.
-    /// <summary>The only permissions a workspace role can grant. Shared by the reader, startup validation and authorization.</summary>
-    internal static readonly FrozenSet<string> WorkspaceGrants = new[]
+    // Only these grants can be carried across from legacy roles by workspace-cutover.sql.
+    private static readonly string[] CutoverGrants =
     {
         AppPermissions.Roles.View,
         AppPermissions.Assistant.Use,
@@ -43,7 +43,11 @@ internal static class RolePermissionPolicy
         AppPermissions.Assistant.PersonalKeys,
         AppPermissions.Assistant.Premium,
         AppPermissions.Assistant.Restricted
-    }.ToFrozenSet(StringComparer.Ordinal);
+    };
+
+    /// <summary>Delegation is opt-in, never imported from a legacy role.</summary>
+    internal static readonly FrozenSet<string> WorkspaceGrants = CutoverGrants
+        .Append(AppPermissions.WorkspaceMembers.Manage).ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Returns only defined, tenant-scoped grants explicitly enabled for workspaces.</summary>
     /// <param name="storedPermissions">Permission codes read from workspace roles.</param>

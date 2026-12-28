@@ -4,7 +4,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { browserClient, getErrorCode, handleMutationError } from '#lib/api';
-	import { formatAuditDateFull } from '#lib/utils';
+	import { formatAuditDateFull, Permissions } from '#lib/utils';
 	import { createCooldown } from '#lib/state';
 	import * as Card from '#lib/components/ui/card';
 	import { Badge } from '#lib/components/ui/badge';
@@ -37,7 +37,21 @@
 	type Change =
 		| { kind: 'roles' | 'suspension' | 'remove'; member: WorkspaceMember }
 		| { kind: 'transfer'; member: WorkspaceMember; previous: WorkspaceTransferReview['transfer'] };
-	const offer = $derived(review?.transfer);
+	const offer = $derived(workspace.isOwner ? review?.transfer : null);
+	function blocked(reason: WorkspaceMember['lockReason']) {
+		switch (reason) {
+			case 'Level':
+				return m.error_workspaceLevelProtected();
+			case 'Grants':
+				return m.error_workspaceGrantsProtected();
+			case 'Delegation':
+				return m.error_workspaceDelegationProtected();
+			case 'Self':
+				return m.workspace_members_self();
+			default:
+				return m.workspace_members_reserved();
+		}
+	}
 	const { nameOf, references } = $derived(
 		memberNames(members?.items ?? [], m.workspace_member_unavailable())
 	);
@@ -65,7 +79,11 @@
 		const signal = lifetime.signal;
 		const body = {
 			expectedMembershipId: workspace.membershipId,
-			expected: { roleIds: member.roleIds, isSuspended: member.isSuspended }
+			expected: {
+				roleIds: member.roleIds,
+				isSuspended: member.isSuspended,
+				roleRevision: inventory?.revision
+			}
 		};
 		switch (kind) {
 			case 'transfer':
@@ -143,12 +161,13 @@
 		<div class="flex flex-wrap items-center justify-between gap-x-4">
 			<Card.Title>{m.workspace_members()}{members ? ' · ' + members.totalCount : ''}</Card.Title>
 			<div class="flex flex-wrap gap-x-4">
-				<a
-					class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline @min-[60rem]:hidden"
-					href="#invitations"
-				>
-					{m.workspace_invites_create()}
-				</a>
+				{#if workspace.isOwner}
+					<a
+						class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline @min-[60rem]:hidden"
+						href="#invitations"
+					>
+						{m.workspace_invites_create()}
+					</a>{/if}
 				<a
 					class="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
 					href={resolve(`t/${workspace.tenantId}#workspace-roles`)}
@@ -168,7 +187,7 @@
 				<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
 			</p>
 		{:else}
-			{#if !review}
+			{#if workspace.isOwner && !review}
 				<p role="alert" class="text-sm">
 					{m.workspace_transfer_unavailable()}
 					<Button variant="link" onclick={() => refreshAll()}>{m.workspace_reload()}</Button>
@@ -281,18 +300,20 @@
 												? m.workspace_members_resume()
 												: m.workspace_members_suspend()}
 										</Menu.Item>
-										{#if review && (!offer || offer.canReplace) && member.email && !member.isSuspended}
+										{#if workspace.isOwner && review && (!offer || offer.canReplace) && member.email && !member.isSuspended}
 											<Menu.Item onSelect={() => begin(member, 'transfer')}>
 												{offer ? m.workspace_transfer_replace() : m.workspace_transfer_action()}
 											</Menu.Item>
 										{/if}
-										<Menu.Separator />
-										<Menu.Item variant="destructive" onSelect={() => begin(member, 'remove')}>
-											{m.workspace_members_remove()}
-										</Menu.Item>
+										{#if workspace.isOwner}<Menu.Separator />
+											<Menu.Item variant="destructive" onSelect={() => begin(member, 'remove')}>
+												{m.workspace_members_remove()}
+											</Menu.Item>{/if}
 									</Menu.Content>
 								</Menu.Root>
 							</div>
+						{:else if member.lockReason && !workspace.isOwner}
+							<p class="max-w-sm text-sm text-muted-foreground">{blocked(member.lockReason)}</p>
 						{/if}
 					</li>
 				{/each}
@@ -394,6 +415,9 @@
 				class="min-w-0 space-y-4"
 			>
 				{#if editing}
+					{#if workspace.isOwner && inventory.roles.some((role) => selected.includes(role.id) && role.permissions.includes(Permissions.WorkspaceMembers.Manage))}
+						<p class="text-sm text-muted-foreground">{m.workspace_members_delegationRecovery()}</p>
+					{/if}
 					{#if !change.member.canGrantRoles}
 						<p class="text-sm text-muted-foreground">{m.workspace_members_unverified()}</p>
 					{/if}
@@ -402,15 +426,20 @@
 						{#each inventory.roles as role (role.id)}
 							<Label class="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
 								<Checkbox
-									disabled={!change.member.canGrantRoles &&
-										!change.member.roleIds.includes(role.id)}
+									disabled={role.assignmentLock !== null ||
+										(!change.member.canGrantRoles && !change.member.roleIds.includes(role.id))}
 									checked={selected.includes(role.id)}
 									onCheckedChange={(checked) =>
 										(selected = checked
 											? [...selected, role.id]
 											: selected.filter((id) => id !== role.id))}
 								/>
-								<span class="wrap-anywhere">{role.name}</span>
+								<span class="wrap-anywhere">
+									{role.name}
+									{#if role.assignmentLock}<span class="block text-xs text-muted-foreground">
+											{blocked(role.assignmentLock)}
+										</span>{/if}
+								</span>
 							</Label>
 						{/each}
 					</fieldset>

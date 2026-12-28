@@ -35,6 +35,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
         Accept(Route, Workspace, Auth);
         Accept(Route, Workspace, Auth, Roles, new RequireWorkspacePermissionAttribute(AppPermissions.Assistant.Use));
         Accept("api/v1/t/{tenantId:workspaceId}", Workspace, Auth, Roles);
+        Reject(Route, Workspace, Auth, new RequireWorkspacePermissionAttribute(AppPermissions.WorkspaceMembers.Manage));
     }
 
     [Fact]
@@ -150,6 +151,7 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
             "GET " + prefix + "members",
             "GET " + prefix + "ownership-transfers",
             "GET " + prefix + "roles",
+            "GET " + prefix + "roles/{roleId:guid}/placements",
             "PATCH " + prefix + "assistant/history/{expectedMembershipId:guid}/{id:guid}",
             "POST " + prefix + "assistant/help",
             "POST " + prefix + "assistant/history/{expectedMembershipId:guid}",
@@ -166,7 +168,8 @@ public sealed class WorkspaceScopeValidationTests : IClassFixture<CustomWebAppli
             "PUT " + prefix + "members/{membershipId:guid}/suspension",
             "PUT " + prefix + "name",
             "PUT " + prefix + "roles/{roleId:guid}/name",
-            "PUT " + prefix + "roles/{roleId:guid}/permissions"
+            "PUT " + prefix + "roles/{roleId:guid}/permissions",
+            "PUT " + prefix + "roles/{roleId:guid}/position"
         ], routes);
     }
 

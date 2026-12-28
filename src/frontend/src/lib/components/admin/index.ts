@@ -30,3 +30,8 @@ export { runAdminAction } from './admin-action';
 export { default as RoleLadderRow } from './RoleLadderRow.svelte';
 export { default as RoleLevelNode } from './RoleLevelNode.svelte';
 export { default as RoleLevelGroup } from './RoleLevelGroup.svelte';
+export { default as RoleDropGap } from './RoleDropGap.svelte';
+export { default as RoleDropZone } from './RoleDropZone.svelte';
+export { default as RoleDragHandle } from './RoleDragHandle.svelte';
+export { default as RoleDragSurface } from './RoleDragSurface.svelte';
+export type { RoleLadderDrag } from './role-drag';

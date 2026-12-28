@@ -35,6 +35,7 @@ const access = (overrides: Record<string, unknown> = {}) => ({
 	tenantId: tenant,
 	name: 'Team',
 	membershipId: membership,
+	canManageMembers: false,
 	isOwner: false,
 	permissions: ['roles.view'],
 	...overrides
@@ -61,7 +62,10 @@ function respond(body: unknown, status = 200) {
 
 describe('remembering', () => {
 	it('stores only the account, workspace and membership ids', () => {
-		rememberWorkspaceSelection(user, access({ isOwner: true, permissions: ['members.manage'] }));
+		rememberWorkspaceSelection(
+			user,
+			access({ canManageMembers: true, isOwner: true, permissions: ['members.manage'] })
+		);
 		expect(JSON.parse(storage.getItem(WORKSPACE_SELECTION_KEY) ?? '')).toEqual({
 			v: 1,
 			userId: user,

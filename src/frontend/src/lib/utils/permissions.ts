@@ -35,6 +35,9 @@ export const Permissions = {
 		Premium: 'assistant.premium',
 		Restricted: 'assistant.restricted'
 	},
+	WorkspaceMembers: {
+		Manage: 'workspace.members.manage'
+	},
 	Workspaces: {
 		Manage: 'workspaces.manage'
 	},

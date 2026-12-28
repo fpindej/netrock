@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using MyProject.Api.Tests.Fixtures;
 using MyProject.Infrastructure.Tenancy.Audit;
@@ -11,6 +13,8 @@ namespace MyProject.Api.Tests.Routing.Workspaces;
 /// <summary>Two memberships of one account under different workspace owners.</summary>
 public sealed class WorkspaceMemberApiTests(WorkspaceAdmissionFactory factory) : IClassFixture<WorkspaceAdmissionFactory>
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
     [PostgresFact]
     public async Task OwnerChanges_AreMembershipLocal_AndCannotBeRetargeted()
     {
@@ -32,7 +36,7 @@ public sealed class WorkspaceMemberApiTests(WorkspaceAdmissionFactory factory) :
         var second = $"/api/v1/t/{b.TenantId}/authority";
         using var list = await admin.GetAsync(path);
         Assert.True(list.Headers.CacheControl?.NoStore);
-        var page = (await list.Content.ReadFromJsonAsync<WorkspaceMembersResponse>())!;
+        var page = (await list.Content.ReadFromJsonAsync<WorkspaceMembersResponse>(Json))!;
         Assert.Equal((a.TenantId, actor, 3), (page.TenantId, page.MembershipId, page.TotalCount));
         Assert.True(Assert.Single(page.Items, m => m.MembershipId == target).CanManage);
         Assert.DoesNotContain(user.UserId.ToString(), await list.Content.ReadAsStringAsync());
@@ -47,7 +51,7 @@ public sealed class WorkspaceMemberApiTests(WorkspaceAdmissionFactory factory) :
             (await admin.PutAsJsonAsync($"{path}/{target}/roles", assign with { RoleIds = [b.RoleId] })).StatusCode);
         Assert.True(Assert.Single(page.Items, m => m.MembershipId == target).CanGrantRoles);
         await factory.WriteAsync(db => db.Users.Single(u => u.Id == user.UserId).EmailConfirmed = false);
-        var pending = await admin.GetFromJsonAsync<WorkspaceMembersResponse>(path);
+        var pending = await admin.GetFromJsonAsync<WorkspaceMembersResponse>(path, Json);
         var row = Assert.Single(pending!.Items, m => m.MembershipId == target);
         Assert.True(row.CanManage);
         Assert.False(row.CanGrantRoles);

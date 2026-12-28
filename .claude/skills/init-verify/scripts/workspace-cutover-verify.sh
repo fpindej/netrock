@@ -26,11 +26,11 @@ U=00000000-0000-4000-8000-000000000
 NOMINEE=${U}204
 RUN_AS=app_owner
 
-step 'Allowlist drift: the SQL allowlist equals RolePermissionPolicy.WorkspaceGrants'
+step 'Allowlist drift: the SQL allowlist equals RolePermissionPolicy.CutoverGrants'
 POLICY_CS="$REPO/src/backend/MyProject.Infrastructure/Identity/Services/RolePermissionPolicy.cs"
 PERMISSIONS_CS="$REPO/src/backend/MyProject.Application/Identity/Constants/AppPermissions.cs"
-grants=$(sed -n '/WorkspaceGrants = new\[\]/,/}/p' "$POLICY_CS" | grep -o 'AppPermissions\.[A-Za-z]*\.[A-Za-z]*' || true)
-[ -n "$grants" ] || fail 'cannot find RolePermissionPolicy.WorkspaceGrants'
+grants=$(sed -n '/CutoverGrants =/,/}/p' "$POLICY_CS" | grep -o 'AppPermissions\.[A-Za-z]*\.[A-Za-z]*' || true)
+[ -n "$grants" ] || fail 'cannot find RolePermissionPolicy.CutoverGrants'
 expected=$(for g in $grants; do
     cls=$(echo "$g" | cut -d. -f2) field=$(echo "$g" | cut -d. -f3)
     sed -n "/public static class $cls\$/,/^    }/p" "$PERMISSIONS_CS" |

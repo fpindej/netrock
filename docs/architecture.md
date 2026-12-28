@@ -118,7 +118,7 @@ Accounts and platform administration are global. Workspace operations require an
 
 | Type | Layer | Role |
 |---|---|---|
-| `WorkspaceAuthorityReader` | Infrastructure | Reads active membership, approved ownership, rank and grants for one explicit workspace. Admission and protected operations use this authority. |
+| `WorkspaceAuthorityReader` | Infrastructure | Resolves one active membership. Approved owners receive the local catalog and other members receive only their assigned grants. Delegation checks each eligible role separately. Admission and protected operations use this authority. |
 | `IRoleAuthorityResolver` | Infrastructure | Resolves platform assignments by ID for `/users/me`, global hierarchy checks and role management. |
 | `PermissionEvaluator` | Application | Decides every permission check. |
 | `PermissionEscalationGuard`, `IPlatformOperatorGuard` | Infrastructure | Enforce the invariants. |

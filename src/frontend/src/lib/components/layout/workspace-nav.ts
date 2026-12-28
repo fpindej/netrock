@@ -33,14 +33,14 @@ export function workspaceLinks(
 	// A denied query can render Overview even if the request asked for an owner view.
 	const view = overview ? (renderedView ?? url.searchParams.get('view')) : null;
 	const links: WorkspaceLink[] = [];
-	if (workspace.isOwner)
+	if (workspace.canManageMembers)
 		links.push({
 			label: m.workspace_members,
 			icon: Users,
 			path: `${base}?view=members`,
 			active: view === 'members'
 		});
-	if (workspace.isOwner || workspace.permissions.includes('roles.view'))
+	if (workspace.canManageMembers || workspace.permissions.includes('roles.view'))
 		links.push({
 			label: m.nav_workspaceRoles,
 			icon: ShieldCheck,

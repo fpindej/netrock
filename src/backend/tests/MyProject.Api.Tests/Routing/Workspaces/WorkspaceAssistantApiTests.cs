@@ -112,7 +112,9 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
         Assert.DoesNotContain("Private chat", (await verify.Set<WorkspaceConversation>().SingleAsync()).EncryptedMetadata,
             StringComparison.Ordinal);
         var peer = await factory.CreateAccountAsync();
-        var peerMember = await factory.JoinAsync(a.TenantId, peer.UserId, a.RoleId);
+        // Even a roleless owner with assistant history access cannot see someone else's chat.
+        var peerMember = await factory.JoinAsync(a.TenantId, peer.UserId);
+        await factory.WriteAsync(db => db.Set<WorkspaceMembership>().Single(m => m.Id == peerMember).IsOwner = true);
         using var outsider = host.CreateClient();
         outsider.DefaultRequestHeaders.Authorization = new("Bearer", peer.Token);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(detail)).StatusCode);
@@ -124,6 +126,8 @@ public sealed class WorkspaceAssistantApiTests(WorkspaceAdmissionFactory factory
         Assert.False(await verify.Set<WorkspaceConversation>().AnyAsync());
         await factory.WriteAsync(db => db.Remove(db.Set<WorkspaceRoleAssignment>().Single(x => x.TenantId == a.TenantId && x.MembershipId == member)));
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync($"{path}/help", request)).StatusCode);
+        await factory.WriteAsync(db => db.Set<AssistantSetting>().Single().IsEnabled = false);
+        Assert.False((await outsider.GetFromJsonAsync<AssistantStatusResponse>($"{path}/status"))!.IsAvailable);
         Assert.Single(provider.ReceivedCalls());
     }
 }

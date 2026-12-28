@@ -115,6 +115,7 @@ public class AppPermissionsTests
     [InlineData("PlatformUsers", RoleScope.Platform)]
     [InlineData("PlatformRoles", RoleScope.Platform)]
     [InlineData("Users", RoleScope.Tenant)]
+    [InlineData("WorkspaceMembers", RoleScope.Tenant)]
     [InlineData("Roles", RoleScope.Tenant)]
     [InlineData("OAuthProviders", RoleScope.Platform)]
     [InlineData("Jobs", RoleScope.Platform)]

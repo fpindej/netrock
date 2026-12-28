@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RoleDragHandle from './RoleDragHandle.svelte';
 	import { Badge } from '#lib/components/ui/badge';
 	import { Button } from '#lib/components/ui/button';
 	import {
@@ -6,9 +7,7 @@
 		ChevronRight,
 		CircleCheck,
 		Eye,
-		GripVertical,
 		KeyRound,
-		Loader2,
 		Lock,
 		MapPin,
 		Users
@@ -89,31 +88,8 @@
 				dragged && '[&>:not([data-drag-handle])]:opacity-40'
 			)}
 		>
-			{#if draggable}
-				<!-- Mouse only (see the drag prop). It sits above the card's stretched link. It stays in
-				     place but takes no press while a move runs or a rate limit is waited out. -->
-				<span
-					aria-hidden="true"
-					data-drag-handle
-					title={drag?.waitSeconds
-						? m.common_waitSeconds({ seconds: drag.waitSeconds })
-						: m.admin_roles_dragHandle()}
-					class={cn(
-						'relative z-10 -my-2.5 -ms-2 flex h-11 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground select-none',
-						dragged && !saving
-							? 'cursor-grabbing'
-							: drag?.disabled
-								? 'cursor-default'
-								: 'cursor-grab hover:bg-muted hover:text-foreground active:cursor-grabbing'
-					)}
-					onpointerdown={(event) => drag?.begin(role, event)}
-				>
-					{#if saving}
-						<Loader2 class="size-4 motion-safe:animate-spin" />
-					{:else}
-						<GripVertical class="size-4" />
-					{/if}
-				</span>
+			{#if draggable && drag}
+				<RoleDragHandle {role} {drag} />
 			{/if}
 			<span class="font-semibold wrap-anywhere">{role.name}</span>
 			<Badge variant="outline" class="shrink-0 font-medium">

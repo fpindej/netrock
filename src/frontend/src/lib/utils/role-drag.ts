@@ -52,6 +52,16 @@ export function getRoleDropTargets(
 	roles: AdminRole[]
 ): RoleDropTargets {
 	const { platform, noAuthority } = getRoleLadderLevels(roles);
+	return mapRoleDropTargets(options, platform, noAuthority);
+}
+
+/** Map one catalog's options to its positive levels and base. A lone local role can leave the base. */
+export function mapRoleDropTargets(
+	options: RolePlacementOption[],
+	platform: { id: string }[][],
+	noAuthority: { id: string }[],
+	loneWorkspaceRole = false
+): RoleDropTargets {
 	const levelIndexById = new Map<string, number>();
 	platform.forEach((level, index) => {
 		for (const role of level) levelIndexById.set(role.id, index);
@@ -80,8 +90,8 @@ export function getRoleDropTargets(
 					gap = option.placement === 'Above' ? anchorLevel : anchorLevel + 1;
 				} else if (
 					option.placement === 'Above' &&
-					anchorId !== undefined &&
-					noAuthorityIds.has(anchorId)
+					((anchorId !== undefined && noAuthorityIds.has(anchorId)) ||
+						(loneWorkspaceRole && anchorId === undefined))
 				) {
 					// Above a role at rank 0: the line just above No authority. Nothing sits below it.
 					gap = platform.length;

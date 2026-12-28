@@ -19,8 +19,33 @@ const STALE_PLACEMENT_CODES = new Set([
 /** The error code of a role that no longer exists; its places would only fail to load too. */
 const ROLE_GONE_CODE = 'roles_role_not_found';
 
+/** Bound when the workspace ladder mounts. Replaced on a workspace, membership or catalog change. */
+export interface WorkspacePlacement {
+	tenantId: string;
+	membershipId: string;
+	revision: string;
+	signal: AbortSignal;
+}
+
 /** Loads the places a role can move to, or `null` when they could not be loaded. */
-export async function loadRolePlacements(roleId: string): Promise<RolePlacementOption[] | null> {
+export async function loadRolePlacements(
+	roleId: string,
+	workspace?: WorkspacePlacement
+): Promise<RolePlacementOption[] | null> {
+	if (workspace) {
+		const result = await browserClient
+			.GET('/api/v1/t/{tenantId}/roles/{roleId}/placements', {
+				params: { path: { tenantId: workspace.tenantId, roleId } },
+				signal: workspace.signal
+			})
+			.catch(() => null);
+		if (workspace.signal.aborted) return null;
+		if (result?.data && result.data.revision !== workspace.revision) {
+			await refreshAll();
+			return null;
+		}
+		return result?.data?.options ?? null;
+	}
 	const result = await browserClient
 		.GET('/api/v1/admin/roles/{id}/placements', {
 			params: { path: { id: roleId } }
@@ -58,17 +83,32 @@ export type RolePlacementResult =
 export async function submitRolePlacement(
 	roleId: string,
 	option: RolePlacementOption,
-	cooldown: { start(seconds: number): void }
+	cooldown: { start(seconds: number): void },
+	workspace?: WorkspacePlacement
 ): Promise<RolePlacementResult> {
-	const result = await browserClient
-		.PUT('/api/v1/admin/roles/{id}/position', {
-			params: { path: { id: roleId } },
-			body: {
-				anchorRoleId: option.placement === 'NoAuthority' ? null : (option.anchorRoleId ?? null),
-				placement: option.placement
-			}
-		})
-		.catch(() => null);
+	const result = workspace
+		? await browserClient
+				.PUT('/api/v1/t/{tenantId}/roles/{roleId}/position', {
+					params: { path: { tenantId: workspace.tenantId, roleId } },
+					body: {
+						expectedMembershipId: workspace.membershipId,
+						expectedRevision: workspace.revision,
+						anchorRoleId: option.anchorRoleId ?? null,
+						placement: option.placement
+					},
+					signal: workspace.signal
+				})
+				.catch(() => null)
+		: await browserClient
+				.PUT('/api/v1/admin/roles/{id}/position', {
+					params: { path: { id: roleId } },
+					body: {
+						anchorRoleId: option.placement === 'NoAuthority' ? null : (option.anchorRoleId ?? null),
+						placement: option.placement
+					}
+				})
+				.catch(() => null);
+	if (workspace?.signal.aborted) return { status: 'handled' };
 	if (!result) return { status: 'failed', message: m.admin_roles_moveError() };
 	const { response, error } = result;
 	if (response.ok) {
@@ -86,6 +126,11 @@ export async function submitRolePlacement(
 	});
 	if (message === undefined) return { status: 'handled' };
 	const code = getErrorCode(error);
+	if (workspace && [403, 404, 409].includes(response.status) && code !== 'workspace_change_busy') {
+		await refreshAll();
+		return { status: 'gone', message };
+	}
+	if (workspace) return { status: 'failed', message };
 	if (code === ROLE_GONE_CODE || (response.status === 404 && !code)) {
 		await refreshAll();
 		return { status: 'gone', message };

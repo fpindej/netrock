@@ -162,7 +162,7 @@ DO $$
 DECLARE
     marker CONSTANT text := 'workspace-cutover v2';
     reference CONSTANT text := '^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,63}$';
-    -- The workspace allowlist, RolePermissionPolicy.WorkspaceGrants. The verify script fails when they differ.
+    -- Legacy workspace grants, RolePermissionPolicy.CutoverGrants. Delegation is never imported. The verify script fails when they differ.
     allowlist CONSTANT text[] := ARRAY['assistant.history', 'assistant.personal_keys', 'assistant.premium', 'assistant.restricted', 'assistant.use', 'roles.view'];
     t CONSTANT timestamptz := pg_catalog.transaction_timestamp();
     apply_value CONSTANT text := pg_catalog.current_setting('workspace_cutover.apply');

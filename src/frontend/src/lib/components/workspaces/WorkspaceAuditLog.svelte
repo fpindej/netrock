@@ -35,6 +35,7 @@
 		['workspace_role.created', m.workspace_audit_workspace_role_created],
 		['workspace_role.deleted', m.workspace_audit_workspace_role_deleted],
 		['workspace_role.permissions_changed', m.workspace_audit_workspace_role_permissions_changed],
+		['workspace_role.repositioned', m.workspace_audit_workspace_role_repositioned],
 		['workspace_role.renamed', m.workspace_audit_workspace_role_renamed],
 		['assistant_policy.changed', m.workspace_audit_assistant_policy_changed],
 		['assistant.usage.first', m.workspace_audit_assistant_usage_first],

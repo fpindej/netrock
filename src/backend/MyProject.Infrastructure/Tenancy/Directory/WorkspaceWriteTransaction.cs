@@ -85,6 +85,13 @@ internal static class WorkspaceWriteTransaction
             db.ExecuteLockedAsync(tenantId, membershipId, session, timeProvider, isAllowed, referencedAccounts,
                 (_, accounts, ct) => write(accounts, ct), shared: false, cancellationToken);
 
+        /// <summary>Run a governance change with the authority reloaded under the exclusive workspace lock.</summary>
+        internal Task<WorkspaceWriteOutcome> ExecuteGovernanceWriteAsync(Guid tenantId, Guid membershipId,
+            ValidatedSession session, TimeProvider timeProvider, Func<WorkspaceAuthority, bool> isAllowed,
+            Func<WorkspaceAuthority, CancellationToken, Task<bool>> write, CancellationToken cancellationToken) =>
+            db.ExecuteLockedAsync(tenantId, membershipId, session, timeProvider, isAllowed, null,
+                (authority, _, ct) => write(authority, ct), shared: false, cancellationToken);
+
         /// <summary>
         /// Serialize a private write with governance changes without serializing unrelated members.
         /// The callback receives fresh grants on each attempt and may only change private data or usage counters.

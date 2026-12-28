@@ -1,13 +1,12 @@
 namespace MyProject.Application.Tenancy.Members;
 
 /// <summary>
-/// Owner administration of the memberships of the workspace selected by the request. Ownership authorizes every
-/// operation and never synthesizes grants. Only ordinary memberships other than the caller's own can be changed.
+/// Owners govern all memberships. Verified delegates may change lower assignments and suspension within their grants. Only ordinary memberships other than the caller's own can be changed.
 /// Nothing here changes an account, its sessions, ownership, global roles or another workspace.
 /// </summary>
 public interface IWorkspaceMembers
 {
-    /// <summary>Lists one page of the workspace's memberships after revalidating the admitted owner in the same snapshot.</summary>
+    /// <summary>Lists one page of the workspace's memberships after revalidating the admitted administrator in the same snapshot.</summary>
     /// <param name="tenantId">Workspace selected by the route.</param>
     /// <param name="expectedMembershipId">Membership that was admitted for the request. Never a source of authority.</param>
     /// <param name="pageNumber">One-based page number.</param>
@@ -75,7 +74,8 @@ public static class WorkspaceMemberLimits
 /// <summary>The state of a membership the caller last saw, used to refuse changes based on a stale view.</summary>
 /// <param name="RoleIds">Workspace role identifiers as listed, in any order.</param>
 /// <param name="IsSuspended">Suspension as listed.</param>
-public sealed record WorkspaceMemberState(IReadOnlyList<Guid> RoleIds, bool IsSuspended);
+/// <param name="RoleRevision">The displayed role catalog revision. Required for delegated changes.</param>
+public sealed record WorkspaceMemberState(IReadOnlyList<Guid> RoleIds, bool IsSuspended, string? RoleRevision = null);
 
 /// <summary>
 /// One membership of the workspace. Carries no account identifier: the membership identifier is local to the
@@ -86,10 +86,11 @@ public sealed record WorkspaceMemberState(IReadOnlyList<Guid> RoleIds, bool IsSu
 /// <param name="IsOwner">Whether the membership holds ownership, even when that ownership is revoked or suspended.</param>
 /// <param name="IsSuspended">Whether workspace access is suspended.</param>
 /// <param name="RoleIds">Roles of this workspace assigned to the membership, in ascending order.</param>
-/// <param name="CanManage">Whether the caller may change this membership: neither an owner nor the caller's own.</param>
-/// <param name="CanGrantRoles">Whether the owner can add roles to this verified membership at read time.</param>
+/// <param name="CanManage">Whether the caller can edit assignments and suspension.</param>
+/// <param name="CanGrantRoles">Whether the caller can add roles to this verified membership at read time.</param>
+/// <param name="LockReason">Reason this membership is protected, if any.</param>
 public sealed record WorkspaceMemberView(Guid MembershipId, string? Email, bool IsOwner, bool IsSuspended,
-    IReadOnlyList<Guid> RoleIds, bool CanManage, bool CanGrantRoles);
+    IReadOnlyList<Guid> RoleIds, bool CanManage, bool CanGrantRoles, WorkspaceManagementLock? LockReason = null);
 
 /// <summary>Result of listing members.</summary>
 /// <param name="Outcome">Why the page may be empty.</param>

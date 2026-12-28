@@ -53,10 +53,12 @@
 				<Button variant="outline" onclick={() => refreshAll()}>{m.error_tryAgain()}</Button>
 			</div>
 		{/if}
-	{:else if data.view === 'members' && workspace.isOwner}
-		{#key workspace.tenantId + workspace.membershipId}
+	{:else if data.view === 'members' && workspace.canManageMembers}
+		{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner) + data.roles?.revision}
 			<div
-				class="grid min-w-0 items-start gap-5 @min-[60rem]:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]"
+				class="grid min-w-0 items-start gap-5 {workspace.isOwner
+					? '@min-[60rem]:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]'
+					: 'max-w-4xl'}"
 			>
 				{#key data.members?.pageNumber}
 					<WorkspaceMembers
@@ -66,11 +68,11 @@
 						review={data.transferReview}
 					/>
 				{/key}
-				<WorkspaceInvitations
-					{workspace}
-					invitations={data.pendingInvitations}
-					inventory={data.roles}
-				/>
+				{#if workspace.isOwner}<WorkspaceInvitations
+						{workspace}
+						invitations={data.pendingInvitations}
+						inventory={data.roles}
+					/>{/if}
 			</div>
 		{/key}
 	{:else}
@@ -150,7 +152,7 @@
 			{/if}
 		</div>
 		{#if data.assistantStatus?.membershipId === workspace.membershipId && data.assistantStatus.personalModels && Object.keys(data.assistantStatus.personalModels).length}
-			{#key workspace.tenantId + workspace.membershipId}
+			{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner) + data.roles?.revision}
 				<div class="max-w-3xl">
 					<AssistantPersonalKeys
 						providers={data.assistantStatus.personalModels}
@@ -162,7 +164,7 @@
 				</div>
 			{/key}
 		{/if}
-		{#if workspace.isOwner || workspace.permissions.includes('roles.view')}
+		{#if workspace.canManageMembers || workspace.permissions.includes('roles.view')}
 			{#key workspace.tenantId + workspace.membershipId + String(workspace.isOwner)}
 				<WorkspaceRoles {workspace} inventory={data.roles} />
 			{/key}

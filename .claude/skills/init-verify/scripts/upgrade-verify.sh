@@ -633,7 +633,12 @@ new_catalog=$(git -C "$REPO" rev-parse "$TO_SHA:$PERMISSIONS")
 cp "$R/catalog-before.txt" "$WORK/expected"
 if [ "$old_catalog" != "$new_catalog" ]; then
     case "$old_catalog:$new_catalog" in
-        f465c22603316fd3c8ca72048252f8c5ed17eeed:6723f28040f44341b665733b3612daee8f863872)
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:6723f28040f44341b665733b3612daee8f863872|\
+        f465c22603316fd3c8ca72048252f8c5ed17eeed:1788343e2a3663ecffcfdaf277a77c949d53adf4)
+            if [ "$new_catalog" = 1788343e2a3663ecffcfdaf277a77c949d53adf4 ]; then
+                echo 'permission Tenant workspace.members.manage' >>"$WORK/expected"
+                echo 'reviewed: owners gain the local catalog, member delegation is opt-in and never imported (#916)'
+            fi
             for grant in users.view users.view_pii users.manage users.assign_roles users.manage_2fa roles.view roles.manage; do
                 echo "permission Platform platform.$grant" >>"$WORK/expected"
             done

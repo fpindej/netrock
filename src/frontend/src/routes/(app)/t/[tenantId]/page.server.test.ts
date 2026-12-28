@@ -25,6 +25,7 @@ it('keeps simultaneous tabs with identical labels bound to the URL', async () =>
 		if (path.endsWith('/roles'))
 			return Response.json({
 				membershipId: member,
+				revision: 'r1',
 				roles: [],
 				canManage: true,
 				grantablePermissions: ['roles.view']
@@ -34,13 +35,19 @@ it('keeps simultaneous tabs with identical labels bound to the URL', async () =>
 			tenantId,
 			membershipId: member,
 			name: 'Team',
+			canManageMembers: tenantId === a,
 			isOwner: tenantId === a,
 			permissions: []
 		});
 	});
 	const [first, second] = await Promise.all([load(event(a, fetch)), load(event(b, fetch))]);
-	expect(first).toMatchObject({ workspace: { tenantId: a, isOwner: true } });
-	expect(second).toMatchObject({ workspace: { tenantId: b, isOwner: false }, roles: null });
+	expect(first).toMatchObject({
+		workspace: { tenantId: a, canManageMembers: true, isOwner: true }
+	});
+	expect(second).toMatchObject({
+		workspace: { tenantId: b, canManageMembers: false, isOwner: false },
+		roles: null
+	});
 	expect(
 		fetch.mock.calls.map(([r]) => new Request(r).url).filter((path) => path.endsWith('/roles'))
 	).toEqual(['http://localhost/api/v1/t/' + a + '/roles']);
@@ -150,13 +157,20 @@ it.each([200, 404, 503])(
 					tenantId: a,
 					membershipId: member,
 					name: 'Team',
+					canManageMembers: true,
 					isOwner: true,
 					permissions: []
 				})
 			)
 			.mockResolvedValueOnce(
 				Response.json(
-					{ membershipId: b, roles: [], canManage: false, grantablePermissions: [] },
+					{
+						membershipId: b,
+						revision: 'r1',
+						roles: [],
+						canManage: false,
+						grantablePermissions: []
+					},
 					{ status }
 				)
 			);
@@ -175,12 +189,19 @@ it('loads the inventory when a workspace reader has an explicit local grant', as
 				tenantId: a,
 				membershipId: member,
 				name: 'Team',
+				canManageMembers: false,
 				isOwner: false,
 				permissions: ['roles.view']
 			})
 		)
 		.mockResolvedValueOnce(
-			Response.json({ membershipId: member, roles: [], canManage: false, grantablePermissions: [] })
+			Response.json({
+				membershipId: member,
+				revision: 'r1',
+				roles: [],
+				canManage: false,
+				grantablePermissions: []
+			})
 		);
 	expect(await load(event(a, fetch))).toMatchObject({
 		roles: { membershipId: member, grantablePermissions: [] }
@@ -192,6 +213,7 @@ it.each([403, 200])('rechecks lost ownership and clears the inventory after %i',
 		tenantId: a,
 		membershipId: member,
 		name: 'Team',
+		canManageMembers: true,
 		isOwner: true,
 		permissions: []
 	};
@@ -200,12 +222,21 @@ it.each([403, 200])('rechecks lost ownership and clears the inventory after %i',
 		.mockResolvedValueOnce(Response.json(access))
 		.mockResolvedValueOnce(
 			Response.json(
-				{ membershipId: member, roles: [], canManage: false, grantablePermissions: [] },
+				{
+					membershipId: member,
+					revision: 'r1',
+					roles: [],
+					canManage: false,
+					grantablePermissions: []
+				},
 				{ status }
 			)
 		)
-		.mockResolvedValueOnce(Response.json({ ...access, isOwner: false }));
-	expect(await load(event(a, fetch))).toMatchObject({ workspace: { isOwner: false }, roles: null });
+		.mockResolvedValueOnce(Response.json({ ...access, canManageMembers: false, isOwner: false }));
+	expect(await load(event(a, fetch))).toMatchObject({
+		workspace: { canManageMembers: false, isOwner: false },
+		roles: null
+	});
 	expect(fetch).toHaveBeenCalledTimes(3);
 });
 
@@ -220,6 +251,7 @@ function memberPage(
 		tenantId: a,
 		membershipId: member,
 		name: 'Team',
+		canManageMembers: owner,
 		isOwner: owner,
 		permissions: ['roles.view']
 	};
@@ -246,18 +278,70 @@ function memberPage(
 		.fn()
 		.mockResolvedValueOnce(Response.json(access))
 		.mockResolvedValueOnce(
-			Response.json({ membershipId: member, roles: [], canManage: owner, grantablePermissions: [] })
+			Response.json({
+				membershipId: member,
+				revision: 'r1',
+				roles: [],
+				canManage: owner,
+				grantablePermissions: []
+			})
 		)
 		.mockResolvedValueOnce(Response.json(members, { status }))
 		.mockResolvedValueOnce(transfer)
 		.mockResolvedValueOnce(pending)
-		.mockResolvedValueOnce(Response.json({ ...access, isOwner: false }));
+		.mockResolvedValueOnce(Response.json({ ...access, canManageMembers: false, isOwner: false }));
 	const input = event(a, fetch);
 	input.url.search = '?view=members&page=2';
 	return { input, fetch, members };
 }
 
-it('loads the requested member page for the current owner only', async () => {
+it('loads members and roles without fetching owner resources for a delegate', async () => {
+	const fetch = vi
+		.fn()
+		.mockResolvedValueOnce(
+			Response.json({
+				tenantId: a,
+				membershipId: member,
+				name: 'Team',
+				isOwner: false,
+				canManageMembers: true,
+				permissions: ['workspace.members.manage']
+			})
+		)
+		.mockResolvedValueOnce(
+			Response.json({
+				membershipId: member,
+				revision: 'r1',
+				roles: [],
+				canManage: false,
+				grantablePermissions: []
+			})
+		)
+		.mockResolvedValueOnce(
+			Response.json({
+				tenantId: a,
+				membershipId: member,
+				totalCount: 0,
+				pageNumber: 1,
+				pageSize: 10,
+				items: []
+			})
+		);
+	const input = event(a, fetch);
+	input.url.search = '?view=members';
+	expect(await load(input)).toMatchObject({
+		view: 'members',
+		members: { items: [] },
+		roles: { canManage: false },
+		transferReview: null,
+		pendingInvitations: null
+	});
+	expect(
+		fetch.mock.calls.map(([r]) => new URL(new Request(r).url).pathname.split('/').at(-1))
+	).toEqual(['authority', 'roles', 'members']);
+});
+
+it('loads the requested member page for the current owner', async () => {
 	const { input, fetch, members } = memberPage();
 	expect(await load(input)).toMatchObject({
 		members,
@@ -284,7 +368,7 @@ it.each([
 it('discards local roles and members if ownership changed between reads', async () => {
 	const { input, fetch } = memberPage({}, 403);
 	expect(await load(input)).toMatchObject({
-		workspace: { isOwner: false },
+		workspace: { canManageMembers: false, isOwner: false },
 		roles: null,
 		members: null,
 		view: 'overview'
@@ -319,7 +403,7 @@ it('prioritizes lost membership over a failed member request', async () => {
 it('drops all lists on loss of invitation authority', async () => {
 	const { input } = memberPage({}, 200, true, undefined, new Response(null, { status: 403 }));
 	expect(await load(input)).toMatchObject({
-		workspace: { isOwner: false },
+		workspace: { canManageMembers: false, isOwner: false },
 		members: null,
 		roles: null,
 		view: 'overview',
@@ -356,12 +440,19 @@ const policy = {
 	memberLimit: 0
 };
 function policyPage(response: Response, isOwner = true) {
-	const access = { tenantId: a, membershipId: member, name: 'Team', isOwner, permissions: [] };
+	const access = {
+		tenantId: a,
+		membershipId: member,
+		name: 'Team',
+		isOwner,
+		canManageMembers: isOwner,
+		permissions: []
+	};
 	const fetch = vi
 		.fn()
 		.mockResolvedValueOnce(Response.json(access))
 		.mockResolvedValueOnce(response)
-		.mockResolvedValueOnce(Response.json({ ...access, isOwner: false }));
+		.mockResolvedValueOnce(Response.json({ ...access, canManageMembers: false, isOwner: false }));
 	const input = event(a, fetch);
 	input.url.searchParams.set('view', 'assistant');
 	return { input, fetch };
@@ -402,7 +493,7 @@ it('never invents defaults when the assistant policy is unavailable or ownership
 	expect(await load(policyPage(new Response(null, { status: 403 })).input)).toMatchObject({
 		view: 'overview',
 		assistantPolicy: null,
-		workspace: { isOwner: false }
+		workspace: { canManageMembers: false, isOwner: false }
 	});
 });
 
@@ -457,7 +548,7 @@ it('rechecks authority when the workspace owner loses access during an audit req
 	const { input } = activityPage(new Response(null, { status: 403 }));
 	expect(await load(input)).toMatchObject({
 		view: 'overview',
-		workspace: { isOwner: false },
+		workspace: { canManageMembers: false, isOwner: false },
 		audit: null
 	});
 });

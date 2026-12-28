@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using MyProject.Application.Identity;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Component.Tests.Fixtures;
 using MyProject.Infrastructure.Cryptography;
@@ -161,6 +162,11 @@ public sealed class WorkspaceOwnerTransferPostgresTests
         Assert.Equal((_ownerMembership, false), (former?.MembershipId, former?.IsOwner));
         var current = await reader.ReadWorkspaceAuthorityAsync(_member, TenantScope.ForTenant(_w));
         Assert.Equal((_memberMembership, true), (current?.MembershipId, current?.IsOwner));
+        Assert.Equal([AppPermissions.Roles.View], former!.ToAccess().Permissions);
+        Assert.False(former.CanManageMembers);
+        Assert.Empty(current!.RoleIds);
+        Assert.Equal(0, current.Rank);
+        Assert.Equal(RolePermissionPolicy.WorkspaceGrants.Order(StringComparer.Ordinal), current.ToAccess().Permissions);
     }
 
     [PostgresFact]
@@ -847,7 +853,8 @@ public sealed class WorkspaceOwnerTransferPostgresTests
                 new WorkspaceMembership { TenantId = _b, Id = Guid.NewGuid(), UserId = _other, IsOwner = true },
                 new WorkspaceMembership { TenantId = _b, Id = _memberInB, UserId = _member },
                 new WorkspaceRole { TenantId = _w, Id = _role, Name = "Editor", NormalizedName = "EDITOR", Rank = 1 },
-                new WorkspaceRoleAssignment { TenantId = _w, MembershipId = _ownerMembership, RoleId = _role });
+                new WorkspaceRoleAssignment { TenantId = _w, MembershipId = _ownerMembership, RoleId = _role },
+                new WorkspaceRolePermission { TenantId = _w, RoleId = _role, Permission = AppPermissions.Roles.View });
             TestRoles.AddOperatorRole(db, _operator);
             await db.SaveChangesAsync();
             db.Add(new WorkspaceInstallation { DefaultWorkspaceId = _w, Multiple = true });

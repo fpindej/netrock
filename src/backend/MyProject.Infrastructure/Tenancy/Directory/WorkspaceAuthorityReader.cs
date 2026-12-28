@@ -1,6 +1,7 @@
 using System.Data;
 using System.Collections.Frozen;
 using Microsoft.EntityFrameworkCore;
+using MyProject.Application.Identity.Constants;
 using MyProject.Application.Tenancy;
 using MyProject.Infrastructure.Features.Authentication.Models;
 using MyProject.Infrastructure.Identity.Services;
@@ -15,8 +16,8 @@ internal static class WorkspaceAuthorityReader
     extension(MyProjectDbContext db)
     {
         /// <summary>
-        /// Reads an active membership and its roles in one snapshot. A roleless member has
-        /// empty grants. A missing, suspended or revoked membership, a locked account or an
+        /// Reads an active membership and its roles in one snapshot. Approved owners receive the local
+        /// catalog. Other members receive only their effective assignments. A missing, suspended or revoked membership, a locked account or an
         /// inactive or frozen workspace yields null.
         /// Call again inside each protected write attempt after acquiring the required locks.
         /// </summary>
@@ -130,6 +131,8 @@ internal static class WorkspaceAuthorityReader
                     Multiple = db.Set<WorkspaceInstallation>().Any(i => i.Multiple),
                     m.Id,
                     m.IsOwner,
+                    LatestLock = db.Set<OwnershipRevocation>().Where(r => r.UserId == m.UserId).Select(r => (Guid?)r.LockId).FirstOrDefault(),
+                    Verified = db.Users.Any(u => u.Id == m.UserId && u.EmailConfirmed && u.InvitedAt == null),
                     Roles = (from assignment in db.Set<WorkspaceRoleAssignment>()
                              join role in db.Set<WorkspaceRole>()
                                  on new { assignment.TenantId, assignment.RoleId } equals new { role.TenantId, RoleId = role.Id }
@@ -138,6 +141,7 @@ internal static class WorkspaceAuthorityReader
                              {
                                  role.Id,
                                  role.Rank,
+                                 assignment.DelegationApprovedAfterLockId,
                                  Permissions = db.Set<WorkspaceRolePermission>()
                                      .Where(p => p.TenantId == role.TenantId && p.RoleId == role.Id)
                                      .Select(p => p.Permission)
@@ -151,11 +155,28 @@ internal static class WorkspaceAuthorityReader
             return null;
         }
 
-        var grants = RolePermissionPolicy.EffectiveForWorkspace(member.Roles.SelectMany(r => r.Permissions));
+        // RecoverableOwners verified this exact owner in the same snapshot. Keep the
+        // assigned roles and rank intact so demotion immediately restores independent grants.
+        var grants = member.IsOwner
+            ? RolePermissionPolicy.WorkspaceGrants
+            : RolePermissionPolicy.EffectiveForWorkspace(member.Roles.SelectMany(r => r.Permissions));
 
+        // An administrative lock invalidates all older delegations even after unlock. Neither
+        // a higher personal role nor a previously approved role can extend a fresh delegation.
+        var delegations = member.Roles.Where(r => member.Verified && r.Rank > 0
+            && r.DelegationApprovedAfterLockId == member.LatestLock
+            && r.Permissions.Contains(AppPermissions.WorkspaceMembers.Manage, StringComparer.Ordinal)).ToArray();
+        if (!member.IsOwner && delegations.Length == 0 && grants.Contains(AppPermissions.WorkspaceMembers.Manage))
+        {
+            grants = grants.Where(p => p != AppPermissions.WorkspaceMembers.Manage).ToFrozenSet(StringComparer.Ordinal);
+        }
         return new WorkspaceAuthority(tenantId, member.Name, userId, member.Id, member.IsOwner,
             member.Roles.Select(r => r.Rank).DefaultIfEmpty().Max(),
             member.Roles.Select(r => r.Id).ToFrozenSet(), grants)
-        { Multiple = member.Multiple };
+        {
+            Multiple = member.Multiple,
+            DelegationRank = delegations.Select(r => r.Rank).DefaultIfEmpty().Max(),
+            DelegatingRoleIds = delegations.Select(r => r.Id).ToFrozenSet()
+        };
     }
 }

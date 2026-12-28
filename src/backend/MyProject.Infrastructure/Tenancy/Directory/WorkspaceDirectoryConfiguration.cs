@@ -108,6 +108,7 @@ internal sealed class WorkspaceDirectoryConfiguration :
         builder.Property(x => x.OwnerApprovedAfterLockId).IsConcurrencyToken();
         builder.Property(x => x.IsOwner).HasColumnName("Owner").IsConcurrencyToken();
         builder.Property(x => x.IsSuspended).HasColumnName("Suspended").IsConcurrencyToken();
+        builder.Property(x => x.SuspendedByDelegate).HasDefaultValue(false);
         builder.HasOne<Workspace>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
         // An account deletion must first pass the ownership guard and explicitly remove its memberships.
         builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);

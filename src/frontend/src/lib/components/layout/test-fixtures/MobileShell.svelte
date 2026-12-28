@@ -20,6 +20,7 @@
 					tenantId: page.params.tenantId,
 					membershipId: status.membershipId,
 					name: 'North Studio',
+					canManageMembers: false,
 					isOwner: false,
 					permissions: ['assistant.use']
 				}

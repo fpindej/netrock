@@ -86,6 +86,8 @@ export async function readWorkspaceAccess({
 		typeof data.name !== 'string' ||
 		!data.name.trim() ||
 		typeof data.isOwner !== 'boolean' ||
+		typeof data.canManageMembers !== 'boolean' ||
+		(data.isOwner && !data.canManageMembers) ||
 		!Array.isArray(data.permissions) ||
 		!data.permissions.every((permission) => typeof permission === 'string')
 	)

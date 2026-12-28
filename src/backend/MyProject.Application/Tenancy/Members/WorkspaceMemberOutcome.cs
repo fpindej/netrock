@@ -2,7 +2,7 @@ namespace MyProject.Application.Tenancy.Members;
 
 /// <summary>
 /// What a workspace member operation reports. The first four match <see cref="WorkspaceWriteOutcome"/>; the rest are
-/// only reported to a caller whose owner authority was revalidated in the same transaction.
+/// only reported to a caller whose authority was revalidated in the same transaction.
 /// </summary>
 public enum WorkspaceMemberOutcome
 {
@@ -12,7 +12,7 @@ public enum WorkspaceMemberOutcome
     /// <summary>The session or the caller's workspace authority is gone, as for <see cref="WorkspaceWriteOutcome.Missing"/>.</summary>
     Missing,
 
-    /// <summary>The caller is an active member, but not an owner or not through the admitted membership.</summary>
+    /// <summary>The caller is an active member, but lacks authority or not through the admitted membership.</summary>
     Forbidden,
 
     /// <summary>A lock wait reached the limit before any commit was attempted. Nothing changed.</summary>
@@ -37,5 +37,29 @@ public enum WorkspaceMemberOutcome
     Invalid,
 
     /// <summary>The target account must finish setup before receiving additional roles.</summary>
-    VerificationRequired
+    VerificationRequired,
+
+    /// <summary>A current or proposed role is at or above the delegation ceiling.</summary>
+    LevelProtected,
+
+    /// <summary>A current or proposed role grants permissions the delegate lacks.</summary>
+    GrantsProtected,
+
+    /// <summary>Only owners may manage other delegates or confer delegation.</summary>
+    DelegationProtected
+}
+
+/// <summary>Why a member or role is outside the caller's delegated authority.</summary>
+public enum WorkspaceManagementLock
+{
+    /// <summary>Only an owner can make this change.</summary>
+    OwnerOnly,
+    /// <summary>The caller cannot change their own membership.</summary>
+    Self,
+    /// <summary>The target is at or above the delegation ceiling.</summary>
+    Level,
+    /// <summary>The target grants permissions the caller lacks.</summary>
+    Grants,
+    /// <summary>The role carries delegation, reserved for owners to assign or revoke.</summary>
+    Delegation
 }

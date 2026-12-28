@@ -1,6 +1,7 @@
 import * as m from '#lib/paraglide/messages';
 
 export function workspacePermissionLabel(code: string) {
+	if (code === 'workspace.members.manage') return m.workspace_roles_manageMembers();
 	if (code === 'roles.view') return m.workspace_roles_view();
 	if (code === 'assistant.use') return m.workspace_roles_assistant();
 	if (code === 'assistant.history') return m.workspace_roles_history();
